@@ -55,3 +55,17 @@ markings yet. When road textures are done:
   and on lane counts, so they belong with the regional presets;
 - stop lines should sit where signalled traffic actually stops, which is currently
   about 15 m back from the junction centre (see spike 8).
+
+## Cork (planned last test place)
+
+The owner plans Cork, Ireland as the last test place because it is the hardest case
+for this issue: left-hand traffic and very narrow streets. Two questions to settle
+when we get there:
+
+- Left-hand traffic: either skip it (traffic drives on the right in a place where it
+  should not) or find a way. Ideas to test, none tried: swap the lane direction
+  fields in the path files; whether the engine has any handedness setting; a plugin
+  change. Signals, furniture side and one-way streets all depend on the answer.
+- Street width: a minimum drawn width will not do for Cork's centre. This is where
+  changing the lane spacing from the plugin (option 2 or 3 above) is expected to be
+  needed, possibly with one-lane streets treated as one-way or as pedestrian.

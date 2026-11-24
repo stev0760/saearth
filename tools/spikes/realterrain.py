@@ -36,6 +36,7 @@ from saearth.fetch.roads import fetch_roads, roads_bbox
 from saearth.generate import pathnodes
 from saearth.generate.heightgrid import grid_bbox, sample_heights
 from saearth.generate.roads import (
+    ROAD_CLEARANCE_M,
     build_road_meshes,
     clean_graph,
     grade_terrain,
@@ -373,15 +374,22 @@ def main() -> int:
         cache = Path(library) / "cache"
         raw = fetch_roads(cache, *roads_bbox(frame, extent)).raw
         road_graph = clean_graph(build_graph(raw, frame, extent).graph).graph
+        # The ground is also sunk under the road surface so the terrain mesh never
+        # pokes through it; the road meshes carry skirts down to that ground.
         graded = grade_terrain(
-            real, SPACING, (-coords.CORE_HALF_M, -coords.CORE_HALF_M), road_graph
+            real,
+            SPACING,
+            (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
+            road_graph,
+            road_clearance_m=ROAD_CLEARANCE_M,
         )
         real = graded.heights
         road_meshes = build_road_meshes(road_graph, graded)
         road_note = (
             f"roads: {len(road_graph.edges)} edges, {len(road_meshes.tiles)} tiles with road "
-            f"surface, grading moved ground by up to +{graded.max_raise_m:.1f} / "
-            f"-{graded.max_cut_m:.1f} m"
+            f"surface, {len(road_meshes.decks)} with bridge decks, grading moved ground by "
+            f"up to +{graded.max_raise_m:.1f} / -{graded.max_cut_m:.1f} m "
+            f"(sunk under roads by up to {graded.max_sink_m:.1f} m)"
         )
     ring_real = None
     if args.ring_km > 0:
@@ -437,11 +445,15 @@ def main() -> int:
         name = f"sae_t{index:03d}"
         lod_name = f"LODsae{index:03d}"
         mesh = grid_mesh(heights, colours, row0, col0, 1, origin)
-        if road_meshes is not None and index in road_meshes.tiles:
-            # Road surface joins the tile's own model and collision: no extra objects.
-            fields = road_meshes.tiles[index].trimesh_fields(
-                (origin[0], origin[1], origin[2] + datum)
-            )
+        road_parts = []
+        if road_meshes is not None:
+            road_parts = [
+                part[index] for part in (road_meshes.tiles, road_meshes.decks) if index in part
+            ]
+        for road_part in road_parts:
+            # Road surface (with skirts) and bridge decks join the tile's own model and
+            # collision: no extra objects.
+            fields = road_part.trimesh_fields((origin[0], origin[1], origin[2] + datum))
             road = TriMesh(
                 positions=fields["positions"],
                 triangles=fields["triangles"],

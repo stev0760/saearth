@@ -58,3 +58,21 @@ can confirm.
 - Traffic lights (none placed), parked cars, and which vehicles and people spawn:
   zone types and population tables are still the stock ones for these coordinates.
 - Everything in the format document's list of in-game questions.
+
+## Follow-up the same day: road surface fit and bridge decks
+
+The broken-up road surface is fixed (run `lh-roads2`). `grade_terrain` now takes a
+clearance: after grading, the ground is lowered wherever it would rise above a road
+triangle, checked exactly at every overlap corner, and road edges get a short skirt
+down to the ground. Measured for Lock Haven on 1.57 million sample points: 20.55 % of
+road points were below the terrain before, none after; the lowest sits 0.05 m above.
+The sinking is small (median 0.03 m, 99th percentile 0.89 m, worst 3.2 m on steep
+cross slopes). In game the street grid is continuous.
+
+Bridges now get a plain deck slab on the straight line between their abutments, with
+no railings or supports (34 tiles in Lock Haven).
+
+Still visible or expected: a ditch on the uphill side of roads on steep slopes; grey
+skirt walls where a road stands well above the ground; roads vanishing at long range
+because the low-detail stand-ins do not include them; a few junctions with overlaps or
+small holes.

@@ -25,7 +25,7 @@ from saearth.model.roadgraph import RoadGraph, build_graph
 
 LOCK_HAVEN = (41.1378, -77.4508)
 EXTENT = (-3000.0, 3000.0)
-SPACING = 25.0
+SPACING = 12.5
 
 
 @pytest.mark.skipif(
@@ -93,39 +93,61 @@ def test_lock_haven_roads_end_to_end(tmp_path: Path) -> None:
     t = time.perf_counter()
     dem = fetch_dem(cache, *grid_bbox(frame, EXTENT))
     heights = sample_heights(frame, dem, EXTENT, SPACING)
-    timed("DEM sample (25 m)", t)
-    t = time.perf_counter()
-    res = gr.grade_terrain(heights, SPACING, (EXTENT[0], EXTENT[0]), vehicle)
-    timed("grade terrain", t)
-    lines.append(
-        f"grading: max raise {res.max_raise_m:.2f} m, max cut {res.max_cut_m:.2f} m, "
-        f"cells changed {res.changed_cells} of {heights.size}; "
-        f"tunnels unsupported {len(res.unsupported_tunnels)}"
-    )
+    timed(f"DEM sample ({SPACING} m)", t)
+    origin = (EXTENT[0], EXTENT[0])
 
+    def gap_line(label: str, gap: np.ndarray) -> str:
+        p = np.percentile(gap, [1, 50, 90, 99])
+        return (
+            f"{label}: {gap.size} points, below terrain {np.mean(gap < 0) * 100:.2f} % "
+            f"(worst {gap.min():.2f} m); road above terrain p1 {p[0]:.3f}, p50 {p[1]:.3f}, "
+            f"p90 {p[2]:.3f}, p99 {p[3]:.3f}, max {gap.max():.2f} m"
+        )
+
+    # Before: graded only, no skirts.
+    t = time.perf_counter()
+    plain = gr.grade_terrain(heights, SPACING, origin, vehicle)
+    timed("grade terrain", t)
+    plain_meshes = gr.build_road_meshes(vehicle, plain, skirts=False)
+    lines.append(
+        f"grading: max raise {plain.max_raise_m:.2f} m, max cut {plain.max_cut_m:.2f} m, "
+        f"cells changed {plain.changed_cells} of {heights.size}; "
+        f"tunnels unsupported {len(plain.unsupported_tunnels)}"
+    )
+    lines.append(gap_line("before", gr.surface_clearance(plain, plain_meshes, density=4)))
+
+    # After: graded and sunk, with skirts and decks.
+    t = time.perf_counter()
+    res = gr.grade_terrain(heights, SPACING, origin, vehicle, road_clearance_m=gr.ROAD_CLEARANCE_M)
+    timed("grade terrain + sink", t)
     t = time.perf_counter()
     meshes = gr.build_road_meshes(vehicle, res)
-    timed("road meshes", t)
+    timed("road meshes + skirts + decks", t)
+    after = gr.surface_clearance(res, meshes, density=4)
+    lines.append(gap_line("after", after))
+    lines.append(gap_line("after, bridge deck tops", gr.surface_clearance(res, meshes, decks=True)))
+    sink = plain.heights.astype(np.float64) - res.heights
+    moved = sink[sink > 0]
+    lines.append(
+        f"sinking: {res.sunk_cells} grid vertices lowered, by p50 {np.percentile(moved, 50):.2f}, "
+        f"p90 {np.percentile(moved, 90):.2f}, p99 {np.percentile(moved, 99):.2f}, "
+        f"max {res.max_sink_m:.2f} m"
+    )
     verts = [m.positions.shape[0] for m in meshes.tiles.values()]
     tris = [m.triangles.shape[0] for m in meshes.tiles.values()]
+    deck_tris = sum(m.triangles.shape[0] for m in meshes.decks.values())
     lines.append(
-        f"meshes: {len(meshes.tiles)} tiles, {sum(verts)} vertices, {sum(tris)} triangles, "
-        f"max per tile {max(verts)} vertices / {max(tris)} triangles; junction fans "
-        f"{meshes.junctions}, joints {meshes.joints}, setbacks capped {meshes.setbacks_capped}, "
-        f"triangles dropped {meshes.triangles_dropped}, excluded {len(meshes.excluded)}"
-    )
-    pos = np.concatenate([m.positions for m in meshes.tiles.values()])
-    ground = gr.terrain_height(res.heights, SPACING, (EXTENT[0], EXTENT[0]), pos[:, 0], pos[:, 1])
-    gap = pos[:, 2] - gr.ROAD_LIFT_M - ground
-    lines.append(
-        "road bed minus terrain mesh at road vertices: "
-        f"p1 {np.percentile(gap, 1):.2f}, p50 {np.percentile(gap, 50):.2f}, "
-        f"p99 {np.percentile(gap, 99):.2f}, min {gap.min():.2f}, max {gap.max():.2f} m; "
-        f"buried by more than the lift: {np.mean(gap < -gr.ROAD_LIFT_M) * 100:.1f} %"
+        f"meshes: {len(meshes.tiles)} tiles, {sum(verts)} vertices, {sum(tris)} triangles "
+        f"(skirts {meshes.skirt_triangles}), max per tile {max(verts)} vertices / "
+        f"{max(tris)} triangles; decks {len(meshes.decks)} tiles, {deck_tris} triangles; "
+        f"junction fans {meshes.junctions}, joints {meshes.joints}, setbacks capped "
+        f"{meshes.setbacks_capped}, triangles dropped {meshes.triangles_dropped}, "
+        f"excluded {len(meshes.excluded)}"
     )
     lines.append("times (s): " + ", ".join(f"{k} {v:.2f}" for k, v in times.items()))
     print("\n" + "\n".join(lines))
 
     assert len(vehicle.edges) > 500
     assert max(verts) < 0xFFFF
-    assert times["grade terrain"] < 30.0
+    assert after.min() >= gr.ROAD_CLEARANCE_M - 1e-3
+    assert times["grade terrain + sink"] < 30.0

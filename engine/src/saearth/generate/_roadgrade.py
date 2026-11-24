@@ -112,6 +112,14 @@ class GradeResult:
     max_raise_m: float
     max_cut_m: float
     changed_cells: int
+    spacing: float = 0.0
+    origin: tuple[float, float] = (0.0, 0.0)
+    clearance_m: float | None = None
+    """When set, ``heights`` was also sunk so the terrain mesh lies at least this far
+    below the road surface drawn with ``lift_m`` (see ``_roadsink``)."""
+    lift_m: float | None = None
+    max_sink_m: float = 0.0
+    sunk_cells: int = 0
 
     @property
     def max_change_m(self) -> float:
@@ -369,6 +377,8 @@ def grade(
         max_raise_m=float(max(diff.max(), 0.0)),
         max_cut_m=float(max(-diff.min(), 0.0)),
         changed_cells=int(np.count_nonzero(diff)),
+        spacing=float(spacing),
+        origin=(float(origin[0]), float(origin[1])),
     )
 
 

@@ -11,8 +11,9 @@ Sources cited per rule:
 - [BNG] docs/research/beamng-earth-notes.md (BeamNG.Earth), section and constant named.
 - [BIS] docs/research/brick-island-notes.md (Brick Island Stories), section named.
 
-Grading (``grade_terrain``) is implemented in ``_roadgrade`` and geometry
-(``build_road_meshes``) in ``_roadmesh``; see their docstrings for the method.
+Grading (``grade_terrain``) is implemented in ``_roadgrade``, sinking the ground under
+the road surface in ``_roadsink`` and geometry (``build_road_meshes``) in ``_roadmesh``;
+see their docstrings for the method.
 """
 
 from __future__ import annotations
@@ -34,11 +35,16 @@ from saearth.generate._roadgrade import (
     sample_triangles,
 )
 from saearth.generate._roadmesh import (
+    DECK_DEPTH_M,
     ROAD_LIFT_M,
+    SKIRT_DEPTH_M,
     RoadMeshes,
     RoadTileMesh,
     build,
+    surface_pieces,
+    surface_triangles,
 )
+from saearth.generate._roadsink import sink
 from saearth.model.coords import CORE_HALF_M, TILE_M
 from saearth.model.roadgraph import (
     CLASS_DEFAULTS,
@@ -50,8 +56,11 @@ from saearth.model.roadgraph import (
 )
 
 __all__ = [
+    "DECK_DEPTH_M",
     "GRADE_SIGMA_M",
+    "ROAD_CLEARANCE_M",
     "ROAD_LIFT_M",
+    "SKIRT_DEPTH_M",
     "CleanResult",
     "CleanupStep",
     "EdgeProfile",
@@ -66,6 +75,7 @@ __all__ = [
     "keep_largest_component",
     "merge_close_junctions",
     "split_carriageways",
+    "surface_clearance",
     "terrain_height",
     "trim_dead_ends",
 ]
@@ -621,6 +631,10 @@ def clean_graph(graph: RoadGraph, *, right_hand: bool = True) -> CleanResult:
 # --------------------------------------------------------------------------------------
 
 
+ROAD_CLEARANCE_M = 0.05
+"""Recommended ``road_clearance_m``: the terrain mesh at least 5 cm under the road."""
+
+
 def grade_terrain(
     heights: NDArray[np.floating],
     spacing: float,
@@ -628,6 +642,9 @@ def grade_terrain(
     graph: RoadGraph,
     *,
     cover_cells: bool = True,
+    road_clearance_m: float | None = None,
+    lift: float = ROAD_LIFT_M,
+    decks: bool = True,
 ) -> GradeResult:
     """A new height grid with a bed under every vehicle road, plus per-edge profiles.
 
@@ -635,24 +652,100 @@ def grade_terrain(
     (row south to north, col west to east, as ``saearth.generate.heightgrid``). Only
     vehicle edges of ``graph`` are used. The input array is not modified. See
     ``saearth.generate._roadgrade`` for the method.
+
+    With ``road_clearance_m`` the graded grid is then sunk wherever needed so the
+    terrain mesh (each cell split along its south-west to north-east diagonal) lies at
+    least that far below every triangle of the road surface that ``build_road_meshes``
+    will draw with the same ``lift`` and ``decks`` (exact, see
+    ``saearth.generate._roadsink``). Pair it with skirts in ``build_road_meshes`` so
+    the lowered ground never shows as a gap under the road edges.
     """
-    return grade(heights, spacing, origin, graph, cover_cells=cover_cells)
+    result = grade(heights, spacing, origin, graph, cover_cells=cover_cells)
+    if road_clearance_m is None:
+        return result
+    if road_clearance_m < 0:
+        raise ValueError(f"road_clearance_m must be >= 0: {road_clearance_m}")
+    pieces, _ = surface_pieces(graph, result, lift=lift, decks=decks)
+    h = np.asarray(result.heights, dtype=np.float64)
+    spec = GridSpec(float(spacing), float(origin[0]), float(origin[1]), h.shape[0], h.shape[1])
+    sunk = sink(h, spec, surface_triangles(pieces), road_clearance_m)
+    drop = h - sunk
+    base = np.asarray(heights, dtype=np.float64)
+    diff = sunk - base
+    return replace(
+        result,
+        heights=sunk.astype(np.float32),
+        clearance_m=float(road_clearance_m),
+        lift_m=float(lift),
+        max_sink_m=float(drop.max()) if drop.size else 0.0,
+        sunk_cells=int(np.count_nonzero(drop)),
+        max_raise_m=float(max(diff.max(), 0.0)),
+        max_cut_m=float(max(-diff.min(), 0.0)),
+        changed_cells=int(np.count_nonzero(diff)),
+    )
 
 
 def build_road_meshes(
     graph: RoadGraph,
     grade_result: GradeResult,
     *,
-    lift: float = ROAD_LIFT_M,
+    lift: float | None = None,
     tile_m: float = TILE_M,
     extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
+    skirts: bool = True,
+    decks: bool = True,
 ) -> RoadMeshes:
     """Road surface triangles per tile from the vehicle edges and their graded profiles.
 
-    Bridges and tunnels are left out (listed in ``excluded``). Each tile converts to a
-    ``TriMesh`` with ``TriMesh(**mesh.trimesh_fields(origin))``.
+    ``lift`` defaults to the lift ``grade_terrain`` sank the ground for (else
+    ``ROAD_LIFT_M``). With ``skirts`` every outer road edge gets a vertical skirt down to
+    ``SKIRT_DEPTH_M`` below the lowest terrain along it, in the same tile meshes. With
+    ``decks`` bridge edges become a plain slab in ``RoadMeshes.decks``; tunnels are
+    always left out (listed in ``excluded``). Each tile converts to a ``TriMesh`` with
+    ``TriMesh(**mesh.trimesh_fields(origin))``.
     """
-    return build(graph, grade_result, lift=lift, tile_m=tile_m, extent=extent)
+    if lift is None:
+        lift = grade_result.lift_m if grade_result.lift_m is not None else ROAD_LIFT_M
+    return build(
+        graph, grade_result, lift=lift, tile_m=tile_m, extent=extent, skirts=skirts, decks=decks
+    )
+
+
+def surface_clearance(
+    grade_result: GradeResult,
+    meshes: RoadMeshes,
+    *,
+    density: int = 4,
+    decks: bool = False,
+) -> NDArray[np.float64]:
+    """Road surface height minus terrain-mesh height at every road vertex and at a
+    barycentric lattice of points inside every road triangle (``density`` steps per
+    side). Vertical skirt triangles are left out. Negative means the road is buried."""
+    h = np.asarray(grade_result.heights, dtype=np.float64)
+    spec = GridSpec(grade_result.spacing, *grade_result.origin, h.shape[0], h.shape[1])
+    lattice = (
+        np.array(
+            [(i, j, density - i - j) for i in range(density + 1) for j in range(density + 1 - i)],
+            dtype=np.float64,
+        )
+        / density
+    )
+    parts = list(meshes.tiles.values()) + (list(meshes.decks.values()) if decks else [])
+    out: list[NDArray[np.float64]] = []
+    for tile in parts:
+        tri = tile.positions[tile.triangles]
+        a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
+        area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+        tri = tri[area > 1e-9]
+        pts = np.einsum("kv,tvd->tkd", lattice, tri).reshape(-1, 3)
+        x1 = spec.x0 + (spec.cols - 1) * spec.spacing
+        y1 = spec.y0 + (spec.rows - 1) * spec.spacing
+        inside = (
+            (pts[:, 0] >= spec.x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= spec.y0) & (pts[:, 1] <= y1)
+        )
+        pts = pts[inside]
+        out.append(pts[:, 2] - sample_triangles(h, spec, pts[:, 0], pts[:, 1]))
+    return np.concatenate(out) if out else np.zeros(0)
 
 
 def terrain_height(

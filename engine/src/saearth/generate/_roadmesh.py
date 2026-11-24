@@ -24,6 +24,15 @@ neighbouring branches):
 - a node joining two ribbons of equal width that turn by less than
   ``CONTINUATION_MAX_DEG`` is a plain joint: both ribbons end on one shared mitre.
 
+Skirts: every outer edge of the surface gets a vertical skirt, facing outward, from the
+edge down to ``SKIRT_DEPTH_M`` below the lowest terrain-mesh height along it, so where
+the ground was sunk under the road (``grade_terrain(road_clearance_m=...)``) or falls
+away beside it no gap shows under the road edge.
+
+Bridge decks: bridge edges are ribbons on their straight abutment-to-abutment profile,
+joined to the approaches like any edge, and come out separately (``RoadMeshes.decks``) as
+a plain slab: top, outward fascia and a downward-facing underside ``DECK_DEPTH_M`` lower.
+
 Tiles: every triangle is clipped against the tile lines (columns first, then rows).
 Cut points are interpolated between the edge's endpoints in a canonical (sorted) order,
 so both sides of a tile line get bit-identical vertices. Triangles are counter-clockwise
@@ -33,14 +42,15 @@ seen from above (normals up), as ``saearth.writers.mesh.TriMesh`` expects.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from saearth.generate._roadgrade import BRANCH_M, EdgeProfile, GradeResult, outward
+from saearth.generate._roadgrade import BRANCH_M, EdgeProfile, GradeResult, GridSpec, outward
+from saearth.generate._roadsink import min_along
 from saearth.model.coords import CORE_HALF_M, TILE_M
 from saearth.model.roadgraph import RoadEdge, RoadGraph
 
@@ -56,6 +66,11 @@ MAX_SETBACK_M = 40.0
 SETBACK_EDGE_FRACTION = 0.45
 SECTOR_SHARE = 0.45
 MAX_SECTOR_DEG = 60.0
+SKIRT_DEPTH_M = 0.25
+"""Skirts reach this far below the lowest terrain along their edge."""
+DECK_DEPTH_M = 1.0
+"""Bridge decks are drawn as a slab this thick (top, fascia, underside)."""
+SKIRT_SHADE = 0.8
 UV_PER_WIDTH = True
 """v runs along the road in units of the road width (a square texture repeats once per
 width); u is 0 on the left edge and 1 on the right."""
@@ -131,13 +146,19 @@ class RoadMeshes:
     """Tile index -> mesh: row-major from the south-west corner of ``extent``, which is
     ``saearth.model.coords.tile_index`` numbering for the default core extent."""
     excluded: tuple[tuple[str, str], ...]
-    """(edge id, reason) for vehicle edges not meshed (bridges, tunnels)."""
+    """(edge id, reason) for vehicle edges not meshed (tunnels; bridges without decks)."""
     junctions: int
     joints: int
     setbacks_capped: int
     """Junction branches whose setback hit a cap (their ribbons may overlap)."""
     triangles_dropped: int
     """Degenerate or downward-facing triangles left out."""
+    decks: Mapping[int, RoadTileMesh] = field(default_factory=dict)
+    """Bridge decks per tile, kept apart so the caller can tell them from the ground
+    road: a plain slab (top on the straight abutment-to-abutment profile, fascia and
+    underside ``DECK_DEPTH_M`` lower). No railings, no supports."""
+    skirt_triangles: int = 0
+    """Vertical triangles hanging from the outer road edges down into the terrain."""
     method: str = "angle-ordered fan"
 
 
@@ -147,6 +168,7 @@ class _Piece:
     uvs: F64
     color: Rgba
     triangles: NDArray[np.int64]
+    deck: bool = False
 
 
 @dataclass
@@ -193,14 +215,10 @@ def _point_at(prof: EdgeProfile, s: float) -> tuple[F64, F64]:
     return np.array([x, y]), d / n if n > 0 else np.array([1.0, 0.0])
 
 
-def build(
-    graph: RoadGraph,
-    grade: GradeResult,
-    *,
-    lift: float = ROAD_LIFT_M,
-    tile_m: float = TILE_M,
-    extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
-) -> RoadMeshes:
+def surface_pieces(
+    graph: RoadGraph, grade: GradeResult, *, lift: float, decks: bool
+) -> tuple[list[_Piece], _Stats]:
+    """Ribbons and junction fills: the road surface top, before tiling."""
     stats = _Stats()
     edges: dict[str, RoadEdge] = {}
     for e in graph.edges:
@@ -209,8 +227,8 @@ def build(
         prof = grade.profiles.get(e.id)
         if prof is None:
             stats.excluded.append((e.id, "no profile (not in the graded graph)"))
-        elif prof.kind == "bridge":
-            stats.excluded.append((e.id, "bridge: deck is a later stage"))
+        elif prof.kind == "bridge" and not decks:
+            stats.excluded.append((e.id, "bridge: decks not requested"))
         elif prof.kind == "tunnel":
             stats.excluded.append((e.id, "tunnel: unsupported"))
         else:
@@ -242,20 +260,182 @@ def build(
             if piece is not None:
                 pieces.append(piece)
 
-    ribbon_pieces = [
-        _ribbon(edges[eid], profiles[eid], ends[(eid, True)], ends[(eid, False)], lift, stats)
-        for eid in sorted(edges)
-    ]
-    all_pieces = [p for p in ribbon_pieces if p is not None] + pieces
-    tiles = _tile(all_pieces, tile_m, extent, stats)
+    ribbons: list[_Piece] = []
+    for eid in sorted(edges):
+        piece = _ribbon(
+            edges[eid], profiles[eid], ends[(eid, True)], ends[(eid, False)], lift, stats
+        )
+        if piece is not None:
+            piece.deck = profiles[eid].kind == "bridge"
+            ribbons.append(piece)
+    return ribbons + pieces, stats
+
+
+def surface_triangles(pieces: list[_Piece]) -> F64:
+    """All top-surface triangles (ground road and decks) as an (n, 3, 3) array."""
+    blocks = [p.positions[p.triangles] for p in pieces]
+    return np.concatenate(blocks) if blocks else np.zeros((0, 3, 3))
+
+
+def build(
+    graph: RoadGraph,
+    grade: GradeResult,
+    *,
+    lift: float = ROAD_LIFT_M,
+    tile_m: float = TILE_M,
+    extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
+    skirts: bool = True,
+    decks: bool = True,
+) -> RoadMeshes:
+    pieces, stats = surface_pieces(graph, grade, lift=lift, decks=decks)
+    road = [p for p in pieces if not p.deck]
+    deck = [p for p in pieces if p.deck]
+    road_builders = _tile(road, tile_m, extent, stats)
+    deck_builders = _tile(deck, tile_m, extent, stats)
+    for builder in deck_builders.values():
+        builder.underside(DECK_DEPTH_M)
+    skirt_count = 0
+    if skirts or deck:
+        a, b, color, is_deck = _boundary_edges(pieces)
+        if skirts and grade.spacing > 0:
+            h = np.asarray(grade.heights, dtype=np.float64)
+            spec = GridSpec(grade.spacing, grade.origin[0], grade.origin[1], h.shape[0], h.shape[1])
+
+            def ground(p: F64, q: F64) -> F64:
+                out: F64 = min_along(h, spec, p, q) - SKIRT_DEPTH_M
+                return out
+
+            sel = ~is_deck
+            skirt_count = _hang(road_builders, a[sel], b[sel], color[sel], ground, tile_m, extent)
+        if deck:
+
+            def slab(p: F64, q: F64) -> F64:
+                out: F64 = np.full(p.shape[0], -np.inf)
+                return out
+
+            _hang(deck_builders, a[is_deck], b[is_deck], color[is_deck], slab, tile_m, extent)
     return RoadMeshes(
-        tiles=tiles,
+        tiles=_finish(road_builders),
         excluded=tuple(sorted(stats.excluded)),
         junctions=stats.junctions,
         joints=stats.joints,
         setbacks_capped=stats.capped,
         triangles_dropped=stats.dropped,
+        decks=_finish(deck_builders),
+        skirt_triangles=skirt_count,
     )
+
+
+def _finish(builders: dict[int, _TileBuilder]) -> dict[int, RoadTileMesh]:
+    out: dict[int, RoadTileMesh] = {}
+    for key in sorted(builders):
+        mesh = builders[key].finish(key)
+        if mesh is not None:
+            out[key] = mesh
+    return out
+
+
+def _boundary_edges(
+    pieces: list[_Piece],
+) -> tuple[F64, F64, NDArray[np.uint8], NDArray[np.bool_]]:
+    """Directed outer edges of the whole surface (interior on the left): start, end,
+    colour and whether the edge belongs to a deck. An edge shared by two triangles, in
+    one piece or in two (a ribbon end and its junction fill), is not outer."""
+    starts, ends, colors, decks = [], [], [], []
+    for piece in pieces:
+        tri = piece.positions[piece.triangles]
+        n = tri.shape[0]
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            starts.append(tri[:, i])
+            ends.append(tri[:, j])
+            colors.append(np.tile(np.array(piece.color, dtype=np.uint8), (n, 1)))
+            decks.append(np.full(n, piece.deck))
+    if not starts:
+        empty = np.zeros((0, 3))
+        return empty, empty, np.zeros((0, 4), np.uint8), np.zeros(0, bool)
+    a = np.concatenate(starts)
+    b = np.concatenate(ends)
+    ka = np.round(a * 1e5).astype(np.int64)
+    kb = np.round(b * 1e5).astype(np.int64)
+    diff = ka - kb
+    first = np.where(diff[:, 0] != 0, diff[:, 0], np.where(diff[:, 1] != 0, diff[:, 1], diff[:, 2]))
+    swap = first > 0
+    key = np.where(swap[:, None], np.hstack([kb, ka]), np.hstack([ka, kb]))
+    _, inverse, counts = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    outer = counts[inverse.ravel()] == 1
+    return a[outer], b[outer], np.concatenate(colors)[outer], np.concatenate(decks)[outer]
+
+
+def _hang(
+    builders: dict[int, _TileBuilder],
+    a: F64,
+    b: F64,
+    color: NDArray[np.uint8],
+    bottom: Callable[[F64, F64], F64],
+    tile_m: float,
+    extent: tuple[float, float],
+) -> int:
+    """Vertical quads below outer edges, split at tile lines. ``bottom(p, q)`` gives each
+    sub-segment's lowest skirt height; -inf means ``DECK_DEPTH_M`` below the edge."""
+    if a.shape[0] == 0:
+        return 0
+    lo, hi = extent
+    per_side = round((hi - lo) / tile_m)
+    n_edges = a.shape[0]
+    owner_parts = [np.arange(n_edges), np.arange(n_edges)]
+    t_parts = [np.zeros(n_edges), np.ones(n_edges)]
+    for axis in (0, 1):
+        fa = (a[:, axis] - lo) / tile_m
+        fb = (b[:, axis] - lo) / tile_m
+        k0 = np.floor(np.minimum(fa, fb)).astype(np.int64) + 1
+        k1 = np.ceil(np.maximum(fa, fb)).astype(np.int64) - 1
+        counts = np.maximum(k1 - k0 + 1, 0)
+        owner = np.repeat(np.arange(n_edges), counts)
+        starts = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
+        k = k0[owner] + np.arange(int(counts.sum())) - np.repeat(starts, counts)
+        owner_parts.append(owner)
+        t_parts.append((k - fa[owner]) / (fb[owner] - fa[owner]))
+    owner = np.concatenate(owner_parts)
+    t = np.clip(np.concatenate(t_parts), 0.0, 1.0)
+    order = np.lexsort((t, owner))
+    owner, t = owner[order], t[order]
+    same = owner[1:] == owner[:-1]
+    o = owner[:-1][same]
+    t0, t1 = t[:-1][same], t[1:][same]
+    keep = t1 - t0 > 1e-9
+    o, t0, t1 = o[keep], t0[keep], t1[keep]
+    p = a[o] + t0[:, None] * (b[o] - a[o])
+    q = a[o] + t1[:, None] * (b[o] - a[o])
+    mid = (p + q) / 2
+    inside = (mid[:, 0] >= lo) & (mid[:, 0] <= hi) & (mid[:, 1] >= lo) & (mid[:, 1] <= hi)
+    o, p, q, mid = o[inside], p[inside], q[inside], mid[inside]
+    if o.size == 0:
+        return 0
+    z_bot = bottom(p[:, :2], q[:, :2])
+    top_low = np.minimum(p[:, 2], q[:, 2])
+    z_bot = np.where(np.isneginf(z_bot), top_low - DECK_DEPTH_M, np.minimum(z_bot, top_low))
+    useful = top_low - z_bot > 1e-3
+    o, p, q, mid, z_bot = o[useful], p[useful], q[useful], mid[useful], z_bot[useful]
+    col = np.clip(np.floor((mid[:, 0] - lo) / tile_m), 0, per_side - 1).astype(np.int64)
+    row = np.clip(np.floor((mid[:, 1] - lo) / tile_m), 0, per_side - 1).astype(np.int64)
+    tile = row * per_side + col
+    factor = np.array([SKIRT_SHADE, SKIRT_SHADE, SKIRT_SHADE, 1.0])
+    shade = np.round(color[o].astype(np.float64) * factor).astype(np.uint8)
+    count = 0
+    for key in np.unique(tile):
+        m = tile == key
+        n = int(m.sum())
+        pa, pb = p[m], q[m]
+        za = np.column_stack([pa[:, :2], z_bot[m]])
+        zb = np.column_stack([pb[:, :2], z_bot[m]])
+        pos = np.stack([pa, pb, zb, za], axis=1).reshape(-1, 3)
+        uv = np.tile(np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]), (n, 1))
+        cols = np.repeat(shade[m], 4, axis=0)
+        base = np.arange(n, dtype=np.int64)[:, None] * 4
+        tris = np.concatenate([base + np.array([0, 2, 1]), base + np.array([0, 3, 2])])
+        builders.setdefault(int(key), _TileBuilder()).add_arrays(pos, uv, cols, tris)
+        count += 2 * n
+    return count
 
 
 # --------------------------------------------------------------------------------------
@@ -547,6 +727,38 @@ class _TileBuilder:
         self.tri.append(inverse.reshape(-1, 3).astype(np.int64) + self.count)
         self.count += used.size
 
+    def add_arrays(
+        self, pos: F64, uv: F64, col: NDArray[np.uint8], tris: NDArray[np.int64]
+    ) -> None:
+        self.pos.append(pos)
+        self.uv.append(uv)
+        self.col.append(col)
+        self.tri.append(tris.astype(np.int64) + self.count)
+        self.count += pos.shape[0]
+
+    def underside(self, depth: float) -> None:
+        """Add a copy of everything so far, ``depth`` lower and facing down."""
+        self._flush_loose()
+        if not self.pos:
+            return
+        pos = np.concatenate(self.pos) - np.array([0.0, 0.0, depth])
+        uv = np.concatenate(self.uv)
+        col = np.concatenate(self.col)
+        tris = np.concatenate(self.tri)[:, ::-1]
+        self.add_arrays(pos, uv, col, tris)
+
+    def _flush_loose(self) -> None:
+        if not self.loose_pos:
+            return
+        arr = np.array(self.loose_pos, dtype=np.float64)
+        tris = np.array(self.loose_tri, dtype=np.int64).reshape(-1, 3)
+        cols = np.array(self.loose_col, dtype=np.uint8)
+        self.loose = {}
+        self.loose_pos = []
+        self.loose_col = []
+        self.loose_tri = []
+        self.add_arrays(arr[:, :3], arr[:, 3:5], cols, tris)
+
     def add_loose(self, poly: list[_Vert], color: Rgba) -> None:
         ids = []
         for v in poly:
@@ -557,7 +769,9 @@ class _TileBuilder:
                 self.loose_col.append(color)
             ids.append(self.loose[key])
         for k in range(1, len(ids) - 1):
-            self.loose_tri.append((ids[0], ids[k], ids[k + 1]))
+            tri = (ids[0], ids[k], ids[k + 1])
+            if len(set(tri)) == 3:
+                self.loose_tri.append(tri)
 
     def finish(self, tile: int) -> RoadTileMesh | None:
         pos = list(self.pos)
@@ -579,7 +793,7 @@ class _TileBuilder:
 
 def _tile(
     pieces: list[_Piece], tile_m: float, extent: tuple[float, float], stats: _Stats
-) -> dict[int, RoadTileMesh]:
+) -> dict[int, _TileBuilder]:
     lo, hi = extent
     per_side = round((hi - lo) / tile_m)
     if abs(per_side * tile_m - (hi - lo)) > 1e-6:
@@ -618,12 +832,7 @@ def _tile(
                     poly = _clip(_clip(strip, 1, y_lo, True), 1, y_hi, False)
                     if len(poly) >= 3 and _area2(poly) > 1e-9:
                         builder(col, row).add_loose(poly, piece.color)
-    out: dict[int, RoadTileMesh] = {}
-    for key in sorted(builders):
-        mesh = builders[key].finish(key)
-        if mesh is not None:
-            out[key] = mesh
-    return out
+    return builders
 
 
 def _area2(poly: list[_Vert]) -> float:

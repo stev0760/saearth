@@ -10,6 +10,7 @@ import pytest
 from numpy.typing import NDArray
 
 from saearth.generate.roads import (
+    DECK_DEPTH_M,
     ROAD_LIFT_M,
     RoadMeshes,
     build_road_meshes,
@@ -41,7 +42,7 @@ def mesh_for(nodes: dict[str, tuple[float, float]], edges: list[RoadEdge], **kw:
     g = RoadGraph(tuple(RoadNode(k, x, y) for k, (x, y) in nodes.items()), tuple(edges))
     h = np.full((49, 49), GROUND, dtype=np.float32)
     res = grade_terrain(h, 25.0, (-600.0, -600.0), g)
-    return build_road_meshes(g, res, **kw)
+    return build_road_meshes(g, res, **{"skirts": False, **kw})
 
 
 def star(
@@ -167,7 +168,7 @@ def test_ribbon_follows_profile_heights() -> None:
     gx, _ = np.meshgrid(axis, axis)
     h = (100.0 + 0.1 * gx).astype(np.float32)
     res = grade_terrain(h, 25.0, (-600.0, -600.0), g)
-    m = build_road_meshes(g, res)
+    m = build_road_meshes(g, res, skirts=False)
     prof = res.profiles["road"]
     for t in m.tiles.values():
         expected = np.interp(t.positions[:, 0], prof.xy[:, 0], prof.z) + ROAD_LIFT_M
@@ -233,8 +234,19 @@ def test_bridges_and_tunnels_are_excluded() -> None:
         edge("foot", "w", "e", [nodes["w"], (0.0, 50.0), nodes["e"]], mode="pedestrian"),
     ]
     m = mesh_for(nodes, edges)
-    assert [e for e, _ in m.excluded] == ["bridge", "east"]
+    assert [e for e, _ in m.excluded] == ["east"]
     assert signed_areas(all_triangles(m)).sum() == pytest.approx(150.0 * 6.0)
+    # The bridge is a slab in its own meshes: top on the deck profile, underside
+    # DECK_DEPTH_M lower facing down, fascia between.
+    deck = np.concatenate([d.positions[d.triangles] for d in m.decks.values()])
+    areas = signed_areas(deck)
+    assert areas[areas > 0].sum() == pytest.approx(100.0 * 6.0)
+    assert -areas[areas < 0].sum() == pytest.approx(100.0 * 6.0)
+    assert deck[:, :, 2].max() == pytest.approx(GROUND + ROAD_LIFT_M)
+    assert deck[:, :, 2].min() == pytest.approx(GROUND + ROAD_LIFT_M - DECK_DEPTH_M)
+    no_decks = mesh_for(nodes, edges, decks=False)
+    assert [e for e, _ in no_decks.excluded] == ["bridge", "east"]
+    assert not no_decks.decks
 
 
 def test_converts_to_trimesh() -> None:

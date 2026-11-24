@@ -3,6 +3,7 @@
 
     python tools/dev.py workcopy create           copy the SA install into the work copy
     python tools/dev.py workcopy status           show what is set up
+    python tools/dev.py workcopy modloader <dir>  install ModLoader from an extracted release
     python tools/dev.py workcopy spike <name>     install local/spikes/<name> and launch
     python tools/dev.py workcopy spike <name> --no-launch
     python tools/dev.py workcopy clean            remove every installed spike folder
@@ -95,6 +96,20 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_modloader(args: argparse.Namespace) -> int:
+    source = Path(args.folder).resolve()
+    asi = source / "modloader.asi"
+    data = source / "modloader"
+    if not asi.is_file() or not data.is_dir():
+        sys.exit(f"Not an extracted ModLoader release (modloader.asi + modloader/): {source}")
+    copy = work_copy()
+    shutil.copy2(asi, copy / asi.name)
+    # Existing mods and settings in the work copy's modloader folder are kept.
+    shutil.copytree(data, copy / data.name, dirs_exist_ok=True)
+    print(f"Installed ModLoader into {copy}")
+    return 0
+
+
 def cmd_spike(args: argparse.Namespace) -> int:
     source = (SPIKES / args.name).resolve()
     if source.parent != SPIKES.resolve() or not source.is_dir():
@@ -162,6 +177,9 @@ def main() -> int:
         handler=cmd_create
     )
     commands.add_parser("status", help="show what is set up").set_defaults(handler=cmd_status)
+    modloader = commands.add_parser("modloader", help="install ModLoader into the work copy")
+    modloader.add_argument("folder", help="extracted ModLoader release folder")
+    modloader.set_defaults(handler=cmd_modloader)
     spike = commands.add_parser("spike", help="install a spike folder and launch the game")
     spike.add_argument("name", help="folder name under local/spikes/")
     spike.add_argument("--no-launch", action="store_true", help="install only")

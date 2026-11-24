@@ -106,18 +106,29 @@ def task_test(args: argparse.Namespace) -> int:
     return venv_run(["-m", "pytest", *args.rest], ENGINE)
 
 
+def ruff(*arguments: str) -> int:
+    """Run ruff over the engine, then over the dev scripts with the same settings."""
+    scripts = [
+        f"--config={ENGINE / 'pyproject.toml'}",
+        str(ROOT / "tools"),
+        str(PLUGIN / "build.py"),
+    ]
+    code = venv_run(["-m", "ruff", *arguments, "."], ENGINE)
+    return venv_run(["-m", "ruff", *arguments, *scripts], ROOT) or code
+
+
 def task_lint(args: argparse.Namespace) -> int:
     """Lint and check formatting."""
     del args
-    code = venv_run(["-m", "ruff", "check", "."], ENGINE)
-    return venv_run(["-m", "ruff", "format", "--check", "."], ENGINE) or code
+    code = ruff("check")
+    return ruff("format", "--check") or code
 
 
 def task_fmt(args: argparse.Namespace) -> int:
-    """Format the engine and apply safe lint fixes."""
+    """Format the code and apply safe lint fixes."""
     del args
-    code = venv_run(["-m", "ruff", "format", "."], ENGINE)
-    return venv_run(["-m", "ruff", "check", "--fix", "."], ENGINE) or code
+    code = ruff("format")
+    return ruff("check", "--fix") or code
 
 
 def task_typecheck(args: argparse.Namespace) -> int:

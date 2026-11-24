@@ -1,0 +1,50 @@
+# Seed corrections and additions for the stock model catalogue.
+# Format and merge rules: README.md in this folder. Names and tags only.
+#
+# Every line below was checked against the evidence in a locally built catalogue:
+# orthographic renders (top, front, side) of the model, its collision surfaces, its
+# IDE flags and how often the stock map places it. Checked 2026-11-24 against the
+# PC 1.0 US data. Do not add lines that nobody has checked.
+
+# --- small-town houses (country, south-west towns); reused several times in the stock map
+swburbhaus01        kind=building use=residential whole=whole style=country tags=single_storey,pitched_roof,house_on_lot,suburban note="one-storey house on a 30 x 25 m lot"
+swburbhaus03        kind=building use=residential whole=whole style=country tags=single_storey,pitched_roof,house_on_lot,suburban note="one-storey house on a 30 x 25 m lot"
+sw_woodhaus01a      kind=building use=residential whole=block style=country tags=pitched_roof,house_on_lot,outbuilding note="house and a second building on one 25 x 25 m lot"
+sw_woodhaus02       kind=building use=residential whole=block style=country tags=pitched_roof,house_on_lot,outbuilding note="two gabled buildings on one 25 x 25 m lot"
+sw_woodhaus04       kind=building use=residential whole=block style=country tags=pitched_roof,house_on_lot,outbuilding note="two gabled buildings on one 25 x 25 m lot"
+conhoos3            kind=building use=residential whole=whole style=country tags=single_storey,low_pitched_roof
+box_hse_05_SFXRF    kind=building use=residential whole=whole style=sf tags=flat_roof,box
+
+# --- other whole buildings
+CE_bigbarn07        kind=building use=industrial whole=whole style=country tags=barn,pitched_roof,agricultural
+rdwarhus            kind=building use=industrial whole=whole style=la tags=warehouse,pitched_roof note="name reads war(e)hus: a warehouse, not a house"
+gen_whouse01_SFSe   kind=building use=industrial whole=whole style=sf tags=warehouse,flat_roof
+des_baitshop        kind=building use=commercial whole=whole style=country tags=small_shop,pitched_roof,rooftop_sign
+ros_townhall        kind=building use=civic whole=whole style=country tags=town_hall,cupola
+sw_church01         kind=building use=civic whole=whole style=country tags=church,steeple note="church with a steeple on a large lot; the lot pieces lower its structure fill"
+
+# --- corrections of the automatic pass
+vgnhsegate02        kind=street_furniture subtype=wall tags=gateway note="crenellated wall with arched gateways; the hse in the name misleads"
+firscape_sfw03      kind=building_part subtype=fire_escape note="fire escape stairs; fir in the name is not a tree"
+shabbyhouse11_lvs   kind=building_part subtype=wall note="a 30 m long, 1 m high wall piece of a house lot"
+vrockglass          kind=building_part subtype=glass note="thin glass panels of a building; rock in the name is not a rock"
+bollardlight        kind=street_furniture subtype=bollard tags=light note="hexagonal bollard light; its collision uses the hydrant surface"
+
+# --- trees
+veg_tree3           kind=tree subtype=deciduous tags=broadleaf
+sm_bevhiltree       kind=tree subtype=deciduous tags=broadleaf,round_crown
+sm_veg_tree4        kind=tree subtype=deciduous tags=broadleaf,street_tree,tree_guard
+Elmred_PO           kind=tree subtype=deciduous tags=sapling
+pinetree08          kind=tree subtype=conifer tags=pine
+veg_palm04          kind=tree subtype=palm note="palm flag in the IDE, palm texture archive"
+
+# --- street furniture
+lamppost1           kind=street_furniture subtype=lamp tags=cobra_head
+Streetlamp2         kind=street_furniture subtype=lamp tags=double_globe,decorative
+trafficlight1       kind=street_furniture subtype=traffic_light tags=mast_arm
+CJ_TRAFFIC_LIGHT5   kind=street_furniture subtype=traffic_light tags=pole_mounted,with_street_light
+BinNt05_LA          kind=street_furniture subtype=bin tags=dumpster
+fire_hydrant        kind=street_furniture subtype=hydrant
+parkbench1          kind=street_furniture subtype=bench tags=wooden
+postbox1            kind=street_furniture subtype=mailbox tags=us_mailbox
+newstandnew5        kind=street_furniture subtype=newsstand tags=newspaper_box

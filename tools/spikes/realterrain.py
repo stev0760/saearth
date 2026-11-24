@@ -31,9 +31,11 @@ from rwfury import Col, ColBounds, ColModel
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emptyworld
 import ring
+from saearth.fetch.buildings import buildings_bbox, fetch_buildings
 from saearth.fetch.dem import fetch_dem
 from saearth.fetch.roads import fetch_roads, roads_bbox
 from saearth.fetch.water import fetch_water
+from saearth.generate import buildings as gbuildings
 from saearth.generate import pathnodes
 from saearth.generate import water as gwater
 from saearth.generate.heightgrid import grid_bbox, sample_heights
@@ -46,6 +48,7 @@ from saearth.generate.roads import (
 )
 from saearth.library import Recipe
 from saearth.model import coords
+from saearth.model.buildings import build_buildings
 from saearth.model.coords import LocalFrame
 from saearth.model.roadgraph import RoadGraph, build_graph
 from saearth.scm.minimal import write_minimal_scm
@@ -381,6 +384,83 @@ def bounds_only(
     )
 
 
+def building_part(tile_mesh, shift) -> TriMesh:
+    """A building tile mesh shifted to the tile origin, colours at game brightness (grey
+    for collision, which has none)."""
+    fields = tile_mesh.trimesh_fields(shift)
+    colours = fields.get("colors") or [(128, 128, 128, 255)] * len(fields["positions"])
+    return TriMesh(
+        positions=fields["positions"],
+        triangles=fields["triangles"],
+        colors=[
+            (int(r * BRIGHTNESS), int(g * BRIGHTNESS), int(b * BRIGHTNESS), a)
+            for r, g, b, a in colours
+        ],
+    )
+
+
+def building_shots_for(meshes, building_set, graph, graded, ground, datum: float) -> list[str]:
+    """A street view down the best road through the densest tile (most buildings), an
+    oblique view over that tile, and one over the largest campus outline in the data."""
+    counts: dict[int, int] = {}
+    for standing in meshes.standing:
+        counts[standing.tile] = counts.get(standing.tile, 0) + 1
+    dense = max(sorted(counts), key=lambda k: counts[k])
+    box = coords.tile_bounds(dense)
+    cx, cy = (box.min_x + box.max_x) / 2, (box.min_y + box.max_y) / 2
+    shots = []
+    rank = {"primary": 0, "secondary": 1, "tertiary": 2, "unclassified": 3, "residential": 4}
+    best = None
+    if graph is not None and graded is not None:
+        for edge in graph.edges:
+            profile = graded.profiles.get(edge.id)
+            if edge.highway not in rank or profile is None or edge.bridge:
+                continue
+            xy = profile.xy
+            inside = np.nonzero(
+                (xy[:, 0] >= box.min_x)
+                & (xy[:, 0] <= box.max_x)
+                & (xy[:, 1] >= box.min_y)
+                & (xy[:, 1] <= box.max_y)
+            )[0]
+            if inside.size < 20 or inside[0] + 30 >= len(xy):
+                continue
+            key = (rank[edge.highway], -int(inside.size), edge.id)
+            if best is None or key < best[0]:
+                best = (key, profile, int(inside[0]))
+    if best is not None:
+        _, profile, here = best
+        ahead = min(here + 40, len(profile.xy) - 1)
+        x, y = (float(v) for v in profile.xy[here])
+        ax, ay = (float(v) for v in profile.xy[ahead])
+        z, az = float(profile.z[here]) - datum, float(profile.z[ahead]) - datum
+        shots.append(f"main_street {x:.1f} {y:.1f} {z + 2:.1f} {ax:.1f} {ay:.1f} {az + 3:.1f}")
+        shots.append(f"probe main_street {x:.1f} {y:.1f} {z + 4:.1f}")
+    else:
+        z = ground(cx, cy)
+        shots.append(
+            f"main_street {cx - 100:.1f} {cy:.1f} {z + 2:.1f} {cx + 100:.1f} {cy:.1f} {z + 3:.1f}"
+        )
+    z = ground(cx, cy)
+    shots.append(
+        f"town_oblique {cx - 180:.1f} {cy - 180:.1f} {z + 120:.1f} {cx:.1f} {cy:.1f} {z:.1f}"
+    )
+
+    def area(ring) -> float:
+        x, y = ring[:, 0], ring[:, 1]
+        return abs(float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))) / 2
+
+    campuses = sorted(building_set.campuses, key=lambda c: (-sum(area(r) for r in c.rings), c.id))
+    if campuses:
+        ring = max(campuses[0].rings, key=area)
+        ux, uy = (float(v) for v in ring.mean(axis=0))
+        ux = min(max(ux, -coords.CORE_HALF_M + 300), coords.CORE_HALF_M - 300)
+        uy = min(max(uy, -coords.CORE_HALF_M + 300), coords.CORE_HALF_M - 300)
+        z = ground(ux, uy)
+        shots.append(f"campus {ux:.1f} {uy - 280:.1f} {z + 150:.1f} {ux:.1f} {uy:.1f} {z:.1f}")
+    return shots
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build the real-terrain spike folder.")
     parser.add_argument("recipe", nargs="?", type=Path, default=DEFAULT_RECIPE)
@@ -389,6 +469,7 @@ def main() -> int:
     parser.add_argument("--roads", action="store_true", help="grade, draw and path the roads")
     parser.add_argument("--no-paths", action="store_true", help="with --roads: no traffic paths")
     parser.add_argument("--water", action="store_true", help="rivers and lakes with carved beds")
+    parser.add_argument("--buildings", action="store_true", help="extruded building footprints")
     parser.add_argument("--lod-distance", type=float, default=1500.0)
     parser.add_argument("--unlinked", action="store_true", help="stand-ins not linked as LODs")
     parser.add_argument(
@@ -434,6 +515,7 @@ def main() -> int:
         )
         real = graded.heights
     water = None
+    water_bodies = None
     water_note = "no water"
     if args.water:
         # Order: roads graded first (above), then the beds are carved into that grid and
@@ -443,6 +525,7 @@ def main() -> int:
         bodies = gwater.build_water_bodies(
             fetch_water(cache, *roads_bbox(frame, extent)).raw, frame, extent
         )
+        water_bodies = bodies
         levels = gwater.estimate_levels(bodies, original, SPACING, origin_xy)
         if graded is None:
             graded = grade_terrain(real, SPACING, origin_xy, RoadGraph((), ()))
@@ -464,6 +547,35 @@ def main() -> int:
             f"surface, {len(road_meshes.decks)} with bridge decks, grading moved ground by "
             f"up to +{graded.max_raise_m:.1f} / -{graded.max_cut_m:.1f} m "
             f"(sunk under roads by up to {graded.max_sink_m:.1f} m)"
+        )
+    building_meshes = None
+    building_set = None
+    building_note = "no buildings"
+    if args.buildings:
+        # On the final grid: after road grading and water carving.
+        building_set = build_buildings(
+            fetch_buildings(Path(library) / "cache", *buildings_bbox(frame, extent)).raw,
+            frame,
+            extent,
+        )
+        decided = gbuildings.decide_heights(building_set.buildings)
+        roofed = gbuildings.decide_roofs(decided.buildings).buildings
+        building_meshes = gbuildings.build_building_meshes(
+            roofed,
+            real,
+            SPACING,
+            (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
+            lod_stride=LOD_STRIDE,
+        )
+        overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies)
+        stats = building_meshes.stats()
+        building_note = (
+            f"buildings: {len(roofed)} ({len(building_set.dropped)} dropped), heights "
+            + ", ".join(f"{k} {v * 100:.0f} %" for k, v in decided.shares().items())
+            + f"; {len(overlaps.roads)} on a carriageway, {len(overlaps.water)} in water; "
+            + "; ".join(
+                f"{k} {v['triangles']} triangles in {v['tiles']} tiles" for k, v in stats.items()
+            )
         )
     ring_real = None
     if args.ring_km > 0:
@@ -507,6 +619,7 @@ def main() -> int:
     if args.lod_far:
         by_distance.reverse()
     lod_tiles = set(by_distance[: args.lod_count])
+    largest = {"model": (0, 0, -1), "collision": (0, 0, -1, 0), "stand-in": (0, 0, -1)}
     for index in range(tile_count):
         tile_col, tile_row = coords.tile_col_row(index)
         bounds = coords.tile_bounds(index)
@@ -540,6 +653,19 @@ def main() -> int:
             )
             mesh = merge_meshes([mesh, road])
         lod_mesh = grid_mesh(heights, colours, row0, col0, LOD_STRIDE, origin)
+        col_mesh = mesh
+        if building_meshes is not None:
+            # Buildings join the tile's model, collision and stand-in: no extra objects.
+            shift = (origin[0], origin[1], origin[2] + datum)
+            if index in building_meshes.tiles:
+                mesh = merge_meshes([mesh, building_part(building_meshes.tiles[index], shift)])
+            if index in building_meshes.collision:
+                col_mesh = merge_meshes(
+                    [col_mesh, building_part(building_meshes.collision[index], shift)]
+                )
+            if index in building_meshes.lod:
+                lod_part = building_part(building_meshes.lod[index], shift)
+                lod_mesh = merge_meshes([lod_mesh, lod_part])
         write_dff(mesh, models / f"{name}.dff", model_name=name, ambient=0.0, diffuse=0.0)
         reach = None
         if args.lod_inset > 0:
@@ -554,7 +680,19 @@ def main() -> int:
             diffuse=0.0,
             max_bounding_radius=reach,
         )
-        col.models.append(build_col_model(mesh, model_name=name))
+        col_model = build_col_model(col_mesh, model_name=name)
+        col.models.append(col_model)
+        if building_meshes is not None:
+            one = Col()
+            one.models = [col_model]
+            entry = (len(col_model.vertices), len(col_model.faces), index, len(one.to_bytes()))
+            largest["collision"] = max(largest["collision"], entry)
+            largest["model"] = max(
+                largest["model"], (mesh.vertex_count, mesh.triangle_count, index)
+            )
+            largest["stand-in"] = max(
+                largest["stand-in"], (lod_mesh.vertex_count, lod_mesh.triangle_count, index)
+            )
         if args.lod_col:
             col.models.append(bounds_only(lod_name, lod_mesh, origin, args.lod_inset))
         tile_id = FIRST_ID + index
@@ -728,6 +866,11 @@ def main() -> int:
     water_shots: list[str] = []
     if water is not None and road_graph is not None and graded is not None:
         water_shots = river_shots(road_graph, graded, water, datum)
+    building_shots: list[str] = []
+    if building_meshes is not None and building_meshes.standing:
+        building_shots = building_shots_for(
+            building_meshes, building_set, road_graph, graded, ground, datum
+        )
     shots = [
         "# name x y z lookx looky lookz   |   probe name x y z",
         f"from_south 0 -2900 {top + 250:.0f} 0 0 {ground(0, 0):.0f}",
@@ -743,6 +886,7 @@ def main() -> int:
         f"high_west 1500 0 {top + 600:.0f} -6000 0 {top:.0f}",
         *road_shots,
         *water_shots,
+        *building_shots,
         f"probe steep {steep_x:.0f} {steep_y:.0f} {ground(steep_x, steep_y) + 6:.0f}",
     ]
     SHOTS.write_text("\n".join(shots) + "\n", encoding="ascii", newline="\n")
@@ -755,6 +899,14 @@ def main() -> int:
     print(ring_note)
     print(road_note)
     print(water_note)
+    print(building_note)
+    if building_meshes is not None:
+        print(
+            "largest tiles (vertices, faces, tile): "
+            f"model {largest['model']}, collision {largest['collision'][:3]} "
+            f"({largest['collision'][3]} bytes as a COL entry), stand-in {largest['stand-in']}; "
+            "limit 65535 vertices and faces per model"
+        )
     print(path_note)
     print(
         f"{len(stock)} stock gta.dat lines kept; "

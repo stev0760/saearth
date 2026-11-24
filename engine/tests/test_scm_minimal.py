@@ -77,8 +77,8 @@ def test_idle_loop_jumps_back_to_itself() -> None:
     # The file ends with: WAIT 250 (5 bytes), GOTO <offset of that WAIT> (7 bytes).
     wait_offset = len(data) - 12
     tail = data[wait_offset:]
-    assert tail[:5] == struct.pack("<H", 0x0001) + b"" + struct.pack("<h", 250)
-    assert tail[5:] == struct.pack("<H", OP_GOTO) + b"" + struct.pack("<i", wait_offset)
+    assert tail[:5] == struct.pack("<H", 0x0001) + b"\x05" + struct.pack("<h", 250)
+    assert tail[5:] == struct.pack("<H", OP_GOTO) + b"\x01" + struct.pack("<i", wait_offset)
 
 
 def test_output_is_deterministic(tmp_path: Path) -> None:
@@ -109,9 +109,15 @@ def test_argument_encoding() -> None:
     )
 
 
+def test_long_strings_are_length_prefixed() -> None:
+    asm = Assembler()
+    asm.op(0x0001, "PLAYER_FACE")
+    assert asm.assemble(0) == bytes([0x01, 0x00, 0x0E, 11]) + bytes("PLAYER_FACE", "ascii")
+
+
 def test_bad_arguments_are_rejected() -> None:
     asm = Assembler()
-    asm.op(0x0001, "TOOLONGNAME")
+    asm.op(0x0001, "X" * 256)
     with pytest.raises(ValueError):
         asm.assemble(0)
     other = Assembler()

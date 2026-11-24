@@ -17,7 +17,7 @@ File layout (San Andreas PC, checked against the header of a stock main.scm):
 
 Each segment starts with a GOTO to the next one. Jump targets are absolute file
 offsets. Arguments are tagged: 01 int32, 02 global variable, 04 int8, 05 int16,
-06 float32, 09 eight-character string.
+06 float32, 09 eight-character string, 0E length-prefixed string.
 """
 
 from __future__ import annotations
@@ -54,6 +54,17 @@ OP_SET_TOTAL_MISSIONS = 0x042C
 OP_SET_AREA_VISIBLE = 0x04BB
 OP_REQUEST_COLLISION = 0x04E4
 OP_GET_PLAYER_GROUP = 0x07AF
+OP_BUILD_PLAYER_MODEL = 0x070D
+OP_GIVE_PLAYER_CLOTHES = 0x087B
+
+# The player's starting outfit: (texture, model, body part). Without it the player
+# model has nothing to draw.
+DEFAULT_CLOTHES = (
+    ("VEST", "VEST", 0),
+    ("PLAYER_FACE", "HEAD", 1),
+    ("JEANSDENIM", "JEANS", 2),
+    ("SNEAKERBINCBLK", "SNEAKER", 3),
+)
 
 
 @dataclass(frozen=True)
@@ -91,9 +102,11 @@ def _encode_arg(arg: Arg, labels: dict[str, int] | None) -> bytes:
         return b"\x01" + struct.pack("<i", arg)
     if isinstance(arg, str):
         raw = arg.encode("ascii")
-        if len(raw) > 7:
-            raise ValueError(f"string too long for an 8-byte argument: {arg!r}")
-        return b"\x09" + raw.ljust(8, b"\x00")
+        if len(raw) <= 7:
+            return b"\x09" + raw.ljust(8, b"\x00")
+        if len(raw) > 255:
+            raise ValueError(f"string too long: {arg!r}")
+        return b"\x0e" + bytes([len(raw)]) + raw  # length-prefixed string
     raise TypeError(f"unsupported argument: {arg!r}")
 
 
@@ -154,6 +167,9 @@ def main_code(start: tuple[float, float, float]) -> Assembler:
     asm.op(OP_SET_CAMERA_BEHIND_PLAYER)
     asm.op(OP_FORCE_WEATHER_NOW, 1)
     asm.op(OP_WAIT, 0)
+    for texture, model, part in DEFAULT_CLOTHES:
+        asm.op(OP_GIVE_PLAYER_CLOTHES, Global(PLAYER_CHAR), texture, model, part)
+    asm.op(OP_BUILD_PLAYER_MODEL, Global(PLAYER_CHAR))
     asm.op(OP_SET_AREA_VISIBLE, 0)
     asm.op(OP_SET_PLAYER_CONTROL, Global(PLAYER_CHAR), 1)
     asm.op(OP_DO_FADE, 1000, 1)  # fade in over one second

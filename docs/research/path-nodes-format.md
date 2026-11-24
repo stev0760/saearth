@@ -201,15 +201,50 @@ agrees with Brick Island's reading of the Vice City engine (traffic heading to t
 lower-numbered node uses the left lanes). Test
 `test_one_way_pair_keeps_right` fixes the encoding.
 
-**Traffic lights.** Behaviour 1 marks roads running north-south (784 of 823 have
-|dy| > |dx|) and 2 east-west (835 of 866): the two phases of a junction. Bit 14 is set
-when the light controls traffic arriving at the owner end: of lit navi nodes whose
-link touches a junction (degree 3 or more) at exactly one end, bit 14 = 1 in 1047 /
-1048 cases where the junction is the owner and bit 14 = 0 in 423 / 423 cases where it
-is the other end. 196 lit navi nodes touch no junction (lights placed one node before
-a junction). Stock does not light every approach: of 829 nodes that some light
-points at, 538 also have an unlit link carrying traffic toward them, and degree-2
-nodes on dual carriageways are lit too.
+**Traffic lights.** Bits 16-17 name the phase the link's cars obey: 1 is the game's
+"north-south" timer (`LightForCars1`), 2 "west-east" (`LightForCars2`); 0 is no light;
+3 never occurs. Bit 14 is set when the light controls traffic arriving at the owner
+end: of lit navi nodes whose link touches a junction (degree 3 or more) at exactly one
+end, bit 14 = 1 in 1047 / 1048 cases where the junction is the owner and bit 14 = 0 in
+423 / 423 cases where it is the other end. Bit 14 never appears without a phase (1213
+of 1689 lit navi nodes have it, 0 unlit ones). 196 lit navi nodes touch no junction
+(lights placed one node before a junction). Stock does not light every approach: of
+829 nodes that some light points at, 538 also have an unlit link carrying traffic
+toward them, and degree-2 nodes on dual carriageways are lit too.
+
+Which phase (measured, `test_stock_light_phase_follows_the_game_orientation_rule`):
+the phase is the game's light-object rule applied to the link direction. That rule
+(gta-reversed `CTrafficLights::FindTrafficLightTypeFromOrientation`, read only) gives
+1 when the angle from +x lies strictly inside 60..150 or 240..330 degrees and 2
+otherwise. It matches 1685 / 1689 lit navi nodes; the plain |dy| > |dx| test matches
+only 1619. The four exceptions sit within 3 degrees of a window edge. At junctions
+whose lit ends have degree 3 or more, 427 use both phases and 205 one phase (mostly
+dual-carriageway junctions where each carriageway's approach ends at its own node).
+
+The light objects agree. 1606 stock traffic light placements (`CJ_TRAFFIC_LIGHT3/4/5`,
+`MTraffic1/2`, `trafficlight1`, `GAY_TRAFFIC_LIGHT`, from the text IPLs and the
+binary stream IPLs): their +y axis (heading from the conjugate quaternion,
+`writers.ipl.heading_from_quaternion`) runs along the traffic beside them, and the
+game shows on an object the phase of that rule on its +y axis
+(`CTrafficLights::DisplayActualLight`). For 1604 of 1605 lights with a parallel lit
+navi node within 40 m, the nearest one has the same phase (one exception, one light
+with none). The light stands a median 5.6 m from that navi node (5% to 95%: 2.4 to
+8.2 m).
+
+Where cars stop (gta-reversed `CTrafficLights::ShouldCarStopForLight`, read only):
+the game checks the car's current, next and previous links. For a lit one whose
+direction bit matches the car's route, on red (or amber) it stops the car while the
+car is within 12 m before the navi node along the navi direction (6 m for the
+previous link). So the stop line is the navi node, the midpoint of the lit link, not
+the junction. Stock lit links have a median length of 16.8 m (5% to 95%: 7.3 to
+31.6 m) and their navi nodes sit a median 8.0 m from the lit end (3.6 to 12.5 m).
+The light object appears to play no part: nothing in the reversed path loader or
+the stop test looks for one. This is read in gta-reversed, which is incomplete, and
+not tested in game (spike 8 ran only with a light model on every approach it
+photographed; the game's own stop test returned true for cars waiting on red). The cycle is global and runs on game time: with
+t = (ms / 2) mod 16384, phase 1 is green below 5000, amber to 6000, red after;
+phase 2 is red below 6000, green to 11000, amber to 12000, red after. A full cycle
+is 32.8 s, with both phases red for about 8.8 s of it (t from 12000; the pedestrian phase).
 
 ## 5. Navi links (2 bytes per link slot)
 
@@ -271,7 +306,8 @@ or y.
    ordered by (owner, owner link slot); at most 1024 per file; position in its cell
    (0.25 m slack for the cell lines).
 4. Bit 8 set exactly when the traffic level is 2 or 3; no vehicle node with both
-   highway bits; no ped node with either.
+   highway bits; no ped node with either. Navi: no light phase 3, no light direction
+   bit without a phase, bit 15 clear.
 5. Flood fill numbered as in section 7.
 6. Nodes inside their cell (0.25 m slack).
 
@@ -279,7 +315,8 @@ or y.
 highway bit on vehicle nodes (stock: 112 exceptions); no duplicate links (4);
 navi owner always an end (2 shared navi nodes); length exactly `max(1, floor(d))`;
 navi within 1/8 m of the chord midpoint (21% of stock off it); navi width =
-min(end widths) (125 exceptions); no navi with 0 + 0 lanes (12); no cell slack.
+min(end widths) (125 exceptions); no navi with 0 + 0 lanes (12); no cell slack; no
+train crossing bit (never in stock).
 
 ## 10. The compiler
 
@@ -288,7 +325,7 @@ min(end widths) (125 exceptions); no navi with 0 + 0 lanes (12); no cell slack.
 Input: `PathGraph(vehicle=RoadGraph(nodes, edges), ped=PedGraph(nodes, edges))` with
 `GraphNode(x, y, z, traffic_signals, parking)`, `VehicleEdge(a, b, points,
 lanes_forward, lanes_backward, width, median, road_class, traffic_level, highway,
-spawn_probability, bridge, boats, roadblocks, light_a, light_b)` and `PedEdge(a, b,
+spawn_probability, bridge, boats, roadblocks, light_a, light_b, phase_a, phase_b)` and `PedEdge(a, b,
 points, width, traffic_level, spawn_probability, crossing)`. Plain dataclasses in
 local metres; `raw_flags` / `raw_width` exist so the decompiler can reproduce stock
 values exactly.
@@ -311,8 +348,15 @@ What it does, in order:
 5. Links sorted by (area, node); flood fill as in section 7; one navi node per
    vehicle link, owned by the lower end, at the floor midpoint, in the midpoint's
    cell, ordered by (owner, slot), with lanes, width = min(end widths) and lights on
-   the links that carry traffic into a signalised node (phase from the axis, bit 14
-   when the owner is the lit end).
+   the links that carry traffic into a signalised node (bit 14 when the owner is the
+   lit end). With resampling, each lit approach gets a stop node `signal_link`
+   (16 m) before the junction, so its navi node, where cars stop, is 8 m out (on an
+   edge lit at both ends and shorter than 32 m, a node in the middle). The phase is
+   `phase_a` / `phase_b` of the edge when given (the props stage passes the phase
+   its light model shows), else `signals.assign_phases` over the lit links into
+   that node: approaches are grouped by axis, each group takes the game's rule on its
+   mean axis, and if both groups land in one window the group nearer a window edge
+   takes the other phase, so crossing roads always alternate.
 6. Intersection flags: given per ped edge, or detected where a ped link crosses a
    vehicle link in plan within 2.5 m of height (bridges excluded); 3 when that
    vehicle link has a light.
@@ -356,7 +400,7 @@ of `test_regenerated_tables_match_stock`:
 | flood-fill id value | 99.10% vehicle, 96.18% ped |
 | navi lanes, both directions | 31468 / 31468 |
 | navi traffic light end | 31468 / 31468 |
-| navi traffic light behaviour | 31398 / 31468 (99.78%) |
+| navi traffic light behaviour | 31468 / 31468 |
 | navi direction (within one unit) | 31468 / 31468 |
 | navi width | 31343 / 31468 (99.60%) |
 | navi position within 1/8 m / 1 m | 78.57% / 84.75% |
@@ -377,14 +421,14 @@ Every remaining difference is explained:
   owner rule itself match exactly.
 - Link lengths: stock floors the unquantised distance (section 3).
 - Navi width: stock is not always min(end widths) (section 4).
-- Light behaviour (70): stock gives some diagonal roads the other phase; we derive
-  the phase from the axis.
+- Light behaviour: exact because the decompiler passes the stock phase on. Derived
+  from geometry instead, the game's orientation rule misses 4 of 1689 (section 4).
 - Navi position: 21% of stock navi nodes sit off the chord (section 4); we always use
   the midpoint.
 
-With resampling on (default options), the stock graph compiles to 43552 nodes
-(stock 68237), every file passes the invariants and stays under 1024 navi nodes
-(largest 527).
+With resampling on (default options), the stock graph compiles to 45104 nodes
+(stock 68237; 43552 before the stop nodes at lit approaches), every file passes the
+invariants and stays under 1024 navi nodes.
 
 ## 12. Not settled without running the game
 
@@ -409,7 +453,8 @@ Each needs a short in-game test with a generated file in a ModLoader folder:
 7. **Median (path width).** Set a 5 m median on a two-way road and see whether lanes
    move apart.
 8. **Traffic lights.** A four-way junction with `traffic_signals`: lights cycle, cars
-   stop on red on both phases, peds use the crossing flag 3.
+   stop on red on both phases, peds use the crossing flag 3. See
+   `docs/spikes/08-traffic-lights.md` for the first run on Lock Haven.
 9. **Spacing.** At 40 m spacing and 1 m tolerance, check that cars do not cut corners
    at junctions and bends; tighten if they do.
 10. **Flood-fill numbering.** Whether anything (GPS route finding, emergency services)

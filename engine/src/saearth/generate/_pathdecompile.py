@@ -39,7 +39,7 @@ def decompile(areas: Mapping[int, AreaFile]) -> PathGraph:
     nbrs: dict[Key, list[Key]] = {}
     lanes: dict[tuple[Key, Key], int] = {}  # (link end a, end b) -> lanes travelling toward b
     signals: set[Key] = set()
-    lit: set[tuple[Key, Key]] = set()  # (far end, lit end) of links with a light
+    lit: dict[tuple[Key, Key], int] = {}  # (far end, lit end) of a lit link -> phase
     crossing: dict[frozenset[Key], int] = {}
     for area_id in sorted(areas):
         area = areas[area_id]
@@ -62,7 +62,7 @@ def decompile(areas: Mapping[int, AreaFile]) -> PathGraph:
                     if navi.light_behaviour:
                         target = owner if navi.light_toward_owner else far
                         signals.add(target)
-                        lit.add((owner if target == far else far, target))
+                        lit[(owner if target == far else far, target)] = navi.light_behaviour
                 else:
                     pair = frozenset((me, other))
                     crossing[pair] = crossing.get(pair, 0) | area.junctions[j]
@@ -168,6 +168,8 @@ def decompile(areas: Mapping[int, AreaFile]) -> PathGraph:
                     raw_flags=raw,
                     light_a=(ch[1], a) in lit,
                     light_b=(ch[-2], b) in lit,
+                    phase_a=lit.get((ch[1], a)),
+                    phase_b=lit.get((ch[-2], b)),
                 )
             )
         else:

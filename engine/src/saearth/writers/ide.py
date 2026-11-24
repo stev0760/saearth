@@ -16,7 +16,7 @@ reads (a float) and keeps the text short and stable.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import IntFlag
 from pathlib import Path
@@ -183,3 +183,40 @@ def parse_ide(text_or_path: str | Path) -> list[IdeEntry]:
         else:
             timed.append(IdeTimedObject(*base, to_int(toks[5], number), to_int(toks[6], number)))
     return [*objs, *timed]
+
+
+def retune_draw_distances(text: str, draw_distances: Mapping[str, float]) -> tuple[str, int]:
+    """``text`` (a whole IDE file, such as one read from the user's install) with the
+    draw distance of the named models' ``objs`` and ``tobj`` lines replaced.
+
+    Names match case-insensitively. Every other byte stays as it was (line endings,
+    comments, spacing of other lines, other sections), so the result is the stock file
+    with only those fields changed. Returns the new text and how many lines changed.
+    """
+    wanted = {name.lower(): float(dd) for name, dd in draw_distances.items()}
+    for name, dd in wanted.items():
+        check_finite(f"draw distance of {name}", dd)
+        if not 0 <= dd <= MAX_DRAW_DISTANCE:
+            raise TextFormatError(f"draw distance {dd} of {name} is out of range")
+    out: list[str] = []
+    changed = 0
+    section: str | None = None
+    for raw in text.splitlines(keepends=True):
+        body = raw.rstrip("\r\n")
+        ending = raw[len(body) :]
+        code = body.split("#", 1)[0].strip()
+        toks = tokens(code) if code else []
+        if toks and section is None:
+            section = toks[0].lower()
+        elif toks and toks[0].lower() == "end":
+            section = None
+        elif section in ("objs", "tobj") and len(toks) in (5, 7) and toks[1].lower() in wanted:
+            fields = [field.strip() for field in code.split(",")]
+            if len(fields) == len(toks):
+                fields[3] = fmt_float(wanted[toks[1].lower()], DRAW_DISTANCE_PLACES)
+                comment = body[len(body.split("#", 1)[0]) :]
+                out.append(", ".join(fields) + comment + ending)
+                changed += 1
+                continue
+        out.append(raw)
+    return "".join(out), changed

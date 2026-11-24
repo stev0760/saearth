@@ -1,0 +1,369 @@
+"""Ground surfaces stage: what the ground is made of, one class per terrain grid cell.
+
+San Andreas reads a surface id from every collision face. The id decides footstep and
+tyre sounds, grip, skid marks, and whether the game scatters grass ("plants",
+``data/plants.dat``) and procedural objects (bushes, small trees, flowers,
+``data/procobj.dat``) on the face. Both are switched on per surface in
+``data/surfinfo.dat`` (the ``PROC_PLANT`` and ``PROC_OBJ`` columns).
+
+This module turns layers the other stages already make into a ``SurfaceGrid``: one
+``Surface`` class per cell of the height grid (cell (r, c) spans nodes (r, c) to
+(r + 1, c + 1)). Writers look the SA id up in ``SA_SURFACES``, the only table that
+maps a class to a game id. Nothing here touches SA files.
+
+Priority, highest first (``classify_surfaces``):
+
+1. ``RIVER_BED``: at least two corners of the cell under water.
+2. ``UNDER_ROAD``: the cell touches a vehicle road's footprint (half width plus a
+   margin). The terrain is sunk only a few centimetres under the road surface, so
+   grass on these faces would show through the tarmac. No scatter.
+3. ``PAVED``: parking areas and cells whose centre is inside a building footprint.
+4. ``BANK``: next to a river-bed cell.
+5. ``ROCK``: slope of at least ``ROCK_SLOPE_DEG``.
+6. ``WOOD`` / ``WOOD_EDGE``: mean forest weight of the corners (``forest_weight`` of
+   the props stage) at least ``WOOD_WEIGHT`` / ``WOOD_EDGE_WEIGHT``.
+7. ``SCRUB``, ``PARK_GRASS`` (parks, cemeteries, sport grounds, mapped grass),
+   ``URBAN_GRASS`` (residential, commercial and industrial land, and cells near
+   buildings), then ``FIELD`` for everything else.
+
+Faces that are not terrain: road surface faces get ``ROAD`` or ``TRACK``
+(``road_face_surfaces``), bridge decks ``ROAD``, building collision ``BUILDING``.
+
+Surface ids were chosen from the stock data files (read, not shipped); see
+``docs/spikes/09-surfaces-and-tree-lods.md`` for the table and the reasons.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from enum import IntEnum
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.generate._propfeatures import PropFeatures, fill_even_odd
+from saearth.model.roadgraph import RoadGraph
+
+F64 = NDArray[np.float64]
+B = NDArray[np.bool_]
+
+
+class Surface(IntEnum):
+    """Surface classes. Values are the codes stored in ``SurfaceGrid.classes``."""
+
+    FIELD = 0
+    URBAN_GRASS = 1
+    PARK_GRASS = 2
+    SCRUB = 3
+    WOOD_EDGE = 4
+    WOOD = 5
+    ROCK = 6
+    BANK = 7
+    PAVED = 8
+    UNDER_ROAD = 9
+    RIVER_BED = 10
+    ROAD = 11
+    TRACK = 12
+    BUILDING = 13
+
+
+@dataclass(frozen=True)
+class SaSurface:
+    id: int
+    """Index of the line in stock ``surfinfo.dat`` (the game's fixed surface enum)."""
+    name: str
+    """Its name in ``surfinfo.dat``; ``check_surface_names`` compares the two."""
+    why: str
+
+
+SA_SURFACES: Mapping[Surface, SaSurface] = {
+    Surface.FIELD: SaSurface(10, "GRASS_MEDIUM_LUSH", "green plants, no objects"),
+    Surface.URBAN_GRASS: SaSurface(9, "GRASS_SHORT_LUSH", "short green plants, no objects"),
+    Surface.PARK_GRASS: SaSurface(
+        9, "GRASS_SHORT_LUSH", "as lawns; P_GRASS_SHORT (80) drew 2.5x scaled blades in game"
+    ),
+    Surface.SCRUB: SaSurface(111, "P_BUSHY", "genVEG bushes only"),
+    Surface.WOOD_EDGE: SaSurface(22, "WOODLANDGROUND", "forest-floor plants, no objects"),
+    Surface.WOOD: SaSurface(128, "P_FORESTSTUMPS", "plants, tall grass, cedar/fir/ash/pine"),
+    Surface.ROCK: SaSurface(35, "ROCK_DRY", "no scatter, rock sounds, no climb block"),
+    Surface.BANK: SaSurface(11, "GRASS_LONG_LUSH", "plants only"),
+    Surface.PAVED: SaSurface(4, "PAVEMENT", "no scatter, peds treat it as pavement"),
+    Surface.UNDER_ROAD: SaSurface(20, "MEADOW", "grass sounds, no scatter"),
+    Surface.RIVER_BED: SaSurface(38, "WATER_RIVERBED", "stock river bed, no scatter"),
+    Surface.ROAD: SaSurface(1, "TARMAC", "road"),
+    Surface.TRACK: SaSurface(27, "DIRTTRACK", "unpaved road, no scatter"),
+    Surface.BUILDING: SaSurface(0, "DEFAULT", "unchanged for buildings"),
+}
+"""The one table from surface class to SA surface id."""
+
+ROCK_SLOPE_DEG = 40.0
+WOOD_WEIGHT = 0.6
+WOOD_EDGE_WEIGHT = 0.25
+ROAD_MARGIN_M = 1.5
+"""Beyond the carriageway edge (skirts, rounding of the road mesh)."""
+ROAD_SAMPLE_M = 2.0
+URBAN_NEAR_BUILDING_M = 40.0
+
+PARK_KINDS = ("park", "cemetery", "sport", "grass")
+URBAN_KINDS = ("residential", "commercial", "industrial")
+UNPAVED_RED_MINUS_BLUE = 15
+"""Road mesh vertex colours: unpaved roads are brown (red well above blue), paved grey."""
+
+
+def sa_id(surface: Surface) -> int:
+    return SA_SURFACES[surface].id
+
+
+def check_surface_names(names: Sequence[str]) -> list[str]:
+    """Problems with ``SA_SURFACES`` against the install's surface names in id order
+    (``saearth.catalog.sources.read_surface_names``). Empty when all match."""
+    problems = []
+    for surface, info in SA_SURFACES.items():
+        if info.id >= len(names):
+            problems.append(f"{surface.name}: id {info.id} not in surfinfo.dat")
+        elif names[info.id].upper() != info.name:
+            problems.append(f"{surface.name}: id {info.id} is {names[info.id]}, not {info.name}")
+    return problems
+
+
+@dataclass(frozen=True, eq=False)
+class GroundLayers:
+    """Per-cell masks (shape = node grid shape minus one) and per-node layers."""
+
+    forest: NDArray[np.floating] | None = None
+    """Per node, 0..1."""
+    bed: B | None = None
+    """Per node: under water."""
+    road: B | None = None
+    paved: B | None = None
+    scrub: B | None = None
+    park: B | None = None
+    urban: B | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class SurfaceGrid:
+    classes: NDArray[np.uint8]
+    """``Surface`` code per cell, shape (rows - 1, cols - 1) of the node grid."""
+
+    def sa_ids(self) -> NDArray[np.uint8]:
+        table = np.zeros(max(Surface) + 1, dtype=np.uint8)
+        for surface, info in SA_SURFACES.items():
+            table[surface] = info.id
+        out: NDArray[np.uint8] = table[self.classes]
+        return out
+
+    def tile_materials(self, row0: int, col0: int, steps: int) -> list[int]:
+        """SA ids for the faces of a grid mesh over cells ``row0 .. row0 + steps`` and
+        ``col0 .. col0 + steps``: two faces per cell, cells row-major (south to north,
+        west to east), as ``tools/spikes/realterrain.grid_mesh`` builds them."""
+        block = self.sa_ids()[row0 : row0 + steps, col0 : col0 + steps]
+        return [int(v) for v in np.repeat(block.ravel(), 2)]
+
+    def counts(self) -> dict[str, int]:
+        values, numbers = np.unique(self.classes, return_counts=True)
+        return {Surface(int(v)).name: int(n) for v, n in zip(values, numbers, strict=True)}
+
+
+def _slope_deg(heights: F64, spacing: float) -> F64:
+    """Steepest slope per cell from its two triangles' corner differences."""
+    h = heights
+    dx = (h[:-1, 1:] - h[:-1, :-1] + h[1:, 1:] - h[1:, :-1]) / (2 * spacing)
+    dy = (h[1:, :-1] - h[:-1, :-1] + h[1:, 1:] - h[:-1, 1:]) / (2 * spacing)
+    out: F64 = np.degrees(np.arctan(np.hypot(dx, dy)))
+    return out
+
+
+def _corner_mean(values: NDArray[np.floating]) -> F64:
+    v = np.asarray(values, dtype=np.float64)
+    out: F64 = (v[:-1, :-1] + v[:-1, 1:] + v[1:, :-1] + v[1:, 1:]) / 4.0
+    return out
+
+
+def _dilate(mask: B, cells: int) -> B:
+    out = mask.copy()
+    for _ in range(cells):
+        grown = out.copy()
+        grown[1:, :] |= out[:-1, :]
+        grown[:-1, :] |= out[1:, :]
+        grown[:, 1:] |= out[:, :-1]
+        grown[:, :-1] |= out[:, 1:]
+        out = grown
+    return out
+
+
+def classify_surfaces(
+    heights: NDArray[np.floating], spacing: float, layers: GroundLayers
+) -> SurfaceGrid:
+    """One ``Surface`` per cell of the node grid ``heights`` (see the module notes for
+    the order). Pure array work: same input, same output."""
+    h = np.asarray(heights, dtype=np.float64)
+    shape = (h.shape[0] - 1, h.shape[1] - 1)
+
+    def cell_mask(mask: B | None) -> B:
+        if mask is None:
+            return np.zeros(shape, dtype=bool)
+        if mask.shape != shape:
+            raise ValueError(f"cell mask has shape {mask.shape}, expected {shape}")
+        return mask
+
+    classes = np.full(shape, int(Surface.FIELD), dtype=np.uint8)
+
+    def put(where: B, surface: Surface) -> None:
+        # Lower priority first, so later calls win.
+        classes[where] = int(surface)
+
+    put(cell_mask(layers.urban), Surface.URBAN_GRASS)
+    put(cell_mask(layers.park), Surface.PARK_GRASS)
+    put(cell_mask(layers.scrub), Surface.SCRUB)
+    if layers.forest is not None:
+        if layers.forest.shape != h.shape:
+            raise ValueError(f"forest weight has shape {layers.forest.shape}, expected {h.shape}")
+        forest = _corner_mean(layers.forest)
+        put(forest >= WOOD_EDGE_WEIGHT, Surface.WOOD_EDGE)
+        put(forest >= WOOD_WEIGHT, Surface.WOOD)
+    put(_slope_deg(h, spacing) >= ROCK_SLOPE_DEG, Surface.ROCK)
+    bed = np.zeros(shape, dtype=bool)
+    if layers.bed is not None:
+        if layers.bed.shape != h.shape:
+            raise ValueError(f"bed mask has shape {layers.bed.shape}, expected {h.shape}")
+        corners = _corner_mean(layers.bed.astype(np.float64))
+        bed = corners >= 0.5
+        put(_dilate(bed, 1) & ~bed, Surface.BANK)
+    put(cell_mask(layers.paved), Surface.PAVED)
+    put(cell_mask(layers.road), Surface.UNDER_ROAD)
+    put(bed, Surface.RIVER_BED)
+    return SurfaceGrid(classes)
+
+
+# --------------------------------------------------------------------------------------
+# Layers from the other stages
+# --------------------------------------------------------------------------------------
+
+
+def _cell_centres(origin: tuple[float, float], spacing: float) -> tuple[float, float]:
+    return origin[0] + spacing / 2.0, origin[1] + spacing / 2.0
+
+
+def area_cells(
+    features: PropFeatures,
+    kinds: Iterable[str],
+    origin: tuple[float, float],
+    spacing: float,
+    shape: tuple[int, int],
+) -> B:
+    """Cells whose centre is inside a mapped area of these kinds (even-odd per area)."""
+    x0, y0 = _cell_centres(origin, spacing)
+    out = np.zeros(shape, dtype=bool)
+    for area in features.areas_of(*kinds):
+        out |= fill_even_odd(area.rings, x0, y0, spacing, shape)
+    return out
+
+
+def ring_cells(
+    rings: Iterable[Sequence[F64]],
+    origin: tuple[float, float],
+    spacing: float,
+    shape: tuple[int, int],
+) -> B:
+    """Cells whose centre is inside any of the ring sets (each set even-odd)."""
+    x0, y0 = _cell_centres(origin, spacing)
+    out = np.zeros(shape, dtype=bool)
+    for ring_set in rings:
+        out |= fill_even_odd(ring_set, x0, y0, spacing, shape)
+    return out
+
+
+def _densify(points: F64, step: float) -> F64:
+    parts = [points[:1]]
+    for a, b in itertools.pairwise(points):
+        n = max(1, math.ceil(float(np.hypot(*(b - a))) / step))
+        t = np.arange(1, n + 1, dtype=np.float64)[:, None] / n
+        parts.append(a + (b - a) * t)
+    out: F64 = np.concatenate(parts)
+    return out
+
+
+def road_cells(
+    graph: RoadGraph,
+    origin: tuple[float, float],
+    spacing: float,
+    shape: tuple[int, int],
+    *,
+    margin_m: float = ROAD_MARGIN_M,
+) -> B:
+    """Cells (squares, not centres) that a vehicle road's footprint touches: within half
+    the road width plus ``margin_m`` of its centre line. Tunnels are left out (they are
+    not drawn). Conservative: the centre line is sampled every ``ROAD_SAMPLE_M`` and the
+    radius grows by half that."""
+    rows, cols = shape
+    out = np.zeros(shape, dtype=bool)
+    for edge in graph.edges:
+        if not edge.for_vehicles or edge.tunnel or len(edge.points) < 2:
+            continue
+        pts = _densify(np.asarray(edge.points, dtype=np.float64), ROAD_SAMPLE_M)
+        radius = edge.width_m / 2.0 + margin_m + ROAD_SAMPLE_M / 2.0
+        reach = math.ceil(radius / spacing) + 1
+        base_c = np.floor((pts[:, 0] - origin[0]) / spacing).astype(np.int64)
+        base_r = np.floor((pts[:, 1] - origin[1]) / spacing).astype(np.int64)
+        for dr in range(-reach, reach + 1):
+            for dc in range(-reach, reach + 1):
+                r = base_r + dr
+                c = base_c + dc
+                ok = (r >= 0) & (r < rows) & (c >= 0) & (c < cols)
+                if not ok.any():
+                    continue
+                cx0 = origin[0] + c * spacing
+                cy0 = origin[1] + r * spacing
+                dx = np.maximum(np.maximum(cx0 - pts[:, 0], 0.0), pts[:, 0] - (cx0 + spacing))
+                dy = np.maximum(np.maximum(cy0 - pts[:, 1], 0.0), pts[:, 1] - (cy0 + spacing))
+                hit = ok & (np.hypot(dx, dy) <= radius)
+                out[r[hit], c[hit]] = True
+    return out
+
+
+def near_cells(mask: B, spacing: float, distance_m: float) -> B:
+    """Cells within about ``distance_m`` (square dilation) of a cell of ``mask``."""
+    return _dilate(mask, max(0, round(distance_m / spacing)))
+
+
+def ground_layers(
+    shape: tuple[int, int],
+    origin: tuple[float, float],
+    spacing: float,
+    *,
+    features: PropFeatures | None = None,
+    forest: NDArray[np.floating] | None = None,
+    graph: RoadGraph | None = None,
+    building_rings: Iterable[Sequence[F64]] = (),
+    bed: B | None = None,
+) -> GroundLayers:
+    """Layers for ``classify_surfaces`` from the stages' outputs. ``shape`` is the node
+    grid's; ``origin`` is node (0, 0). Any input may be missing."""
+    cells = (shape[0] - 1, shape[1] - 1)
+    buildings = ring_cells(building_rings, origin, spacing, cells)
+    paved = buildings.copy()
+    urban = near_cells(buildings, spacing, URBAN_NEAR_BUILDING_M)
+    scrub = park = None
+    if features is not None:
+        paved |= area_cells(features, ("parking",), origin, spacing, cells)
+        urban |= area_cells(features, URBAN_KINDS, origin, spacing, cells)
+        scrub = area_cells(features, ("scrub",), origin, spacing, cells)
+        park = area_cells(features, PARK_KINDS, origin, spacing, cells)
+    road = road_cells(graph, origin, spacing, cells) if graph is not None else None
+    return GroundLayers(
+        forest=forest, bed=bed, road=road, paved=paved, scrub=scrub, park=park, urban=urban
+    )
+
+
+def road_face_surfaces(colors: NDArray[np.uint8], triangles: NDArray[np.integer]) -> list[int]:
+    """SA ids for road mesh faces (``saearth.generate.roads.build_road_meshes``): the
+    mesh colours unpaved roads brown and paved ones grey, so a face whose first vertex
+    is brown is ``TRACK``, else ``ROAD``."""
+    c = np.asarray(colors, dtype=np.int64)
+    first = c[np.asarray(triangles, dtype=np.int64)[:, 0]]
+    unpaved = (first[:, 0] - first[:, 2]) > UNPAVED_RED_MINUS_BLUE
+    return [sa_id(Surface.TRACK) if u else sa_id(Surface.ROAD) for u in unpaved]

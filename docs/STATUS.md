@@ -21,7 +21,11 @@ adjuster and no Sanny Builder, as:
 - traffic and pedestrians following generated path files;
 - the Susquehanna and other water at measured levels, with carved beds;
 - 1287 buildings as extruded footprints with pitched roofs where they fit;
-- about 7000 stock trees, street lamps, traffic lights and other street furniture.
+- about 7000 stock trees, street lamps, traffic lights and other street furniture;
+  traffic stops at the lights on red.
+- ground surface types on the terrain collision, so the game scatters grass
+  (`--surfaces`, needs the runtime plugin), and tree crowns in the long-range
+  stand-ins (`--tree-lods`).
 
 All of it was built and checked through an unattended, muted test harness that starts
 the game, takes pictures and reports crashes.
@@ -44,7 +48,6 @@ the game, takes pictures and reports crashes.
 
 - Moving map assembly out of `tools/spikes/realterrain.py` into the engine, with the
   override log replayed, preflight checks and proper errors.
-- Ground surface types (for engine-scattered undergrowth); long-range tree stand-ins.
 - Facade and ground textures; everything is vertex colour today.
 - Zones, place names, population types, radar tiles, timecyc presets.
 - Shops and interiors (spike 3 has not been run), missions, gang territory.
@@ -84,8 +87,13 @@ Details and evidence are in the linked documents.
 - Two main roads cross water as causeways because the map data lacks a bridge tag;
   43 buildings overlap a carriageway. These belong on a "needs a look" list that does
   not exist yet.
-- Trees vanish beyond about 150 m, traffic does not obey the placed traffic lights,
-  and the game has no stop-sign model. (`spikes/07-props.md`)
+- The game has no stop-sign model. (`spikes/07-props.md`)
+- Ground surfaces scatter grass, but no procedural trees appear in woods; long-range
+  tree crowns are stylised pyramids and end with the tile stand-ins at 1500 m.
+  (`spikes/09-surfaces-and-tree-lods.md`)
+- Cars queue at red lights about 15 m back from the junction centre: the stop node
+  sits 16 m out (stock-like) and the game stops cars in the 12 m before the link's
+  midpoint. A shorter stop link is untried. (`spikes/08-traffic-lights.md`)
 - Fifteen small water pieces were dropped to stay inside the stock water limit.
 - Coverage of buildings in OpenStreetMap is thin for Lock Haven, and no building has a
   mapped height.
@@ -106,11 +114,21 @@ name; a legal read on the map-data licence before any release.
 
 ## Next steps, in order
 
-1. Ground surface types, so the engine scatters grass and undergrowth.
-2. Facade textures and regional roof styles on generated buildings.
-3. Zones, place names and population types; radar.
-4. Move map assembly into the engine's build stage.
-5. A second, different place.
+1. Facade textures and regional roof styles on generated buildings.
+2. Zones, place names and population types; radar.
+3. Move map assembly into the engine's build stage.
+4. A second, different place.
+
+## Deferred ideas
+
+- Make the 6 x 6 km core recommended but optional. The size is the stock game's own
+  boundary (path grid, collision streaming, water, radar, zones). Larger worlds need a
+  limit adjuster that extends the world bounds; not investigated. Keep the engine's
+  own model free of the 6 km assumption so this stays possible.
+- Left-hand traffic and narrow streets matter for most places outside North America,
+  not only for Cork. A suitability report should warn about them before a build. See
+  `research/road-width-and-markings.md`.
+- A dense big-city district as a stress test of object, path and draw-distance limits.
 
 ## Where to find things
 

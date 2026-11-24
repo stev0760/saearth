@@ -8,7 +8,9 @@
 | `04-generated-paths.md` | Do generated path files make traffic drive? | Yes |
 | `05-water.md` | Can rivers and lakes be real water? | Yes, inside the stock water limits |
 | `06-buildings.md` | Extruded buildings on terrain | Works; data coverage and looks are the limits |
-| `07-props.md` | Stock trees and street furniture placed by rule | Works; trees vanish at 150 m, lights are scenery |
+| `07-props.md` | Stock trees and street furniture placed by rule | Works; trees vanish at 150 m |
+| `08-traffic-lights.md` | Traffic lights in the path files, phases matched to the light models | Works; cars queue on red, go on green |
+| `09-surfaces-and-tree-lods.md` | Ground surface ids for grass scatter; trees seen from far away | Works with a plugin fix; grass yes, procedural trees not seen; crowns in stand-ins |
 | `rwfury-audit.md` | What does the rwfury library really read and write? | See file; path files now use our own codec |
 | `research-ring-and-shops.md` | Early research for spikes 1 and 3 | Partly superseded by the spikes above |
 

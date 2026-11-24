@@ -11,7 +11,9 @@
 #include <CCutsceneMgr.h>
 #include <CGame.h>
 #include <CMenuManager.h>
+#include <CModelInfo.h>
 #include <CPools.h>
+#include <CVehicle.h>
 #include <CScene.h>
 #include <CTheScripts.h>
 #include <CTimer.h>
@@ -23,6 +25,7 @@
 #include <d3d9.h>
 #include <mmdeviceapi.h>
 
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -200,9 +203,12 @@ void WatchGameState() {
 
 // Test mode, part two: a shot list. If saearth-shots.txt sits next to the game
 // executable (and autostart is on), then once in game the plugin skips the opening
-// cutscene, and for each line "name x y z lookx looky lookz" puts a fixed camera at
-// x y z looking at the other point, waits for the scene to settle and saves
-// saearth-shots\<name>.bmp. It logs "shots done" at the end.
+// cutscene, and for each line "name x y z lookx looky lookz [wait_ms]" puts a fixed
+// camera at x y z looking at the other point, waits for the scene to settle (and at
+// least wait_ms of game time) and saves saearth-shots\<name>.bmp. Each picture's log
+// line gives the game timer, the two car light phases and the cars near the look
+// point (moving, stopped, and stopped by a traffic light). It logs "shots done" at
+// the end.
 const char kShotsFile[] = "saearth-shots.txt";
 const char kShotsFolder[] = "saearth-shots";
 const int kSettleFrames = 240;
@@ -228,6 +234,7 @@ enum : int {
 struct Shot {
     std::string name;
     float x, y, z, lookX, lookY, lookZ;
+    unsigned waitMs = 0;  // at least this much game time between setup and picture
     // A probe drops the player at x y z, unfrozen, with the normal follow camera, and
     // logs where the player ended up: a test of collision.
     bool probe = false;
@@ -409,6 +416,10 @@ public:
             }
             shot.name = first;
             if (fields >> shot.x >> shot.y >> shot.z >> shot.lookX >> shot.lookY >> shot.lookZ) {
+                unsigned wait = 0;
+                if (fields >> wait) {
+                    shot.waitMs = wait;
+                }
                 shots_.push_back(shot);
             }
         }
@@ -510,6 +521,10 @@ public:
             plugin::Command<kDoFade>(0, 1);
             prepared_ = true;
             settle_ = frame_ + kSettleFrames;
+            waitUntil_ = CTimer::m_snTimeInMilliseconds + shot.waitMs;
+            return;
+        }
+        if (CTimer::m_snTimeInMilliseconds < waitUntil_) {
             return;
         }
         // The opening mission likes to fade the screen out; undo that for the picture.
@@ -537,11 +552,16 @@ public:
             char state[280];
             std::snprintf(state, sizeof(state),
                           "  %s fps=%.0f clock=%02d:%02d camera=(%.1f, %.1f, %.1f) "
-                          "player=(%.2f, %.2f, %.2f)",
+                          "player=(%.2f, %.2f, %.2f) building=%d dummy=%d object=%d",
                           shot.probe ? "probe" : "state", CTimer::game_FPS,
                           CClock::ms_nGameClockHours, CClock::ms_nGameClockMinutes, cam.x, cam.y,
-                          cam.z, pos.x, pos.y, pos.z);
+                          cam.z, pos.x, pos.y, pos.z, CPools::ms_pBuildingPool->GetNoOfUsedSpaces(),
+                          CPools::ms_pDummyPool->GetNoOfUsedSpaces(),
+                          CPools::ms_pObjectPool->GetNoOfUsedSpaces());
             Log(state);
+        }
+        if (!shot.probe) {
+            LogTraffic(shot);
         }
         char note[160];
         std::snprintf(note, sizeof(note), "shot %s %s (hook: %s, fade alpha %.0f, fade status %d)",
@@ -554,7 +574,51 @@ public:
     }
 
 private:
+    // Light phases as CTrafficLights::LightForCars1/2 compute them (0 green, 1 amber,
+    // 2 red; gta-reversed, read only), and the cars within 40 m of the look point.
+    static void LogTraffic(const Shot& shot) {
+        const unsigned t = (CTimer::m_snTimeInMilliseconds / 2) & 16383;
+        const int cars1 = t < 5000 ? 0 : (t < 6000 ? 1 : 2);
+        const int cars2 = t < 6000 ? 2 : (t < 11000 ? 0 : (t < 12000 ? 1 : 2));
+        int nearby = 0, stopped = 0, held = 0;
+        float heldMin = 0.0f, heldMax = 0.0f;  // distance of held cars from the look point
+        auto* pool = CPools::ms_pVehiclePool;
+        for (int i = 0; pool != nullptr && i < pool->m_nSize; ++i) {
+            CVehicle* veh = pool->GetAt(i);
+            if (veh == nullptr) {
+                continue;
+            }
+            const CVector pos = veh->GetPosition();
+            const float dx = pos.x - shot.lookX, dy = pos.y - shot.lookY;
+            if (dx * dx + dy * dy > 40.0f * 40.0f) {
+                continue;
+            }
+            ++nearby;
+            const CVector& v = veh->m_vecMoveSpeed;
+            if (v.x * v.x + v.y * v.y < 0.0001f) {
+                ++stopped;
+                // CTrafficLights::ShouldCarStopForLight(vehicle, false)
+                if (plugin::CallAndReturn<bool, 0x49D610, CVehicle*, bool>(veh, false)) {
+                    const float d = std::sqrt(dx * dx + dy * dy);
+                    heldMin = held == 0 || d < heldMin ? d : heldMin;
+                    heldMax = held == 0 || d > heldMax ? d : heldMax;
+                    ++held;
+                }
+            }
+        }
+        char line[240];
+        std::snprintf(line, sizeof(line),
+                      "  traffic %s: timer=%u cycle=%u cars1=%s cars2=%s; within 40 m: %d cars, "
+                      "%d stopped, %d of them held by a light (%.1f to %.1f m from the look point)",
+                      shot.name.c_str(), CTimer::m_snTimeInMilliseconds, t,
+                      cars1 == 0 ? "green" : (cars1 == 1 ? "amber" : "red"),
+                      cars2 == 0 ? "green" : (cars2 == 1 ? "amber" : "red"), nearby, stopped, held,
+                      heldMin, heldMax);
+        Log(line);
+    }
+
     std::vector<Shot> shots_;
+    unsigned waitUntil_ = 0;
     unsigned frame_ = 0;
     unsigned settle_ = 0;
     std::size_t next_ = 0;
@@ -566,6 +630,45 @@ private:
     unsigned lastObjects_ = 0;
 } shotRunner;
 
+// The game scatters grass and procedural objects only on models flagged "plant
+// friendly". It sets that flag when a collision archive is streamed from an IMG, but
+// not for collision loaded through a COLFILE line of gta.dat, which is how our terrain
+// tiles get theirs. Recompute the flag for every atomic model whose collision is
+// loaded at game init (CPlantMgr::SetPlantFriendlyFlagInAtomicMI, 0x5DB650, 1.0 US):
+// models whose collision streams later are unchanged, stock models get the same
+// answer they already have.
+void SetPlantFriendlyFlags() {
+    using SetFlag = void(__cdecl*)(CBaseModelInfo*);
+    const auto setFlag = reinterpret_cast<SetFlag>(0x5DB650);
+    int checked = 0;
+    int changed = 0;
+    int changedOurs = 0;
+    for (int id = 0; id < 20000; ++id) {
+        CBaseModelInfo* info = CModelInfo::ms_modelInfoPtrs[id];
+        if (info == nullptr || info->GetModelType() != MODEL_INFO_ATOMIC) {
+            continue;
+        }
+        if (info->m_pColModel == nullptr || info->m_pColModel->m_pColData == nullptr) {
+            continue;
+        }
+        const unsigned short before = info->m_nFlags;
+        setFlag(info);
+        ++checked;
+        if (info->m_nFlags != before) {
+            ++changed;
+            if (id >= 18631) {  // the map's own definitions start here
+                ++changedOurs;
+            }
+        }
+    }
+    char line[160];
+    std::snprintf(line, sizeof(line),
+                  "plant flags: %d atomic models with collision checked, %d changed "
+                  "(%d of them id 18631 or above)",
+                  checked, changed, changedOurs);
+    Log(line);
+}
+
 class Runtime {
 public:
     Runtime() {
@@ -575,6 +678,7 @@ public:
         plugin::Events::initGameEvent += [] {
             Log("game initialised");
             LogPools("at game init");
+            SetPlantFriendlyFlags();
             shotRunner.OnGameInit();
         };
         if (AutostartRequested()) {

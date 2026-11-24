@@ -28,6 +28,7 @@ from enum import Enum, IntEnum
 from pathlib import Path
 
 from saearth.generate import _pathformat as fmt
+from saearth.generate import signals
 from saearth.generate._pathformat import AreaFile, NaviRecord, NodeRecord
 from saearth.model.coords import PATH_CELL_COUNT, in_core_box, path_cell_index
 
@@ -109,7 +110,11 @@ class VehicleEdge:
     crossings); ``median`` is written to the path width fields (stock: 0 on 94% of
     vehicle nodes). ``bridge`` has no bit in the file and is input-only.
     ``light_a``/``light_b`` put a traffic light on the edge's link entering a or b
-    (None: from the graph node's ``traffic_signals``).
+    (None: from the graph node's ``traffic_signals``). ``phase_a``/``phase_b`` name
+    the light's phase (``signals.PHASE_NORTH_SOUTH`` or ``PHASE_WEST_EAST``); None
+    lets the compiler assign phases per junction (``signals.assign_phases`` on the
+    final links' directions). A light model's phase is fixed by its heading, so a
+    caller that places light models should pass the phase it gave them.
     """
 
     a: int
@@ -129,6 +134,8 @@ class VehicleEdge:
     raw_flags: int | None = None
     light_a: bool | None = None
     light_b: bool | None = None
+    phase_a: int | None = None
+    phase_b: int | None = None
 
 
 @dataclass(frozen=True)
@@ -181,6 +188,11 @@ class CompileOptions:
     thin: bool = True
     thin_step: float = 1.5
     prune_components: bool = True
+    signal_link: float = 16.0
+    """With resampling: length of the last link into a lit end. Cars stop for a light
+    in the 12 m before its navi node, the link midpoint (gta-reversed,
+    ``CTrafficLights::ShouldCarStopForLight``); stock lit links have a median length
+    of 16.8 m and their navi nodes a median of 8 m from the junction."""
 
 
 @dataclass(frozen=True)
@@ -374,6 +386,25 @@ def resample_polyline(
     return out
 
 
+def _stop_node(pts: list[Point3], link: float, min_spacing: float) -> list[Point3]:
+    """``pts`` with the points in the last ``link`` metres (path length) replaced by
+    one point at that distance from the end, so the final link is about ``link`` long
+    (an existing point within ``min_spacing`` of that spot is used instead). Unchanged
+    when the polyline is too short for a stop node."""
+    run = 0.0
+    for k in range(len(pts) - 1, 0, -1):
+        p, q = pts[k - 1], pts[k]
+        seg = _dist(p, q)
+        if run + seg >= link:
+            if run + seg - link < min_spacing:
+                return [*pts[:k], pts[-1]]
+            t = (link - run) / seg
+            stop = (q[0] + t * (p[0] - q[0]), q[1] + t * (p[1] - q[1]), q[2] + t * (p[2] - q[2]))
+            return [*pts[:k], stop, pts[-1]]
+        run += seg
+    return list(pts)
+
+
 def _cross2(o: tuple[int, int], a: tuple[int, int], b: tuple[int, int]) -> int:
     return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 
@@ -408,7 +439,7 @@ class _PNode:
 class _VLink:
     lanes: dict[int, int]  # pnode index -> lanes travelling toward it
     edge: int
-    lit: frozenset[int] = frozenset()  # ends whose approach has a traffic light
+    lights: dict[int, int | None] = field(default_factory=dict)  # lit end -> phase
 
 
 @dataclass
@@ -507,11 +538,22 @@ class _Builder:
                 fwd, bwd = min(fwd, cap), min(bwd, cap)
             if max(fwd, bwd) > fmt.NAVI_LANE_MASK:
                 raise ValueError(f"vehicle edge {ei}: more than 7 lanes in one direction")
+            gnodes = self.g.vehicle.nodes
+            light_a = gnodes[e.a].traffic_signals and bwd > 0 if e.light_a is None else e.light_a
+            light_b = gnodes[e.b].traffic_signals and fwd > 0 if e.light_b is None else e.light_b
             base = o.highway_spacing if highway else o.vehicle_spacing
             spacing, tol = self._spacing(base, o.vehicle_tolerance, (0, ei))
             pts = resample_polyline(
                 self._polyline(self.g.vehicle.nodes, e), spacing, tol, o.min_spacing
             )
+            if o.resample and o.signal_link > 0 and (light_a or light_b):
+                link = o.signal_link
+                if light_a and light_b:  # room for one link per light
+                    link = min(link, sum(_dist(p, q) for p, q in itertools.pairwise(pts)) / 2)
+                if light_b:
+                    pts = _stop_node(pts, link, o.min_spacing)
+                if light_a:
+                    pts = _stop_node(pts[::-1], link, o.min_spacing)[::-1]
             chain = self._chain(0, ei, e.a, e.b, pts)
             width = _byte(round(e.median * fmt.POSITION_SCALE), f"vehicle edge {ei} median")
             if e.raw_flags is not None:
@@ -530,9 +572,6 @@ class _Builder:
                     fmt.FLAG_ROADBLOCKS if e.roadblocks else 0
                 )
                 acc.widths.append(width)
-            gnodes = self.g.vehicle.nodes
-            light_a = gnodes[e.a].traffic_signals and bwd > 0 if e.light_a is None else e.light_a
-            light_b = gnodes[e.b].traffic_signals and fwd > 0 if e.light_b is None else e.light_b
             last = len(chain) - 2
             for t, (u, w) in enumerate(itertools.pairwise(chain)):
                 if u == w:
@@ -541,10 +580,18 @@ class _Builder:
                 if key in self.vlinks:
                     self.r.notes.append(f"vehicle edge {ei}: duplicate link dropped")
                     continue
-                lit = {u} if t == 0 and light_a else set()
+                lights: dict[int, int | None] = {}
+                if t == 0 and light_a:
+                    lights[u] = e.phase_a
                 if t == last and light_b:
-                    lit.add(w)
-                self.vlinks[key] = _VLink({w: fwd, u: bwd}, ei, frozenset(lit))
+                    lights[w] = e.phase_b
+                if len(lights) == 2:
+                    self.r.notes.append(
+                        f"vehicle edge {ei}: one link is lit at both ends; a navi node holds "
+                        "one light, kept the one at b"
+                    )
+                    del lights[u]
+                self.vlinks[key] = _VLink({w: fwd, u: bwd}, ei, lights)
                 if e.bridge:
                     self.vbridge.add(key)
 
@@ -646,8 +693,30 @@ class _Builder:
                 del links[key]
         return problems
 
+    def _assign_phases(self) -> None:
+        """Phases for lights the input left open, per lit end, so crossing roads
+        alternate; explicit phases are kept."""
+        by_end: dict[int, list[tuple[tuple[int, int], int]]] = {}
+        for key in sorted(self.vlinks):
+            for end in sorted(self.vlinks[key].lights):
+                other = key[0] if end == key[1] else key[1]
+                by_end.setdefault(end, []).append((key, other))
+        for end, items in sorted(by_end.items()):
+            pe = self.nodes[end].pos
+            dirs = [
+                (float(pe[0] - self.nodes[o].pos[0]), float(pe[1] - self.nodes[o].pos[1]))
+                for _, o in items
+            ]
+            for (key, _), phase in zip(items, signals.assign_phases(dirs), strict=True):
+                lights = self.vlinks[key].lights
+                if lights[end] is None:
+                    lights[end] = phase
+                elif lights[end] not in (signals.PHASE_NORTH_SOUTH, signals.PHASE_WEST_EAST):
+                    raise ValueError(f"vehicle edge {self.vlinks[key].edge}: bad light phase")
+
     def run(self) -> tuple[list[AreaFile], list[LimitProblem]]:
         self._build_vehicle()
+        self._assign_phases()
         self._build_ped()
         self._finish_graph_nodes()
         problems = self._prune()
@@ -813,10 +882,9 @@ class _Builder:
         flags = min(po.width, pt.width)
         flags |= vl.lanes[owner] << fmt.NAVI_LEFT_SHIFT  # travelling toward the owner
         flags |= vl.lanes[other] << fmt.NAVI_RIGHT_SHIFT
-        if vl.lit:
-            behaviour = 1 if abs(dy) > abs(dx) else 2  # 1: north-south road, 2: east-west
-            flags |= behaviour << fmt.NAVI_LIGHT_SHIFT
-            if owner in vl.lit:
+        for end, phase in vl.lights.items():
+            flags |= (phase or 0) << fmt.NAVI_LIGHT_SHIFT
+            if end == owner:  # the light stops traffic arriving at the owner
                 flags |= fmt.NAVI_LIGHT_DIRECTION
         return NaviRecord(mx, my, po.cell, po.nid, dx, dy, flags), cell
 
@@ -862,7 +930,7 @@ class _Builder:
                         zr = r[2] + (u or 0.0) * (s[2] - r[2])
                         if abs(zp - zr) > ztol:
                             continue
-                        lit = bool(self.vlinks[vk].lit)
+                        lit = bool(self.vlinks[vk].lights)
                         value |= Crossing.SIGNALISED.value if lit else Crossing.ROAD.value
             if value:
                 out[k] = value
@@ -899,6 +967,7 @@ def _vedge_key(e: VehicleEdge) -> tuple[object, ...]:
         e.a, e.b, e.points, e.lanes_forward, e.lanes_backward, e.median, e.road_class.value,
         _opt(e.traffic_level), repr(e.highway), e.spawn_probability, e.bridge, e.boats,
         e.roadblocks, _opt(e.raw_flags), repr(e.light_a), repr(e.light_b),
+        _opt(e.phase_a), _opt(e.phase_b),
     )  # fmt: skip
 
 

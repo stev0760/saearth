@@ -32,6 +32,7 @@ from rwfury import Col, ColBounds, ColModel
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import baseimg
 import emptyworld
+import groundcover
 import ring
 from saearth.catalog.build import ensure_index
 from saearth.catalog.index import Catalog
@@ -44,6 +45,7 @@ from saearth.fetch.water import fetch_water
 from saearth.generate import buildings as gbuildings
 from saearth.generate import pathnodes
 from saearth.generate import props as gprops
+from saearth.generate import signals as gsignals
 from saearth.generate import water as gwater
 from saearth.generate.heightgrid import grid_bbox, sample_heights
 from saearth.generate.roads import (
@@ -296,8 +298,13 @@ def river_shots(graph, graded, water, datum: float) -> list[str]:
     ]
 
 
-def path_graph(graph, graded, heights, datum: float) -> pathnodes.PathGraph:
-    """The engine road graph as the path compiler's input, with heights in game Z."""
+def path_graph(graph, graded, heights, datum: float, signal_phases=None) -> pathnodes.PathGraph:
+    """The engine road graph as the path compiler's input, with heights in game Z.
+
+    ``signal_phases`` (from the props plan: (junction node ID, approach edge ID,
+    phase)) puts a traffic light with that phase on each listed approach, the same
+    phase the placed light model shows."""
+    phases = {(n, e): ph for n, e, ph in (signal_phases or ())}
     ids = {node.id: number for number, node in enumerate(graph.nodes)}
     lookup = {node.id: node for node in graph.nodes}
     origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
@@ -346,6 +353,10 @@ def path_graph(graph, graded, heights, datum: float) -> pathnodes.PathGraph:
                     width=float(edge.width_m),
                     road_class=ROAD_CLASS.get(edge.highway, pathnodes.RoadClass.LOCAL),
                     bridge=edge.bridge,
+                    light_a=(edge.start, edge.id) in phases,
+                    light_b=(edge.end, edge.id) in phases,
+                    phase_a=phases.get((edge.start, edge.id)),
+                    phase_b=phases.get((edge.end, edge.id)),
                 )
             )
         if edge.mode == "pedestrian" and not edge.tunnel and not edge.bridge:
@@ -564,6 +575,82 @@ def write_props(plan, heights, maps: Path) -> list[str]:
     return names
 
 
+def signal_report(plan, areas) -> str:
+    """Check the placed lights against the compiled paths: each light should show the
+    phase of the nearest lit navi node parallel to it (the stock map does, 1604 of
+    1605). Counts only; the build does not stop on a mismatch."""
+    lit = [
+        (n.x / 8, n.y / 8, n.dx / 100, n.dy / 100, n.light_behaviour)
+        for a in areas
+        for n in a.navi
+        if n.light_behaviour
+    ]
+    off_axis = sum(1 for _, _, dx, dy, b in lit if b != gsignals.phase_of_direction(dx, dy))
+    match = mismatch = alone = 0
+    for p in plan.placements:
+        if p.rule != "signals":
+            continue
+        fx, fy = -math.sin(math.radians(p.heading)), math.cos(math.radians(p.heading))
+        near = [
+            (math.hypot(x - p.x, y - p.y), b)
+            for x, y, dx, dy, b in lit
+            if abs(dx * fx + dy * fy) > 0.7 and math.hypot(x - p.x, y - p.y) < 30.0
+        ]
+        if not near:
+            alone += 1
+        elif min(near)[1] == gprops.light_phase(p):
+            match += 1
+        else:
+            mismatch += 1
+    return (
+        f"signals: {len(plan.signal_junctions)} junctions, {len(plan.signal_phases)} "
+        f"approaches, {len(lit)} lit navi nodes ({off_axis} given the other phase than "
+        f"their direction so crossing roads alternate); lights vs nearest parallel lit "
+        f"navi: {match} same phase, {mismatch} other phase, {alone} with none within 30 m"
+    )
+
+
+SIGNAL_SHOT_REPEATS = 9
+SIGNAL_SHOT_WAIT_MS = 4000  # game time between repeats; the light cycle is 32.8 s
+
+
+def signal_shots(plan, graph, ground) -> list[str]:
+    """The same view of the busiest signalised junction (by incident road width)
+    repeated so the shots cover one light cycle and queued cars can be seen, plus one
+    view each of two more junctions. Camera above a corner, between two approaches."""
+    nodes = {n.id: n for n in graph.nodes}
+    incident: dict[str, list] = {}
+    for e in graph.edges:
+        if e.for_vehicles:
+            for end in {e.start, e.end}:
+                incident.setdefault(end, []).append(e)
+
+    def width(node_id: str) -> float:
+        return sum(e.width_m for e in incident.get(node_id, ()))
+
+    ranked = sorted(plan.signal_junctions, key=lambda n: (-width(n), n))
+    shots = []
+    for rank, node_id in enumerate(ranked[:3]):
+        node = nodes[node_id]
+        edges = sorted(incident.get(node_id, ()), key=lambda e: (-e.width_m, e.id))
+        dirs = []
+        for e in edges[:2]:
+            pts = np.asarray(e.points if e.start == node_id else e.points[::-1])
+            d = pts[min(3, len(pts) - 1)] - pts[0]
+            dirs.append(d / (np.hypot(*d) or 1.0))
+        corner = sum(dirs) if len(dirs) == 2 else dirs[0]
+        corner = corner / (np.hypot(*corner) or 1.0)
+        cx, cy = node.x + corner[0] * 28, node.y + corner[1] * 28
+        cz, tz = ground(cx, cy) + 14, ground(node.x, node.y) + 1
+        repeats = SIGNAL_SHOT_REPEATS if rank == 0 else 1
+        for k in range(repeats):
+            shots.append(
+                f"signal{rank}_t{k} {cx:.1f} {cy:.1f} {cz:.1f} {node.x:.1f} {node.y:.1f} {tz:.1f}"
+                + (f" {SIGNAL_SHOT_WAIT_MS}" if k else "")
+            )
+    return shots
+
+
 def prop_shots(plan, features, graph, ground) -> list[str]:
     """Street level along the residential street with the most trees and lamps, a
     signalised junction, the edge of a wood from the nearest road, and a park or
@@ -604,6 +691,7 @@ def prop_shots(plan, features, graph, ground) -> list[str]:
                 f"props_junction {cx:.1f} {cy:.1f} {ground(cx, cy) + 4:.1f} "
                 f"{node.x:.1f} {node.y:.1f} {ground(node.x, node.y) + 2:.1f}"
             )
+            shots += signal_shots(plan, graph, ground)
     forest = [p for p in plan.placements if p.rule == "forest" and p.value >= 0.8]
     if forest:
         xy = np.array([(p.x, p.y) for p in forest])
@@ -649,6 +737,12 @@ def main() -> int:
     parser.add_argument("--water", action="store_true", help="rivers and lakes with carved beds")
     parser.add_argument("--buildings", action="store_true", help="extruded building footprints")
     parser.add_argument("--props", action="store_true", help="trees and street furniture")
+    parser.add_argument(
+        "--surfaces", action="store_true", help="collision surface ids from the ground cover"
+    )
+    parser.add_argument(
+        "--tree-lods", action="store_true", help="with --props: trees drawn from far away"
+    )
     parser.add_argument("--lod-distance", type=float, default=1500.0)
     parser.add_argument("--unlinked", action="store_true", help="stand-ins not linked as LODs")
     parser.add_argument(
@@ -783,6 +877,18 @@ def main() -> int:
         colours = np.clip(colours * (1 - weight) + tinted * weight, 0, 255).astype(np.uint8)
     if water is not None:
         colours[water.bed] = (np.array(RIVER_BED) * BRIGHTNESS).astype(np.uint8)
+    surface_grid = None
+    surface_note = "no surfaces (all faces DEFAULT)"
+    if args.surfaces:
+        surface_grid, surface_note = groundcover.surface_grid(
+            heights, SPACING, prop_features, road_graph, building_set, water, install
+        )
+    crowns = None
+    canopy_note = "no tree stand-ins"
+    if args.tree_lods and prop_features is not None:
+        crowns, canopy_note = groundcover.canopy_points(
+            prop_features, prop_plan, heights, SPACING, surface_grid
+        )
 
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -846,7 +952,18 @@ def main() -> int:
             )
             mesh = merge_meshes([mesh, road])
         lod_mesh = grid_mesh(heights, colours, row0, col0, LOD_STRIDE, origin)
+        if crowns is not None:
+            crown_mesh = groundcover.lod_canopy(
+                crowns, heights, SPACING, LOD_STRIDE, index, origin, BRIGHTNESS
+            )
+            if crown_mesh is not None:
+                lod_mesh = merge_meshes([lod_mesh, crown_mesh])
         col_mesh = mesh
+        col_materials = None
+        if surface_grid is not None:
+            col_materials = groundcover.col_materials(
+                surface_grid, row0, col0, STEPS, road_parts, road_meshes, index
+            )
         if building_meshes is not None:
             # Buildings join the tile's model, collision and stand-in: no extra objects.
             shift = (origin[0], origin[1], origin[2] + datum)
@@ -873,7 +990,9 @@ def main() -> int:
             diffuse=0.0,
             max_bounding_radius=reach,
         )
-        col_model = build_col_model(col_mesh, model_name=name)
+        col_model = build_col_model(
+            col_mesh, model_name=name, materials=groundcover.pad_building(col_materials, col_mesh)
+        )
         col.models.append(col_model)
         if building_meshes is not None:
             one = Col()
@@ -910,6 +1029,10 @@ def main() -> int:
         ring_heights = ring_real - datum
         ring_colours = shade_colours(ring_heights, RING_SPACING)
         ring_half = args.ring_km * 1000.0
+        if args.tree_lods:
+            ring_heights, ring_colours = groundcover.ring_canopy(
+                ring_heights, ring_colours, RING_SPACING, ring_half, coords.CORE_HALF_M
+            )
         inner_reach = min(RING_INNER_KM * 1000.0, ring_half)
         z_origin = float(ring_heights.mean())
         bands = [("LODsaeringa", 1, coords.CORE_HALF_M, inner_reach, 6.0)]
@@ -967,7 +1090,10 @@ def main() -> int:
         # ModLoader takes nodes*.dat only from a folder named like the archive.
         nodes_dir = OUT / "gta3.img"
         nodes_dir.mkdir()
-        compiled = pathnodes.compile_paths(path_graph(road_graph, graded, real, datum))
+        phases = prop_plan.signal_phases if prop_plan is not None else ()
+        compiled = pathnodes.compile_paths(
+            path_graph(road_graph, graded, real, datum, signal_phases=phases)
+        )
         pathnodes.write_path_files(compiled, nodes_dir)
         areas = compiled.areas
         path_note = (
@@ -975,12 +1101,18 @@ def main() -> int:
             f"{sum(a.ped_count for a in areas)} ped nodes, "
             f"most navi nodes in one file {max(len(a.navi) for a in areas)}"
         )
+        if prop_plan is not None:
+            path_note += "\n" + signal_report(prop_plan, areas)
+            path_note += "".join("\n" + n for n in compiled.report.notes if "lit at both ends" in n)
 
     # Needs the slim base archive (tools/spikes/baseimg.py) installed in the work copy:
     # with it the exterior IDE lines can go, which frees the static-object store, and
     # there are no stock stream files or exterior collision archives left to shadow.
     dropped: set[str] = set()
     stock = emptyworld.filtered_stock_lines(Path(install), False, dropped, ())
+    if crowns is not None and prop_plan is not None:
+        stock, tree_note = groundcover.retune_tree_ides(stock, install, OUT, MAP_DIR, prop_plan)
+        canopy_note += f"; {tree_note}"
     ours = format_gta_dat(
         [
             GtaDatLine(Kind.COLFILE, f"{MAP_DIR}/terrain.col", level=0),
@@ -1070,13 +1202,19 @@ def main() -> int:
     props_shots: list[str] = []
     if prop_plan is not None:
         props_shots = prop_shots(prop_plan, prop_features, road_graph, ground_bilinear)
+    if surface_grid is not None:
+        props_shots += groundcover.surface_shots(surface_grid, SPACING, ground_bilinear, heights)
+    if crowns is not None:
+        props_shots += groundcover.woods_distance_shots(
+            prop_features, SPACING, heights.shape, ground_bilinear
+        )
     building_shots: list[str] = []
     if building_meshes is not None and building_meshes.standing:
         building_shots = building_shots_for(
             building_meshes, building_set, road_graph, graded, ground, datum
         )
     shots = [
-        "# name x y z lookx looky lookz   |   probe name x y z",
+        "# name x y z lookx looky lookz [wait_ms]   |   probe name x y z",
         f"from_south 0 -2900 {top + 250:.0f} 0 0 {ground(0, 0):.0f}",
         f"from_east 2900 0 {top + 250:.0f} 0 0 {ground(0, 0):.0f}",
         f"north 0 0 {eye:.0f} 0 2500 {eye - 60:.0f}",
@@ -1106,6 +1244,8 @@ def main() -> int:
     print(water_note)
     print(building_note)
     print(prop_note)
+    print(surface_note)
+    print(canopy_note)
     if building_meshes is not None:
         print(
             "largest tiles (vertices, faces, tile): "

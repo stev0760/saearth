@@ -17,7 +17,12 @@ Order of work (``decide_props``)
      (``highway=traffic_signals`` within ``SIGNAL_SNAP_M`` of a junction of the
      cleaned graph): one per approach, on the right-hand kerb of the approach (for
      right-hand traffic) behind the crossing road, its arm over the approach lanes
-     and its heads facing the oncoming traffic.
+     and its heads facing the oncoming traffic. Each approach gets a phase
+     (``signals.assign_phases``: crossing roads alternate) recorded in
+     ``PropPlan.signal_phases`` for the path compiler. The game picks the colour a
+     light shows from the heading of its +y axis (``signals.phase_of_angle``), so a
+     light whose approach direction lies in the other phase's window is turned just
+     inside the right one (``signals.heading_for_phase``).
    - ``stop_signs``: where a minor road meets a road of tertiary class or above at an
      unsignalised junction, one per minor approach; mapped ``highway=stop`` and
      ``give_way`` nodes are snapped to the right-hand kerb of their approach.
@@ -88,6 +93,7 @@ from numpy.typing import NDArray
 
 from saearth.catalog.index import Catalog
 from saearth.catalog.query import find_models
+from saearth.generate import signals as gsignals
 from saearth.generate._propfeatures import (
     PropArea,
     PropFeatures,
@@ -127,6 +133,7 @@ __all__ = [
     "decide_props",
     "forest_weight",
     "ground_heights",
+    "light_phase",
 ]
 
 F64 = NDArray[np.float64]
@@ -592,6 +599,10 @@ class PropPlan:
     signal_junctions: tuple[str, ...]
     """Graph node IDs that got traffic lights."""
     notes: tuple[str, ...] = ()
+    signal_phases: tuple[tuple[str, str, int], ...] = ()
+    """(junction node ID, approach edge ID, phase) for every approach into a lit
+    junction, sorted; the light on that approach (``signals/<node>/<edge>``) shows it,
+    and the path compiler should give the approach's traffic the same phase."""
 
     def counts(self, by: str = "category") -> dict[str, int]:
         out: dict[str, int] = {}
@@ -921,13 +932,18 @@ def _approach_spot(
     return dx, dy, edge.width_m / 2 + kerb, [back, back + 2.0, back + 4.0, back + 7.0]
 
 
+def light_phase(p: Placement) -> int:
+    """The phase the game shows on a placed light: from its +y axis (heading + 90)."""
+    return gsignals.phase_of_angle(p.heading + 90.0)
+
+
 def _signals(
     features: PropFeatures, graph: RoadGraph, rules: PropRules, ctx: _Ctx
-) -> tuple[list[_Cand], list[str], int]:
+) -> tuple[list[_Cand], list[str], int, list[tuple[str, str, int]]]:
     j = _junctions(graph)
     nodes = [n for n, es in j.incident.items() if len(es) >= 3]
     if not nodes:
-        return [], [], sum(1 for p in features.points if p.kind == "traffic_signals")
+        return [], [], sum(1 for p in features.points if p.kind == "traffic_signals"), []
     arr = np.array([j.xy[n] for n in nodes])
     lit: set[str] = set()
     unmatched = 0
@@ -941,12 +957,19 @@ def _signals(
         else:
             unmatched += 1
     cands = []
+    phases: list[tuple[str, str, int]] = []
     for node in sorted(lit):
         nx, ny = j.xy[node]
-        for edge in _approaches(j, node):
-            dx, dy, side, backs = _approach_spot(j, node, edge, SIGNAL_KERB_M)
+        approaches = _approaches(j, node)
+        spots = [_approach_spot(j, node, edge, SIGNAL_KERB_M) for edge in approaches]
+        assigned = gsignals.assign_phases([(sp[0], sp[1]) for sp in spots])
+        for edge, (dx, dy, side, backs), phase in zip(approaches, spots, assigned, strict=True):
+            phases.append((node, edge.id, phase))
             rx, ry = (dy, -dx) if rules.right_hand else (-dy, dx)
-            heading = _deg(rx, ry)
+            # +y of a road_neg_x light runs along the approach; turn it into the
+            # window of its phase if the approach direction is outside it
+            forward = _deg(dx, dy)
+            heading = _deg(rx, ry) + gsignals.heading_for_phase(forward, phase) - forward
             options: list[tuple[float, float, float | None]] = [
                 (nx - dx * b + rx * side, ny - dy * b + ry * side, heading) for b in backs
             ]
@@ -965,7 +988,7 @@ def _signals(
                     margins=(0.3, 0.8, 0.5),
                 )
             )
-    return cands, sorted(lit), unmatched
+    return cands, sorted(lit), unmatched, sorted(phases)
 
 
 def _stop_signs(
@@ -1574,10 +1597,11 @@ def decide_props(
     notes: list[str] = list(models.notes)
     cands: list[_Cand] = []
     lit: list[str] = []
+    phases: list[tuple[str, str, int]] = []
     if rules.mapped:
         cands += _mapped(features, ctx)
     if rules.signals:
-        sig, lit, unmatched = _signals(features, graph, rules, ctx)
+        sig, lit, unmatched, phases = _signals(features, graph, rules, ctx)
         cands += sig
         if unmatched:
             notes.append(f"{unmatched} mapped signals not within {SIGNAL_SNAP_M:g} m of a junction")
@@ -1625,6 +1649,10 @@ def decide_props(
         used[p.model] = used.get(p.model, 0) + 1
         tiles[p.tile] = tiles.get(p.tile, 0) + 1
     dense = max(sorted(tiles), key=lambda t: tiles[t]) if tiles else -1
+    want = {f"signals/{n}/{e}": ph for n, e, ph in phases}
+    wrong = sum(1 for p in kept if p.id in want and light_phase(p) != want[p.id])
+    if wrong:
+        notes.append(f"{wrong} traffic lights show another phase than their approach")
     return PropPlan(
         placements=tuple(kept),
         before=dict(sorted(before.items())),
@@ -1637,6 +1665,7 @@ def decide_props(
         forest_spacing_m=spacing,
         signal_junctions=tuple(lit),
         notes=tuple(notes),
+        signal_phases=tuple(phases),
     )
 
 

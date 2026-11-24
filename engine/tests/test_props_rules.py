@@ -286,6 +286,37 @@ def test_signals_one_per_approach_on_the_right_facing_the_traffic() -> None:
         assert p.category == "traffic_light" and p.rule == "signals"
 
 
+def test_signal_phases_alternate_and_match_the_light_models() -> None:
+    feats = features([PropPoint("osm:node/9", "traffic_signals", 2.0, 1.0, ())])
+    plan = decide(feats, crossroads(), rules=only("signals"))
+    phases = {e: ph for n, e, ph in plan.signal_phases if n == "c"}
+    assert phases == {"w": 2, "e": 2, "s": 1, "n": 1}
+    for p in plan.placements:
+        assert gp.light_phase(p) == phases[p.id.rsplit("/", 1)[1]]
+    assert not any("another phase" in n for n in plan.notes)
+
+
+def test_skewed_crossing_alternates_and_turns_the_light_into_its_window() -> None:
+    # two roads crossing at 50 degrees, both approach axes inside the 60-150 window
+    arms = {"a": 65.0, "b": 115.0, "c2": 245.0, "d": 295.0}
+    edges = []
+    for name, ang in arms.items():
+        x, y = 100 * math.cos(math.radians(ang)), 100 * math.sin(math.radians(ang))
+        edges.append(edge(name, name, "c", [(x, y), (0, 0)], "secondary", 8.0))
+    feats = features([PropPoint("osm:node/9", "traffic_signals", 0.0, 0.0, ())])
+    plan = decide(feats, graph(*edges), rules=only("signals"))
+    phases = {e: ph for _, e, ph in plan.signal_phases}
+    assert phases["a"] == phases["c2"] != phases["b"] == phases["d"]
+    assert len(plan.placements) == 4
+    for p in plan.placements:
+        name = p.id.rsplit("/", 1)[1]
+        assert gp.light_phase(p) == phases[name]
+        # turned by no more than needed to reach the window
+        travel = (arms[name] + 180.0) % 360.0
+        off = abs((p.heading + 90.0 - travel + 180.0) % 360.0 - 180.0)
+        assert off < 25.0
+
+
 def test_no_signal_for_a_one_way_exit() -> None:
     feats = features([PropPoint("osm:node/9", "traffic_signals", 0.0, 0.0, ())])
     plan = decide(feats, crossroads(oneway_east=True), rules=only("signals"))

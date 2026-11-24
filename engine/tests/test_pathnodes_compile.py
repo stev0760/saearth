@@ -10,6 +10,7 @@ import pytest
 from rwfury import SaPathFile
 
 from saearth.generate import _pathformat as fmt
+from saearth.generate import signals
 from saearth.generate._pathcheck import check_areas
 from saearth.generate._pathformat import AreaFile, read_area, write_area
 from saearth.generate.pathnodes import (
@@ -173,25 +174,122 @@ def test_one_way_pair_keeps_right() -> None:
         assert sorted((navi.left_lanes, navi.right_lanes)) == [0, 2]
 
 
-def test_four_way_junction_with_traffic_lights() -> None:
-    nodes = {
-        0: (100.0, 100.0),
-        1: (130.0, 100.0),
-        2: (100.0, 130.0),
-        3: (70.0, 100.0),
-        4: (100.0, 70.0),
-    }
+def _lit_approaches(
+    areas: dict[int, AreaFile], centre: tuple[int, int]
+) -> list[tuple[tuple[int, int], fmt.NaviRecord]]:
+    """(far end, navi) of every link at ``centre``, for links whose light faces it."""
+    out = []
+    a = areas[centre[0]]
+    for j in a.link_range(centre[1]):
+        far = a.links[j]
+        navi = _navi(areas, centre, far)
+        if navi.light_behaviour:
+            lit_end = (navi.area, navi.node) if navi.light_toward_owner else None
+            if lit_end is None:
+                lit_end = far if (navi.area, navi.node) == centre else centre
+            out.append((far, navi))
+            assert lit_end == centre
+    return out
+
+
+def _four_way(angle: float, arm: float = 60.0) -> dict[int, AreaFile]:
+    nodes = {0: (100.0, 100.0)}
+    for k in range(4):  # arms at angle, angle + 90, ...
+        ca = math.cos(math.radians(angle + 90 * k))
+        sa = math.sin(math.radians(angle + 90 * k))
+        nodes[k + 1] = (100.0 + arm * ca, 100.0 + arm * sa)
     edges = [VehicleEdge(0, k) for k in (1, 2, 3, 4)]
-    g = _road(nodes, edges, {0: {"traffic_signals": True}})
-    areas = _verify(compile_paths(g))
+    return _verify(compile_paths(_road(nodes, edges, {0: {"traffic_signals": True}})))
+
+
+def test_four_way_junction_with_traffic_lights() -> None:
+    areas = _four_way(0.0)
     centre = _find(areas, 100, 100)
     assert areas[centre[0]].nodes[centre[1]].link_count == 4
-    for x, y, phase in ((130, 100, 2), (70, 100, 2), (100, 130, 1), (100, 70, 1)):
-        arm = _find(areas, x, y)
-        navi = _navi(areas, centre, arm)
-        assert navi.light_behaviour == phase
+    lit = _lit_approaches(areas, centre)
+    assert len(lit) == 4
+    for far, navi in lit:
+        r = areas[far[0]].nodes[far[1]]
+        dx, dy = 100 - r.x / 8, 100 - r.y / 8
+        # a stop node 16 m out: the navi node (where cars stop) sits 8 m from the centre
+        assert math.hypot(dx, dy) == pytest.approx(16.0, abs=0.2)
+        assert math.hypot(navi.x / 8 - 100, navi.y / 8 - 100) == pytest.approx(8.0, abs=0.2)
+        assert navi.light_behaviour == (1 if abs(dy) > abs(dx) else 2)
         assert navi.light_toward_owner == ((navi.area, navi.node) == centre)
     assert {r.flood_fill for a in areas.values() for r in a.nodes} == {1}
+
+
+@pytest.mark.parametrize("angle", [0.0, 20.0, 55.0, 100.0])
+def test_four_way_signalised_junction_gets_two_alternating_phase_groups(angle: float) -> None:
+    areas = _four_way(angle)
+    centre = _find(areas, 100, 100)
+    lit = _lit_approaches(areas, centre)
+    assert len(lit) == 4
+    by_axis: dict[int, set[int]] = {}
+    for far, navi in lit:
+        r = areas[far[0]].nodes[far[1]]
+        axis = round(math.degrees(math.atan2(r.y / 8 - 100, r.x / 8 - 100)) % 180.0)
+        by_axis.setdefault(round(axis / 90.0) % 2, set()).add(navi.light_behaviour)
+    # each road keeps one phase in both directions, and the two roads differ
+    assert len(by_axis) == 2
+    assert all(len(v) == 1 for v in by_axis.values())
+    assert {next(iter(v)) for v in by_axis.values()} == {
+        signals.PHASE_NORTH_SOUTH,
+        signals.PHASE_WEST_EAST,
+    }
+    # and the phases follow the game's orientation windows, which the light models use
+    for far, navi in lit:
+        r = areas[far[0]].nodes[far[1]]
+        assert navi.light_behaviour == signals.phase_of_direction(100 - r.x / 8, 100 - r.y / 8)
+
+
+def test_skewed_junction_still_alternates() -> None:
+    # Two roads crossing at 50 degrees, both inside the north-south window (65 and 115):
+    # one road must take the other phase.
+    nodes = {0: (100.0, 100.0)}
+    for k, ang in enumerate((65.0, 115.0, 245.0, 295.0)):
+        nodes[k + 1] = (
+            100.0 + 60 * math.cos(math.radians(ang)),
+            100.0 + 60 * math.sin(math.radians(ang)),
+        )
+    edges = [VehicleEdge(0, k) for k in (1, 2, 3, 4)]
+    areas = _verify(compile_paths(_road(nodes, edges, {0: {"traffic_signals": True}})))
+    lit = _lit_approaches(areas, _find(areas, 100, 100))
+    phases = sorted(n.light_behaviour for _, n in lit)
+    assert phases == [1, 1, 2, 2]
+
+
+def test_explicit_phases_are_kept_and_unlit_approaches_stay_dark() -> None:
+    nodes = {0: (100.0, 100.0), 1: (160.0, 100.0), 2: (100.0, 160.0), 3: (40.0, 100.0)}
+    edges = [
+        VehicleEdge(1, 0, light_b=True, phase_b=1),  # an east-west road given phase 1
+        VehicleEdge(0, 2, light_a=False),
+        VehicleEdge(3, 0, light_b=True, phase_b=1),
+    ]
+    areas = _verify(compile_paths(_road(nodes, edges, {0: {"traffic_signals": True}})))
+    centre = _find(areas, 100, 100)
+    lit = _lit_approaches(areas, centre)
+    assert sorted(n.light_behaviour for _, n in lit) == [1, 1]
+    assert all(abs(areas[f[0]].nodes[f[1]].y / 8 - 100) < 0.2 for f, _ in lit)
+
+
+def test_one_way_approach_is_lit_only_toward_the_junction() -> None:
+    nodes = {0: (100.0, 100.0), 1: (160.0, 100.0), 2: (40.0, 100.0)}
+    edges = [VehicleEdge(1, 0, lanes_backward=0), VehicleEdge(0, 2, lanes_backward=0)]
+    areas = _verify(compile_paths(_road(nodes, edges, {0: {"traffic_signals": True}})))
+    lit = _lit_approaches(areas, _find(areas, 100, 100))
+    assert [round(areas[f[0]].nodes[f[1]].x / 8) for f, _ in lit] == [116]
+
+
+def test_short_link_between_two_signals_gets_a_light_each_way() -> None:
+    nodes = {0: (100.0, 100.0), 1: (120.0, 100.0), 2: (60.0, 100.0), 3: (160.0, 100.0)}
+    edges = [VehicleEdge(2, 0), VehicleEdge(0, 1), VehicleEdge(1, 3)]
+    sig = {"traffic_signals": True}
+    areas = _verify(compile_paths(_road(nodes, edges, {0: sig, 1: sig})))
+    mid = _find(areas, 110, 100)  # the 20 m link is split in the middle
+    for end in ((100, 100), (120, 100)):
+        lit = _lit_approaches(areas, _find(areas, *end))
+        assert mid in [f for f, _ in lit]
 
 
 def test_dead_end_with_parking() -> None:

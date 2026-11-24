@@ -180,8 +180,16 @@ def _check_navi(areas, a_id, refs, bad, strict) -> None:  # type: ignore[no-unty
             bad(f"{where}: used by {len(users)} links, expected 2")
         if not _in_cell(a_id, navi.x / 8, navi.y / 8, 0.0 if strict else _BOUNDARY_SLACK):
             bad(f"{where}: position is outside its cell")
-        if navi.flags & ~0x7FFFF:
+        if navi.flags & ~0x7FFFF or navi.flags & (1 << 15):
             bad(f"{where}: unknown flag bits {navi.flags:#x}")
+        # traffic lights: stock uses phases 1 and 2 only, and the direction bit only
+        # on lit navi nodes (1689 lit, 1213 of them with the bit)
+        if navi.light_behaviour == 3:
+            bad(f"{where}: traffic light phase 3")
+        if navi.light_toward_owner and not navi.light_behaviour:
+            bad(f"{where}: traffic light direction bit without a light")
+        if strict and navi.flags & fmt.NAVI_TRAIN_CROSSING:
+            bad(f"{where}: train crossing bit (never in stock)")
         owner = (navi.area, navi.node)
         slots = [s for k, s in users if k == owner]
         order.append((owner, min(slots) if slots else -1))

@@ -11,8 +11,10 @@ license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "mcp>=2.3,<3",
+    "numpy>=2.5.5,<3",
     "pydantic>=2.14,<3",
     "pyproj>=3.8,<4",
+    "rasterio>=1.5.2,<1.6",
     "rwfury>=0.6.1,<0.7",
     "websockets>=17.4,<18",
 ]
@@ -68,4 +70,9 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 # rwfury ships no type information.
 module = ["rwfury.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# rasterio ships no type information.
+module = ["rasterio.*"]
 ignore_missing_imports = true

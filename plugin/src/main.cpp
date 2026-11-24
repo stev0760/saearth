@@ -218,6 +218,7 @@ enum : int {
     kSetPlayerControl = 0x01B4,
     kForceWeatherNow = 0x01B6,
     kSwitchWidescreen = 0x02A3,
+    kRestoreCameraJumpcut = 0x02EB,
     kLoadScene = 0x03CB,
     kFreezeCharPosition = 0x04D7,
     kDisplayRadar = 0x0581,
@@ -227,6 +228,9 @@ enum : int {
 struct Shot {
     std::string name;
     float x, y, z, lookX, lookY, lookZ;
+    // A probe drops the player at x y z, unfrozen, with the normal follow camera, and
+    // logs where the player ended up: a test of collision.
+    bool probe = false;
 };
 
 std::string GameFolder() {
@@ -314,39 +318,6 @@ bool SaveBackBuffer(const std::string& path) {
     return saved;
 }
 
-void LogRenderState() {
-    char line[320];
-    const HWND window = FindWindowA("Grand theft auto San Andreas", nullptr);
-    RECT rect = {};
-    if (window != nullptr) {
-        GetWindowRect(window, &rect);
-    }
-    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(RwD3D9GetCurrentD3DDevice());
-    IDirect3DSurface9* target = nullptr;
-    IDirect3DSurface9* back = nullptr;
-    D3DSURFACE_DESC desc = {};
-    HRESULT cooperative = E_FAIL;
-    if (device != nullptr) {
-        cooperative = device->TestCooperativeLevel();
-        device->GetRenderTarget(0, &target);
-        device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back);
-        if (target != nullptr) {
-            target->GetDesc(&desc);
-        }
-    }
-    std::snprintf(line, sizeof(line),
-                  "render state: window=%p visible=%d iconic=%d foreground=%d rect=%ld,%ld-%ld,%ld "
-                  "cooperative=%08lX target=%ux%u fmt=%d target_is_backbuffer=%d",
-                  static_cast<void*>(window), window ? IsWindowVisible(window) : -1,
-                  window ? IsIconic(window) : -1, GetForegroundWindow() == window ? 1 : 0,
-                  rect.left, rect.top, rect.right, rect.bottom,
-                  static_cast<unsigned long>(cooperative), desc.Width, desc.Height,
-                  static_cast<int>(desc.Format), target == back ? 1 : 0);
-    Log(line);
-    if (target) target->Release();
-    if (back) back->Release();
-}
-
 class ShotRunner {
 public:
     void Load() {
@@ -355,8 +326,20 @@ public:
         while (std::getline(file, line)) {
             std::istringstream fields(line);
             Shot shot;
-            if (fields >> shot.name >> shot.x >> shot.y >> shot.z >> shot.lookX >> shot.lookY >>
-                shot.lookZ && shot.name[0] != '#') {
+            std::string first;
+            if (!(fields >> first) || first[0] == '#') {
+                continue;
+            }
+            if (first == "probe") {
+                shot.probe = true;
+                shot.lookX = shot.lookY = shot.lookZ = 0.0f;
+                if (fields >> shot.name >> shot.x >> shot.y >> shot.z) {
+                    shots_.push_back(shot);
+                }
+                continue;
+            }
+            shot.name = first;
+            if (fields >> shot.x >> shot.y >> shot.z >> shot.lookX >> shot.lookY >> shot.lookZ) {
                 shots_.push_back(shot);
             }
         }
@@ -434,11 +417,19 @@ public:
             plugin::Command<kSwitchWidescreen>(false);
             plugin::Command<kSetTimeOfDay>(12, 0);
             plugin::Command<kForceWeatherNow>(1);
-            plugin::Command<kFreezeCharPosition>(handle, true);
-            plugin::Command<kSetCharCoordinates>(handle, shot.x, shot.y, shot.z - 3.0f);
-            plugin::Command<kLoadScene>(shot.x, shot.y, shot.z);
-            plugin::Command<kSetFixedCameraPosition>(shot.x, shot.y, shot.z, 0.0f, 0.0f, 0.0f);
-            plugin::Command<kPointCameraAtPoint>(shot.lookX, shot.lookY, shot.lookZ, 2);
+            if (shot.probe) {
+                plugin::Command<kFreezeCharPosition>(handle, false);
+                plugin::Command<kSetCharCoordinates>(handle, shot.x, shot.y, shot.z);
+                plugin::Command<kLoadScene>(shot.x, shot.y, shot.z);
+                plugin::Command<kRestoreCameraJumpcut>();
+            } else {
+                plugin::Command<kFreezeCharPosition>(handle, true);
+                plugin::Command<kSetCharCoordinates>(handle, shot.x, shot.y, shot.z - 3.0f);
+                plugin::Command<kLoadScene>(shot.x, shot.y, shot.z);
+                plugin::Command<kSetFixedCameraPosition>(shot.x, shot.y, shot.z, 0.0f, 0.0f,
+                                                         0.0f);
+                plugin::Command<kPointCameraAtPoint>(shot.lookX, shot.lookY, shot.lookZ, 2);
+            }
             plugin::Command<kDoFade>(0, 1);
             prepared_ = true;
             settle_ = frame_ + kSettleFrames;
@@ -456,35 +447,20 @@ public:
             sawDraw_ = true;
             Log((std::string("shots: first draw callback from ") + hook).c_str());
         }
-        // Diagnostics: one capture of the first frame any hook sees (menu or loading
-        // screen) and one from the last hook of an in-game frame.
-        const bool lastHook = std::string(hook) == "fonts";
-        if (!shots_.empty() && !savedFirst_) {
-            savedFirst_ = true;
-            SaveBackBuffer(GameFolder() + kShotsFolder + "/_first_frame.bmp");
-        }
-        if (!shots_.empty() && !savedLate_ && lastHook && frame_ > 150) {
-            savedLate_ = true;
-            SaveBackBuffer(GameFolder() + kShotsFolder + "/_end_of_frame.bmp");
-        }
         if (!capture_) {
             return;
         }
         const Shot& shot = shots_[next_];
         const std::string path = GameFolder() + kShotsFolder + "\\" + shot.name + ".bmp";
         const bool saved = SaveBackBuffer(path);
-        if (next_ == 0) {
-            LogRenderState();
-        }
         {
             const CVector cam = TheCamera.GetPosition();
             const CPed* ped = FindPlayerPed();
             const CVector pos = ped ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
             char state[280];
             std::snprintf(state, sizeof(state),
-                          "  userpause=%d codepause=%d menu=%d area=%d clock=%02d:%02d camera=(%.0f, %.0f, %.0f) player=(%.0f, %.0f, %.0f)",
-                          CTimer::m_UserPause ? 1 : 0, CTimer::m_CodePause ? 1 : 0,
-                          FrontEndMenuManager.m_bMenuActive ? 1 : 0, CGame::currArea, CClock::ms_nGameClockHours, CClock::ms_nGameClockMinutes,
+                          "  %s clock=%02d:%02d camera=(%.1f, %.1f, %.1f) player=(%.2f, %.2f, %.2f)",
+                          shot.probe ? "probe" : "state", CClock::ms_nGameClockHours, CClock::ms_nGameClockMinutes,
                           cam.x, cam.y, cam.z, pos.x, pos.y, pos.z);
             Log(state);
         }
@@ -508,8 +484,6 @@ private:
     bool done_ = false;
     bool sawDraw_ = false;
     bool scriptsParked_ = false;
-    bool savedFirst_ = false;
-    bool savedLate_ = false;
 } shotRunner;
 
 class Runtime {

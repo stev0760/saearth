@@ -1,0 +1,576 @@
+"""Terrain grading under roads. Public entry point: ``saearth.generate.roads.grade_terrain``.
+
+Method (docs/research/beamng-earth-notes.md section 3.4, BeamNG.Earth ``grading.py``):
+
+1. Along each road: ground sampled every ``PROFILE_STEP_M`` (2 m), median filter over
+   ``MEDIAN_M`` (24 m), then a Gaussian with sigma by class (``GRADE_SIGMA_M``), so the
+   coarse elevation model's bumps (and the buildings and trees in a surface model) do
+   not become bumps in the road. Smoothing runs along "strokes": chains of edges that
+   continue each other through junctions (best-aligned pairs, same class first), so a
+   street is smoothed as a whole and not cut at every junction. Kernels are truncated
+   and renormalised at stroke ends, never zero-padded.
+2. Junctions: each node takes one height, the class-weighted mean of the smoothed
+   heights of the edge ends meeting there; each edge is then corrected linearly along
+   its length so both ends hit their node heights exactly. Roads that meet therefore
+   share one height: no step.
+3. Across: grid nodes within the core (carriageway half width plus ``SHOULDER_M``) are
+   set to the road height at the nearest centreline point, so the bed is level across
+   the road; beyond that the grid blends back to natural ground over a batter run of
+   ``SLOPE_RUN`` times the height difference, clamped to 2..12 m. Where several roads
+   reach one grid node their targets blend with weight ``1 / (1 + (d / BLEND_R_M)^2)``.
+4. Coarse grids: a terrain mesh is linear between grid nodes, so a road bed is only
+   flat if every grid cell the bed touches has all its corners on the road. The core
+   is therefore widened by one cell diagonal (``spacing * sqrt(2)``). This collapses to
+   a few metres on a 1-2 m grid and is about 35 m on today's 25 m grid.
+5. Bridges and tunnels are not graded: they give no targets, and grid nodes nearer to a
+   bridge or tunnel than to any graded road (within its own widened core plus the
+   longest batter run) are left untouched, including at the abutments. Their profiles
+   run linearly between their end node heights (harmonic interpolation along chains
+   of bridge or tunnel edges) and tunnels are reported as unsupported.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.model.roadgraph import RoadEdge, RoadGraph
+
+F64 = NDArray[np.float64]
+
+PROFILE_STEP_M = 2.0
+MEDIAN_M = 24.0
+SHOULDER_M = 1.0
+SLOPE_RUN = 2.0
+BATTER_MIN_M = 2.0
+BATTER_MAX_M = 12.0
+BLEND_R_M = 4.0
+BRANCH_M = 10.0
+"""Branch direction is taken at the point this far out (BeamNG ``BRANCH_M``)."""
+STROKE_MAX_DEFLECT_DEG = 60.0
+"""Own choice: two edges continue each other through a node when the turn is below this."""
+
+DEFAULT_SIGMA_M = 12.0
+# BeamNG.Earth grading.py: SIGMA_M 12 default; SIGMA_MAJOR_M 40 for motorway, trunk,
+# primary (12 m kept every bump of a 30 m surface model); CLASS_SIGMA_M secondary 25,
+# tertiary 20, unclassified 16, residential 14. Links take their parent's value (own).
+GRADE_SIGMA_M: Mapping[str, float] = {
+    "motorway": 40.0,
+    "motorway_link": 40.0,
+    "trunk": 40.0,
+    "trunk_link": 40.0,
+    "primary": 40.0,
+    "primary_link": 40.0,
+    "secondary": 25.0,
+    "secondary_link": 25.0,
+    "tertiary": 20.0,
+    "tertiary_link": 20.0,
+    "unclassified": 16.0,
+    "residential": 14.0,
+}
+
+ProfileKind = Literal["graded", "bridge", "tunnel"]
+
+
+@dataclass(frozen=True, eq=False)
+class EdgeProfile:
+    """Centreline of one edge sampled every <= 2 m with its road height.
+
+    ``xy[i]`` lies at arc length ``s[i]`` from the edge start; ``z[i]`` is the smoothed
+    road surface height (before any mesh lift).
+    """
+
+    edge_id: str
+    xy: F64
+    s: F64
+    z: F64
+    kind: ProfileKind
+
+    @property
+    def length(self) -> float:
+        return float(self.s[-1])
+
+    def z_at(self, s: float | F64) -> F64:
+        return np.asarray(np.interp(s, self.s, self.z), dtype=np.float64)
+
+
+@dataclass(frozen=True, eq=False)
+class GradeResult:
+    heights: NDArray[np.float32]
+    profiles: Mapping[str, EdgeProfile]
+    """Edge ID -> profile, for every vehicle edge (sorted by ID)."""
+    node_heights: Mapping[str, float]
+    bridges: tuple[str, ...]
+    unsupported_tunnels: tuple[str, ...]
+    """Tunnel edges: not graded and not meshed; flagged for later work."""
+    max_raise_m: float
+    max_cut_m: float
+    changed_cells: int
+
+    @property
+    def max_change_m(self) -> float:
+        return max(self.max_raise_m, self.max_cut_m)
+
+
+@dataclass(frozen=True)
+class GridSpec:
+    """``heights[row, col]`` is at ``(x0 + col * spacing, y0 + row * spacing)``."""
+
+    spacing: float
+    x0: float
+    y0: float
+    rows: int
+    cols: int
+
+
+def sample_bilinear(heights: NDArray[np.floating], spec: GridSpec, x: F64, y: F64) -> F64:
+    """Bilinear ground height at points, clamped to the grid."""
+    fx = np.clip((np.asarray(x) - spec.x0) / spec.spacing, 0.0, spec.cols - 1.0)
+    fy = np.clip((np.asarray(y) - spec.y0) / spec.spacing, 0.0, spec.rows - 1.0)
+    c = np.minimum(np.floor(fx).astype(np.int64), spec.cols - 2)
+    r = np.minimum(np.floor(fy).astype(np.int64), spec.rows - 2)
+    wx = fx - c
+    wy = fy - r
+    h = np.asarray(heights, dtype=np.float64)
+    south = h[r, c] * (1 - wx) + h[r, c + 1] * wx
+    north = h[r + 1, c] * (1 - wx) + h[r + 1, c + 1] * wx
+    out: F64 = south * (1 - wy) + north * wy
+    return out
+
+
+def sample_triangles(heights: NDArray[np.floating], spec: GridSpec, x: F64, y: F64) -> F64:
+    """Height of the terrain mesh as the real-terrain spike triangulates it: each cell
+    (a = SW, b = SE, c = NW, d = NE) split along the SW-NE diagonal into (a, b, d) and
+    (a, d, c)."""
+    fx = np.clip((np.asarray(x) - spec.x0) / spec.spacing, 0.0, spec.cols - 1.0)
+    fy = np.clip((np.asarray(y) - spec.y0) / spec.spacing, 0.0, spec.rows - 1.0)
+    c = np.minimum(np.floor(fx).astype(np.int64), spec.cols - 2)
+    r = np.minimum(np.floor(fy).astype(np.int64), spec.rows - 2)
+    u = fx - c
+    v = fy - r
+    h = np.asarray(heights, dtype=np.float64)
+    a, b, cc, d = h[r, c], h[r, c + 1], h[r + 1, c], h[r + 1, c + 1]
+    lower = a + u * (b - a) + v * (d - b)
+    upper = a + v * (cc - a) + u * (d - cc)
+    out: F64 = np.where(u >= v, lower, upper)
+    return out
+
+
+def densify(points: Sequence[tuple[float, float]], step: float) -> tuple[F64, F64]:
+    """Polyline vertices plus evenly spaced points so no gap exceeds ``step``."""
+    pts = np.asarray(points, dtype=np.float64)
+    out = [pts[:1]]
+    for a, b in itertools.pairwise(pts):
+        n = max(1, math.ceil(float(np.hypot(*(b - a))) / step))
+        t = np.arange(1, n + 1, dtype=np.float64)[:, None] / n
+        out.append(a + (b - a) * t)
+    xy = np.concatenate(out)
+    seg = np.hypot(*np.diff(xy, axis=0).T)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    return xy, s
+
+
+def class_sigma(highway: str) -> float:
+    return GRADE_SIGMA_M.get(highway, DEFAULT_SIGMA_M)
+
+
+# --------------------------------------------------------------------------------------
+# Strokes
+# --------------------------------------------------------------------------------------
+
+End = tuple[str, bool]
+"""(edge id, at_start)."""
+
+
+def outward(points: F64, s: F64, at_start: bool, reach: float) -> F64:
+    """Unit direction from an edge end to the point ``reach`` along it."""
+    length = float(s[-1])
+    d = min(reach, length)
+    if at_start:
+        p0 = points[0]
+        p1 = np.array([np.interp(d, s, points[:, 0]), np.interp(d, s, points[:, 1])])
+    else:
+        p0 = points[-1]
+        p1 = np.array(
+            [np.interp(length - d, s, points[:, 0]), np.interp(length - d, s, points[:, 1])]
+        )
+    v = p1 - p0
+    n = float(np.hypot(*v))
+    return np.asarray(v / n if n > 0 else np.array([1.0, 0.0]), dtype=np.float64)
+
+
+def _pair_ends(
+    graph: RoadGraph, edges: dict[str, RoadEdge], dense: dict[str, tuple[F64, F64]]
+) -> dict[End, End]:
+    at_node: dict[str, list[End]] = {}
+    for eid in sorted(edges):
+        e = edges[eid]
+        at_node.setdefault(e.start, []).append((eid, True))
+        at_node.setdefault(e.end, []).append((eid, False))
+    partner: dict[End, End] = {}
+    limit = math.cos(math.radians(STROKE_MAX_DEFLECT_DEG))
+    for node_id in sorted(at_node):
+        ends = at_node[node_id]
+        if len(ends) < 2:
+            continue
+        dirs = {end: outward(*dense[end[0]], end[1], BRANCH_M) for end in ends}
+        cands = []
+        for i, a in enumerate(ends):
+            for b in ends[i + 1 :]:
+                straight = -float(np.dot(dirs[a], dirs[b]))
+                if straight < limit:
+                    continue
+                same = edges[a[0]].highway == edges[b[0]].highway
+                cands.append((0 if same else 1, -straight, a, b))
+        cands.sort()
+        for _, _, a, b in cands:
+            if a in partner or b in partner:
+                continue
+            partner[a] = b
+            partner[b] = a
+    return partner
+
+
+def build_strokes(
+    graph: RoadGraph, edges: dict[str, RoadEdge], dense: dict[str, tuple[F64, F64]]
+) -> list[list[tuple[str, bool]]]:
+    """Chains of (edge id, forward) that continue each other through nodes."""
+    partner = _pair_ends(graph, edges, dense)
+    seen: set[str] = set()
+    strokes: list[list[tuple[str, bool]]] = []
+    for eid in sorted(edges):
+        if eid in seen:
+            continue
+        seen.add(eid)
+        chain: list[tuple[str, bool]] = [(eid, True)]
+        # Extend past the tail (end of eid), then before the head (start of eid).
+        tail: End = (eid, False)
+        while (nxt := partner.get(tail)) is not None and nxt[0] not in seen:
+            seen.add(nxt[0])
+            forward = nxt[1]  # entering at its start means walking it forward
+            chain.append((nxt[0], forward))
+            tail = (nxt[0], not forward)
+        head: End = (eid, True)
+        while (prv := partner.get(head)) is not None and prv[0] not in seen:
+            seen.add(prv[0])
+            forward = not prv[1]  # we leave it at prv's end when walking forward
+            chain.insert(0, (prv[0], forward))
+            head = (prv[0], forward)
+        strokes.append(chain)
+    return strokes
+
+
+# --------------------------------------------------------------------------------------
+# Filters
+# --------------------------------------------------------------------------------------
+
+
+def median_filter(values: F64, window: int) -> F64:
+    """Running median, window truncated at the ends."""
+    if window <= 1 or values.size < 3:
+        return values.copy()
+    half = window // 2
+    padded = np.concatenate([np.full(half, np.nan), values, np.full(half, np.nan)])
+    view = np.lib.stride_tricks.sliding_window_view(padded, 2 * half + 1)
+    out: F64 = np.nanmedian(view, axis=1)
+    return out
+
+
+def gaussian_filter(values: F64, sigma_samples: float) -> F64:
+    """Gaussian smoothing, kernel truncated at 3 sigma and renormalised at the ends."""
+    if sigma_samples <= 0 or values.size < 2:
+        return values.copy()
+    half = max(1, math.ceil(3.0 * sigma_samples))
+    t = np.arange(-half, half + 1, dtype=np.float64)
+    kernel = np.exp(-0.5 * (t / sigma_samples) ** 2)
+    pad = np.zeros(half)
+    num = np.convolve(np.concatenate([pad, values, pad]), kernel, mode="valid")
+    den = np.convolve(np.concatenate([pad, np.ones_like(values), pad]), kernel, mode="valid")
+    out: F64 = num / den
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# Grading
+# --------------------------------------------------------------------------------------
+
+
+def grade(
+    heights: NDArray[np.floating],
+    spacing: float,
+    origin: tuple[float, float],
+    graph: RoadGraph,
+    *,
+    cover_cells: bool = True,
+) -> GradeResult:
+    h0 = np.asarray(heights, dtype=np.float64)
+    if h0.ndim != 2 or h0.shape[0] < 2 or h0.shape[1] < 2:
+        raise ValueError(f"heights must be a 2-D grid of at least 2 x 2, got {h0.shape}")
+    if not spacing > 0:
+        raise ValueError(f"spacing must be positive: {spacing}")
+    spec = GridSpec(float(spacing), float(origin[0]), float(origin[1]), h0.shape[0], h0.shape[1])
+    widen = spacing * math.sqrt(2.0) if cover_cells else 0.0
+
+    vehicle = {e.id: e for e in graph.edges if e.for_vehicles}
+    dense = {eid: densify(e.points, PROFILE_STEP_M) for eid, e in vehicle.items()}
+    graded = {eid: e for eid, e in vehicle.items() if not (e.bridge or e.tunnel)}
+
+    # 1. Strokes over graded edges, smoothed along their length.
+    smooth: dict[str, F64] = {}
+    for stroke in build_strokes(graph, graded, dense):
+        _smooth_stroke(stroke, graded, dense, h0, spec, smooth)
+
+    # 2. One height per node, then a linear correction per edge.
+    num: dict[str, float] = {}
+    den: dict[str, float] = {}
+    for eid in sorted(graded):
+        e = graded[eid]
+        w = class_sigma(e.highway)
+        z = smooth[eid]
+        for node_id, value in ((e.start, z[0]), (e.end, z[-1])):
+            num[node_id] = num.get(node_id, 0.0) + w * float(value)
+            den[node_id] = den.get(node_id, 0.0) + w
+    node_z = {n: num[n] / den[n] for n in sorted(num)}
+    profiles: dict[str, EdgeProfile] = {}
+    for eid in sorted(graded):
+        e = graded[eid]
+        xy, s = dense[eid]
+        z = smooth[eid]
+        d0 = node_z[e.start] - z[0]
+        d1 = node_z[e.end] - z[-1]
+        frac = s / s[-1]
+        profiles[eid] = EdgeProfile(eid, xy, s, z + d0 + (d1 - d0) * frac, "graded")
+
+    # 3. Bridges and tunnels: heights between their end nodes.
+    structures = {eid: e for eid, e in vehicle.items() if e.bridge or e.tunnel}
+    node_z.update(_structure_node_heights(structures, node_z, h0, spec, graph))
+    for eid in sorted(structures):
+        e = structures[eid]
+        xy, s = dense[eid]
+        z0, z1 = node_z[e.start], node_z[e.end]
+        kind: ProfileKind = "tunnel" if e.tunnel else "bridge"
+        profiles[eid] = EdgeProfile(eid, xy, s, z0 + (z1 - z0) * (s / s[-1]), kind)
+
+    # 4. The grid.
+    new = _grade_grid(h0, spec, graded, structures, profiles, widen)
+    diff = new - h0
+    return GradeResult(
+        heights=new.astype(np.float32),
+        profiles=dict(sorted(profiles.items())),
+        node_heights=dict(sorted(node_z.items())),
+        bridges=tuple(sorted(eid for eid, e in structures.items() if e.bridge and not e.tunnel)),
+        unsupported_tunnels=tuple(sorted(eid for eid, e in structures.items() if e.tunnel)),
+        max_raise_m=float(max(diff.max(), 0.0)),
+        max_cut_m=float(max(-diff.min(), 0.0)),
+        changed_cells=int(np.count_nonzero(diff)),
+    )
+
+
+def _smooth_stroke(
+    stroke: list[tuple[str, bool]],
+    edges: dict[str, RoadEdge],
+    dense: dict[str, tuple[F64, F64]],
+    h0: F64,
+    spec: GridSpec,
+    out: dict[str, F64],
+) -> None:
+    parts_xy: list[F64] = []
+    offsets: list[tuple[str, bool, float]] = []
+    total = 0.0
+    for i, (eid, forward) in enumerate(stroke):
+        xy, s = dense[eid]
+        xy_dir = xy if forward else xy[::-1]
+        parts_xy.append(xy_dir if i == 0 else xy_dir[1:])
+        offsets.append((eid, forward, total))
+        total += float(s[-1])
+    xy_all = np.concatenate(parts_xy)
+    seg = np.hypot(*np.diff(xy_all, axis=0).T)
+    s_all = np.concatenate([[0.0], np.cumsum(seg)])
+    ground = sample_bilinear(h0, spec, xy_all[:, 0], xy_all[:, 1])
+    n = max(2, math.ceil(s_all[-1] / PROFILE_STEP_M) + 1)
+    u = np.linspace(0.0, float(s_all[-1]), n)
+    step = float(u[1] - u[0]) if n > 1 else PROFILE_STEP_M
+    gu = np.interp(u, s_all, ground)
+    window = 2 * round(MEDIAN_M / step / 2) + 1
+    sigma = max(class_sigma(edges[eid].highway) for eid, _ in stroke)
+    zu = gaussian_filter(median_filter(gu, window), sigma / step)
+    for eid, forward, start in offsets:
+        _, s = dense[eid]
+        length = float(s[-1])
+        along = start + (s if forward else length - s)
+        along = along * (float(s_all[-1]) / total) if total > 0 else along
+        out[eid] = np.interp(along, u, zu)
+
+
+def _structure_node_heights(
+    structures: dict[str, RoadEdge],
+    known: dict[str, float],
+    h0: F64,
+    spec: GridSpec,
+    graph: RoadGraph,
+) -> dict[str, float]:
+    """Heights for nodes that only bridges or tunnels reach: each such node is the
+    length-weighted mean of its neighbours along those edges (harmonic), anchored at
+    nodes with a graded height. A chain with no anchor falls back to the ground."""
+    unknown = sorted({n for e in structures.values() for n in (e.start, e.end)} - known.keys())
+    if not unknown:
+        return {}
+    index = {n: i for i, n in enumerate(unknown)}
+    size = len(unknown)
+    a = np.zeros((size, size))
+    b = np.zeros(size)
+    eps = 1e-6
+    for i, node_id in enumerate(unknown):
+        node = graph.node(node_id)
+        g = float(sample_bilinear(h0, spec, np.array([node.x]), np.array([node.y]))[0])
+        a[i, i] += eps
+        b[i] += eps * g
+    for eid in sorted(structures):
+        e = structures[eid]
+        w = 1.0 / max(e.length, 1e-3)
+        for u, v in ((e.start, e.end), (e.end, e.start)):
+            if u not in index:
+                continue
+            i = index[u]
+            a[i, i] += w
+            if v in index:
+                a[i, index[v]] -= w
+            else:
+                b[i] += w * known[v]
+    z = np.linalg.solve(a, b)
+    return {n: float(z[index[n]]) for n in unknown}
+
+
+def _segments(
+    profiles: Mapping[str, EdgeProfile], edge_ids: Sequence[str], step: float
+) -> tuple[F64, F64, F64, F64, NDArray[np.int64]]:
+    """Centreline pieces about ``step`` long: p0 (n,2), p1 (n,2), z0, z1, edge index."""
+    p0s, p1s, z0s, z1s, idx = [], [], [], [], []
+    for k, eid in enumerate(edge_ids):
+        prof = profiles[eid]
+        n = prof.s.size
+        stride = max(1, round(step / PROFILE_STEP_M))
+        keep = np.unique(np.concatenate([np.arange(0, n, stride), [n - 1]]))
+        p0s.append(prof.xy[keep[:-1]])
+        p1s.append(prof.xy[keep[1:]])
+        z0s.append(prof.z[keep[:-1]])
+        z1s.append(prof.z[keep[1:]])
+        idx.append(np.full(keep.size - 1, k, dtype=np.int64))
+    if not p0s:
+        empty = np.zeros((0, 2))
+        return empty, empty, np.zeros(0), np.zeros(0), np.zeros(0, dtype=np.int64)
+    return (
+        np.concatenate(p0s),
+        np.concatenate(p1s),
+        np.concatenate(z0s),
+        np.concatenate(z1s),
+        np.concatenate(idx),
+    )
+
+
+def _pairs(
+    spec: GridSpec, p0: F64, p1: F64, reach: F64
+) -> tuple[NDArray[np.int64], NDArray[np.int64], F64, F64]:
+    """Every (segment, grid node) within each segment's reach box: segment index, flat
+    node index, distance to the segment and the parameter t of the nearest point."""
+    s = spec.spacing
+    xmin = np.minimum(p0[:, 0], p1[:, 0]) - reach
+    xmax = np.maximum(p0[:, 0], p1[:, 0]) + reach
+    ymin = np.minimum(p0[:, 1], p1[:, 1]) - reach
+    ymax = np.maximum(p0[:, 1], p1[:, 1]) + reach
+    c0 = np.clip(np.ceil((xmin - spec.x0) / s), 0, spec.cols).astype(np.int64)
+    c1 = np.clip(np.floor((xmax - spec.x0) / s), -1, spec.cols - 1).astype(np.int64)
+    r0 = np.clip(np.ceil((ymin - spec.y0) / s), 0, spec.rows).astype(np.int64)
+    r1 = np.clip(np.floor((ymax - spec.y0) / s), -1, spec.rows - 1).astype(np.int64)
+    nc = np.maximum(c1 - c0 + 1, 0)
+    nr = np.maximum(r1 - r0 + 1, 0)
+    counts = nc * nr
+    total = int(counts.sum())
+    seg = np.repeat(np.arange(p0.shape[0], dtype=np.int64), counts)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]]) if counts.size else np.zeros(0, np.int64)
+    local = np.arange(total, dtype=np.int64) - np.repeat(starts, counts)
+    width = nc[seg]
+    col = c0[seg] + local % np.maximum(width, 1)
+    row = r0[seg] + local // np.maximum(width, 1)
+    px = spec.x0 + col * s
+    py = spec.y0 + row * s
+    a = p0[seg]
+    d = p1[seg] - a
+    dd = np.einsum("ij,ij->i", d, d)
+    t = np.where(
+        dd > 0, ((px - a[:, 0]) * d[:, 0] + (py - a[:, 1]) * d[:, 1]) / np.where(dd > 0, dd, 1), 0
+    )
+    t = np.clip(t, 0.0, 1.0)
+    dist = np.hypot(px - (a[:, 0] + t * d[:, 0]), py - (a[:, 1] + t * d[:, 1]))
+    return seg, row * spec.cols + col, dist, t
+
+
+def _nearest_per_node_edge(
+    node: NDArray[np.int64], edge: NDArray[np.int64], dist: F64
+) -> NDArray[np.int64]:
+    """Indices of the nearest pair for each (node, edge)."""
+    order = np.lexsort((dist, edge, node))
+    n, e = node[order], edge[order]
+    first = np.ones(order.size, dtype=bool)
+    first[1:] = (n[1:] != n[:-1]) | (e[1:] != e[:-1])
+    result: NDArray[np.int64] = order[first]
+    return result
+
+
+def _grade_grid(
+    h0: F64,
+    spec: GridSpec,
+    graded: dict[str, RoadEdge],
+    structures: dict[str, RoadEdge],
+    profiles: Mapping[str, EdgeProfile],
+    widen: float,
+) -> F64:
+    flat = h0.ravel().copy()
+    size = flat.size
+    step = min(max(spec.spacing / 2.0, PROFILE_STEP_M), 10.0)
+
+    # Graded roads.
+    ids = sorted(graded)
+    core = np.array([graded[i].width_m / 2.0 + SHOULDER_M + widen for i in ids])
+    p0, p1, z0, z1, eidx = _segments(profiles, ids, step)
+    if p0.shape[0] == 0:
+        return h0.copy()
+    seg, node, dist, t = _pairs(spec, p0, p1, core[eidx] + BATTER_MAX_M)
+    sel = _nearest_per_node_edge(node, eidx[seg], dist)
+    seg, node, dist, t = seg[sel], node[sel], dist[sel], t[sel]
+    zr = z0[seg] + t * (z1[seg] - z0[seg])
+    rc = core[eidx[seg]]
+    g = flat[node]
+    run = np.clip(SLOPE_RUN * np.abs(zr - g), BATTER_MIN_M, BATTER_MAX_M)
+    tt = np.clip((dist - rc) / run, 0.0, 1.0)
+    influence = np.where(dist <= rc, 1.0, 1.0 - tt * tt * (3.0 - 2.0 * tt))
+    weight = influence / (1.0 + (dist / BLEND_R_M) ** 2)
+    strength = np.zeros(size)
+    np.maximum.at(strength, node, influence)
+    wsum = np.bincount(node, weights=weight, minlength=size)
+    zsum = np.bincount(node, weights=weight * zr, minlength=size)
+    nearest_road = np.full(size, np.inf)
+    np.minimum.at(nearest_road, node, dist)
+
+    # Bridges and tunnels protect the ground nearer to them than to any graded road.
+    protected = np.zeros(size, dtype=bool)
+    if structures:
+        sids = sorted(structures)
+        score = np.array([structures[i].width_m / 2.0 + SHOULDER_M + widen for i in sids])
+        q0, q1, _, _, qidx = _segments(profiles, sids, step)
+        qseg, qnode, qdist, _ = _pairs(spec, q0, q1, score[qidx] + BATTER_MAX_M)
+        inside = qdist <= score[qidx[qseg]] + BATTER_MAX_M
+        nearest_structure = np.full(size, np.inf)
+        np.minimum.at(nearest_structure, qnode[inside], qdist[inside])
+        protected = nearest_structure < nearest_road
+
+    touch = (strength > 0) & (wsum > 0) & ~protected
+    target = np.where(wsum > 0, zsum / np.where(wsum > 0, wsum, 1.0), flat)
+    flat[touch] = flat[touch] + strength[touch] * (target[touch] - flat[touch])
+    return flat.reshape(h0.shape)

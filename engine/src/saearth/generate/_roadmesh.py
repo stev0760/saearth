@@ -1,0 +1,635 @@
+"""Road surface triangles per 250 m tile. Public entry point:
+``saearth.generate.roads.build_road_meshes``.
+
+Each vehicle edge becomes a ribbon of its width along its graded centreline (the
+``EdgeProfile`` from grading), level across, lifted ``ROAD_LIFT_M`` above the bed.
+
+Junctions use the angle-ordered fan (docs/research/beamng-earth-notes.md section 3.3:
+branches sorted by the angle of their point ``BRANCH_M`` out, fill between
+neighbouring branches):
+
+- every ribbon meeting a junction is set back from the node far enough that its end
+  segment covers less than 45 % of the angle to each neighbouring branch (so the
+  angular sectors of neighbouring ribbons never overlap) and at least to where its kerb
+  meets the neighbour's kerb (so a narrow branch never ends inside a wider road);
+  capped at 45 % of the edge length and ``MAX_SETBACK_M``;
+- the fill is a fan from the node through the ribbon ends in angle order. Each ribbon
+  end segment is one fan edge, with the same vertex values, so ribbons and fill share
+  their edges exactly: no hole and no overlap for straight branches with uncapped
+  setbacks. A capped setback (short edges) or a sharply curving branch can overlap a
+  neighbour; downward-facing triangles are then dropped and counted.
+  Between two branches more than 180 degrees apart the fan walks round the outside
+  corner (the kerb lines of both branches carried back to the node and their mitre
+  point).
+- a node joining two ribbons of equal width that turn by less than
+  ``CONTINUATION_MAX_DEG`` is a plain joint: both ribbons end on one shared mitre.
+
+Tiles: every triangle is clipped against the tile lines (columns first, then rows).
+Cut points are interpolated between the edge's endpoints in a canonical (sorted) order,
+so both sides of a tile line get bit-identical vertices. Triangles are counter-clockwise
+seen from above (normals up), as ``saearth.writers.mesh.TriMesh`` expects.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.generate._roadgrade import BRANCH_M, EdgeProfile, GradeResult, outward
+from saearth.model.coords import CORE_HALF_M, TILE_M
+from saearth.model.roadgraph import RoadEdge, RoadGraph
+
+F64 = NDArray[np.float64]
+Rgba = tuple[int, int, int, int]
+
+ROAD_LIFT_M = 0.04
+"""Road surface above the graded bed (BeamNG ``ROAD_LIFT`` 4 cm)."""
+MESH_MAX_STEP_M = 6.0
+MESH_HEADING_TOL_DEG = 2.0
+CONTINUATION_MAX_DEG = 30.0
+MAX_SETBACK_M = 40.0
+SETBACK_EDGE_FRACTION = 0.45
+SECTOR_SHARE = 0.45
+MAX_SECTOR_DEG = 60.0
+UV_PER_WIDTH = True
+"""v runs along the road in units of the road width (a square texture repeats once per
+width); u is 0 on the left edge and 1 on the right."""
+
+# Vertex colours by class (RGBA). Own choice: darker for bigger roads, brown when unpaved.
+CLASS_COLOR: Mapping[str, Rgba] = {
+    "motorway": (62, 62, 66, 255),
+    "trunk": (66, 66, 70, 255),
+    "primary": (72, 72, 74, 255),
+    "secondary": (78, 78, 80, 255),
+    "tertiary": (84, 84, 86, 255),
+}
+DEFAULT_COLOR: Rgba = (92, 92, 94, 255)
+UNPAVED_COLOR: Rgba = (128, 108, 84, 255)
+UNPAVED_SURFACES = frozenset(
+    {
+        "unpaved",
+        "gravel",
+        "fine_gravel",
+        "dirt",
+        "earth",
+        "ground",
+        "grass",
+        "mud",
+        "sand",
+        "compacted",
+    }
+)
+_RANK = (
+    "motorway",
+    "trunk",
+    "primary",
+    "secondary",
+    "tertiary",
+    "unclassified",
+    "residential",
+    "living_street",
+    "busway",
+    "road",
+    "service",
+    "track",
+)
+
+
+@dataclass(frozen=True, eq=False)
+class RoadTileMesh:
+    """One tile's road surface. Positions are in local metres (the recipe frame), not
+    tile-relative; ``trimesh_fields`` shifts them."""
+
+    tile: int
+    positions: F64
+    triangles: NDArray[np.int64]
+    colors: NDArray[np.uint8]
+    uvs: F64
+
+    def trimesh_fields(
+        self, origin: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    ) -> dict[str, Any]:
+        """Keyword arguments for ``saearth.writers.mesh.TriMesh`` (positions minus
+        ``origin``)."""
+        pos = self.positions - np.asarray(origin, dtype=np.float64)
+        return {
+            "positions": [tuple(map(float, p)) for p in pos],
+            "triangles": [tuple(map(int, t)) for t in self.triangles],
+            "colors": [tuple(map(int, c)) for c in self.colors],
+            "uvs": [tuple(map(float, uv)) for uv in self.uvs],
+        }
+
+
+@dataclass(frozen=True, eq=False)
+class RoadMeshes:
+    tiles: Mapping[int, RoadTileMesh]
+    """Tile index -> mesh: row-major from the south-west corner of ``extent``, which is
+    ``saearth.model.coords.tile_index`` numbering for the default core extent."""
+    excluded: tuple[tuple[str, str], ...]
+    """(edge id, reason) for vehicle edges not meshed (bridges, tunnels)."""
+    junctions: int
+    joints: int
+    setbacks_capped: int
+    """Junction branches whose setback hit a cap (their ribbons may overlap)."""
+    triangles_dropped: int
+    """Degenerate or downward-facing triangles left out."""
+    method: str = "angle-ordered fan"
+
+
+@dataclass
+class _Piece:
+    positions: F64
+    uvs: F64
+    color: Rgba
+    triangles: NDArray[np.int64]
+
+
+@dataclass
+class _EndGeom:
+    setback: float
+    left: tuple[float, float, float]
+    """Left of the outward direction (looking from the node into the edge)."""
+    right: tuple[float, float, float]
+
+
+@dataclass
+class _Stats:
+    junctions: int = 0
+    joints: int = 0
+    capped: int = 0
+    dropped: int = 0
+    excluded: list[tuple[str, str]] = field(default_factory=list)
+
+
+def edge_color(edge: RoadEdge) -> Rgba:
+    if edge.surface in UNPAVED_SURFACES or edge.highway == "track":
+        return UNPAVED_COLOR
+    base = edge.highway.removesuffix("_link")
+    return CLASS_COLOR.get(base, DEFAULT_COLOR)
+
+
+def _rank(edge: RoadEdge) -> int:
+    base = edge.highway.removesuffix("_link")
+    return _RANK.index(base) if base in _RANK else len(_RANK)
+
+
+def _perp(v: F64) -> F64:
+    return np.array([-v[1], v[0]])
+
+
+def _point_at(prof: EdgeProfile, s: float) -> tuple[F64, F64]:
+    """Point and unit tangent (edge direction) at arc length ``s``."""
+    s = min(max(s, 0.0), prof.length)
+    x = float(np.interp(s, prof.s, prof.xy[:, 0]))
+    y = float(np.interp(s, prof.s, prof.xy[:, 1]))
+    i = int(np.clip(np.searchsorted(prof.s, s, side="right") - 1, 0, prof.s.size - 2))
+    d = prof.xy[i + 1] - prof.xy[i]
+    n = float(np.hypot(*d))
+    return np.array([x, y]), d / n if n > 0 else np.array([1.0, 0.0])
+
+
+def build(
+    graph: RoadGraph,
+    grade: GradeResult,
+    *,
+    lift: float = ROAD_LIFT_M,
+    tile_m: float = TILE_M,
+    extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
+) -> RoadMeshes:
+    stats = _Stats()
+    edges: dict[str, RoadEdge] = {}
+    for e in graph.edges:
+        if not e.for_vehicles:
+            continue
+        prof = grade.profiles.get(e.id)
+        if prof is None:
+            stats.excluded.append((e.id, "no profile (not in the graded graph)"))
+        elif prof.kind == "bridge":
+            stats.excluded.append((e.id, "bridge: deck is a later stage"))
+        elif prof.kind == "tunnel":
+            stats.excluded.append((e.id, "tunnel: unsupported"))
+        else:
+            edges[e.id] = e
+    profiles = {eid: grade.profiles[eid] for eid in edges}
+
+    ends: dict[tuple[str, bool], _EndGeom] = {}
+    pieces: list[_Piece] = []
+    at_node: dict[str, list[tuple[str, bool]]] = {}
+    for eid in sorted(edges):
+        at_node.setdefault(edges[eid].start, []).append((eid, True))
+        at_node.setdefault(edges[eid].end, []).append((eid, False))
+    for node_id in sorted(at_node):
+        node = graph.node(node_id)
+        nz = grade.node_heights.get(node_id)
+        incident = at_node[node_id]
+        if nz is None:
+            nz = float(profiles[incident[0][0]].z[0 if incident[0][1] else -1])
+        centre = np.array([node.x, node.y])
+        if len(incident) == 1:
+            eid, at_start = incident[0]
+            ends[(eid, at_start)] = _flat_end(profiles[eid], edges[eid], at_start, lift)
+        elif len(incident) == 2 and _is_joint(incident, edges, profiles):
+            stats.joints += 1
+            _joint(incident, edges, profiles, centre, nz + lift, ends)
+        else:
+            stats.junctions += 1
+            piece = _junction(incident, edges, profiles, centre, nz + lift, lift, ends, stats)
+            if piece is not None:
+                pieces.append(piece)
+
+    ribbon_pieces = [
+        _ribbon(edges[eid], profiles[eid], ends[(eid, True)], ends[(eid, False)], lift, stats)
+        for eid in sorted(edges)
+    ]
+    all_pieces = [p for p in ribbon_pieces if p is not None] + pieces
+    tiles = _tile(all_pieces, tile_m, extent, stats)
+    return RoadMeshes(
+        tiles=tiles,
+        excluded=tuple(sorted(stats.excluded)),
+        junctions=stats.junctions,
+        joints=stats.joints,
+        setbacks_capped=stats.capped,
+        triangles_dropped=stats.dropped,
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Ends, joints and junctions
+# --------------------------------------------------------------------------------------
+
+
+def _flat_end(prof: EdgeProfile, edge: RoadEdge, at_start: bool, lift: float) -> _EndGeom:
+    s = 0.0 if at_start else prof.length
+    p, t = _point_at(prof, s)
+    o = t if at_start else -t
+    h = edge.width_m / 2.0
+    z = float(prof.z_at(s)) + lift
+    left = p + _perp(o) * h
+    right = p - _perp(o) * h
+    return _EndGeom(0.0, (left[0], left[1], z), (right[0], right[1], z))
+
+
+def _first_dir(prof: EdgeProfile, at_start: bool) -> F64:
+    d = prof.xy[1] - prof.xy[0] if at_start else prof.xy[-2] - prof.xy[-1]
+    n = float(np.hypot(*d))
+    return np.asarray(d / n if n > 0 else np.array([1.0, 0.0]), dtype=np.float64)
+
+
+def _is_joint(
+    incident: list[tuple[str, bool]], edges: dict[str, RoadEdge], profiles: dict[str, EdgeProfile]
+) -> bool:
+    (a, sa), (b, sb) = incident
+    if a == b or abs(edges[a].width_m - edges[b].width_m) > 1e-6:
+        return False
+    oa = _first_dir(profiles[a], sa)
+    ob = _first_dir(profiles[b], sb)
+    return -float(np.dot(oa, ob)) >= math.cos(math.radians(CONTINUATION_MAX_DEG))
+
+
+def _joint(
+    incident: list[tuple[str, bool]],
+    edges: dict[str, RoadEdge],
+    profiles: dict[str, EdgeProfile],
+    centre: F64,
+    z: float,
+    ends: dict[tuple[str, bool], _EndGeom],
+) -> None:
+    (a, sa), (b, sb) = incident
+    h = edges[a].width_m / 2.0
+    oa = _first_dir(profiles[a], sa)
+    ob = _first_dir(profiles[b], sb)
+    m = _perp(oa) - _perp(ob)
+    m /= float(np.hypot(*m))
+    k = h / max(float(np.dot(m, _perp(oa))), 0.5)
+    p_left_a = centre + m * k  # left of a's outward = right of b's outward
+    p_right_a = centre - m * k
+    la = (float(p_left_a[0]), float(p_left_a[1]), z)
+    ra = (float(p_right_a[0]), float(p_right_a[1]), z)
+    ends[(a, sa)] = _EndGeom(0.0, la, ra)
+    ends[(b, sb)] = _EndGeom(0.0, ra, la)
+
+
+def _junction(
+    incident: list[tuple[str, bool]],
+    edges: dict[str, RoadEdge],
+    profiles: dict[str, EdgeProfile],
+    centre: F64,
+    z: float,
+    lift: float,
+    ends: dict[tuple[str, bool], _EndGeom],
+    stats: _Stats,
+) -> _Piece | None:
+    branches = []
+    for eid, at_start in incident:
+        prof = profiles[eid]
+        o = outward(prof.xy, prof.s, at_start, min(BRANCH_M, prof.length / 2.0))
+        theta = math.atan2(o[1], o[0]) % (2 * math.pi)
+        branches.append((theta, eid, at_start, o))
+    branches.sort(key=lambda b: (b[0], b[1], b[2]))
+    n = len(branches)
+    tau = 2 * math.pi
+    for i, (theta, eid, at_start, _o) in enumerate(branches):
+        nxt = branches[(i + 1) % n][0]
+        prv = branches[(i - 1) % n][0]
+        gap_left = (nxt - theta) % tau or tau
+        gap_right = (theta - prv) % tau or tau
+        sector = min(SECTOR_SHARE * min(gap_left, gap_right), math.radians(MAX_SECTOR_DEG))
+        edge = edges[eid]
+        prof = profiles[eid]
+        h = edge.width_m / 2.0
+        want = h / math.tan(sector) if sector > 1e-6 else math.inf
+        # Never end inside a neighbour's carriageway: go at least to where this
+        # branch's kerb meets the neighbour's kerb, (h_j + h_i cos phi) / sin phi.
+        for j, phi in (((i + 1) % n, gap_left), ((i - 1) % n, gap_right)):
+            if phi < math.pi - 1e-6:
+                h_j = edges[branches[j][1]].width_m / 2.0
+                want = max(want, (h_j + h * math.cos(phi)) / math.sin(phi))
+        cap = min(SETBACK_EDGE_FRACTION * prof.length, MAX_SETBACK_M)
+        if want > cap:
+            stats.capped += 1
+        sb = min(want, cap)
+        s = sb if at_start else prof.length - sb
+        p, t = _point_at(prof, s)
+        od = t if at_start else -t
+        zz = float(prof.z_at(s)) + lift
+        left = p + _perp(od) * h
+        right = p - _perp(od) * h
+        ends[(eid, at_start)] = _EndGeom(
+            sb, (float(left[0]), float(left[1]), zz), (float(right[0]), float(right[1]), zz)
+        )
+
+    ring: list[tuple[float, float, float]] = []
+    for i, (theta, eid, at_start, o) in enumerate(branches):
+        end = ends[(eid, at_start)]
+        ring += [end.right, end.left]
+        n_theta, n_eid, _n_start, n_o = branches[(i + 1) % n]
+        gap = (n_theta - theta) % tau or tau
+        if gap > math.pi + 1e-9:
+            h_i = edges[eid].width_m / 2.0
+            h_j = edges[n_eid].width_m / 2.0
+            p1 = centre + _perp(o) * h_i
+            p3 = centre - _perp(n_o) * h_j
+            ring.append((float(p1[0]), float(p1[1]), z))
+            p2 = _line_hit(p1, o, p3, n_o)
+            if p2 is not None and float(np.hypot(*(p2 - centre))) <= 2.0 * max(h_i, h_j):
+                ring.append((float(p2[0]), float(p2[1]), z))
+            if float(np.hypot(*(p3 - p1))) > 1e-9:
+                ring.append((float(p3[0]), float(p3[1]), z))
+    positions = np.array([(centre[0], centre[1], z), *ring], dtype=np.float64)
+    count = len(ring)
+    tris = np.array([(0, 1 + k, 1 + (k + 1) % count) for k in range(count)], dtype=np.int64)
+    width = max(edges[eid].width_m for _, eid, _, _ in branches)
+    uvs = np.column_stack(
+        [(positions[:, 0] - centre[0]) / width + 0.5, (positions[:, 1] - centre[1]) / width]
+    )
+    top = min((edges[eid] for _, eid, _, _ in branches), key=lambda e: (_rank(e), e.id))
+    piece = _Piece(positions, uvs, edge_color(top), tris)
+    return _keep_up(piece, stats)
+
+
+def _line_hit(p: F64, d: F64, q: F64, e: F64) -> F64 | None:
+    """Intersection of p + t d and q + u e with t <= 0 and u <= 0 (behind the node)."""
+    det = d[0] * (-e[1]) - d[1] * (-e[0])
+    if abs(det) < 1e-9:
+        return None
+    rhs = q - p
+    t = (rhs[0] * (-e[1]) - rhs[1] * (-e[0])) / det
+    u = (d[0] * rhs[1] - d[1] * rhs[0]) / det
+    if t > 1e-9 or u > 1e-9:
+        return None
+    return np.asarray(p + t * d, dtype=np.float64)
+
+
+# --------------------------------------------------------------------------------------
+# Ribbons
+# --------------------------------------------------------------------------------------
+
+
+def _ribbon(
+    edge: RoadEdge,
+    prof: EdgeProfile,
+    start: _EndGeom,
+    end: _EndGeom,
+    lift: float,
+    stats: _Stats,
+) -> _Piece | None:
+    s_a = start.setback
+    s_b = prof.length - end.setback
+    if s_b - s_a <= 1e-6:
+        return None
+    h = edge.width_m / 2.0
+    keep = _decimate(prof, s_a, s_b)
+    stations = prof.s[keep]
+    pts = prof.xy[keep]
+    lefts: list[tuple[float, float, float]] = [start.left]
+    rights: list[tuple[float, float, float]] = [start.right]
+    if pts.shape[0]:
+        # Mitre offsets at interior stations, using the dense profile around each.
+        for s, p in zip(stations, pts, strict=True):
+            n_prev = _perp(_point_at(prof, max(float(s) - 1e-6, 0.0))[1])
+            n_next = _perp(_point_at(prof, min(float(s) + 1e-6, prof.length))[1])
+            m = n_prev + n_next
+            mn = float(np.hypot(*m))
+            m = n_next if mn < 1e-9 else m / mn
+            k = h / max(float(np.dot(m, n_next)), 0.5)
+            zz = float(prof.z_at(float(s))) + lift
+            lp = p + m * k
+            rp = p - m * k
+            lefts.append((float(lp[0]), float(lp[1]), zz))
+            rights.append((float(rp[0]), float(rp[1]), zz))
+    # At the far end the outward direction points backwards: its left is our right.
+    lefts.append(end.right)
+    rights.append(end.left)
+    all_s = np.concatenate([[s_a], stations, [s_b]])
+    count = len(lefts)
+    positions = np.array(lefts + rights, dtype=np.float64)
+    v = all_s / edge.width_m if UV_PER_WIDTH else all_s
+    uvs = np.column_stack(
+        [np.concatenate([np.zeros(count), np.ones(count)]), np.concatenate([v, v])]
+    )
+    tris = []
+    for i in range(count - 1):
+        li, li1, ri, ri1 = i, i + 1, count + i, count + i + 1
+        tris += [(ri, ri1, li1), (ri, li1, li)]
+    piece = _Piece(positions, uvs, edge_color(edge), np.array(tris, dtype=np.int64))
+    return _keep_up(piece, stats)
+
+
+def _decimate(prof: EdgeProfile, s_a: float, s_b: float) -> NDArray[np.int64]:
+    """Profile samples strictly inside (s_a, s_b): one where the heading has turned
+    more than the tolerance since the last kept sample, or every MESH_MAX_STEP_M."""
+    inside = np.nonzero((prof.s > s_a + 1e-3) & (prof.s < s_b - 1e-3))[0]
+    if inside.size == 0:
+        return inside.astype(np.int64)
+    d = np.diff(prof.xy, axis=0)
+    heading = np.arctan2(d[:, 1], d[:, 0])
+    tol = math.radians(MESH_HEADING_TOL_DEG)
+    kept: list[int] = []
+    last_s = s_a
+    last_h = float(heading[max(int(inside[0]) - 1, 0)])
+    for i in inside:
+        hd = float(heading[min(int(i), heading.size - 1)])
+        turn = abs((hd - last_h + math.pi) % (2 * math.pi) - math.pi)
+        nxt_s = float(prof.s[i + 1]) if i + 1 < prof.s.size else math.inf
+        if turn > tol or nxt_s - last_s > MESH_MAX_STEP_M:
+            kept.append(int(i))
+            last_s = float(prof.s[i])
+            last_h = hd
+    return np.array(kept, dtype=np.int64)
+
+
+def _keep_up(piece: _Piece, stats: _Stats) -> _Piece | None:
+    """Drop triangles that are degenerate or face down (seen from above, clockwise)."""
+    if piece.triangles.size == 0:
+        return None
+    p = piece.positions
+    a, b, c = p[piece.triangles[:, 0]], p[piece.triangles[:, 1]], p[piece.triangles[:, 2]]
+    area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    good = area > 1e-9
+    stats.dropped += int(np.count_nonzero(~good))
+    if not good.any():
+        return None
+    piece.triangles = piece.triangles[good]
+    return piece
+
+
+# --------------------------------------------------------------------------------------
+# Tiles
+# --------------------------------------------------------------------------------------
+
+_Vert = tuple[float, float, float, float, float]
+
+
+def _cut(a: _Vert, b: _Vert, axis: int, value: float) -> _Vert:
+    p, q = (a, b) if a <= b else (b, a)
+    t = (value - p[axis]) / (q[axis] - p[axis])
+    out = [p[k] + t * (q[k] - p[k]) for k in range(5)]
+    out[axis] = value
+    return (out[0], out[1], out[2], out[3], out[4])
+
+
+def _clip(poly: list[_Vert], axis: int, value: float, keep_above: bool) -> list[_Vert]:
+    out: list[_Vert] = []
+    n = len(poly)
+    for i in range(n):
+        cur, nxt = poly[i], poly[(i + 1) % n]
+        cin = cur[axis] >= value if keep_above else cur[axis] <= value
+        nin = nxt[axis] >= value if keep_above else nxt[axis] <= value
+        if cin:
+            out.append(cur)
+        if cin != nin:
+            out.append(_cut(cur, nxt, axis, value))
+    return out
+
+
+class _TileBuilder:
+    def __init__(self) -> None:
+        self.pos: list[F64] = []
+        self.uv: list[F64] = []
+        self.col: list[NDArray[np.uint8]] = []
+        self.tri: list[NDArray[np.int64]] = []
+        self.count = 0
+        self.loose: dict[tuple[_Vert, Rgba], int] = {}
+        self.loose_pos: list[_Vert] = []
+        self.loose_col: list[Rgba] = []
+        self.loose_tri: list[tuple[int, int, int]] = []
+
+    def add_block(self, piece: _Piece, tris: NDArray[np.int64]) -> None:
+        used, inverse = np.unique(tris.ravel(), return_inverse=True)
+        self.pos.append(piece.positions[used])
+        self.uv.append(piece.uvs[used])
+        self.col.append(np.tile(np.array(piece.color, dtype=np.uint8), (used.size, 1)))
+        self.tri.append(inverse.reshape(-1, 3).astype(np.int64) + self.count)
+        self.count += used.size
+
+    def add_loose(self, poly: list[_Vert], color: Rgba) -> None:
+        ids = []
+        for v in poly:
+            key = (v, color)
+            if key not in self.loose:
+                self.loose[key] = len(self.loose_pos)
+                self.loose_pos.append(v)
+                self.loose_col.append(color)
+            ids.append(self.loose[key])
+        for k in range(1, len(ids) - 1):
+            self.loose_tri.append((ids[0], ids[k], ids[k + 1]))
+
+    def finish(self, tile: int) -> RoadTileMesh | None:
+        pos = list(self.pos)
+        uv = list(self.uv)
+        col = list(self.col)
+        tri = list(self.tri)
+        if self.loose_pos:
+            arr = np.array(self.loose_pos, dtype=np.float64)
+            pos.append(arr[:, :3])
+            uv.append(arr[:, 3:5])
+            col.append(np.array(self.loose_col, dtype=np.uint8))
+            tri.append(np.array(self.loose_tri, dtype=np.int64).reshape(-1, 3) + self.count)
+        if not tri or sum(t.shape[0] for t in tri) == 0:
+            return None
+        return RoadTileMesh(
+            tile, np.concatenate(pos), np.concatenate(tri), np.concatenate(col), np.concatenate(uv)
+        )
+
+
+def _tile(
+    pieces: list[_Piece], tile_m: float, extent: tuple[float, float], stats: _Stats
+) -> dict[int, RoadTileMesh]:
+    lo, hi = extent
+    per_side = round((hi - lo) / tile_m)
+    if abs(per_side * tile_m - (hi - lo)) > 1e-6:
+        raise ValueError(f"tile size {tile_m} does not divide extent {extent}")
+    builders: dict[int, _TileBuilder] = {}
+
+    def builder(col: int, row: int) -> _TileBuilder:
+        return builders.setdefault(row * per_side + col, _TileBuilder())
+
+    for piece in pieces:
+        p = piece.positions
+        t = piece.triangles
+        xs, ys = p[t, 0], p[t, 1]
+        c0 = np.floor((xs.min(axis=1) - lo) / tile_m).astype(np.int64)
+        c1 = np.ceil((xs.max(axis=1) - lo) / tile_m).astype(np.int64) - 1
+        r0 = np.floor((ys.min(axis=1) - lo) / tile_m).astype(np.int64)
+        r1 = np.ceil((ys.max(axis=1) - lo) / tile_m).astype(np.int64) - 1
+        c1 = np.maximum(c1, c0)
+        r1 = np.maximum(r1, r0)
+        simple = (c0 == c1) & (r0 == r1) & (c0 >= 0) & (r0 >= 0) & (c0 < per_side) & (r0 < per_side)
+        if simple.any():
+            keys = r0[simple] * per_side + c0[simple]
+            for key in np.unique(keys):
+                col, row = int(key % per_side), int(key // per_side)
+                builder(col, row).add_block(piece, t[simple][keys == key])
+        for k in np.nonzero(~simple)[0]:
+            tri = [(p[i, 0], p[i, 1], p[i, 2], piece.uvs[i, 0], piece.uvs[i, 1]) for i in t[k]]
+            verts: list[_Vert] = [tuple(float(x) for x in v) for v in tri]  # type: ignore[misc]
+            for col in range(max(int(c0[k]), 0), min(int(c1[k]), per_side - 1) + 1):
+                x_lo, x_hi = lo + col * tile_m, lo + (col + 1) * tile_m
+                strip = _clip(_clip(verts, 0, x_lo, True), 0, x_hi, False)
+                if len(strip) < 3:
+                    continue
+                for row in range(max(int(r0[k]), 0), min(int(r1[k]), per_side - 1) + 1):
+                    y_lo, y_hi = lo + row * tile_m, lo + (row + 1) * tile_m
+                    poly = _clip(_clip(strip, 1, y_lo, True), 1, y_hi, False)
+                    if len(poly) >= 3 and _area2(poly) > 1e-9:
+                        builder(col, row).add_loose(poly, piece.color)
+    out: dict[int, RoadTileMesh] = {}
+    for key in sorted(builders):
+        mesh = builders[key].finish(key)
+        if mesh is not None:
+            out[key] = mesh
+    return out
+
+
+def _area2(poly: list[_Vert]) -> float:
+    total = 0.0
+    for i in range(len(poly)):
+        x0, y0 = poly[i][0], poly[i][1]
+        x1, y1 = poly[(i + 1) % len(poly)][0], poly[(i + 1) % len(poly)][1]
+        total += x0 * y1 - x1 * y0
+    return total

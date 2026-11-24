@@ -98,6 +98,22 @@ Details and evidence are in the linked documents.
 - Coverage of buildings in OpenStreetMap is thin for Lock Haven, and no building has a
   mapped height.
 
+### Reported by the owner after the first play session (2026-11-24)
+
+- Roads stand above the ground with vertical edges and are hard to drive on and off;
+  measured: every edge is at least 9 cm proud, 11% over 30 cm, 5% over 50 cm, worst
+  on downhill side-slopes and where two roads at different heights run close together.
+- Roads are narrower than the game's lanes, so traffic hangs off the edge
+  (`research/road-width-and-markings.md`).
+- No respawn point and a 4-star wanted level when heading west past the university
+  (stock locked-city rule). Script changes for both are written, not yet run in game.
+- Stock restricted zones (Area 69 footprint north of town) not yet tested.
+- Floating flat pieces in the university courtyard and near the Jay Street bridge,
+  probably bridge decks on short footpath bridges; not yet confirmed.
+- Hills turn transparent for a moment where nearby terrain and its distant stand-in
+  hand over. Distant tree crowns are plainly triangles.
+- Each respawn moves the clock on 12 hours (stock behaviour).
+
 ## Decisions made
 
 `docs/decisions/` holds one short file per decision. The ones that shape everything:

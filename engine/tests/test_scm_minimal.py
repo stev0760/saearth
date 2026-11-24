@@ -7,9 +7,13 @@ import pytest
 
 from saearth.scm.minimal import (
     GLOBAL_SPACE_SIZE,
+    MAX_RESTART_POINTS,
+    OP_ADD_HOSPITAL_RESTART,
+    OP_ADD_POLICE_RESTART,
     OP_CREATE_PLAYER,
     OP_GOTO,
     OP_SCRIPT_NAME,
+    OP_SET_INT_STAT,
     PLAYER_CHAR,
     Assembler,
     Global,
@@ -113,6 +117,60 @@ def test_long_strings_are_length_prefixed() -> None:
     asm = Assembler()
     asm.op(0x0001, "PLAYER_FACE")
     assert asm.assemble(0) == bytes([0x01, 0x00, 0x0E, 11]) + bytes("PLAYER_FACE", "ascii")
+
+
+def restart_op(opcode: int, point: tuple[float, float, float, float]) -> bytes:
+    """016C/016D as San Andreas reads them: x, y, z, heading as floats, then town 0."""
+    return (
+        struct.pack("<H", opcode)
+        + b"".join(b"\x06" + struct.pack("<f", value) for value in point)
+        + b"\x04\x00"
+    )
+
+
+def test_restart_points_default_to_the_player_start() -> None:
+    data = build_minimal_scm(START)
+    placeholder = (*START, 0.0)
+    assert data.count(restart_op(OP_ADD_HOSPITAL_RESTART, placeholder)) == 1
+    assert data.count(restart_op(OP_ADD_POLICE_RESTART, placeholder)) == 1
+
+
+def test_given_restart_points_are_written_in_order() -> None:
+    hospitals = [(10.0, 20.0, 30.0, 90.0), (-1.5, 2.5, 3.5, 180.0)]
+    police = [(100.0, -200.0, 5.0, 270.0)]
+    data = build_minimal_scm(START, hospitals=hospitals, police=police)
+    expected = b"".join(restart_op(OP_ADD_HOSPITAL_RESTART, p) for p in hospitals) + b"".join(
+        restart_op(OP_ADD_POLICE_RESTART, p) for p in police
+    )
+    at = data.find(expected)
+    assert at > 0
+    # Registered before the player exists, and only these points.
+    assert at < data.find(struct.pack("<H", OP_CREATE_PLAYER) + b"\x04\x00\x06")
+    assert data.count(struct.pack("<H", OP_ADD_HOSPITAL_RESTART) + b"\x06") == 2
+    assert data.count(struct.pack("<H", OP_ADD_POLICE_RESTART) + b"\x06") == 1
+    # The header still describes the longer script.
+    assert segments(data)[-1][2] == segments(build_minimal_scm(START))[-1][2]
+    missions = segments(data)[2][0] + 8
+    assert struct.unpack_from("<I", data, missions)[0] == len(data)
+
+
+def test_restart_point_counts_are_checked() -> None:
+    with pytest.raises(ValueError):
+        build_minimal_scm(START, hospitals=[])
+    with pytest.raises(ValueError):
+        build_minimal_scm(START, police=[(0.0, 0.0, 0.0, 0.0)] * (MAX_RESTART_POINTS + 1))
+    build_minimal_scm(START, police=[(0.0, 0.0, 0.0, 0.0)] * MAX_RESTART_POINTS)
+
+
+def test_all_cities_are_unlocked_by_default() -> None:
+    # 0629 SET_INT_STAT 181 4: stat id as int16 (181 does not fit int8), value as int8.
+    unlock = struct.pack("<H", OP_SET_INT_STAT) + b"\x05" + struct.pack("<h", 181) + b"\x04\x04"
+    data = build_minimal_scm(START)
+    assert data.count(unlock) == 1
+    assert data.find(unlock) < data.find(struct.pack("<H", OP_CREATE_PLAYER) + b"\x04\x00\x06")
+    plain = build_minimal_scm(START, unlock_cities=False)
+    assert unlock not in plain
+    assert len(data) - len(plain) == len(unlock)
 
 
 def test_bad_arguments_are_rejected() -> None:

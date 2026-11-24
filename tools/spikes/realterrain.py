@@ -1154,6 +1154,8 @@ def main() -> int:
     start = (0.0, 0.0, ground(0.0, 0.0) + 1.5)
     script_dir = OUT / "data" / "script"
     script_dir.mkdir(parents=True)
+    # Restart points default to the player start until hospitals and police stations
+    # are picked from map data.
     write_minimal_scm(script_dir / "main.scm", start)
 
     top = float(heights.max())

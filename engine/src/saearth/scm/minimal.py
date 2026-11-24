@@ -23,6 +23,7 @@ offsets. Arguments are tagged: 01 int32, 02 global variable, 04 int8, 05 int16,
 from __future__ import annotations
 
 import struct
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,11 +43,14 @@ OP_CREATE_PLAYER = 0x0053
 OP_SET_TIME_OF_DAY = 0x00C0
 OP_SET_DEATHARREST_STATE = 0x0111
 OP_DO_FADE = 0x016A
+OP_ADD_HOSPITAL_RESTART = 0x016C
+OP_ADD_POLICE_RESTART = 0x016D
 OP_SET_PLAYER_CONTROL = 0x01B4
 OP_FORCE_WEATHER_NOW = 0x01B6
 OP_SET_MAX_WANTED_LEVEL = 0x01F0
 OP_GET_PLAYER_CHAR = 0x01F5
 OP_SET_PROGRESS_TOTAL = 0x030D
+OP_SET_INT_STAT = 0x0629
 OP_SET_CAMERA_BEHIND_PLAYER = 0x0373
 OP_SCRIPT_NAME = 0x03A4
 OP_LOAD_SCENE = 0x03CB
@@ -65,6 +69,28 @@ DEFAULT_CLOTHES = (
     ("JEANSDENIM", "JEANS", 2),
     ("SNEAKERBINCBLK", "SNEAKER", 3),
 )
+
+
+# Restart points: (x, y, z, heading in degrees). After being wasted the game puts the
+# player at the nearest hospital point, after being busted at the nearest police point.
+# The game keeps at most ten of each in fixed arrays (CRestart in plugin-sdk) and does
+# not check the count, so more would overwrite whatever follows them.
+RestartPoint = tuple[float, float, float, float]
+MAX_RESTART_POINTS = 10
+
+# The town number on a restart point is compared with the "cities unlocked" stat
+# (181): a point is skipped only when its town is greater than the stat, so town 0
+# passes whatever the stat holds. It does not tie a point to a zone; the zone level
+# only weights the distance when choosing between points (gta-reversed CRestart).
+RESTART_TOWN = 0
+
+# Stat 181 counts the cities passed. While it is 0 the game gives the player four stars
+# inside the stock San Fierro outline, while it is 1 or less inside the stock Las
+# Venturas outline (CGameLogic::SetPlayerWantedLevelForForbiddenTerritories in
+# gta-reversed). Those outlines cover most of the -3000..3000 box, so most of a
+# generated map. 4 is the value the stock story sets when every city is open.
+STAT_CITY_UNLOCKED = 181
+ALL_CITIES_UNLOCKED = 4
 
 
 @dataclass(frozen=True)
@@ -149,8 +175,29 @@ def _segment(start: int, tag: int, body: bytes) -> bytes:
     return struct.pack("<HBi", OP_GOTO, 1, end) + bytes([tag]) + body
 
 
-def main_code(start: tuple[float, float, float]) -> Assembler:
+def _restart_points(
+    points: Sequence[RestartPoint] | None, start: tuple[float, float, float], kind: str
+) -> list[RestartPoint]:
+    if points is None:
+        # Placeholder until restart points are chosen from map data: the player start.
+        return [(float(start[0]), float(start[1]), float(start[2]), 0.0)]
+    found = [(float(x), float(y), float(z), float(heading)) for x, y, z, heading in points]
+    if not found:
+        raise ValueError(f"at least one {kind} restart point is needed")
+    if len(found) > MAX_RESTART_POINTS:
+        raise ValueError(f"at most {MAX_RESTART_POINTS} {kind} restart points, got {len(found)}")
+    return found
+
+
+def main_code(
+    start: tuple[float, float, float],
+    hospitals: Sequence[RestartPoint] | None = None,
+    police: Sequence[RestartPoint] | None = None,
+    unlock_cities: bool = True,
+) -> Assembler:
     x, y, z = (float(value) for value in start)
+    hospital_points = _restart_points(hospitals, start, "hospital")
+    police_points = _restart_points(police, start, "police")
     asm = Assembler()
     asm.op(OP_SCRIPT_NAME, "MAIN")
     asm.op(OP_DO_FADE, 0, 0)  # start black
@@ -159,6 +206,14 @@ def main_code(start: tuple[float, float, float]) -> Assembler:
     asm.op(OP_SET_MAX_WANTED_LEVEL, 6)
     asm.op(OP_SET_DEATHARREST_STATE, 0)
     asm.op(OP_SET_TIME_OF_DAY, 12, 0)
+    if unlock_cities:
+        asm.op(OP_SET_INT_STAT, STAT_CITY_UNLOCKED, ALL_CITIES_UNLOCKED)
+    # With no points the game's choice of restart point is left unset after a death
+    # or an arrest, so the player has nowhere to go.
+    for px, py, pz, heading in hospital_points:
+        asm.op(OP_ADD_HOSPITAL_RESTART, px, py, pz, heading, RESTART_TOWN)
+    for px, py, pz, heading in police_points:
+        asm.op(OP_ADD_POLICE_RESTART, px, py, pz, heading, RESTART_TOWN)
     # asm.op(OP_REQUEST_COLLISION, x, y)
     # asm.op(OP_LOAD_SCENE, x, y, z)
     asm.op(OP_CREATE_PLAYER, 0, x, y, z, Global(PLAYER_CHAR))
@@ -179,14 +234,25 @@ def main_code(start: tuple[float, float, float]) -> Assembler:
     return asm
 
 
-def build_minimal_scm(start: tuple[float, float, float]) -> bytes:
-    """The bytes of a main.scm that starts the player at `start` and does nothing else."""
+def build_minimal_scm(
+    start: tuple[float, float, float],
+    hospitals: Sequence[RestartPoint] | None = None,
+    police: Sequence[RestartPoint] | None = None,
+    unlock_cities: bool = True,
+) -> bytes:
+    """The bytes of a main.scm that starts the player at `start` and does nothing else.
+
+    `hospitals` and `police` are the restart points used after being wasted or busted,
+    one to ten of each. Left out, each defaults to the player start, heading 0. With
+    `unlock_cities` (the default) every stock city counts as open, so crossing the
+    stock city boundaries does not give the player a wanted level.
+    """
     out = bytearray()
     out += _segment(0, ord("s"), bytes(GLOBAL_SPACE_SIZE))
     # One blank model name, as every stock script has.
     out += _segment(len(out), 0, struct.pack("<I", 1) + bytes(24))
 
-    code = main_code(start)
+    code = main_code(start, hospitals, police, unlock_cities)
     # The mission segment needs the size of the main part, which depends on what
     # follows it, so measure the remaining pieces first. All have fixed sizes.
     missions_body_size = 4 + 4 + 2 + 2 + 4
@@ -214,5 +280,11 @@ def build_minimal_scm(start: tuple[float, float, float]) -> bytes:
     return bytes(out)
 
 
-def write_minimal_scm(path: Path, start: tuple[float, float, float]) -> None:
-    Path(path).write_bytes(build_minimal_scm(start))
+def write_minimal_scm(
+    path: Path,
+    start: tuple[float, float, float],
+    hospitals: Sequence[RestartPoint] | None = None,
+    police: Sequence[RestartPoint] | None = None,
+    unlock_cities: bool = True,
+) -> None:
+    Path(path).write_bytes(build_minimal_scm(start, hospitals, police, unlock_cities))

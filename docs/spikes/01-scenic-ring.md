@@ -43,8 +43,27 @@ visible has not been looked at yet: that needs a person in the game.
   accept the device dialog, start a new game with no input, and mute the game's
   audio. A normal launch unmutes it again.
 
+## First pictures (2026-11-24, unattended, camera 400 m above east Los Santos)
+
+Taken with `run_unattended.py --shots tools/spikes/ring_shots.txt`. Pictures are in
+`local/shots/` (not committed).
+
+| Far clip (timecyc) | Fog start | City below | Markers |
+|---|---|---|---|
+| stock | stock | visible through normal haze | none visible (expected: they are beyond the stock far clip) |
+| 6000 | 5400 | almost completely washed out to the fog colour | none visible |
+| 32000 | 28800 | not captured: the game faulted while drawing (0x553969, null read) | none visible in the five shots taken before the fault |
+
+So far no marker has been seen in any configuration, and raising the far clip through
+timecyc.dat makes the ordinary scene worse, not better. It is not yet known whether
+the markers fail to render because of the far clip handling, the 40000 draw distance,
+the vertex-colour-only models, or the placement. None of the models has been confirmed
+to render at all, even close up.
+
 ## Still to do
 
-- Look at the markers in game: which of the true-position (north-east) and
-  edge-anchored (south-east) ones render at 5, 10, 20 and 30 km, flicker, popping.
-- Then vary far clip and draw distance one at a time.
+- Confirm the generated models render at all: place one marker a few hundred metres
+  from the camera, inside the box, with a normal draw distance.
+- Then move it outward step by step, and vary far clip, fog start and draw distance
+  one at a time.
+- Work out why a larger timecyc far clip fogs the whole scene.

@@ -26,7 +26,7 @@ ENV_FILE = LOCAL / "dev.env"
 PYTHON_VERSION = "3.12"
 WEB_ENGINE_PORT = 8765
 
-PASSTHROUGH = ("test", "engine", "workcopy", "plugin")
+PASSTHROUGH = ("test", "engine", "py", "workcopy", "plugin")
 
 IS_WINDOWS = sys.platform == "win32"
 VENV_PYTHON = VENV / ("Scripts/python.exe" if IS_WINDOWS else "bin/python")
@@ -148,6 +148,11 @@ def task_engine(args: argparse.Namespace) -> int:
     return venv_run(["-m", "saearth", *args.rest])
 
 
+def task_py(args: argparse.Namespace) -> int:
+    """Run a Python script inside the project environment, e.g. a spike builder."""
+    return venv_run(args.rest)
+
+
 def task_app(args: argparse.Namespace) -> int:
     """Run an app script: dev (desktop app), web (UI in a browser), check, build."""
     scripts = {
@@ -211,6 +216,7 @@ def main() -> int:
     add("typecheck", task_typecheck)
     add("check", task_check)
     add("engine", task_engine, passthrough=True)
+    add("py", task_py, passthrough=True)
     app = tasks.add_parser("app", help=task_app.__doc__)
     app.add_argument("script", choices=["dev", "web", "check", "build"])
     app.add_argument("rest", nargs=argparse.REMAINDER)

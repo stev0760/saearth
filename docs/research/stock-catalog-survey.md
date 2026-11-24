@@ -129,9 +129,9 @@ Placements by tree subtype: palm 2126, conifer 1581, deciduous 1424, species unk
 `*bevtree*` families, which look deciduous from the renders checked but are not
 tagged until checked one by one). 149 of the 171 trees are in the generic vegetation
 files, so the tree set is shared by every region. Trees are built from crossed alpha
-cards: from above they cover little (a palm's fronds project to about 1.7 m^2), so
-their footprint fill is low by nature and their size class comes from the crown
-rectangle instead.
+cards: from above they cover little (palm fronds are near-vertical cards), so their
+footprint fill is low by nature and their size class comes from the crown rectangle
+instead.
 
 ## Street furniture
 
@@ -184,37 +184,42 @@ Covered reasonably:
 Covered thinly:
 
 - **Wooden houses.** Plenty of one-storey houses (the suburban `sw_bigburb*` and
-  `swburbhaus*` ranch houses with low pitched roofs, the country shacks and cabins), but
-  only 38 plausible two-storey residential models, and most of those are Los Angeles
-  hillside or San Francisco houses. The closest in spirit are four San Francisco
-  house shapes of two to three storeys with steep roofs and chimneys (`preshoos*`,
-  14 placed copies). Porches, gambrel roofs and the narrow deep lots of an eastern
-  town are not there as reusable models.
+  `swburbhaus*` ranch houses with low pitched roofs, the country shacks and cabins),
+  but only 38 plausible two-storey residential models, and most of those are Los
+  Angeles hillside or San Francisco houses. The closest in spirit are four San
+  Francisco house shapes (`preshoos*`, 14 placed copies): two-storey houses with
+  pitched or hipped roofs and chimneys, one with a porch. Porches, gambrel roofs and
+  the narrow deep lots of an eastern town are not there as reusable models.
 - **Deciduous forest.** Up to about 90 broad-leaved tree models exist (22 tagged
-  deciduous plus most of the 66 untyped ones), placed up to about 4000 times, but they are LA street and
-  park trees and Red County trees, not a dense forest canopy. A forest will need the
-  design's canopy-coloured ground and impostors, with stock trees only near roads.
-- **Brick.** 146 building models use a brick texture (101 whole), spread over
-  country (63) and LA (50), but most are single-storey shops or city-specific blocks.
+  deciduous plus most of the 66 untyped ones), placed up to about 4000 times, but they
+  are LA street and park trees and Red County trees, not a dense forest canopy. A
+  forest will need the design's canopy-coloured ground and impostors, with stock trees
+  only near roads.
+- **Churches, in small numbers.** About 20 models are churches, chapels or church
+  grounds (by name or texture archive). Two fit an eastern town well: a small gabled
+  country church with a tall spire (`cuntw_weechurch_`) and a stone gothic church with
+  a spire and two towers in San Francisco (`church_sfe`); a third country church with
+  a steeple sits on a large lot (`sw_church01`). The rest are Las Venturas chapels
+  (one modern A-frame), church grounds and headstones. Each is a single, unique model.
+- **Brick.** 146 building models use a brick texture (101 whole), spread over country
+  (63) and LA (50), but most are single-storey shops or city-specific blocks.
 
 Not covered:
 
-- **A brick downtown of attached multi-storey blocks.** The stock downtowns are LA,
-  SF and Las Venturas cores: towers, Art Deco and Victorian SF rows, casinos.
-  Their blocks are unique chunks with their lots baked in, the wrong scale and style,
-  and mostly classified as block, not whole building.
-- **Churches with tall steeples.** 11 models with a church or chapel name; one small
-  country church with a steeple (`sw_church01`), the rest Las Venturas wedding chapels
-  or Spanish missions.
-- **A university campus.** No campus buildings at all; the 13 "school" names are a
-  flight school, a bike school and a driving school.
-- **Snow, autumn colour, northern rock.** Rocks are desert and Californian; there is
-  no north-eastern vegetation palette.
+- **A brick downtown of attached multi-storey blocks.** The stock downtowns are LA, SF
+  and Las Venturas cores: towers, SF rows and casinos. Their blocks are unique chunks
+  with their lots baked in, the wrong scale and style, and mostly classified as block,
+  not whole building.
+- **A university campus.** The only college is one large modernist Las Venturas
+  complex (`vegascollege_lvS`); there are no campus buildings in an eastern style. The
+  other "school" names are a flight school, a bike school and a driving school.
+- **Snow, autumn colour, northern rock.** The rocks and the vegetation palette are
+  those of a dry Californian and desert landscape, not a north-eastern one.
 
 Verdict: the stock set can dress the street furniture, the industrial edge, a
 scattering of one-storey houses and the conifer stands of a north-eastern town. It
 cannot make that town look north-eastern. Two-storey wooden houses, brick main-street
-blocks, steepled churches and the campus will need the design's extrusion path with
-regional facade and roof presets; stock models are best used for small outbuildings,
-garages, barns, warehouses, sheds and street props, and for footprints where a stock
-house happens to fit well (footprint matching finds them, see `saearth.catalog.query`).
+blocks and the campus will need the design's extrusion path with regional facade and
+roof presets; stock models are best used for small outbuildings, garages, barns,
+warehouses, sheds and street props, and for footprints where a stock house happens to
+fit well (footprint matching finds them, see `saearth.catalog.query`).

@@ -7,11 +7,11 @@
 # PC 1.0 US data. Do not add lines that nobody has checked.
 
 # --- small-town houses (country, south-west towns); reused several times in the stock map
-swburbhaus01        kind=building use=residential whole=whole style=country tags=single_storey,pitched_roof,house_on_lot,suburban note="one-storey house on a 30 x 25 m lot"
-swburbhaus03        kind=building use=residential whole=whole style=country tags=single_storey,pitched_roof,house_on_lot,suburban note="one-storey house on a 30 x 25 m lot"
-sw_woodhaus01a      kind=building use=residential whole=block style=country tags=pitched_roof,house_on_lot,outbuilding note="house and a second building on one 25 x 25 m lot"
-sw_woodhaus02       kind=building use=residential whole=block style=country tags=pitched_roof,house_on_lot,outbuilding note="two gabled buildings on one 25 x 25 m lot"
-sw_woodhaus04       kind=building use=residential whole=block style=country tags=pitched_roof,house_on_lot,outbuilding note="two gabled buildings on one 25 x 25 m lot"
+swburbhaus01        kind=building use=residential whole=whole style=country tags=single_storey,pitched_roof,house_on_lot,suburban note="one-storey house on its own lot"
+swburbhaus03        kind=building use=residential whole=whole style=country tags=single_storey,pitched_roof,house_on_lot,suburban note="one-storey house on its own lot"
+sw_woodhaus01a      kind=building use=residential whole=block style=country tags=pitched_roof,house_on_lot,outbuilding note="a house and a second building on one lot"
+sw_woodhaus02       kind=building use=residential whole=block style=country tags=pitched_roof,house_on_lot,outbuilding note="two gabled buildings on one lot"
+sw_woodhaus04       kind=building use=residential whole=block style=country tags=pitched_roof,house_on_lot,outbuilding note="two gabled buildings on one lot"
 conhoos3            kind=building use=residential whole=whole style=country tags=single_storey,low_pitched_roof
 box_hse_05_SFXRF    kind=building use=residential whole=whole style=sf tags=flat_roof,box
 
@@ -22,11 +22,13 @@ gen_whouse01_SFSe   kind=building use=industrial whole=whole style=sf tags=wareh
 des_baitshop        kind=building use=commercial whole=whole style=country tags=small_shop,pitched_roof,rooftop_sign
 ros_townhall        kind=building use=civic whole=whole style=country tags=town_hall,cupola
 sw_church01         kind=building use=civic whole=whole style=country tags=church,steeple note="church with a steeple on a large lot; the lot pieces lower its structure fill"
+cuntw_weechurch_    kind=building use=civic whole=whole style=country tags=church,steeple,pitched_roof note="small gabled church with a tall spire"
+church_sfe          kind=building use=civic whole=whole style=sf tags=church,gothic,spire,towers note="stone gothic church with a central spire and two towers"
 
 # --- corrections of the automatic pass
 vgnhsegate02        kind=street_furniture subtype=wall tags=gateway note="crenellated wall with arched gateways; the hse in the name misleads"
 firscape_sfw03      kind=building_part subtype=fire_escape note="fire escape stairs; fir in the name is not a tree"
-shabbyhouse11_lvs   kind=building_part subtype=wall note="a 30 m long, 1 m high wall piece of a house lot"
+shabbyhouse11_lvs   kind=building_part subtype=wall note="a long, low wall piece of a house lot"
 vrockglass          kind=building_part subtype=glass note="thin glass panels of a building; rock in the name is not a rock"
 bollardlight        kind=street_furniture subtype=bollard tags=light note="hexagonal bollard light; its collision uses the hydrant surface"
 

@@ -3,8 +3,10 @@
 Two files:
 
 ``index.json.gz``
-    gzip (level 9, header mtime 0, no file name) of UTF-8 JSON, keys sorted, compact
-    separators, floats rounded at write time::
+    gzip (level 9, header mtime 0, no file name, OS byte 255) of UTF-8 JSON, keys
+    sorted, compact separators, floats rounded at write time. The decoded JSON is the
+    same on every platform for the same install; the compressed bytes are identical for
+    the same zlib version (the deflate stream may differ between zlib versions)::
 
         {"format": "saearth-catalog", "format_version": 1,
          "builder_version": N, "rules_version": N,
@@ -81,7 +83,9 @@ def encode_index(
         "models": sorted(records, key=lambda r: int(r["id"])),
     }
     text = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return gzip.compress(text.encode("utf-8"), compresslevel=9, mtime=0)
+    data = bytearray(gzip.compress(text.encode("utf-8"), compresslevel=9, mtime=0))
+    data[9] = 0xFF  # gzip "OS" byte: zlib stamps the build platform; 255 = unknown
+    return bytes(data)
 
 
 def write_index(

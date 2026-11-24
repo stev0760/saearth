@@ -7,8 +7,10 @@
 Footprint matching (``building_candidates``)
 --------------------------------------------
 The target is an oriented rectangle (width, depth, angle) and an area; optionally a
-height and the target's own 8 x 8 occupancy mask (``footprint.mask_hex`` of the real
-outline in its rectangle frame, so it is comparable with the stored masks). Each
+height and the target's own 8 x 8 occupancy mask in the frame of that rectangle
+(``footprint.mask_hex`` layout: rows along ``depth``, columns along ``width``). When
+depth > width the rectangle is turned by 90 degrees so width is the long side, and the
+mask is turned with it. Each
 candidate is measured on its *structure* footprint (what stands on its lot; the lot
 footprint when it has no structure). Stock instances cannot be scaled in the game, so
 size matters directly, and the fit measures that do not depend on size are reported
@@ -42,7 +44,7 @@ from typing import Any
 
 import numpy as np
 
-from saearth.catalog.footprint import mask_bits
+from saearth.catalog.footprint import mask_bits, mask_hex_from_bits
 from saearth.catalog.index import Catalog
 
 SIZE_SCALE = 0.15
@@ -243,8 +245,12 @@ def building_candidates(
     if width <= 0 or depth <= 0:
         raise ValueError("target width and depth must be positive")
     if depth > width:
+        # Turn the target frame by 90 degrees so width is the long side, and its mask
+        # with it (the mask's rows run along the depth axis).
         width, depth = depth, width
         angle += 90.0
+        if mask is not None:
+            mask = mask_hex_from_bits(np.rot90(mask_bits(mask), k=1))
     area = width * depth if area is None else area
     if area <= 0:
         raise ValueError("target area must be positive")

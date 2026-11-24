@@ -301,9 +301,13 @@ def rasterise(
 def mask_hex(covered: NDArray[np.bool_]) -> str:
     block = GRID // MASK
     frac = covered.reshape(MASK, block, MASK, block).mean(axis=(1, 3))
-    bits = (frac >= 0.5).ravel()
+    return mask_hex_from_bits(frac >= 0.5)
+
+
+def mask_hex_from_bits(bits: NDArray[np.bool_]) -> str:
+    """Inverse of ``mask_bits``: an 8 x 8 boolean array as the 16-digit hex string."""
     value = 0
-    for bit in bits.tolist():
+    for bit in np.asarray(bits, dtype=bool).ravel().tolist():
         value = (value << 1) | int(bit)
     return f"{value:016x}"
 

@@ -214,3 +214,36 @@ def test_engine_functions(tmp_path: Path) -> None:
         REGISTRY.call(no_install, "build_catalog")
     with pytest.raises(EngineError):
         REGISTRY.call(ctx, "search_models", {"limit": 0})
+
+
+def test_mask_turns_with_a_tall_target() -> None:
+    """A target given with depth > width is turned to width >= depth; its mask must be
+    turned the same way, so the same L shape still matches itself perfectly."""
+    from saearth.catalog.build import _footprint_dict
+    from saearth.catalog.footprint import Rect, compute_footprint, mask_hex, rasterise
+    from test_catalog_footprint import box, union
+
+    positions, faces = union(box(0, 0, 0, 30, 10, 6), box(0, 10, 0, 10, 20, 6))
+    footprint = compute_footprint(positions, faces)
+    rect = footprint.lot.rect
+    assert (rect.width, rect.depth, rect.angle) == (30.0, 20.0, 0.0)
+    rec = record(
+        "tst_l_house",
+        footprint=_footprint_dict(footprint),
+        col={"img": "x", "entry": "x.col", "bounds_only": False, "faces": 1, "surfaces": []},
+        auto={
+            "kind": "building",
+            "subtype": None,
+            "confidence": 0.9,
+            "reasons": [],
+            "attrs": {"whole": "whole", "whole_confidence": 0.9},
+        },
+    )
+    catalog = Catalog.from_records([rec])
+    # The same footprint described with width along +Y (90 degrees) and depth along -X.
+    tall = Rect(rect.cx, rect.cy, rect.depth, rect.width, 90.0)
+    tall_mask = mask_hex(rasterise(positions[:, :2], faces, tall))
+    found = building_candidates(
+        catalog, width=20.0, depth=30.0, angle=90.0, area=400.0, mask=tall_mask
+    )
+    assert found[0]["measures"]["shape_iou"] == pytest.approx(1.0)

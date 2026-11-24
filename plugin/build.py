@@ -149,6 +149,8 @@ def build_plugin(sdk: Path, library: Path, env: dict[str, str]) -> None:
         "/MACHINE:X86",
         "/LTCG",
         str(library),
+        "user32.lib",
+        "ole32.lib",
     ]
     run(command, env, PLUGIN)
     print(f"Built {OUTPUT}")

@@ -87,6 +87,18 @@ def pyramid(centre: tuple[float, float, float], distance: float, rgb: tuple[int,
     return TriMesh(positions=positions, triangles=triangles, colors=colours)
 
 
+def merge(parts: list[TriMesh]) -> TriMesh:
+    positions: list = []
+    triangles: list = []
+    colours: list = []
+    for part in parts:
+        base = len(positions)
+        positions.extend(part.positions)
+        colours.extend(part.colors or [])
+        triangles.extend((a + base, b + base, c + base) for a, b, c in part.triangles)
+    return TriMesh(positions=positions, triangles=triangles, colors=colours)
+
+
 def bounds_only_col(name: str, mesh: TriMesh) -> ColModel:
     """Collision entry with correct bounds and nothing to collide with."""
     xs, ys, zs = zip(*mesh.positions, strict=True)
@@ -124,6 +136,10 @@ def main() -> int:
     parser.add_argument("--far-clip", type=float, default=32000.0, help="0 keeps the stock file")
     parser.add_argument("--fog-start", type=float, default=None, help="default: 90%% of far clip")
     parser.add_argument("--draw-distance", type=float, default=40000.0)
+    parser.add_argument("--variants", default="te", help="which variants to place: t, e or te")
+    parser.add_argument(
+        "--col", choices=["colfile", "loose", "none"], default="colfile", help="how collision ships"
+    )
     args = parser.parse_args()
 
     if OUT.exists():
@@ -136,7 +152,14 @@ def main() -> int:
     cols: list[ColModel] = []
     model_id = FIRST_ID
     rows = []
+    # The stock game has room for only a handful of extra collision entries while
+    # the stock map is loaded (four new models load, eight crash the collision
+    # loader), so the edge-anchored variant is one model holding all four pyramids.
+    models: list[tuple[str, tuple[float, float, float], list[TriMesh]]] = []
+    edge_parts: list[TriMesh] = []
     for variant, sign in (("t", 1.0), ("e", -1.0)):
+        if variant not in args.variants:
+            continue
         for km, bearing in zip(DISTANCES_KM, BEARINGS_DEG, strict=True):
             distance = km * 1000.0
             angle = math.radians(sign * bearing)
@@ -145,26 +168,36 @@ def main() -> int:
                 VIEWPOINT[1] + distance * math.sin(angle),
                 0.0,
             )
-            name = f"sae_ring_{variant}{km:02d}"
             if variant == "t":
-                origin, local_centre = world, (0.0, 0.0, 0.0)
+                part = pyramid((0.0, 0.0, 0.0), distance, COLOURS[km])
+                models.append((f"sae_ring_t{km:02d}", world, [part]))
+                rows.append((f"sae_ring_t{km:02d}", "T", km, world, world))
             else:
-                origin = ANCHOR
                 local_centre = tuple(w - a for w, a in zip(world, ANCHOR, strict=True))
-            mesh = pyramid(local_centre, distance, COLOURS[km])
-            write_dff(mesh, OUT / f"{name}.dff", model_name=name)
-            cols.append(bounds_only_col(name, mesh))
-            ide_lines.append(f"{model_id}, {name}, {STOCK_TXD}, {args.draw_distance:g}, 0")
-            insts.append(IplInst(model_id, name, 0, *origin, 0.0, 0.0, 0.0, 1.0))
-            rows.append((name, variant.upper(), km, world, origin))
-            model_id += 1
+                edge_parts.append(pyramid(local_centre, distance, COLOURS[km]))
+                rows.append(("sae_ring_e", "E", km, world, ANCHOR))
+    if edge_parts:
+        models.append(("sae_ring_e", ANCHOR, edge_parts))
+
+    for name, origin, parts in models:
+        mesh = merge(parts)
+        write_dff(mesh, OUT / f"{name}.dff", model_name=name)
+        cols.append(bounds_only_col(name, mesh))
+        ide_lines.append(f"{model_id}, {name}, {STOCK_TXD}, {args.draw_distance:g}, 0")
+        insts.append(IplInst(model_id, name, 0, *origin, 0.0, 0.0, 0.0, 1.0))
+        model_id += 1
     ide_lines.append("end")
 
     (maps / "ring.ide").write_text("\n".join(ide_lines) + "\n", encoding="ascii", newline="\n")
     write_ipl(insts, maps / "ring.ipl")
     col = Col()
     col.models = cols
-    (maps / "ring.col").write_bytes(col.to_bytes())
+    if args.col == "colfile":
+        (maps / "ring.col").write_bytes(col.to_bytes())
+    elif args.col == "loose":
+        # Streamed like the stock archives: ModLoader treats a loose .col as if it
+        # were inside gta3.img.
+        (OUT / "sae_ring.col").write_bytes(col.to_bytes())
     install = os.environ.get("SAEARTH_SA_INSTALL")
     if not install:
         sys.exit("SAEARTH_SA_INSTALL is not set; needed to read stock gta.dat and timecyc.dat.")
@@ -174,7 +207,11 @@ def main() -> int:
     stock = (Path(install) / "data" / "gta.dat").read_text(encoding="latin-1")
     ours = format_gta_dat(
         [
-            GtaDatLine(Kind.COLFILE, f"{MAP_DIR}/ring.col", level=0),
+            *(
+                [GtaDatLine(Kind.COLFILE, f"{MAP_DIR}/ring.col", level=0)]
+                if args.col == "colfile"
+                else []
+            ),
             GtaDatLine(Kind.IDE, f"{MAP_DIR}/ring.ide"),
             GtaDatLine(Kind.IPL, f"{MAP_DIR}/ring.ipl"),
         ]

@@ -4,13 +4,13 @@ How ModLoader picks things up (read from the ModLoader 0.3.10 docs shipped in
 local/tools/modloader/v0.3.10/modloader/.data/ and the upstream repo
 github.com/thelink2012/modloader):
 
-* ``plugins/gta3/std.data.md``: the "std.data" plugin merges ``gta.dat`` (table row
-  "gta.dat: Override X, Merge X, Readme X"). A file named ``gta.dat`` inside a mod
-  folder (``modloader/<Mod>/gta.dat``) is merged into the stock ``data/gta.dat`` at load
-  time, so the stock file is never replaced. Its lines are ordinary gta.dat lines, e.g.
-  ``IDE DATA\MAPS\mymap\mymap.ide`` and ``IPL DATA\MAPS\mymap\mymap.ipl``. The same
-  lines are also picked up from readme/text files in the mod folder ("Readme" column);
-  this module writes the explicit ``gta.dat`` form because it is unambiguous.
+* TESTED IN GAME (2026-11-24, ModLoader 0.3.10): a ``data/gta.dat`` inside a mod
+  folder REPLACES the stock ``data/gta.dat``; it is not merged, whatever the "Merge"
+  column in ``plugins/gta3/std.data.md`` suggests. ModLoader logs it as
+  ``Loading default level file "...<mod>/data/gta.dat"`` and none of the stock lines
+  are loaded. A mod's gta.dat must therefore be complete: every stock line that should
+  stay, plus the new ones. Its lines are ordinary gta.dat lines, e.g.
+  ``IDE DATA\MAPS\mymap\mymap.ide`` and ``IPL DATA\MAPS\mymap\mymap.ipl``.
 * The same page: "IDE and IPL that doesn't have a matching gta.dat are NOT loaded", and
   the IDE/IPL file itself is found inside the mod folder by its file name; it does not
   need to sit at the path the line names ("IPL DATA/MAPS/TEST.IPL should be structured

@@ -4,6 +4,7 @@ Importing this package registers the functions. Front doors look them up in the
 registry and must not carry logic of their own.
 """
 
+from saearth.api import areas as _areas  # registers the area functions
 from saearth.api import maps as _maps  # registers the library functions
 from saearth.api.registry import (
     REGISTRY,
@@ -14,7 +15,7 @@ from saearth.api.registry import (
     engine_function,
 )
 
-del _maps
+del _areas, _maps
 
 __all__ = [
     "REGISTRY",

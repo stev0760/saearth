@@ -24,6 +24,7 @@ LOCAL = ROOT / "local"
 VENV = ROOT / ".venv"
 ENV_FILE = LOCAL / "dev.env"
 PYTHON_VERSION = "3.12"
+WEB_ENGINE_PORT = 8765
 
 PASSTHROUGH = ("test", "engine", "workcopy", "plugin")
 
@@ -145,9 +146,28 @@ def task_app(args: argparse.Namespace) -> int:
         "build": ["tauri", "build"],
     }
     need_venv()
-    env_note = dev_env()
-    env_note["SAEARTH_PYTHON"] = str(VENV_PYTHON)
-    return subprocess.call([pnpm(), *scripts[args.script], *args.rest], cwd=APP, env=env_note)
+    env = dev_env()
+    # The desktop shell starts the engine itself, from this interpreter.
+    env["SAEARTH_PYTHON"] = str(VENV_PYTHON)
+    command = [pnpm(), *scripts[args.script], *args.rest]
+    if args.script != "web":
+        return subprocess.call(command, cwd=APP, env=env)
+
+    # Browser mode has no shell, so run the engine here on a fixed local port.
+    env["VITE_ENGINE_URL"] = f"ws://127.0.0.1:{WEB_ENGINE_PORT}"
+    engine = subprocess.Popen(
+        [str(VENV_PYTHON), "-m", "saearth", "serve", "--port", str(WEB_ENGINE_PORT)],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.DEVNULL,
+    )
+    try:
+        return subprocess.call(command, cwd=APP, env=env)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        engine.terminate()
+        engine.wait()
 
 
 def task_workcopy(args: argparse.Namespace) -> int:

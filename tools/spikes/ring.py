@@ -39,7 +39,7 @@ from pathlib import Path
 
 from rwfury import Col, ColBounds, ColModel
 from saearth.writers.dff import write_dff
-from saearth.writers.gtadat import GtaDatLine, Kind, write_gta_dat
+from saearth.writers.gtadat import GtaDatLine, Kind, format_gta_dat
 from saearth.writers.ipl import IplInst, write_ipl
 from saearth.writers.mesh import TriMesh
 
@@ -165,20 +165,25 @@ def main() -> int:
     col = Col()
     col.models = cols
     (maps / "ring.col").write_bytes(col.to_bytes())
-    write_gta_dat(
+    install = os.environ.get("SAEARTH_SA_INSTALL")
+    if not install:
+        sys.exit("SAEARTH_SA_INSTALL is not set; needed to read stock gta.dat and timecyc.dat.")
+    # ModLoader does not merge a mod's data/gta.dat into the stock one: it replaces it
+    # (found the hard way: the first run loaded no stock map and crashed). So the
+    # spike's gta.dat is the stock file from the user's install plus our lines.
+    stock = (Path(install) / "data" / "gta.dat").read_text(encoding="latin-1")
+    ours = format_gta_dat(
         [
             GtaDatLine(Kind.COLFILE, f"{MAP_DIR}/ring.col", level=0),
             GtaDatLine(Kind.IDE, f"{MAP_DIR}/ring.ide"),
             GtaDatLine(Kind.IPL, f"{MAP_DIR}/ring.ipl"),
-        ],
-        OUT / "data" / "gta.dat",
+        ]
     )
+    merged = stock.rstrip() + "\n\n# sa-earth ring spike\n" + ours
+    (OUT / "data" / "gta.dat").write_text(merged, encoding="latin-1", newline="\r\n")
 
     note = "stock far clip"
     if args.far_clip > 0:
-        install = os.environ.get("SAEARTH_SA_INSTALL")
-        if not install:
-            sys.exit("SAEARTH_SA_INSTALL is not set; needed to read the stock timecyc.dat.")
         fog = args.fog_start if args.fog_start is not None else args.far_clip * 0.9
         count = patch_timecyc(
             Path(install) / "data" / "timecyc.dat", OUT / "data" / "timecyc.dat", args.far_clip, fog

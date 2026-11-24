@@ -331,6 +331,29 @@ void LogPools(const char* when) {
     Log(line);
 }
 
+// Which dynamic objects exist and what models they use.
+void LogObjects(const char* when) {
+    std::string line = std::string("objects ") + when + ":";
+    auto* pool = CPools::ms_pObjectPool;
+    int listed = 0;
+    for (int i = 0; i < pool->m_nSize && listed < 40; ++i) {
+        if (pool->m_byteMap[i].bEmpty) {
+            continue;
+        }
+        CObject* object = pool->GetAt(i);
+        if (object == nullptr) {
+            continue;
+        }
+        const CVector position = object->GetPosition();
+        char item[80];
+        std::snprintf(item, sizeof(item), " [model %d at %.0f,%.0f,%.0f]", object->m_nModelIndex,
+                      position.x, position.y, position.z);
+        line += item;
+        ++listed;
+    }
+    Log(line.c_str());
+}
+
 class ShotRunner {
 public:
     void Load() {
@@ -379,6 +402,13 @@ public:
             return;
         }
         ++frame_;
+        const unsigned objects = CPools::ms_pObjectPool->GetNoOfUsedSpaces();
+        if (objects != lastObjects_) {
+            lastObjects_ = objects;
+            char when[32];
+            std::snprintf(when, sizeof(when), "frame %u", frame_);
+            LogObjects(when);
+        }
         if (frame_ % 300 == 1) {
             char line[96];
             std::snprintf(line, sizeof(line), "shots: frame %u cutscene=%d processing=%d player=%d",
@@ -497,6 +527,7 @@ private:
     bool done_ = false;
     bool sawDraw_ = false;
     bool scriptsParked_ = false;
+    unsigned lastObjects_ = 0;
 } shotRunner;
 
 class Runtime {

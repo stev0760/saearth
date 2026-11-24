@@ -102,7 +102,7 @@ def main() -> int:
         (copy / SHOTS_FILE).unlink(missing_ok=True)
     print(f"RESULT: {outcome}")
     if log.exists():
-        for line in log.read_text(encoding="latin-1").splitlines()[:30]:
+        for line in log.read_text(encoding="latin-1").splitlines()[:60]:
             print("  " + line[:330])
     if args.shots and (copy / SHOTS_FOLDER).is_dir():
         target = ROOT / "local" / "shots" / args.label

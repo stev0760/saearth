@@ -18,6 +18,7 @@ Throwaway spike code. The real pipeline will mesh adaptively and texture properl
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import math
 import os
 import shutil
@@ -28,20 +29,19 @@ import numpy as np
 from rwfury import Col, ColBounds, ColModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import emptyworld  # noqa: E402 - sibling spike script
-import ring  # noqa: E402 - sibling spike script
-
-from saearth.fetch.dem import fetch_dem  # noqa: E402
-from saearth.generate.heightgrid import grid_bbox, sample_heights  # noqa: E402
-from saearth.library import Recipe  # noqa: E402
-from saearth.model import coords  # noqa: E402
-from saearth.model.coords import LocalFrame  # noqa: E402
-from saearth.scm.minimal import write_minimal_scm  # noqa: E402
-from saearth.writers.col import build_col_model  # noqa: E402
-from saearth.writers.dff import write_dff  # noqa: E402
-from saearth.writers.gtadat import GtaDatLine, Kind, format_gta_dat  # noqa: E402
-from saearth.writers.ipl import IplInst, write_ipl  # noqa: E402
-from saearth.writers.mesh import TriMesh  # noqa: E402
+import emptyworld
+import ring
+from saearth.fetch.dem import fetch_dem
+from saearth.generate.heightgrid import grid_bbox, sample_heights
+from saearth.library import Recipe
+from saearth.model import coords
+from saearth.model.coords import LocalFrame
+from saearth.scm.minimal import write_minimal_scm
+from saearth.writers.col import build_col_model
+from saearth.writers.dff import write_dff
+from saearth.writers.gtadat import GtaDatLine, Kind, format_gta_dat
+from saearth.writers.ipl import IplInst, write_ipl
+from saearth.writers.mesh import TriMesh
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = "realterrain"
@@ -114,17 +114,34 @@ def grid_mesh(
     return TriMesh(positions=positions, triangles=triangles, colors=vertex_colours)
 
 
-def bounds_only(name: str, mesh: TriMesh) -> ColModel:
+def bounds_only(
+    name: str, mesh: TriMesh, origin: tuple[float, float, float], inset: float
+) -> ColModel:
+    """Bounds-only collision entry for a stand-in.
+
+    With `inset` the declared box and sphere are kept that far inside the -3000..3000
+    world box (in world terms), so a stand-in at the map edge does not reach it.
+    """
     xs, ys, zs = zip(*mesh.positions, strict=True)
-    lo = (min(xs), min(ys), min(zs))
-    hi = (max(xs), max(ys), max(zs))
+    limit = coords.CORE_HALF_M - inset
+    lo = [min(xs), min(ys), min(zs)]
+    hi = [max(xs), max(ys), max(zs)]
+    for axis in (0, 1):
+        lo[axis] = max(lo[axis], -limit - origin[axis])
+        hi[axis] = min(hi[axis], limit - origin[axis])
     centre = tuple((a + b) / 2 for a, b in zip(lo, hi, strict=True))
     radius = max(math.dist(centre, p) for p in mesh.positions) + 1.0
+    if inset > 0:
+        reach = min(
+            limit - abs(origin[0] + centre[0]),
+            limit - abs(origin[1] + centre[1]),
+        )
+        radius = min(radius, max(reach, 1.0))
     return ColModel(
         name=name,
         model_id=0,
         version=3,
-        bounds=ColBounds(center=centre, radius=radius, min=lo, max=hi),
+        bounds=ColBounds(center=centre, radius=radius, min=tuple(lo), max=tuple(hi)),
         vertices=[],
         faces=[],
     )
@@ -134,7 +151,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Build the real-terrain spike folder.")
     parser.add_argument("recipe", nargs="?", type=Path, default=DEFAULT_RECIPE)
     parser.add_argument("--far-clip", type=float, default=3000.0)
-    parser.add_argument("--lod-distance", type=float, default=3000.0)
+    parser.add_argument("--lod-distance", type=float, default=1500.0)
+    parser.add_argument("--unlinked", action="store_true", help="stand-ins not linked as LODs")
+    parser.add_argument(
+        "--lod-col", action="store_true", help="give stand-ins a bounds-only collision entry"
+    )
+    parser.add_argument("--lod-far", action="store_true", help="--lod-count picks the farthest")
+    parser.add_argument(
+        "--lod-inset", type=float, default=0.0, help="keep stand-in bounds this far inside the box"
+    )
+    parser.add_argument("--lod-tiles", default="", help="explicit tile indices that get stand-ins")
+    parser.add_argument("--tiles-per-ipl", type=int, default=144)
+    parser.add_argument("--lod-count", type=int, default=0, help="0 means every tile")
+    parser.add_argument("--no-lod", action="store_true", help="tiles only, no stand-ins")
+    parser.add_argument("--tile-distance", type=float, default=299.0)
     args = parser.parse_args()
 
     install = os.environ.get("SAEARTH_SA_INSTALL")
@@ -158,11 +188,26 @@ def main() -> int:
     models.mkdir()
 
     ide_lines = ["objs"]
-    lod_insts: list[IplInst] = []
-    tile_insts: list[IplInst] = []
+    pairs: list[tuple[IplInst, IplInst | None]] = []
     col = Col()
     col.models = []
     tile_count = coords.TILE_COUNT
+    # With --lod-count N only the N tiles nearest the map centre get a stand-in.
+    centre_tile = coords.tile_index(0.0, 0.0)
+    by_distance = sorted(
+        range(tile_count),
+        key=lambda i: (
+            abs(coords.tile_col_row(i)[0] - coords.tile_col_row(centre_tile)[0])
+            + abs(coords.tile_col_row(i)[1] - coords.tile_col_row(centre_tile)[1]),
+            i,
+        ),
+    )
+    if args.lod_tiles:
+        by_distance = [int(value) for value in args.lod_tiles.split(",")]
+        args.lod_count = len(by_distance)
+    if args.lod_far:
+        by_distance.reverse()
+    lod_tiles = set(by_distance[: args.lod_count])
     for index in range(tile_count):
         tile_col, tile_row = coords.tile_col_row(index)
         bounds = coords.tile_bounds(index)
@@ -175,36 +220,75 @@ def main() -> int:
             float((patch.min() + patch.max()) / 2),
         )
         name = f"sae_t{index:03d}"
-        lod_name = f"lod_sae{index:03d}"
+        lod_name = f"LODsae{index:03d}"
         mesh = grid_mesh(heights, colours, row0, col0, 1, origin)
         lod_mesh = grid_mesh(heights, colours, row0, col0, LOD_STRIDE, origin)
         write_dff(mesh, models / f"{name}.dff", model_name=name, ambient=0.0, diffuse=0.0)
-        write_dff(lod_mesh, models / f"{lod_name}.dff", model_name=lod_name, ambient=0.0, diffuse=0.0)
+        reach = None
+        if args.lod_inset > 0:
+            reach = max(
+                coords.CORE_HALF_M - args.lod_inset - max(abs(origin[0]), abs(origin[1])), 1.0
+            )
+        write_dff(
+            lod_mesh,
+            models / f"{lod_name}.dff",
+            model_name=lod_name,
+            ambient=0.0,
+            diffuse=0.0,
+            max_bounding_radius=reach,
+        )
         col.models.append(build_col_model(mesh, model_name=name))
-        col.models.append(bounds_only(lod_name, lod_mesh))
+        if args.lod_col:
+            col.models.append(bounds_only(lod_name, lod_mesh, origin, args.lod_inset))
         tile_id = FIRST_ID + index
         lod_id = FIRST_ID + tile_count + index
-        ide_lines.append(f"{tile_id}, {name}, {STOCK_TXD}, 299, 0")
+        ide_lines.append(f"{tile_id}, {name}, {STOCK_TXD}, {args.tile_distance:g}, 0")
+        if args.no_lod or (args.lod_count and index not in lod_tiles):
+            if args.lod_col:
+                col.models.pop()
+            pairs.append((IplInst(tile_id, name, 0, *origin, 0.0, 0.0, 0.0, 1.0), None))
+            continue
         ide_lines.append(f"{lod_id}, {lod_name}, {STOCK_TXD}, {args.lod_distance:g}, 0")
         # LOD instances come first in the file; a tile points at its LOD by index.
-        lod_insts.append(IplInst(lod_id, lod_name, 0, *origin, 0.0, 0.0, 0.0, 1.0))
-        tile_insts.append(IplInst(tile_id, name, 0, *origin, 0.0, 0.0, 0.0, 1.0, lod_index=index))
+        pairs.append(
+            (
+                IplInst(tile_id, name, 0, *origin, 0.0, 0.0, 0.0, 1.0),
+                IplInst(lod_id, lod_name, 0, *origin, 0.0, 0.0, 0.0, 1.0),
+            )
+        )
     ide_lines.append("end")
     (maps / "terrain.ide").write_text("\n".join(ide_lines) + "\n", encoding="ascii", newline="\n")
-    write_ipl([*lod_insts, *tile_insts], maps / "terrain.ipl")
+    # A placement file lists its stand-ins first; a tile names its stand-in by its
+    # index in the same file. One file with more than about a thousand lines crashed
+    # the game (432 linked pairs worked, 576 did not), so the tiles are split up.
+    ipl_names = []
+    for start in range(0, len(pairs), args.tiles_per_ipl):
+        group = pairs[start : start + args.tiles_per_ipl]
+        lods = [lod for _, lod in group if lod is not None]
+        lines = list(lods)
+        next_lod = 0
+        for tile, lod in group:
+            if lod is None or args.unlinked:
+                lines.append(tile)
+            else:
+                lines.append(dataclasses.replace(tile, lod_index=next_lod))
+            if lod is not None:
+                next_lod += 1
+        ipl_name = f"terrain{len(ipl_names):02d}.ipl"
+        write_ipl(lines, maps / ipl_name)
+        ipl_names.append(ipl_name)
     (maps / "terrain.col").write_bytes(col.to_bytes())
 
+    # Needs the slim base archive (tools/spikes/baseimg.py) installed in the work copy:
+    # with it the exterior IDE lines can go, which frees the static-object store, and
+    # there are no stock stream files or exterior collision archives left to shadow.
     dropped: set[str] = set()
-    stock = emptyworld.filtered_stock_lines(Path(install), True, dropped, ())
-    streams = emptyworld.shadow_stock_streams(Path(install), dropped, OUT / "streams")
-    col_files, _ = emptyworld.shadow_stock_collision(
-        Path(install), emptyworld.exterior_model_names(Path(install)), OUT / "collision"
-    )
+    stock = emptyworld.filtered_stock_lines(Path(install), False, dropped, ())
     ours = format_gta_dat(
         [
             GtaDatLine(Kind.COLFILE, f"{MAP_DIR}/terrain.col", level=0),
             GtaDatLine(Kind.IDE, f"{MAP_DIR}/terrain.ide"),
-            GtaDatLine(Kind.IPL, f"{MAP_DIR}/terrain.ipl"),
+            *(GtaDatLine(Kind.IPL, f"{MAP_DIR}/{ipl_name}") for ipl_name in ipl_names),
         ]
     )
     text = "\n".join(stock).rstrip() + "\n\n# sa-earth real terrain spike\n" + ours
@@ -225,7 +309,9 @@ def main() -> int:
     write_minimal_scm(script_dir / "main.scm", start)
 
     top = float(heights.max())
-    steep = np.unravel_index(int(np.argmax(np.hypot(*np.gradient(heights, SPACING)))), heights.shape)
+    steep = np.unravel_index(
+        int(np.argmax(np.hypot(*np.gradient(heights, SPACING)))), heights.shape
+    )
     steep_x = -coords.CORE_HALF_M + steep[1] * SPACING
     steep_y = -coords.CORE_HALF_M + steep[0] * SPACING
     eye = ground(0.0, 0.0) + 120.0
@@ -248,7 +334,7 @@ def main() -> int:
         f"game Z {heights.min():.1f}..{heights.max():.1f}; {tile_count} tiles + {tile_count} LODs"
     )
     print(
-        f"shadowed {streams} stream files and {col_files} collision archives; "
+        f"{len(stock)} stock gta.dat lines kept; "
         f"far clip {args.far_clip:g}; start {start[0]:.0f}, {start[1]:.0f}, {start[2]:.1f}; "
         f"centre ground {ground(0, 0):.1f}; steepest at ({steep_x:.0f}, {steep_y:.0f})"
     )

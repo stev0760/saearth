@@ -60,7 +60,14 @@ def geometry_flags(mesh: TriMesh) -> int:
     return flags
 
 
-def build_dff(mesh: TriMesh, *, model_name: str, ambient: float = 1.0, diffuse: float = 1.0) -> Dff:
+def build_dff(
+    mesh: TriMesh,
+    *,
+    model_name: str,
+    ambient: float = 1.0,
+    diffuse: float = 1.0,
+    max_bounding_radius: float | None = None,
+) -> Dff:
     """The rwfury object ``write_dff`` serialises. Exposed for tests and inspection."""
     check_model_name(model_name)
     texture = mesh.material.texture
@@ -72,6 +79,8 @@ def build_dff(mesh: TriMesh, *, model_name: str, ambient: float = 1.0, diffuse: 
         raise ValueError(f"{mesh.vertex_count} vertices; a DFF geometry holds at most 65535")
 
     centre, radius = bounding_sphere(mesh.positions)
+    if max_bounding_radius is not None:
+        radius = min(radius, max_bounding_radius)
     indices = [i for tri in mesh.triangles for i in tri]
     geometry = DffGeometry(
         flags=geometry_flags(mesh),
@@ -116,7 +125,13 @@ def build_dff(mesh: TriMesh, *, model_name: str, ambient: float = 1.0, diffuse: 
 
 
 def write_dff(
-    mesh: TriMesh, path: Path, *, model_name: str, ambient: float = 1.0, diffuse: float = 1.0
+    mesh: TriMesh,
+    path: Path,
+    *,
+    model_name: str,
+    ambient: float = 1.0,
+    diffuse: float = 1.0,
+    max_bounding_radius: float | None = None,
 ) -> None:
     """Write ``mesh`` as a static San Andreas DFF.
 
@@ -126,7 +141,15 @@ def write_dff(
     ``ambient`` and ``diffuse`` are the material's surface lighting coefficients: how
     much of the scene's ambient and directional light is added on top of the vertex
     colours.
+
+    ``max_bounding_radius`` caps the bounding sphere stored in the file. The game
+    files a long-range object into its grid by that sphere, so one at the edge of the
+    world box must not reach past it.
     """
-    build_dff(mesh, model_name=model_name, ambient=ambient, diffuse=diffuse).to_file(
-        str(Path(path))
-    )
+    build_dff(
+        mesh,
+        model_name=model_name,
+        ambient=ambient,
+        diffuse=diffuse,
+        max_bounding_radius=max_bounding_radius,
+    ).to_file(str(Path(path)))

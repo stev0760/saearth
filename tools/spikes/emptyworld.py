@@ -233,6 +233,10 @@ def main() -> int:
         help="also drop stock exterior IDE lines (overflows the game's orphan-file directory)",
     )
     parser.add_argument("--draw-distance", type=float, default=299.0)
+    parser.add_argument(
+        "--big", choices=["none", "bounds", "nocol"], default="none", help="add a long-range object"
+    )
+    parser.add_argument("--big-z", type=float, default=-8.0, help="its height relative to ground")
     parser.add_argument("--ambient", type=float, default=1.0, help="material ambient")
     parser.add_argument("--diffuse", type=float, default=1.0, help="material diffuse")
     parser.add_argument("--stock-world", action="store_true", help="control: keep the stock map")
@@ -279,6 +283,47 @@ def main() -> int:
             ide_lines.append(f"{model_id}, {name}, {STOCK_TXD}, {args.draw_distance:g}, 0")
             insts.append(IplInst(model_id, name, 0, *origin, 0.0, 0.0, 0.0, 1.0))
             model_id += 1
+    if args.big != "none":
+        # One long-range object (draw distance above 300, so a "big building") under
+        # the whole block, to find out what such an object needs to be safe near the
+        # player. --big-z moves it down, out of reach of the player's collision tests.
+        half = coords.TILE_M * args.tiles / 2 + 100.0
+        centre_bounds = coords.tile_bounds(centre_row * coords.TILES_PER_SIDE + centre_col)
+        bx = (centre_bounds.min_x + centre_bounds.max_x) / 2
+        by = (centre_bounds.min_y + centre_bounds.max_y) / 2
+        big = TriMesh(
+            positions=[
+                (-half, -half, 0.0),
+                (half, -half, 0.0),
+                (half, half, 0.0),
+                (-half, half, 0.0),
+            ],
+            triangles=[(0, 1, 2), (0, 2, 3)],
+            colors=[(60, 40, 20, 255)] * 4,
+        )
+        big_name = "LODsaebig"
+        write_dff(big, OUT / f"{big_name}.dff", model_name=big_name, ambient=0.0, diffuse=0.0)
+        if args.big == "bounds":
+            col.models.append(
+                ColModel(
+                    name=big_name,
+                    model_id=0,
+                    version=3,
+                    bounds=ColBounds(
+                        center=(0.0, 0.0, 0.0),
+                        radius=half * 1.5,
+                        min=(-half, -half, -1.0),
+                        max=(half, half, 1.0),
+                    ),
+                    vertices=[],
+                    faces=[],
+                )
+            )
+        ide_lines.append(f"{model_id}, {big_name}, {STOCK_TXD}, 1500, 0")
+        insts.insert(
+            0, IplInst(model_id, big_name, 0, bx, by, BASE_Z + args.big_z, 0.0, 0.0, 0.0, 1.0)
+        )
+        model_id += 1
     ide_lines.append("end")
     (maps / "ground.ide").write_text("\n".join(ide_lines) + "\n", encoding="ascii", newline="\n")
     write_ipl(insts, maps / "ground.ipl")

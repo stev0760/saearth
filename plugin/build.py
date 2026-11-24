@@ -151,6 +151,7 @@ def build_plugin(sdk: Path, library: Path, env: dict[str, str]) -> None:
         str(library),
         "user32.lib",
         "ole32.lib",
+        "d3d9.lib",
     ]
     run(command, env, PLUGIN)
     print(f"Built {OUTPUT}")

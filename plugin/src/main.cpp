@@ -6,17 +6,29 @@
 
 #include <plugin.h>
 
+#include <CCamera.h>
+#include <CClock.h>
+#include <CCutsceneMgr.h>
 #include <CGame.h>
 #include <CMenuManager.h>
+#include <CPools.h>
+#include <CScene.h>
+#include <CTheScripts.h>
+#include <CTimer.h>
+#include <extensions/ScriptCommands.h>
 
 #include <windows.h>
 
 #include <audiopolicy.h>
+#include <d3d9.h>
 #include <mmdeviceapi.h>
 
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -170,6 +182,11 @@ void WatchGameState() {
         }
         if (autostart) {
             gForegroundApp = 1;
+            if (state == 9) {
+                // Leaving the menu by flag leaves the game in "user pause", which
+                // freezes the camera and blanks the screen.
+                CTimer::m_UserPause = false;
+            }
             if (state == 0) {
                 EnumWindows(AcceptDeviceDialog, 0);
             }
@@ -181,13 +198,340 @@ void WatchGameState() {
     }
 }
 
+// Test mode, part two: a shot list. If saearth-shots.txt sits next to the game
+// executable (and autostart is on), then once in game the plugin skips the opening
+// cutscene, and for each line "name x y z lookx looky lookz" puts a fixed camera at
+// x y z looking at the other point, waits for the scene to settle and saves
+// saearth-shots\<name>.bmp. It logs "shots done" at the end.
+const char kShotsFile[] = "saearth-shots.txt";
+const char kShotsFolder[] = "saearth-shots";
+const int kSettleFrames = 240;
+const int kWarmUpFrames = 200;
+
+// Script command ids (the exe's own opcodes).
+enum : int {
+    kSetCharCoordinates = 0x00A1,
+    kSetTimeOfDay = 0x00C0,
+    kSetFixedCameraPosition = 0x015F,
+    kPointCameraAtPoint = 0x0160,
+    kDoFade = 0x016A,
+    kSetPlayerControl = 0x01B4,
+    kForceWeatherNow = 0x01B6,
+    kSwitchWidescreen = 0x02A3,
+    kLoadScene = 0x03CB,
+    kFreezeCharPosition = 0x04D7,
+    kDisplayRadar = 0x0581,
+    kDisplayHud = 0x0826,
+};
+
+struct Shot {
+    std::string name;
+    float x, y, z, lookX, lookY, lookZ;
+};
+
+std::string GameFolder() {
+    std::string path = LogPath();
+    path.resize(path.size() - (sizeof(kLogName) - 1));
+    return path;
+}
+
+// Save the Direct3D back buffer as a half-size 24-bit BMP. The exe's own screenshot
+// function returns black under translation layers such as DXVK, so read the render
+// target into system memory ourselves.
+bool SaveBackBuffer(const std::string& path) {
+    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(RwD3D9GetCurrentD3DDevice());
+    if (device == nullptr) {
+        return false;
+    }
+    IDirect3DSurface9* target = nullptr;
+    IDirect3DSurface9* copy = nullptr;
+    bool saved = false;
+    D3DSURFACE_DESC desc = {};
+    D3DLOCKED_RECT locked = {};
+    // The front buffer is what was last presented. It is always 32-bit ARGB and the
+    // size of the screen, whatever the back buffer format is (reading a 10-bit back
+    // buffer through GetRenderTargetData came back black under DXVK).
+    D3DDISPLAYMODE mode = {};
+    if (SUCCEEDED(device->GetDisplayMode(0, &mode)) &&
+        SUCCEEDED(device->CreateOffscreenPlainSurface(mode.Width, mode.Height, D3DFMT_A8R8G8B8,
+                                                      D3DPOOL_SYSTEMMEM, &copy, nullptr)) &&
+        SUCCEEDED(device->GetFrontBufferData(0, copy)) && SUCCEEDED(copy->GetDesc(&desc)) &&
+        SUCCEEDED(copy->LockRect(&locked, nullptr, D3DLOCK_READONLY))) {
+        const int width = static_cast<int>(desc.Width / 2);
+        const int height = static_cast<int>(desc.Height / 2);
+        const int stride = (width * 3 + 3) & ~3;
+        std::vector<unsigned char> pixels(static_cast<std::size_t>(stride) * height);
+        const bool tenBit = desc.Format == D3DFMT_A2R10G10B10;
+        const bool tenBitBgr = desc.Format == D3DFMT_A2B10G10R10;
+        for (int y = 0; y < height; ++y) {
+            const DWORD* row = reinterpret_cast<const DWORD*>(
+                static_cast<const unsigned char*>(locked.pBits) + locked.Pitch * (y * 2));
+            unsigned char* out = &pixels[static_cast<std::size_t>(stride) * (height - 1 - y)];
+            for (int x = 0; x < width; ++x) {
+                const DWORD value = row[x * 2];
+                unsigned char r, g, b;
+                if (tenBit) {
+                    r = static_cast<unsigned char>((value >> 22) & 0xFF);
+                    g = static_cast<unsigned char>((value >> 12) & 0xFF);
+                    b = static_cast<unsigned char>((value >> 2) & 0xFF);
+                } else if (tenBitBgr) {
+                    b = static_cast<unsigned char>((value >> 22) & 0xFF);
+                    g = static_cast<unsigned char>((value >> 12) & 0xFF);
+                    r = static_cast<unsigned char>((value >> 2) & 0xFF);
+                } else {  // X8R8G8B8 / A8R8G8B8
+                    r = static_cast<unsigned char>((value >> 16) & 0xFF);
+                    g = static_cast<unsigned char>((value >> 8) & 0xFF);
+                    b = static_cast<unsigned char>(value & 0xFF);
+                }
+                out[x * 3 + 0] = b;
+                out[x * 3 + 1] = g;
+                out[x * 3 + 2] = r;
+            }
+        }
+        copy->UnlockRect();
+        BITMAPFILEHEADER file = {};
+        BITMAPINFOHEADER info = {};
+        file.bfType = 0x4D42;
+        file.bfOffBits = sizeof(file) + sizeof(info);
+        file.bfSize = file.bfOffBits + static_cast<DWORD>(pixels.size());
+        info.biSize = sizeof(info);
+        info.biWidth = width;
+        info.biHeight = height;
+        info.biPlanes = 1;
+        info.biBitCount = 24;
+        info.biSizeImage = static_cast<DWORD>(pixels.size());
+        std::FILE* out = nullptr;
+        if (fopen_s(&out, path.c_str(), "wb") == 0 && out != nullptr) {
+            std::fwrite(&file, sizeof(file), 1, out);
+            std::fwrite(&info, sizeof(info), 1, out);
+            std::fwrite(pixels.data(), 1, pixels.size(), out);
+            std::fclose(out);
+            saved = true;
+        }
+    }
+    if (copy) copy->Release();
+    if (target) target->Release();
+    return saved;
+}
+
+void LogRenderState() {
+    char line[320];
+    const HWND window = FindWindowA("Grand theft auto San Andreas", nullptr);
+    RECT rect = {};
+    if (window != nullptr) {
+        GetWindowRect(window, &rect);
+    }
+    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(RwD3D9GetCurrentD3DDevice());
+    IDirect3DSurface9* target = nullptr;
+    IDirect3DSurface9* back = nullptr;
+    D3DSURFACE_DESC desc = {};
+    HRESULT cooperative = E_FAIL;
+    if (device != nullptr) {
+        cooperative = device->TestCooperativeLevel();
+        device->GetRenderTarget(0, &target);
+        device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back);
+        if (target != nullptr) {
+            target->GetDesc(&desc);
+        }
+    }
+    std::snprintf(line, sizeof(line),
+                  "render state: window=%p visible=%d iconic=%d foreground=%d rect=%ld,%ld-%ld,%ld "
+                  "cooperative=%08lX target=%ux%u fmt=%d target_is_backbuffer=%d",
+                  static_cast<void*>(window), window ? IsWindowVisible(window) : -1,
+                  window ? IsIconic(window) : -1, GetForegroundWindow() == window ? 1 : 0,
+                  rect.left, rect.top, rect.right, rect.bottom,
+                  static_cast<unsigned long>(cooperative), desc.Width, desc.Height,
+                  static_cast<int>(desc.Format), target == back ? 1 : 0);
+    Log(line);
+    if (target) target->Release();
+    if (back) back->Release();
+}
+
+class ShotRunner {
+public:
+    void Load() {
+        std::ifstream file(GameFolder() + kShotsFile);
+        std::string line;
+        while (std::getline(file, line)) {
+            std::istringstream fields(line);
+            Shot shot;
+            if (fields >> shot.name >> shot.x >> shot.y >> shot.z >> shot.lookX >> shot.lookY >>
+                shot.lookZ && shot.name[0] != '#') {
+                shots_.push_back(shot);
+            }
+        }
+        if (!shots_.empty()) {
+            CreateDirectoryA((GameFolder() + kShotsFolder).c_str(), nullptr);
+            char line2[64];
+            std::snprintf(line2, sizeof(line2), "shot list: %zu shots", shots_.size());
+            Log(line2);
+        }
+    }
+
+    void OnGameInit() {
+        frame_ = 0;
+        next_ = 0;
+        prepared_ = false;
+        capture_ = false;
+        done_ = false;
+        scriptsParked_ = false;
+    }
+
+    // Once per game frame.
+    void OnProcess() {
+        if (shots_.empty() || done_) {
+            return;
+        }
+        ++frame_;
+        if (frame_ % 300 == 1) {
+            char line[96];
+            std::snprintf(line, sizeof(line), "shots: frame %u cutscene=%d processing=%d player=%d",
+                          frame_, CCutsceneMgr::ms_running ? 1 : 0,
+                          CCutsceneMgr::ms_cutsceneProcessing ? 1 : 0,
+                          FindPlayerPed() != nullptr ? 1 : 0);
+            Log(line);
+        }
+        if (CCutsceneMgr::ms_running) {
+            if (frame_ % 30 == 0) {
+                CCutsceneMgr::SkipCutscene();
+            }
+            settle_ = frame_ + kWarmUpFrames;
+            return;
+        }
+        if (frame_ < kWarmUpFrames || frame_ < settle_ || capture_) {
+            return;
+        }
+        CPed* player = FindPlayerPed();
+        if (player == nullptr) {
+            return;
+        }
+        if (next_ >= shots_.size()) {
+            Log("shots done");
+            done_ = true;
+            return;
+        }
+        if (!scriptsParked_) {
+            // The stock script starts the story's opening mission, which owns the camera
+            // and keeps the screen black. Park every running script thread so the world
+            // is left alone. Test mode only; a generated map ships its own script.
+            int parked = 0;
+            while (CRunningScript* script = CTheScripts::pActiveScripts) {
+                script->RemoveScriptFromList(&CTheScripts::pActiveScripts);
+                script->AddScriptToList(&CTheScripts::pIdleScripts);
+                ++parked;
+            }
+            char line[64];
+            std::snprintf(line, sizeof(line), "shots: parked %d script threads", parked);
+            Log(line);
+            scriptsParked_ = true;
+        }
+        const Shot& shot = shots_[next_];
+        if (!prepared_) {
+            const int handle = CPools::GetPedRef(player);
+            plugin::Command<kSetPlayerControl>(0, false);
+            plugin::Command<kDisplayHud>(false);
+            plugin::Command<kDisplayRadar>(false);
+            plugin::Command<kSwitchWidescreen>(false);
+            plugin::Command<kSetTimeOfDay>(12, 0);
+            plugin::Command<kForceWeatherNow>(1);
+            plugin::Command<kFreezeCharPosition>(handle, true);
+            plugin::Command<kSetCharCoordinates>(handle, shot.x, shot.y, shot.z - 3.0f);
+            plugin::Command<kLoadScene>(shot.x, shot.y, shot.z);
+            plugin::Command<kSetFixedCameraPosition>(shot.x, shot.y, shot.z, 0.0f, 0.0f, 0.0f);
+            plugin::Command<kPointCameraAtPoint>(shot.lookX, shot.lookY, shot.lookZ, 2);
+            plugin::Command<kDoFade>(0, 1);
+            prepared_ = true;
+            settle_ = frame_ + kSettleFrames;
+            return;
+        }
+        // The opening mission likes to fade the screen out; undo that for the picture.
+        plugin::Command<kDoFade>(0, 1);
+        TheCamera.m_fFadeAlpha = 0.0f;
+        capture_ = true;
+    }
+
+    // While the frame is being drawn, after the 3D scene.
+    void OnDraw(const char* hook) {
+        if (!sawDraw_) {
+            sawDraw_ = true;
+            Log((std::string("shots: first draw callback from ") + hook).c_str());
+        }
+        // Diagnostics: one capture of the first frame any hook sees (menu or loading
+        // screen) and one from the last hook of an in-game frame.
+        const bool lastHook = std::string(hook) == "fonts";
+        if (!shots_.empty() && !savedFirst_) {
+            savedFirst_ = true;
+            SaveBackBuffer(GameFolder() + kShotsFolder + "/_first_frame.bmp");
+        }
+        if (!shots_.empty() && !savedLate_ && lastHook && frame_ > 150) {
+            savedLate_ = true;
+            SaveBackBuffer(GameFolder() + kShotsFolder + "/_end_of_frame.bmp");
+        }
+        if (!capture_) {
+            return;
+        }
+        const Shot& shot = shots_[next_];
+        const std::string path = GameFolder() + kShotsFolder + "\\" + shot.name + ".bmp";
+        const bool saved = SaveBackBuffer(path);
+        if (next_ == 0) {
+            LogRenderState();
+        }
+        {
+            const CVector cam = TheCamera.GetPosition();
+            const CPed* ped = FindPlayerPed();
+            const CVector pos = ped ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
+            char state[280];
+            std::snprintf(state, sizeof(state),
+                          "  userpause=%d codepause=%d menu=%d area=%d clock=%02d:%02d camera=(%.0f, %.0f, %.0f) player=(%.0f, %.0f, %.0f)",
+                          CTimer::m_UserPause ? 1 : 0, CTimer::m_CodePause ? 1 : 0,
+                          FrontEndMenuManager.m_bMenuActive ? 1 : 0, CGame::currArea, CClock::ms_nGameClockHours, CClock::ms_nGameClockMinutes,
+                          cam.x, cam.y, cam.z, pos.x, pos.y, pos.z);
+            Log(state);
+        }
+        char note[160];
+        std::snprintf(note, sizeof(note), "shot %s %s (hook: %s, fade alpha %.0f, fade status %d)",
+                      shot.name.c_str(), saved ? "saved" : "FAILED", hook, TheCamera.m_fFadeAlpha,
+                      TheCamera.GetScreenFadeStatus());
+        Log(note);
+        capture_ = false;
+        prepared_ = false;
+        ++next_;
+    }
+
+private:
+    std::vector<Shot> shots_;
+    unsigned frame_ = 0;
+    unsigned settle_ = 0;
+    std::size_t next_ = 0;
+    bool prepared_ = false;
+    bool capture_ = false;
+    bool done_ = false;
+    bool sawDraw_ = false;
+    bool scriptsParked_ = false;
+    bool savedFirst_ = false;
+    bool savedLate_ = false;
+} shotRunner;
+
 class Runtime {
 public:
     Runtime() {
         Log((std::string("plugin loaded, version ") + kVersion).c_str(), true);
         AddVectoredExceptionHandler(1, OnException);
         std::thread(WatchGameState).detach();
-        plugin::Events::initGameEvent += [] { Log("game initialised"); };
+        plugin::Events::initGameEvent += [] {
+            Log("game initialised");
+            shotRunner.OnGameInit();
+        };
+        if (AutostartRequested()) {
+            shotRunner.Load();
+            plugin::Events::gameProcessEvent += [] { shotRunner.OnProcess(); };
+            // Several mods patch the same call sites, so listen at more than one point
+            // of the frame; whichever comes first after a shot is ready takes it.
+            plugin::Events::drawingEvent += [] { shotRunner.OnDraw("drawing"); };
+            plugin::Events::drawHudEvent += [] { shotRunner.OnDraw("hud"); };
+            plugin::Events::drawAfterFadeEvent += [] { shotRunner.OnDraw("after fade"); };
+            plugin::Events::drawFontsEvent += [] { shotRunner.OnDraw("fonts"); };
+        }
     }
 } runtime;
 

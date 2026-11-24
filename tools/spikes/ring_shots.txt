@@ -1,0 +1,7 @@
+# name x y z lookx looky lookz  (camera above east Los Santos)
+east 2600 -1700 400 12600 -1700 600
+ne_near 2600 -1700 400 11663 2526 600
+ne_far 2600 -1700 400 6826 7363 600
+se_near 2600 -1700 400 11663 -5926 600
+se_far 2600 -1700 400 6826 -10763 600
+city_west 2600 -1700 400 1200 -1700 0

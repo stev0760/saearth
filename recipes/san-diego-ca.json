@@ -1,0 +1,12 @@
+{
+  "name": "San Diego, CA",
+  "center": [
+    32.7157,
+    -117.1611
+  ],
+  "core_km": 6.0,
+  "ring_km": 25.0,
+  "settings": {},
+  "generator_version": null,
+  "snapshot_id": null
+}

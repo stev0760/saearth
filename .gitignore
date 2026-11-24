@@ -1,0 +1,43 @@
+# Local-only material: downloaded mod tools, the game work copy, the dev library.
+/local/
+
+# Game assets must never be committed (rule 1). Belt and braces.
+*.dff
+*.txd
+*.col
+*.img
+*.ifp
+*.scm
+*.asi
+*.exe
+*.dll
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+/engine/dist/
+/engine/build/
+
+# Node / Tauri
+node_modules/
+/app/dist/
+/app/build/
+/app/.svelte-kit/
+/app/src-tauri/target/
+/app/src-tauri/gen/
+/app/src-tauri/binaries/
+
+# Plugin build output
+/plugin/build/
+/plugin/out/
+
+# Tooling
+.playwright-mcp/
+.claude/settings.local.json
+.DS_Store
+Thumbs.db

@@ -1,0 +1,12 @@
+{
+  "name": "Lock Haven, PA",
+  "center": [
+    41.1378,
+    -77.4508
+  ],
+  "core_km": 6.0,
+  "ring_km": 25.0,
+  "settings": {},
+  "generator_version": null,
+  "snapshot_id": null
+}

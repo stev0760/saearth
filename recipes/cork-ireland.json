@@ -1,0 +1,12 @@
+{
+  "name": "Cork, Ireland",
+  "center": [
+    51.8985,
+    -8.4756
+  ],
+  "core_km": 6.0,
+  "ring_km": 15.0,
+  "settings": {},
+  "generator_version": null,
+  "snapshot_id": null
+}

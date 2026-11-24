@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "saearth": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["tools/dev.py", "engine", "mcp"]
+    }
+  }
+}

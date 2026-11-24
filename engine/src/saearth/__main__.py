@@ -1,0 +1,3 @@
+from saearth.cli.main import main
+
+raise SystemExit(main())

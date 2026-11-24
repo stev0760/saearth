@@ -1,0 +1,12 @@
+{
+  "name": "Denver, CO",
+  "center": [
+    39.7392,
+    -104.9903
+  ],
+  "core_km": 6.0,
+  "ring_km": 30.0,
+  "settings": {},
+  "generator_version": null,
+  "snapshot_id": null
+}

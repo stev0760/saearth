@@ -1,0 +1,12 @@
+{
+  "name": "Pittsburgh, PA",
+  "center": [
+    40.4406,
+    -79.9959
+  ],
+  "core_km": 6.0,
+  "ring_km": 15.0,
+  "settings": {},
+  "generator_version": null,
+  "snapshot_id": null
+}

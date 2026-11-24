@@ -27,8 +27,9 @@ import struct
 import sys
 from pathlib import Path
 
-from rwfury import Col, Img
+from rwfury import Col, ColBounds, ColModel, Img
 from saearth.model import coords
+from saearth.scm.minimal import write_minimal_scm
 from saearth.writers.col import build_col_model
 from saearth.writers.dff import write_dff
 from saearth.writers.gtadat import GtaDatLine, Kind, format_gta_dat
@@ -135,6 +136,64 @@ def shadow_stock_streams(install: Path, dropped: set[str], target: Path) -> int:
     return count
 
 
+def exterior_model_names(install: Path) -> set[str]:
+    """Lower-cased names of every model defined by a stock exterior IDE file."""
+    names: set[str] = set()
+    for raw in (install / "data" / "gta.dat").read_text(encoding="latin-1").splitlines():
+        lower = raw.strip().lower()
+        if not lower.startswith("ide "):
+            continue
+        if not (
+            any(folder in lower for folder in EXTERIOR_FOLDERS)
+            or lower.endswith(EXTERIOR_IDE_FILES)
+        ):
+            continue
+        path = install / raw.strip().split(" ", 1)[1].strip().replace("\\", "/")
+        for line in path.read_text(encoding="latin-1").splitlines():
+            fields = [field.strip() for field in line.split(",")]
+            if len(fields) >= 3 and fields[0].isdigit():
+                names.add(fields[1].lower())
+    return names
+
+
+def shadow_stock_collision(install: Path, exterior: set[str], target: Path) -> tuple[int, int]:
+    """Without the exterior placements the game allocates a collision model for every
+    defined model at start-up and fills the pool (measured: 10150 of 10150, against
+    9959 on the stock map), so the first pedestrian crashes it. Shadow each collision
+    archive in gta3.img that only serves exterior models with a file holding one
+    unused entry, which the loader skips. Returns (files shadowed, models freed)."""
+    target.mkdir(parents=True, exist_ok=True)
+    placeholder = Col()
+    placeholder.models = [
+        ColModel(
+            name="sae_unused",
+            model_id=0,
+            version=3,
+            bounds=ColBounds(
+                center=(0.0, 0.0, 0.0), radius=1.0, min=(-1.0, -1.0, -1.0), max=(1.0, 1.0, 1.0)
+            ),
+            vertices=[],
+            faces=[],
+        )
+    ]
+    blob = placeholder.to_bytes()
+    archive = Img.from_file(str(install / "models" / "gta3.img"))
+    files = 0
+    models = 0
+    for name in archive.list_files():
+        if not name.lower().endswith(".col"):
+            continue
+        try:
+            entries = [model.name.lower() for model in Col.from_bytes(archive.read(name)).models]
+        except Exception:
+            continue
+        if entries and all(entry in exterior for entry in entries):
+            (target / name.lower()).write_bytes(blob)
+            files += 1
+            models += len(entries)
+    return files, models
+
+
 def filtered_stock_lines(
     install: Path, keep_ides: bool, dropped: set[str], keep_files: tuple[str, ...]
 ) -> list[str]:
@@ -168,8 +227,18 @@ def filtered_stock_lines(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build the empty-world spike folder.")
     parser.add_argument("--tiles", type=int, default=3, help="tiles per side (odd)")
-    parser.add_argument("--keep-ides", action="store_true", help="keep stock exterior IDE lines")
+    parser.add_argument(
+        "--drop-ides",
+        action="store_true",
+        help="also drop stock exterior IDE lines (overflows the game's orphan-file directory)",
+    )
     parser.add_argument("--draw-distance", type=float, default=299.0)
+    parser.add_argument("--ambient", type=float, default=1.0, help="material ambient")
+    parser.add_argument("--diffuse", type=float, default=1.0, help="material diffuse")
+    parser.add_argument("--stock-world", action="store_true", help="control: keep the stock map")
+    parser.add_argument(
+        "--script", choices=["minimal", "stock"], default="minimal", help="which main.scm runs"
+    )
     parser.add_argument(
         "--keep", default="", help="comma-separated stock file names to keep, e.g. cull.ipl"
     )
@@ -199,7 +268,13 @@ def main() -> int:
             origin = (cx, cy, BASE_Z)
             name = f"sae_t{index:03d}"
             mesh = tile_mesh(bounds, origin)
-            write_dff(mesh, OUT / f"{name}.dff", model_name=name)
+            write_dff(
+                mesh,
+                OUT / f"{name}.dff",
+                model_name=name,
+                ambient=args.ambient,
+                diffuse=args.diffuse,
+            )
             col.models.append(build_col_model(mesh, model_name=name))
             ide_lines.append(f"{model_id}, {name}, {STOCK_TXD}, {args.draw_distance:g}, 0")
             insts.append(IplInst(model_id, name, 0, *origin, 0.0, 0.0, 0.0, 1.0))
@@ -210,9 +285,20 @@ def main() -> int:
     (maps / "ground.col").write_bytes(col.to_bytes())
 
     dropped: set[str] = set()
+    if args.stock_world:
+        # Control case: leave the stock map alone and only add our tiles and script.
+        stock = (Path(install) / "data" / "gta.dat").read_text(encoding="latin-1").splitlines()
+        shadowed = 0
+    else:
+        stock, shadowed = None, None
     keep_files = tuple(name.lower() for name in args.keep.split(",") if name)
-    stock = filtered_stock_lines(Path(install), args.keep_ides, dropped, keep_files)
-    shadowed = shadow_stock_streams(Path(install), dropped, OUT / "streams")
+    if stock is None:
+        stock = filtered_stock_lines(Path(install), (not args.drop_ides), dropped, keep_files)
+        shadowed = shadow_stock_streams(Path(install), dropped, OUT / "streams")
+        col_files, col_models = shadow_stock_collision(
+            Path(install), exterior_model_names(Path(install)), OUT / "collision"
+        )
+        print(f"shadowed {col_files} stock collision archives ({col_models} models)")
     ours = format_gta_dat(
         [
             GtaDatLine(Kind.COLFILE, f"{MAP_DIR}/ground.col", level=0),
@@ -225,6 +311,12 @@ def main() -> int:
 
     sx, sy = START
     ground = height(sx, sy)
+    if args.script == "minimal":
+        # ModLoader picks up data/script/main.scm from the mod folder. The stock story
+        # script cannot run here: it requests exterior models that no longer exist.
+        script_dir = OUT / "data" / "script"
+        script_dir.mkdir(parents=True)
+        write_minimal_scm(script_dir / "main.scm", (sx, sy, ground + 1.5))
     shots = [
         "# name x y z lookx looky lookz   |   probe name x y z",
         f"overview {sx - 150:.0f} {sy - 150:.0f} {ground + 120:.0f} {sx:.0f} {sy:.0f} {ground:.0f}",
@@ -238,7 +330,7 @@ def main() -> int:
     print(f"Wrote {OUT} and {SHOTS}")
     print(
         f"{len(insts)} tiles, draw distance {args.draw_distance:g}, "
-        f"{'kept' if args.keep_ides else 'dropped'} stock exterior IDEs, "
+        f"{'kept' if (not args.drop_ides) else 'dropped'} stock exterior IDEs, "
         f"{len(stock)} stock gta.dat lines kept, {shadowed} stock stream files shadowed; "
         f"ground at start is z={ground:.2f}"
     )

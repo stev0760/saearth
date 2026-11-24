@@ -60,7 +60,7 @@ def geometry_flags(mesh: TriMesh) -> int:
     return flags
 
 
-def build_dff(mesh: TriMesh, *, model_name: str) -> Dff:
+def build_dff(mesh: TriMesh, *, model_name: str, ambient: float = 1.0, diffuse: float = 1.0) -> Dff:
     """The rwfury object ``write_dff`` serialises. Exposed for tests and inspection."""
     check_model_name(model_name)
     texture = mesh.material.texture
@@ -87,9 +87,9 @@ def build_dff(mesh: TriMesh, *, model_name: str) -> Dff:
             DffMaterial(
                 color=mesh.material.color,
                 texture_name=texture or "",
-                ambient=1.0,
+                ambient=ambient,
                 specular=0.0,
-                diffuse=1.0,
+                diffuse=diffuse,
             )
         ],
         bounding_sphere=(*centre, radius),
@@ -115,10 +115,18 @@ def build_dff(mesh: TriMesh, *, model_name: str) -> Dff:
     return dff
 
 
-def write_dff(mesh: TriMesh, path: Path, *, model_name: str) -> None:
+def write_dff(
+    mesh: TriMesh, path: Path, *, model_name: str, ambient: float = 1.0, diffuse: float = 1.0
+) -> None:
     """Write ``mesh`` as a static San Andreas DFF.
 
     Vertex colours become prelit colours; a mesh with colours and no texture renders
     as plain vertex colour (times the material colour, if that is not white).
+
+    ``ambient`` and ``diffuse`` are the material's surface lighting coefficients: how
+    much of the scene's ambient and directional light is added on top of the vertex
+    colours.
     """
-    build_dff(mesh, model_name=model_name).to_file(str(Path(path)))
+    build_dff(mesh, model_name=model_name, ambient=ambient, diffuse=diffuse).to_file(
+        str(Path(path))
+    )

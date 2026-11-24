@@ -318,6 +318,19 @@ bool SaveBackBuffer(const std::string& path) {
     return saved;
 }
 
+// How full the fixed-size pools are. The collision model pool is the one a generated
+// map runs out of first on the stock map.
+void LogPools(const char* when) {
+    char line[256];
+    std::snprintf(line, sizeof(line),
+                  "pools %s: colmodel %u/%d building %u/%d dummy %u/%d object %u/%d", when,
+                  CPools::ms_pColModelPool->GetNoOfUsedSpaces(), CPools::ms_pColModelPool->m_nSize,
+                  CPools::ms_pBuildingPool->GetNoOfUsedSpaces(), CPools::ms_pBuildingPool->m_nSize,
+                  CPools::ms_pDummyPool->GetNoOfUsedSpaces(), CPools::ms_pDummyPool->m_nSize,
+                  CPools::ms_pObjectPool->GetNoOfUsedSpaces(), CPools::ms_pObjectPool->m_nSize);
+    Log(line);
+}
+
 class ShotRunner {
 public:
     void Load() {
@@ -494,6 +507,7 @@ public:
         std::thread(WatchGameState).detach();
         plugin::Events::initGameEvent += [] {
             Log("game initialised");
+            LogPools("at game init");
             shotRunner.OnGameInit();
         };
         if (AutostartRequested()) {

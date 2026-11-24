@@ -320,14 +320,47 @@ bool SaveBackBuffer(const std::string& path) {
 
 // How full the fixed-size pools are. The collision model pool is the one a generated
 // map runs out of first on the stock map.
+// The list-node pools are not exported by plugin-sdk, so read them through the exe's
+// own pool pointers (1.0 US). Every pool starts with: objects, flag bytes, size.
+struct RawPool {
+    void* objects;
+    unsigned char* flags;
+    int size;
+};
+
+void RawPoolUse(unsigned address, unsigned& used, int& size) {
+    const RawPool* pool = *reinterpret_cast<RawPool**>(address);
+    used = 0;
+    size = 0;
+    if (pool == nullptr || pool->flags == nullptr) {
+        return;
+    }
+    size = pool->size;
+    for (int i = 0; i < pool->size; ++i) {
+        if ((pool->flags[i] & 0x80) == 0) {  // top bit set means the slot is free
+            ++used;
+        }
+    }
+}
+
 void LogPools(const char* when) {
-    char line[256];
-    std::snprintf(line, sizeof(line),
-                  "pools %s: colmodel %u/%d building %u/%d dummy %u/%d object %u/%d", when,
-                  CPools::ms_pColModelPool->GetNoOfUsedSpaces(), CPools::ms_pColModelPool->m_nSize,
-                  CPools::ms_pBuildingPool->GetNoOfUsedSpaces(), CPools::ms_pBuildingPool->m_nSize,
-                  CPools::ms_pDummyPool->GetNoOfUsedSpaces(), CPools::ms_pDummyPool->m_nSize,
-                  CPools::ms_pObjectPool->GetNoOfUsedSpaces(), CPools::ms_pObjectPool->m_nSize);
+    unsigned singleUsed, doubleUsed, entryUsed;
+    int singleSize, doubleSize, entrySize;
+    RawPoolUse(0xB74484, singleUsed, singleSize);
+    RawPoolUse(0xB74488, doubleUsed, doubleSize);
+    RawPoolUse(0xB7448C, entryUsed, entrySize);
+    char line[512];
+    std::snprintf(
+        line, sizeof(line),
+        "pools %s: colmodel %u/%d building %u/%d dummy %u/%d object %u/%d ped %u/%d "
+        "vehicle %u/%d ptrsingle %u/%d ptrdouble %u/%d entryinfo %u/%d",
+        when, CPools::ms_pColModelPool->GetNoOfUsedSpaces(), CPools::ms_pColModelPool->m_nSize,
+        CPools::ms_pBuildingPool->GetNoOfUsedSpaces(), CPools::ms_pBuildingPool->m_nSize,
+        CPools::ms_pDummyPool->GetNoOfUsedSpaces(), CPools::ms_pDummyPool->m_nSize,
+        CPools::ms_pObjectPool->GetNoOfUsedSpaces(), CPools::ms_pObjectPool->m_nSize,
+        CPools::ms_pPedPool->GetNoOfUsedSpaces(), CPools::ms_pPedPool->m_nSize,
+        CPools::ms_pVehiclePool->GetNoOfUsedSpaces(), CPools::ms_pVehiclePool->m_nSize,
+        singleUsed, singleSize, doubleUsed, doubleSize, entryUsed, entrySize);
     Log(line);
 }
 
@@ -432,6 +465,7 @@ public:
             return;
         }
         if (next_ >= shots_.size()) {
+            LogPools("after shots");
             Log("shots done");
             done_ = true;
             return;
@@ -502,9 +536,11 @@ public:
             const CVector pos = ped ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
             char state[280];
             std::snprintf(state, sizeof(state),
-                          "  %s clock=%02d:%02d camera=(%.1f, %.1f, %.1f) player=(%.2f, %.2f, %.2f)",
-                          shot.probe ? "probe" : "state", CClock::ms_nGameClockHours, CClock::ms_nGameClockMinutes,
-                          cam.x, cam.y, cam.z, pos.x, pos.y, pos.z);
+                          "  %s fps=%.0f clock=%02d:%02d camera=(%.1f, %.1f, %.1f) "
+                          "player=(%.2f, %.2f, %.2f)",
+                          shot.probe ? "probe" : "state", CTimer::game_FPS,
+                          CClock::ms_nGameClockHours, CClock::ms_nGameClockMinutes, cam.x, cam.y,
+                          cam.z, pos.x, pos.y, pos.z);
             Log(state);
         }
         char note[160];

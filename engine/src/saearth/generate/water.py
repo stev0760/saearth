@@ -1,0 +1,1605 @@
+"""Rivers and lakes: polygons, water levels, carved beds and the game's water rectangles.
+
+Pipeline, in the order the functions must run (each takes the previous one's result,
+which enforces it):
+
+1. ``build_water_bodies(raw, frame)``: OSM water areas (closed ways and multipolygon
+   relations with islands as inner rings) and waterway centrelines become local-metre
+   water bodies, rasterised on a 2 m lattice (``LATTICE_M``) clipped to the core
+   extent. Polygons that overlap become one body; bodies that only touch keep their own
+   identity (a tributary keeps its own level). Rivers and canals with no mapped area are
+   buffered from their centreline by their ``width`` tag. Bodies under
+   ``MIN_BODY_AREA_M2`` are dropped and listed.
+2. ``estimate_levels(bodies, heights, ...)``: one flat water level per body, or for a
+   river a few flat reaches stepping down along it (see ``estimate_levels``). Use the
+   heights from the elevation data before any road grading.
+3. Roads: ``grade_terrain(..., road_clearance_m=...)`` from ``saearth.generate.roads``.
+4. ``carve_water(road_grade, graph, levels)``: lowers the graded grid inside the water to
+   a bed. Takes the road ``GradeResult``, so roads are graded first; ground in the core
+   of a road that is not a bridge is never lowered, ground under bridges is.
+5. ``cover_water(carve)``: axis-aligned rectangles at each level that cover the visible
+   water, may spill under higher banks, and never cover dry ground below their level.
+6. ``build_road_meshes(graph, carve.grade)`` so road skirts reach the carved ground.
+
+Output is plain data (``WaterRect``); ``WaterRect.corners(datum)`` gives the four corners
+in the stock water.dat order for ``saearth.writers.water``.
+
+Game constraints (stock data/water.dat measured read only, and the research notes):
+planes are axis-aligned flat quads with corners on even metres, at most 301 quads and
+1021 vertices (the stock file has exactly 1021 distinct corners), a per-500 m-block plane
+list of 701 entries, and planes touching the +/-3000 border get their outer corners
+forced to Z = 0, so rectangles stay ``BORDER_M`` inside the border.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.fetch.water import RawWater
+from saearth.generate._roadgrade import (
+    SHOULDER_M,
+    GradeResult,
+    GridSpec,
+    sample_bilinear,
+    sample_triangles,
+)
+from saearth.generate._roadsink import min_along, triangle_weights
+from saearth.model.coords import CORE_HALF_M, LocalFrame
+from saearth.model.roadgraph import RoadGraph
+
+F64 = NDArray[np.float64]
+B = NDArray[np.bool_]
+
+LATTICE_M = 2.0
+"""Water lattice cell: every stock water corner is on even metres."""
+BORDER_M = 2.0
+"""Rectangles stop this far inside the +/-3000 border (border corners are forced to 0)."""
+MIN_BODY_AREA_M2 = 2000.0
+"""Own choice: smaller ponds are dropped (about a 45 x 45 m pond)."""
+MIN_LINE_WIDTH_M = 6.0
+"""Own choice: centreline-only waterways narrower than this are not boatable; dropped."""
+DEFAULT_LINE_WIDTH_M: Mapping[str, float] = {"river": 20.0, "canal": 10.0, "stream": 3.0}
+"""Own estimates for centreline-only waterways with no width tag."""
+
+LEVEL_PERCENTILE = 25.0
+"""Own choice: robust low percentile of interior samples (banks and trees read high)."""
+FLAT_SHARE = 0.4
+FLAT_BIN_M = 0.05
+"""Copernicus GLO-30 is hydro-flattened: lakes and pools read as one exact value (or a
+few plateaus stepping down to a dam). When at least ``FLAT_SHARE`` of a lake's or
+reservoir's interior samples sit on one ``FLAT_BIN_M`` value, that value is its level:
+an impounded surface is flat, and at Lock Haven the dominant plateau (165.0 m) is the
+pool, while a low percentile would pick a plateau near the dam."""
+REACH_BIN_M = 150.0
+REACH_STEP_M = 1.0
+"""A river reach ends where its isotonic level profile has fallen more than this."""
+SILL_M = 0.3
+"""At a reach step the upper reach's last row of bed nodes is kept this far under its
+level, so the step between two water planes reads as a weir, not a gap."""
+
+# Bed depth and the width of the ramp from the bank to full depth, per kind (own
+# choices: boats in SA draw about a metre; banks at 1:10 under water).
+BED_DEPTH_M: Mapping[str, float] = {
+    "river": 4.0,
+    "canal": 2.5,
+    "reservoir": 3.0,
+    "lake": 3.0,
+    "pond": 1.5,
+}
+BED_RAMP_M: Mapping[str, float] = {
+    "river": 40.0,
+    "canal": 15.0,
+    "reservoir": 30.0,
+    "lake": 30.0,
+    "pond": 12.0,
+}
+SMALL_LAKE_M2 = 20000.0
+"""Lakes and reservoirs smaller than this are carved like ponds."""
+
+HIDE_MARGIN_M = 0.05
+"""Spill under a bank only where the terrain is at least this far above the water."""
+ROAD_DRY_M = 0.5
+"""Own choice: a road that is not a bridge and runs less than this above the water gets
+no water under it (SA treats a vehicle near the water plane as in the water)."""
+LIP_M = 0.1
+"""Bank lip height above the water (see ``carve_water``)."""
+LIP_RANGE_M = 0.5
+"""Land nodes beside water up to this far below the level get the lip; lower land
+is treated as dry land below the water and left alone."""
+SPILL_MAX_M = 100.0
+"""Own choice: rectangles reach at most this far beyond their water under the banks."""
+LOD_STRIDE = 5
+"""The stand-in terrain uses every fifth grid sample; spill must hide under it too."""
+
+KIND_PRIORITY = ("river", "canal", "reservoir", "lake", "pond")
+
+WAVE_AMPLITUDE = 0.051
+WAVE_FREQUENCY = 0.102
+"""Stock inland water (the 40.6 m lake) uses these wave values on nearly every corner."""
+
+
+# --------------------------------------------------------------------------------------
+# Lattice and rasters
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Lattice:
+    """2 m cells over the extent; cell (r, c) spans x lo + c*m .. +m, y lo + r*m .. +m."""
+
+    lo: float
+    hi: float
+    m: float = LATTICE_M
+
+    @property
+    def n(self) -> int:
+        return round((self.hi - self.lo) / self.m)
+
+    def x(self, c: NDArray[np.int64] | int) -> F64:
+        return np.asarray(self.lo + (np.asarray(c) + 0.5) * self.m, dtype=np.float64)
+
+    def y(self, r: NDArray[np.int64] | int) -> F64:
+        return np.asarray(self.lo + (np.asarray(r) + 0.5) * self.m, dtype=np.float64)
+
+
+@dataclass(frozen=True, eq=False)
+class Patch:
+    """A boolean mask on the lattice, stored over its bounding rows and columns."""
+
+    r0: int
+    c0: int
+    mask: B
+
+    @property
+    def area_m2(self) -> float:
+        return float(self.mask.sum()) * LATTICE_M * LATTICE_M
+
+    def full(self, n: int) -> B:
+        out = np.zeros((n, n), dtype=bool)
+        h, w = self.mask.shape
+        out[self.r0 : self.r0 + h, self.c0 : self.c0 + w] = self.mask
+        return out
+
+
+def dilate(mask: B, cells: int) -> B:
+    """Square dilation by ``cells`` (no wrap-around), separable via cumulative sums."""
+    if cells <= 0:
+        return mask.copy()
+    m = mask.astype(np.int32)
+    for axis in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (cells + 1, cells)
+        c = np.cumsum(np.pad(m, pad), axis=axis)
+        size = c.shape[axis]
+        hi = np.take(c, np.arange(2 * cells + 1, size), axis=axis)
+        lo = np.take(c, np.arange(0, size - 2 * cells - 1), axis=axis)
+        m = ((hi - lo) > 0).astype(np.int32)
+    out: B = m > 0
+    return out
+
+
+def _crop(full: B) -> Patch:
+    rows = np.nonzero(full.any(axis=1))[0]
+    cols = np.nonzero(full.any(axis=0))[0]
+    if rows.size == 0:
+        return Patch(0, 0, np.zeros((0, 0), dtype=bool))
+    r0, r1, c0, c1 = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+    return Patch(r0, c0, full[r0:r1, c0:c1].copy())
+
+
+def rasterise_rings(rings: Sequence[F64], lat: Lattice) -> B:
+    """Even-odd fill of all rings (outer and inner together) by cell centre."""
+    n = lat.n
+    out = np.zeros((n, n), dtype=bool)
+    edges = [np.column_stack([r[:-1], r[1:]]) for r in rings if len(r) >= 4]
+    if not edges:
+        return out
+    e = np.concatenate(edges)  # x1 y1 x2 y2
+    x1, y1, x2, y2 = e[:, 0], e[:, 1], e[:, 2], e[:, 3]
+    keep = y1 != y2
+    x1, y1, x2, y2 = x1[keep], y1[keep], x2[keep], y2[keep]
+    ylo, yhi = np.minimum(y1, y2), np.maximum(y1, y2)
+    # Rows whose centre y satisfies ylo <= y < yhi.
+    r_first = np.clip(np.ceil((ylo - lat.lo) / lat.m - 0.5), 0, n).astype(np.int64)
+    r_last = np.clip(np.ceil((yhi - lat.lo) / lat.m - 0.5) - 1, -1, n - 1).astype(np.int64)
+    counts = np.maximum(r_last - r_first + 1, 0)
+    owner = np.repeat(np.arange(x1.size), counts)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
+    row = r_first[owner] + np.arange(int(counts.sum())) - np.repeat(starts, counts)
+    yc = lat.y(row)
+    xc = x1[owner] + (yc - y1[owner]) * (x2[owner] - x1[owner]) / (y2[owner] - y1[owner])
+    order = np.lexsort((xc, row))
+    row, xc = row[order], xc[order]
+    # Pair crossings within each row: (0,1), (2,3), ...
+    same = np.ones(row.size, dtype=bool)
+    rank = np.arange(row.size) - np.searchsorted(row, row, side="left")
+    a = rank % 2 == 0
+    ia = np.nonzero(a & same)[0]
+    ia = ia[ia + 1 < row.size]
+    ia = ia[row[ia + 1] == row[ia]]
+    xa, xb, rr = xc[ia], xc[ia + 1], row[ia]
+    c_start = np.clip(np.ceil((xa - lat.lo) / lat.m - 0.5), 0, n).astype(np.int64)
+    c_end = np.clip(np.ceil((xb - lat.lo) / lat.m - 0.5), 0, n).astype(np.int64)
+    diff = np.zeros((n, n + 1), dtype=np.int32)
+    np.add.at(diff, (rr, c_start), 1)
+    np.add.at(diff, (rr, c_end), -1)
+    out = np.cumsum(diff[:, :n], axis=1) > 0
+    return out
+
+
+def rasterise_line(points: F64, width: float, lat: Lattice) -> B:
+    """Cells whose centre lies within width / 2 of the polyline."""
+    n = lat.n
+    out = np.zeros((n, n), dtype=bool)
+    half = width / 2.0
+    for (ax, ay), (bx, by) in itertools.pairwise(points):
+        c0 = max(math.floor((min(ax, bx) - half - lat.lo) / lat.m), 0)
+        c1 = min(math.ceil((max(ax, bx) + half - lat.lo) / lat.m), n - 1)
+        r0 = max(math.floor((min(ay, by) - half - lat.lo) / lat.m), 0)
+        r1 = min(math.ceil((max(ay, by) + half - lat.lo) / lat.m), n - 1)
+        if c1 < c0 or r1 < r0:
+            continue
+        gx, gy = np.meshgrid(lat.x(np.arange(c0, c1 + 1)), lat.y(np.arange(r0, r1 + 1)))
+        dx, dy = bx - ax, by - ay
+        dd = dx * dx + dy * dy
+        t = np.clip(((gx - ax) * dx + (gy - ay) * dy) / dd, 0.0, 1.0) if dd > 0 else 0.0
+        dist = np.hypot(gx - (ax + t * dx), gy - (ay + t * dy))
+        out[r0 : r1 + 1, c0 : c1 + 1] |= dist <= half
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# 1. Bodies
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False)
+class WaterLine:
+    """A waterway centreline in local metres."""
+
+    feature_id: str
+    kind: str
+    name: str | None
+    points: F64
+    width_m: float | None
+
+
+@dataclass(frozen=True, eq=False)
+class WaterBody:
+    id: str
+    """``water:`` plus the smallest member feature ID: stable across rebuilds."""
+    kind: str
+    name: str | None
+    feature_ids: tuple[str, ...]
+    patch: Patch
+    rings: tuple[F64, ...]
+    """Local-metre rings of the member polygons (outer and inner; empty for buffered
+    centrelines)."""
+
+    @property
+    def area_m2(self) -> float:
+        return self.patch.area_m2
+
+
+@dataclass(frozen=True, eq=False)
+class WaterBuild:
+    lattice: Lattice
+    bodies: tuple[WaterBody, ...]
+    lines: tuple[WaterLine, ...]
+    dropped: tuple[tuple[str, str], ...]
+
+
+def _area_kind(tags: Mapping[str, str]) -> str | None:
+    if tags.get("waterway") == "riverbank":
+        return "river"
+    if tags.get("landuse") in ("reservoir", "basin"):
+        return "reservoir" if tags["landuse"] == "reservoir" else "pond"
+    if tags.get("natural") != "water":
+        return None
+    sub = tags.get("water", "lake")
+    return {
+        "river": "river",
+        "oxbow": "lake",
+        "canal": "canal",
+        "lake": "lake",
+        "reservoir": "reservoir",
+        "stream": "river",
+        "pond": "pond",
+        "basin": "pond",
+        "wastewater": "pond",
+        "lagoon": "lake",
+    }.get(sub, "pond")
+
+
+def _rings_from_ways(ways: list[tuple[str, ...]]) -> tuple[list[tuple[str, ...]], int]:
+    """Join ways that share end nodes into closed rings. Returns rings and the number
+    of chains that did not close (closed with a straight chord)."""
+    pending = [list(w) for w in ways if len(w) >= 2]
+    rings: list[tuple[str, ...]] = []
+    open_count = 0
+    while pending:
+        ring = pending.pop(0)
+        while ring[0] != ring[-1]:
+            for i, w in enumerate(pending):
+                if w[0] == ring[-1]:
+                    ring += w[1:]
+                elif w[-1] == ring[-1]:
+                    ring += w[-2::-1]
+                elif w[-1] == ring[0]:
+                    ring = w[:-1] + ring
+                elif w[0] == ring[0]:
+                    ring = w[:0:-1] + ring
+                else:
+                    continue
+                pending.pop(i)
+                break
+            else:
+                open_count += 1
+                ring = [*ring, ring[0]]
+        rings.append(tuple(ring))
+    return rings, open_count
+
+
+def build_water_bodies(
+    raw: RawWater,
+    frame: LocalFrame,
+    extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
+    *,
+    min_area_m2: float = MIN_BODY_AREA_M2,
+) -> WaterBuild:
+    lat = Lattice(extent[0], extent[1])
+    n = lat.n
+    projected: dict[str, tuple[float, float]] = {}
+
+    def xy(refs: Sequence[str]) -> F64 | None:
+        pts = []
+        for ref in refs:
+            if ref not in raw.nodes:
+                return None
+            if ref not in projected:
+                projected[ref] = frame.to_local(*raw.nodes[ref])
+            pts.append(projected[ref])
+        return np.asarray(pts, dtype=np.float64)
+
+    dropped: list[tuple[str, str]] = []
+    polygons: list[tuple[str, str, str | None, list[F64]]] = []
+    ways = {w.feature_id: w for w in raw.ways}
+    for rel in raw.relations:
+        tags = rel.tag_map()
+        kind = _area_kind(tags)
+        if kind is None or tags.get("type") != "multipolygon":
+            continue
+        if tags.get("intermittent") == "yes":
+            dropped.append((rel.feature_id, "intermittent"))
+            continue
+        rings_xy: list[F64] = []
+        opened = 0
+        for role in ("outer", "inner"):
+            member_ways = [
+                ways[m.ref].node_refs
+                for m in rel.members
+                if m.kind == "way" and m.ref in ways and (m.role or "outer") == role
+            ]
+            rings, open_count = _rings_from_ways(member_ways)
+            opened += open_count
+            for ring in rings:
+                pts = xy(ring)
+                if pts is not None:
+                    rings_xy.append(pts)
+        if opened:
+            dropped.append((rel.feature_id, f"{opened} ring(s) did not close; closed straight"))
+        polygons.append((rel.feature_id, kind, tags.get("name"), rings_xy))
+    lines: list[WaterLine] = []
+    for way in raw.ways:
+        tags = way.tag_map()
+        kind = _area_kind(tags)
+        refs = way.node_refs
+        if kind is not None and len(refs) >= 4 and refs[0] == refs[-1]:
+            if tags.get("intermittent") == "yes":
+                dropped.append((way.feature_id, "intermittent"))
+                continue
+            pts = xy(refs)
+            if pts is not None:
+                polygons.append((way.feature_id, kind, tags.get("name"), [pts]))
+        elif tags.get("waterway") in ("river", "canal", "stream") and tags.get("tunnel") is None:
+            pts = xy(refs)
+            if pts is None or len(pts) < 2:
+                continue
+            width = None
+            text = tags.get("width", "").split(";")[0].strip().removesuffix("m").strip()
+            try:
+                width = float(text) if text else None
+            except ValueError:
+                width = None
+            lines.append(WaterLine(way.feature_id, tags["waterway"], tags.get("name"), pts, width))
+
+    # Paint polygons; overlapping ones merge (union-find), touching ones do not.
+    parent: dict[str, str] = {}
+
+    def find(x: str) -> str:
+        while parent.get(x, x) != x:
+            x = parent[x]
+        return x
+
+    label = np.full((n, n), -1, dtype=np.int32)
+    info = sorted(polygons, key=lambda p: p[0])
+    masks: list[B] = []
+    for k, (fid, _, _, poly_rings) in enumerate(info):
+        mask = rasterise_rings(poly_rings, lat)
+        masks.append(mask)
+        if not mask.any():
+            continue
+        for other in np.unique(label[mask & (label >= 0)]):
+            a, b = find(fid), find(info[int(other)][0])
+            if a != b:
+                parent[max(a, b)] = min(a, b)
+        label[mask & (label < 0)] = k
+    # Centreline-only rivers and canals: buffer them where no area covers them.
+    for line in sorted(lines, key=lambda w: w.feature_id):
+        width = line.width_m or DEFAULT_LINE_WIDTH_M[line.kind]
+        mask = rasterise_line(line.points, width, lat)
+        if not mask.any():
+            continue
+        covered = float((mask & (label >= 0)).sum()) / float(mask.sum())
+        if covered > 0.5:
+            continue
+        if width < MIN_LINE_WIDTH_M:
+            dropped.append((line.feature_id, f"{line.kind} centreline {width:.1f} m wide"))
+            continue
+        k = len(info)
+        info.append((line.feature_id, line.kind, line.name, []))
+        masks.append(mask)
+        label[mask & (label < 0)] = k
+
+    groups: dict[str, list[int]] = {}
+    for k, (fid, _, _, _) in enumerate(info):
+        if masks[k].any():
+            groups.setdefault(find(fid), []).append(k)
+    bodies: list[WaterBody] = []
+    for root in sorted(groups):
+        members = groups[root]
+        full = np.zeros((n, n), dtype=bool)
+        for k in members:
+            full |= label == k
+        kinds = [info[k][1] for k in members]
+        kind = min(kinds, key=KIND_PRIORITY.index)
+        names = sorted({name for k in members if (name := info[k][2])})
+        patch = _crop(full)
+        body = WaterBody(
+            id=f"water:{root}",
+            kind=kind,
+            name=names[0] if names else None,
+            feature_ids=tuple(sorted(info[k][0] for k in members)),
+            patch=patch,
+            rings=tuple(r for k in members for r in info[k][3]),
+        )
+        if body.area_m2 < min_area_m2:
+            dropped.append((body.id, f"{body.area_m2:.0f} m2 is below {min_area_m2:.0f} m2"))
+            continue
+        bodies.append(body)
+    return WaterBuild(lat, tuple(bodies), tuple(lines), tuple(sorted(dropped)))
+
+
+# --------------------------------------------------------------------------------------
+# 2. Levels
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False)
+class WaterRegion:
+    """One flat water surface: a whole body or one reach of a river."""
+
+    body_id: str
+    reach: int
+    kind: str
+    level_m: float
+    """Real elevation (the caller subtracts the datum)."""
+    patch: Patch
+    chainage: tuple[float, float] | None = None
+    samples: int = 0
+    spread_m: float = 0.0
+    """p90 - p10 of the samples used, a quality hint."""
+
+
+@dataclass(frozen=True, eq=False)
+class WaterLevels:
+    build: WaterBuild
+    regions: tuple[WaterRegion, ...]
+    profiles: Mapping[str, tuple[F64, F64, F64]] = field(default_factory=dict)
+    """Body ID -> (bin chainage, bin level, isotonic level) for rivers."""
+
+
+def _grid_nodes_in(patch: Patch, lat: Lattice, spec: GridSpec) -> tuple[F64, F64, B]:
+    """Grid nodes whose lattice cell is in the patch: x, y and an 'interior' flag
+    (all four grid neighbours also in the patch)."""
+    h, w = patch.mask.shape
+    if h == 0:
+        return np.zeros(0), np.zeros(0), np.zeros(0, dtype=bool)
+    x_lo = lat.lo + patch.c0 * lat.m
+    y_lo = lat.lo + patch.r0 * lat.m
+    c0 = math.ceil((x_lo - spec.x0) / spec.spacing)
+    c1 = math.floor((x_lo + w * lat.m - spec.x0) / spec.spacing)
+    r0 = math.ceil((y_lo - spec.y0) / spec.spacing)
+    r1 = math.floor((y_lo + h * lat.m - spec.y0) / spec.spacing)
+    cols = np.arange(max(c0, 0), min(c1, spec.cols - 1) + 1)
+    rows = np.arange(max(r0, 0), min(r1, spec.rows - 1) + 1)
+    gx, gy = np.meshgrid(spec.x0 + cols * spec.spacing, spec.y0 + rows * spec.spacing)
+
+    def inside(x: F64, y: F64) -> B:
+        cc = np.floor((x - lat.lo) / lat.m).astype(np.int64) - patch.c0
+        rr = np.floor((y - lat.lo) / lat.m).astype(np.int64) - patch.r0
+        ok = (cc >= 0) & (cc < w) & (rr >= 0) & (rr < h)
+        out = np.zeros(x.shape, dtype=bool)
+        out[ok] = patch.mask[rr[ok], cc[ok]]
+        return out
+
+    x, y = gx.ravel(), gy.ravel()
+    ins = inside(x, y)
+    s = spec.spacing
+    interior = ins & inside(x + s, y) & inside(x - s, y) & inside(x, y + s) & inside(x, y - s)
+    return x[ins], y[ins], interior[ins]
+
+
+def _stem(body: WaterBody, lines: Sequence[WaterLine], lat: Lattice) -> F64 | None:
+    """The longest chain of same-named centreline ways through the body."""
+    mask = body.patch.full(lat.n)
+    cand = []
+    for line in lines:
+        if line.kind not in ("river", "canal") or (body.name and line.name != body.name):
+            continue
+        cc = np.floor((line.points[:, 0] - lat.lo) / lat.m).astype(np.int64)
+        rr = np.floor((line.points[:, 1] - lat.lo) / lat.m).astype(np.int64)
+        ok = (cc >= 0) & (cc < lat.n) & (rr >= 0) & (rr < lat.n)
+        if ok.any() and mask[rr[ok], cc[ok]].mean() > 0.3:
+            cand.append(line)
+    if not cand:
+        return None
+
+    # Join pieces end to end, longest path by repeated farthest search.
+    def key(p: F64) -> tuple[int, int]:
+        return (round(float(p[0]) * 100), round(float(p[1]) * 100))
+
+    adj: dict[tuple[int, int], list[tuple[tuple[int, int], WaterLine, bool]]] = {}
+    for line in sorted(cand, key=lambda w: w.feature_id):
+        a, b = key(line.points[0]), key(line.points[-1])
+        adj.setdefault(a, []).append((b, line, True))
+        adj.setdefault(b, []).append((a, line, False))
+
+    def farthest(start: tuple[int, int]) -> tuple[tuple[int, int], list[tuple[WaterLine, bool]]]:
+        best: dict[tuple[int, int], tuple[float, list[tuple[WaterLine, bool]]]] = {start: (0.0, [])}
+        frontier = [start]
+        while frontier:
+            nxt = []
+            for node in sorted(frontier):
+                dist, path = best[node]
+                for other, line, fwd in adj.get(node, []):
+                    if any(line is p[0] for p in path):
+                        continue
+                    length = float(np.hypot(*np.diff(line.points, axis=0).T).sum())
+                    if other not in best or best[other][0] < dist + length:
+                        best[other] = (dist + length, [*path, (line, fwd)])
+                        nxt.append(other)
+            frontier = nxt
+        end = max(best, key=lambda k: (best[k][0], k))
+        return end, best[end][1]
+
+    start = min(adj)
+    end, _ = farthest(start)
+    _, path = farthest(end)
+    if not path:
+        return None
+    parts = [(line.points if fwd else line.points[::-1]) for line, fwd in path]
+    return np.concatenate([parts[0], *[p[1:] for p in parts[1:]]])
+
+
+def _chainage(stem: F64, x: F64, y: F64) -> F64:
+    """Arc length of the nearest stem point for each (x, y)."""
+    a, b = stem[:-1], stem[1:]
+    d = b - a
+    seg = np.hypot(d[:, 0], d[:, 1])
+    s0 = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
+    out = np.empty(x.size)
+    for i in range(0, x.size, 4096):
+        px, py = x[i : i + 4096, None], y[i : i + 4096, None]
+        dd = np.maximum(seg * seg, 1e-12)
+        t = np.clip(((px - a[:, 0]) * d[:, 0] + (py - a[:, 1]) * d[:, 1]) / dd, 0.0, 1.0)
+        dist = np.hypot(px - (a[:, 0] + t * d[:, 0]), py - (a[:, 1] + t * d[:, 1]))
+        k = np.argmin(dist, axis=1)
+        out[i : i + 4096] = s0[k] + t[np.arange(k.size), k] * seg[k]
+    return out
+
+
+def _plateau(z: F64) -> float | None:
+    """The dominant flattened value, when one holds at least ``FLAT_SHARE`` of samples."""
+    keys = np.round(z / FLAT_BIN_M).astype(np.int64)
+    values, counts = np.unique(keys, return_counts=True)
+    k = int(np.argmax(counts))
+    if counts[k] < FLAT_SHARE * z.size:
+        return None
+    return float(np.median(z[keys == values[k]]))
+
+
+def _isotonic_down(values: F64, weights: F64) -> F64:
+    """Pool-adjacent-violators: the closest non-increasing sequence."""
+    blocks: list[list[float]] = []  # value, weight, count
+    for v, w in zip(values, weights, strict=True):
+        blocks.append([float(v), float(w), 1.0])
+        while len(blocks) > 1 and blocks[-2][0] < blocks[-1][0]:
+            v2, w2, c2 = blocks.pop()
+            v1, w1, c1 = blocks.pop()
+            blocks.append([(v1 * w1 + v2 * w2) / (w1 + w2), w1 + w2, c1 + c2])
+    return np.concatenate([np.full(int(c), v) for v, _, c in blocks])
+
+
+def estimate_levels(
+    build: WaterBuild,
+    heights: NDArray[np.floating],
+    spacing: float,
+    origin: tuple[float, float],
+    *,
+    percentile: float = LEVEL_PERCENTILE,
+    step_m: float = REACH_STEP_M,
+) -> WaterLevels:
+    """Water levels from the elevation data (which records the water surface).
+
+    Samples are the height-grid nodes inside each body, interior ones (all four grid
+    neighbours also in the water) when there are at least five, so banks and bank trees
+    do not count. A lake or pond gets its flattened plateau when the data has one
+    (``FLAT_SHARE``), else the ``percentile`` of them. A river (or canal) is
+    measured along its centreline (the longest chain of same-named waterway ways, else
+    the body's principal axis): samples go into ``REACH_BIN_M`` bins by chainage, each
+    bin gets the ``percentile``, the bin profile is made non-increasing downstream
+    (isotonic regression; downstream is the direction the profile falls), and a new
+    reach starts wherever the profile has fallen more than ``step_m`` below the first
+    bin of the current reach. Each reach is flat at the lowest isotonic level it spans,
+    so its water never stands above the surface the data recorded.
+    """
+    h = np.asarray(heights, dtype=np.float64)
+    spec = GridSpec(float(spacing), float(origin[0]), float(origin[1]), h.shape[0], h.shape[1])
+    lat = build.lattice
+    regions: list[WaterRegion] = []
+    profiles: dict[str, tuple[F64, F64, F64]] = {}
+    for body in build.bodies:
+        x, y, interior = _grid_nodes_in(body.patch, lat, spec)
+        if interior.sum() >= 5:
+            x, y = x[interior], y[interior]
+        if x.size == 0:
+            rr, cc = np.nonzero(body.patch.mask)
+            x, y = lat.x(cc + body.patch.c0), lat.y(rr + body.patch.r0)
+        z = sample_bilinear(h, spec, x, y)
+        level = float(np.percentile(z, percentile))
+        if body.kind in ("lake", "reservoir", "pond") and z.size >= 20:
+            plateau = _plateau(z)
+            if plateau is not None:
+                level = plateau
+        flat = WaterRegion(
+            body.id,
+            0,
+            body.kind,
+            level,
+            body.patch,
+            samples=int(z.size),
+            spread_m=float(np.percentile(z, 90) - np.percentile(z, 10)),
+        )
+        if body.kind not in ("river", "canal") or z.size < 20:
+            regions.append(flat)
+            continue
+        stem = _stem(body, build.lines, lat)
+        if stem is None:
+            pts = np.column_stack([x, y])
+            centre = pts.mean(axis=0)
+            _, _, vt = np.linalg.svd(pts - centre, full_matrices=False)
+            axis = vt[0] if vt[0][0] >= 0 else -vt[0]
+            span = (pts - centre) @ axis
+            stem = np.stack([centre + axis * (span.min() - 1), centre + axis * (span.max() + 1)])
+        s = _chainage(stem, x, y)
+        edges = np.arange(s.min(), s.max() + REACH_BIN_M, REACH_BIN_M)
+        idx = np.clip(np.searchsorted(edges, s, side="right") - 1, 0, edges.size - 1)
+        bins = []
+        for k in np.unique(idx):
+            zz = z[idx == k]
+            if zz.size >= 3:
+                bins.append(
+                    (
+                        float(edges[k] + REACH_BIN_M / 2),
+                        float(np.percentile(zz, percentile)),
+                        zz.size,
+                    )
+                )
+        if len(bins) < 2:
+            regions.append(flat)
+            continue
+        bc = np.array([b[0] for b in bins])
+        bl = np.array([b[1] for b in bins])
+        bw = np.array([float(b[2]) for b in bins])
+        downstream = np.polyfit(bc, bl, 1)[0] <= 0
+        order = np.argsort(bc) if downstream else np.argsort(-bc)
+        iso = np.empty_like(bl)
+        iso[order] = _isotonic_down(bl[order], bw[order])
+        profiles[body.id] = (bc, bl, iso)
+        # Reaches in downstream order.
+        cuts: list[float] = []
+        reach_levels: list[float] = []
+        ref = iso[order[0]]
+        low = ref
+        for prev, k in itertools.pairwise(order):
+            if ref - iso[k] > step_m:
+                cuts.append((bc[prev] + bc[k]) / 2)
+                reach_levels.append(low)
+                ref = iso[k]
+            low = iso[k]
+        reach_levels.append(low)
+        if not cuts:
+            regions.append(
+                replace(flat, level_m=float(low), chainage=(float(s.min()), float(s.max())))
+            )
+            continue
+        # Split the body's cells by their chainage.
+        rr, cc = np.nonzero(body.patch.mask)
+        cs = _chainage(stem, lat.x(cc + body.patch.c0), lat.y(rr + body.patch.r0))
+        bounds = [-math.inf, *sorted(cuts), math.inf]
+        levels_by_bound = reach_levels if downstream else reach_levels[::-1]
+        for k in range(len(bounds) - 1):
+            sel = (cs >= bounds[k]) & (cs < bounds[k + 1])
+            if not sel.any():
+                continue
+            mask = np.zeros_like(body.patch.mask)
+            mask[rr[sel], cc[sel]] = True
+            sub = _crop(Patch(body.patch.r0, body.patch.c0, mask).full(lat.n))
+            reach_no = k if downstream else len(bounds) - 2 - k
+            in_reach = (s >= bounds[k]) & (s < bounds[k + 1])
+            zz = z[in_reach] if in_reach.any() else z
+            regions.append(
+                WaterRegion(
+                    body.id,
+                    reach_no,
+                    body.kind,
+                    float(levels_by_bound[k]),
+                    sub,
+                    chainage=(float(max(bounds[k], s.min())), float(min(bounds[k + 1], s.max()))),
+                    samples=int(zz.size),
+                    spread_m=float(np.percentile(zz, 90) - np.percentile(zz, 10)),
+                )
+            )
+    regions.sort(key=lambda r: (r.body_id, r.reach))
+    return WaterLevels(build, tuple(regions), profiles)
+
+
+# --------------------------------------------------------------------------------------
+# 4. Carving
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False)
+class WaterCarve:
+    levels: WaterLevels
+    grade: GradeResult
+    """The road grade result with ``heights`` carved: hand this to build_road_meshes."""
+    bed: NDArray[np.bool_]
+    """Grid nodes that are water bed (carved, or already under the level inside water)."""
+    depth: NDArray[np.float64]
+    """Water depth at each grid node (0 on land)."""
+    road_dry: Patch
+    """Lattice cells under roads that are not bridges: never water."""
+    road_level: NDArray[np.float64]
+    """Road surface height on those cells (NaN elsewhere), full lattice."""
+    roads_in_water: tuple[str, ...]
+    """Vehicle edges that are not bridges or tunnels but cross mapped water."""
+    protected_nodes: int
+    node_region: NDArray[np.int32]
+    """Region index of each grid node inside water (-1 on land)."""
+    before: NDArray[np.float32]
+    """The road-graded heights before carving."""
+    road_nodes: NDArray[np.bool_]
+    """Grid nodes in the core of a road that is not a bridge (never moved here)."""
+    levels_at_nodes: NDArray[np.float64]
+    """Water level at each grid node inside water (-inf on land)."""
+    lip_nodes: int = 0
+    """Land nodes raised into the bank lip."""
+
+
+def _region_lookup(levels: WaterLevels) -> tuple[NDArray[np.int32], F64]:
+    n = levels.build.lattice.n
+    label = np.full((n, n), -1, dtype=np.int32)
+    lvl = np.array([r.level_m for r in levels.regions])
+    for k, region in enumerate(levels.regions):
+        p = region.patch
+        h, w = p.mask.shape
+        view = label[p.r0 : p.r0 + h, p.c0 : p.c0 + w]
+        view[p.mask] = k
+    return label, lvl
+
+
+def _bank_distance(water: B, lat: Lattice, x: F64, y: F64, reach: float) -> F64:
+    """Distance from points to the nearest non-water cell centre, capped at ``reach``."""
+    pad = np.pad(water, 1, constant_values=False)
+    edge = water & ~(pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:])
+    rr, cc = np.nonzero(edge)
+    if rr.size == 0 or x.size == 0:
+        return np.full(x.size, reach)
+    # Outside cells next to the edge cells are the bank: use the edge cell centre minus
+    # half a cell as the bank position (conservative by at most 1 m).
+    bx, by = lat.x(cc), lat.y(rr)
+    bucket = reach
+    kb = (np.floor(bx / bucket).astype(np.int64), np.floor(by / bucket).astype(np.int64))
+    order = np.lexsort((kb[1], kb[0]))
+    bx, by = bx[order], by[order]
+    keys = kb[0][order] * 1_000_003 + kb[1][order]
+    out = np.full(x.size, reach)
+    kx, ky = np.floor(x / bucket).astype(np.int64), np.floor(y / bucket).astype(np.int64)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            want = (kx + dx) * 1_000_003 + (ky + dy)
+            lo = np.searchsorted(keys, want, side="left")
+            hi = np.searchsorted(keys, want, side="right")
+            counts = hi - lo
+            owner = np.repeat(np.arange(x.size), counts)
+            starts = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
+            j = lo[owner] + np.arange(int(counts.sum())) - np.repeat(starts, counts)
+            d = np.hypot(x[owner] - bx[j], y[owner] - by[j]) - lat.m / 2
+            np.minimum.at(out, owner, np.maximum(d, 0.0))
+    return out
+
+
+def _road_footprint(
+    graph: RoadGraph, grade: GradeResult, lat: Lattice, near: B, widen: float, water: B
+) -> tuple[B, B, F64, list[str]]:
+    """For vehicle roads that are not bridges or tunnels, near water: the widened core
+    (carving protection), the surface footprint (half width + shoulder) with the road
+    surface height on it, and the IDs of edges whose carriageway crosses water."""
+    n = lat.n
+    protect = np.zeros((n, n), dtype=bool)
+    surface = np.zeros((n, n), dtype=bool)
+    zmap = np.full((n, n), np.nan)
+    crossing: list[str] = []
+    for e in graph.edges:
+        if not e.for_vehicles or e.bridge or e.tunnel:
+            continue
+        prof = grade.profiles.get(e.id)
+        if prof is None:
+            continue
+        xy, z = prof.xy, prof.z
+        cc = np.floor((xy[:, 0] - lat.lo) / lat.m).astype(np.int64)
+        rr = np.floor((xy[:, 1] - lat.lo) / lat.m).astype(np.int64)
+        ok = (cc >= 0) & (cc < n) & (rr >= 0) & (rr < n)
+        if not ok.any() or not near[rr[ok], cc[ok]].any():
+            continue
+        half = e.width_m / 2.0 + SHOULDER_M
+        protect |= rasterise_line(xy, 2.0 * (half + widen), lat)
+        foot = rasterise_line(xy, 2.0 * half, lat)
+        if (rasterise_line(xy, e.width_m, lat) & water).any():
+            crossing.append(e.id)
+        r_idx, c_idx = np.nonzero(foot)
+        if r_idx.size == 0:
+            continue
+        px, py = lat.x(c_idx), lat.y(r_idx)
+        a, d = xy[:-1], np.diff(xy, axis=0)
+        dd = np.maximum((d * d).sum(axis=1), 1e-12)
+        best = np.full(px.size, np.inf)
+        zc = np.zeros(px.size)
+        for i in range(a.shape[0]):
+            tt = np.clip(((px - a[i, 0]) * d[i, 0] + (py - a[i, 1]) * d[i, 1]) / dd[i], 0.0, 1.0)
+            dist = np.hypot(px - a[i, 0] - tt * d[i, 0], py - a[i, 1] - tt * d[i, 1])
+            better = dist < best
+            best[better] = dist[better]
+            zc[better] = (z[i] + tt * (z[i + 1] - z[i]))[better]
+        current = zmap[r_idx, c_idx]
+        zmap[r_idx, c_idx] = np.where(np.isnan(current), zc, np.minimum(current, zc))
+        surface |= foot
+    return protect, surface, zmap, sorted(crossing)
+
+
+def carve_water(
+    road_grade: GradeResult,
+    graph: RoadGraph,
+    levels: WaterLevels,
+) -> WaterCarve:
+    """Carve every water region's bed into the road-graded grid.
+
+    The bed is the region's level minus a depth that rises from 0 at the bank to the
+    kind's ``BED_DEPTH_M`` over ``BED_RAMP_M`` (smoothstep), so boats keep water under
+    them away from the bank and the bank is a slope, not a cliff. A grid node is only
+    ever lowered. Nodes in the core of a vehicle road that is not a bridge or a tunnel
+    (half width + shoulder + one cell diagonal, as in grading) are never lowered; under
+    bridges the bed is carved. At a step between two reaches of one river the upper
+    reach's nodes next to the lower reach stay ``SILL_M`` under the upper level.
+    """
+    if road_grade.spacing <= 0:
+        raise ValueError("carve_water needs the GradeResult of grade_terrain (roads first)")
+    h0 = np.asarray(road_grade.heights, dtype=np.float64)
+    spec = GridSpec(road_grade.spacing, *road_grade.origin, h0.shape[0], h0.shape[1])
+    lat = levels.build.lattice
+    label, lvl = _region_lookup(levels)
+    water = label >= 0
+
+    # Grid nodes: which region holds them.
+    xs = spec.x0 + np.arange(spec.cols) * spec.spacing
+    ys = spec.y0 + np.arange(spec.rows) * spec.spacing
+    gx, gy = np.meshgrid(xs, ys)
+    cc = np.clip(np.floor((gx - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
+    rr = np.clip(np.floor((gy - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
+    region = label[rr, cc]
+    inside = (region >= 0) & (gx >= lat.lo) & (gx <= lat.hi) & (gy >= lat.lo) & (gy <= lat.hi)
+
+    widen = spec.spacing * math.sqrt(2.0)
+    near = dilate(water, math.ceil(50.0 / lat.m))
+    protect, surface, zmap, crossing = _road_footprint(graph, road_grade, lat, near, widen, water)
+    protected = inside & protect[rr, cc]
+
+    level = np.where(inside, lvl[np.maximum(region, 0)], np.nan)
+    kinds = [r.kind for r in levels.regions]
+    areas = {b.id: b.area_m2 for b in levels.build.bodies}
+    depth_full = np.zeros(len(levels.regions))
+    ramp_full = np.ones(len(levels.regions))
+    for k, r in enumerate(levels.regions):
+        kind = kinds[k]
+        if kind in ("lake", "reservoir") and areas.get(r.body_id, 0.0) < SMALL_LAKE_M2:
+            kind = "pond"
+        depth_full[k] = BED_DEPTH_M[kind]
+        ramp_full[k] = BED_RAMP_M[kind]
+    ids = np.nonzero(inside.ravel())[0]
+    px, py = gx.ravel()[ids], gy.ravel()[ids]
+    reg = region.ravel()[ids]
+    dist = _bank_distance(water, lat, px, py, float(ramp_full.max()) if ramp_full.size else 1.0)
+    t = np.clip(dist / ramp_full[reg], 0.0, 1.0)
+    depth_target = depth_full[reg] * t * t * (3 - 2 * t)
+    bed = level.ravel()[ids] - depth_target
+
+    # Sills at steps: nodes next to a region with a lower level keep the sill, so the
+    # step between two water planes reads as a weir (a dam), not an open gap.
+    flat = h0.ravel().copy()
+    for dx, dy in ((spec.spacing, 0), (-spec.spacing, 0), (0, spec.spacing), (0, -spec.spacing)):
+        qc = np.clip(np.floor((px + dx - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
+        qr = np.clip(np.floor((py + dy - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
+        other = label[qr, qc]
+        step = (other >= 0) & (other != reg) & (lvl[np.maximum(other, 0)] < lvl[reg] - 1e-6)
+        bed = np.where(step, np.maximum(bed, level.ravel()[ids] - SILL_M), bed)
+    keep = ~protected.ravel()[ids]
+    new_vals = np.where(keep, np.minimum(flat[ids], bed), flat[ids])
+    flat[ids] = new_vals
+    carved = flat.reshape(h0.shape)
+
+    # Bank lip: land nodes next to water that sit within LIP_RANGE_M below the level up
+    # to LIP_M above it are raised to level + LIP_M, so the water's edge is a clean
+    # crossing of the terrain and the cover can spill under the bank (elevation data
+    # often records a flat strip at water level beside the mapped shore). Lower land is
+    # left alone: it is dry land below the water and the cover avoids it. Ground under
+    # roads is never raised.
+    node_level = np.where(inside, level, -np.inf)
+    lip = np.full(h0.shape, -np.inf)
+    for axis, shift in ((0, 1), (0, -1), (1, 1), (1, -1)):
+        moved = np.full(h0.shape, -np.inf)
+        src = [slice(None), slice(None)]
+        dst = [slice(None), slice(None)]
+        src[axis] = slice(0, -1) if shift > 0 else slice(1, None)
+        dst[axis] = slice(1, None) if shift > 0 else slice(0, -1)
+        moved[tuple(dst)] = node_level[tuple(src)]
+        lip = np.maximum(lip, moved)
+    road_nodes = protect[rr, cc]
+    raise_to = lip + LIP_M
+    raise_me = (
+        ~inside
+        & np.isfinite(lip)
+        & ~road_nodes
+        & (carved < raise_to)
+        & (carved >= lip - LIP_RANGE_M)
+    )
+    carved = np.where(raise_me, raise_to, carved)
+    depth = np.zeros(h0.shape)
+    dflat = depth.ravel()
+    dflat[ids] = np.maximum(level.ravel()[ids] - new_vals, 0.0)
+    depth = dflat.reshape(h0.shape)
+    bed_mask = depth > 0
+    diff = carved - np.asarray(road_grade.heights, dtype=np.float64)
+    grade = replace(
+        road_grade,
+        heights=carved.astype(np.float32),
+        max_cut_m=max(road_grade.max_cut_m, float(-diff.min()) if diff.size else 0.0),
+        max_raise_m=max(road_grade.max_raise_m, float(diff.max()) if diff.size else 0.0),
+    )
+    return WaterCarve(
+        levels=levels,
+        grade=grade,
+        bed=bed_mask,
+        depth=depth,
+        road_dry=_crop(surface),
+        road_level=zmap,
+        roads_in_water=tuple(crossing),
+        node_region=np.where(inside, region, -1).astype(np.int32),
+        before=np.asarray(road_grade.heights, dtype=np.float32),
+        road_nodes=road_nodes,
+        levels_at_nodes=np.where(inside, level, -np.inf),
+        protected_nodes=int(protected.sum()),
+        lip_nodes=int(raise_me.sum()),
+    )
+
+
+# --------------------------------------------------------------------------------------
+# 5. Rectangles
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WaterRect:
+    """An axis-aligned water quad (local metres, even coordinates) at a real level."""
+
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    level_m: float
+    body_id: str
+    reach: int
+
+    def corners(self, datum: float = 0.0) -> tuple[tuple[float, float, float], ...]:
+        """(x, y, z) in the stock water.dat order: (min x, min y), (max x, min y),
+        (min x, max y), (max x, max y), with z = level - datum."""
+        z = self.level_m - datum
+        return (
+            (self.x0, self.y0, z),
+            (self.x1, self.y0, z),
+            (self.x0, self.y1, z),
+            (self.x1, self.y1, z),
+        )
+
+
+@dataclass(frozen=True, eq=False)
+class WaterCover:
+    rects: tuple[WaterRect, ...]
+    unique_corners: int
+    block_entries: int
+    """Sum over rectangles of the 500 m water blocks each overlaps."""
+    blocks_used: int
+    water_area_m2: float
+    """Visible water required (lattice cells in water with terrain below the level)."""
+    covered_area_m2: float
+    spill_area_m2: float
+    """Covered cells outside the water polygons (hidden under banks)."""
+    uncovered_area_m2: float
+    """Required cells left uncovered (should be 0)."""
+    flooded_dry_m2: float
+    """Covered cells outside water whose terrain is below the level (must be 0)."""
+    grade: GradeResult
+    """Final heights (carved, lipped, fringes filled): hand this to build_road_meshes."""
+    filled_nodes: int
+    dropped_regions: tuple[tuple[str, str], ...]
+    bed: NDArray[np.bool_]
+    """Grid nodes that are under water in the final heights (for a river-bed colour)."""
+    hidden_regions: tuple[str, ...] = ()
+    """Regions (``body#reach``) with no quad left: all their water was a fringe narrower
+    than a quad and was filled, so they show no water."""
+
+
+def _cell_min_terrain(
+    h: F64,
+    spec: GridSpec,
+    lat: Lattice,
+    r0: int,
+    c0: int,
+    rows: int,
+    cols: int,
+    where: B | None = None,
+) -> F64:
+    """Exact lowest terrain-mesh height over each lattice cell of a block. The terrain is
+    linear on each triangle, so over a cell its minimum is at a cell corner, where a cell
+    edge crosses a grid line or diagonal, or at a grid vertex inside the cell."""
+    out = np.full((rows, cols), np.inf)
+    step = 128
+    for a in range(0, rows, step):
+        b = min(rows, a + step)
+        if where is None:
+            lo_c, hi_c = 0, cols
+        else:
+            used = np.nonzero(where[a:b].any(axis=0))[0]
+            if used.size == 0:
+                continue
+            lo_c, hi_c = int(used[0]), int(used[-1]) + 1
+        out[a:b, lo_c:hi_c] = _cell_min_rows(h, spec, lat, r0 + a, c0 + lo_c, b - a, hi_c - lo_c)
+    return out
+
+
+def _cell_min_rows(
+    h: F64, spec: GridSpec, lat: Lattice, r0: int, c0: int, rows: int, cols: int
+) -> F64:
+    xs = lat.lo + (c0 + np.arange(cols + 1)) * lat.m
+    ys = lat.lo + (r0 + np.arange(rows + 1)) * lat.m
+    gx, gy = np.meshgrid(xs, ys)
+    hx_p = np.column_stack([gx[:, :-1].ravel(), gy[:, :-1].ravel()])
+    hx_q = np.column_stack([gx[:, 1:].ravel(), gy[:, 1:].ravel()])
+    horiz = min_along(h, spec, hx_p, hx_q).reshape(rows + 1, cols)
+    vx_p = np.column_stack([gx[:-1, :].ravel(), gy[:-1, :].ravel()])
+    vx_q = np.column_stack([gx[1:, :].ravel(), gy[1:, :].ravel()])
+    vert = min_along(h, spec, vx_p, vx_q).reshape(rows, cols + 1)
+    out: F64 = np.minimum(np.minimum(horiz[:-1], horiz[1:]), np.minimum(vert[:, :-1], vert[:, 1:]))
+    # Grid vertices inside the block.
+    x_lo, x_hi = xs[0], xs[-1]
+    y_lo, y_hi = ys[0], ys[-1]
+    gc = np.arange(
+        max(math.ceil((x_lo - spec.x0) / spec.spacing), 0),
+        min(math.floor((x_hi - spec.x0) / spec.spacing), spec.cols - 1) + 1,
+    )
+    gr = np.arange(
+        max(math.ceil((y_lo - spec.y0) / spec.spacing), 0),
+        min(math.floor((y_hi - spec.y0) / spec.spacing), spec.rows - 1) + 1,
+    )
+    if gc.size and gr.size:
+        vr, vc = np.meshgrid(gr, gc, indexing="ij")
+        vx = spec.x0 + vc.ravel() * spec.spacing
+        vy = spec.y0 + vr.ravel() * spec.spacing
+        cc = np.clip(np.floor((vx - lat.lo) / lat.m).astype(np.int64) - c0, 0, cols - 1)
+        rr = np.clip(np.floor((vy - lat.lo) / lat.m).astype(np.int64) - r0, 0, rows - 1)
+        np.minimum.at(out, (rr, cc), h[vr.ravel(), vc.ravel()])
+    return out
+
+
+def _grow(
+    seed: tuple[int, int], free: B, todo: B, order: Sequence[str]
+) -> tuple[int, int, int, int]:
+    """Grow a rectangle [r0, r1) x [c0, c1) from a seed cell inside ``free``, one side at
+    a time in ``order`` until no side grows, each side as far as the strip stays free and
+    up to the last strip that still holds a cell to cover."""
+    r0, c0 = seed
+    r1, c1 = r0 + 1, c0 + 1
+    rows, cols = free.shape
+    grew = True
+    while grew:
+        grew = False
+        for side in order:
+            if side == "right" and c1 < cols:
+                ok = free[r0:r1, c1:].all(axis=0)
+                run = int(np.argmin(ok)) if not ok.all() else ok.size
+                use = todo[r0:r1, c1 : c1 + run].any(axis=0)
+                if use.any():
+                    c1 += int(np.nonzero(use)[0][-1]) + 1
+                    grew = True
+            elif side == "left" and c0 > 0:
+                ok = free[r0:r1, :c0].all(axis=0)[::-1]
+                run = int(np.argmin(ok)) if not ok.all() else ok.size
+                use = todo[r0:r1, c0 - run : c0].any(axis=0)[::-1]
+                if use.any():
+                    c0 -= int(np.nonzero(use)[0][-1]) + 1
+                    grew = True
+            elif side == "up" and r1 < rows:
+                ok = free[r1:, c0:c1].all(axis=1)
+                run = int(np.argmin(ok)) if not ok.all() else ok.size
+                use = todo[r1 : r1 + run, c0:c1].any(axis=1)
+                if use.any():
+                    r1 += int(np.nonzero(use)[0][-1]) + 1
+                    grew = True
+            elif side == "down" and r0 > 0:
+                ok = free[:r0, c0:c1].all(axis=1)[::-1]
+                run = int(np.argmin(ok)) if not ok.all() else ok.size
+                use = todo[r0 - run : r0, c0:c1].any(axis=1)[::-1]
+                if use.any():
+                    r0 -= int(np.nonzero(use)[0][-1]) + 1
+                    grew = True
+    return r0, r1, c0, c1
+
+
+def _shore(
+    carve: WaterCarve, ks: Sequence[int], lat: Lattice, r0: int, c0: int, rows: int, cols: int
+) -> B:
+    """Cells lying wholly in terrain triangles with a vertex in one of the regions ``ks``
+    (tested at the centre and near the four corners): where the 12.5 m terrain mesh
+    slopes from the carved bed up to the bank, the water's visible edge may fall outside
+    the 2 m polygon, and that strip is water."""
+    spec = GridSpec(carve.grade.spacing, *carve.grade.origin, *carve.node_region.shape)
+    gx, gy = np.meshgrid(lat.x(np.arange(c0, c0 + cols)), lat.y(np.arange(r0, r0 + rows)))
+    inset = lat.m / 2 - 1e-3
+    out: B = np.ones((rows, cols), dtype=bool)
+    for dx, dy in ((0.0, 0.0), (-inset, -inset), (inset, -inset), (-inset, inset), (inset, inset)):
+        idx, w = triangle_weights(spec, gx.ravel() + dx, gy.ravel() + dy)
+        regions = carve.node_region.ravel()[idx]
+        hit = (np.isin(regions, np.asarray(ks)) & (w > 1e-9)).any(axis=1)
+        out &= hit.reshape(rows, cols)
+    return out
+
+
+_ORDERS = (
+    ("right", "up", "left", "down"),
+    ("up", "right", "down", "left"),
+    ("left", "down", "right", "up"),
+    ("down", "left", "up", "right"),
+)
+
+
+MAX_QUADS = 255
+"""Quad budget: the stock limit is 301 quads and 1021 vertices; 255 quads keep 4 corners
+each within 1021 even if the game did not share corners between quads."""
+MIN_RECT_M2 = 300.0
+MIN_RECT_SIDE_M = 6.0
+"""Own choice: a candidate rectangle smaller than this (area or shorter side) is not
+worth a quad; the fringe it would cover is filled instead (see ``cover_water``)."""
+FILL_PASSES = 3
+SHALLOW_M = 1.0
+"""Only grid nodes at most this far below the level are raised to fill a fringe."""
+
+
+def _view(a: B, view: int) -> B:
+    """The array seen from another corner (so the greedy seeds elsewhere)."""
+    if view == 1:
+        return a[::-1].copy()
+    if view == 2:
+        return a[:, ::-1].copy()
+    if view == 3:
+        return a.T.copy()
+    return a.copy()
+
+
+def _unview(
+    box_: tuple[int, int, int, int], view: int, rows: int, cols: int
+) -> tuple[int, int, int, int]:
+    a0, a1, b0, b1 = box_
+    if view == 1:
+        return rows - a1, rows - a0, b0, b1
+    if view == 2:
+        return a0, a1, cols - b1, cols - b0
+    if view == 3:
+        return b0, b1, a0, a1
+    return box_
+
+
+def _greedy(
+    todo: B, free: B, reject_small: bool, min_cells: float, min_side: int
+) -> list[tuple[int, int, int, int]]:
+    """Seed at the first cell to cover, grow in four side orders, keep the one covering
+    most; small candidates are skipped when ``reject_small`` (their fringe is filled)."""
+    cols = todo.shape[1]
+    out: list[tuple[int, int, int, int]] = []
+    while todo.any():
+        seed = divmod(int(np.argmax(todo)), cols)
+        best: tuple[int, int, int, int] | None = None
+        best_gain = -1
+        for order in _ORDERS:
+            a0, a1, b0, b1 = _grow(seed, free, todo, order)
+            gain = int(todo[a0:a1, b0:b1].sum())
+            if gain > best_gain:
+                best, best_gain = (a0, a1, b0, b1), gain
+        assert best is not None
+        a0, a1, b0, b1 = best
+        todo[a0:a1, b0:b1] = False
+        if reject_small and ((a1 - a0) * (b1 - b0) < min_cells or min(a1 - a0, b1 - b0) < min_side):
+            continue
+        free[a0:a1, b0:b1] = False
+        out.append(best)
+    return out
+
+
+def _cover_group(
+    h: F64,
+    spec: GridSpec,
+    lod_h: F64,
+    lod_spec: GridSpec,
+    carve: WaterCarve,
+    label: NDArray[np.int32],
+    road_dry: B,
+    ks: Sequence[int],
+    border: int,
+    reject_small: bool,
+) -> tuple[list[WaterRect], tuple[int, int, int, int], F64, F64]:
+    """Greedy cover of one level group. Returns the rectangles, counters (water cells,
+    covered, spill, flooded) and the centres of water cells left uncovered."""
+    levels = carve.levels
+    lat = levels.build.lattice
+    first = levels.regions[ks[0]]
+    level = first.level_m
+    pad = math.ceil(spec.spacing / lat.m) + 1
+    r0 = max(min(levels.regions[k].patch.r0 for k in ks) - pad, border)
+    c0 = max(min(levels.regions[k].patch.c0 for k in ks) - pad, border)
+    r1 = min(
+        max(levels.regions[k].patch.r0 + levels.regions[k].patch.mask.shape[0] for k in ks) + pad,
+        lat.n - border,
+    )
+    c1 = min(
+        max(levels.regions[k].patch.c0 + levels.regions[k].patch.mask.shape[1] for k in ks) + pad,
+        lat.n - border,
+    )
+    empty = np.zeros(0)
+    if r1 <= r0 or c1 <= c0:
+        return [], (0, 0, 0, 0), empty, empty
+    rows, cols = r1 - r0, c1 - c0
+    block_label = label[r0:r1, c0:c1]
+    mine = np.isin(block_label, ks)
+    reach = dilate(mine, math.ceil(SPILL_MAX_M / lat.m))
+    tmin = _cell_min_terrain(h, spec, lat, r0, c0, rows, cols, reach)
+    lmin = _cell_min_terrain(lod_h, lod_spec, lat, r0, c0, rows, cols, reach)
+    others = (block_label >= 0) & ~mine
+    shore = _shore(carve, ks, lat, r0, c0, rows, cols) & ~others
+    roads = road_dry[r0:r1, c0:c1]
+    road_z = carve.road_level[r0:r1, c0:c1]
+    road_wet = roads & ~(road_z >= level + ROAD_DRY_M)
+    hidden = (tmin >= level + HIDE_MARGIN_M) & (lmin >= level + HIDE_MARGIN_M)
+    wet_zone = mine | shore
+    todo = wet_zone & (tmin < level) & ~road_wet
+    free = (todo | (hidden & reach) | (mine & ~road_wet)) & ~others & ~road_wet
+    water_cells = int(todo.sum())
+    min_cells = MIN_RECT_M2 / (lat.m * lat.m)
+    min_side = math.ceil(MIN_RECT_SIDE_M / lat.m)
+    boxes: list[tuple[int, int, int, int]] | None = None
+    for view in range(4):
+        found = _greedy(_view(todo, view), _view(free, view), reject_small, min_cells, min_side)
+        mapped = [_unview(b, view, rows, cols) for b in found]
+        if boxes is None or len(mapped) < len(boxes):
+            boxes = mapped
+    assert boxes is not None
+    covered_mask = np.zeros_like(todo)
+    rects: list[WaterRect] = []
+    for a0, a1, b0, b1 in sorted(boxes):
+        covered_mask[a0:a1, b0:b1] = True
+        rects.append(
+            WaterRect(
+                float(lat.lo + (c0 + b0) * lat.m),
+                float(lat.lo + (r0 + a0) * lat.m),
+                float(lat.lo + (c0 + b1) * lat.m),
+                float(lat.lo + (r0 + a1) * lat.m),
+                level,
+                first.body_id,
+                first.reach,
+            )
+        )
+    covered = int(covered_mask.sum())
+    spill = int((covered_mask & ~mine).sum())
+    flooded = int((covered_mask & ~wet_zone & (tmin < level)).sum())
+    left = wet_zone & (tmin < level) & ~road_wet & ~covered_mask
+    lr, lc = np.nonzero(left)
+    return (
+        rects,
+        (water_cells, covered, spill, flooded),
+        lat.x(lc + c0),
+        lat.y(lr + r0),
+    )
+
+
+def merge_rects(rects: Sequence[WaterRect]) -> list[WaterRect]:
+    """Join rectangles of one level that share a whole edge (their union is a rectangle
+    of cells that were each allowed), until none do. Keeps the first one's labels."""
+
+    def order(r: WaterRect) -> tuple[float, float, float, float]:
+        return (r.y0, r.x0, r.y1, r.x1)
+
+    out = sorted(rects, key=order)
+    while True:
+        any_merged = False
+        for vertical in (False, True):
+            if vertical:
+                starts = {(r.y0, r.x0, r.x1, r.level_m): i for i, r in enumerate(out)}
+            else:
+                starts = {(r.x0, r.y0, r.y1, r.level_m): i for i, r in enumerate(out)}
+            used: set[int] = set()
+            new: list[WaterRect] = []
+            for i, r in enumerate(out):
+                if i in used:
+                    continue
+                key = (r.y1, r.x0, r.x1, r.level_m) if vertical else (r.x1, r.y0, r.y1, r.level_m)
+                j = starts.get(key)
+                if j is None or j == i or j in used:
+                    continue
+                used.update((i, j))
+                new.append(replace(r, x1=out[j].x1, y1=out[j].y1))
+                any_merged = True
+            new.extend(r for k, r in enumerate(out) if k not in used)
+            out = sorted(new, key=order)
+        if not any_merged:
+            return out
+
+
+def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
+    """Axis-aligned rectangles at each level, and the final heights.
+
+    Regions with the same level are covered together (one plane). Cells to cover are
+    those where the final terrain mesh dips below the level, inside the water polygons
+    or in a terrain triangle that touches their water (the 12.5 m mesh's shoreline can
+    fall a few metres outside the 2 m polygon). A rectangle may also use cells whose
+    terrain is at least ``HIDE_MARGIN_M`` above the level on the full terrain mesh and on
+    the stand-in (every ``LOD_STRIDE``-th sample), within ``SPILL_MAX_M`` of its water,
+    so spill under banks stays hidden near and far. Never usable: other levels' water,
+    roads that are not bridges where the road is less than ``ROAD_DRY_M`` above the level, and
+    the ``BORDER_M`` strip along the box edge. Rectangles of one group never overlap.
+
+    Greedy: seed at the first uncovered cell, grow in four side orders, keep the one
+    covering most. A candidate smaller than ``MIN_RECT_M2`` / ``MIN_RECT_SIDE_M`` is a
+    fringe: instead of a quad, its shallow grid nodes (not under roads) are raised to
+    the level plus ``LIP_M`` so the terrain hides it, and the group is covered again (up
+    to ``FILL_PASSES`` times; the last pass keeps every rectangle). Raising never floods
+    anything. If the total still exceeds ``max_quads``, the smallest groups are dropped
+    whole and their ground restored to the road-graded heights (listed in
+    ``dropped_regions``). Hand ``cover.grade`` to ``build_road_meshes``.
+    """
+    levels = carve.levels
+    lat = levels.build.lattice
+    h = np.asarray(carve.grade.heights, dtype=np.float64).copy()
+    spec = GridSpec(carve.grade.spacing, *carve.grade.origin, h.shape[0], h.shape[1])
+    if spec.spacing < LATTICE_M:
+        raise ValueError("grid spacing must be at least the 2 m water lattice")
+    label, _ = _region_lookup(levels)
+    road_dry = carve.road_dry.full(lat.n)
+    border = round(BORDER_M / lat.m)
+    groups: dict[float, list[int]] = {}
+    for k, region in enumerate(levels.regions):
+        if region.patch.mask.size:
+            groups.setdefault(round(region.level_m, 6), []).append(k)
+    by_size = sorted(
+        groups.items(),
+        key=lambda kv: (-sum(levels.regions[k].patch.area_m2 for k in kv[1]), kv[0]),
+    )
+    done: list[tuple[float, list[int], list[WaterRect], tuple[int, int, int, int], int]] = []
+    filled = 0
+    for key, ks in by_size:
+        level = levels.regions[ks[0]].level_m
+        for attempt in range(FILL_PASSES + 1):
+            lod_h = h[::LOD_STRIDE, ::LOD_STRIDE]
+            lod_spec = GridSpec(
+                spec.spacing * LOD_STRIDE, spec.x0, spec.y0, lod_h.shape[0], lod_h.shape[1]
+            )
+            last = attempt == FILL_PASSES
+            rects, counts, lx, ly = _cover_group(
+                h, spec, lod_h, lod_spec, carve, label, road_dry, ks, border, not last
+            )
+            if last or lx.size == 0:
+                break
+            idx, w = triangle_weights(spec, lx, ly)
+            nodes = np.unique(idx[w > 1e-9])
+            flat = h.ravel()
+            ok = (flat[nodes] >= level - SHALLOW_M) & ~carve.road_nodes.ravel()[nodes]
+            nodes = nodes[ok & (flat[nodes] < level + LIP_M)]
+            if nodes.size == 0:
+                rects, counts, lx, ly = _cover_group(
+                    h, spec, lod_h, lod_spec, carve, label, road_dry, ks, border, False
+                )
+                break
+            flat[nodes] = level + LIP_M
+            filled += int(nodes.size)
+        done.append((key, ks, merge_rects(rects), counts, int(lx.size)))
+
+    # Budget: keep groups largest first, skipping any that no longer fit.
+    dropped: list[tuple[str, str]] = []
+    before = np.asarray(carve.before, dtype=np.float64)
+    kept: list[tuple[float, list[int], list[WaterRect], tuple[int, int, int, int], int]] = []
+    used = 0
+    for item in done:
+        key, ks, rects, _, _ = item
+        if used + len(rects) <= max_quads:
+            kept.append(item)
+            used += len(rects)
+            continue
+        restore = np.isin(carve.node_region, ks)
+        h[restore] = np.maximum(h[restore], before[restore])
+        for k in ks:
+            reg = levels.regions[k]
+            dropped.append((f"{reg.body_id}#{reg.reach}", f"quad budget: needs {len(rects)} quads"))
+    done = kept
+    dropped_ks = [
+        k
+        for k, r in enumerate(levels.regions)
+        if f"{r.body_id}#{r.reach}" in {d for d, _ in dropped}
+    ]
+    # Groups whose water was filled away entirely (narrow fringes only).
+    hidden_regions = [
+        f"{levels.regions[k].body_id}#{levels.regions[k].reach}"
+        for _, ks, rects, _, _ in done
+        if not rects
+        for k in ks
+    ]
+    rects_all = sorted(
+        (r for d in done for r in d[2]), key=lambda r: (r.body_id, r.reach, r.y0, r.x0)
+    )
+    water_cells = sum(d[3][0] for d in done)
+    covered = sum(d[3][1] for d in done)
+    spill = sum(d[3][2] for d in done)
+    flooded = sum(d[3][3] for d in done)
+    uncovered = sum(d[4] for d in done)
+    corners = {(x, y, round(r.level_m, 5)) for r in rects_all for (x, y, _) in r.corners()}
+    blocks: set[tuple[int, int]] = set()
+    entries = 0
+    for q in rects_all:
+        bx0 = int((q.x0 + CORE_HALF_M) // 500)
+        bx1 = math.ceil((q.x1 + CORE_HALF_M) / 500) - 1
+        by0 = int((q.y0 + CORE_HALF_M) // 500)
+        by1 = math.ceil((q.y1 + CORE_HALF_M) / 500) - 1
+        for bx in range(bx0, bx1 + 1):
+            for by in range(by0, by1 + 1):
+                blocks.add((bx, by))
+                entries += 1
+    cell = lat.m * lat.m
+    diff = h - np.asarray(carve.grade.heights, dtype=np.float64)
+    grade = replace(
+        carve.grade,
+        heights=h.astype(np.float32),
+        max_raise_m=max(carve.grade.max_raise_m, float(diff.max()) if diff.size else 0.0),
+    )
+    return WaterCover(
+        rects=tuple(rects_all),
+        unique_corners=len(corners),
+        block_entries=entries,
+        blocks_used=len(blocks),
+        water_area_m2=water_cells * cell,
+        covered_area_m2=covered * cell,
+        spill_area_m2=spill * cell,
+        uncovered_area_m2=uncovered * cell,
+        flooded_dry_m2=flooded * cell,
+        grade=grade,
+        filled_nodes=filled,
+        dropped_regions=tuple(dropped),
+        bed=carve.bed
+        & (np.asarray(carve.levels_at_nodes) > h)
+        & ~np.isin(carve.node_region, dropped_ks),
+        hidden_regions=tuple(hidden_regions),
+    )
+
+
+@dataclass(frozen=True)
+class CoverCheck:
+    """An independent check of a cover against the final grid, on a 1 m point lattice
+    inside every rectangle."""
+
+    points: int
+    flooded_dry_m2: float
+    """Area outside every water polygon, and not in a terrain triangle that touches
+    that water, whose terrain mesh is below the rectangle's level (dry land under
+    water)."""
+    flooded_lod_m2: float
+    """The same against the stand-in terrain (every ``LOD_STRIDE``-th sample)."""
+    missed_water_m2: float
+    """Area inside water polygons, terrain below the level, under no rectangle."""
+    overlap_m2: float
+    """Area covered by two rectangles."""
+
+
+def check_cover(carve: WaterCarve, cover: WaterCover, *, step: float = 1.0) -> CoverCheck:
+    levels = carve.levels
+    lat = levels.build.lattice
+    h = np.asarray(cover.grade.heights, dtype=np.float64)
+    spec = GridSpec(cover.grade.spacing, *carve.grade.origin, h.shape[0], h.shape[1])
+    lod_h = h[::LOD_STRIDE, ::LOD_STRIDE]
+    lod_spec = GridSpec(spec.spacing * LOD_STRIDE, spec.x0, spec.y0, lod_h.shape[0], lod_h.shape[1])
+    label, _lvl = _region_lookup(levels)
+    road = carve.road_dry.full(lat.n)
+    dropped = {name for name, _ in cover.dropped_regions}
+    count = np.zeros((lat.n * 2, lat.n * 2), dtype=np.int16) if step == 1.0 else None
+    flooded = flooded_lod = 0
+    total = 0
+    for r in cover.rects:
+        xs = np.arange(r.x0 + step / 2, r.x1, step)
+        ys = np.arange(r.y0 + step / 2, r.y1, step)
+        gx, gy = np.meshgrid(xs, ys)
+        x, y = gx.ravel(), gy.ravel()
+        total += x.size
+        cc = np.clip(np.floor((x - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
+        rr = np.clip(np.floor((y - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
+        ks = [k for k, g in enumerate(levels.regions) if abs(g.level_m - r.level_m) < 1e-6]
+        idx, w = triangle_weights(spec, x, y)
+        near_water = (np.isin(carve.node_region.ravel()[idx], ks) & (w > 1e-9)).any(axis=1)
+        dry = (label[rr, cc] < 0) & ~near_water
+        z = sample_triangles(h, spec, x, y)
+        zl = sample_triangles(lod_h, lod_spec, x, y)
+        flooded += int((dry & (z < r.level_m)).sum())
+        flooded_lod += int((dry & (zl < r.level_m)).sum())
+        if count is not None:
+            ci = np.floor((x - lat.lo) / step).astype(np.int64)
+            ri = np.floor((y - lat.lo) / step).astype(np.int64)
+            np.add.at(count, (ri, ci), 1)
+    missed = 0
+    for k, region in enumerate(levels.regions):
+        p = region.patch
+        if p.mask.size == 0 or f"{region.body_id}#{region.reach}" in dropped:
+            continue
+        rr, cc = np.nonzero(p.mask)
+        x = lat.x(cc + p.c0)
+        y = lat.y(rr + p.r0)
+        border_ok = (np.abs(x) < lat.hi - BORDER_M) & (np.abs(y) < lat.hi - BORDER_M)
+        wet = sample_triangles(h, spec, x, y) < region.level_m
+        roads = road[rr + p.r0, cc + p.c0]
+        if count is not None:
+            ci = np.floor((x - lat.lo) / step).astype(np.int64)
+            ri = np.floor((y - lat.lo) / step).astype(np.int64)
+            missed += int((wet & border_ok & ~roads & (count[ri, ci] == 0)).sum()) * 4
+        del k
+    overlap = int((count > 1).sum()) if count is not None else 0
+    a = step * step
+    return CoverCheck(total, flooded * a, flooded_lod * a, float(missed), overlap * a)

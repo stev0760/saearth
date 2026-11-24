@@ -33,7 +33,9 @@ import emptyworld
 import ring
 from saearth.fetch.dem import fetch_dem
 from saearth.fetch.roads import fetch_roads, roads_bbox
+from saearth.fetch.water import fetch_water
 from saearth.generate import pathnodes
+from saearth.generate import water as gwater
 from saearth.generate.heightgrid import grid_bbox, sample_heights
 from saearth.generate.roads import (
     ROAD_CLEARANCE_M,
@@ -45,13 +47,14 @@ from saearth.generate.roads import (
 from saearth.library import Recipe
 from saearth.model import coords
 from saearth.model.coords import LocalFrame
-from saearth.model.roadgraph import build_graph
+from saearth.model.roadgraph import RoadGraph, build_graph
 from saearth.scm.minimal import write_minimal_scm
 from saearth.writers.col import build_col_model
 from saearth.writers.dff import write_dff
 from saearth.writers.gtadat import GtaDatLine, Kind, format_gta_dat
 from saearth.writers.ipl import IplInst, write_ipl
 from saearth.writers.mesh import TriMesh
+from saearth.writers.water import WaterPlane, WaterVertex, write_water
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = "realterrain"
@@ -72,6 +75,7 @@ SUN = (-0.5, 0.5, 0.7071)
 # Vertex colours come out about twice as bright in game as written.
 BRIGHTNESS = 0.5
 FIELD = (120, 150, 80)
+RIVER_BED = (92, 80, 60)  # tiles under water (--water)
 FOREST = (50, 90, 50)
 ROCK = (120, 115, 105)
 
@@ -236,6 +240,49 @@ def merge_meshes(parts: list[TriMesh]) -> TriMesh:
     return TriMesh(positions=positions, triangles=triangles, colors=colours)
 
 
+def river_shots(graph, graded, water, datum: float) -> list[str]:
+    """A bank view along the river and a view from above a bridge over it: the longest
+    bridge whose middle is over a water rectangle."""
+
+    def over(x: float, y: float):
+        return next((r for r in water.rects if r.x0 <= x <= r.x1 and r.y0 <= y <= r.y1), None)
+
+    best = None
+    for edge in graph.edges:
+        profile = graded.profiles.get(edge.id)
+        if not edge.bridge or profile is None or len(profile.xy) < 4:
+            continue
+        mid = profile.xy[len(profile.xy) // 2]
+        if over(float(mid[0]), float(mid[1])) and (best is None or profile.length > best.length):
+            best = profile
+    if best is None:
+        return []
+    mx, my = (float(v) for v in best.xy[len(best.xy) // 2])
+    mz = float(best.z[len(best.z) // 2]) - datum
+    level = over(mx, my).level_m - datum
+    dx, dy = (float(v) for v in best.xy[-1] - best.xy[0])
+    norm = math.hypot(dx, dy)
+    ux, uy = dx / norm, dy / norm
+    # Along the river is across the bridge; take the side that stays over water.
+    sides = ((-uy, ux), (uy, -ux))
+    along = max(
+        sides,
+        key=lambda d: sum(over(mx + d[0] * s, my + d[1] * s) is not None for s in (200, 300, 400)),
+    )
+    bx, by = (float(v) for v in best.xy[0])
+    bz = float(best.z[0]) - datum
+    bank = f"river_bank {bx - ux * 15:.1f} {by - uy * 15:.1f} {bz + 2:.1f}"
+    bank_look = f"{bx + along[0] * 500:.1f} {by + along[1] * 500:.1f} {level:.1f}"
+    above = f"above_bridge {mx + along[0] * 80:.1f} {my + along[1] * 80:.1f} {mz + 45:.1f}"
+    return [
+        f"{bank} {bank_look}",
+        f"{above} {mx:.1f} {my:.1f} {mz:.1f}",
+        f"probe in_river {mx + along[0] * 120:.1f} {my + along[1] * 120:.1f} {level + 3:.1f}",
+        # Diagnostic: stock has a lake at Z 40.6 here; with our water.dat it must be gone.
+        "stock_lake -850 2100 120 -850 2500 40",
+    ]
+
+
 def path_graph(graph, graded, heights, datum: float) -> pathnodes.PathGraph:
     """The engine road graph as the path compiler's input, with heights in game Z."""
     ids = {node.id: number for number, node in enumerate(graph.nodes)}
@@ -341,6 +388,7 @@ def main() -> int:
     parser.add_argument("--ring-km", type=float, default=0.0, help="scenic ring reach, 0 for none")
     parser.add_argument("--roads", action="store_true", help="grade, draw and path the roads")
     parser.add_argument("--no-paths", action="store_true", help="with --roads: no traffic paths")
+    parser.add_argument("--water", action="store_true", help="rivers and lakes with carved beds")
     parser.add_argument("--lod-distance", type=float, default=1500.0)
     parser.add_argument("--unlinked", action="store_true", help="stand-ins not linked as LODs")
     parser.add_argument(
@@ -366,6 +414,7 @@ def main() -> int:
     extent = (-coords.CORE_HALF_M, coords.CORE_HALF_M)
     dem = fetch_dem(Path(library) / "cache", *grid_bbox(frame, extent))
     real = sample_heights(frame, dem, extent, SPACING)
+    original = real.copy()
     road_graph = None
     graded = None
     road_meshes = None
@@ -384,6 +433,31 @@ def main() -> int:
             road_clearance_m=ROAD_CLEARANCE_M,
         )
         real = graded.heights
+    water = None
+    water_note = "no water"
+    if args.water:
+        # Order: roads graded first (above), then the beds are carved into that grid and
+        # the water rectangles fitted; levels come from the elevation before grading.
+        cache = Path(library) / "cache"
+        origin_xy = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+        bodies = gwater.build_water_bodies(
+            fetch_water(cache, *roads_bbox(frame, extent)).raw, frame, extent
+        )
+        levels = gwater.estimate_levels(bodies, original, SPACING, origin_xy)
+        if graded is None:
+            graded = grade_terrain(real, SPACING, origin_xy, RoadGraph((), ()))
+        carve = gwater.carve_water(graded, road_graph or RoadGraph((), ()), levels)
+        water = gwater.cover_water(carve)
+        graded = water.grade
+        real = graded.heights
+        water_note = (
+            f"water: {len(bodies.bodies)} bodies, {len(levels.regions)} levels "
+            f"({', '.join(f'{r.level_m:.1f}' for r in levels.regions[:6])}...), "
+            f"{len(water.rects)} quads (stock limit 301), {water.unique_corners} corners "
+            f"(1021), {water.block_entries} block entries (701), dropped "
+            f"{len(water.dropped_regions)} small pieces"
+        )
+    if road_graph is not None and graded is not None:
         road_meshes = build_road_meshes(road_graph, graded)
         road_note = (
             f"roads: {len(road_graph.edges)} edges, {len(road_meshes.tiles)} tiles with road "
@@ -402,6 +476,8 @@ def main() -> int:
     datum = lowest - DATUM_MARGIN
     heights = real - datum
     colours = shade_colours(heights)
+    if water is not None:
+        colours[water.bed] = (np.array(RIVER_BED) * BRIGHTNESS).astype(np.uint8)
 
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -581,6 +657,19 @@ def main() -> int:
     )
     text = "\n".join(stock).rstrip() + "\n\n# sa-earth real terrain spike\n" + ours
     (OUT / "data" / "gta.dat").write_text(text, encoding="latin-1", newline="\r\n")
+    if water is not None:
+        # The game reads data/water.dat; ModLoader takes this one in place of the stock
+        # file, so stock water (ocean pieces, inland lakes) is gone with it.
+        planes = [
+            WaterPlane(
+                tuple(
+                    WaterVertex(x, y, z, 0.0, 0.0, gwater.WAVE_AMPLITUDE, gwater.WAVE_FREQUENCY)
+                    for x, y, z in rect.corners(datum)
+                )
+            )
+            for rect in water.rects
+        ]
+        write_water(planes, OUT / "data" / "water.dat")
     if args.far_clip > 0:
         ring.patch_timecyc(
             Path(install) / "data" / "timecyc.dat", OUT / "data" / "timecyc.dat", args.far_clip, -1
@@ -636,6 +725,9 @@ def main() -> int:
                 f"above{number} {x:.1f} {y:.1f} {z + 60:.1f} {ax:.1f} {ay:.1f} {az:.1f}"
             )
             road_shots.append(f"probe onroad{number} {x:.1f} {y:.1f} {z + 4:.1f}")
+    water_shots: list[str] = []
+    if water is not None and road_graph is not None and graded is not None:
+        water_shots = river_shots(road_graph, graded, water, datum)
     shots = [
         "# name x y z lookx looky lookz   |   probe name x y z",
         f"from_south 0 -2900 {top + 250:.0f} 0 0 {ground(0, 0):.0f}",
@@ -650,6 +742,7 @@ def main() -> int:
         f"high_south 0 1500 {top + 600:.0f} 0 -6000 {top:.0f}",
         f"high_west 1500 0 {top + 600:.0f} -6000 0 {top:.0f}",
         *road_shots,
+        *water_shots,
         f"probe steep {steep_x:.0f} {steep_y:.0f} {ground(steep_x, steep_y) + 6:.0f}",
     ]
     SHOTS.write_text("\n".join(shots) + "\n", encoding="ascii", newline="\n")
@@ -661,6 +754,7 @@ def main() -> int:
     )
     print(ring_note)
     print(road_note)
+    print(water_note)
     print(path_note)
     print(
         f"{len(stock)} stock gta.dat lines kept; "

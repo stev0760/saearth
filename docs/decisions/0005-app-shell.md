@@ -29,11 +29,21 @@ Date: 2026-11-23. Status: accepted for development; two items below are placehol
    Development uses the public OpenStreetMap raster tiles, which are acceptable for
    light dev use but not for a shipped app. `VITE_BASEMAP_STYLE_URL` swaps in any
    MapLibre style; `VITE_BASEMAP=none` turns the basemap off.
-3. **Ring shape.** The overlay draws the ring's outer edge as a square reaching
-   `ring_km` from the centre, matching square ring tiles. Confirm against the design
-   doc when the ring stage is written.
+3. **Library layout.** The design doc describes the Library as a grid of map cards
+   (thumbnail, rating, last build) and a New Map wizard with place search and a
+   draggable box. The current screen is a plain list with a form; it is a stand-in
+   until thumbnails and site analysis exist.
 4. The content security policy is still the template default (`null`). Tighten it
    once the basemap source is fixed.
+
+## Ring shape (confirmed against the design doc, 2026-11-24)
+
+The overlay draws the ring's outer edge as a square reaching `ring_km` from the
+centre. The design doc's example confirms the ring is square: 2 km tiles from 3 to
+9 km and 6 km tiles from 9 to 27 km give 72 tiles per band, which is exactly a square
+annulus ((18^2 - 6^2) / 4 and (54^2 - 18^2) / 36). Note for the ring stage: those
+bands only tile evenly when the reach is 9 or 27 km, so a recipe's `ring_km` (15, 25,
+30 in the golden recipes) will need a rule for how it maps onto tile bands.
 
 ## Not verified yet
 

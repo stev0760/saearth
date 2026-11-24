@@ -50,3 +50,44 @@ fire_hydrant        kind=street_furniture subtype=hydrant
 parkbench1          kind=street_furniture subtype=bench tags=wooden
 postbox1            kind=street_furniture subtype=mailbox tags=us_mailbox
 newstandnew5        kind=street_furniture subtype=newsstand tags=newspaper_box
+
+# --- props for a temperate region (saearth.generate.props roles). Checked 2026-11-24
+# against a locally built catalogue and the stock placements (PC 1.0 US): names,
+# bounds, collision surfaces, how often and where (city) the stock map places each
+# model, and two measurements over the stock placements within 12-15 m of a stock
+# vehicle path: grounding (the placement Z plus the model's lowest vertex, against the
+# path's road surface) and facing (which model axis points at the road, and which runs
+# with the right-hand traffic beside it). All are defined by generic IDE files, so
+# they stay in the slim base archive.
+# Trees and bushes: lowest vertex within 0.5 m of the origin and, where the stock map
+# has them beside a road, the lowest vertex at road level (median -0.13 to +0.09 m).
+Elmtreegrn_hi       kind=tree subtype=deciduous tags=temperate,broadleaf,park_tree,forest_tree note="large elm, 29 m crown; country placements; no stock placement near a road"
+Elmtreegrn_hism     kind=tree subtype=deciduous tags=temperate,broadleaf,street_tree,park_tree note="small elm, 13 m crown; grounding +0.04 m"
+Elmwee_hi           kind=tree subtype=deciduous tags=temperate,broadleaf,street_tree,forest_tree note="narrow elm, 16 m tall; grounding +0.09 m"
+Elmwee_hism         kind=tree subtype=deciduous tags=temperate,broadleaf,park_tree,forest_tree note="young elm, 7.5 m tall; grounding +0.04 m"
+Hazelweetree_hi     kind=tree subtype=deciduous tags=temperate,broadleaf,forest_tree note="hazel, 18 m crown; country only"
+sm_bevhiltree       tags=temperate,street_tree note="grounding +0.02 m over 216 roadside placements"
+Pinebg_hi           kind=tree subtype=conifer tags=temperate,pine,forest_tree,park_tree note="pine, 17 m; grounding +0.02 m; country only"
+Cedar1_hi           kind=tree subtype=conifer tags=temperate,forest_tree,park_tree note="cedar, 22 m; grounding -0.13 m; country only"
+sprucetree_hi       kind=tree subtype=conifer tags=temperate,spruce,forest_tree note="spruce, 33 m; country only"
+sm_fir_copse1       kind=tree subtype=conifer tags=temperate,forest_group note="a group of firs in one model, 25 m across; country forests"
+sm_fir_copse2       kind=tree subtype=conifer tags=temperate,forest_group note="a group of firs in one model, 28 m across; country forests"
+new_bushsm          kind=bush subtype=shrub tags=temperate,park_bush note="5 m bush; 1008 stock placements; grounding -0.11 m"
+sm_bush_small_1     kind=bush subtype=shrub tags=temperate,park_bush note="3.5 m bush; grounding +0.10 m"
+Elmdead_hi          kind=tree subtype=dead note="correction: a dead elm, classed deciduous by the automatic pass"
+# Street furniture: stock placements sit the lowest vertex 0.1 to 0.2 m above the road
+# surface (on the kerb) for every model below, so the catalogue's ground_z "floor" on
+# the poles is a base plate. Facing: share of stock placements near a road.
+lamppost1           tags=residential_lamp,road_side_neg_x note="+x away from the road in 97 % of 795 roadside placements; +y with the traffic beside it in 97 %"
+lamppost3           kind=street_furniture subtype=lamp tags=main_road_lamp,road_side_neg_x note="7.7 m, 2.9 m arm; +x away from the road in 95 % of 1258"
+Streetlamp2         tags=downtown_lamp
+CJ_TRAFFIC_LIGHT5   tags=signal_short_arm,road_side_neg_x note="pole at the origin, 2 m arm along -x; -x toward the road in 98 % of 62, +y with the traffic beside it in 98 %"
+CJ_TRAFFIC_LIGHT4   kind=street_furniture subtype=traffic_light tags=pole_mounted,signal_long_arm,road_side_neg_x note="pole at the origin, 3.6 m arm along -x; 99 % of 729 placements as above"
+fire_hydrant        tags=along_road_x note="x along the road in most of 45 roadside placements"
+parkbench1          tags=along_road_y note="long side (y) along the road"
+postbox1            tags=road_side_neg_y note="+y away from the road in 6 of 8"
+bussign1            kind=street_furniture subtype=bus_stop tags=sign_post,road_side_neg_x note="bus stop sign on a post; +x away from the road in 71 % of 28"
+wastebin            kind=street_furniture subtype=bin tags=litter_bin note="small litter bin; the bin subtype also holds dumpsters and skips"
+phonebooth1         kind=street_furniture subtype=phone
+bollard             kind=street_furniture subtype=bollard
+trafficcone         kind=street_furniture subtype=cone note="correction: a traffic cone, classed traffic_light by the automatic pass"

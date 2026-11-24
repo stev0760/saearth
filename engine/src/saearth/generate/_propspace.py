@@ -1,0 +1,260 @@
+"""Keep-out tests for the props stage (private to ``generate.props``).
+
+- ``SegmentIndex``: road or path centrelines with a half width, on a uniform grid, for
+  the clearance beyond the carriageway (or path) edge and the nearest centreline.
+- ``BuildingIndex``: building rings (holes included) on a grid; a point is blocked
+  when it is inside a building or closer than a margin to one of its walls.
+- ``WaterMask``: the water bodies' lattice cells (``saearth.generate.water``), dilated
+  by a margin.
+- ``Occupancy``: accepted placements with a clearance radius each.
+
+Everything is deterministic: segments and buildings keep their input order, which the
+caller sorts by stable ID.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.generate._propfeatures import points_inside
+from saearth.generate.water import WaterBuild, dilate
+
+F64 = NDArray[np.float64]
+CELL_M = 40.0
+"""Grid cell of the segment and building indices."""
+
+
+@dataclass(frozen=True)
+class Nearest:
+    distance: float
+    """Distance to the centreline."""
+    clearance: float
+    """Distance beyond the edge (distance minus half width); negative inside."""
+    px: float
+    py: float
+    tx: float
+    ty: float
+    """Unit direction of the segment (its edge's point order)."""
+    segment: int
+
+
+class SegmentIndex:
+    """Polyline segments (ax, ay, bx, by, half width, owner) on a uniform grid."""
+
+    def __init__(
+        self,
+        segments: Sequence[tuple[float, float, float, float, float, int]],
+        reach: float = 30.0,
+    ) -> None:
+        self.data = (
+            np.array(segments, dtype=np.float64) if segments else np.zeros((0, 6), np.float64)
+        )
+        self.reach = reach
+        self.cells: dict[tuple[int, int], list[int]] = {}
+        for i, (ax, ay, bx, by, half, _) in enumerate(self.data):
+            pad = half + reach
+            c0, c1 = (
+                math.floor((min(ax, bx) - pad) / CELL_M),
+                math.floor((max(ax, bx) + pad) / CELL_M),
+            )
+            r0, r1 = (
+                math.floor((min(ay, by) - pad) / CELL_M),
+                math.floor((max(ay, by) + pad) / CELL_M),
+            )
+            for r in range(r0, r1 + 1):
+                for c in range(c0, c1 + 1):
+                    self.cells.setdefault((r, c), []).append(i)
+        self._arrays = {k: np.array(v, dtype=np.int64) for k, v in self.cells.items()}
+
+    def _candidates(self, x: float, y: float) -> NDArray[np.int64]:
+        key = (math.floor(y / CELL_M), math.floor(x / CELL_M))
+        return self._arrays.get(key, np.zeros(0, dtype=np.int64))
+
+    def nearest(self, x: float, y: float) -> Nearest | None:
+        """The segment whose edge is closest (smallest clearance), within the reach."""
+        idx = self._candidates(x, y)
+        if idx.size == 0:
+            return None
+        s = self.data[idx]
+        ax, ay, bx, by, half = s[:, 0], s[:, 1], s[:, 2], s[:, 3], s[:, 4]
+        dx, dy = bx - ax, by - ay
+        dd = np.maximum(dx * dx + dy * dy, 1e-12)
+        t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
+        px, py = ax + t * dx, ay + t * dy
+        dist = np.hypot(x - px, y - py)
+        clear = dist - half
+        k = int(np.argmin(clear))
+        length = math.sqrt(float(dd[k]))
+        return Nearest(
+            float(dist[k]),
+            float(clear[k]),
+            float(px[k]),
+            float(py[k]),
+            float(dx[k]) / length,
+            float(dy[k]) / length,
+            int(idx[k]),
+        )
+
+    def clearance(self, x: F64, y: F64) -> F64:
+        """Distance beyond the nearest edge for many points (``reach`` when none is
+        near: the index only knows segments within its reach of a cell)."""
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        out = np.full(x.shape, self.reach)
+        if x.size == 0 or self.data.shape[0] == 0:
+            return out
+        keys = np.floor(y / CELL_M).astype(np.int64) * 1_000_003 + np.floor(x / CELL_M).astype(
+            np.int64
+        )
+        order = np.argsort(keys, kind="stable")
+        sorted_keys = keys[order]
+        starts = np.flatnonzero(np.r_[True, sorted_keys[1:] != sorted_keys[:-1]])
+        ends = np.r_[starts[1:], len(order)]
+        for s0, s1 in zip(starts, ends, strict=True):
+            pts = order[s0:s1]
+            px0, py0 = float(x[pts[0]]), float(y[pts[0]])
+            idx = self._candidates(px0, py0)
+            if idx.size == 0:
+                continue
+            s = self.data[idx]
+            ax, ay, bx, by, half = (s[:, i][None, :] for i in range(5))
+            qx, qy = x[pts][:, None], y[pts][:, None]
+            dx, dy = bx - ax, by - ay
+            dd = np.maximum(dx * dx + dy * dy, 1e-12)
+            t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
+            dist = np.hypot(qx - (ax + t * dx), qy - (ay + t * dy)) - half
+            out[pts] = np.minimum(dist.min(axis=1), self.reach)
+        return out
+
+
+class BuildingIndex:
+    """Building rings on a grid; ``blocked`` = inside a building or within ``margin``
+    of one of its rings."""
+
+    def __init__(self, buildings: Sequence[tuple[F64, ...]], reach: float = 5.0) -> None:
+        self.buildings = [tuple(np.asarray(r, dtype=np.float64) for r in b) for b in buildings]
+        self.reach = reach
+        self.cells: dict[tuple[int, int], list[int]] = {}
+        for i, rings in enumerate(self.buildings):
+            allp = np.concatenate(rings)
+            x0, y0 = allp.min(axis=0) - reach
+            x1, y1 = allp.max(axis=0) + reach
+            for r in range(math.floor(y0 / CELL_M), math.floor(y1 / CELL_M) + 1):
+                for c in range(math.floor(x0 / CELL_M), math.floor(x1 / CELL_M) + 1):
+                    self.cells.setdefault((r, c), []).append(i)
+
+    def blocked(self, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        out = np.zeros(x.shape, dtype=bool)
+        if x.size == 0 or not self.buildings:
+            return out
+        margin = min(margin, self.reach)
+        groups: dict[tuple[int, int], list[int]] = {}
+        for i in range(x.size):
+            groups.setdefault(
+                (math.floor(float(y[i]) / CELL_M), math.floor(float(x[i]) / CELL_M)), []
+            ).append(i)
+        for key, members in groups.items():
+            ids = self.cells.get(key)
+            if not ids:
+                continue
+            sel = np.array(members, dtype=np.int64)
+            qx, qy = x[sel], y[sel]
+            hit = np.zeros(sel.size, dtype=bool)
+            for b in ids:
+                rings = self.buildings[b]
+                allp = np.concatenate(rings)
+                near = (
+                    (qx >= allp[:, 0].min() - margin)
+                    & (qx <= allp[:, 0].max() + margin)
+                    & (qy >= allp[:, 1].min() - margin)
+                    & (qy <= allp[:, 1].max() + margin)
+                    & ~hit
+                )
+                if not near.any():
+                    continue
+                nx, ny = qx[near], qy[near]
+                inside = points_inside(rings, nx, ny)
+                if margin > 0 and not inside.all():
+                    inside |= _within(rings, nx, ny, margin)
+                hit[np.flatnonzero(near)[inside]] = True
+            out[sel] = hit
+        return out
+
+
+def _within(rings: Sequence[F64], x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
+    out = np.zeros(x.shape, dtype=bool)
+    for ring in rings:
+        ax, ay = ring[:, 0], ring[:, 1]
+        bx, by = np.roll(ax, -1), np.roll(ay, -1)
+        dx, dy = bx - ax, by - ay
+        dd = np.maximum(dx * dx + dy * dy, 1e-12)
+        qx, qy = x[:, None], y[:, None]
+        t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
+        d = np.hypot(qx - (ax + t * dx), qy - (ay + t * dy))
+        out |= d.min(axis=1) < margin
+    return out
+
+
+class WaterMask:
+    """Water body cells on the water lattice, dilated by ``margin`` (whole cells)."""
+
+    def __init__(self, water: WaterBuild | None, margin: float = 2.0) -> None:
+        self.lattice = water.lattice if water is not None else None
+        self.mask: NDArray[np.bool_] | None = None
+        if water is None or not water.bodies:
+            return
+        lat = water.lattice
+        full = np.zeros((lat.n, lat.n), dtype=bool)
+        for body in water.bodies:
+            h, w = body.patch.mask.shape
+            if h and w:
+                full[body.patch.r0 : body.patch.r0 + h, body.patch.c0 : body.patch.c0 + w] |= (
+                    body.patch.mask
+                )
+        self.mask = dilate(full, max(1, math.ceil(margin / lat.m)))
+
+    def wet(self, x: F64, y: F64) -> NDArray[np.bool_]:
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        if self.mask is None or self.lattice is None:
+            return np.zeros(x.shape, dtype=bool)
+        lat = self.lattice
+        c = np.floor((x - lat.lo) / lat.m).astype(np.int64)
+        r = np.floor((y - lat.lo) / lat.m).astype(np.int64)
+        ok = (c >= 0) & (c < lat.n) & (r >= 0) & (r < lat.n)
+        out = np.zeros(x.shape, dtype=bool)
+        out[ok] = self.mask[r[ok], c[ok]]
+        return out
+
+
+class Occupancy:
+    """Accepted placements as discs; a new disc may not overlap an old one."""
+
+    CELL = 10.0
+
+    def __init__(self) -> None:
+        self.cells: dict[tuple[int, int], list[tuple[float, float, float]]] = {}
+        self.max_radius = 0.0
+
+    def free(self, x: float, y: float, radius: float) -> bool:
+        reach = radius + self.max_radius
+        c0, c1 = math.floor((x - reach) / self.CELL), math.floor((x + reach) / self.CELL)
+        r0, r1 = math.floor((y - reach) / self.CELL), math.floor((y + reach) / self.CELL)
+        for r in range(r0, r1 + 1):
+            for c in range(c0, c1 + 1):
+                for ox, oy, orad in self.cells.get((r, c), ()):
+                    if (x - ox) ** 2 + (y - oy) ** 2 < (radius + orad) ** 2:
+                        return False
+        return True
+
+    def add(self, x: float, y: float, radius: float) -> None:
+        key = (math.floor(y / self.CELL), math.floor(x / self.CELL))
+        self.cells.setdefault(key, []).append((x, y, radius))
+        self.max_radius = max(self.max_radius, radius)

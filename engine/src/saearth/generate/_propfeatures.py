@@ -1,0 +1,358 @@
+"""Map features for the props stage, in local metres (private to ``generate.props``).
+
+``build_prop_features`` turns the source-neutral raw form (``saearth.fetch.props``)
+into points (trees and street furniture), tree rows and classified areas. Areas are
+kept as rings in even-odd form (outer and inner rings together, like a campus in
+``saearth.model.buildings``), so clearings and holes survive. Tag values are data,
+never instructions (rule 10).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.fetch.props import RawProps
+from saearth.model.coords import CORE_HALF_M, LocalFrame
+
+F64 = NDArray[np.float64]
+
+POINT_KINDS: Mapping[tuple[str, str], str] = {
+    ("natural", "tree"): "tree",
+    ("highway", "traffic_signals"): "traffic_signals",
+    ("highway", "stop"): "stop",
+    ("highway", "give_way"): "give_way",
+    ("highway", "street_lamp"): "street_lamp",
+    ("highway", "bus_stop"): "bus_stop",
+    ("amenity", "bench"): "bench",
+    ("amenity", "waste_basket"): "waste_basket",
+    ("amenity", "post_box"): "post_box",
+    ("amenity", "telephone"): "telephone",
+    ("emergency", "fire_hydrant"): "fire_hydrant",
+    ("barrier", "bollard"): "bollard",
+}
+"""(key, value) of a point tag to the point kind. The first match in this order wins."""
+
+AREA_KINDS: tuple[tuple[str, str, str], ...] = (
+    ("natural", "wood", "wood"),
+    ("landuse", "forest", "wood"),
+    ("natural", "scrub", "scrub"),
+    ("natural", "heath", "scrub"),
+    ("landuse", "cemetery", "cemetery"),
+    ("amenity", "grave_yard", "cemetery"),
+    ("leisure", "park", "park"),
+    ("leisure", "garden", "park"),
+    ("landuse", "village_green", "park"),
+    ("landuse", "recreation_ground", "park"),
+    ("leisure", "pitch", "sport"),
+    ("leisure", "playground", "sport"),
+    ("leisure", "golf_course", "sport"),
+    ("amenity", "parking", "parking"),
+    ("landuse", "grass", "grass"),
+    ("landuse", "meadow", "grass"),
+    ("natural", "grassland", "grass"),
+    ("landuse", "farmland", "farmland"),
+    ("landuse", "orchard", "farmland"),
+    ("landuse", "residential", "residential"),
+    ("landuse", "commercial", "commercial"),
+    ("landuse", "retail", "commercial"),
+    ("landuse", "industrial", "industrial"),
+    ("leisure", "nature_reserve", "reserve"),
+)
+"""(key, value, area kind), first match wins: a wood that is also a park is a wood."""
+
+_NOT_OUTDOORS = frozenset({"underground", "indoor", "inside", "roof", "rooftop"})
+_MULTI_STOREY = frozenset({"multi-storey", "underground", "rooftop"})
+
+
+@dataclass(frozen=True)
+class PropPoint:
+    id: str
+    kind: str
+    x: float
+    y: float
+    tags: tuple[tuple[str, str], ...]
+
+    def tag(self, key: str) -> str | None:
+        return dict(self.tags).get(key)
+
+
+@dataclass(frozen=True, eq=False)
+class TreeRow:
+    id: str
+    points: F64
+    tags: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, eq=False)
+class PropArea:
+    id: str
+    kind: str
+    rings: tuple[F64, ...]
+    """Closed rings (first point not repeated), outer and inner together (even-odd)."""
+    tags: tuple[tuple[str, str], ...]
+
+    def tag(self, key: str) -> str | None:
+        return dict(self.tags).get(key)
+
+    @property
+    def area_m2(self) -> float:
+        total = 0.0
+        for ring in self.rings:
+            x, y = ring[:, 0], ring[:, 1]
+            total += 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
+        return abs(total)
+
+    def bbox(self) -> tuple[float, float, float, float]:
+        allp = np.concatenate(self.rings)
+        return (
+            float(allp[:, 0].min()),
+            float(allp[:, 1].min()),
+            float(allp[:, 0].max()),
+            float(allp[:, 1].max()),
+        )
+
+
+@dataclass(frozen=True, eq=False)
+class PropFeatures:
+    """Everything sorted by ID. ``dropped`` lists (feature id, reason)."""
+
+    points: tuple[PropPoint, ...]
+    rows: tuple[TreeRow, ...]
+    areas: tuple[PropArea, ...]
+    dropped: tuple[tuple[str, str], ...] = ()
+
+    def areas_of(self, *kinds: str) -> tuple[PropArea, ...]:
+        """Areas of these kinds, by ID (whatever order the caller built them in)."""
+        return tuple(sorted((a for a in self.areas if a.kind in kinds), key=lambda a: a.id))
+
+    def counts(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for p in self.points:
+            out[p.kind] = out.get(p.kind, 0) + 1
+        if self.rows:
+            out["tree_row"] = len(self.rows)
+        for a in self.areas:
+            key = f"area:{a.kind}"
+            out[key] = out.get(key, 0) + 1
+        return dict(sorted(out.items()))
+
+
+def point_kind(tags: Mapping[str, str]) -> str | None:
+    for (key, value), kind in POINT_KINDS.items():
+        if tags.get(key) == value:
+            return kind
+    return None
+
+
+def area_kind(tags: Mapping[str, str]) -> str | None:
+    for key, value, kind in AREA_KINDS:
+        if tags.get(key) == value:
+            if kind == "parking" and tags.get("parking") in _MULTI_STOREY:
+                return None
+            return kind
+    return None
+
+
+def join_rings(ways: Sequence[tuple[str, ...]]) -> list[tuple[str, ...]]:
+    """Closed rings (as node-ref tuples, closing ref repeated) from way pieces joined
+    end to end. Pieces that do not close are dropped. Deterministic for a given order."""
+    rings: list[tuple[str, ...]] = []
+    open_: list[list[str]] = []
+    for way in ways:
+        if len(way) < 2:
+            continue
+        if way[0] == way[-1]:
+            if len(way) >= 4:
+                rings.append(tuple(way))
+            continue
+        open_.append(list(way))
+    while open_:
+        current = open_.pop(0)
+        grown = True
+        while grown and current[0] != current[-1]:
+            grown = False
+            for i, other in enumerate(open_):
+                if other[0] == current[-1]:
+                    current += other[1:]
+                elif other[-1] == current[-1]:
+                    current += other[-2::-1]
+                elif other[-1] == current[0]:
+                    current = other[:-1] + current
+                elif other[0] == current[0]:
+                    current = other[:0:-1] + current
+                else:
+                    continue
+                open_.pop(i)
+                grown = True
+                break
+        if current[0] == current[-1] and len(current) >= 4:
+            rings.append(tuple(current))
+    return rings
+
+
+def build_prop_features(
+    raw: RawProps,
+    frame: LocalFrame,
+    extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
+) -> PropFeatures:
+    """Points inside the extent, tree rows and areas touching it, in local metres."""
+    lo, hi = extent
+    projected: dict[str, tuple[float, float]] = {}
+    dropped: list[tuple[str, str]] = []
+
+    def xy(ref: str) -> tuple[float, float] | None:
+        if ref not in projected:
+            if ref not in raw.nodes:
+                return None
+            projected[ref] = frame.to_local(*raw.nodes[ref])
+        return projected[ref]
+
+    def line(refs: Sequence[str]) -> F64 | None:
+        pts = [xy(r) for r in refs]
+        if any(p is None for p in pts):
+            return None
+        return np.array(pts, dtype=np.float64)
+
+    def touches(pts: F64) -> bool:
+        return bool(
+            pts[:, 0].max() >= lo
+            and pts[:, 0].min() <= hi
+            and pts[:, 1].max() >= lo
+            and pts[:, 1].min() <= hi
+        )
+
+    points: list[PropPoint] = []
+    for node in raw.points:
+        tags = node.tag_map()
+        kind = point_kind(tags)
+        if kind is None:
+            continue
+        if tags.get("location") in _NOT_OUTDOORS or tags.get("covered") == "yes":
+            dropped.append((node.feature_id, "not outdoors at ground level"))
+            continue
+        x, y = frame.to_local(node.lat, node.lon)
+        if not (lo <= x <= hi and lo <= y <= hi):
+            continue
+        points.append(PropPoint(node.feature_id, kind, x, y, node.tags))
+
+    ways = {w.feature_id: w for w in raw.ways}
+    rows: list[TreeRow] = []
+    areas: list[PropArea] = []
+    for way in raw.ways:
+        tags = way.tag_map()
+        if tags.get("natural") == "tree_row":
+            pts = line(way.node_refs)
+            if pts is None or len(pts) < 2:
+                dropped.append((way.feature_id, "tree row with missing nodes"))
+                continue
+            if touches(pts):
+                rows.append(TreeRow(way.feature_id, pts, way.tags))
+            continue
+        kind = area_kind(tags)
+        if kind is None:
+            continue
+        if len(way.node_refs) < 4 or way.node_refs[0] != way.node_refs[-1]:
+            dropped.append((way.feature_id, "area way is not closed"))
+            continue
+        pts = line(way.node_refs[:-1])
+        if pts is None:
+            dropped.append((way.feature_id, "area way with missing nodes"))
+            continue
+        if touches(pts):
+            areas.append(PropArea(way.feature_id, kind, (pts,), way.tags))
+    for rel in raw.relations:
+        tags = rel.tag_map()
+        kind = area_kind(tags)
+        if kind is None or tags.get("type") != "multipolygon":
+            continue
+        pieces = [
+            ways[m.ref].node_refs
+            for m in rel.members
+            if m.kind == "way" and m.ref in ways and m.role in ("outer", "inner", "")
+        ]
+        rings = []
+        for ring in join_rings(pieces):
+            pts = line(ring[:-1])
+            if pts is not None and len(pts) >= 3:
+                rings.append(pts)
+        if not rings:
+            dropped.append((rel.feature_id, "multipolygon with no closed ring"))
+            continue
+        if any(touches(r) for r in rings):
+            areas.append(PropArea(rel.feature_id, kind, tuple(rings), rel.tags))
+    points.sort(key=lambda p: p.id)
+    rows.sort(key=lambda r: r.id)
+    areas.sort(key=lambda a: a.id)
+    return PropFeatures(tuple(points), tuple(rows), tuple(areas), tuple(sorted(dropped)))
+
+
+def fill_even_odd(
+    rings: Sequence[F64], x0: float, y0: float, step: float, shape: tuple[int, int]
+) -> NDArray[np.bool_]:
+    """Nodes (r, c) at (x0 + c * step, y0 + r * step) inside the rings (even-odd), by
+    scanline: for every row, the crossings of all ring edges toggle the parity."""
+    rows, cols = shape
+    out = np.zeros(shape, dtype=bool)
+    for ring in rings:
+        if len(ring) < 3:
+            continue
+        ax, ay = ring[:, 0], ring[:, 1]
+        bx, by = np.roll(ax, -1), np.roll(ay, -1)
+        for i in range(len(ax)):
+            ya, yb = ay[i], by[i]
+            if ya == yb:
+                continue
+            ylo, yhi = (ya, yb) if ya < yb else (yb, ya)
+            r0 = max(int(np.ceil((ylo - y0) / step)), 0)
+            r1 = min(int(np.ceil((yhi - y0) / step)) - 1, rows - 1)
+            if r1 < r0:
+                continue
+            ys = y0 + np.arange(r0, r1 + 1) * step
+            xc = ax[i] + (ys - ya) * (bx[i] - ax[i]) / (yb - ya)
+            # Toggle every node left of the crossing: nodes with x < xc.
+            cut = np.clip(np.ceil((xc - x0) / step).astype(np.int64), 0, cols)
+            for k, r in enumerate(range(r0, r1 + 1)):
+                if cut[k] > 0:
+                    out[r, : cut[k]] ^= True
+    return out
+
+
+def points_inside(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
+    """Even-odd test of many points against rings, vectorised over the points."""
+    inside = np.zeros(np.shape(x), dtype=bool)
+    for ring in rings:
+        px, py = ring[:, 0], ring[:, 1]
+        qx, qy = np.roll(px, -1), np.roll(py, -1)
+        for i in range(len(px)):
+            if py[i] == qy[i]:
+                continue
+            lo, hi = (py[i], qy[i]) if py[i] < qy[i] else (qy[i], py[i])
+            sel = (y >= lo) & (y < hi)
+            if not sel.any():
+                continue
+            xc = px[i] + (y[sel] - py[i]) * (qx[i] - px[i]) / (qy[i] - py[i])
+            idx = np.nonzero(sel)[0]
+            inside[idx[x[sel] < xc]] ^= True
+    return inside
+
+
+def distance_to_rings(rings: Sequence[F64], x: F64, y: F64) -> F64:
+    """Distance from each point to the nearest ring edge."""
+    best = np.full(np.shape(x), np.inf)
+    for ring in rings:
+        ax, ay = ring[:, 0], ring[:, 1]
+        bx, by = np.roll(ax, -1), np.roll(ay, -1)
+        for i in range(len(ax)):
+            dx, dy = bx[i] - ax[i], by[i] - ay[i]
+            dd = dx * dx + dy * dy
+            if dd <= 0:
+                d = np.hypot(x - ax[i], y - ay[i])
+            else:
+                t = np.clip(((x - ax[i]) * dx + (y - ay[i]) * dy) / dd, 0.0, 1.0)
+                d = np.hypot(x - (ax[i] + t * dx), y - (ay[i] + t * dy))
+            np.minimum(best, d, out=best)
+    return best

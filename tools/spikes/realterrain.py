@@ -23,20 +23,27 @@ import math
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
 from rwfury import Col, ColBounds, ColModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import baseimg
 import emptyworld
 import ring
+from saearth.catalog.build import ensure_index
+from saearth.catalog.index import Catalog
+from saearth.catalog.query import required_assets
 from saearth.fetch.buildings import buildings_bbox, fetch_buildings
 from saearth.fetch.dem import fetch_dem
+from saearth.fetch.props import fetch_props, props_bbox
 from saearth.fetch.roads import fetch_roads, roads_bbox
 from saearth.fetch.water import fetch_water
 from saearth.generate import buildings as gbuildings
 from saearth.generate import pathnodes
+from saearth.generate import props as gprops
 from saearth.generate import water as gwater
 from saearth.generate.heightgrid import grid_bbox, sample_heights
 from saearth.generate.roads import (
@@ -55,7 +62,7 @@ from saearth.scm.minimal import write_minimal_scm
 from saearth.writers.col import build_col_model
 from saearth.writers.dff import write_dff
 from saearth.writers.gtadat import GtaDatLine, Kind, format_gta_dat
-from saearth.writers.ipl import IplInst, write_ipl
+from saearth.writers.ipl import IplInst, quaternion_from_heading, write_ipl
 from saearth.writers.mesh import TriMesh
 from saearth.writers.water import WaterPlane, WaterVertex, write_water
 
@@ -81,6 +88,9 @@ FIELD = (120, 150, 80)
 RIVER_BED = (92, 80, 60)  # tiles under water (--water)
 FOREST = (50, 90, 50)
 ROCK = (120, 115, 105)
+# --props: shaded colours are scaled toward a dark canopy green by the forest weight.
+CANOPY_TINT = (0.45, 0.62, 0.42)
+PROPS_PER_IPL = 1000  # well under the 4096 limit; a ~1000-line file crashed once (spike 03)
 
 
 def shade_colours(heights: np.ndarray, spacing: float = SPACING) -> np.ndarray:
@@ -461,6 +471,174 @@ def building_shots_for(meshes, building_set, graph, graded, ground, datum: float
     return shots
 
 
+def object_dat_names(install: Path) -> set[str]:
+    """Lower-case model names with an object.dat entry (the game makes Dummys of them)."""
+    names = set()
+    for line in (install / "data" / "object.dat").read_text(encoding="latin-1").splitlines():
+        name = line.split(",", 1)[0].strip().lower()
+        if name and not name.startswith((";", "#", "*")):
+            names.add(name)
+    return names
+
+
+def build_props(frame, extent, library, install, road_graph, building_set, water_bodies, real):
+    """Mapped and rule-made trees and street furniture as stock-model placements."""
+    times = {}
+    start = time.perf_counter()
+    raw = fetch_props(Path(library) / "cache", *props_bbox(frame, extent)).raw
+    features = gprops.build_prop_features(raw, frame, extent)
+    times["fetch"] = time.perf_counter() - start
+    start = time.perf_counter()
+    catalog_dir = Path(library) / "catalog"
+    ensure_index(Path(install), catalog_dir)
+    catalog = Catalog.load(catalog_dir)
+    kept = baseimg.kept_model_names(Path(install))
+    models = gprops.choose_models(catalog, keep=kept, dynamic=object_dat_names(Path(install)))
+    times["models"] = time.perf_counter() - start
+    start = time.perf_counter()
+    origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+    half = coords.CORE_HALF_M
+
+    def ground(x, y):
+        return terrain_height(
+            real, SPACING, origin, np.clip(x, -half, half), np.clip(y, -half, half)
+        )
+
+    plan = gprops.decide_props(
+        features,
+        models,
+        graph=road_graph,
+        buildings=building_set.buildings if building_set is not None else (),
+        water=water_bodies,
+        ground=ground,
+    )
+    times["decide"] = time.perf_counter() - start
+    names = sorted({p.model for p in plan.placements})
+    need = required_assets(catalog, names)
+    absent = [m for m in need["models"] if m.lower() not in kept] + [
+        f"{m} ({what})" for m, what in need["missing_files"]
+    ]
+    dynamic = sum(p.dynamic for p in plan.placements)
+    note = "\n".join(
+        [
+            "props: mapped "
+            + ", ".join(f"{k} {v}" for k, v in features.counts().items() if ":" not in k),
+            f"props before budget {dict(plan.before)}",
+            f"props after budget {dict(plan.after)} = {len(plan.placements)} "
+            f"({dynamic} with object.dat entries), by rule {dict(plan.by_rule)}",
+            f"props largest per tile: {plan.densest_tile[1]} in tile {plan.densest_tile[0]}; "
+            f"most within {plan.peak_within[3]:g} m of a point: {plan.peak_within[0]}; "
+            f"forest grid {plan.forest_spacing_m} m",
+            f"props models {dict(plan.models_used)}",
+            f"props assets: {len(need['models'])} models, {len(need['txd'])} txd, "
+            f"{len(need['col'])} col; not in the slim base: {absent or 'none'}",
+            f"props not placed {dict(plan.rejected)}; {'; '.join(plan.notes)}",
+            "props times " + ", ".join(f"{k} {v:.1f} s" for k, v in times.items()),
+        ]
+    )
+    return plan, features, note
+
+
+def write_props(plan, heights, maps: Path) -> list[str]:
+    """Placement files of stock models (no IDE lines: the stock IDs are defined by the
+    kept generic IDE files), in files of their own so the terrain files' LOD indices
+    stay as they are."""
+    origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+    half = coords.CORE_HALF_M
+
+    def ground(x, y):
+        return terrain_height(
+            heights, SPACING, origin, np.clip(x, -half, half), np.clip(y, -half, half)
+        )
+
+    zs = gprops.ground_heights(plan.placements, ground)
+    insts = [
+        IplInst(p.model_id, p.model, 0, p.x, p.y, float(z), *quaternion_from_heading(p.heading))
+        for p, z in zip(plan.placements, zs, strict=True)
+    ]
+    names = []
+    for start in range(0, len(insts), PROPS_PER_IPL):
+        name = f"props{len(names):02d}.ipl"
+        write_ipl(insts[start : start + PROPS_PER_IPL], maps / name)
+        names.append(name)
+    return names
+
+
+def prop_shots(plan, features, graph, ground) -> list[str]:
+    """Street level along the residential street with the most trees and lamps, a
+    signalised junction, the edge of a wood from the nearest road, and a park or
+    cemetery. Locations come from the placements."""
+    shots = []
+    by_source: dict[str, list] = {}
+    for p in plan.placements:
+        by_source.setdefault(p.source, []).append(p)
+    if graph is not None:
+        best = None
+        for edge in graph.edges:
+            if edge.highway != "residential" or edge.bridge or edge.length < 60:
+                continue
+            here = [p for p in by_source.get(edge.id, ()) if p.rule in ("lamps", "street_trees")]
+            key = (len(here) / edge.length, edge.id)
+            if {p.rule for p in here} == {"lamps", "street_trees"} and (
+                best is None or key > best[0]
+            ):
+                best = (key, edge)
+        if best is not None:
+            pts = np.asarray(best[1].points)
+            a, b = pts[0] + (pts[-1] - pts[0]) * 0.15, pts[0] + (pts[-1] - pts[0]) * 0.85
+            shots.append(
+                f"props_street {a[0]:.1f} {a[1]:.1f} {ground(a[0], a[1]) + 1.8:.1f} "
+                f"{b[0]:.1f} {b[1]:.1f} {ground(b[0], b[1]) + 2.5:.1f}"
+            )
+        nodes = {n.id: n for n in graph.nodes}
+        lit = sorted(plan.signal_junctions, key=lambda n: (-len(by_source.get(n, ())), n))
+        if lit:
+            node = nodes[lit[0]]
+            edges = [e for e in graph.edges if node.id in (e.start, e.end) and e.for_vehicles]
+            edge = max(edges, key=lambda e: (e.length, e.id))
+            pts = np.asarray(edge.points if edge.end == node.id else edge.points[::-1])
+            d = pts[-1] - pts[0]
+            d = d / (np.hypot(*d) or 1.0)
+            cx, cy = node.x - d[0] * 35, node.y - d[1] * 35
+            shots.append(
+                f"props_junction {cx:.1f} {cy:.1f} {ground(cx, cy) + 4:.1f} "
+                f"{node.x:.1f} {node.y:.1f} {ground(node.x, node.y) + 2:.1f}"
+            )
+    forest = [p for p in plan.placements if p.rule == "forest" and p.value >= 0.8]
+    if forest:
+        xy = np.array([(p.x, p.y) for p in forest])
+        counts = [int((np.hypot(*(xy - xy[k]).T) < 50).sum()) for k in range(len(xy))]
+        k = max(range(len(xy)), key=lambda i: (counts[i], forest[i].id))
+        fx, fy = (float(v) for v in xy[k])
+        eye = None
+        if graph is not None:
+            pts = np.array([pt for e in graph.edges if e.for_vehicles for pt in e.points])
+            if pts.size:
+                d = np.hypot(pts[:, 0] - fx, pts[:, 1] - fy)
+                if d.min() < 200:
+                    ex, ey = (float(v) for v in pts[int(np.argmin(d))])
+                    away = np.array([ex - fx, ey - fy]) / max(float(d.min()), 1e-6)
+                    eye = (ex + float(away[0]) * 15, ey + float(away[1]) * 15)
+        if eye is None:
+            eye = (fx - 60.0, fy - 60.0)
+        shots.append(
+            f"props_wood_edge {eye[0]:.1f} {eye[1]:.1f} {ground(*eye) + 2:.1f} "
+            f"{fx:.1f} {fy:.1f} {ground(fx, fy) + 4:.1f}"
+        )
+    areas = {a.id: a for a in features.areas_of("park", "cemetery")}
+    planted = [(len(by_source.get(a, ())), a) for a in sorted(areas) if by_source.get(a)]
+    if planted:
+        _, area_id = max(planted)
+        spots = np.array([(p.x, p.y) for p in by_source[area_id]])
+        cx, cy = (float(v) for v in spots.mean(axis=0))
+        ex, ey = cx, cy - 45.0
+        shots.append(
+            f"props_{areas[area_id].kind} {ex:.1f} {ey:.1f} {ground(ex, ey) + 2:.1f} "
+            f"{cx:.1f} {cy:.1f} {ground(cx, cy) + 2:.1f}"
+        )
+    return shots
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build the real-terrain spike folder.")
     parser.add_argument("recipe", nargs="?", type=Path, default=DEFAULT_RECIPE)
@@ -470,6 +648,7 @@ def main() -> int:
     parser.add_argument("--no-paths", action="store_true", help="with --roads: no traffic paths")
     parser.add_argument("--water", action="store_true", help="rivers and lakes with carved beds")
     parser.add_argument("--buildings", action="store_true", help="extruded building footprints")
+    parser.add_argument("--props", action="store_true", help="trees and street furniture")
     parser.add_argument("--lod-distance", type=float, default=1500.0)
     parser.add_argument("--unlinked", action="store_true", help="stand-ins not linked as LODs")
     parser.add_argument(
@@ -577,6 +756,14 @@ def main() -> int:
                 f"{k} {v['triangles']} triangles in {v['tiles']} tiles" for k, v in stats.items()
             )
         )
+    prop_plan = None
+    prop_features = None
+    prop_note = "no props"
+    if args.props:
+        # After roads, water and buildings, on the final grid (before the datum).
+        prop_plan, prop_features, prop_note = build_props(
+            frame, extent, library, install, road_graph, building_set, water_bodies, real
+        )
     ring_real = None
     if args.ring_km > 0:
         ring_half = args.ring_km * 1000.0
@@ -588,6 +775,12 @@ def main() -> int:
     datum = lowest - DATUM_MARGIN
     heights = real - datum
     colours = shade_colours(heights)
+    if prop_features is not None:
+        weight = gprops.forest_weight(
+            prop_features, (-coords.CORE_HALF_M, -coords.CORE_HALF_M), SPACING, heights.shape
+        )[..., None]
+        tinted = colours.astype(np.float64) * np.array(CANOPY_TINT)
+        colours = np.clip(colours * (1 - weight) + tinted * weight, 0, 255).astype(np.uint8)
     if water is not None:
         colours[water.bed] = (np.array(RIVER_BED) * BRIGHTNESS).astype(np.uint8)
 
@@ -767,6 +960,8 @@ def main() -> int:
     if ring_insts:
         write_ipl(ring_insts, maps / "ring.ipl")
         ipl_names.append("ring.ipl")
+    if prop_plan is not None:
+        ipl_names += write_props(prop_plan, heights, maps)
     path_note = "no traffic paths"
     if road_graph is not None and not args.no_paths:
         # ModLoader takes nodes*.dat only from a folder named like the archive.
@@ -818,6 +1013,12 @@ def main() -> int:
         row_index = round((y + coords.CORE_HALF_M) / SPACING)
         return float(heights[row_index, col_index])
 
+    def ground_bilinear(x: float, y: float) -> float:
+        x = min(max(x, -coords.CORE_HALF_M), coords.CORE_HALF_M)
+        y = min(max(y, -coords.CORE_HALF_M), coords.CORE_HALF_M)
+        origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+        return float(terrain_height(heights, SPACING, origin, np.array([x]), np.array([y]))[0])
+
     start = (0.0, 0.0, ground(0.0, 0.0) + 1.5)
     script_dir = OUT / "data" / "script"
     script_dir.mkdir(parents=True)
@@ -866,6 +1067,9 @@ def main() -> int:
     water_shots: list[str] = []
     if water is not None and road_graph is not None and graded is not None:
         water_shots = river_shots(road_graph, graded, water, datum)
+    props_shots: list[str] = []
+    if prop_plan is not None:
+        props_shots = prop_shots(prop_plan, prop_features, road_graph, ground_bilinear)
     building_shots: list[str] = []
     if building_meshes is not None and building_meshes.standing:
         building_shots = building_shots_for(
@@ -887,6 +1091,7 @@ def main() -> int:
         *road_shots,
         *water_shots,
         *building_shots,
+        *props_shots,
         f"probe steep {steep_x:.0f} {steep_y:.0f} {ground(steep_x, steep_y) + 6:.0f}",
     ]
     SHOTS.write_text("\n".join(shots) + "\n", encoding="ascii", newline="\n")
@@ -900,6 +1105,7 @@ def main() -> int:
     print(road_note)
     print(water_note)
     print(building_note)
+    print(prop_note)
     if building_meshes is not None:
         print(
             "largest tiles (vertices, faces, tile): "

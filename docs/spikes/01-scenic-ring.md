@@ -5,7 +5,7 @@ Question: do LOD-only objects far outside the -3000..3000 box render?
 Builder: `tools/spikes/ring.py`. Unattended runner: `tools/spikes/run_unattended.py`.
 Background research: `research-ring-and-shops.md`.
 
-## Status
+## Status (superseded by "Result" below)
 
 The spike folder loads into a new game without crashing. Whether the markers are
 visible has not been looked at yet: that needs a person in the game.
@@ -43,27 +43,71 @@ visible has not been looked at yet: that needs a person in the game.
   accept the device dialog, start a new game with no input, and mute the game's
   audio. A normal launch unmutes it again.
 
-## First pictures (2026-11-24, unattended, camera 400 m above east Los Santos)
+## Result (2026-11-24, unattended runs, camera 400 m above east Los Santos)
 
-Taken with `run_unattended.py --shots tools/spikes/ring_shots.txt`. Pictures are in
-`local/shots/` (not committed).
+**Yes: scenery far outside the box renders on the stock 1.0 US exe with no limit
+adjuster, as long as the object's bounding rectangle touches the -3000..3000 box.**
+Markers at 5, 10 and 20 km were seen in the pictures. The 30 km one was not seen,
+most likely because it is almost fully fogged at a 32000 far clip; not yet confirmed.
 
-| Far clip (timecyc) | Fog start | City below | Markers |
-|---|---|---|---|
-| stock | stock | visible through normal haze | none visible (expected: they are beyond the stock far clip) |
-| 6000 | 5400 | almost completely washed out to the fog colour | none visible |
-| 32000 | 28800 | not captured: the game faulted while drawing (0x553969, null read) | none visible in the five shots taken before the fault |
+Pictures are in `local/shots/<label>/` (not committed). Each row is one run of
+`tools/spikes/shoot.sh <label> <options>`.
 
-So far no marker has been seen in any configuration, and raising the far clip through
-timecyc.dat makes the ordinary scene worse, not better. It is not yet known whether
-the markers fail to render because of the far clip handling, the 40000 draw distance,
-the vertex-colour-only models, or the placement. None of the models has been confirmed
-to render at all, even close up.
+| Label | What was placed | Draw dist. | Far clip | Seen |
+|---|---|---|---|---|
+| near-dd299 | T at 0.4, 1, 2 km | 299 | stock | nothing (draw distance shorter than the camera distance) |
+| near-dd1500 | T at 0.3, 0.6, 1 km | 1500 | stock | 0.3 and 0.6 km. First proof the generated DFFs render |
+| far3000-stockfog | T at 0.6, 1.5, 2.5 km | 5000 | 3000 | 1.5 and 2.5 km not drawn (wholly outside the box) |
+| ctl-true-dd5000-far3000 | T at 0.3, 0.6 km | 5000 | 3000 | both |
+| ctl-edge-dd1500 | E at 0.3, 0.6 km | 1500 | stock | both |
+| edge-extent-1.5 | E at 0.3, 0.6, 1, 1.5 km | 5000 | 3000 | all four, including the two outside the box |
+| far3000-edge | E at 0.6, 1.5, 2.5 km | 5000 | 3000 | nothing: every part of the mesh was outside the box |
+| edge-2.5-far6000 | same | 8000 | 6000 | nothing, so it was not the far clip |
+| edge-30km-far32000 | E at 5, 10, 20, 30 km, bounds stretched to the object position | 40000 | 32000 | 5, 10 and 20 km; then a fault on the city view |
+
+T = one object per marker at its true position. E = one object anchored at
+(2900, -1700), just inside the box, whose mesh holds all the markers.
+
+### What decides whether an object is drawn
+
+- The bounding rectangle (from the collision bounds we write) must overlap the box.
+  An object placed inside the box whose mesh and bounds are wholly outside is not
+  drawn; an object whose bounds merely straddle the edge is drawn in full, however
+  far its mesh reaches. This matches the reading of the reverse-engineered source in
+  the research notes (bounds are clamped into the edge sectors; no overlap, no sector).
+- The collision bounds do not have to match the mesh. Stretching them to include the
+  object's own position was enough.
+- A wholly outside object (variant T beyond the edge) is never drawn.
+- Draw distance must exceed the distance to the camera, as usual. 40000 works.
+- The far clip comes from timecyc.dat and 32000 is accepted.
+
+### Consequences for the design
+
+- Ring tiles need no limit adjuster and no world-size patch for rendering. Each ring
+  tile is placed at a point just inside the box edge with its mesh offset outward and
+  its bounds covering that point.
+- The far clip is global, so a long far clip also applies to the core map. On the stock
+  map at 6000 the far city shows holes where the stock low-detail models stop, and at
+  32000 the game faulted when the camera faced the city (0x553969, null read while
+  drawing; probably one of the visible-object lists overflowing). A generated map has
+  far fewer objects, but preflight should treat far clip times object density as a
+  budget, and the fault needs reproducing on an empty world.
+- Fog decides how visible the ring is. With the stock fog start (about 100) and a
+  32000 far clip, 10 km is clearly visible, 20 km faint, 30 km not seen.
+- The sea outside the box is not drawn to the horizon; it ends in a visible slab edge.
+  Spike 2 (hidden ocean) should look at this.
+
+### Not looked at yet
+
+- The 30 km marker with a later fog start.
+- Depth precision (z-fighting) at range, flicker and popping while moving, frame time.
+- Vertex colours come out washed towards white; the red, yellow and green of the
+  markers are barely distinguishable. Probably lighting on top of prelit colours.
 
 ## Still to do
 
-- Confirm the generated models render at all: place one marker a few hundred metres
-  from the camera, inside the box, with a normal draw distance.
-- Then move it outward step by step, and vary far clip, fog start and draw distance
-  one at a time.
-- Work out why a larger timecyc far clip fogs the whole scene.
+- Fog start sweep to bring 20 and 30 km in.
+- Fix the washed-out vertex colours.
+- Repeat on an empty world once the minimal gta.dat exists, including the far clip
+  32000 fault.
+- A person in the game to judge popping and flicker while moving.

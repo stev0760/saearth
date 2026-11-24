@@ -288,3 +288,10 @@ The four main arrays sit end to end in memory (0xB745D8, 0xB74830, 0xB748F8, 0xB
 - Whether the work copy's exe is the HOODLUM build (size matches; not hashed).
 - Hard-coded model ID ranges (peds, cars, weapons) were not re-verified here; earlier research measured IDs up to 18630 in use.
 - The binary IPL file format was not re-read here; only the stock loading mechanism is confirmed from `IplStore.cpp`.
+
+## Owner's note on distribution (2026-11-24)
+
+On the takedown risk recorded above: this project ships a tool, not a map. Each user
+builds their own map locally from their own game files and from open map data, and
+shares recipes, never built maps. That is the position the project rules already
+enforce (no game assets in the repo or in releases).

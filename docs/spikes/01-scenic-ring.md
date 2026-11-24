@@ -97,16 +97,31 @@ T = one object per marker at its true position. E = one object anchored at
 - The sea outside the box is not drawn to the horizon; it ends in a visible slab edge.
   Spike 2 (hidden ocean) should look at this.
 
+### Fog and the practical reach (far clip 32000, markers at 5 to 30 km)
+
+| Label | timecyc fog start | Seen |
+|---|---|---|
+| edge-30km-far32000 | stock (about 100) | 5, 10, 20 km clear; 30 km not seen |
+| edge-30km-fog1 | 1 | same as stock |
+| edge-30km-fog16000 | 16000 | everything much fainter: 10 km is a bare outline, nearby docks hazed |
+
+- The fog start column does not push fog away when raised; larger values gave more
+  haze. Keep it at stock-like small values.
+- The far clip is a 16-bit value, so 32767 is the ceiling. A marker centred at 30 km
+  was never seen. Treat about 20 km as the practical visible reach of ring geometry;
+  beyond that the panorama has to carry the view. This affects the `ring_km` values
+  in the golden recipes (25 and 30).
+- Haze toward the far clip is not a defect for scenery: distant ridges fading into
+  the sky colour is what the real thing looks like.
+
 ### Not looked at yet
 
-- The 30 km marker with a later fog start.
 - Depth precision (z-fighting) at range, flicker and popping while moving, frame time.
 - Vertex colours come out washed towards white; the red, yellow and green of the
   markers are barely distinguishable. Probably lighting on top of prelit colours.
 
 ## Still to do
 
-- Fog start sweep to bring 20 and 30 km in.
 - Fix the washed-out vertex colours.
 - Repeat on an empty world once the minimal gta.dat exists, including the far clip
   32000 fault.

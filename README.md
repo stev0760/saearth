@@ -3,8 +3,10 @@
 Turn a real-world area into a playable sandbox map for the original San Andreas on PC,
 built from your own copy of the game.
 
-Status: early scaffolding. Nothing here builds a map yet. See `docs/HANDOFF.md` for the
-plan and `docs/decisions/` for what has been decided so far.
+Status: viability study. A test town (Lock Haven, PA) runs in the stock game with real
+terrain, roads, traffic, pedestrians, a river and buildings, assembled by development
+scripts. There is no release and no end-user workflow yet. See `docs/STATUS.md` for
+what works and what does not, and `docs/HANDOFF.md` for the original plan.
 
 This project contains code only. It ships no game files and never modifies your game
 install: maps are built into a separate work copy.

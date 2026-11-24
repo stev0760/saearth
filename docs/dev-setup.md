@@ -63,7 +63,50 @@ Write the result up in `docs/spikes/`.
 
 ## 6. Runtime plugin (Windows)
 
-See `plugin/README.md`.
+See `plugin/README.md`. Build and install it into the work copy with
+`python tools/dev.py plugin --install`. Besides its log, it provides:
+
+- crash logging: every fatal fault is written to `saearth-runtime.log` in the work
+  copy with its address, registers and a rough call trail;
+- an unattended test mode, switched on by a file named `saearth-autostart` next to
+  the game executable: it accepts the game's device dialog, starts a new game with
+  no input, mutes the game, and, if `saearth-shots.txt` is present, moves a camera
+  through the listed positions, saves a screenshot at each and can drop the player
+  to test collision. A normal launch unmutes the game again.
+
+## 7. Building and running the test map (Windows)
+
+The test map is assembled by `tools/spikes/realterrain.py`. It needs the slim base
+archive in the work copy, built once from your own game files:
+
+    python tools/dev.py py tools/spikes/baseimg.py
+
+Then build, install, run unattended and collect pictures in one step:
+
+    bash tools/spikes/shoot.sh realterrain my-run --lod-col \
+        --lod-tiles "$(cat local/spikes/lod-tiles.txt)" \
+        --ring-km 20 --far-clip 22000 --roads --water --buildings
+
+`local/spikes/lod-tiles.txt` lists every tile index except 552 (a known problem: see
+`docs/spikes/03-real-terrain.md`). Create it with:
+
+    python -c "print(','.join(str(i) for i in range(576) if i != 552))" > local/spikes/lod-tiles.txt
+
+Pictures land in `local/shots/my-run/`. To play it yourself afterwards:
+
+    python tools/dev.py workcopy launch
+
+and start a New Game. Saved games do not carry over between builds.
+
+The first build downloads elevation and map data into `local/library/cache`. The map
+data comes from the public Overpass service, which is often busy; later builds read
+the cache.
+
+## 8. Stock model catalogue
+
+    python tools/dev.py py -c "from saearth.api import REGISTRY, EngineContext; from saearth.config import Config; print(REGISTRY.call(EngineContext(Config.from_env()), 'build_catalog'))"
+
+indexes the models in your install into `local/library/catalog` (about a minute).
 
 ## Tools in `local/tools/` on the first dev machine
 
@@ -71,3 +114,6 @@ See `plugin/README.md`.
 |---|---|---|---|
 | plugin-sdk | commit 15f15b6 (2026-09-08) | https://github.com/DK22Pac/plugin-sdk | zlib |
 | ModLoader | v0.3.10 | https://github.com/thelink2012/modloader | MIT |
+
+`local/reference/` holds read-only checkouts used for research (BeamNG.Earth and the
+owner's Brick Island Stories). Neither is a dependency.

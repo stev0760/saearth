@@ -1,5 +1,19 @@
 # Spikes
 
+| File | Question | Answer |
+|---|---|---|
+| `01-scenic-ring.md` | Does scenery outside the world box render? | Yes, when its bounds touch the box; about 20 km reach |
+| `02-empty-world.md` | Can the stock map be removed and replaced? | Yes; recipe recorded |
+| `03-real-terrain.md` | Does real terrain run in game? | Yes; needs a slim base archive; one corner tile unexplained |
+| `04-generated-paths.md` | Do generated path files make traffic drive? | Yes |
+| `05-water.md` | Can rivers and lakes be real water? | Yes, inside the stock water limits |
+| `06-buildings.md` | Extruded buildings on terrain | Works; data coverage and looks are the limits |
+| `rwfury-audit.md` | What does the rwfury library really read and write? | See file; path files now use our own codec |
+| `research-ring-and-shops.md` | Early research for spikes 1 and 3 | Partly superseded by the spikes above |
+
+Not run yet from the handoff's list: spike 3 (stock shop scripts behind new doors) and
+the kit-bashed building half of spike 5.
+
 One write-up per phase 0 spike, with what was tried, what was seen in game, and what it means for the design. See `docs/HANDOFF.md` section 7 for the list.
 
 ## Harness check (2026-11-23)

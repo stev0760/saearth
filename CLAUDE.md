@@ -2,8 +2,11 @@
 
 Desktop tool that turns a real-world area (up to 6 x 6 km) into a sandbox map for the
 original San Andreas (PC, v1.0 US exe), built from the user's own install.
-Working title `sa-earth`, CLI `saearth`. Background and roadmap: `docs/HANDOFF.md`.
-Decisions: `docs/decisions/`. Spike results: `docs/spikes/`.
+Working title `sa-earth`, CLI `saearth`.
+
+Read `docs/STATUS.md` first: it says what works today and where the details are.
+Original plan: `docs/HANDOFF.md`. Decisions: `docs/decisions/`. Experiment results:
+`docs/spikes/`. Research: `docs/research/`.
 
 ## Rules that must not be broken
 
@@ -40,8 +43,11 @@ If the handoff and the design doc disagree, ask.
 - `plugin/` C++ ASI runtime plugin (plugin-sdk, 32-bit MSVC). Windows only.
 - `data/` curated tags and presets (names and tags only, no assets).
 - `recipes/` the seven golden recipes.
-- `tools/` dev scripts. `local/` is untracked: downloaded mod tools, the game work copy,
-  the dev library, spike folders.
+- `tools/` dev scripts. `tools/spikes/` holds the scripts that assemble test maps
+  (`realterrain.py` builds the Lock Haven test map) and the unattended game runner.
+  Map assembly still lives there; moving it into the engine is planned work.
+- `local/` is untracked: downloaded mod tools, the game work copy, the dev library and
+  its caches, built spike folders, screenshots, reference checkouts.
 
 ## Commands
 
@@ -56,8 +62,17 @@ everything else inside `.venv` (Python 3.12).
     python tools/dev.py app web          UI in a browser against a dev engine
     python tools/dev.py app dev          desktop app (needs Rust)
     python tools/dev.py app check        type-check the UI
+    python tools/dev.py py <script>      run a Python script inside .venv
     python tools/dev.py workcopy status  game work copy and spike harness (Windows)
-    python tools/dev.py plugin           build the ASI plugin (Windows)
+    python tools/dev.py plugin --install build the ASI plugin into the work copy (Windows)
+
+Building and running the Lock Haven test map (Windows, see `docs/dev-setup.md`):
+
+    python tools/dev.py py tools/spikes/baseimg.py        once: slim base archive
+    bash tools/spikes/shoot.sh realterrain <label> <options>
+
+`shoot.sh` builds the map, installs it in the work copy, runs the game unattended and
+muted, and copies screenshots to `local/shots/<label>/`.
 
 Dev tasks default `SAEARTH_LIBRARY` to `local/library` and `SAEARTH_WORK_COPY` to
 `local/work-copy`; `local/dev.env` holds `SAEARTH_SA_INSTALL`.
@@ -70,3 +85,12 @@ Dev tasks default `SAEARTH_LIBRARY` to `local/library` and `SAEARTH_WORK_COPY` t
   `saearth/api/`, then exposed by name in the front doors.
 - Every writer gets a round-trip test (write, read back, compare).
 - Run `python tools/dev.py check` before committing.
+- Launch the game unattended only through `tools/spikes/run_unattended.py` (or
+  `shoot.sh`), which mutes it. Plain `workcopy launch` is for a person at the machine.
+- A game crash leaves the faulting address in `saearth-runtime.log` and a dump in
+  `modloader/modloader.log`, both in the work copy. Read them before guessing.
+- Write each in-game finding into `docs/spikes/` with what was run and what was seen.
+  Say plainly what was tested in game and what was only read or inferred.
+- Fetch stages are offline-testable: one replaceable network function, cached results,
+  tests that need the network or the game files skip unless asked for
+  (`SAEARTH_NETWORK_TESTS`, `SAEARTH_SA_INSTALL`).

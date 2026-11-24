@@ -66,9 +66,9 @@ FOREST = (50, 90, 50)
 ROCK = (120, 115, 105)
 
 
-def shade_colours(heights: np.ndarray) -> np.ndarray:
+def shade_colours(heights: np.ndarray, spacing: float = SPACING) -> np.ndarray:
     """An RGB colour per height sample: slope picks the land cover, the sun shades it."""
-    dz_dy, dz_dx = np.gradient(heights.astype(np.float64), SPACING)
+    dz_dy, dz_dx = np.gradient(heights.astype(np.float64), spacing)
     normal = np.stack([-dz_dx, -dz_dy, np.ones_like(dz_dx)], axis=-1)
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
     light = np.clip(normal @ np.array(SUN), 0.0, 1.0)
@@ -114,6 +114,85 @@ def grid_mesh(
     return TriMesh(positions=positions, triangles=triangles, colors=vertex_colours)
 
 
+RING_SPACING = 250.0  # sample spacing of the ring height grid
+RING_INNER_KM = 9.0  # the inner band reaches this far; the outer band starts here
+RING_OUTER_STRIDE = 4  # the outer band uses every fourth sample (1 km)
+
+
+def band_mesh(
+    heights: np.ndarray,
+    colours: np.ndarray,
+    half_extent: float,
+    stride: int,
+    hole: float,
+    reach: float,
+    sink: float,
+    z_origin: float,
+) -> TriMesh:
+    """A square band of terrain between the hole and the reach, as one mesh centred on
+    the map origin. Vertices on the inner edge are sunk a little so the finer terrain
+    inside sits on top instead of leaving cracks."""
+    step = RING_SPACING * stride
+    count = round(2 * reach / step)
+    first = round((half_extent - reach) / RING_SPACING)
+    index: dict[tuple[int, int], int] = {}
+    positions = []
+    vertex_colours = []
+    triangles = []
+
+    def vertex(i: int, j: int) -> int:
+        key = (i, j)
+        if key not in index:
+            x = -reach + j * step
+            y = -reach + i * step
+            row = first + i * stride
+            col = first + j * stride
+            z = float(heights[row, col])
+            if max(abs(x), abs(y)) <= hole + 1e-6:
+                z -= sink
+            index[key] = len(positions)
+            positions.append((x, y, z - z_origin))
+            r, g, b = (int(value) for value in colours[row, col])
+            vertex_colours.append((r, g, b, 255))
+        return index[key]
+
+    for i in range(count):
+        for j in range(count):
+            x0 = -reach + j * step
+            y0 = -reach + i * step
+            inside = (
+                x0 >= -hole - 1e-6
+                and x0 + step <= hole + 1e-6
+                and y0 >= -hole - 1e-6
+                and y0 + step <= hole + 1e-6
+            )
+            if inside:
+                continue
+            a = vertex(i, j)
+            b = vertex(i, j + 1)
+            c = vertex(i + 1, j)
+            d = vertex(i + 1, j + 1)
+            triangles += [(a, b, d), (a, d, c)]
+    return TriMesh(positions=positions, triangles=triangles, colors=vertex_colours)
+
+
+def whole_bounds(name: str, mesh: TriMesh) -> ColModel:
+    """Bounds-only collision entry covering the whole mesh."""
+    xs, ys, zs = zip(*mesh.positions, strict=True)
+    lo = (min(xs), min(ys), min(zs))
+    hi = (max(xs), max(ys), max(zs))
+    centre = tuple((a + b) / 2 for a, b in zip(lo, hi, strict=True))
+    radius = max(math.dist(centre, p) for p in mesh.positions) + 1.0
+    return ColModel(
+        name=name,
+        model_id=0,
+        version=3,
+        bounds=ColBounds(center=centre, radius=radius, min=lo, max=hi),
+        vertices=[],
+        faces=[],
+    )
+
+
 def bounds_only(
     name: str, mesh: TriMesh, origin: tuple[float, float, float], inset: float
 ) -> ColModel:
@@ -151,6 +230,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Build the real-terrain spike folder.")
     parser.add_argument("recipe", nargs="?", type=Path, default=DEFAULT_RECIPE)
     parser.add_argument("--far-clip", type=float, default=3000.0)
+    parser.add_argument("--ring-km", type=float, default=0.0, help="scenic ring reach, 0 for none")
     parser.add_argument("--lod-distance", type=float, default=1500.0)
     parser.add_argument("--unlinked", action="store_true", help="stand-ins not linked as LODs")
     parser.add_argument(
@@ -176,7 +256,15 @@ def main() -> int:
     extent = (-coords.CORE_HALF_M, coords.CORE_HALF_M)
     dem = fetch_dem(Path(library) / "cache", *grid_bbox(frame, extent))
     real = sample_heights(frame, dem, extent, SPACING)
-    datum = float(real.min()) - DATUM_MARGIN
+    ring_real = None
+    if args.ring_km > 0:
+        ring_half = args.ring_km * 1000.0
+        ring_extent = (-ring_half, ring_half)
+        ring_dem = fetch_dem(Path(library) / "cache", *grid_bbox(frame, ring_extent))
+        ring_real = sample_heights(frame, ring_dem, ring_extent, RING_SPACING)
+    # The datum rule from the design: lowest ring terrain minus 20 m (no coast here).
+    lowest = float(real.min()) if ring_real is None else float(min(real.min(), ring_real.min()))
+    datum = lowest - DATUM_MARGIN
     heights = real - datum
     colours = shade_colours(heights)
 
@@ -256,6 +344,37 @@ def main() -> int:
                 IplInst(lod_id, lod_name, 0, *origin, 0.0, 0.0, 0.0, 1.0),
             )
         )
+    ring_note = "no ring"
+    ring_insts: list[IplInst] = []
+    if ring_real is not None:
+        ring_heights = ring_real - datum
+        ring_colours = shade_colours(ring_heights, RING_SPACING)
+        ring_half = args.ring_km * 1000.0
+        inner_reach = min(RING_INNER_KM * 1000.0, ring_half)
+        z_origin = float(ring_heights.mean())
+        bands = [("LODsaeringa", 1, coords.CORE_HALF_M, inner_reach, 6.0)]
+        if ring_half > inner_reach:
+            bands.append(("LODsaeringb", RING_OUTER_STRIDE, inner_reach, ring_half, 20.0))
+        ring_id = FIRST_ID + 2 * tile_count
+        for band_name, stride, hole, reach, sink in bands:
+            mesh = band_mesh(
+                ring_heights, ring_colours, ring_half, stride, hole, reach, sink, z_origin
+            )
+            write_dff(
+                mesh, models / f"{band_name}.dff", model_name=band_name, ambient=0.0, diffuse=0.0
+            )
+            col.models.append(whole_bounds(band_name, mesh))
+            ide_lines.append(f"{ring_id}, {band_name}, {STOCK_TXD}, 40000, 0")
+            # Placed at the map centre: its bounds surround the box, which is what
+            # makes the game draw it (see docs/spikes/01-scenic-ring.md).
+            ring_insts.append(
+                IplInst(ring_id, band_name, 0, 0.0, 0.0, z_origin, 0.0, 0.0, 0.0, 1.0)
+            )
+            ring_id += 1
+        ring_note = (
+            f"ring to {args.ring_km:g} km in {len(bands)} objects, "
+            f"ring Z {ring_heights.min():.0f}..{ring_heights.max():.0f}"
+        )
     ide_lines.append("end")
     (maps / "terrain.ide").write_text("\n".join(ide_lines) + "\n", encoding="ascii", newline="\n")
     # A placement file lists its stand-ins first; a tile names its stand-in by its
@@ -278,6 +397,9 @@ def main() -> int:
         write_ipl(lines, maps / ipl_name)
         ipl_names.append(ipl_name)
     (maps / "terrain.col").write_bytes(col.to_bytes())
+    if ring_insts:
+        write_ipl(ring_insts, maps / "ring.ipl")
+        ipl_names.append("ring.ipl")
 
     # Needs the slim base archive (tools/spikes/baseimg.py) installed in the work copy:
     # with it the exterior IDE lines can go, which frees the static-object store, and
@@ -324,6 +446,10 @@ def main() -> int:
         f"south 0 0 {eye:.0f} 0 -2500 {eye - 60:.0f}",
         f"west 0 0 {eye:.0f} -2500 0 {eye - 60:.0f}",
         f"probe centre 0 0 {ground(0, 0) + 6:.0f}",
+        f"high_north 0 -1500 {top + 600:.0f} 0 6000 {top:.0f}",
+        f"high_east -1500 0 {top + 600:.0f} 6000 0 {top:.0f}",
+        f"high_south 0 1500 {top + 600:.0f} 0 -6000 {top:.0f}",
+        f"high_west 1500 0 {top + 600:.0f} -6000 0 {top:.0f}",
         f"probe steep {steep_x:.0f} {steep_y:.0f} {ground(steep_x, steep_y) + 6:.0f}",
     ]
     SHOTS.write_text("\n".join(shots) + "\n", encoding="ascii", newline="\n")
@@ -333,6 +459,7 @@ def main() -> int:
         f"{recipe.name}: real elevation {real.min():.1f}..{real.max():.1f} m, datum {datum:.1f}, "
         f"game Z {heights.min():.1f}..{heights.max():.1f}; {tile_count} tiles + {tile_count} LODs"
     )
+    print(ring_note)
     print(
         f"{len(stock)} stock gta.dat lines kept; "
         f"far clip {args.far_clip:g}; start {start[0]:.0f}, {start[1]:.0f}, {start[2]:.1f}; "

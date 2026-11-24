@@ -63,3 +63,27 @@ worked, 576 did not; the 64 farthest alone did not; then one corner at a time.
 - Roads and buildings from Overture, then paths.
 - Move the base archive, tile building and gta.dat filtering out of tools/spikes and
   into the engine's build stage.
+
+## Scenic ring from the same data (added later the same day)
+
+`realterrain.py --ring-km 20 --far-clip 22000` adds the ring as two long-range objects
+placed at the map centre:
+
+| Object | Covers | Sample spacing | Inner edge sunk by |
+|---|---|---|---|
+| `LODsaeringa` | 3 to 9 km | 250 m | 6 m |
+| `LODsaeringb` | 9 to 20 km | 1 km | 20 m |
+
+Each is one vertex-coloured mesh with a bounds-only collision entry and a 40000 draw
+distance. Because the band surrounds the box, its bounds overlap it and the game draws
+it, as the ring spike predicted. Run `lh-ring20` loaded and ran cleanly; from the
+valley floor the ridge south of town fills the horizon.
+
+- The datum now follows the design rule (lowest ring terrain minus 20 m): 134.0 for
+  Lock Haven, giving core Z 29.5 to 387.7 and ring Z 20 to 588.
+- This is two objects, not the roughly 150 ring tiles the design estimated. Whether
+  tiles are needed at all depends on frame time and culling, not measured yet.
+- Pictures taken from a fixed camera more than about 600 m up came back as plain sky,
+  with or without the ring. Not understood yet; lower viewpoints are fine.
+- Cracks between the 25 m core tiles and the 250 m ring are hidden only by sinking the
+  ring's inner edge. Proper shared edges or skirts are still to do.

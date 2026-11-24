@@ -45,8 +45,13 @@ annulus ((18^2 - 6^2) / 4 and (54^2 - 18^2) / 36). Note for the ring stage: thos
 bands only tile evenly when the reach is 9 or 27 km, so a recipe's `ring_km` (15, 25,
 30 in the golden recipes) will need a rule for how it maps onto tile bands.
 
-## Not verified yet
+## Verified (2026-11-24, Windows, Rust 1.100)
 
-The Rust shell has not been compiled: Rust was not installed on the dev machine when
-this was written. The UI, the engine and their connection were verified in browser
-mode.
+- The Rust shell compiles without warnings and `python tools/dev.py app dev` opens
+  the app window.
+- The shell started the engine as a child process, and the UI held an open WebSocket
+  connection to it, which means the per-launch token was accepted.
+- Killing the app process made the engine exit on its own within a few seconds.
+
+Not checked yet: a release build (`tauri build`), which waits on the PyInstaller
+sidecar, and anything on Linux.

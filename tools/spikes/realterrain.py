@@ -32,10 +32,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emptyworld
 import ring
 from saearth.fetch.dem import fetch_dem
+from saearth.fetch.roads import fetch_roads, roads_bbox
+from saearth.generate import pathnodes
 from saearth.generate.heightgrid import grid_bbox, sample_heights
+from saearth.generate.roads import (
+    build_road_meshes,
+    clean_graph,
+    grade_terrain,
+    terrain_height,
+)
 from saearth.library import Recipe
 from saearth.model import coords
 from saearth.model.coords import LocalFrame
+from saearth.model.roadgraph import build_graph
 from saearth.scm.minimal import write_minimal_scm
 from saearth.writers.col import build_col_model
 from saearth.writers.dff import write_dff
@@ -52,9 +61,9 @@ DEFAULT_RECIPE = ROOT / "recipes" / "lock-haven-pa.json"
 
 FIRST_ID = 18631
 STOCK_TXD = "lodlawnland"
-SPACING = 25.0  # metres between height samples
+SPACING = 12.5  # metres between height samples (finer than the data, so roads fit)
 STEPS = int(coords.TILE_M / SPACING)  # quads per tile side
-LOD_STRIDE = 5  # the stand-in uses every fifth sample
+LOD_STRIDE = 10  # the stand-in uses every tenth sample
 DATUM_MARGIN = 20.0
 
 # Light direction for the baked shading: from the north-west, 45 degrees up.
@@ -193,6 +202,104 @@ def whole_bounds(name: str, mesh: TriMesh) -> ColModel:
     )
 
 
+ROAD_CLASS = {
+    "motorway": pathnodes.RoadClass.HIGHWAY,
+    "motorway_link": pathnodes.RoadClass.HIGHWAY,
+    "trunk": pathnodes.RoadClass.HIGHWAY,
+    "trunk_link": pathnodes.RoadClass.HIGHWAY,
+    "primary": pathnodes.RoadClass.MAJOR,
+    "primary_link": pathnodes.RoadClass.MAJOR,
+    "secondary": pathnodes.RoadClass.MAJOR,
+    "secondary_link": pathnodes.RoadClass.MAJOR,
+    "tertiary": pathnodes.RoadClass.MINOR,
+    "tertiary_link": pathnodes.RoadClass.MINOR,
+    "unclassified": pathnodes.RoadClass.MINOR,
+    "service": pathnodes.RoadClass.SERVICE,
+    "track": pathnodes.RoadClass.TRACK,
+}
+# Road classes that get traffic paths. Driveways, parking aisles and tracks are drawn
+# but cars are not routed along them in this first test.
+TRAFFIC_CLASSES = frozenset(ROAD_CLASS) - {"service", "track"} | {"residential", "living_street"}
+
+
+def merge_meshes(parts: list[TriMesh]) -> TriMesh:
+    """One vertex-coloured mesh from several."""
+    positions: list = []
+    triangles: list = []
+    colours: list = []
+    for part in parts:
+        base = len(positions)
+        positions.extend(part.positions)
+        colours.extend(part.colors or [])
+        triangles.extend((a + base, b + base, c + base) for a, b, c in part.triangles)
+    return TriMesh(positions=positions, triangles=triangles, colors=colours)
+
+
+def path_graph(graph, graded, heights, datum: float) -> pathnodes.PathGraph:
+    """The engine road graph as the path compiler's input, with heights in game Z."""
+    ids = {node.id: number for number, node in enumerate(graph.nodes)}
+    lookup = {node.id: node for node in graph.nodes}
+    origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+
+    def ground(x: float, y: float) -> float:
+        x = min(max(x, -coords.CORE_HALF_M), coords.CORE_HALF_M)
+        y = min(max(y, -coords.CORE_HALF_M), coords.CORE_HALF_M)
+        z = terrain_height(heights, SPACING, origin, np.array([x]), np.array([y]))
+        return float(np.asarray(z).ravel()[0]) - datum
+
+    vehicle_nodes: dict[int, pathnodes.GraphNode] = {}
+    vehicle_edges = []
+    ped_nodes: dict[int, pathnodes.GraphNode] = {}
+    ped_edges = []
+
+    def node_for(store: dict, node_id: str, z: float | None) -> int:
+        number = ids[node_id]
+        if number not in store:
+            node = lookup[node_id]
+            store[number] = pathnodes.GraphNode(
+                node.x, node.y, ground(node.x, node.y) if z is None else z
+            )
+        return number
+
+    for edge in graph.edges:
+        if edge.for_vehicles and edge.highway in TRAFFIC_CLASSES and not edge.tunnel:
+            profile = graded.profiles.get(edge.id)
+            if profile is None:
+                continue
+            zs = [float(z) - datum for z in profile.z]
+            a = node_for(vehicle_nodes, edge.start, zs[0])
+            b = node_for(vehicle_nodes, edge.end, zs[-1])
+            if a == b:
+                continue
+            interior = tuple(
+                (float(x), float(y), z)
+                for (x, y), z in zip(profile.xy[1:-1], zs[1:-1], strict=True)
+            )
+            vehicle_edges.append(
+                pathnodes.VehicleEdge(
+                    a,
+                    b,
+                    points=interior,
+                    lanes_forward=max(edge.lanes_forward, 0),
+                    lanes_backward=0 if edge.oneway else max(edge.lanes_backward, 0),
+                    width=float(edge.width_m),
+                    road_class=ROAD_CLASS.get(edge.highway, pathnodes.RoadClass.LOCAL),
+                    bridge=edge.bridge,
+                )
+            )
+        if edge.mode == "pedestrian" and not edge.tunnel and not edge.bridge:
+            a = node_for(ped_nodes, edge.start, None)
+            b = node_for(ped_nodes, edge.end, None)
+            if a == b:
+                continue
+            interior = tuple((float(x), float(y), ground(x, y)) for x, y in edge.points[1:-1])
+            ped_edges.append(pathnodes.PedEdge(a, b, points=interior, width=float(edge.width_m)))
+    return pathnodes.PathGraph(
+        vehicle=pathnodes.RoadGraph(nodes=vehicle_nodes, edges=vehicle_edges),
+        ped=pathnodes.PedGraph(nodes=ped_nodes, edges=ped_edges),
+    )
+
+
 def bounds_only(
     name: str, mesh: TriMesh, origin: tuple[float, float, float], inset: float
 ) -> ColModel:
@@ -231,6 +338,8 @@ def main() -> int:
     parser.add_argument("recipe", nargs="?", type=Path, default=DEFAULT_RECIPE)
     parser.add_argument("--far-clip", type=float, default=3000.0)
     parser.add_argument("--ring-km", type=float, default=0.0, help="scenic ring reach, 0 for none")
+    parser.add_argument("--roads", action="store_true", help="grade, draw and path the roads")
+    parser.add_argument("--no-paths", action="store_true", help="with --roads: no traffic paths")
     parser.add_argument("--lod-distance", type=float, default=1500.0)
     parser.add_argument("--unlinked", action="store_true", help="stand-ins not linked as LODs")
     parser.add_argument(
@@ -256,6 +365,24 @@ def main() -> int:
     extent = (-coords.CORE_HALF_M, coords.CORE_HALF_M)
     dem = fetch_dem(Path(library) / "cache", *grid_bbox(frame, extent))
     real = sample_heights(frame, dem, extent, SPACING)
+    road_graph = None
+    graded = None
+    road_meshes = None
+    road_note = "no roads"
+    if args.roads:
+        cache = Path(library) / "cache"
+        raw = fetch_roads(cache, *roads_bbox(frame, extent)).raw
+        road_graph = clean_graph(build_graph(raw, frame, extent).graph).graph
+        graded = grade_terrain(
+            real, SPACING, (-coords.CORE_HALF_M, -coords.CORE_HALF_M), road_graph
+        )
+        real = graded.heights
+        road_meshes = build_road_meshes(road_graph, graded)
+        road_note = (
+            f"roads: {len(road_graph.edges)} edges, {len(road_meshes.tiles)} tiles with road "
+            f"surface, grading moved ground by up to +{graded.max_raise_m:.1f} / "
+            f"-{graded.max_cut_m:.1f} m"
+        )
     ring_real = None
     if args.ring_km > 0:
         ring_half = args.ring_km * 1000.0
@@ -310,6 +437,20 @@ def main() -> int:
         name = f"sae_t{index:03d}"
         lod_name = f"LODsae{index:03d}"
         mesh = grid_mesh(heights, colours, row0, col0, 1, origin)
+        if road_meshes is not None and index in road_meshes.tiles:
+            # Road surface joins the tile's own model and collision: no extra objects.
+            fields = road_meshes.tiles[index].trimesh_fields(
+                (origin[0], origin[1], origin[2] + datum)
+            )
+            road = TriMesh(
+                positions=fields["positions"],
+                triangles=fields["triangles"],
+                colors=[
+                    (int(r * BRIGHTNESS), int(g * BRIGHTNESS), int(b * BRIGHTNESS), a)
+                    for r, g, b, a in fields["colors"]
+                ],
+            )
+            mesh = merge_meshes([mesh, road])
         lod_mesh = grid_mesh(heights, colours, row0, col0, LOD_STRIDE, origin)
         write_dff(mesh, models / f"{name}.dff", model_name=name, ambient=0.0, diffuse=0.0)
         reach = None
@@ -400,6 +541,19 @@ def main() -> int:
     if ring_insts:
         write_ipl(ring_insts, maps / "ring.ipl")
         ipl_names.append("ring.ipl")
+    path_note = "no traffic paths"
+    if road_graph is not None and not args.no_paths:
+        # ModLoader takes nodes*.dat only from a folder named like the archive.
+        nodes_dir = OUT / "gta3.img"
+        nodes_dir.mkdir()
+        compiled = pathnodes.compile_paths(path_graph(road_graph, graded, real, datum))
+        pathnodes.write_path_files(compiled, nodes_dir)
+        areas = compiled.areas
+        path_note = (
+            f"paths: {sum(a.vehicle_count for a in areas)} vehicle nodes, "
+            f"{sum(a.ped_count for a in areas)} ped nodes, "
+            f"most navi nodes in one file {max(len(a.navi) for a in areas)}"
+        )
 
     # Needs the slim base archive (tools/spikes/baseimg.py) installed in the work copy:
     # with it the exterior IDE lines can go, which frees the static-object store, and
@@ -437,6 +591,39 @@ def main() -> int:
     steep_x = -coords.CORE_HALF_M + steep[1] * SPACING
     steep_y = -coords.CORE_HALF_M + steep[0] * SPACING
     eye = ground(0.0, 0.0) + 120.0
+    road_shots: list[str] = []
+    if road_graph is not None and graded is not None:
+        # Street-level views along the three busiest-class roads nearest the centre.
+        rank = {"primary": 0, "secondary": 1, "tertiary": 2, "residential": 3}
+        candidates = sorted(
+            (
+                (
+                    rank[edge.highway],
+                    float(np.hypot(*graded.profiles[edge.id].xy.mean(axis=0))),
+                    edge.id,
+                )
+                for edge in road_graph.edges
+                if edge.highway in rank
+                and edge.id in graded.profiles
+                and not edge.bridge
+                and len(graded.profiles[edge.id].xy) >= 40
+            ),
+        )
+        for number, (_, _, edge_id) in enumerate(candidates[:3]):
+            profile = graded.profiles[edge_id]
+            here = len(profile.xy) // 4
+            ahead = min(here + 40, len(profile.xy) - 1)
+            x, y = (float(v) for v in profile.xy[here])
+            ax, ay = (float(v) for v in profile.xy[ahead])
+            z = float(profile.z[here]) - datum
+            az = float(profile.z[ahead]) - datum
+            road_shots.append(
+                f"street{number} {x:.1f} {y:.1f} {z + 4:.1f} {ax:.1f} {ay:.1f} {az + 1:.1f}"
+            )
+            road_shots.append(
+                f"above{number} {x:.1f} {y:.1f} {z + 60:.1f} {ax:.1f} {ay:.1f} {az:.1f}"
+            )
+            road_shots.append(f"probe onroad{number} {x:.1f} {y:.1f} {z + 4:.1f}")
     shots = [
         "# name x y z lookx looky lookz   |   probe name x y z",
         f"from_south 0 -2900 {top + 250:.0f} 0 0 {ground(0, 0):.0f}",
@@ -450,6 +637,7 @@ def main() -> int:
         f"high_east -1500 0 {top + 600:.0f} 6000 0 {top:.0f}",
         f"high_south 0 1500 {top + 600:.0f} 0 -6000 {top:.0f}",
         f"high_west 1500 0 {top + 600:.0f} -6000 0 {top:.0f}",
+        *road_shots,
         f"probe steep {steep_x:.0f} {steep_y:.0f} {ground(steep_x, steep_y) + 6:.0f}",
     ]
     SHOTS.write_text("\n".join(shots) + "\n", encoding="ascii", newline="\n")
@@ -460,6 +648,8 @@ def main() -> int:
         f"game Z {heights.min():.1f}..{heights.max():.1f}; {tile_count} tiles + {tile_count} LODs"
     )
     print(ring_note)
+    print(road_note)
+    print(path_note)
     print(
         f"{len(stock)} stock gta.dat lines kept; "
         f"far clip {args.far_clip:g}; start {start[0]:.0f}, {start[1]:.0f}, {start[2]:.1f}; "

@@ -24,9 +24,9 @@ Versions checked on PyPI on 2026-11-23 and pinned as ranges in `engine/pyproject
 | websockets | 17.4 | BSD-3-Clause |
 | ruff / mypy / pytest / pytest-asyncio (dev) | 0.17.6 / 2.4.1 / 9.2.0 / 1.5.0 | MIT / MIT / MIT / Apache-2.0 |
 
-Added since (2026-11-24): numpy 2.5.5 (BSD-3), rasterio 1.5.2 (BSD-3, bundles LGPL
-native libraries: see docs/research/data-sources-for-production.md and the DEM
-agent's notes in the commit that added it) and rwfury 0.6.1 (MIT, beta).
+Added since (2026-11-24): numpy 2.5.5 (BSD-3), rasterio 1.5.2 (BSD-3; its wheels
+bundle native libraries under LGPL, such as GEOS, which matters for how the engine is
+packaged later) and rwfury 0.6.1 (MIT, beta).
 
 Not added yet, to be pinned when first used: geopandas, shapely, pydelatin. The road,
 water and building stages were written on NumPy alone and did not need Shapely.

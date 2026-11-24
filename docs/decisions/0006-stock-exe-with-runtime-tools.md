@@ -26,3 +26,10 @@ The map must install on a stock San Andreas 1.0 US install the way other mods do
 
 This settles the question left open in the handoff's section 12, item 2, as far as
 "may we use a limit adjuster at all". Which one, and for which limits, is still open.
+
+## Addendum, same day: our own reverse engineering is fine
+
+The owner is also fine with us doing our own reverse engineering (for example with
+Ghidra) to discover how the engine behaves, if it comes to that. The line is
+redistribution: we never ship or modify the executable itself. What we learn can
+drive data layout choices and runtime patches in our plugin.

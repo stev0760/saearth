@@ -17,7 +17,8 @@ adjuster and no Sanny Builder, as:
 - a scenic ring of real terrain out to 20 km;
 - no stock map: the stock exterior is removed and a story-free script written by the
   engine boots the game;
-- roads from map data, graded into the terrain and laid on it (draped), drawn at
+- roads from map data, graded into the terrain and laid on it level across their
+  smoothed profile, with grass verges down to the ground (`spikes/19`), drawn at
   least as wide as the game's lanes, with bridge decks;
 - traffic and pedestrians following generated path files;
 - the Susquehanna and other water at measured levels, with carved beds;
@@ -200,7 +201,18 @@ Details and evidence are in the linked documents.
   seam lines find the ground. The player never fell through a seam, and the motorway
   has no holes.
 - Bumpy roads (3 reports): hillside roads whose draped surface steps 0.2 to 0.5 m and
-  tilts up to 0.9 m across the carriageway. Measured, not fixed (spike 13).
+  tilts up to 0.9 m across the carriageway. Fixed on 2026-11-25 (`spikes/19`): the drape
+  followed the 12.5 m grid where it could not hold the road's bed; roads are now level
+  across on their smoothed profile with verges to the ground, overlapping carriageways
+  share a height, and a ride detector lists what is still rough (`rough_road` findings,
+  98 for Lock Haven). Map-wide, cross-fall over 5% went from 3.0% to 0.06% of road
+  stations and grade change over 1% per metre from 5.2% to 0.36%; in game a car on the
+  reported Renovo Road stretch rolls at most 2.3 degrees instead of 17.9 and keeps four
+  wheels down. At level crossings the road follows the rail bed. Left: verges drawn in
+  a brighter grass than their surroundings, acute forks and some service roads, and a
+  barrier arm that dropped through the world in each after run when a car stood under
+  it (not seen in the one earlier run with trains at the crossings, spike 17's `rail5`;
+  cause not established) (`spikes/19`).
 - **The highway "bridge" that was a jank intersection** (reports 28 and 29): South
   Hanna Street ran into the slab of the Appalachian Throughway decks (-0.24 and 0.59 m
   of free height). The bridge had not been flattened. Every deck was a straight line

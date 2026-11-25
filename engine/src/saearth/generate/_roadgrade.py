@@ -5,7 +5,10 @@ Method (docs/research/beamng-earth-notes.md section 3.4, BeamNG.Earth ``grading.
 1. Along each road: ground sampled every ``PROFILE_STEP_M`` (2 m), median filter over
    ``MEDIAN_M`` (24 m), then a Gaussian with sigma by class (``GRADE_SIGMA_M``), so the
    coarse elevation model's bumps (and the buildings and trees in a surface model) do
-   not become bumps in the road. Smoothing runs along "strokes": chains of edges that
+   not become bumps in the road. Where the result still changes grade faster than
+   ``GRADE_CHANGE_MAX`` per metre (steep, winding hill roads with a short sigma) it is
+   smoothed further there (``limit_grade_change``). Smoothing runs along "strokes":
+   chains of edges that
    continue each other through junctions (best-aligned pairs, same class first), so a
    street is smoothed as a whole and not cut at every junction. Kernels are truncated
    and renormalised at stroke ends, never zero-padded.
@@ -30,7 +33,13 @@ Method (docs/research/beamng-earth-notes.md section 3.4, BeamNG.Earth ``grading.
    flat if every grid cell the bed touches has all its corners on the road. The core
    is therefore widened by one cell diagonal (``spacing * sqrt(2)``). This collapses to
    a few metres on a 1-2 m grid and is about 35 m on today's 25 m grid.
-5. Bridges and tunnels are not graded: they give no targets, and grid nodes nearer to a
+5. Overlapping carriageways (``align_overlaps``): where a road runs alongside a
+   stronger one so close that their drawn carriageways overlap or nearly touch (a slip
+   road leaving its main road, two halves of a dual carriageway), the weaker road takes
+   the stronger one's height there, eased in and out along it. Each road's surface is
+   level on its own profile (``_roaddrape``), so two overlapping profiles at different
+   heights would leave a step where they overlap.
+6. Bridges and tunnels are not graded: they give no targets, and grid nodes nearer to a
    bridge or tunnel than to any graded road (within its own widened core plus the
    longest batter run) are left untouched, including at the abutments. Their profiles
    run linearly between their end node heights (harmonic interpolation along chains
@@ -70,6 +79,29 @@ BRANCH_M = 10.0
 STROKE_MAX_DEFLECT_DEG = 60.0
 """Own choice: two edges continue each other through a node when the turn is below this."""
 
+GRADE_CHANGE_MAX = 0.008
+"""Own choice: a road profile changes grade by at most this per metre (0.8 %, so
+8 % within 10 m) where ``limit_grade_change`` can manage it. The ride detector lists
+more than 1 % per metre (``roadride.GRADE_CHANGE_LIMIT``)."""
+LIMIT_SIGMA_M = 10.0
+"""Gaussian sigma of each extra smoothing pass of ``limit_grade_change``."""
+LIMIT_PASSES = 30
+CROSSING_REACH_M = 6.0
+"""A level crossing's area reaches this far beyond the pin's flat length (half a wide
+road plus a margin), so the whole carriageway over the rails is in it."""
+OVERLAP_FADE_M = 3.0
+"""Own choice: roads whose carriageway edges are this far apart or more are not
+aligned; closer (or overlapping) ones are, fully once they overlap."""
+OVERLAP_MAX_DZ_M = 2.0
+"""Own choice: roads further apart in height than this are stacked or grade-separated,
+not overlapping: left alone."""
+OVERLAP_MAX_ANGLE_DEG = 30.0
+"""Only roads running within this angle of each other count as alongside."""
+OVERLAP_SIGMA_M = 8.0
+"""The height correction is smoothed along the road with this sigma."""
+OVERLAP_TAPER_M = 10.0
+"""The correction fades to 0 over this distance at both ends of the road, so the
+junction heights stay shared."""
 DEFAULT_SIGMA_M = 12.0
 # BeamNG.Earth grading.py: SIGMA_M 12 default; SIGMA_MAJOR_M 40 for motorway, trunk,
 # primary (12 m kept every bump of a 30 m surface model); CLASS_SIGMA_M secondary 25,
@@ -135,6 +167,9 @@ class GradeResult:
     max_sink_m: float = 0.0
     sunk_cells: int = 0
     separations: tuple[SeparationResult, ...] = ()
+    crossings: tuple[tuple[float, float, float], ...] = ()
+    """Level crossings from the pins: (x, y, radius) where the road meets a rail top and
+    so cannot stay level across (``_roaddrape``: it follows the graded bed there)."""
     """Grade separations solved in the profiles (``saearth.generate.gradesep``)."""
 
     @property
@@ -320,6 +355,37 @@ def gaussian_filter(values: F64, sigma_samples: float) -> F64:
     return out
 
 
+def limit_grade_change(
+    z: F64,
+    step: float,
+    limit: float = GRADE_CHANGE_MAX,
+    *,
+    sigma_m: float = LIMIT_SIGMA_M,
+    passes: int = LIMIT_PASSES,
+) -> F64:
+    """A profile sampled every ``step`` metres, smoothed further only where its grade
+    changes faster than ``limit`` per metre. Each pass blends in a Gaussian-smoothed
+    copy (sigma ``sigma_m``) with a weight that is 1 at the offending samples and fades
+    out over one sigma, until no sample is over the limit or ``passes`` are done. The
+    ends stay where they are (the junction heights are set from them afterwards)."""
+    out = np.asarray(z, dtype=np.float64).copy()
+    if out.size < 5 or step <= 0:
+        return out
+    sig = sigma_m / step
+    for _ in range(passes):
+        curv = np.abs(np.diff(out, 2)) / (step * step)
+        over = np.zeros(out.size)
+        over[1:-1] = curv > limit
+        if not over.any():
+            break
+        weight = np.clip(gaussian_filter(over, sig) * 3.0, 0.0, 1.0)
+        weight = np.maximum(weight, over)
+        weight[0] = weight[-1] = 0.0
+        smooth = gaussian_filter(out, sig)
+        out = out + weight * (smooth - out)
+    return out
+
+
 # --------------------------------------------------------------------------------------
 # Grading
 # --------------------------------------------------------------------------------------
@@ -336,6 +402,7 @@ def grade(
     separations: Sequence[Separation] = (),
     lower_lift: float | None = None,
     pins: Sequence[tuple[str, float, float, float, float]] = (),
+    align: bool = True,
 ) -> GradeResult:
     h0 = np.asarray(heights, dtype=np.float64)
     if h0.ndim != 2 or h0.shape[0] < 2 or h0.shape[1] < 2:
@@ -411,6 +478,13 @@ def grade(
             node_z[e.start] = float(new_z[eid][0])
             node_z[e.end] = float(new_z[eid][-1])
 
+    # 3b'. Carriageways that overlap a stronger road take its height there.
+    if align:
+        aligned = align_overlaps(graded, profiles)
+        for eid in sorted(aligned):
+            p = profiles[eid]
+            profiles[eid] = EdgeProfile(eid, p.xy, p.s, aligned[eid], p.kind)
+
     # 3c. Pins: roads held at a given height where they cross something at grade (a
     # level crossing: the road surface meets the rail top), with ramps to the profile.
     if pins:
@@ -439,6 +513,10 @@ def grade(
         spacing=float(spacing),
         origin=(float(origin[0]), float(origin[1])),
         separations=solved,
+        crossings=tuple(
+            (float(x), float(y), float(flat) + CROSSING_REACH_M)
+            for _, x, y, _, flat in sorted(pins)
+        ),
     )
 
 
@@ -470,12 +548,156 @@ def _smooth_stroke(
     window = 2 * round(MEDIAN_M / step / 2) + 1
     sigma = max(class_sigma(edges[eid].highway) for eid, _ in stroke)
     zu = gaussian_filter(median_filter(gu, window), sigma / step)
+    zu = limit_grade_change(zu, step)
     for eid, forward, start in offsets:
         _, s = dense[eid]
         length = float(s[-1])
         along = start + (s if forward else length - s)
         along = along * (float(s_all[-1]) / total) if total > 0 else along
         out[eid] = np.interp(along, u, zu)
+
+
+def _road_strength(edge: RoadEdge) -> tuple[float, bool, float, str]:
+    """Which of two overlapping roads keeps its height: the higher class (by its
+    smoothing sigma), then a main road over its link, then the wider, then the larger
+    ID (a fixed order)."""
+    return (class_sigma(edge.highway), not edge.highway.endswith("_link"), edge.width_m, edge.id)
+
+
+def align_overlaps(
+    edges: Mapping[str, RoadEdge],
+    profiles: Mapping[str, EdgeProfile],
+    *,
+    fade_m: float = OVERLAP_FADE_M,
+    max_dz: float = OVERLAP_MAX_DZ_M,
+    max_angle_deg: float = OVERLAP_MAX_ANGLE_DEG,
+    sigma_m: float = OVERLAP_SIGMA_M,
+    taper_m: float = OVERLAP_TAPER_M,
+) -> dict[str, F64]:
+    """New heights for graded edges that run alongside a stronger graded edge with
+    their carriageways overlapping or less than ``fade_m`` apart. At each profile sample
+    the weaker road's correction is ``w * (z_strong - z_weak)`` towards the nearest
+    sample of the strongest such road, with ``w`` 1 where the carriageways overlap and
+    0 at ``fade_m`` apart; corrections are smoothed (``sigma_m``) and fade to 0 over
+    ``taper_m`` at both ends. Roads are done strongest first, so a road follows the
+    already aligned height of the one beside it. Only edges that change are returned."""
+    ids = sorted(
+        (eid for eid in edges if eid in profiles and profiles[eid].kind == "graded"),
+        key=lambda eid: _road_strength(edges[eid]),
+        reverse=True,
+    )
+    if len(ids) < 2:
+        return {}
+    order = {eid: k for k, eid in enumerate(ids)}  # 0 = strongest
+    z_flat = np.concatenate([profiles[eid].z for eid in ids]).astype(np.float64)
+    xy_all = np.concatenate([profiles[eid].xy for eid in ids])
+    owner = np.concatenate(
+        [np.full(profiles[eid].s.size, order[eid], dtype=np.int64) for eid in ids]
+    )
+    start = np.concatenate([[0], np.cumsum([profiles[eid].s.size for eid in ids])])
+    tangents = []
+    for eid in ids:
+        d = np.gradient(profiles[eid].xy, axis=0)
+        n = np.hypot(d[:, 0], d[:, 1])
+        n[n == 0] = 1.0
+        tangents.append(d / n[:, None])
+    tan_all = np.concatenate(tangents)
+    start_xy = np.array([profiles[eid].xy[0] for eid in ids])
+    end_xy = np.array([profiles[eid].xy[-1] for eid in ids])
+    start_tan = np.array([tg[0] for tg in tangents])
+    end_tan = np.array([tg[-1] for tg in tangents])
+    half = np.array([edges[eid].width_m / 2.0 for eid in ids])
+    reach_max = 2.0 * float(half.max()) + fade_m
+    bin_m = max(reach_max, 4.0)
+    bx = np.floor(xy_all[:, 0] / bin_m).astype(np.int64)
+    by = np.floor(xy_all[:, 1] / bin_m).astype(np.int64)
+    span = int(by.max() - by.min()) + 3
+    y0 = int(by.min()) - 1
+    keys = (bx - int(bx.min()) + 1) * span + (by - y0)
+    x0 = int(bx.min()) - 1
+    sort = np.argsort(keys, kind="stable")
+    skeys = keys[sort]
+    cos_min = math.cos(math.radians(max_angle_deg))
+    out: dict[str, F64] = {}
+    for eid in ids:
+        k = order[eid]
+        prof = profiles[eid]
+        pts = prof.xy
+        tan = tan_all[start[k] : start[k + 1]]
+        px = np.floor(pts[:, 0] / bin_m).astype(np.int64)
+        py = np.floor(pts[:, 1] / bin_m).astype(np.int64)
+        parts_q: list[NDArray[np.int64]] = []
+        parts_d: list[F64] = []
+        parts_w: list[F64] = []
+        parts_z: list[F64] = []
+        for ddx in (-1, 0, 1):
+            for ddy in (-1, 0, 1):
+                key = (px + ddx - x0) * span + (py + ddy - y0)
+                lo = np.searchsorted(skeys, key, side="left")
+                hi = np.searchsorted(skeys, key, side="right")
+                counts = hi - lo
+                total = int(counts.sum())
+                if total == 0:
+                    continue
+                q = np.repeat(np.arange(pts.shape[0]), counts)
+                starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+                cand = sort[lo[q] + (np.arange(total) - np.repeat(starts, counts))]
+                keep = owner[cand] < k
+                keep &= np.abs(np.einsum("ij,ij->i", tan[q], tan_all[cand])) >= cos_min
+                q, cand = q[keep], cand[keep]
+                if q.size == 0:
+                    continue
+                rel = pts[q] - xy_all[cand]
+                other = owner[cand]
+                # A sample beyond the end of the other road continues it (a junction or a
+                # joint), it does not run alongside.
+                p_here = pts[q]
+                past_end = np.einsum("ij,ij->i", p_here - end_xy[other], end_tan[other]) > 0.5
+                before = np.einsum("ij,ij->i", p_here - start_xy[other], start_tan[other]) < -0.5
+                beyond = past_end | before
+                q, cand, rel, other = q[~beyond], cand[~beyond], rel[~beyond], other[~beyond]
+                if q.size == 0:
+                    continue
+                dist = np.hypot(rel[:, 0], rel[:, 1])
+                w = np.clip((half[k] + half[other] + fade_m - dist) / fade_m, 0.0, 1.0)
+                zo = z_flat[cand]
+                dz = zo - z_flat[start[k] + q]
+                ok = (w > 0) & (np.abs(dz) <= max_dz)
+                parts_q.append(q[ok])
+                parts_d.append(dist[ok])
+                parts_w.append(w[ok])
+                parts_z.append(zo[ok])
+        if not parts_q or sum(a.size for a in parts_q) == 0:
+            continue
+        aq = np.concatenate(parts_q)
+        ad = np.concatenate(parts_d)
+        pick = np.lexsort((ad, aq))
+        first = np.ones(pick.size, dtype=bool)
+        first[1:] = aq[pick][1:] != aq[pick][:-1]
+        pick = pick[first]
+        best_w = np.zeros(pts.shape[0])
+        best_z = np.zeros(pts.shape[0])
+        best_w[aq[pick]] = np.concatenate(parts_w)[pick]
+        best_z[aq[pick]] = np.concatenate(parts_z)[pick]
+        if not (best_w > 0).any():
+            continue
+        corr = best_w * (best_z - z_flat[start[k] : start[k + 1]])
+        step = float(np.median(np.diff(prof.s))) if prof.s.size > 1 else PROFILE_STEP_M
+        sig = sigma_m / max(step, 1e-6)
+        num = gaussian_filter(corr, sig)
+        den = gaussian_filter(best_w, sig)
+        corr = np.where(den > 1e-6, num / np.maximum(den, 1e-6), 0.0) * np.clip(
+            gaussian_filter(best_w, sig) * 2.0, 0.0, 1.0
+        )
+        length = float(prof.s[-1])
+        taper = np.clip(np.minimum(prof.s, length - prof.s) / max(taper_m, 1e-6), 0.0, 1.0)
+        corr = corr * taper
+        if np.abs(corr).max() < 1e-4:
+            continue
+        new_z = z_flat[start[k] : start[k + 1]] + corr
+        z_flat[start[k] : start[k + 1]] = new_z
+        out[eid] = new_z
+    return out
 
 
 def _structure_node_heights(

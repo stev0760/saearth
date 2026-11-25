@@ -24,9 +24,12 @@ neighbouring branches):
 - a node joining two ribbons of equal width that turn by less than
   ``CONTINUATION_MAX_DEG`` is a plain joint: both ribbons end on one shared mitre.
 
-Draped (``drape=True``, the default for maps): the surface is clipped at the terrain
-grid and laid on the ground (``_roaddrape``); only outer edges that stand more than
-``RETAIN_MIN_GAP_M`` above the ground get a skirt (a retaining face).
+Draped (``drape=True``, the default for maps), with level sections
+(``section="level"``, the default): the surface keeps its profile height, level across;
+outer edges above the ground get a verge sloping down to it, and only what a verge
+cannot reach gets a skirt (a retaining face). With ``section="follow"`` the surface is
+clipped at the terrain grid and laid on the ground (``_roaddrape``); only outer edges
+that stand more than ``RETAIN_MIN_GAP_M`` above the ground get a skirt.
 
 Skirts (``drape=False``): every outer edge of the surface gets a vertical skirt, facing
 outward, from the edge down to ``SKIRT_DEPTH_M`` below the lowest terrain-mesh height
@@ -49,7 +52,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -69,11 +72,18 @@ from saearth.model.roadgraph import RoadEdge, RoadGraph
 
 F64 = NDArray[np.float64]
 Rgba = tuple[int, int, int, int]
+Section = Literal["level", "follow"]
+"""How a draped road's surface height is chosen (see ``_roaddrape``)."""
 
 ROAD_LIFT_M = 0.04
 """Road surface above the graded bed (BeamNG ``ROAD_LIFT`` 4 cm)."""
 MESH_MAX_STEP_M = 6.0
 MESH_HEADING_TOL_DEG = 2.0
+MESH_GRADE_TOL = 0.005
+"""Level sections: a ribbon station is also kept where the profile's grade has changed
+by more than this since the last kept one, so a vertical curve is drawn as kinks of at
+most 0.5 % (with ``MESH_MAX_STEP_M`` alone a curve of 1 % per metre became 6 % kinks
+every 6 m)."""
 CONTINUATION_MAX_DEG = 30.0
 MAX_SETBACK_M = 40.0
 SETBACK_EDGE_FRACTION = 0.45
@@ -84,6 +94,9 @@ SKIRT_DEPTH_M = 0.25
 DECK_DEPTH_M = 1.0
 """Bridge decks are drawn as a slab this thick (top, fascia, underside)."""
 SKIRT_SHADE = 0.8
+VERGE_COLOR: Rgba = (96, 128, 72, 255)
+"""Verge vertex colour (green: the collision writer reads it as grass, see
+``surfaces.road_face_surfaces``)."""
 UV_PER_WIDTH = True
 """v runs along the road in units of the road width (a square texture repeats once per
 width); u is 0 on the left edge and 1 on the right."""
@@ -189,11 +202,19 @@ class RoadMeshes:
     """Draped only: edge ID -> road height without lift at every profile sample (the
     profile itself for bridge decks). Path nodes take their heights from here."""
     held_vertices: int = 0
-    """Draped only: surface vertices held above lower ground (retaining faces)."""
+    """Draped only: surface vertices held above lower ground (retaining faces; with level
+    sections, more than ``VERGE_MIN_GAP_M`` above it)."""
     surface_triangles: int = 0
     """Top-surface triangles of the ground road (decks and skirts excluded)."""
     look_names: tuple[str, ...] = ()
     """Road look names (``generate.roadlook``) that ``RoadTileMesh.looks`` indexes."""
+    section: str = ""
+    """Draped only: ``"level"`` or ``"follow"`` (see ``_roaddrape``)."""
+    verge_triangles: int = 0
+    """Level sections: triangles of the verges sloping from raised edges to the ground."""
+    verge_held: int = 0
+    """Level sections: edge vertices whose verge could not reach the ground (into another
+    road or wider than ``VERGE_MAX_M``); a retaining face hangs below their foot."""
 
 
 @dataclass
@@ -269,9 +290,15 @@ def _point_at(prof: EdgeProfile, s: float) -> tuple[F64, F64]:
 
 
 def surface_pieces(
-    graph: RoadGraph, grade: GradeResult, *, lift: float, decks: bool
+    graph: RoadGraph,
+    grade: GradeResult,
+    *,
+    lift: float,
+    decks: bool,
+    grade_tol: float | None = None,
 ) -> tuple[list[_Piece], _Stats]:
-    """Ribbons and junction fills: the road surface top, before tiling."""
+    """Ribbons and junction fills: the road surface top, before tiling. ``grade_tol``
+    adds ribbon stations where the profile's grade turns (see ``MESH_GRADE_TOL``)."""
     stats = _Stats()
     edges: dict[str, RoadEdge] = {}
     for e in graph.edges:
@@ -316,7 +343,13 @@ def surface_pieces(
     ribbons: list[_Piece] = []
     for eid in sorted(edges):
         piece = _ribbon(
-            edges[eid], profiles[eid], ends[(eid, True)], ends[(eid, False)], lift, stats
+            edges[eid],
+            profiles[eid],
+            ends[(eid, True)],
+            ends[(eid, False)],
+            lift,
+            stats,
+            grade_tol,
         )
         if piece is not None:
             piece.deck = profiles[eid].kind == "bridge"
@@ -342,12 +375,18 @@ def build(
     drape: bool = False,
     hold: float = _roaddrape.DRAPE_HOLD_M,
     ramp_m: float = _roaddrape.ABUTMENT_RAMP_M,
+    section: Section = "level",
 ) -> RoadMeshes:
-    pieces, stats = surface_pieces(graph, grade, lift=lift, decks=decks)
+    level = drape and section == "level"
+    pieces, stats = surface_pieces(
+        graph, grade, lift=lift, decks=decks, grade_tol=MESH_GRADE_TOL if level else None
+    )
     road = [p for p in pieces if not p.deck]
     deck = [p for p in pieces if p.deck]
     if drape:
-        return _build_draped(graph, grade, road, deck, stats, lift, tile_m, extent, hold, ramp_m)
+        return _build_draped(
+            graph, grade, road, deck, stats, lift, tile_m, extent, hold, ramp_m, section
+        )
     road_builders = _tile(road, tile_m, extent, stats)
     deck_builders = _tile(deck, tile_m, extent, stats)
     for builder in deck_builders.values():
@@ -415,12 +454,17 @@ def _build_draped(
     extent: tuple[float, float],
     hold: float,
     ramp_m: float,
+    section: Section = "follow",
 ) -> RoadMeshes:
     if grade.spacing <= 0:
         raise ValueError("drape needs the GradeResult of grade_terrain (spacing and origin)")
+    if section not in ("level", "follow"):
+        raise ValueError(f"unknown section rule {section!r}")
     h = np.asarray(grade.heights, dtype=np.float64)
     spec = GridSpec(grade.spacing, grade.origin[0], grade.origin[1], h.shape[0], h.shape[1])
     abut = _roaddrape.abutment_points(graph, grade.profiles)
+    if section == "level":
+        return _build_level(graph, grade, road, deck, stats, lift, tile_m, extent, h, spec, abut)
     draped: list[_Piece] = []
     held = 0
     for piece in road:
@@ -503,6 +547,196 @@ def _build_draped(
         held_vertices=held,
         surface_triangles=sum(int(p.triangles.shape[0]) for p in draped),
         look_names=tuple(stats.looks),
+        section="follow",
+    )
+
+
+VERGE_UV_M = 8.0
+"""Verge texture repeat in metres (world-aligned, so verges match across pieces)."""
+
+
+def _hang_decks(
+    deck_builders: dict[int, _TileBuilder],
+    a: F64,
+    b: F64,
+    color: NDArray[np.uint8],
+    tile_m: float,
+    extent: tuple[float, float],
+    look: int,
+) -> None:
+    def slab(p: F64, q: F64) -> F64:
+        out: F64 = np.full(p.shape[0], -np.inf)
+        return out
+
+    _hang(deck_builders, a, b, color, slab, tile_m, extent, look)
+
+
+def _follow_at_crossings(
+    road: list[_Piece], crossings: F64, h: F64, spec: GridSpec, abut: F64, lift: float
+) -> list[_Piece]:
+    """Pieces near a level crossing, clipped at the terrain and eased from their level
+    profile to the followed surface (``section="follow"``) with ``crossing_weight``."""
+    out: list[_Piece] = []
+    for piece in road:
+        pos = piece.positions
+        lo, hi = pos[:, :2].min(axis=0), pos[:, :2].max(axis=0)
+        reach = crossings[:, 2] + _roaddrape.CROSSING_RAMP_M
+        near = (
+            (crossings[:, 0] + reach >= lo[0])
+            & (crossings[:, 0] - reach <= hi[0])
+            & (crossings[:, 1] + reach >= lo[1])
+            & (crossings[:, 1] - reach <= hi[1])
+        )
+        if not near.any():
+            out.append(piece)
+            continue
+        d = _roaddrape.drape_piece(
+            spec, h, pos, piece.uvs, piece.triangles, abut, lift=lift, hold=_roaddrape.DRAPE_HOLD_M
+        )
+        if d is None or d.profile is None:
+            out.append(piece)
+            continue
+        w = _roaddrape.crossing_weight(d.positions[:, 0], d.positions[:, 1], crossings[near])
+        level = d.profile + lift
+        z = level + w * (d.positions[:, 2] - level)
+        out.append(
+            _Piece(np.column_stack([d.positions[:, :2], z]), d.uvs, piece.color, d.triangles)
+        )
+    return out
+
+
+def _build_level(
+    graph: RoadGraph,
+    grade: GradeResult,
+    road: list[_Piece],
+    deck: list[_Piece],
+    stats: _Stats,
+    lift: float,
+    tile_m: float,
+    extent: tuple[float, float],
+    h: F64,
+    spec: GridSpec,
+    abut: F64,
+) -> RoadMeshes:
+    """Level sections: every road piece keeps its own heights (the profile plus
+    ``lift``, level across); verges slope from raised outer edges to the ground."""
+    from saearth.generate.roadride import surface_sampler
+
+    if grade.crossings:
+        road = _follow_at_crossings(road, np.array(grade.crossings), h, spec, abut, lift)
+    held = 0
+    for piece in road:
+        ground = sample_triangles(h, spec, piece.positions[:, 0], piece.positions[:, 1])
+        gap = piece.positions[:, 2] - lift - ground
+        held += int(np.count_nonzero(gap > _roaddrape.VERGE_MIN_GAP_M))
+    a, b, color, is_deck = _boundary_edges(road + deck)
+    sel = ~is_deck
+    ra, rb, rc = a[sel], b[sel], color[sel]
+    verge_pieces: list[_Piece] = []
+    skirt_count = 0
+    verge_held = 0
+    if ra.shape[0]:
+        # One outward normal per boundary vertex: the mean of its outer edges' normals.
+        ends = np.concatenate([ra, rb])
+        keys = np.round(ends * 1e5).astype(np.int64)
+        uniq, inverse = np.unique(keys, axis=0, return_inverse=True)
+        inverse = inverse.ravel()
+        ia, ib = inverse[: ra.shape[0]], inverse[ra.shape[0] :]
+        verts = np.zeros((uniq.shape[0], 3))
+        verts[ia] = ra
+        verts[ib] = rb
+        d = rb[:, :2] - ra[:, :2]
+        length = np.hypot(d[:, 0], d[:, 1])
+        length[length == 0] = 1.0
+        n_edge = np.column_stack([d[:, 1], -d[:, 0]]) / length[:, None]
+        acc = np.zeros((uniq.shape[0], 2))
+        np.add.at(acc, ia, n_edge)
+        np.add.at(acc, ib, n_edge)
+        norm = np.hypot(acc[:, 0], acc[:, 1])
+        normals = np.where(norm[:, None] > 1e-9, acc / np.maximum(norm, 1e-9)[:, None], 0.0)
+        sampler = surface_sampler([p.positions[p.triangles] for p in road + deck])
+
+        def blocked(x: F64, y: F64) -> NDArray[np.bool_]:
+            out: NDArray[np.bool_] = np.isfinite(sampler.top(x, y))
+            return out
+
+        feet, landed = _roaddrape.verge_feet(h, spec, verts, normals, blocked, lift=lift)
+        verge_held = int(np.count_nonzero(~landed))
+        fa, fb = feet[ia], feet[ib]
+        moved = (np.abs(fa - ra).max(axis=1) > 1e-9) | (np.abs(fb - rb).max(axis=1) > 1e-9)
+        if moved.any():
+            qa, qb, pa, pb = ra[moved], rb[moved], fa[moved], fb[moved]
+            m = qa.shape[0]
+            pos = np.stack([qa, pa, pb, qa, pb, qb], axis=1).reshape(-1, 3)
+            tris = np.arange(2 * m * 3, dtype=np.int64).reshape(-1, 3)
+            uvs = pos[:, :2] / VERGE_UV_M
+            look = stats.look_id(roadlook.VERGE_LOOK)
+            piece = _Piece(pos, uvs, _with_look(VERGE_COLOR, look), tris)
+            before = stats.dropped
+            kept = _keep_up(piece, stats)
+            stats.dropped = before
+            if kept is not None:
+                verge_pieces.append(kept)
+        gap_fa = fa[:, 2] - lift - sample_triangles(h, spec, fa[:, 0], fa[:, 1])
+        gap_fb = fb[:, 2] - lift - sample_triangles(h, spec, fb[:, 0], fb[:, 1])
+        retain = ~(landed[ia] & landed[ib]) & (
+            np.maximum(gap_fa, gap_fb) > _roaddrape.RETAIN_MIN_GAP_M
+        )
+        road_builders = _tile(road + verge_pieces, tile_m, extent, stats)
+        if retain.any():
+
+            def bottom(p: F64, q: F64) -> F64:
+                out: F64 = min_along(h, spec, p, q) - SKIRT_DEPTH_M
+                return out
+
+            skirt_count = _hang(
+                road_builders,
+                fa[retain],
+                fb[retain],
+                rc[retain],
+                bottom,
+                tile_m,
+                extent,
+                stats.look_id(roadlook.SKIRT_LOOK),
+            )
+    else:
+        road_builders = _tile(road, tile_m, extent, stats)
+    deck_builders = _tile(deck, tile_m, extent, stats)
+    for builder in deck_builders.values():
+        builder.underside(DECK_DEPTH_M)
+    if deck and is_deck.any():
+        _hang_decks(
+            deck_builders,
+            a[is_deck],
+            b[is_deck],
+            color[is_deck],
+            tile_m,
+            extent,
+            stats.look_id(roadlook.SKIRT_LOOK),
+        )
+    ids = sorted(
+        e.id
+        for e in graph.edges
+        if e.for_vehicles and e.id in grade.profiles and grade.profiles[e.id].kind != "tunnel"
+    )
+    centre = _roaddrape.centre_heights(grade, ids, abut, level=True)
+    return RoadMeshes(
+        tiles=_finish(road_builders),
+        excluded=tuple(sorted(stats.excluded)),
+        junctions=stats.junctions,
+        joints=stats.joints,
+        setbacks_capped=stats.capped,
+        triangles_dropped=stats.dropped,
+        decks=_finish(deck_builders),
+        skirt_triangles=skirt_count,
+        draped=True,
+        centre_z=centre,
+        held_vertices=held,
+        surface_triangles=sum(int(p.triangles.shape[0]) for p in road),
+        look_names=tuple(stats.looks),
+        section="level",
+        verge_triangles=sum(int(p.triangles.shape[0]) for p in verge_pieces),
+        verge_held=verge_held,
     )
 
 
@@ -780,13 +1014,14 @@ def _ribbon(
     end: _EndGeom,
     lift: float,
     stats: _Stats,
+    grade_tol: float | None = None,
 ) -> _Piece | None:
     s_a = start.setback
     s_b = prof.length - end.setback
     if s_b - s_a <= 1e-6:
         return None
     h = edge.width_m / 2.0
-    keep = _decimate(prof, s_a, s_b)
+    keep = _decimate(prof, s_a, s_b, grade_tol)
     stations = prof.s[keep]
     pts = prof.xy[keep]
     lefts: list[tuple[float, float, float]] = [start.left]
@@ -826,26 +1061,37 @@ def _ribbon(
     return _keep_up(piece, stats)
 
 
-def _decimate(prof: EdgeProfile, s_a: float, s_b: float) -> NDArray[np.int64]:
+def _decimate(
+    prof: EdgeProfile, s_a: float, s_b: float, grade_tol: float | None = None
+) -> NDArray[np.int64]:
     """Profile samples strictly inside (s_a, s_b): one where the heading has turned
-    more than the tolerance since the last kept sample, or every MESH_MAX_STEP_M."""
+    more than the tolerance since the last kept sample, or every MESH_MAX_STEP_M, or
+    (with ``grade_tol``) where the grade has changed by more than ``grade_tol`` since
+    the last kept sample."""
     inside = np.nonzero((prof.s > s_a + 1e-3) & (prof.s < s_b - 1e-3))[0]
     if inside.size == 0:
         return inside.astype(np.int64)
     d = np.diff(prof.xy, axis=0)
     heading = np.arctan2(d[:, 1], d[:, 0])
+    ds = np.diff(prof.s)
+    grade = np.diff(prof.z) / np.where(ds > 1e-9, ds, 1.0)
     tol = math.radians(MESH_HEADING_TOL_DEG)
     kept: list[int] = []
     last_s = s_a
-    last_h = float(heading[max(int(inside[0]) - 1, 0)])
+    first = max(int(inside[0]) - 1, 0)
+    last_h = float(heading[first])
+    last_g = float(grade[first])
     for i in inside:
-        hd = float(heading[min(int(i), heading.size - 1)])
+        seg = min(int(i), heading.size - 1)
+        hd = float(heading[seg])
         turn = abs((hd - last_h + math.pi) % (2 * math.pi) - math.pi)
         nxt_s = float(prof.s[i + 1]) if i + 1 < prof.s.size else math.inf
-        if turn > tol or nxt_s - last_s > MESH_MAX_STEP_M:
+        bend = grade_tol is not None and abs(float(grade[seg]) - last_g) > grade_tol
+        if turn > tol or nxt_s - last_s > MESH_MAX_STEP_M or bend:
             kept.append(int(i))
             last_s = float(prof.s[i])
             last_h = hd
+            last_g = float(grade[seg])
     return np.array(kept, dtype=np.int64)
 
 

@@ -118,6 +118,8 @@ PARK_KINDS = ("park", "cemetery", "sport", "grass")
 URBAN_KINDS = ("residential", "commercial", "industrial")
 UNPAVED_RED_MINUS_BLUE = 15
 """Road mesh vertex colours: unpaved roads are brown (red well above blue), paved grey."""
+VERGE_GREEN_MARGIN = 15
+"""Road mesh vertex colours: verges are green (green well above red and blue)."""
 
 
 def sa_id(surface: Surface) -> int:
@@ -409,9 +411,18 @@ def ground_layers(
 
 def road_face_surfaces(colors: NDArray[np.uint8], triangles: NDArray[np.integer]) -> list[int]:
     """SA ids for road mesh faces (``saearth.generate.roads.build_road_meshes``): the
-    mesh colours unpaved roads brown and paved ones grey, so a face whose first vertex
-    is brown is ``TRACK``, else ``ROAD``."""
+    mesh colours unpaved roads brown, paved ones grey and verges green, so a face whose
+    first vertex is green is ``BANK``, brown ``TRACK``, else ``ROAD``."""
     c = np.asarray(colors, dtype=np.int64)
     first = c[np.asarray(triangles, dtype=np.int64)[:, 0]]
+    green = (first[:, 1] - np.maximum(first[:, 0], first[:, 2])) > VERGE_GREEN_MARGIN
     unpaved = (first[:, 0] - first[:, 2]) > UNPAVED_RED_MINUS_BLUE
-    return [sa_id(Surface.TRACK) if u else sa_id(Surface.ROAD) for u in unpaved]
+    ids = {
+        "bank": sa_id(Surface.BANK),
+        "track": sa_id(Surface.TRACK),
+        "road": sa_id(Surface.ROAD),
+    }
+    return [
+        ids["bank"] if g else ids["track"] if u else ids["road"]
+        for g, u in zip(green.tolist(), unpaved.tolist(), strict=True)
+    ]

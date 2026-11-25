@@ -37,6 +37,7 @@ from saearth.generate.road_edits import (
     base_edge_id,
     junction_feature_id,
 )
+from saearth.generate.roadride import RideReport
 from saearth.model.roadgraph import RoadEdge, RoadGraph
 
 F64 = NDArray[np.float64]
@@ -53,6 +54,11 @@ GRADE_BREAK = 0.15
 """Change of slope between two 2 m steps along a road above which it is listed (twice
 that and more: medium). Lock Haven: 154 edges over 0.10, 59 over 0.15."""
 INVENTED_RAISE_M = 0.3
+ROUGH_MIN_M = 8.0
+"""A road is listed as rough where its measures are over the limits for at least this
+many metres in all (``roadride``: one station per metre; Lock Haven: 64 edges), or
+where one is ``ROUGH_SHARP`` times over a limit anywhere."""
+ROUGH_SHARP = 4.0
 """A separation that moved a road more than this counts as invented geometry."""
 
 HeightFn = Callable[[F64, F64], F64]
@@ -692,6 +698,67 @@ def detect_grade_breaks(
                 "bounce or scrape here.",
                 (),
                 {"break": round(worst, 3), "names": _names([e])},
+            )
+        )
+    return out
+
+
+def detect_rough_roads(
+    graph: RoadGraph,
+    report: RideReport,
+    *,
+    min_m: float = ROUGH_MIN_M,
+    sharp: float = ROUGH_SHARP,
+) -> list[Finding]:
+    """Roads whose built surface tilts, kinks, twists or drops off its edge beyond the
+    limits of ``report.limits`` (``saearth.generate.roadride``) over at least ``min_m``,
+    or ``sharp`` times a limit anywhere. One finding per edge, at its worst station."""
+    edges = {e.id: e for e in graph.edges}
+    lim = report.limits
+    out: list[Finding] = []
+    for eid in sorted(report.edges):
+        r = report.edges[eid]
+        e = edges.get(eid)
+        if e is None:
+            continue
+        cf = np.abs(r.crossfall)
+        dg = np.abs(r.grade_change)
+        tw = np.abs(r.twist)
+        st = np.nan_to_num(r.edge_step, nan=0.0)
+        ratio = np.fmax.reduce(
+            [cf / lim.crossfall, dg / lim.grade_change, tw / lim.twist, st / lim.edge_step_m]
+        )
+        ratio = np.where(r.valid & np.isfinite(ratio), ratio, 0.0)
+        over = ratio > 1.0
+        step = float(r.s[1] - r.s[0]) if r.s.size > 1 else 1.0
+        length = float(np.count_nonzero(over)) * step
+        k = int(np.argmax(ratio))
+        if length < min_m and float(ratio[k]) < sharp:
+            continue
+        w = r.worst()
+        severity: Severity = "medium" if float(ratio[k]) >= 2.0 else "low"
+        out.append(
+            make(
+                "rough_road",
+                severity,
+                (float(r.xy[k, 0]), float(r.xy[k, 1])),
+                (eid,),
+                f"{e.highway} {eid} drives rough over about {length:.0f} m: cross-fall up to "
+                f"{w['crossfall'][0] * 100:.0f}%, grade change up to "
+                f"{w['grade_change'][0] * 100:.1f}% per metre, twist up to "
+                f"{w['twist'][0] * 100:.1f}% per metre, drop off the edge up to "
+                f"{w['edge_step'][0]:.1f} m. Usually two carriageways close together at "
+                "different heights (a slip road beside its main road, a road at a deck) or a "
+                "steep winding profile.",
+                (),
+                {
+                    "length_m": _r(length),
+                    "crossfall": round(w["crossfall"][0], 4),
+                    "grade_change_per_m": round(w["grade_change"][0], 4),
+                    "twist_per_m": round(w["twist"][0], 4),
+                    "edge_step_m": _r(w["edge_step"][0]),
+                    "names": _names([e]),
+                },
             )
         )
     return out

@@ -30,7 +30,9 @@ from saearth.generate._roaddrape import (
     DRAPE_HOLD_M,
     DRAPE_LIFT_M,
     DRAPE_RISE_M,
+    LEVEL_RISE_M,
     abutment_points,
+    crossing_weight,
     ramp_weight,
     settle,
 )
@@ -48,10 +50,12 @@ from saearth.generate._roadgrade import (
 )
 from saearth.generate._roadmesh import (
     DECK_DEPTH_M,
+    MESH_GRADE_TOL,
     ROAD_LIFT_M,
     SKIRT_DEPTH_M,
     RoadMeshes,
     RoadTileMesh,
+    Section,
     build,
     surface_pieces,
     surface_triangles,
@@ -1035,8 +1039,15 @@ def build_road_meshes(
     drape: bool = False,
     hold: float = DRAPE_HOLD_M,
     ramp_m: float = ABUTMENT_RAMP_M,
+    section: Section = "level",
 ) -> RoadMeshes:
     """Road surface triangles per tile from the vehicle edges and their graded profiles.
+
+    With ``drape`` and ``section="level"`` (the default) the surface keeps its smoothed
+    profile, level across every cross-section; raised outer edges get a verge sloping
+    to the ground and retaining faces only where a verge cannot reach it. Pair it with
+    ``settle_ground_under_roads`` (same ``section``) on the final grid.
+    ``section="follow"`` is the earlier rule described next.
 
     With ``drape`` the surface is clipped at the terrain grid and laid on the ground
     ``lift`` above it, held at most ``hold`` below the profile, eased to the deck height
@@ -1067,6 +1078,7 @@ def build_road_meshes(
         drape=drape,
         hold=hold,
         ramp_m=ramp_m,
+        section=section,
     )
 
 
@@ -1075,18 +1087,29 @@ def settle_ground_under_roads(
     grade_result: GradeResult,
     *,
     lift: float = DRAPE_LIFT_M,
-    rise: float = DRAPE_RISE_M,
+    rise: float | None = None,
     ramp_m: float = ABUTMENT_RAMP_M,
     decks: bool = True,
+    section: Section = "level",
 ) -> GradeResult:
     """The final grid (after water carving) sunk only where the ground stands more than
     ``rise`` above a road's smoothed profile (no rise at bridge abutments, easing in
     over ``ramp_m``) or above a bridge deck, exactly, using the least lowering at each
     point. Then ``build_road_meshes(graph, result, drape=True)`` lays the road on it.
-    ``lift`` (stored as ``lift_m``) is the draped surface's height above the ground."""
+    ``lift`` (stored as ``lift_m``) is the draped surface's height above the ground.
+    ``rise`` defaults to ``LEVEL_RISE_M`` (0: the ground goes under the profile) for
+    level sections and ``DRAPE_RISE_M`` for ``section="follow"``."""
+    if rise is None:
+        rise = LEVEL_RISE_M if section == "level" else DRAPE_RISE_M
     if grade_result.spacing <= 0:
         raise ValueError("settle_ground_under_roads needs the GradeResult of grade_terrain")
-    pieces, _ = surface_pieces(graph, grade_result, lift=lift, decks=decks)
+    pieces, _ = surface_pieces(
+        graph,
+        grade_result,
+        lift=lift,
+        decks=decks,
+        grade_tol=MESH_GRADE_TOL if section == "level" else None,
+    )
     road = [p for p in pieces if not p.deck]
     deck = [p for p in pieces if p.deck]
     abut = abutment_points(graph, grade_result.profiles)
@@ -1099,6 +1122,14 @@ def settle_ground_under_roads(
     )
     h = np.asarray(grade_result.heights, dtype=np.float64)
     spec = GridSpec(grade_result.spacing, *grade_result.origin, h.shape[0], h.shape[1])
+    if section == "level" and grade_result.crossings and road_tris.size:
+        # At level crossings the road follows the rail bed (``_roaddrape``): the ground
+        # there may stand up to ``DRAPE_RISE_M`` over the profile, as for "follow".
+        w = crossing_weight(
+            road_tris[:, :, 0], road_tris[:, :, 1], np.array(grade_result.crossings)
+        )
+        road_r = road_r * (rise + (DRAPE_RISE_M - rise) * w)
+        rise = 1.0
     sunk = settle(h, spec, road_tris, road_r, deck_tris, lift=lift, rise=rise)
     drop = h - sunk
     return replace(

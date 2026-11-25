@@ -173,6 +173,21 @@ player is not frozen):
                                     vertical line tests (buildings only, z 1500 down to
                                     -100) every step metres along the segment; logs each
                                     miss and a summary line with the count
+    zline <name> <x0> <y0> <x1> <y1> <step>
+                                    vertical line tests (buildings only, as vscan) every
+                                    step metres along the segment; logs the height and
+                                    the vertical part of the face normal of every hit
+                                    (road cross-sections and profiles as the game's
+                                    collision has them). Teleport there first (hold), so
+                                    the collision is loaded
+    drive <name> <m/s> <x0> <y0> <x1> <y1> ...
+                                    steer the player's vehicle through the points at that
+                                    speed (the speed vector and the yaw rate are set each
+                                    frame; roll and pitch are the physics' own), logging
+                                    every 0.25 s the position, ground, roll, pitch,
+                                    vertical speed and wheels touching the ground; picture
+                                    at the end. Ends on arrival or after twice the time
+                                    the route needs plus 8 s
     ahead <name> <x> <y> <z|ground|ground+N> <heading>
                                     teleport there facing heading (in the vehicle, if the
                                     player is in one), then do what the ahead key (F9) does

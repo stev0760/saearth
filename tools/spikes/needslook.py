@@ -130,6 +130,7 @@ def write_findings(
     in_water: Sequence[str] = (),
     source: str = "",
     extra: Sequence[analysis.Finding] = (),
+    ride=None,
 ) -> str:
     """Run the detectors, write findings.json (output folder and library map) and
     return a summary by kind."""
@@ -164,8 +165,19 @@ def write_findings(
         found += analysis.detect_flattened_bridges(road_graph, dict(bridge_step.changed))
         found += analysis.detect_plan_notes(road_graph, plan)
         found += analysis.detect_road_end_steps(road_graph, road_z, prof_xy, terrain)
+        beside = terrain
+        if ride is not None:
+            # What lies beside the road is a verge where one was built, else the ground.
+            report, sampler, _ = ride
+
+            def beside(x, y):
+                g = terrain(x, y)
+                top = sampler.top(x, y)
+                return np.where(np.isfinite(top), np.maximum(top, g), g)
+
+            found += analysis.detect_rough_roads(road_graph, report)
         found += analysis.detect_retaining_walls(
-            road_graph, road_z, prof_xy, terrain, skip=abutments
+            road_graph, road_z, prof_xy, beside, skip=abutments
         )
         found += analysis.detect_grade_breaks(road_graph, road_z, prof_s, prof_xy)
         found += analysis.detect_water_without_bridge(road_graph, water, in_water=in_water)
@@ -202,6 +214,78 @@ def write_findings(
         f"findings: {len(open_)} to look at ({len(findings) - len(open_)} reviewed), written to "
         f"{where}: " + "; ".join(parts)
     )
+
+
+def ride_report(road_graph, graded, road_meshes):
+    """The ride measures of the built road surface (``saearth.generate.roadride``):
+    (report, sampler, document for ``road-ride.json``) and a one-line note."""
+    from saearth.generate._roadgrade import GridSpec, sample_triangles
+    from saearth.generate.roadride import measure_ride, surface_sampler
+
+    parts = list(road_meshes.tiles.values()) + list(road_meshes.decks.values())
+    sampler = surface_sampler([p.positions[p.triangles] for p in parts])
+    h = np.asarray(graded.heights, dtype=np.float64)
+    spec = GridSpec(graded.spacing, graded.origin[0], graded.origin[1], h.shape[0], h.shape[1])
+    report = measure_ride(
+        road_graph,
+        graded.profiles,
+        sampler.top,
+        lambda x, y: sample_triangles(h, spec, x, y),
+    )
+    summary = report.summary()
+    rough = report.rough_edges()
+    worst = sorted(
+        rough,
+        key=lambda item: (
+            -max(
+                item[1]["crossfall"][0] / report.limits.crossfall,
+                item[1]["grade_change"][0] / report.limits.grade_change,
+                item[1]["twist"][0] / report.limits.twist,
+            )
+        ),
+    )[:40]
+    doc = {
+        "limits": {
+            "crossfall": report.limits.crossfall,
+            "grade_change_per_m": report.limits.grade_change,
+            "twist_per_m": report.limits.twist,
+            "edge_step_m": report.limits.edge_step_m,
+        },
+        "summary": summary,
+        "edges_over_a_limit": len(rough),
+        "edges_measured": len(report.edges),
+        "worst": [
+            {
+                "edge": eid,
+                "highway": report.edges[eid].highway,
+                "at": [round(float(v), 1) for v in report.edges[eid].xy[w["crossfall"][1]]]
+                if w["crossfall"][1] >= 0
+                else None,
+                **{k: round(v[0], 4) for k, v in w.items()},
+            }
+            for eid, w in worst
+        ],
+    }
+
+    def share(name: str, key: str = "over_limit") -> str:
+        row = summary.get(name, {})
+        return f"{100 * row.get(key, 0.0):.2f}%"
+
+    note = (
+        f"ride: cross-fall over {report.limits.crossfall:.0%} at {share('crossfall')} of "
+        f"stations, grade change over {report.limits.grade_change:.0%}/m at "
+        f"{share('grade_change')}, twist over {report.limits.twist:.0%}/m at "
+        f"{share('twist')}, edge drop over {report.limits.edge_step_m} m at "
+        f"{share('edge_step')}; {len(rough)} of {len(report.edges)} edges over a limit "
+        "somewhere (road-ride.json)"
+    )
+    return (report, sampler, doc), note
+
+
+def write_ride(out_dir: Path, ride) -> None:
+    """``road-ride.json``: the ride summary and the worst edges."""
+    text = json.dumps(ride[2], indent=1) + "\n"
+    (out_dir / "road-ride.json").write_text(text, encoding="utf-8", newline="\n")
 
 
 def summary_json(doc: dict[str, Any]) -> str:

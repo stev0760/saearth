@@ -1064,6 +1064,13 @@ def main() -> int:
         action="store_true",
         help="with --roads: the earlier road surface (ground sunk under it, skirts everywhere)",
     )
+    parser.add_argument(
+        "--road-section",
+        choices=("level", "follow"),
+        default="level",
+        help="with --roads: draped road cross-sections level on the smoothed profile with "
+        "verges to the ground (default), or following the ground as before spike 19",
+    )
     parser.add_argument("--water", action="store_true", help="rivers and lakes with carved beds")
     parser.add_argument("--buildings", action="store_true", help="extruded building footprints")
     parser.add_argument(
@@ -1252,6 +1259,7 @@ def main() -> int:
     road_graph = None
     graded = None
     road_meshes = None
+    ride = None
     road_note = "no roads"
     # Hand edits of the library map named like the recipe (override log, rule 7).
     map_entry, map_edits = needslook.map_entry_and_edits(library, recipe.name)
@@ -1364,14 +1372,22 @@ def main() -> int:
         rail_build.note += f"; beds graded again after roads and water: {rail_grade_note}"
     if road_graph is not None and graded is not None:
         if not args.no_drape:
-            graded = settle_ground_under_roads(road_graph, graded)
+            graded = settle_ground_under_roads(road_graph, graded, section=args.road_section)
             real = graded.heights
         if rail_build is not None:
             bed_heights, rail_settle_note = railway.settle(graded.heights, rail_build, SPACING)
             graded = dataclasses.replace(graded, heights=bed_heights)
             real = graded.heights
             rail_build.note += f"; {rail_settle_note}"
-        road_meshes = build_road_meshes(road_graph, graded, drape=not args.no_drape)
+        road_meshes = build_road_meshes(
+            road_graph, graded, drape=not args.no_drape, section=args.road_section
+        )
+        ride, ride_note = needslook.ride_report(road_graph, graded, road_meshes)
+        road_extra.append(
+            f"{args.road_section} sections, {road_meshes.verge_triangles} verge triangles, "
+            f"{road_meshes.verge_held} edge points whose verge could not reach the ground"
+        )
+        road_extra.append(ride_note)
         road_note = (
             f"roads: {len(road_graph.edges)} edges, {len(road_meshes.tiles)} tiles with road "
             f"surface, {len(road_meshes.decks)} with bridge decks, grading moved ground by "
@@ -1944,9 +1960,16 @@ def main() -> int:
     if rail_build is not None:
 
         def rail_ground(x, y):
-            return float(
+            g = float(
                 terrain_height(heights, SPACING, core_origin, np.array([x]), np.array([y]))[0]
             )
+            if ride is None:
+                return g
+            # The road surface where there is one (level sections stand above the
+            # ground sunk under them), less the lift, as the draped road had it. The
+            # road meshes are in metres above sea level, heights above the datum.
+            top = float(ride[1].top(np.array([x]), np.array([y]))[0]) - datum
+            return max(g, top - (graded.lift_m or 0.0)) if np.isfinite(top) else g
 
         barriers = railway.barrier_insts(rail_build, rail_ground, datum)
         if barriers:
@@ -2276,6 +2299,8 @@ def main() -> int:
     if water is not None and water.dropped_regions:
         stage_notes.append(("water", f"{len(water.dropped_regions)} small water pieces dropped"))
     abut = abutment_points(road_graph, graded.profiles) if road_graph is not None else None
+    if ride is not None:
+        needslook.write_ride(OUT, ride)
     findings_note = needslook.write_findings(
         OUT,
         map_entry,
@@ -2304,6 +2329,7 @@ def main() -> int:
         in_water=water_carve.roads_in_water if water_carve is not None else (),
         source=f"tools/spikes/realterrain.py {recipe.name}",
         extra=railway.findings(rail_build, building_set) if rail_build is not None else (),
+        ride=ride,
     )
 
     print(f"Wrote {OUT} and {SHOTS}")

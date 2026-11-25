@@ -76,6 +76,10 @@ BASE_OF_GROUP: Mapping[str, str] = {
 JUNCTION_SUFFIX = "_plain"
 SKIRT_LOOK = "deck_side"
 """Retaining faces and bridge deck sides and undersides."""
+VERGE_LOOK = "verge"
+"""Verges sloping from a raised road edge down to the ground (level sections)."""
+VERGE_BASE_LOOK = "bank"
+"""The stock ground look a verge is drawn with."""
 MAX_LANES_DRAWN = 4
 """Lane counts per direction above this draw as this many (fewer textures)."""
 
@@ -113,6 +117,8 @@ def base_look(look: str) -> str:
     """The stock base texture look of a road look."""
     if look.startswith("track") or look == SKIRT_LOOK:
         return look
+    if look == VERGE_LOOK:
+        return VERGE_BASE_LOOK
     return BASE_OF_GROUP[look.split("_", 1)[0]]
 
 

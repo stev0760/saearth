@@ -9,7 +9,14 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from saearth.generate._roadgrade import gaussian_filter, median_filter
+from saearth.generate._roadgrade import (
+    GRADE_CHANGE_MAX,
+    EdgeProfile,
+    align_overlaps,
+    gaussian_filter,
+    limit_grade_change,
+    median_filter,
+)
 from saearth.generate.roads import grade_terrain, terrain_height
 from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
 
@@ -264,3 +271,66 @@ def test_close_roads_at_one_height_still_blend() -> None:
     a = grade_terrain(h, 12.5, origin, g)
     b = grade_terrain(h, 12.5, origin, g, separate_dz_m=None)
     assert np.allclose(a.heights, b.heights)
+
+
+def test_grade_change_is_limited_where_the_profile_bends_hard() -> None:
+    s = np.arange(0.0, 400.0, 2.0)
+    # A 40 m hump of 6 m on a flat road: grade changes far faster than the limit.
+    z = 100.0 + 6.0 * np.exp(-0.5 * ((s - 200.0) / 8.0) ** 2)
+    out = limit_grade_change(z, 2.0)
+    curv = np.abs(np.diff(out, 2)) / 4.0
+    assert curv.max() <= GRADE_CHANGE_MAX * 1.5
+    assert out[0] == z[0] and out[-1] == z[-1]
+    # Where it was already gentle it is untouched.
+    assert np.allclose(out[:40], z[:40])
+    gentle = 100.0 + 0.05 * s
+    assert np.array_equal(limit_grade_change(gentle, 2.0), gentle)
+
+
+def _profile(eid: str, pts: NDArray[np.float64], z: NDArray[np.float64]) -> EdgeProfile:
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+    return EdgeProfile(eid, pts, s, z, "graded")
+
+
+def test_a_slip_road_takes_its_main_roads_height_where_they_overlap() -> None:
+    xs = np.arange(0.0, 300.0 + 1e-9, 2.0)
+    main_xy = np.column_stack([xs, np.zeros_like(xs)])
+    main_z = 100.0 + 0.04 * xs
+    # The slip road leaves the main road at x = 0, runs alongside 5 m off it (the 8.2 m
+    # carriageways overlap) to x = 150, then turns away; its own profile sits 0.8 m low.
+    side = np.where(xs < 150.0, 5.0, 5.0 + (xs - 150.0) * 0.8)
+    slip_xy = np.column_stack([xs, side])
+    slip_z = main_z - 0.8 * np.clip(xs / 20.0, 0.0, 1.0)
+    edges = {
+        "main": edge("main", "a", "b", [tuple(p) for p in main_xy], highway="motorway"),
+        "slip": edge("slip", "a", "c", [tuple(p) for p in slip_xy], highway="motorway_link"),
+    }
+    profiles = {
+        "main": _profile("main", main_xy, main_z),
+        "slip": _profile("slip", slip_xy, slip_z),
+    }
+    out = align_overlaps(edges, profiles)
+    assert set(out) == {"slip"}  # the main road keeps its height
+    new = out["slip"]
+    s = profiles["slip"].s
+    mid = (s > 40.0) & (s < 120.0)
+    assert np.abs(new[mid] - main_z[mid]).max() < 0.05
+    # Far beyond the overlap the slip road keeps its own profile, and its ends stay.
+    far = s > 260.0
+    assert np.allclose(new[far], slip_z[far], atol=1e-3)
+    assert new[0] == slip_z[0] and new[-1] == slip_z[-1]
+
+
+def test_roads_far_apart_in_height_are_not_aligned() -> None:
+    xs = np.arange(0.0, 200.0 + 1e-9, 2.0)
+    a_xy = np.column_stack([xs, np.zeros_like(xs)])
+    b_xy = np.column_stack([xs, np.full_like(xs, 6.0)])
+    edges = {
+        "a": edge("a", "p", "q", [tuple(p) for p in a_xy], highway="primary"),
+        "b": edge("b", "r", "t", [tuple(p) for p in b_xy]),
+    }
+    profiles = {
+        "a": _profile("a", a_xy, np.full(xs.size, 100.0)),
+        "b": _profile("b", b_xy, np.full(xs.size, 95.0)),
+    }
+    assert align_overlaps(edges, profiles) == {}

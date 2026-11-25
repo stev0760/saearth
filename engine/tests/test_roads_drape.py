@@ -1,6 +1,7 @@
-"""Roads draped onto the graded terrain (12.5 m grid): the surface lies ``lift`` above
-the terrain mesh, is cut at the terrain triangles, meets bridge decks, and carries
-skirts only where it is held above lower ground."""
+"""Roads draped onto the graded terrain (12.5 m grid) with ``section="follow"``
+(docs/spikes/10-drivable-roads.md): the surface lies ``lift`` above the terrain mesh, is
+cut at the terrain triangles, meets bridge decks, and carries skirts only where it is
+held above lower ground. Level sections (the default) are in test_roads_level.py."""
 
 from __future__ import annotations
 
@@ -74,8 +75,8 @@ def junction() -> RoadGraph:
 
 
 def drape(g: RoadGraph, h: NDArray[np.float32]) -> tuple[GradeResult, RoadMeshes]:
-    res = settle_ground_under_roads(g, grade_terrain(h, SPACING, (LO, LO), g))
-    return res, build_road_meshes(g, res, drape=True, tile_m=TILE, extent=EXTENT)
+    res = settle_ground_under_roads(g, grade_terrain(h, SPACING, (LO, LO), g), section="follow")
+    return res, build_road_meshes(g, res, drape=True, tile_m=TILE, extent=EXTENT, section="follow")
 
 
 def top_triangles(m: RoadMeshes) -> NDArray[np.float64]:
@@ -128,9 +129,9 @@ def test_draped_surface_lies_lift_above_the_terrain() -> None:
 def test_drape_covers_the_same_area_as_the_ribbons() -> None:
     g = junction()
     h = grid(hills)
-    res = settle_ground_under_roads(g, grade_terrain(h, SPACING, (LO, LO), g))
+    res = settle_ground_under_roads(g, grade_terrain(h, SPACING, (LO, LO), g), section="follow")
     flat = build_road_meshes(g, res, skirts=False, tile_m=TILE, extent=EXTENT)
-    draped = build_road_meshes(g, res, drape=True, tile_m=TILE, extent=EXTENT)
+    draped = build_road_meshes(g, res, drape=True, tile_m=TILE, extent=EXTENT, section="follow")
 
     def area(tris: NDArray[np.float64]) -> float:
         a = tris[:, 1, :2] - tris[:, 0, :2]
@@ -210,7 +211,7 @@ def test_road_is_held_over_a_pit_with_a_retaining_face() -> None:
     gx, gy = np.meshgrid(axis, axis)
     h[(np.abs(gx - 50.0) < 13) & (gy > 5) & (gy < 40)] -= 6.0
     res = GradeResult(**{**res.__dict__, "heights": h.astype(np.float32)})
-    m = build_road_meshes(g, res, drape=True, tile_m=TILE, extent=EXTENT)
+    m = build_road_meshes(g, res, drape=True, tile_m=TILE, extent=EXTENT, section="follow")
     assert m.held_vertices > 0
     assert m.skirt_triangles > 0
     pts = top_triangles(m).reshape(-1, 3)
@@ -237,7 +238,7 @@ def test_settle_only_lowers_and_caps_the_rise() -> None:
     gx, gy = np.meshgrid(axis, axis)
     h[(np.abs(gy) < 7) & (np.abs(gx) < 200)] += 3.0
     bumped = GradeResult(**{**graded.__dict__, "heights": h.astype(np.float32)})
-    settled = settle_ground_under_roads(g, bumped)
+    settled = settle_ground_under_roads(g, bumped, section="follow")
     assert (np.asarray(settled.heights) <= h + 1e-4).all()
     assert settled.max_sink_m > 1.0
     prof = settled.profiles["road"]

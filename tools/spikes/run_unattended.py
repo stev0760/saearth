@@ -16,6 +16,7 @@ reads saearth-runtime.log. The game is closed afterwards. Windows only.
 from __future__ import annotations
 
 import argparse
+import itertools
 import os
 import shutil
 import subprocess
@@ -46,6 +47,7 @@ COMMAND_S = {
     "rays": 16.0,
     "near": 10.0,
     "vscan": 0.5,
+    "zline": 0.5,
 }
 """Commands that do not say how long they take; others take 1 s plus their own time."""
 
@@ -75,6 +77,14 @@ def shots_timeout(path: Path) -> float:
             total += float(fields[8]) + 10.0
         elif word == "push" and len(fields) >= 5:
             total += float(fields[4]) + 8.0
+        elif word == "drive" and len(fields) >= 7:
+            pts = [float(v) for v in fields[3:]]
+            xy = list(zip(pts[0::2], pts[1::2], strict=False))
+            length = sum(
+                ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+                for (x0, y0), (x1, y1) in itertools.pairwise(xy)
+            )
+            total += length / float(fields[2]) * 2.0 + 12.0
         elif word in ("kill", "arrest") and len(fields) >= 3:
             total += float(fields[2]) + 8.0
         elif word == "wait" and len(fields) >= 2:

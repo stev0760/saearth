@@ -21,6 +21,7 @@
 #include <CModelInfo.h>
 #include <CPools.h>
 #include <CVehicle.h>
+#include <CAutomobile.h>
 #include <CWanted.h>
 #include <CScene.h>
 #include <CStats.h>
@@ -314,6 +315,7 @@ struct Shot {
     float a = 0.0f, b = 0.0f, c = 0.0f, d = 0.0f, e = 0.0f;
     float sweepSeconds = 0.0f;  // sweep: duration; value = picture interval, value2 = first id
     int sweepCount = 0;         // sweep: map tile count (stand-ins follow the tiles)
+    std::vector<CVector2D> route;  // drive: the points to drive through
 };
 
 std::string GameFolder() {
@@ -1486,6 +1488,34 @@ void VerticalScan(const std::string& prefix, float x0, float y0, float x1, float
     Log(line);
 }
 
+// Vertical lines (buildings only, as vscan) every step metres from (x0, y0) to
+// (x1, y1); logs the height and the face normal's vertical part of every hit, so the
+// collision surface can be compared with the built mesh (road cross-sections).
+void HeightLine(const std::string& prefix, float x0, float y0, float x1, float y1, float step) {
+    const float dx = x1 - x0, dy = y1 - y0;
+    const float length = std::sqrt(dx * dx + dy * dy);
+    const int count = step > 0.0f ? static_cast<int>(length / step) + 1 : 1;
+    for (int i = 0; i < count; ++i) {
+        const float t = count > 1 ? static_cast<float>(i) / (count - 1) : 0.0f;
+        const float x = x0 + dx * t, y = y0 + dy * t;
+        CColPoint point;
+        CEntity* entity = nullptr;
+        const bool hit = CWorld::ProcessVerticalLine(CVector(x, y, 1500.0f), -100.0f, point,
+                                                     entity, true, false, false, false, false,
+                                                     false, nullptr);
+        char line[200];
+        if (hit) {
+            std::snprintf(line, sizeof(line), "%s zline %d at (%.2f, %.2f) z=%.3f nz=%.4f surface=%d",
+                          prefix.c_str(), i, x, y, point.m_vecPoint.z, point.m_vecNormal.z,
+                          point.m_nSurfaceTypeB);
+        } else {
+            std::snprintf(line, sizeof(line), "%s zline %d at (%.2f, %.2f) MISS", prefix.c_str(),
+                          i, x, y);
+        }
+        Log(line);
+    }
+}
+
 // Puts the player, or the vehicle the player is in, at a place with the area loaded
 // first: collision is requested and the scene loaded at the target while the player
 // is held still there, then the ground is looked for and the player put just above it.
@@ -2129,7 +2159,8 @@ public:
                                                 "leave", "stat",  "wanted", "report", "wait",
                                                 "hud",   "cars",  "newgame", "zonescan", "gens",
                                                 "rays",  "near",  "vscan",  "push",
-                                                "ahead", "sweep", "pausemap",
+                                                "ahead", "sweep", "pausemap", "zline",
+                                                "drive",
                                                 "trainwait", "trainmake", "trainspeed",
                                                 "trainride", "traindrive", "xing"};
         bool known = false;
@@ -2207,6 +2238,20 @@ public:
             // vscan <name> <x0> <y0> <x1> <y1> <step>
             ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c >> shot.d >>
                                    shot.e);
+        } else if (word == "zline") {
+            // zline <name> <x0> <y0> <x1> <y1> <step>: every hit height along the line
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c >> shot.d >>
+                                   shot.e);
+        } else if (word == "drive") {
+            // drive <name> <metres per second> <x0> <y0> <x1> <y1> ...: steer the player's
+            // vehicle through the points at that speed, logging its tilt every 0.25 s
+            float x = 0.0f, y = 0.0f;
+            ok = static_cast<bool>(fields >> shot.name >> shot.a);
+            while (ok && (fields >> x >> y)) {
+                shot.route.push_back(CVector2D(x, y));
+            }
+            ok = ok && shot.route.size() >= 2 && shot.a > 0.0f;
+            shot.picture = true;
         } else if (word == "ahead") {
             // ahead <name> <x> <y> <z|ground|ground+N> <heading>: what the ahead key does
             std::string height;
@@ -2305,6 +2350,19 @@ public:
                 teleporter.Start(shot.place, true);
             } else if (c == "vscan") {
                 VerticalScan("  vscan " + shot.name, shot.a, shot.b, shot.c, shot.d, shot.e);
+            } else if (c == "zline") {
+                HeightLine("  " + shot.name, shot.a, shot.b, shot.c, shot.d, shot.e);
+            } else if (c == "drive") {
+                plugin::Command<kFreezeCharPosition>(handle, false);
+                if (player->bInVehicle && player->m_pVehicle != nullptr) {
+                    plugin::Command<kFreezeCarPosition>(CPools::GetVehicleRef(player->m_pVehicle),
+                                                        false);
+                }
+                plugin::Command<kRestoreCameraJumpcut>();
+                plugin::Command<kSetCameraBehindPlayer>();
+                routeIndex_ = 1;
+                nextLog_ = now;
+                LogCommand(shot, "start");
             } else if (c == "pausemap") {
                 gPauseMapPath = GameFolder() + kShotsFolder + "\\" + shot.name + ".bmp";
                 if (shot.value == 1) {
@@ -2670,6 +2728,69 @@ public:
                 nextLog_ += 500;
             }
             done = elapsed >= static_cast<unsigned>(shot.c * 1000.0f);
+        } else if (c == "drive") {
+            // Steer by the speed vector and the yaw rate only: roll and pitch are the
+            // physics' own, so the logged tilt is what the road does to the car.
+            CVehicle* vehicle = player->bInVehicle ? player->m_pVehicle : nullptr;
+            float total = 0.0f;
+            for (std::size_t k = 1; k < shot.route.size(); ++k) {
+                total += (shot.route[k] - shot.route[k - 1]).Magnitude();
+            }
+            const unsigned limit = static_cast<unsigned>((total / shot.a * 2.0f + 8.0f) * 1000.0f);
+            if (vehicle == nullptr) {
+                LogCommand(shot, "no vehicle");
+                done = true;
+            } else {
+                const CVector p = vehicle->GetPosition();
+                std::size_t& k = routeIndex_;
+                while (k + 1 < shot.route.size() &&
+                       (CVector2D(p.x, p.y) - shot.route[k]).Magnitude() < 4.0f) {
+                    ++k;
+                }
+                const CVector2D to = shot.route[k] - CVector2D(p.x, p.y);
+                const float dist = to.Magnitude();
+                const bool arrived = k + 1 == shot.route.size() && dist < 4.0f;
+                if (!arrived && dist > 1e-3f) {
+                    const float vx = to.x / dist, vy = to.y / dist;
+                    vehicle->m_vecMoveSpeed.x = vx * shot.a / 50.0f;
+                    vehicle->m_vecMoveSpeed.y = vy * shot.a / 50.0f;
+                    const CVector f = vehicle->GetForward();
+                    const float want = std::atan2(vy, vx);
+                    const float have = std::atan2(f.y, f.x);
+                    float err = want - have;
+                    while (err > 3.14159265f) err -= 6.2831853f;
+                    while (err < -3.14159265f) err += 6.2831853f;
+                    float turn = err / 15.0f;
+                    turn = turn > 0.08f ? 0.08f : (turn < -0.08f ? -0.08f : turn);
+                    vehicle->m_vecTurnSpeed.z = turn;
+                }
+                if (now >= nextLog_) {
+                    const CVector r = vehicle->GetRight();
+                    const CVector f = vehicle->GetForward();
+                    bool found = false;
+                    CEntity* surface = nullptr;
+                    const float ground =
+                        CWorld::FindGroundZFor3DCoord(p.x, p.y, p.z + 2.0f, &found, &surface);
+                    int wheels = -1;
+                    if (vehicle->m_nVehicleClass == VEHICLE_AUTOMOBILE) {
+                        wheels = static_cast<CAutomobile*>(vehicle)->m_nNumContactWheels;
+                    }
+                    char what[240];
+                    std::snprintf(what, sizeof(what),
+                                  "t=%.2f pos=(%.2f, %.2f, %.3f) ground=%.3f roll=%.2f pitch=%.2f "
+                                  "vz=%.3f wheels=%d point=%u",
+                                  elapsed / 1000.0f, p.x, p.y, p.z, found ? ground : -999.0f,
+                                  std::asin(r.z) * 57.29578f, std::asin(f.z) * 57.29578f,
+                                  vehicle->m_vecMoveSpeed.z * 50.0f, wheels,
+                                  static_cast<unsigned>(k));
+                    LogCommand(shot, what);
+                    nextLog_ += 250;
+                }
+                done = arrived || elapsed >= limit;
+                if (done) {
+                    LogCommand(shot, arrived ? "arrived" : "time limit");
+                }
+            }
         } else if (c == "trainwait" || c == "xing") {
             const bool xing = c == "xing";
             if (!camSet_) {
@@ -2910,6 +3031,7 @@ private:
     bool prepared_ = false;
     bool capture_ = false;
     bool done_ = false;
+    std::size_t routeIndex_ = 1;
     bool sawDraw_ = false;
     bool scriptsParked_ = false;
     // Command lines

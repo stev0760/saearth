@@ -83,7 +83,7 @@ def prepare(
     wanted = (
         set(gl.GROUND_LOOK.values())
         | base_needed
-        | {AIRFIELD_LOOK, rl.SKIRT_LOOK}
+        | {AIRFIELD_LOOK, rl.SKIRT_LOOK, rl.VERGE_BASE_LOOK}
         | set(rail_looks)
     )
     stock, problems = gather_textures(Path(install), table, wanted)
@@ -144,7 +144,8 @@ def prepare(
     shade = gl.hillshade(heights, spacing, sun)
     textures: list = []
     ground_names = {}
-    for look in [*ground_looks, AIRFIELD_LOOK, rl.SKIRT_LOOK, *rail_looks]:
+    extra = [rl.VERGE_BASE_LOOK] if rl.VERGE_BASE_LOOK not in ground_looks else []
+    for look in [*ground_looks, AIRFIELD_LOOK, rl.SKIRT_LOOK, *extra, *rail_looks]:
         name = _tex_name("sae_g_", look)
         ground_names[look] = name
         textures.append(stock[look].renamed(name))
@@ -155,6 +156,9 @@ def prepare(
     for look in road_looks:
         if look == rl.SKIRT_LOOK:
             road_names[look] = ground_names[rl.SKIRT_LOOK]
+            continue
+        if look == rl.VERGE_LOOK:
+            road_names[look] = ground_names[rl.VERGE_BASE_LOOK]
             continue
         base = rl.base_look(look)
         rgba = decode_rgba(stock[base], 0)

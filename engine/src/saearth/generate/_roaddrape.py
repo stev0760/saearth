@@ -1,6 +1,22 @@
-"""Road surface draped onto the graded terrain. Public entry points:
+"""Road surface laid on the graded terrain. Public entry points:
 ``saearth.generate.roads.settle_ground_under_roads`` and
 ``saearth.generate.roads.build_road_meshes(..., drape=True)``.
+
+Two rules for the surface height (``build_road_meshes(section=...)``):
+
+- ``"level"`` (the default since docs/spikes/19-hillside-roads.md): the surface is the
+  smoothed road profile ``P`` plus ``lift``, level across every cross-section, whatever
+  the ground does. ``settle`` (with ``rise`` 0, ``LEVEL_RISE_M``) first sinks the
+  ground under the road to at most ``P``. Where the ground beside an edge lies lower,
+  the edge gets a verge: a slope of 1 in ``VERGE_RUN`` from the edge down and outward
+  until it meets the ground (``verge_feet``), drawn and collided as ground. Where it
+  would run into another road or need more than ``VERGE_MAX_M``, the rest is a
+  vertical retaining face at the verge's foot. The 12.5 m grid cannot hold two road
+  beds a few cells apart; under ``"follow"`` each road then took the tilt of the cells
+  it shares, and the surface twisted and stepped on hillside curves (the owner's
+  reports 5, 6 and 26).
+- ``"follow"`` (docs/spikes/10-drivable-roads.md): the surface follows the terrain,
+  as described below.
 
 The terrain mesh is the height grid with every cell split along its south-west to
 north-east diagonal (``_roadgrade.sample_triangles``). Each road surface triangle
@@ -35,7 +51,7 @@ lines are grid lines, so nothing crosses a tile.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -62,6 +78,36 @@ ABUTMENT_RAMP_M = 25.0
 deck height (exactly on the profile) to the draped surface."""
 RETAIN_MIN_GAP_M = 0.1
 """An outer road edge more than this above the ground gets a skirt (retaining face)."""
+LEVEL_RISE_M = 0.0
+"""``"level"`` sections: the ground under a road is sunk to at most its profile."""
+VERGE_RUN = 2.0
+"""Own choice: the verge falls 1 m for every ``VERGE_RUN`` m outward (1 in 2, 27
+degrees; road embankments are built at 1 in 1.5 to 1 in 3, and a car drives down 1 in
+2 without trouble)."""
+VERGE_MAX_M = 8.0
+"""Own choice: the widest verge (4 m of fill at 1 in 2); a deeper drop keeps the rest
+as a vertical retaining face at the verge's foot."""
+VERGE_STEP_M = 0.5
+"""Steps of the search for where the verge meets the ground."""
+VERGE_MIN_GAP_M = 0.03
+"""An edge less than this above the ground gets no verge (the ``lift`` lip remains)."""
+VERGE_BURY_M = 0.3
+"""The verge runs this much further out past where it meets the ground, so its foot
+lies just under the terrain mesh and no seam shows."""
+VERGE_CLEAR_M = 0.5
+"""A verge stops this short of another road surface."""
+CROSSING_RAMP_M = 15.0
+"""Level sections: at a level crossing the road follows the graded rail bed (the rails
+cross the road on their own grade, so a level cross-section leaves one rail standing
+proud); the following eases back to level over this distance."""
+
+
+def crossing_weight(x: F64, y: F64, crossings: F64, ramp_m: float = CROSSING_RAMP_M) -> F64:
+    """1 inside a level crossing's radius, falling to 0 at ``ramp_m`` beyond it.
+    ``crossings`` (k, 3): x, y, radius (``GradeResult.crossings``)."""
+    out: F64 = 1.0 - ramp_weight(x, y, crossings, ramp_m)
+    return out
+
 
 # Vertex: x, y, zp (profile height plus lift), u, v, r (abutment weight).
 _V = tuple[float, float, float, float, float, float]
@@ -159,9 +205,11 @@ def centre_heights(
     *,
     hold: float = DRAPE_HOLD_M,
     ramp_m: float = ABUTMENT_RAMP_M,
+    level: bool = False,
 ) -> dict[str, F64]:
     """Draped height (no lift) at every profile sample of each edge; bridge profiles
-    keep their own heights. This is what path nodes should use."""
+    keep their own heights. This is what path nodes should use. With ``level`` (level
+    sections) the surface is the profile itself."""
     h = np.asarray(grade.heights, dtype=np.float64)
     spec = GridSpec(grade.spacing, grade.origin[0], grade.origin[1], h.shape[0], h.shape[1])
     out: dict[str, F64] = {}
@@ -169,6 +217,16 @@ def centre_heights(
         prof = grade.profiles[eid]
         if prof.kind != "graded":
             out[eid] = prof.z.copy()
+            continue
+        if level:
+            z = prof.z.copy()
+            if grade.crossings:
+                w = crossing_weight(prof.xy[:, 0], prof.xy[:, 1], np.array(grade.crossings))
+                if (w > 0).any():
+                    r = ramp_weight(prof.xy[:, 0], prof.xy[:, 1], abutments, ramp_m)
+                    follow = draped_height(h, spec, prof.xy[:, 0], prof.xy[:, 1], z, r, hold=hold)
+                    z = z + w * (follow - z)
+            out[eid] = z
             continue
         r = ramp_weight(prof.xy[:, 0], prof.xy[:, 1], abutments, ramp_m)
         out[eid] = draped_height(h, spec, prof.xy[:, 0], prof.xy[:, 1], prof.z, r, hold=hold)
@@ -274,6 +332,8 @@ class DrapedPiece:
     triangles: NDArray[np.int64]
     gap: F64
     """Per vertex: road surface minus lift minus terrain (0 where draped)."""
+    profile: F64 | None = None
+    """Per vertex: the profile height (no lift) the piece was built at."""
 
 
 def drape_piece(
@@ -337,7 +397,7 @@ def drape_piece(
     tris = tris[area > 1e-12]
     if tris.shape[0] == 0:
         return None
-    return DrapedPiece(pos, arr[:, 3:5].copy(), tris, z - ground)
+    return DrapedPiece(pos, arr[:, 3:5].copy(), tris, z - ground, profile)
 
 
 def settle(
@@ -360,3 +420,68 @@ def settle(
     target[:, :, 2] = road_tris[:, :, 2] + rise * road_r
     tris = np.concatenate([target, deck_tris]) if deck_tris.size else target
     return sink(h, spec, tris, lift, spread="above")
+
+
+def verge_feet(
+    heights: NDArray[np.floating],
+    spec: GridSpec,
+    points: F64,
+    normals: F64,
+    blocked: Callable[[F64, F64], NDArray[np.bool_]],
+    *,
+    lift: float,
+    run: float = VERGE_RUN,
+    max_m: float = VERGE_MAX_M,
+    step: float = VERGE_STEP_M,
+    min_gap: float = VERGE_MIN_GAP_M,
+    bury: float = VERGE_BURY_M,
+    clear: float = VERGE_CLEAR_M,
+) -> tuple[F64, NDArray[np.bool_]]:
+    """Where the verge below each outer edge point ends.
+
+    ``points`` (n, 3) are road edge vertices (surface height, ``lift`` above the
+    profile) and ``normals`` (n, 2) unit outward directions. The verge falls from the
+    edge at 1 in ``run`` along the normal. Returns the feet (n, 3) and whether each foot
+    met the ground (``False``: held above it, a retaining face goes below the foot). A
+    point less than ``min_gap`` above the ground keeps its foot on itself (no verge).
+    The search stops ``clear`` short of where ``blocked(x, y)`` is true (another road)
+    and at ``max_m``. A foot that met the ground lies ``bury`` further out, on the slope
+    continued under the terrain."""
+    n = points.shape[0]
+    feet = points.copy()
+    landed = np.ones(n, dtype=bool)
+    if n == 0:
+        return feet, landed
+    top = points[:, 2] - lift
+    gap0 = top - sample_triangles(heights, spec, points[:, 0], points[:, 1])
+    todo = np.flatnonzero(gap0 > min_gap)
+    if todo.size == 0:
+        return feet, landed
+    steps = max(1, math.ceil(max_m / step))
+    d = np.arange(1, steps + 1, dtype=np.float64) * step
+    px = points[todo, 0][:, None] + normals[todo, 0][:, None] * d[None, :]
+    py = points[todo, 1][:, None] + normals[todo, 1][:, None] * d[None, :]
+    ramp = top[todo][:, None] - d[None, :] / run
+    ground = sample_triangles(heights, spec, px.ravel(), py.ravel()).reshape(px.shape)
+    hit = np.asarray(blocked(px.ravel(), py.ravel()), dtype=bool).reshape(px.shape)
+    below = ramp <= ground
+    k_land = np.where(below.any(axis=1), np.argmax(below, axis=1), steps)
+    k_block = np.where(hit.any(axis=1), np.argmax(hit, axis=1), steps)
+    lands = k_land < k_block
+    rows = np.arange(todo.size)
+    # Where the slope meets the ground: interpolate between steps k - 1 and k.
+    kl = np.minimum(k_land, steps - 1)
+    over_k = ramp[rows, kl] - ground[rows, kl]
+    km = np.maximum(kl - 1, 0)
+    over_p = np.where(kl > 0, ramp[rows, km] - ground[rows, km], gap0[todo])
+    span = over_p - over_k
+    frac = np.clip(over_p / np.where(span > 1e-9, span, 1.0), 0.0, 1.0)
+    d_land = np.minimum((kl + frac) * step, max_m) + bury
+    # Held: the last point clear of the block, or the full reach.
+    d_hold = np.where(k_block < steps, np.maximum(k_block * step - clear, 0.0), steps * step)
+    dist = np.where(lands, d_land, d_hold)
+    feet[todo, 0] = points[todo, 0] + normals[todo, 0] * dist
+    feet[todo, 1] = points[todo, 1] + normals[todo, 1] * dist
+    feet[todo, 2] = points[todo, 2] - dist / run
+    landed[todo] = lands
+    return feet, landed

@@ -33,3 +33,9 @@ tarmac_service   texture=ws_carparknew2    txd=sw_block04      metres=8
 track_dirt       texture=sw_farmroad01     txd=ce_ground11     metres=8
 track_gravel     texture=ws_patchygravel   txd=cunte_blockammo metres=8
 deck_side        texture=concretenewb256128 txd=gazsfn1        metres=6
+
+# --- railway bed (saearth.generate.railbed); drawn as two draped strips ---
+# track: rails on sleepers; the texture runs across a 2.72 m strip (its rail centres are
+# 141 of 256 px apart, 1.5 m at standard gauge) and repeats every 2.72 m along it.
+ballast       texture=ws_traingravel      txd=railwaycuntw     metres=4
+track         texture=ws_traintrax1       txd=railwaycuntw     metres=2.72

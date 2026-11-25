@@ -36,6 +36,7 @@ import groundcover
 import looks
 import mapextras
 import needslook
+import railway
 import ring
 import roadshots
 import texturing
@@ -73,6 +74,7 @@ from saearth.model.buildings import build_buildings
 from saearth.model.coords import LocalFrame
 from saearth.model.roadgraph import RoadGraph, build_graph
 from saearth.scm.minimal import write_minimal_scm
+from saearth.writers import mapsettings
 from saearth.writers.col import build_col_model
 from saearth.writers.dff import write_dff
 from saearth.writers.gtadat import GtaDatLine, Kind, format_gta_dat
@@ -106,6 +108,7 @@ ROCK = (120, 115, 105)
 # --props: shaded colours are scaled toward a dark canopy green by the forest weight.
 CANOPY_TINT = (0.45, 0.62, 0.42)
 PROPS_PER_IPL = 1000  # well under the 4096 limit; a ~1000-line file crashed once (spike 03)
+RAIL_ABOVE_BED_M = 0.1  # node z = wheel bottom; drawn rails at +0.08 (docs/spikes/17-railway.md)
 
 
 def shade_colours(
@@ -284,6 +287,7 @@ def write_radar(
     air_surface,
     heights,
     prop_features_ok,
+    rails=(),
 ) -> str:
     """radar00..radar143 TXDs drawn from our layers (saearth.generate.radar), loose in
     the map folder so they take the place of the stock tiles; plus a preview PNG."""
@@ -316,6 +320,7 @@ def write_radar(
         if building_set is None
         else [(b.outer, *b.holes) for b in building_set.buildings],
         roads=radar.road_lines(road_graph.edges) if road_graph is not None else [],
+        rails=rails,
     )
     picture = radar.render_map(layers)
     write_png(picture, out / "radar-preview.png")
@@ -426,7 +431,7 @@ def river_shots(graph, graded, water, datum: float) -> list[str]:
 
 
 def path_graph(
-    graph, graded, heights, datum: float, signal_phases=None, centre_z=None
+    graph, graded, heights, datum: float, signal_phases=None, centre_z=None, cuts=None
 ) -> pathnodes.PathGraph:
     """The engine road graph as the path compiler's input, with heights in game Z.
 
@@ -434,8 +439,12 @@ def path_graph(
     phase)) puts a traffic light with that phase on each listed approach, the same
     phase the placed light model shows. ``centre_z`` (``RoadMeshes.centre_z`` of draped
     roads) gives vehicle path heights on the draped surface instead of the profile;
-    pedestrian nodes where a footway meets a road take the road's height."""
+    pedestrian nodes where a footway meets a road take the road's height. ``cuts``
+    (edge ID -> distances along its profile) split a vehicle edge into several with
+    path nodes there (the approach nodes at level crossings, ``railway.approach_cuts``)."""
     phases = {(n, e): ph for n, e, ph in (signal_phases or ())}
+    cuts = cuts or {}
+    extra_number = len(graph.nodes)
     centre_z = centre_z or {}
     road_node_z: dict[str, float] = {}
     for edge in graph.edges:
@@ -477,26 +486,45 @@ def path_graph(
             b = node_for(vehicle_nodes, edge.end, zs[-1])
             if a == b:
                 continue
-            interior = tuple(
-                (float(x), float(y), z)
-                for (x, y), z in zip(profile.xy[1:-1], zs[1:-1], strict=True)
-            )
-            vehicle_edges.append(
-                pathnodes.VehicleEdge(
-                    a,
-                    b,
-                    points=interior,
-                    lanes_forward=max(edge.lanes_forward, 0),
-                    lanes_backward=0 if edge.oneway else max(edge.lanes_backward, 0),
-                    width=float(edge.width_m),
-                    road_class=ROAD_CLASS.get(edge.highway, pathnodes.RoadClass.LOCAL),
-                    bridge=edge.bridge,
-                    light_a=(edge.start, edge.id) in phases,
-                    light_b=(edge.end, edge.id) in phases,
-                    phase_a=phases.get((edge.start, edge.id)),
-                    phase_b=phases.get((edge.end, edge.id)),
+            # Pieces between the end nodes and any cut points (level crossing approaches).
+            xy = np.asarray(profile.xy, dtype=np.float64)
+            zarr = np.asarray(zs, dtype=np.float64)
+            s_all = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+            marks = [c for c in cuts.get(edge.id, ()) if 0.5 < c < s_all[-1] - 0.5]
+            ends = [(a, 0.0)]
+            for c in sorted(marks):
+                x_c = float(np.interp(c, s_all, xy[:, 0]))
+                y_c = float(np.interp(c, s_all, xy[:, 1]))
+                vehicle_nodes[extra_number] = pathnodes.GraphNode(
+                    x_c, y_c, float(np.interp(c, s_all, zarr))
                 )
-            )
+                ends.append((extra_number, c))
+                extra_number += 1
+            ends.append((b, float(s_all[-1])))
+            for k in range(len(ends) - 1):
+                (na, sa), (nb, sb) = ends[k], ends[k + 1]
+                inside = (s_all > sa + 1e-6) & (s_all < sb - 1e-6)
+                interior = tuple(
+                    (float(x), float(y), float(z))
+                    for (x, y), z in zip(xy[inside], zarr[inside], strict=True)
+                )
+                first, last = k == 0, k == len(ends) - 2
+                vehicle_edges.append(
+                    pathnodes.VehicleEdge(
+                        na,
+                        nb,
+                        points=interior,
+                        lanes_forward=max(edge.lanes_forward, 0),
+                        lanes_backward=0 if edge.oneway else max(edge.lanes_backward, 0),
+                        width=float(edge.width_m),
+                        road_class=ROAD_CLASS.get(edge.highway, pathnodes.RoadClass.LOCAL),
+                        bridge=edge.bridge,
+                        light_a=first and (edge.start, edge.id) in phases,
+                        light_b=last and (edge.end, edge.id) in phases,
+                        phase_a=phases.get((edge.start, edge.id)) if first else None,
+                        phase_b=phases.get((edge.end, edge.id)) if last else None,
+                    )
+                )
         if edge.mode == "pedestrian" and not edge.tunnel and not edge.bridge:
             a = node_for(ped_nodes, edge.start, road_node_z.get(edge.start))
             b = node_for(ped_nodes, edge.end, road_node_z.get(edge.end))
@@ -883,6 +911,8 @@ SHOT_GROUPS = (
     "parked",
     "restart",
     "looks",
+    "rail",
+    "raildrive",
 )
 """Shot list groups (``--shots``). ``core`` is a short overview; the rest are opt-in, so
 a run stays inside the harness's time. ``restart`` starts a second new game."""
@@ -1109,6 +1139,38 @@ def main() -> int:
         "--airfield", action="store_true", help="runways, taxiways and aprons as flat ground"
     )
     parser.add_argument(
+        "--rail",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="with --roads: the railway (track files, graded and drawn beds, level crossings "
+        "with barriers, approach path nodes; default; --no-rail: none, and the stock track "
+        "files load; docs/spikes/17-railway.md)",
+    )
+    parser.add_argument(
+        "--rail-freight-only",
+        action="store_true",
+        help="with --rail: random trains are freight only (map setting read by the plugin; "
+        "default: the stock mix with Brown Streak passenger sets)",
+    )
+    parser.add_argument(
+        "--rail-boxcars",
+        action="store_true",
+        help="with --rail-freight-only: box cars mixed into the freight sets",
+    )
+    parser.add_argument(
+        "--rail-max-speed",
+        type=float,
+        default=0.0,
+        help="with --rail: cap on random train speed in m/s (map setting read by the plugin; "
+        "default 0: stock speeds)",
+    )
+    parser.add_argument(
+        "--rail-height",
+        type=float,
+        default=RAIL_ABOVE_BED_M,
+        help="with --rail: track node height above the ballast top (m)",
+    )
+    parser.add_argument(
         "--shots",
         default=DEFAULT_SHOTS,
         help="shot groups, comma separated, or all: " + ", ".join(SHOT_GROUPS),
@@ -1165,6 +1227,10 @@ def main() -> int:
     sep_plan = SeparationPlan()
     edit_orphans = ()
     rails, water_lines, lines_note = (), (), "no railways (no --roads)"
+    rail_build = None
+    if args.rail and not args.roads:
+        print("rail: left out, it needs --roads (level crossings, road pins, path nodes)")
+        args.rail = False
     if args.roads:
         cache = Path(library) / "cache"
         raw = fetch_roads(cache, *roads_bbox(frame, extent)).raw
@@ -1196,6 +1262,18 @@ def main() -> int:
         road_extra.append(f"{len(bridge_step.notes)} bridge chains built as road ({lines_note})")
         # Grade separation: decks get headroom over what passes beneath, on ramps.
         road_graph, sep_plan = plan_grade_separations(road_graph, rails)
+        rail_pins = []
+        if args.rail:
+            # The railway is planned on the ground as graded so far (metres) and the beds
+            # are graded in before the roads, so road decks over the line get their
+            # headroom over the bed and level crossings are pinned to the ballast top.
+            rail_build = railway.plan(
+                frame, extent, library, real, SPACING, road_graph, map_edits, args.rail_height
+            )
+            if rail_build is not None:
+                real, rail_grade_note = railway.grade(real, rail_build, SPACING)
+                rail_build.note += f"; beds graded before roads: {rail_grade_note}"
+                rail_pins = rail_build.pins
         # Draped roads (default): graded here, the ground settled under them on the final
         # grid below. --no-drape: the ground sunk under the road surface, skirts.
         graded = grade_terrain(
@@ -1205,6 +1283,7 @@ def main() -> int:
             road_graph,
             road_clearance_m=ROAD_CLEARANCE_M if args.no_drape else None,
             separations=sep_plan.separations,
+            pins=rail_pins,
         )
         short = sum(1 for r in graded.separations if not r.met)
         road_extra.append(
@@ -1244,10 +1323,21 @@ def main() -> int:
             f"(1021), {water.block_entries} block entries (701), dropped "
             f"{len(water.dropped_regions)} small pieces"
         )
+    if rail_build is not None and graded is not None:
+        # Rails win over terrain: the beds again, after road grading and water carving.
+        bed_heights, rail_grade_note = railway.grade(graded.heights, rail_build, SPACING)
+        graded = dataclasses.replace(graded, heights=bed_heights)
+        real = graded.heights
+        rail_build.note += f"; beds graded again after roads and water: {rail_grade_note}"
     if road_graph is not None and graded is not None:
         if not args.no_drape:
             graded = settle_ground_under_roads(road_graph, graded)
             real = graded.heights
+        if rail_build is not None:
+            bed_heights, rail_settle_note = railway.settle(graded.heights, rail_build, SPACING)
+            graded = dataclasses.replace(graded, heights=bed_heights)
+            real = graded.heights
+            rail_build.note += f"; {rail_settle_note}"
         road_meshes = build_road_meshes(road_graph, graded, drape=not args.no_drape)
         road_note = (
             f"roads: {len(road_graph.edges)} edges, {len(road_meshes.tiles)} tiles with road "
@@ -1277,6 +1367,8 @@ def main() -> int:
         if args.buildings_source == "overture":
             # Machine-derived footprints: squared, thinned, de-duplicated, off roads.
             keep_off = road_graph if not air_keep else gair.keep_out_graph(air_keep, road_graph)
+            if rail_build is not None:
+                keep_off = gair.keep_out_graph(rail_build.keep, keep_off)
             building_set = clean_machine_footprints(building_set, keep_off, water_bodies).buildings
         print(b_inputs.describe())
         print("building credits: " + " ".join(b_inputs.credits(building_set)))
@@ -1302,6 +1394,9 @@ def main() -> int:
             if air_keep
             else ()
         )
+        if rail_build is not None:
+            on_bed = gbuildings.find_overlaps(roofed, gair.keep_out_graph(rail_build.keep)).roads
+            rail_build.buildings_on_bed = tuple(on_bed)
         stats = building_meshes.stats()
         building_note = (
             f"buildings: {len(roofed)} ({len(building_set.dropped)} dropped), heights "
@@ -1326,7 +1421,7 @@ def main() -> int:
             building_set,
             water_bodies,
             real,
-            keep_out=air_keep,
+            keep_out=tuple(air_keep) + (rail_build.keep if rail_build is not None else ()),
         )
     if prop_features is None and (args.zones or args.parked):
         # Zones and parking need the land use and car parks even without --props.
@@ -1343,7 +1438,14 @@ def main() -> int:
     parked_note = "no parked vehicles"
     if args.parked:
         parking_plan, parked_note = mapextras.build_parking(
-            install, sites, prop_features, prop_plan, road_graph, building_set, water_bodies
+            install,
+            sites,
+            prop_features,
+            prop_plan,
+            road_graph,
+            building_set,
+            water_bodies,
+            extra_obstacles=railway.obstacles(rail_build) if rail_build is not None else (),
         )
     ring_real = None
     if args.ring_km > 0:
@@ -1364,6 +1466,26 @@ def main() -> int:
         colours = np.clip(colours * (1 - weight) + tinted * weight, 0, 255).astype(np.uint8)
     if water is not None:
         colours[water.bed] = (np.array(RIVER_BED) * BRIGHTNESS).astype(np.uint8)
+    rail_lines = []
+    bed_meshes = None
+    if rail_build is not None:
+        from saearth.generate import railbed
+
+        rail_beds = railway.game_beds(rail_build, datum)
+        rail_lines = [
+            (np.asarray(b.points)[:, :2], b.width_m / 2.0) for b in rail_beds if len(b.points) > 1
+        ]
+        bed_meshes = railbed.bed_meshes(
+            rail_beds,
+            gaps=railbed.crossing_gaps(
+                rail_build.plan.crossings, {e.id: e.width_m for e in road_graph.edges}
+            ),
+        )
+        rail_build.note += (
+            f"; drawn beds: {bed_meshes.beds} beds, {bed_meshes.track_length_m:.0f} m of track, "
+            f"{bed_meshes.triangles} triangles in {len(bed_meshes.track)} tiles; "
+            + railway.fit_note(heights, rail_build, datum, SPACING)
+        )
     surface_grid = None
     surface_note = "no surfaces (all faces DEFAULT)"
     if args.surfaces:
@@ -1377,6 +1499,7 @@ def main() -> int:
             install,
             paved_rings=gair.paved_rings(air_surface) if air_surface is not None else (),
             yards=args.textures,
+            rail_lines=rail_lines,
         )
     tex = None
     tex_note = "no textures (vertex colour only)"
@@ -1394,6 +1517,7 @@ def main() -> int:
             surface_grid,
             road_meshes,
             paved_rings=gair.paved_rings(air_surface) if air_surface is not None else (),
+            rail_lines=rail_lines,
         )
         tex_note = tex.note
         lod_full = texturing.lod_colours(tex, args.lod_stride, BRIGHTNESS)
@@ -1502,6 +1626,14 @@ def main() -> int:
             mesh = merge_meshes([mesh, road])
         if visual is not None and lots is not None and index in lots.tiles:
             visual.append(texturing.area_mesh(tex, lots.tiles[index], origin, "paved"))
+        if visual is not None and bed_meshes is not None:
+            # Drawn only: the graded ground under the bed is the collision.
+            for bed_tiles, bed_look in (
+                (bed_meshes.ballast, "ballast"),
+                (bed_meshes.track, "track"),
+            ):
+                if index in bed_tiles:
+                    visual.append(texturing.area_mesh(tex, bed_tiles[index], origin, bed_look))
         lod_mesh = grid_mesh(
             lod_heights,
             lod_full if tex is not None else colours,
@@ -1669,6 +1801,7 @@ def main() -> int:
             air_surface,
             heights,
             prop_features_ok=prop_features is not None,
+            rails=railway.radar_lines(rail_build) if rail_build is not None else (),
         )
     if tex is not None:
         tex_note += f"; {texturing.TXD_NAME}.txd {texturing.write(tex, models) / 1e6:.2f} MB"
@@ -1698,6 +1831,27 @@ def main() -> int:
         ipl_names.append("ring.ipl")
     if prop_plan is not None:
         ipl_names += write_props(prop_plan, heights, maps)
+    rail_files_note = "no railway files"
+    if rail_build is not None:
+
+        def rail_ground(x, y):
+            return float(
+                terrain_height(heights, SPACING, core_origin, np.array([x]), np.array([y]))[0]
+            )
+
+        barriers = railway.barrier_insts(rail_build, rail_ground, datum)
+        if barriers:
+            write_ipl(barriers, maps / "rail.ipl")
+            ipl_names.append("rail.ipl")
+        settings = mapsettings.MapSettings(
+            mapsettings.TrainSettings(
+                freight_only=args.rail_freight_only,
+                boxcars=args.rail_boxcars,
+                max_speed_mps=args.rail_max_speed,
+            )
+        )
+        rail_files_note = railway.write_files(OUT, rail_build, datum, settings)
+        rail_files_note += f"; {len(barriers)} barrier models in rail.ipl"
     script_generators = None
     if parking_plan is not None:
 
@@ -1730,6 +1884,10 @@ def main() -> int:
         nodes_dir = OUT / "gta3.img"
         nodes_dir.mkdir()
         phases = prop_plan.signal_phases if prop_plan is not None else ()
+        rail_cuts: dict = {}
+        rail_cut_problems: list[str] = []
+        if rail_build is not None:
+            rail_cuts, rail_cut_problems = railway.approach_cuts(rail_build, road_graph, graded)
         compiled = pathnodes.compile_paths(
             path_graph(
                 road_graph,
@@ -1738,6 +1896,7 @@ def main() -> int:
                 datum,
                 signal_phases=phases,
                 centre_z=road_meshes.centre_z if road_meshes is not None else None,
+                cuts=rail_cuts,
             )
         )
         pathnodes.write_path_files(compiled, nodes_dir)
@@ -1747,6 +1906,8 @@ def main() -> int:
             f"{sum(a.ped_count for a in areas)} ped nodes, "
             f"most navi nodes in one file {max(len(a.navi) for a in areas)}"
         )
+        if rail_build is not None:
+            path_note += "\n" + railway.path_check(rail_build, areas, rail_cuts, rail_cut_problems)
         if prop_plan is not None:
             path_note += "\n" + signal_report(prop_plan, areas)
             path_note += "".join("\n" + n for n in compiled.report.notes if "lit at both ends" in n)
@@ -1940,6 +2101,12 @@ def main() -> int:
     ]
     places = play_places(heights, road_graph, building_set, prop_features)
     places += mapextras.extra_places(parking_plan, air_grade)
+    if rail_build is not None and rail_build.plan.route is not None:
+        places += railway.places(rail_build, graded)
+        all_shots += grouped(
+            "rail", railway.rail_shots(rail_build, graded, ground_bilinear, datum, top)
+        )
+        all_shots += grouped("raildrive", railway.drive_shots(rail_build, datum))
     if "looks" in wanted_shots:
         all_shots += grouped(
             "looks",
@@ -2006,6 +2173,7 @@ def main() -> int:
         notes=stage_notes,
         in_water=water_carve.roads_in_water if water_carve is not None else (),
         source=f"tools/spikes/realterrain.py {recipe.name}",
+        extra=railway.findings(rail_build, building_set) if rail_build is not None else (),
     )
 
     print(f"Wrote {OUT} and {SHOTS}")
@@ -2034,6 +2202,10 @@ def main() -> int:
         "(docs/spikes/13-invisible-walls.md)"
     )
     print(path_note)
+    if rail_build is not None:
+        print(rail_build.note)
+        print(railway.separation_note(rail_build, graded, heights, datum, SPACING))
+        print(rail_files_note)
     print(air_note)
     print(zone_note)
     print(parked_note)

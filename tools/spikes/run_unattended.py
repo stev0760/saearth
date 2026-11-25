@@ -61,6 +61,14 @@ def shots_timeout(path: Path) -> float:
         word = fields[0]
         if word in ("hold",) and len(fields) >= 6:
             total += float(fields[5]) + 6.0
+        elif word == "trainwait" and len(fields) >= 6:
+            total += float(fields[5]) + 15.0
+        elif word == "xing" and len(fields) >= 9:
+            total += float(fields[8]) + 15.0
+        elif word == "traindrive" and len(fields) >= 4:
+            total += float(fields[3]) + 8.0
+        elif word in ("trainmake", "trainspeed", "trainride"):
+            total += 4.0
         elif word == "pausemap":
             total += 25.0
         elif word == "sweep" and len(fields) >= 9:

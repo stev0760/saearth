@@ -111,6 +111,17 @@ def node(x: float, y: float, z: float, flag: int = 0) -> TrackNode:
     return TrackNode(quantise(x), quantise(y), quantise(z), flag)
 
 
+def shifted(track: TrackFile, dz: float) -> TrackFile:
+    """The same track with every node ``dz`` higher (quantised again), for a plan made
+    in another height datum (the build plans in metres above sea level and writes game
+    z = metres minus its datum). The x and y of each node are unchanged."""
+    return TrackFile(
+        tuple(node(n.x, n.y, n.z + dz, n.flag) for n in track.nodes),
+        processed=track.processed,
+        newline=track.newline,
+    )
+
+
 def _parse_line(line: str, line_no: int) -> TrackNode:
     parts = line.split()
     if len(parts) < 4:

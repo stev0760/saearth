@@ -10,6 +10,8 @@ A C++ ASI plugin loaded into the game. It will later read a map's runtime JSON
 - provides the play-testing aids below (teleport and report keys);
 - sets the "ignore the parked-car population limit" flag on every car generator (a
   guard for generators made by the map's script);
+- applies per-map train settings from `saearth-map.ini` (freight-only random trains,
+  a speed cap; below) and, in test mode, logs every track and train;
 - runs the unattended test mode when the marker file `saearth-autostart` is present.
 
 Windows only: the game is a 32-bit Windows program, so the plugin is built with MSVC
@@ -195,9 +197,93 @@ player is not frozen):
                                     20 s wall clock; the menu did not always open in
                                     unattended runs); reveal marks every map area
                                     explored first
+    trainwait <name> <x> <y> <z|ground|ground+N> <seconds> <pictures> <every_ms>
+                                    teleport there (held still), fixed camera 2.5 m above
+                                    the player; wait up to seconds for a train; while a
+                                    carriage is within 400 m the camera looks at the
+                                    nearest one, and once one is within 160 m a picture
+                                    <name>_NN is taken every every_ms, up to pictures
+                                    (<name>_none if nothing came)
+    trainmake <set> <x> <y> <z> <clockwise 0|1>
+                                    load the models of train set <set> (0..15, the
+                                    game's table) and create a mission train at the
+                                    track node nearest x y z (script 06D8); later train
+                                    commands act on it
+    trainspeed <speed>              script SET_TRAIN_SPEED and SET_TRAIN_CRUISE_SPEED
+                                    (m/s) on the player's train, else the made one, else
+                                    the nearest within 300 m
+    trainride                       warp the player into that train (script 036A); if
+                                    the player is not in it after 1.5 s, stand them on
+                                    top of the carriage
+    traindrive <name> <m/s> <seconds>
+                                    hold the train's speed (every carriage) at that many
+                                    metres per second, log the train every 0.5 s; picture
+                                    at the end
+    xing <name> <x> <y> <z> <lookx> <looky> <lookz> <seconds> <pictures> <stand_m>
+                                    fixed camera at x y z looking at a level crossing at
+                                    lookx looky; every second log the barrier objects
+                                    (1373, 1374) within 40 m with their forward and up z
+                                    (the arm turns the object), the nearest train and
+                                    every car within 40 m (speed, whether
+                                    ShouldCarStopForBridge says stop, within stand_m of
+                                    the crossing point); a picture every 2 s while a
+                                    carriage is within 150 m, up to pictures
 
 Status lines carry `wanted=`, `zone=`, `zonekey=`, `zonename=`, `hudzone=`, `level=`, `playerstate=` (0 playing, 1 wasted,
 2 busted) and the game clock. The per-shot `state` line gained a trailing `wanted=`.
+
+## Trains
+
+In test mode (autostart) the plugin logs, at game init and once in game, each of the
+four tracks (`tracks ...: track N nodes .. first (..) last (..) total .. m`, or "not
+loaded") and the eight random train sets, and then every train:
+
+    train new: models=537+569+569 front=1 track=0 node=12 rail=170.4 speed=0.2800
+      cruise=14 status=.. mission=0 stopped=0 stops=1 derailed=0 clockwise=1
+      pos=(x, y, z) heading=.. cam_dist=.. track_z=.. ground_z=.. wheels_minus_track=..
+      matrix=ok driver=1
+    train t=12 measured=13.9 m/s models=...        once a second per train
+    train gone after 61.2 s, last at (..), camera 224 m away (2-D)
+
+`speed` is the game's `m_fTrainSpeed` (metres per 1/50 s step, so x 50 = m/s);
+`cruise` is the cruise speed byte (m/s); `measured` is from the first carriage's
+movement; `track_z` the node height interpolated under it; `wheels_minus_track` the
+bottom of its collision box minus `track_z`; `stopped` the stopped-at-station flag;
+`derailed` the not-on-rails flag; `matrix` NAN if the carriage's matrix is not finite;
+`driver` 0 none, 1 a ped, 2 the player.
+
+The game's random train generator is logged too, whenever its state changes:
+
+    train generator: status=1 track=0 config=2 node=945 dir=1 disabled=0 camera=(..) t=..
+
+(status 0: drawing a random node about once a second; 1: a node near the camera was
+picked and the set's models are being loaded; then the train is made.)
+
+**Generator stall fix (every launch).** On the full Lock Haven map the generator
+picked a node, asked for the set's models once and then waited for good: the streamer
+kept throwing the models out again, and no train came for 20 minutes
+(`docs/spikes/17-railway.md`). When the generator has waited 3 s the plugin asks for
+the set's models again as GAME_REQUIRED, so they stay loaded (`train generator: waited
+3.0 s for set 2, asked again for 2 models`); the train then comes within seconds.
+
+### Per-map settings: saearth-map.ini
+
+A file `saearth-map.ini` next to `gta_sa.exe` (the build writes one per map; the work
+copy tools put it there) sets runtime options for the map. With no file, or a key
+missing, the game is stock.
+
+    [trains]
+    freight_only=1      the five Brown Streak sets of the random train rotation become
+                        freight sets (engine 537 with 2 to 4 flat cars 569); 0 = stock
+    boxcars=1           with freight_only: box cars (590) mixed into those sets
+    max_speed_mps=12    random trains held at or under this many m/s (cruise speed and
+                        current speed); 0 = stock (15 to 44 m/s, drawn per train)
+
+The set table is patched once when the plugin loads (before the game reads it); the
+cap applies every frame to random trains only (not mission trains, not the player's).
+To turn either off, set it to 0 or delete the file. Seen in game
+(`docs/spikes/17-railway.md`): with `freight_only=1 boxcars=1 max_speed_mps=12` every
+random train was freight, box cars included, and ran at 12.2 m/s measured.
 
 ## Streaming memory and stand-ins
 

@@ -33,6 +33,8 @@ ROAD_NEUTRAL = 128
 COMPOSED_SIZE = 512
 PLAIN_SIZE = 256
 AIRFIELD_LOOK = "concrete"
+RAIL_LOOKS = ("ballast", "track")
+"""Railway bed looks (``realterrain.py --rail``): drawn by ``area_mesh``."""
 
 
 @dataclass
@@ -70,12 +72,20 @@ def prepare(
     surface_grid,
     road_meshes,
     paved_rings=(),
+    rail_lines=(),
 ) -> Texturing:
     t0 = time.time()
     table = load_look_table()
     road_looks = tuple(road_meshes.look_names) if road_meshes is not None else ()
     base_needed = {rl.base_look(lk) for lk in road_looks}
-    wanted = set(gl.GROUND_LOOK.values()) | base_needed | {AIRFIELD_LOOK, rl.SKIRT_LOOK}
+    rail_lines = list(rail_lines)
+    rail_looks = RAIL_LOOKS if rail_lines else ()
+    wanted = (
+        set(gl.GROUND_LOOK.values())
+        | base_needed
+        | {AIRFIELD_LOOK, rl.SKIRT_LOOK}
+        | set(rail_looks)
+    )
     stock, problems = gather_textures(Path(install), table, wanted)
     missing = sorted(wanted - set(stock))
     if missing:
@@ -100,6 +110,7 @@ def prepare(
             bed=bed,
             paved_rings=paved_rings,
             yards=True,
+            rail_lines=rail_lines,
         )
         surface_grid = gsurfaces.classify_surfaces(heights, spacing, layers)
     layers_nr = gsurfaces.ground_layers(
@@ -133,7 +144,7 @@ def prepare(
     shade = gl.hillshade(heights, spacing, sun)
     textures: list = []
     ground_names = {}
-    for look in [*ground_looks, AIRFIELD_LOOK, rl.SKIRT_LOOK]:
+    for look in [*ground_looks, AIRFIELD_LOOK, rl.SKIRT_LOOK, *rail_looks]:
         name = _tex_name("sae_g_", look)
         ground_names[look] = name
         textures.append(stock[look].renamed(name))
@@ -167,6 +178,7 @@ def prepare(
         + f"; {composed} road textures composed on "
         + ", ".join(sorted(f"{b}={table[b].texture}" for b in base_needed if b in table))
         + f"; airfield {table[AIRFIELD_LOOK].texture}, sides {table[rl.SKIRT_LOOK].texture}"
+        + "".join(f", {lk} {table[lk].texture}" for lk in rail_looks)
         + f"; {len(textures)} textures in {TXD_NAME}.txd"
         + (f"; problems {problems}" if problems else "")
         + f"; {time.time() - t0:.1f} s"

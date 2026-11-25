@@ -67,11 +67,12 @@ def snap_period(metres: float, tile_m: float = 250.0) -> float:
 def appearance_classes(
     classes: NDArray[np.integer], without_road: NDArray[np.integer] | None = None
 ) -> NDArray[np.uint8]:
-    """Surface classes to draw: ``UNDER_ROAD`` cells take the class from
-    ``without_road`` (the same classification with no road layer), else ``FALLBACK``.
-    Any class without a look becomes ``FALLBACK`` too."""
+    """Surface classes to draw: ``UNDER_ROAD`` and ``RAIL`` cells (drawn over by the
+    road or the railway bed) take the class from ``without_road`` (the same
+    classification with no road and rail layers), else ``FALLBACK``. Any class without
+    a look becomes ``FALLBACK`` too."""
     c = np.asarray(classes).astype(np.uint8).copy()
-    under = c == Surface.UNDER_ROAD
+    under = (c == Surface.UNDER_ROAD) | (c == Surface.RAIL)
     if without_road is not None:
         w = np.asarray(without_road).astype(np.uint8)
         if w.shape != c.shape:

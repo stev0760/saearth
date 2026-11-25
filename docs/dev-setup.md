@@ -105,8 +105,21 @@ population types in the script), `--parked` (parked-vehicle generators in
 `parked.ipl`; implies `--airfield`, runways, taxiways and aprons as flat paved ground).
 `--shots core,zones,parked,...` picks the shot groups (default `core`; `all` for every
 group: core, far, roads, drape, water, buildings, props, signals, ground, zones,
-airfield, parked, restart, looks); the harness timeout follows from the list. The build
+airfield, parked, restart, looks, rail, raildrive); the harness timeout follows from
+the list. The build
 log is kept in `local/spikes/realterrain.build.txt`.
+
+The railway (`--rail`, on by default with `--roads`, `--no-rail` to leave it out;
+`docs/spikes/17-railway.md`): the four track
+files in the map's `data/paths`, the beds graded into the ground and drawn with stock
+rail textures from your install, level crossings with the stock barriers and approach
+path nodes, the railway on the radar, and `saearth-map.ini` (train settings for the
+plugin; `workcopy spike` puts it next to the exe). `--rail-freight-only
+--rail-boxcars --rail-max-speed 12` write freight-only trains with box cars and a
+12 m/s cap into that file; without them the trains are the stock mix at stock speed.
+Shot groups `rail` (the line, the yard, a train downtown, three crossings, the radar,
+a sweep along the line) and `raildrive` (a made freight ridden through the tightest
+turn at 60 m/s and out through a run-out turn).
 
 Textures, the radar, round tree crowns and the detailed stand-ins are on by default
 (`--no-textures`, `--no-radar`, `--no-round-crowns`, `--lod-stride 10 --skirts 0
@@ -122,7 +135,7 @@ camera sweeps; after a run,
 counts sky showing through the ground in the sweep pictures. The build the owner
 plays:
 
-    bash tools/spikes/shoot.sh realterrain best --lod-col         --lod-tiles "$(cat local/spikes/lod-tiles.txt)" --ring-km 20 --far-clip 22000         --roads --water --buildings --props --surfaces --tree-lods --zones --parked         --airfield --shots looks
+    bash tools/spikes/shoot.sh realterrain best --lod-col         --lod-tiles "$(cat local/spikes/lod-tiles.txt)" --ring-km 20 --far-clip 22000         --roads --water --buildings --props --surfaces --tree-lods --zones --parked         --airfield --rail-freight-only --rail-boxcars --rail-max-speed 12 --shots looks
 
 `local/spikes/lod-tiles.txt` lists every tile index except 552 (a known problem: see
 `docs/spikes/03-real-terrain.md`). Create it with:
@@ -136,7 +149,9 @@ Pictures land in `local/shots/my-run/`. To play it yourself afterwards:
 and start a New Game. Saved games do not carry over between builds. Places for the
 teleport keys: spawn, downtown, university, west_of_university, jay_street_bridge,
 highway, the four corners (300 m in), wooded_hilltop, and with `--parked` apron,
-runway_end, car_park, fire_station, slipway, helipad, police and ambulance.
+runway_end, car_park, fire_station, slipway, helipad, police and ambulance; with the
+railway rail_crossing_1 .. rail_crossing_9 (each level crossing on the train route,
+standing on the road facing the tracks), rail_yard and rail_downtown.
 
 The first build downloads elevation and map data into `local/library/cache`. The map
 data comes from the public Overpass service, which is often busy; later builds read

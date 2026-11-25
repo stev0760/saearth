@@ -17,8 +17,10 @@ carries a marker file, and nothing is written to a folder without it.
 
 Spike folders are hand-made ModLoader folders. They usually contain game-format
 files, so they live under local/spikes/, which is not committed. A spike's
-saearth-places.txt (the runtime plugin's teleport list) is put next to the game
-executable instead of into the ModLoader folder.
+saearth-places.txt (the runtime plugin's teleport list) and saearth-map.ini (the map's
+runtime settings, read by the plugin: train types and speed) are put next to the game
+executable instead of into the ModLoader folder; installing a spike without them, or
+cleaning, removes them there.
 """
 
 from __future__ import annotations
@@ -36,6 +38,9 @@ MARKER = ".saearth-work-copy"
 GAME_EXE = "gta_sa.exe"
 SPIKE_PREFIX = "saearth-spike-"
 PLACES_FILE = "saearth-places.txt"
+MAP_SETTINGS_FILE = "saearth-map.ini"
+EXE_SIDE_FILES = (PLACES_FILE, MAP_SETTINGS_FILE)
+"""Files of a spike folder that belong next to gta_sa.exe, not in the ModLoader folder."""
 REPORTS_FILE = "saearth-reports.txt"
 REPORTS_FOLDER = "saearth-reports"
 REPORTS = ROOT / "local" / "reports"
@@ -131,22 +136,28 @@ def cmd_spike(args: argparse.Namespace) -> int:
     target = modloader / f"{SPIKE_PREFIX}{args.name}"
     if target.exists():
         shutil.rmtree(target)
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns(PLACES_FILE))
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns(*EXE_SIDE_FILES))
     print(f"Installed {source.name} -> {target}")
-    places = copy / PLACES_FILE
-    if (source / PLACES_FILE).is_file():
-        shutil.copyfile(source / PLACES_FILE, places)
-        print(f"Installed {PLACES_FILE} -> {places}")
-    elif places.is_file():
-        places.unlink()
-        print(f"Removed {places} (this spike has no places file)")
+    for name in EXE_SIDE_FILES:
+        beside = copy / name
+        if (source / name).is_file():
+            shutil.copyfile(source / name, beside)
+            print(f"Installed {name} -> {beside}")
+        elif beside.is_file():
+            beside.unlink()
+            print(f"Removed {beside} (this spike has none)")
     return 0 if args.no_launch else _launch(copy)
 
 
 def cmd_clean(args: argparse.Namespace) -> int:
     del args
-    removed = _remove_spikes(work_copy())
+    copy = work_copy()
+    removed = _remove_spikes(copy)
     print(f"Removed {removed} spike folder(s).")
+    settings = copy / MAP_SETTINGS_FILE
+    if settings.is_file():
+        settings.unlink()
+        print(f"Removed {settings}")
     return 0
 
 

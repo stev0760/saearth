@@ -183,8 +183,18 @@ def airfield_shots(grade: gair.AirfieldGrade, ground) -> list[str]:
 # --------------------------------------------------------------------------------------
 
 
-def build_parking(install, sites, prop_features, prop_plan, road_graph, building_set, water_bodies):
-    """The parked-vehicle plan, with vehicle ids and sizes read from the install."""
+def build_parking(
+    install,
+    sites,
+    prop_features,
+    prop_plan,
+    road_graph,
+    building_set,
+    water_bodies,
+    extra_obstacles=(),
+):
+    """The parked-vehicle plan, with vehicle ids and sizes read from the install.
+    ``extra_obstacles`` are more (x, y, radius) circles to keep clear (railway beds)."""
     ids = read_vehicle_ids(Path(install) / "data" / "vehicles.ide")
     problems = check_vehicle_table(ids)
     names = {m.name for ms in VEHICLE_KINDS.values() for m in ms if m.model_id >= 0}
@@ -194,6 +204,7 @@ def build_parking(install, sites, prop_features, prop_plan, road_graph, building
         obstacles = [
             (p.x, p.y, gprops.CLEARANCE_M.get(p.category, 1.0)) for p in prop_plan.placements
         ]
+    obstacles = [*obstacles, *extra_obstacles]
     plan = gpark.decide_parking(
         prop_features,
         sites,

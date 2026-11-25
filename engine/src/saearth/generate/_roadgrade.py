@@ -335,6 +335,7 @@ def grade(
     separate_dz_m: float | None = SEPARATE_DZ_M,
     separations: Sequence[Separation] = (),
     lower_lift: float | None = None,
+    pins: Sequence[tuple[str, float, float, float, float]] = (),
 ) -> GradeResult:
     h0 = np.asarray(heights, dtype=np.float64)
     if h0.ndim != 2 or h0.shape[0] < 2 or h0.shape[1] < 2:
@@ -409,6 +410,19 @@ def grade(
             e = vehicle[eid]
             node_z[e.start] = float(new_z[eid][0])
             node_z[e.end] = float(new_z[eid][-1])
+
+    # 3c. Pins: roads held at a given height where they cross something at grade (a
+    # level crossing: the road surface meets the rail top), with ramps to the profile.
+    if pins:
+        from saearth.generate.gradesep import apply_pins
+
+        pinned = apply_pins(graph, {eid: (p.xy, p.s, p.z) for eid, p in profiles.items()}, pins)
+        for eid in sorted(profiles):
+            p = profiles[eid]
+            profiles[eid] = EdgeProfile(eid, p.xy, p.s, pinned[eid], p.kind)
+            e = vehicle[eid]
+            node_z[e.start] = float(pinned[eid][0])
+            node_z[e.end] = float(pinned[eid][-1])
 
     # 4. The grid.
     new = _grade_grid(h0, spec, graded, structures, profiles, widen, separate_dz_m)

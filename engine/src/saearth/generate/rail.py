@@ -362,6 +362,19 @@ def rail_ways_from_raw(
     return tuple(out)
 
 
+def station_points(
+    stations: Iterable[tuple[str, float, float, str, str | None]], frame: LocalFrame
+) -> tuple[StationPoint, ...]:
+    """Station points from raw ``(feature id, lat, lon, kind, name)`` (the station
+    fetch, ``saearth.fetch.stations``), projected to local metres, sorted by ID. Names
+    are data (rule 10)."""
+    out = []
+    for fid, lat, lon, kind, name in sorted(stations, key=lambda s: s[0]):
+        x, y = frame.to_local(lat, lon)
+        out.append(StationPoint(fid, x, y, kind, name))
+    return tuple(out)
+
+
 ROLE_VALUES = ("auto", "main", "none")
 
 

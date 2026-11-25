@@ -965,6 +965,7 @@ def grade_terrain(
     decks: bool = True,
     separate_dz_m: float | None = SEPARATE_DZ_M,
     separations: Sequence[Separation] = (),
+    pins: Sequence[tuple[str, float, float, float, float]] = (),
 ) -> GradeResult:
     """A new height grid with a bed under every vehicle road, plus per-edge profiles.
 
@@ -976,7 +977,9 @@ def grade_terrain(
     ``separations`` (from ``saearth.generate.gradesep.plan_grade_separations``) are
     solved in the profiles before the terrain is shaped: decks get their headroom over
     the roads, paths and railways beneath, on ramps and embankments
-    (``GradeResult.separations`` holds the outcome per crossing).
+    (``GradeResult.separations`` holds the outcome per crossing). ``pins``
+    ``(edge, x, y, z, flat_m)`` hold a road at a height where it crosses something at
+    grade, such as a railway (``gradesep.apply_pins``), after the separations.
 
     With ``road_clearance_m`` the graded grid is then sunk wherever needed so the
     terrain mesh (each cell split along its south-west to north-east diagonal) lies at
@@ -994,6 +997,7 @@ def grade_terrain(
         separate_dz_m=separate_dz_m,
         separations=separations,
         lower_lift=None if road_clearance_m is None else lift,
+        pins=pins,
     )
     if road_clearance_m is None:
         return result

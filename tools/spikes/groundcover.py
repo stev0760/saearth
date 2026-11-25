@@ -53,6 +53,7 @@ def surface_grid(
     install,
     paved_rings=(),
     yards=False,
+    rail_lines=(),
 ):
     """Surface class per terrain cell from whatever layers were built. ``paved_rings``
     are more paved ground (the airfield's paved strips and aprons)."""
@@ -73,6 +74,7 @@ def surface_grid(
         bed=None if water is None else water.bed,
         paved_rings=paved_rings,
         yards=yards,
+        rail_lines=rail_lines,
     )
     grid = gsurfaces.classify_surfaces(heights, spacing, layers)
     problems = gsurfaces.check_surface_names(read_surface_names(Path(install)))
@@ -114,7 +116,13 @@ def canopy_points(prop_features, prop_plan, heights, spacing, grid):
     if grid is not None:
         c = grid.classes
         S = gsurfaces.Surface
-        blocked = (c == S.UNDER_ROAD) | (c == S.PAVED) | (c == S.RIVER_BED) | (c == S.ROCK)
+        blocked = (
+            (c == S.UNDER_ROAD)
+            | (c == S.PAVED)
+            | (c == S.RIVER_BED)
+            | (c == S.ROCK)
+            | (c == S.RAIL)
+        )
     parts = [gcanopy.canopy_points(forest, ORIGIN, spacing, blocked=blocked)]
     if prop_plan is not None:
         trees = [

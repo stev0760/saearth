@@ -26,6 +26,54 @@ Code: `engine/src/saearth/writers/tracks.py` (reader and writer),
 `engine/src/saearth/generate/rail.py` (stage), `tools/spikes/railplan.py` (Lock Haven
 report). Tests: `engine/tests/test_writers_tracks.py`, `engine/tests/test_rail.py`.
 
+## In-game results (added after spike 17)
+
+The tests of section 10 were run later the same night; `docs/spikes/17-railway.md`
+has what was run and seen. Where the game settled a point marked [untested] or
+[inference] below, or disagreed, it is listed here (marked **[game]**); the sections
+below are otherwise left as written.
+
+- **Stock tracks load when a map ships none.** With no track files in the map
+  folder the stock four load: a stock tram and a Brown Streak ran inside the 6 km box,
+  under our terrain. Every map ships all four. [game]
+- **`<map>/data/paths/tracks*.dat` is where ModLoader takes them from.** [game]
+- **No script is needed for random trains**: they ran with every script thread parked
+  by the test harness. [game]
+- **Speed units**: `m_fTrainSpeed` x 50 = m/s; the cruise byte is m/s (measured from
+  positions). [game]
+- **Node z is the wheel bottom** (the carriage's collision box bottom, within 0.1 m on
+  flat ground; the tram's box reaches 1 m lower). The build puts nodes 0.1 m over the
+  ballast top, 2 cm over the drawn rails (section 6, "Train z"). [game]
+- **Open end**: the train runs the straight chord from the last node to node 0, at
+  the height interpolated between them, and carries on; no crash, also with the player
+  driving. [game]
+- **Stations**: closely spaced flags (144 m) keep a train under 9 m/s; it stops about
+  20 s at each. [game]
+- **Removal** happened 220 to 315 m from the camera (the pass runs about once a
+  second); a train standing at a station near the camera is never removed. [game]
+- **Derail**: a player-driven freight held at 60 m/s left the rails entering an
+  R = 30 m curve (about 9.5 degrees per node); at 30 m/s it did not. [game]
+- **Train types and speed can be set at run time**: the plugin's per-map
+  `freight_only` and `boxcars` rewrite the set table (section 11), and the box car
+  `freibox` runs in a random set; `max_speed_mps` caps random trains. [game]
+- **Headroom over a railway** is now 5.6 m (`gradesep.RAIL_HEADROOM_M`): the stock
+  freight engine and box car are about 4.8 m from wheel bottom to roof (DFF geometry).
+- **Level crossings**: the fixed 20 m / 17 m approach layout of section 10 is
+  replaced by nodes derived from the light boxes (`railbed.approach_cuts`). In
+  OpenStreetMap the road and the railway share the crossing node, so the road is two
+  edges that both end at the tracks. In game the stock barrier pairs placed after
+  section 4's pattern lowered for every train (from about 120 m), the game's own
+  `ShouldCarStopForBridge` held cars 7 to 34 m back, and they drove on after the
+  train; no car stood on the tracks while a train passed (all nine crossings on
+  the Lock Haven route watched once each).
+  [game]
+- **Random train generation can stall on a busy map**: the generator asks for a set's
+  models once and waits; on the full Lock Haven map they never all arrived (thrown out
+  again by the streamer) and no train came for 20 minutes. The plugin now asks again
+  as GAME_REQUIRED after 3 s. [game]
+- **Player-driven trains at a there-and-back turn** reverse on the spot at the turn
+  node and come back along the same nodes; no derail, no crash. [game]
+
 ## Summary
 
 1. A track file is text: a node count, then `x y z flag` per node. The game keeps each

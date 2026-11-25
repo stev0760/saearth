@@ -129,6 +129,7 @@ def write_findings(
     notes: Sequence[tuple[str, str]] = (),
     in_water: Sequence[str] = (),
     source: str = "",
+    extra: Sequence[analysis.Finding] = (),
 ) -> str:
     """Run the detectors, write findings.json (output folder and library map) and
     return a summary by kind."""
@@ -176,6 +177,7 @@ def write_findings(
     found += analysis.detect_emptied_parking(parking_emptied)
     found += analysis.detect_stage_notes(notes)
     found += analysis.detect_edit_orphans(edit_orphans)
+    found += list(extra)  # findings made by other stages (the railway)
     findings = analysis.assemble(found)
     doc = analysis.findings_document(findings, generator=GENERATOR_VERSION, source=source)
     text = json.dumps(doc, indent=1, sort_keys=False, ensure_ascii=False) + "\n"

@@ -39,7 +39,13 @@ adjuster and no Sanny Builder, as:
   by surface class with tinted vertex colours, roads with US markings composed on
   stock tarmac, car parks draped as asphalt, distant stand-ins coloured to match
   (`spikes/16`);
-- the HUD radar and the pause map drawn from our own layers (`spikes/16`).
+- the HUD radar and the pause map drawn from our own layers (`spikes/16`);
+- the freight railway through town (`--rail`, `spikes/17`): random trains run on our
+  own track file (there-and-back past the map edges), the track bed graded into the
+  ground and drawn with stock rail textures (main line, branch, second track, yard and
+  sidings), level crossings with the stock barriers that lower for a train, approach
+  path nodes so traffic waits, the railway on the radar; freight-only trains and a
+  speed cap as per-map plugin settings (`saearth-map.ini`).
 
 All of it was built and checked through an unattended, muted test harness that starts
 the game, takes pictures and reports crashes.
@@ -59,6 +65,7 @@ the game, takes pictures and reports crashes.
 | Generate stages: height grid, roads and grading, path nodes, water, buildings, props | Done, tested, proven in game |
 | Stock model catalogue | Built and tested; trees and street furniture are placed from it |
 | Runtime plugin: crash logging, unattended test mode, pool and frame-rate logging | Works on the dev machine |
+| Railway: track files, bed grading and drawing, level crossings, station fetch, map settings | Engine stage and writers done, tested; seen in game (`spikes/17`); wired into the spike build |
 | Map assembly | **Still in spike scripts** (`tools/spikes/`), not in the engine's build stage |
 
 ## Not built yet
@@ -217,6 +224,9 @@ on the map-data licence before any release. The name is settled (decision 0009).
 ## Next steps, in order
 
 1. Facade textures and regional roof styles on generated buildings.
+   (The railway is done: `spikes/17`. Open for the owner: freight only and the speed
+   cap are on in the test map only as a comparison; rail bridges and stations with
+   real stops are untested.)
 2. Zone name editing in the wizard. (Radar, paved car parks and ground and road
    textures are done: `spikes/16`.)
 3. Move map assembly into the engine's build stage.

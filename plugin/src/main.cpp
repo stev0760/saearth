@@ -31,6 +31,8 @@
 #include <CColPoint.h>
 #include <CTheScripts.h>
 #include <CTimer.h>
+#include <CTrain.h>
+#include <CObject.h>
 #include <CTxdStore.h>
 #include <extensions/ScriptCommands.h>
 
@@ -277,6 +279,9 @@ enum : int {
     kSetIntStat = 0x0629,
     kDisplayRadar = 0x0581,
     kDisplayHud = 0x0826,
+    kCreateMissionTrain = 0x06D8,
+    kSetTrainSpeed = 0x06DC,
+    kSetTrainCruiseSpeed = 0x06DD,
 };
 
 // A place to put the player: x y, and z either as given or, with `ground`, that many
@@ -760,6 +765,462 @@ void LetGeneratorsIgnoreThePopulationLimit() {
     if (changed > 0) {
         lastChanged = changed;
     }
+}
+
+// ---- Trains -------------------------------------------------------------------------
+// Track files, random trains and level crossings (docs/research/trains.md). The game's
+// train state is read through plugin-sdk's CTrain (1.0 US offsets validated there);
+// addresses that plugin-sdk does not name are given with their source.
+
+// Per-map runtime settings from saearth-map.ini next to the exe, written by the build.
+// With no file every value is stock.
+//   [trains]
+//   freight_only=0|1      rows 1, 2, 4, 5 and 7 of the random train set table (the five
+//                         Brown Streak sets) become freight sets
+//   boxcars=0|1           with freight_only: box cars (freibox, 590) mixed into them
+//   max_speed_mps=<n>     cap for random trains in metres per second (the cruise speed
+//                         byte is in m/s; 0 = stock, which draws 15..44); max_speed
+//                         is read as the same key if max_speed_mps is missing
+struct MapSettings {
+    bool freightOnly = false;
+    bool boxcars = false;
+    float maxSpeed = 0.0f;
+    bool present = false;
+} gMap;
+
+const char kMapSettingsFile[] = "saearth-map.ini";
+
+// int32 model ids, 16 sets of 16 (0x8D44F8, read from the exe). Sets 0..7 are the
+// random train rotation; 8, 9 trams; 10..15 mission sets.
+int (*const kTrainSets)[16] = reinterpret_cast<int (*)[16]>(0x8D44F8);
+// float arrTotalTrackLength[4] just before GenTrain_Track (0xC37FFC) in gta-reversed's
+// layout; logged next to the last node's distance as a check.
+const float* const kTrackLength = reinterpret_cast<const float*>(0xC37FEC);
+
+void LoadMapSettings() {
+    const std::string path = GameFolder() + kMapSettingsFile;
+    gMap.present = GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (!gMap.present) {
+        Log("map settings: none (stock trains)");
+        return;
+    }
+    gMap.freightOnly = GetPrivateProfileIntA("trains", "freight_only", 0, path.c_str()) != 0;
+    gMap.boxcars = GetPrivateProfileIntA("trains", "boxcars", 0, path.c_str()) != 0;
+    char text[32] = {};
+    GetPrivateProfileStringA("trains", "max_speed_mps", "", text, sizeof(text), path.c_str());
+    if (text[0] == '\0') {
+        GetPrivateProfileStringA("trains", "max_speed", "0", text, sizeof(text), path.c_str());
+    }
+    gMap.maxSpeed = static_cast<float>(std::atof(text));
+    if (gMap.freightOnly) {
+        DWORD old = 0;
+        VirtualProtect(kTrainSets, 16 * 16 * sizeof(int), PAGE_READWRITE, &old);
+        // freight engine 537, freiflat 569, freibox 590
+        const int f = 537, c = 569, b = gMap.boxcars ? 590 : 569;
+        const int rows[5][6] = {{1, f, c, b, c, 0},   // engine + 3 (was streak + 2)
+                                {2, f, b, c, 0, 0},   // engine + 2
+                                {4, f, c, b, b, c},   // engine + 4
+                                {5, f, b, c, b, 0},   // engine + 3
+                                {7, f, c, c, 0, 0}};  // engine + 2
+        for (const auto& row : rows) {
+            int* set = kTrainSets[row[0]];
+            for (int k = 0; k < 16; ++k) {
+                set[k] = k < 5 ? row[k + 1] : 0;
+            }
+        }
+        VirtualProtect(kTrainSets, 16 * 16 * sizeof(int), old, &old);
+    }
+    char line[400];
+    std::snprintf(line, sizeof(line), "map settings: %s freight_only=%d boxcars=%d max_speed_mps=%.1f",
+                  path.c_str(), gMap.freightOnly ? 1 : 0, gMap.boxcars ? 1 : 0, gMap.maxSpeed);
+    Log(line);
+}
+
+std::string TrainSetText(int set) {
+    std::string out;
+    for (int k = 0; k < 16 && kTrainSets[set][k] != 0; ++k) {
+        out += (k ? "+" : "") + std::to_string(kTrainSets[set][k]);
+    }
+    return out;
+}
+
+float NodeDistance(const CTrainNode& node) { return node.m_nDistanceFromStart / 3.0f; }
+
+void LogTracks(const char* when) {
+    for (int t = 0; t < 4; ++t) {
+        const unsigned n = NumTrackNodes[t];
+        const CTrainNode* nodes = pTrackNodes[t];
+        char line[300];
+        if (nodes == nullptr || n == 0) {
+            std::snprintf(line, sizeof(line), "tracks %s: track %d not loaded (nodes %u)", when, t,
+                          n);
+        } else {
+            const CTrainNode& a = nodes[0];
+            const CTrainNode& z = nodes[n - 1];
+            std::snprintf(line, sizeof(line),
+                          "tracks %s: track %d nodes %u first (%.2f, %.2f, %.2f) last (%.2f, "
+                          "%.2f, %.2f) last distance %.1f m total %.1f m",
+                          when, t, n, a.x / 8.0f, a.y / 8.0f, a.z / 8.0f, z.x / 8.0f, z.y / 8.0f,
+                          z.z / 8.0f, NodeDistance(z), kTrackLength[t]);
+        }
+        Log(line);
+    }
+    std::string sets;
+    for (int s = 0; s < 8; ++s) {
+        sets += " " + std::to_string(s) + ":" + TrainSetText(s);
+    }
+    Log((std::string("train sets") + sets + "; random trains " +
+         (CTrain::bDisableRandomTrains ? "DISABLED" : "enabled"))
+            .c_str());
+}
+
+bool IsTrain(const CVehicle* v) { return v != nullptr && v->m_nVehicleSubClass == VEHICLE_TRAIN; }
+
+// The track height under a carriage: the node z interpolated by rail distance.
+bool TrackZAt(const CTrain* t, float& z) {
+    const int track = t->m_nTrackId;
+    if (track < 0 || track > 3 || pTrackNodes[track] == nullptr || NumTrackNodes[track] == 0) {
+        return false;
+    }
+    const unsigned n = NumTrackNodes[track];
+    const int i = t->m_nNodeIndex;
+    if (i < 0 || static_cast<unsigned>(i) >= n) {
+        return false;
+    }
+    const CTrainNode& a = pTrackNodes[track][i];
+    const unsigned j = (static_cast<unsigned>(i) + 1) % n;
+    const CTrainNode& b = pTrackNodes[track][j];
+    const float da = NodeDistance(a);
+    const float db = j == 0 ? kTrackLength[track] : NodeDistance(b);
+    float f = db > da ? (t->m_fCurrentRailDistance - da) / (db - da) : 0.0f;
+    f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
+    z = (a.z + (b.z - a.z) * f) / 8.0f;
+    return true;
+}
+
+bool FiniteMatrix(CVehicle* v) {
+    if (v->m_matrix == nullptr) {
+        return false;
+    }
+    const CVector* parts[] = {&v->m_matrix->GetRight(), &v->m_matrix->GetForward(),
+                              &v->m_matrix->GetUp(), &v->m_matrix->GetPosition()};
+    for (const CVector* p : parts) {
+        if (!std::isfinite(p->x) || !std::isfinite(p->y) || !std::isfinite(p->z)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// One line about a train set (given its first carriage).
+std::string TrainText(CTrain* head) {
+    std::string models;
+    int carriages = 0;
+    float bottomMinusTrack = 0.0f;
+    bool haveTrack = false;
+    for (CTrain* c = head; c != nullptr && carriages < 20; c = c->m_pNextCarriage) {
+        models += (carriages ? "+" : "") + std::to_string(c->m_nModelIndex);
+        if (carriages == 0) {
+            float tz = 0.0f;
+            CColModel* col = c->GetColModel();
+            if (col != nullptr && TrackZAt(c, tz)) {
+                bottomMinusTrack = c->GetPosition().z + col->m_boundBox.m_vecMin.z - tz;
+                haveTrack = true;
+            }
+        }
+        ++carriages;
+    }
+    const CVector p = head->GetPosition();
+    const CVector cam = TheCamera.GetPosition();
+    bool found = false;
+    CEntity* surface = nullptr;
+    const float ground = CWorld::FindGroundZFor3DCoord(p.x, p.y, p.z + 1.0f, &found, &surface);
+    float tz = 0.0f;
+    const bool haveTz = TrackZAt(head, tz);
+    const CVector& f = head->GetForward();
+    char line[600];
+    std::snprintf(
+        line, sizeof(line),
+        "models=%s front=%d track=%d node=%d rail=%.1f speed=%.4f cruise=%d status=%d mission=%d "
+        "stopped=%d stops=%d derailed=%d clockwise=%d pos=(%.1f, %.1f, %.2f) heading=%.0f "
+        "cam_dist=%.0f track_z=%s%.2f ground_z=%s%.2f wheels_minus_track=%s%.2f matrix=%s "
+        "driver=%d",
+        models.c_str(), static_cast<int>(head->m_nTrainFlags.bIsFrontCarriage),
+        static_cast<int>(head->m_nTrackId), static_cast<int>(head->m_nNodeIndex),
+        head->m_fCurrentRailDistance, head->m_fTrainSpeed,
+        static_cast<int>(head->m_autoPilot.m_nCruiseSpeed), static_cast<int>(head->m_nStatus),
+        static_cast<int>(head->m_nTrainFlags.bMissionTrain),
+        static_cast<int>(head->m_nTrainFlags.bStoppedAtStation),
+        static_cast<int>(head->m_nTrainFlags.bStopsAtStations),
+        static_cast<int>(head->m_nTrainFlags.bNotOnARailRoad),
+        static_cast<int>(head->m_nTrainFlags.bClockwiseDirection), p.x, p.y, p.z,
+        std::atan2(-f.x, f.y) * 57.29578f,
+        std::sqrt((p.x - cam.x) * (p.x - cam.x) + (p.y - cam.y) * (p.y - cam.y)),
+        haveTz ? "" : "none ", haveTz ? tz : 0.0f, found ? "" : "none ", found ? ground : 0.0f,
+        haveTrack ? "" : "none ", bottomMinusTrack, FiniteMatrix(head) ? "ok" : "NAN",
+        head->m_pDriver != nullptr ? (head->m_pDriver == FindPlayerPed() ? 2 : 1) : 0);
+    return line;
+}
+
+// Watches every train: spawn and removal events, a line per set once a second (test
+// mode), a measured speed from the first carriage's movement, and the speed cap.
+class TrainMonitor {
+public:
+    void OnProcess(bool logging) {
+        if (!tracksLogged_ && FindPlayerPed() != nullptr) {
+            tracksLogged_ = true;
+            LogTracks("in game");
+        }
+        const unsigned now = CTimer::m_snTimeInMilliseconds;
+        {
+            // The game's random train generator state (DoTrainGenerationAndRemoval):
+            // logged when it changes (test mode), to see why a train does or does not
+            // appear; its age drives RequestStuckTrainModels in every launch.
+            const unsigned gen[5] = {CTrain::GenTrain_Status, CTrain::GenTrain_Track,
+                                     CTrain::GenTrain_TrainConfig, CTrain::GenTrain_GenerationNode,
+                                     CTrain::GenTrain_Direction};
+            const bool changed = std::memcmp(gen, lastGen_, sizeof(gen)) != 0;
+            if (changed) {
+                std::memcpy(lastGen_, gen, sizeof(gen));
+                genSince_ = now;
+            }
+            if (changed && logging) {
+                const CVector cam = TheCamera.GetPosition();
+                char line[240];
+                std::snprintf(line, sizeof(line),
+                              "train generator: status=%u track=%u config=%u node=%u dir=%u "
+                              "disabled=%d camera=(%.0f, %.0f) t=%u",
+                              gen[0], gen[1], gen[2], gen[3], gen[4],
+                              CTrain::bDisableRandomTrains ? 1 : 0, cam.x, cam.y, now);
+                Log(line);
+            }
+        }
+        RequestStuckTrainModels(now);
+        std::vector<CTrain*> heads;
+        auto* pool = CPools::ms_pVehiclePool;
+        for (int i = 0; pool != nullptr && i < pool->m_nSize; ++i) {
+            CVehicle* v = pool->GetAt(i);
+            if (!IsTrain(v)) {
+                continue;
+            }
+            CTrain* t = static_cast<CTrain*>(v);
+            if (gMap.maxSpeed > 0.0f && !t->m_nTrainFlags.bMissionTrain &&
+                t->m_nStatus != STATUS_PLAYER) {
+                // Random trains only: the cruise speed every carriage carries, and the
+                // current speed (cruise units / 50 per frame step) held under it.
+                const int cap = static_cast<int>(gMap.maxSpeed + 0.5f);
+                if (t->m_autoPilot.m_nCruiseSpeed > cap) {
+                    t->m_autoPilot.m_nCruiseSpeed = static_cast<char>(cap);
+                }
+                const float top = gMap.maxSpeed / 50.0f;
+                if (t->m_fTrainSpeed > top) {
+                    t->m_fTrainSpeed = top;
+                } else if (t->m_fTrainSpeed < -top) {
+                    t->m_fTrainSpeed = -top;
+                }
+            }
+            if (t->m_pPrevCarriage == nullptr) {
+                heads.push_back(t);
+            }
+        }
+        for (CTrain* h : heads) {
+            bool known = false;
+            for (const Seen& s : seen_) {
+                known = known || s.head == h;
+            }
+            if (!known) {
+                seen_.push_back({h, now, h->GetPosition(), now, h->GetPosition()});
+                if (logging) {
+                    Log(("train new: " + TrainText(h)).c_str());
+                }
+            }
+        }
+        for (std::size_t k = 0; k < seen_.size();) {
+            bool alive = false;
+            for (CTrain* h : heads) {
+                alive = alive || h == seen_[k].head;
+            }
+            if (alive) {
+                ++k;
+                continue;
+            }
+            if (logging) {
+                const CVector cam = TheCamera.GetPosition();
+                const CVector& p = seen_[k].framePos;
+                char line[200];
+                std::snprintf(line, sizeof(line),
+                              "train gone after %.1f s, last at (%.1f, %.1f, %.1f), camera %.0f m "
+                              "away (2-D)",
+                              (now - seen_[k].born) / 1000.0f, p.x, p.y, p.z,
+                              std::sqrt((p.x - cam.x) * (p.x - cam.x) +
+                                        (p.y - cam.y) * (p.y - cam.y)));
+                Log(line);
+            }
+            seen_.erase(seen_.begin() + static_cast<std::ptrdiff_t>(k));
+        }
+        const bool due = now >= nextLog_;
+        if (due) {
+            nextLog_ = now + 1000;
+        }
+        for (CTrain* h : heads) {
+            for (Seen& s : seen_) {
+                if (s.head != h) {
+                    continue;
+                }
+                const CVector p = h->GetPosition();
+                s.framePos = p;
+                if (!due) {
+                    continue;
+                }
+                const float dt = (now - s.lastTime) / 1000.0f;
+                const float d = std::sqrt((p.x - s.lastPos.x) * (p.x - s.lastPos.x) +
+                                          (p.y - s.lastPos.y) * (p.y - s.lastPos.y));
+                if (logging) {
+                    char head[80];
+                    std::snprintf(head, sizeof(head), "train t=%.0f measured=%.1f m/s ",
+                                  (now - s.born) / 1000.0f, dt > 0.05f ? d / dt : 0.0f);
+                    Log((head + TrainText(h)).c_str());
+                }
+                s.lastPos = p;
+                s.lastTime = now;
+            }
+        }
+    }
+
+    // The nearest carriage of any train to a point (2-D), or nullptr.
+    static CTrain* Nearest(float x, float y, float& distance) {
+        CTrain* best = nullptr;
+        distance = 1e9f;
+        auto* pool = CPools::ms_pVehiclePool;
+        for (int i = 0; pool != nullptr && i < pool->m_nSize; ++i) {
+            CVehicle* v = pool->GetAt(i);
+            if (!IsTrain(v)) {
+                continue;
+            }
+            const CVector p = v->GetPosition();
+            const float d = std::sqrt((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y));
+            if (d < distance) {
+                distance = d;
+                best = static_cast<CTrain*>(v);
+            }
+        }
+        return best;
+    }
+
+    static CTrain* Head(CTrain* t) {
+        for (int k = 0; t != nullptr && t->m_pPrevCarriage != nullptr && k < 20; ++k) {
+            t = t->m_pPrevCarriage;
+        }
+        return t;
+    }
+
+private:
+    struct Seen {
+        CTrain* head;
+        unsigned born;
+        CVector lastPos;
+        unsigned lastTime;
+        CVector framePos;
+    };
+    std::vector<Seen> seen_;
+    unsigned lastGen_[5] = {~0u, ~0u, ~0u, ~0u, ~0u};
+    unsigned genSince_ = 0;
+    unsigned genAskedAt_ = 0;
+
+    // The game's generator asks for a train set's models once (status 1) and then waits
+    // for them. Seen in game on the Lock Haven map: the models never arrived and the
+    // generator waited for good (20 minutes without a train). Asking
+    // again with no flags was tried: the models loaded and were thrown out again (the
+    // map's parked cars and traffic keep the streamer's vehicle slots full). So when it
+    // has waited 3 s, ask again as GAME_REQUIRED: the few train models stay loaded.
+    void RequestStuckTrainModels(unsigned now) {
+        const unsigned status = CTrain::GenTrain_Status;
+        const unsigned config = CTrain::GenTrain_TrainConfig;
+        if (status != 1 || config >= 16 || now - genSince_ < 3000 || now - genAskedAt_ < 3000) {
+            return;
+        }
+        genAskedAt_ = now;
+        int asked = 0;
+        for (int k = 0; k < 16 && kTrainSets[config][k] != 0; ++k) {
+            const int id = kTrainSets[config][k];
+            if (CStreaming::ms_aInfoForModel[id].m_nLoadState != 1) {
+                CStreaming::RequestModel(id, 0x2);  // GAME_REQUIRED: not evicted again
+                ++asked;
+            }
+        }
+        char line[160];
+        std::snprintf(line, sizeof(line),
+                      "train generator: waited %.1f s for set %u, asked again for %d models",
+                      (now - genSince_) / 1000.0f, config, asked);
+        Log(line);
+    }
+    unsigned nextLog_ = 0;
+    bool tracksLogged_ = false;
+} trainMonitor;
+
+// Level crossing state near a point: the barrier objects (models 1373 and 1374) with
+// their forward and up vectors' z (the arm model turns the whole object), and every
+// car within 40 m with whether the game would stop it for a crossing
+// (CTrafficLights::ShouldCarStopForBridge, 0x49D420) and how far it stands from the
+// point (a car within stand_m of the crossing point is counted as on the track).
+std::string CrossingText(float x, float y, float standM) {
+    int barriers = 0;
+    std::string arms;
+    auto* objects = CPools::ms_pObjectPool;
+    for (int i = 0; objects != nullptr && i < objects->m_nSize; ++i) {
+        CObject* o = objects->GetAt(i);
+        if (o == nullptr || (o->m_nModelIndex != 1373 && o->m_nModelIndex != 1374)) {
+            continue;
+        }
+        const CVector p = o->GetPosition();
+        if ((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) > 40.0f * 40.0f) {
+            continue;
+        }
+        ++barriers;
+        char one[120];
+        const CVector& f = o->GetForward();
+        const CVector& u = o->GetUp();
+        std::snprintf(one, sizeof(one), " %d@(%.1f,%.1f,%.1f) fwd_z=%.2f up_z=%.2f",
+                      static_cast<int>(o->m_nModelIndex), p.x, p.y, p.z, f.z, u.z);
+        if (arms.size() < 600) {
+            arms += one;
+        }
+    }
+    int cars = 0, stopping = 0, onTrack = 0, still = 0;
+    std::string nearText;
+    auto* pool = CPools::ms_pVehiclePool;
+    for (int i = 0; pool != nullptr && i < pool->m_nSize; ++i) {
+        CVehicle* v = pool->GetAt(i);
+        if (v == nullptr || IsTrain(v)) {
+            continue;
+        }
+        const CVector p = v->GetPosition();
+        const float d = std::sqrt((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y));
+        if (d > 40.0f) {
+            continue;
+        }
+        ++cars;
+        const bool stop = plugin::CallAndReturn<bool, 0x49D420, CVehicle*>(v);
+        const float sp = v->m_vecMoveSpeed.Magnitude() * 50.0f;
+        stopping += stop ? 1 : 0;
+        onTrack += d < standM ? 1 : 0;
+        still += sp < 0.5f ? 1 : 0;
+        if (nearText.size() < 900) {
+            char one[96];
+            std::snprintf(one, sizeof(one), " [%d d=%.1f v=%.1f stop=%d]",
+                          static_cast<int>(v->m_nModelIndex), d, sp, stop ? 1 : 0);
+            nearText += one;
+        }
+    }
+    float td = 0.0f;
+    CTrain* t = TrainMonitor::Nearest(x, y, td);
+    char line[900];
+    std::snprintf(line, sizeof(line),
+                  "train %s%.0f m; barriers %d:%s; cars within 40 m %d, %d stopping for the "
+                  "crossing, %d standing still, %d within %.0f m of the point:",
+                  t != nullptr ? "" : "none ", t != nullptr ? td : 0.0f, barriers, arms.c_str(),
+                  cars, stopping, still, onTrack, standM);
+    return line + nearText;
 }
 
 // What the player is doing, for the log and the reports.
@@ -1668,7 +2129,9 @@ public:
                                                 "leave", "stat",  "wanted", "report", "wait",
                                                 "hud",   "cars",  "newgame", "zonescan", "gens",
                                                 "rays",  "near",  "vscan",  "push",
-                                                "ahead", "sweep", "pausemap"};
+                                                "ahead", "sweep", "pausemap",
+                                                "trainwait", "trainmake", "trainspeed",
+                                                "trainride", "traindrive", "xing"};
         bool known = false;
         for (const char* command : kCommands) {
             known = known || word == command;
@@ -1768,6 +2231,34 @@ public:
             // push <name> <heading> <metres per second> <seconds>
             ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c);
             shot.picture = true;
+        } else if (word == "trainwait") {
+            // trainwait <name> <x> <y> <z|ground|ground+N> <seconds> <pictures> <every_ms>
+            std::string height;
+            ok = static_cast<bool>(fields >> shot.name >> shot.place.x >> shot.place.y >> height >>
+                                   shot.value >> shot.value2 >> shot.a) &&
+                 ParseHeight(height, shot.place);
+            shot.place.name = shot.name;
+        } else if (word == "trainmake") {
+            // trainmake <set> <x> <y> <z> <clockwise 0|1>
+            ok = static_cast<bool>(fields >> shot.value >> shot.a >> shot.b >> shot.c >>
+                                   shot.value2) &&
+                 shot.value >= 0 && shot.value < 16;
+        } else if (word == "trainspeed") {
+            // trainspeed <speed>: script speed units (the cruise speed scale)
+            ok = static_cast<bool>(fields >> shot.a);
+        } else if (word == "traindrive") {
+            // traindrive <name> <metres per second> <seconds>
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.c);
+            shot.picture = true;
+        } else if (word == "xing") {
+            // xing <name> <x> <y> <z> <lookx> <looky> <lookz> <seconds> <pictures> <stand_m>
+            ok = static_cast<bool>(fields >> shot.name >> shot.x >> shot.y >> shot.z >>
+                                   shot.lookX >> shot.lookY >> shot.lookZ >> shot.value >>
+                                   shot.value2 >> shot.a);
+            shot.place.name = shot.name;
+            shot.place.x = shot.x;
+            shot.place.y = shot.y;
+            shot.place.z = shot.z - 3.0f;
         }
         if (shot.name.empty()) {
             shot.name = word;
@@ -1789,10 +2280,7 @@ public:
     }
 
     void LogCommand(const Shot& shot, const char* what) {
-        char head[160];
-        std::snprintf(head, sizeof(head), "  %s %s %s: ", shot.command.c_str(), shot.name.c_str(),
-                      what);
-        Log((head + PlayerStatus()).c_str());
+        Log(("  " + shot.command + " " + shot.name + " " + what + ": " + PlayerStatus()).c_str());
     }
 
     // One frame of a command line. Shots that are commands skip the camera set-up
@@ -1860,6 +2348,55 @@ public:
                 plugin::Command<kRestoreCameraJumpcut>();
                 plugin::Command<kSetCameraBehindPlayer>();
                 LogCommand(shot, "start");
+            } else if (c == "trainwait" || c == "xing") {
+                teleporter.Start(shot.place, true);
+                camSet_ = false;
+                pictures_ = 0;
+                lastPicture_ = 0;
+            } else if (c == "trainmake") {
+                // The set's models must be loaded first, as missions do.
+                for (int k = 0; k < 16 && kTrainSets[shot.value][k] != 0; ++k) {
+                    plugin::Command<kRequestModel>(kTrainSets[shot.value][k]);
+                }
+                plugin::Command<kLoadAllModelsNow>();
+                int train = 0;
+                plugin::Command<kCreateMissionTrain>(shot.value, shot.a, shot.b, shot.c,
+                                                     shot.value2 != 0, &train);
+                madeTrain_ = train;
+                CVehicle* made = train != 0 ? CPools::GetVehicle(train) : nullptr;
+                const std::string text =
+                    IsTrain(made) ? TrainText(static_cast<CTrain*>(made)) : "NOT MADE";
+                char what[800];
+                std::snprintf(what, sizeof(what), "set %d (%s) handle %d: %s", shot.value,
+                              TrainSetText(shot.value).c_str(), train, text.c_str());
+                LogCommand(shot, what);
+            } else if (c == "trainspeed") {
+                CTrain* t = ChosenTrain();
+                if (t != nullptr) {
+                    const int ref = CPools::GetVehicleRef(t);
+                    plugin::Command<kSetTrainSpeed>(ref, shot.a);
+                    plugin::Command<kSetTrainCruiseSpeed>(ref, shot.a);
+                }
+                const std::string text = t != nullptr ? TrainText(t) : "NO TRAIN";
+                char what[800];
+                std::snprintf(what, sizeof(what), "%.1f: %s", shot.a, text.c_str());
+                LogCommand(shot, what);
+            } else if (c == "trainride") {
+                plugin::Command<kFreezeCharPosition>(handle, false);
+                plugin::Command<kSetPlayerControl>(0, true);
+                rideTrain_ = ChosenTrain();
+                if (rideTrain_ != nullptr) {
+                    plugin::Command<kWarpCharIntoCar>(handle, CPools::GetVehicleRef(rideTrain_));
+                }
+                plugin::Command<kRestoreCameraJumpcut>();
+                plugin::Command<kSetCameraBehindPlayer>();
+                LogCommand(shot, rideTrain_ != nullptr ? "warp asked" : "NO TRAIN");
+            } else if (c == "traindrive") {
+                plugin::Command<kRestoreCameraJumpcut>();
+                plugin::Command<kSetCameraBehindPlayer>();
+                CTrain* t = ChosenTrain();
+                const std::string text = t != nullptr ? "start " + TrainText(t) : "NO TRAIN";
+                LogCommand(shot, text.c_str());
             } else if (c == "kill" || c == "arrest") {
                 plugin::Command<kFreezeCharPosition>(handle, false);
                 plugin::Command<kRestoreCameraJumpcut>();
@@ -2133,6 +2670,112 @@ public:
                 nextLog_ += 500;
             }
             done = elapsed >= static_cast<unsigned>(shot.c * 1000.0f);
+        } else if (c == "trainwait" || c == "xing") {
+            const bool xing = c == "xing";
+            if (!camSet_) {
+                camSet_ = true;
+                plugin::Command<kSetPlayerControl>(0, false);
+                plugin::Command<kDisplayHud>(false);
+                plugin::Command<kDisplayRadar>(false);
+                plugin::Command<kSetTimeOfDay>(12, 0);
+                plugin::Command<kForceWeatherNow>(1);
+                const CVector p = player->GetPosition();
+                camPos_ = xing ? CVector(shot.x, shot.y, shot.z) : CVector(p.x, p.y, p.z + 2.5f);
+                plugin::Command<kSetFixedCameraPosition>(camPos_.x, camPos_.y, camPos_.z, 0.0f,
+                                                         0.0f, 0.0f);
+                plugin::Command<kPointCameraAtPoint>(xing ? shot.lookX : camPos_.x + 50.0f,
+                                                     xing ? shot.lookY : camPos_.y,
+                                                     xing ? shot.lookZ : camPos_.z - 2.0f, 2);
+                LogCommand(shot, "camera set");
+            }
+            TheCamera.m_fFadeAlpha = 0.0f;
+            const float px = xing ? shot.lookX : camPos_.x;
+            const float py = xing ? shot.lookY : camPos_.y;
+            float td = 0.0f;
+            CTrain* closest = TrainMonitor::Nearest(px, py, td);
+            const unsigned every = xing ? 2000u : static_cast<unsigned>(shot.a);
+            const float reach = xing ? 150.0f : 160.0f;
+            if (!xing && closest != nullptr && td < 400.0f) {
+                // Look at the nearest carriage.
+                const CVector q = closest->GetPosition();
+                plugin::Command<kSetFixedCameraPosition>(camPos_.x, camPos_.y, camPos_.z, 0.0f,
+                                                         0.0f, 0.0f);
+                plugin::Command<kPointCameraAtPoint>(q.x, q.y, q.z, 2);
+            }
+            if (xing && now >= nextLog_) {
+                nextLog_ = now + 1000;
+                char head[64];
+                std::snprintf(head, sizeof(head), "t=%u ", elapsed / 1000);
+                Log(("  xing " + shot.name + " " + head +
+                     CrossingText(shot.lookX, shot.lookY, shot.a))
+                        .c_str());
+            }
+            const bool wantPicture = closest != nullptr && td < reach && pictures_ < shot.value2 &&
+                                     (pictures_ == 0 || now >= lastPicture_ + every);
+            if (wantPicture && sweepPicture_.empty()) {
+                char name[96];
+                std::snprintf(name, sizeof(name), "%s_%02d", shot.name.c_str(), pictures_++);
+                sweepPicture_ = name;
+                lastPicture_ = now;
+                const std::string text = TrainText(TrainMonitor::Head(closest));
+                char what[800];
+                std::snprintf(what, sizeof(what), "picture %s, carriage %.0f m: %s", name, td,
+                              text.c_str());
+                LogCommand(shot, what);
+            }
+            const bool timeUp = elapsed >= static_cast<unsigned>(shot.value) * 1000u;
+            if (timeUp && pictures_ == 0 && sweepPicture_.empty()) {
+                // Nothing came: one picture of the empty view.
+                sweepPicture_ = shot.name + "_none";
+                pictures_ = -1;
+                LogCommand(shot, closest != nullptr ? "time up, train too far" : "time up, NO TRAIN");
+            }
+            done = sweepPicture_.empty() &&
+                   (timeUp || (shot.value2 > 0 && pictures_ >= shot.value2));
+            if (done) {
+                LogCommand(shot, "done");
+            }
+        } else if (c == "trainmake" || c == "trainspeed") {
+            done = elapsed >= 500;
+        } else if (c == "trainride") {
+            done = elapsed >= 1500;
+            if (done) {
+                const bool in = player->bInVehicle && IsTrain(player->m_pVehicle);
+                if (!in && rideTrain_ != nullptr) {
+                    // Fallback: stand the player on top of the carriage.
+                    CColModel* col = rideTrain_->GetColModel();
+                    const CVector q = rideTrain_->GetPosition();
+                    const float top = col != nullptr ? col->m_boundBox.m_vecMax.z : 4.0f;
+                    plugin::Command<kSetCharCoordinates>(handle, q.x, q.y, q.z + top + 1.0f);
+                }
+                const std::string text =
+                    in ? TrainText(TrainMonitor::Head(static_cast<CTrain*>(player->m_pVehicle)))
+                       : std::string();
+                char what[800];
+                std::snprintf(what, sizeof(what), "%s; %s",
+                              in ? "IN THE TRAIN" : "warp did not take, put on top", text.c_str());
+                LogCommand(shot, what);
+            }
+        } else if (c == "traindrive") {
+            // Hold the train at a speed (metres per second; the game's train speed is
+            // per 1/50 s step) and log it every 0.5 s.
+            CTrain* t = ChosenTrain();
+            if (t != nullptr) {
+                for (CTrain* k = TrainMonitor::Head(t); k != nullptr; k = k->m_pNextCarriage) {
+                    k->m_fTrainSpeed = shot.a / 50.0f;
+                }
+            }
+            if (now >= nextLog_) {
+                nextLog_ = now + 500;
+                const std::string text =
+                    t != nullptr ? TrainText(TrainMonitor::Head(t)) : std::string("NO TRAIN");
+                char what[800];
+                std::snprintf(what, sizeof(what), "t=%.1f in_train=%d %s", elapsed / 1000.0f,
+                              player->bInVehicle && IsTrain(player->m_pVehicle) ? 1 : 0,
+                              text.c_str());
+                LogCommand(shot, what);
+            }
+            done = elapsed >= static_cast<unsigned>(shot.c * 1000.0f);
         } else if (c == "report") {
             done = playAids.ReportsWritten() > reportsBefore_ || elapsed > 5000;
         } else if (c == "wait") {
@@ -2289,6 +2932,35 @@ private:
     unsigned lastObjects_ = 0;
     bool restarting_ = false;
     unsigned restartFrame_ = 0;
+    // Train commands
+    int madeTrain_ = 0;  // trainmake: script handle of the first carriage
+    CTrain* rideTrain_ = nullptr;
+    bool camSet_ = false;
+    CVector camPos_;
+    int pictures_ = 0;
+    unsigned lastPicture_ = 0;
+
+    // The train a command acts on: the player's, else the one trainmake made, else the
+    // nearest within 300 m of the player.
+    CTrain* ChosenTrain() {
+        CPlayerPed* ped = FindPlayerPed();
+        if (ped != nullptr && ped->bInVehicle && IsTrain(ped->m_pVehicle)) {
+            return static_cast<CTrain*>(ped->m_pVehicle);
+        }
+        if (madeTrain_ != 0) {
+            CVehicle* v = CPools::GetVehicle(madeTrain_);
+            if (IsTrain(v)) {
+                return static_cast<CTrain*>(v);
+            }
+        }
+        if (ped == nullptr) {
+            return nullptr;
+        }
+        const CVector p = ped->GetPosition();
+        float d = 0.0f;
+        CTrain* t = TrainMonitor::Nearest(p.x, p.y, d);
+        return t != nullptr && d < 300.0f ? TrainMonitor::Head(t) : nullptr;
+    }
 } shotRunner;
 
 // The game scatters grass and procedural objects only on models flagged "plant
@@ -2420,9 +3092,11 @@ public:
         Log((std::string("plugin loaded, version ") + kVersion).c_str(), true);
         AddVectoredExceptionHandler(1, OnException);
         std::thread(WatchGameState).detach();
+        LoadMapSettings();
         plugin::Events::initGameEvent += [] {
             Log("game initialised");
             LogPools("at game init");
+            LogTracks("at game init");
             SetPlantFriendlyFlags();
             KeepStandIns();
             gStandInFrames = 0;  // ask for the stand-ins again a few frames into this game
@@ -2434,6 +3108,9 @@ public:
         plugin::Events::gameProcessEvent += [] { playAids.OnProcess(); };
         plugin::Events::gameProcessEvent += [] { RequestStandIns(); };
         plugin::Events::gameProcessEvent += [] { LetGeneratorsIgnoreThePopulationLimit(); };
+        // The speed cap in every launch; the train log in test mode only.
+        static const bool trainLog = AutostartRequested();
+        plugin::Events::gameProcessEvent += [] { trainMonitor.OnProcess(trainLog); };
         plugin::Events::drawingEvent += [] { playAids.OnDraw(); };
         if (AutostartRequested()) {
             shotRunner.Load();

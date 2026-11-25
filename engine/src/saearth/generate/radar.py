@@ -48,6 +48,11 @@ class RadarStyle:
     road_edge: Rgb
     road_min_px: float = 2.0
     """Roads are drawn at least this wide so small streets stay visible."""
+    rail: Rgb = (84, 84, 92)
+    """Railways: a thin dark line with cross ticks (the usual map sign)."""
+    rail_px: float = 1.6
+    tick_every_px: float = 6.0
+    tick_half_px: float = 2.2
 
 
 CLEAN = RadarStyle(
@@ -91,6 +96,14 @@ class RoadLine:
 
 
 @dataclass(frozen=True)
+class RailLine:
+    points: F64
+    """(n, 2) metres."""
+    main: bool = True
+    """Running line (ticks) or siding and yard track (plain thin line)."""
+
+
+@dataclass(frozen=True)
 class MapLayers:
     """What the radar picture is drawn from. Every layer may be empty."""
 
@@ -103,6 +116,7 @@ class MapLayers:
     paved_rings: Sequence[Sequence[F64]] = ()
     building_rings: Sequence[Sequence[F64]] = ()
     roads: Sequence[RoadLine] = field(default_factory=tuple)
+    rails: Sequence[RailLine] = field(default_factory=tuple)
 
 
 def _pixel_grid(extent: tuple[float, float], size: int) -> tuple[float, float]:
@@ -199,6 +213,9 @@ def render_map(layers: MapLayers, size: int = GRID * TILE_PX, style: RadarStyle 
     for rings in layers.water_rings:
         _fill(img, rings, style.water, layers.extent)
     metres_per_px = (hi - lo) / size
+    for rail in sorted(layers.rails, key=lambda r: r.main):
+        pts = np.asarray(rail.points, dtype=np.float64)[:, :2]
+        _rail(img, pts, rail.main, style, layers.extent)
     ordered = sorted(
         layers.roads,
         key=lambda r: GROUP_ORDER.index(r.group) if r.group in GROUP_ORDER else 0,
@@ -213,6 +230,30 @@ def render_map(layers: MapLayers, size: int = GRID * TILE_PX, style: RadarStyle 
     for rings in layers.building_rings:
         _fill(img, rings, style.building, layers.extent)
     return img
+
+
+def _rail(img: U8, pts: F64, main: bool, style: RadarStyle, extent: tuple[float, float]) -> None:
+    """A railway: a thin line, and on running lines short ticks across it."""
+    if len(pts) < 2:
+        return
+    half = style.rail_px / 2 if main else style.rail_px / 3
+    _line(img, pts, half, style.rail, extent)
+    if not main:
+        return
+    size = img.shape[0]
+    metres_per_px = (extent[1] - extent[0]) / size
+    every = style.tick_every_px * metres_per_px
+    reach = style.tick_half_px * metres_per_px
+    seg = np.hypot(*np.diff(pts, axis=0).T)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    for d in np.arange(every / 2, s[-1], every):
+        k = min(int(np.searchsorted(s, d, side="right")) - 1, len(pts) - 2)
+        a, b = pts[k], pts[k + 1]
+        t = (d - s[k]) / max(seg[k], 1e-9)
+        c = a + t * (b - a)
+        u = (b - a) / max(seg[k], 1e-9)
+        n = np.array([-u[1], u[0]]) * reach
+        _line(img, np.array([c - n, c + n]), 0.5, style.rail, extent)
 
 
 def radar_tiles(img: U8, grid: int = GRID) -> dict[int, U8]:

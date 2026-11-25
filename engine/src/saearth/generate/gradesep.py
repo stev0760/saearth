@@ -71,9 +71,13 @@ tall at most (trucks, the Packer); this is not measured, because the engine read
 vehicle heights. US highway practice is 4.3 to 4.9 m (14 to 16 ft)."""
 PATH_HEADROOM_M = 2.5
 """Own choice: over a footpath or cycleway (a person, a bike)."""
-RAIL_HEADROOM_M = 5.0
-"""Own choice: over a railway. Real US practice is about 7 m (23 ft); railways are not
-drawn, so the gap only has to let the player's vehicle through, like a road."""
+RAIL_HEADROOM_M = 5.6
+"""Own choice: over a railway, from the ground under it (the ballast top once the
+railway stage grades its bed in). The stock freight engine and box car are about 4.8 m
+from the bottom of the wheels to the roof (DFF geometry, read from the user's files)
+and the track nodes sit 0.1 m over the ballast (docs/spikes/17-railway.md), so 5.6 m
+leaves about 0.7 m. Real US practice is about 7 m (23 ft); the lower value keeps the
+ramps of a 6 km map short."""
 DECK_MARGIN_M = 2.0
 """Own choice: a deck reaches this far past each edge of the lower carriageway."""
 RAIL_WIDTH_M = 6.0
@@ -494,6 +498,54 @@ def _weight(d: F64, flat: float, ramp: float) -> F64:
     u = np.clip((d - flat) / max(ramp, 1e-6), 0.0, 1.0)
     out: F64 = 1.0 - u * u * (3.0 - 2.0 * u)
     return out
+
+
+def apply_pins(
+    graph: RoadGraph,
+    profiles: Mapping[str, tuple[F64, F64, F64]],
+    pins: Sequence[tuple[str, float, float, float, float]],
+) -> dict[str, F64]:
+    """New z arrays for ``profiles`` (edge id -> (xy, s, z)) holding each pin's road at
+    its height: ``(edge, x, y, z, flat_m)`` sets the road through (x, y) to ``z`` for
+    ``flat_m`` each way and ramps back to the profile at the class's ramp grade
+    (``ramp_grade``), across junctions as the separation ramps do. Where pins overlap
+    the nearer one wins. Used for level crossings: the road meets the rail top."""
+    edges = {e.id: e for e in graph.edges}
+    profs = {
+        eid: _Profile(xy, s, z.copy(), edges[eid].start, edges[eid].end, edges[eid].highway)
+        for eid, (xy, s, z) in profiles.items()
+        if eid in edges
+    }
+    adj: dict[str, list[str]] = {}
+    for eid in sorted(profs):
+        p = profs[eid]
+        adj.setdefault(p.start, []).append(eid)
+        adj.setdefault(p.end, []).append(eid)
+    base = {eid: p.z.copy() for eid, p in profs.items()}
+    weight = {eid: np.zeros_like(z) for eid, z in base.items()}
+    target = {eid: np.zeros_like(z) for eid, z in base.items()}
+    for edge_id, x, y, z, flat in sorted(pins):
+        if edge_id not in profs:
+            continue
+        prof = profs[edge_id]
+        station = _station(prof, x, y)
+        here = float(np.interp(station, prof.s, base[edge_id]))
+        grade = ramp_grade(prof.highway)
+        ramp = max(abs(z - here) / grade, 1.0)
+        dist = _dijkstra(profs, adj, edge_id, station, flat + ramp)
+        for eid, p in profs.items():
+            du = dist.get(p.start, math.inf)
+            dv = dist.get(p.end, math.inf)
+            if eid != edge_id and min(du, dv) > flat + ramp:
+                continue
+            d = np.minimum(du + p.s, dv + (p.s[-1] - p.s))
+            if eid == edge_id:
+                d = np.minimum(d, np.abs(p.s - station))
+            w = _weight(d, flat, ramp)
+            better = w > weight[eid]
+            weight[eid][better] = w[better]
+            target[eid][better] = z
+    return {eid: base[eid] + weight[eid] * (target[eid] - base[eid]) for eid in base}
 
 
 def solve_separations(

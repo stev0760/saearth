@@ -69,6 +69,7 @@ class Surface(IntEnum):
     ROAD = 11
     TRACK = 12
     BUILDING = 13
+    RAIL = 14
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,7 @@ SA_SURFACES: Mapping[Surface, SaSurface] = {
     Surface.ROAD: SaSurface(1, "TARMAC", "road"),
     Surface.TRACK: SaSurface(27, "DIRTTRACK", "unpaved road, no scatter"),
     Surface.BUILDING: SaSurface(0, "DEFAULT", "unchanged for buildings"),
+    Surface.RAIL: SaSurface(178, "RAILTRACK", "stock rail track: road grip, no scatter"),
 }
 """The one table from surface class to SA surface id."""
 
@@ -147,6 +149,8 @@ class GroundLayers:
     scrub: B | None = None
     park: B | None = None
     urban: B | None = None
+    rail: B | None = None
+    """Per cell: under a railway bed."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -240,6 +244,7 @@ def classify_surfaces(
         put(_dilate(bed, 1) & ~bed, Surface.BANK)
     put(cell_mask(layers.paved), Surface.PAVED)
     put(cell_mask(layers.road), Surface.UNDER_ROAD)
+    put(cell_mask(layers.rail), Surface.RAIL)
     put(bed, Surface.RIVER_BED)
     return SurfaceGrid(classes)
 
@@ -304,13 +309,32 @@ def road_cells(
     the road width plus ``margin_m`` of its centre line. Tunnels are left out (they are
     not drawn). Conservative: the centre line is sampled every ``ROAD_SAMPLE_M`` and the
     radius grows by half that."""
+    return line_cells(
+        (
+            (np.asarray(edge.points, dtype=np.float64), edge.width_m / 2.0 + margin_m)
+            for edge in graph.edges
+            if edge.for_vehicles and not edge.tunnel and len(edge.points) >= 2
+        ),
+        origin,
+        spacing,
+        shape,
+    )
+
+
+def line_cells(
+    lines: Iterable[tuple[F64, float]],
+    origin: tuple[float, float],
+    spacing: float,
+    shape: tuple[int, int],
+) -> B:
+    """Cells (squares) touched by any (polyline, half width) strip."""
     rows, cols = shape
     out = np.zeros(shape, dtype=bool)
-    for edge in graph.edges:
-        if not edge.for_vehicles or edge.tunnel or len(edge.points) < 2:
+    for points, half_width in lines:
+        if len(points) < 2:
             continue
-        pts = _densify(np.asarray(edge.points, dtype=np.float64), ROAD_SAMPLE_M)
-        radius = edge.width_m / 2.0 + margin_m + ROAD_SAMPLE_M / 2.0
+        pts = _densify(np.asarray(points, dtype=np.float64)[:, :2], ROAD_SAMPLE_M)
+        radius = half_width + ROAD_SAMPLE_M / 2.0
         reach = math.ceil(radius / spacing) + 1
         base_c = np.floor((pts[:, 0] - origin[0]) / spacing).astype(np.int64)
         base_r = np.floor((pts[:, 1] - origin[1]) / spacing).astype(np.int64)
@@ -347,11 +371,14 @@ def ground_layers(
     bed: B | None = None,
     paved_rings: Iterable[Sequence[F64]] = (),
     yards: bool = False,
+    rail_lines: Iterable[tuple[F64, float]] = (),
 ) -> GroundLayers:
     """Layers for ``classify_surfaces`` from the stages' outputs. ``shape`` is the node
     grid's; ``origin`` is node (0, 0). Any input may be missing. ``paved_rings`` are
     more paved ground (airfield strips and aprons, ``airfield.paved_rings``). ``yards``
-    paves the ground around buildings in commercial and industrial land."""
+    paves the ground around buildings in commercial and industrial land.
+    ``rail_lines`` are railway beds as (centre line, half width): cells they touch get
+    the ``RAIL`` class (stock ``RAILTRACK``: no grass is scattered through the bed)."""
     cells = (shape[0] - 1, shape[1] - 1)
     buildings = ring_cells(building_rings, origin, spacing, cells)
     paved = buildings | ring_cells(paved_rings, origin, spacing, cells)
@@ -366,8 +393,17 @@ def ground_layers(
         scrub = area_cells(features, ("scrub",), origin, spacing, cells)
         park = area_cells(features, PARK_KINDS, origin, spacing, cells)
     road = road_cells(graph, origin, spacing, cells) if graph is not None else None
+    rail_list = list(rail_lines)
+    rail = line_cells(rail_list, origin, spacing, cells) if rail_list else None
     return GroundLayers(
-        forest=forest, bed=bed, road=road, paved=paved, scrub=scrub, park=park, urban=urban
+        forest=forest,
+        bed=bed,
+        road=road,
+        paved=paved,
+        scrub=scrub,
+        park=park,
+        urban=urban,
+        rail=rail,
     )
 
 

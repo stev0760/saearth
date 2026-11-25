@@ -245,7 +245,26 @@ used (yes, when needed); whether Sanny Builder is required for a basic map (no).
 Still open: which limit adjuster and when; how shops get their scripts; a legal read
 on the map-data licence before any release. The name is settled (decision 0009).
 
+Settled by the owner on 2026-11-25:
+
+- Footprints with no type in the map data take a class from land use, neighbours and
+  the street they face (`spikes/18`).
+- The gta-reversed project may be read as documentation of how the stock exe behaves.
+  Its code is not copied and the game still runs on the stock exe (decision 0006).
+- Commits stay local until the owner asks for a push.
+- The world map's 2.9 m per pixel picture is enough for now; revisit after real use.
+- Turning a service spot's door direction on the world map is required (done).
+
 ## Next steps, in order
+
+0. In hand after 2026-11-25: service spot scan (`research/service-spots.md`), the
+   world map view in the app, level hillside roads (`spikes/19`). Queue: the build
+   writes the places file and script into the library so the world map's place and
+   respawn layers fill without a hand copy; hospital and police picks feed the
+   respawn points; the shop-door experiment (spike 3); pickups and collectibles as
+   the next candidate layer on the same pattern as service spots; a fuel station and
+   a 24/7 may share one site, and fuel stations of convenience-store brands should
+   score higher as a 24/7; fuel picks drive the stock canopy and pump stand-ins.
 
 1. The owner's look at the textured town (`spikes/18`, "what still looks wrong").
    (Facades are done: `spikes/18`. The railway is done: `spikes/17`; open for the
@@ -297,6 +316,12 @@ on the map-data licence before any release. The name is settled (decision 0009).
 - Detail pass before that: facades and stock assets on buildings, pavements and
   kerbs, realistic retaining structures where roads stack on hillsides (walls are the
   accepted placeholder), bridge piers and railings, car parks drawn as paved.
+- Fine placement probably wants a 3D builder view with snapping and basic editing
+  tools, beyond the flat world map. Undecided until the flat map has been used
+  (owner, 2026-11-25).
+- Everything the stock sandbox has is in scope for transplanting to a generated map:
+  collectibles, hidden weapons and other pickups included, each as a layer the user
+  can see and adjust on the world map (owner, 2026-11-25).
 - The shop-door experiment (spike 3) is the gateway: it shows how much of the base
   game runs without the story script.
 

@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "sa-earth",
+        "title": "SAndbox Earth",
         "width": 1280,
         "height": 800,
         "minWidth": 900,

@@ -1,4 +1,4 @@
-# sa-earth
+# SAndbox Earth
 
 Turn a real-world area into a playable sandbox map for the original San Andreas on PC,
 built from your own copy of the game.

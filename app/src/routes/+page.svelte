@@ -138,7 +138,7 @@
 
 <div class="shell">
   <header>
-    <h1>sa-earth</h1>
+    <h1>SAndbox Earth</h1>
     <span class="status {status}">
       {#if status === "ready" && info}
         Engine {info.version}

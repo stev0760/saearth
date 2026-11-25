@@ -1,4 +1,4 @@
-"""sa-earth engine: fetch, analysis, generation, writers and preflight."""
+"""SAndbox Earth engine: fetch, analysis, generation, writers and preflight."""
 
 __version__ = "0.0.1"
 

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "saearth"
 dynamic = ["version"]
-description = "Engine for the sa-earth real-world map generator"
+description = "Engine for the SAndbox Earth real-world map generator"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"

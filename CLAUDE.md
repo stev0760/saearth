@@ -1,8 +1,8 @@
-# sa-earth
+# SAndbox Earth
 
 Desktop tool that turns a real-world area (up to 6 x 6 km) into a sandbox map for the
 original San Andreas (PC, v1.0 US exe), built from the user's own install.
-Working title `sa-earth`, CLI `saearth`.
+Name: SAndbox Earth. Short name, package and CLI: `saearth`.
 
 Read `docs/STATUS.md` first: it says what works today and where the details are.
 Original plan: `docs/HANDOFF.md`. Decisions: `docs/decisions/`. Experiment results:

@@ -161,8 +161,8 @@ Details and evidence are in the linked documents.
 
 Open questions from the handoff that are now settled: whether a limit adjuster may be
 used (yes, when needed); whether Sanny Builder is required for a basic map (no).
-Still open: which limit adjuster and when; how shops get their scripts; the final
-name; a legal read on the map-data licence before any release.
+Still open: which limit adjuster and when; how shops get their scripts; a legal read
+on the map-data licence before any release. The name is settled (decision 0009).
 
 ## Next steps, in order
 

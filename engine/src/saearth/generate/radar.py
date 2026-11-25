@@ -115,6 +115,9 @@ class MapLayers:
     water_rings: Sequence[Sequence[F64]] = ()
     paved_rings: Sequence[Sequence[F64]] = ()
     building_rings: Sequence[Sequence[F64]] = ()
+    building_colours: Sequence[Rgb] = ()
+    """One fill colour per entry of ``building_rings`` (the roof colour of textured
+    buildings); empty: every building in the style's colour."""
     roads: Sequence[RoadLine] = field(default_factory=tuple)
     rails: Sequence[RailLine] = field(default_factory=tuple)
 
@@ -227,8 +230,9 @@ def render_map(layers: MapLayers, size: int = GRID * TILE_PX, style: RadarStyle 
         colour = style.road.get(road.group, style.road["minor"])
         half = max(road.width_m / metres_per_px, style.road_min_px) / 2
         _line(img, np.asarray(road.points, dtype=np.float64), half, colour, layers.extent)
-    for rings in layers.building_rings:
-        _fill(img, rings, style.building, layers.extent)
+    own = len(layers.building_colours) == len(layers.building_rings)
+    for k, rings in enumerate(layers.building_rings):
+        _fill(img, rings, layers.building_colours[k] if own else style.building, layers.extent)
     return img
 
 

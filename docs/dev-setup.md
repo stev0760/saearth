@@ -105,7 +105,7 @@ population types in the script), `--parked` (parked-vehicle generators in
 `parked.ipl`; implies `--airfield`, runways, taxiways and aprons as flat paved ground).
 `--shots core,zones,parked,...` picks the shot groups (default `core`; `all` for every
 group: core, far, roads, drape, water, buildings, props, signals, ground, zones,
-airfield, parked, restart, looks, rail, raildrive); the harness timeout follows from
+airfield, parked, restart, looks, rail, raildrive, facades); the harness timeout follows from
 the list. The build
 log is kept in `local/spikes/realterrain.build.txt`.
 
@@ -126,6 +126,17 @@ Textures, the radar, round tree crowns and the detailed stand-ins are on by defa
 --lod-sink 0` give the earlier map): ground and road textures are read from your
 install's `gta3.img` at build time (names in `data/textures/stock-looks.txt`) and
 written only into the map folder (see `docs/spikes/16-textures-and-radar.md`).
+Buildings are textured by default too (`--facades`; `--no-facades` gives the
+vertex-colour boxes; `docs/spikes/18-facades.md`): untyped footprints take a class from
+the land use around them, and walls, doors, shopfronts and roofs are made from stock
+textures of your install, chosen by the regional preset `data/presets/
+ne-us-small-town.txt` (`--building-preset <name>` for another file in that folder);
+porches, chimneys, parapets, steeples and loading docks are generated. `--standins`
+(default) puts a stock model in place of an extrusion where the preset lists one that
+fits (barns, small churches, fuel canopies); `--no-standins` leaves them out. The
+`facades` shot group takes building views (downtown, a row of attached buildings, the
+residential street with the most new footprints, industry, the campus, a church, each
+stand-in) and a camera sweep through downtown; `looks` includes them.
 The `looks` group takes views for judging the look (town, main road, motorway, car
 park, runway, woods, field, river bank, the HUD radar, the pause map) and three fast
 camera sweeps; after a run,

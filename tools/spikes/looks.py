@@ -245,3 +245,203 @@ def looks_shots(
     out.append("pausemap pause_map")
     out.append("pausemap pause_map_revealed reveal")
     return out
+
+
+# --------------------------------------------------------------------------------------
+# Building views (docs/spikes/18-facades.md): picked from the layers, the same cameras
+# with and without facades so before/after pairs line up.
+# --------------------------------------------------------------------------------------
+
+
+def _road_segments(road_graph, classes=None):
+    """(starts, ends, highway) of drivable, at-grade road segments."""
+    a, b, hw = [], [], []
+    for e in road_graph.edges if road_graph is not None else ():
+        if not e.for_vehicles or e.bridge or e.tunnel or e.highway in ("motorway", "trunk"):
+            continue
+        if classes is not None and e.highway not in classes:
+            continue
+        pts = np.asarray(e.points, dtype=float)
+        a.append(pts[:-1])
+        b.append(pts[1:])
+        hw += [e.highway] * (len(pts) - 1)
+    if not a:
+        return np.zeros((0, 2)), np.zeros((0, 2)), []
+    return np.concatenate(a), np.concatenate(b), hw
+
+
+def _nearest_on(segs, x, y):
+    """(point, unit direction) of the nearest segment point to (x, y)."""
+    a, b, _ = segs
+    d = b - a
+    l2 = np.maximum((d * d).sum(axis=1), 1e-9)
+    t = np.clip(((np.array([x, y]) - a) * d).sum(axis=1) / l2, 0, 1)
+    p = a + t[:, None] * d
+    k = int(np.argmin(np.hypot(p[:, 0] - x, p[:, 1] - y)))
+    return p[k], d[k] / max(float(np.hypot(*d[k])), 1e-6)
+
+
+def _street_and_air(name, segs, x, y, ground, *, back=28.0, air=60.0, away=0.0):
+    """A street view from the road near (x, y), standing ``back`` metres along it (and
+    ``away`` metres further from the building, for large ones) and looking at (x, y),
+    plus an oblique view from above."""
+    p, d = _nearest_on(segs, x, y)
+    to = np.array([x - p[0], y - p[1]])
+    n = float(np.hypot(*to))
+    side = to / n if n > 1e-3 else np.array([-d[1], d[0]])
+    eye = p - d * back - side * away
+    g = ground(x, y)
+    up = np.array([x, y]) - side * (air * 1.6)
+    return [
+        _view(f"{name}_street", eye[0], eye[1], ground(*eye) + EYE_M, x, y, g + 4),
+        _view(f"{name}_air", up[0], up[1], g + air, x, y, g),
+    ]
+
+
+def building_views(*, building_set, road_graph, prop_features, ground, places) -> list[str]:
+    """Street and oblique views of buildings: downtown, the largest row of attached
+    buildings, the residential street with most machine-mapped footprints, the largest
+    industrial area, the campus, the largest church, and a low aerial over the town."""
+    if building_set is None or road_graph is None:
+        return []
+    half = coords.CORE_HALF_M - 150
+    segs = _road_segments(road_graph)
+    if segs[0].shape[0] == 0:
+        return []
+    out: list[str] = []
+    named = {}
+    for line in places:
+        parts = line.split()
+        if parts and not parts[0].startswith("#") and len(parts) >= 3:
+            named[parts[0]] = (float(parts[1]), float(parts[2]))
+    blds = [b for b in building_set.buildings if max(abs(b.centroid[0]), abs(b.centroid[1])) < half]
+    if "downtown" in named:
+        x, y = named["downtown"]
+        p, d = _nearest_on(segs, x, y)
+        g = ground(*p)
+        q = p + d * 70
+        out.append(_view("bld_downtown_street", p[0], p[1], g + EYE_M, q[0], q[1], g + 3))
+        back = p - d * 70 + np.array([-d[1], d[0]]) * 25
+        out.append(_view("bld_downtown_low", back[0], back[1], g + 30, p[0], p[1], g))
+    # Largest group of attached buildings (outlines within 0.7 m of each other).
+    att = [b for b in blds if b.attached]
+    if att:
+        parent = list(range(len(att)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        cells: dict = {}
+        for i, b in enumerate(att):
+            for px, py in b.outer:
+                cells.setdefault((int(px // 5), int(py // 5)), []).append((i, px, py))
+        for (cx, cy), pts in cells.items():
+            near = []
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    near += cells.get((cx + dx, cy + dy), [])
+            for i, px, py in pts:
+                for j, qx, qy in near:
+                    if i != j and abs(px - qx) < 0.7 and abs(py - qy) < 0.7:
+                        parent[find(i)] = find(j)
+        groups: dict = {}
+        for i in range(len(att)):
+            groups.setdefault(find(i), []).append(att[i])
+        best = max(groups.values(), key=lambda g_: (len(g_), min(b.id for b in g_)))
+        cx = float(np.mean([b.centroid[0] for b in best]))
+        cy = float(np.mean([b.centroid[1] for b in best]))
+        out += _street_and_air("bld_row", segs, cx, cy, ground)
+        # The largest row of house-sized attached buildings (each under 200 m2).
+        small = [g_ for g_ in groups.values() if len(g_) > 1 and all(b.area_m2 < 200 for b in g_)]
+        if small:
+            best = max(small, key=lambda g_: (len(g_), min(b.id for b in g_)))
+            cx = float(np.mean([b.centroid[0] for b in best]))
+            cy = float(np.mean([b.centroid[1] for b in best]))
+            out += _street_and_air("bld_houserow", segs, cx, cy, ground, back=20, air=40)
+    # The residential street with the most machine-mapped footprints near it.
+    res = _road_segments(road_graph, ("residential",))
+    machine = np.array([b.centroid for b in blds if b.machine]).reshape(-1, 2)
+    if res[0].shape[0] and machine.shape[0]:
+        mids = (res[0] + res[1]) / 2
+        counts = np.array(
+            [int((np.hypot(*(machine - mids[k]).T) < 60).sum()) for k in range(mids.shape[0])]
+        )
+        # The two best streets at least 500 m apart (two different neighbourhoods).
+        picks = []
+        for k in np.argsort(-counts, kind="stable"):
+            if all(float(np.hypot(*(mids[k] - mids[j]))) >= 500 for j in picks):
+                picks.append(int(k))
+            if len(picks) == 2:
+                break
+        for name, k in zip(("bld_houses", "bld_houses2"), picks, strict=False):
+            p = mids[k]
+            d = res[1][k] - res[0][k]
+            d = d / max(float(np.hypot(*d)), 1e-6)
+            g = ground(*p)
+            q = p + d * 60
+            out.append(_view(f"{name}_street", p[0], p[1], g + EYE_M, q[0], q[1], g + 2))
+            side = np.array([-d[1], d[0]])
+            up = p - d * 90 + side * 50
+            out.append(_view(f"{name}_air", up[0], up[1], g + 55, p[0], p[1], g))
+    # Industrial: the largest industrial land-use area, else the largest building.
+    target = None
+    if prop_features is not None:
+        inds = [
+            (sum(_area(r) for r in a.rings), a.id, a)
+            for a in prop_features.areas_of("industrial")
+            if all(np.abs(r).max() < half for r in a.rings)
+        ]
+        if inds:
+            area = max(inds, key=lambda t: (t[0], t[1]))[2]
+            ring = max(area.rings, key=_area)
+            target = tuple(float(v) for v in ring.mean(axis=0))
+    if target is None and blds:
+        big = max(blds, key=lambda b: (b.area_m2, b.id))
+        target = big.centroid
+    if target is not None:
+        out += _street_and_air("bld_industrial", segs, *target, ground, back=40, air=70, away=40)
+    # Campus.
+    if building_set.campuses:
+        campus = max(building_set.campuses, key=lambda c: (sum(_area(r) for r in c.rings), c.id))
+        ring = max(campus.rings, key=_area)
+        cx, cy = (float(v) for v in ring.mean(axis=0))
+        out += _street_and_air("bld_campus", segs, cx, cy, ground, back=35, air=70)
+    # Church: the largest building tagged as one.
+    churches = [
+        b
+        for b in blds
+        if b.type_class == "church" or ("amenity", "place_of_worship") in tuple(b.use_tags)
+    ]
+    if churches:
+        ch = max(churches, key=lambda b: (b.area_m2, b.id))
+        out += _street_and_air(
+            "bld_church",
+            segs,
+            *ch.centroid,
+            ground,
+            back=30,
+            air=45,
+            away=max(10.0, 0.6 * float(np.sqrt(ch.area_m2))),
+        )
+    if "downtown" in named:
+        x, y = named["downtown"]
+        g = ground(x, y)
+        out.append(_view("bld_town_air", x + 260, y - 200, g + 110, x, y, g))
+    return out
+
+
+def town_sweep(places, first_id: int) -> list[str]:
+    """A low camera sweep through downtown, west to east 25 m over the ground, for the
+    frame rate where the buildings are densest (the other sweeps cross mostly woods)."""
+    for line in places:
+        parts = line.split()
+        if parts and parts[0] == "downtown" and len(parts) >= 3:
+            x, y = float(parts[1]), float(parts[2])
+            return [
+                f"sweep sweep_town {x - 700:.0f} {y:.0f} -25 {x + 700:.0f} {y:.0f} -25 "
+                f"{SWEEP_SECONDS:g} {SWEEP_EVERY_MS} {first_id} {coords.TILE_COUNT}"
+            ]
+    return []

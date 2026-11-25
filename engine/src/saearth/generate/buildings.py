@@ -48,9 +48,9 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -61,6 +61,14 @@ from saearth.generate._buildgeom import (
     rectangle_ring,
     simplify_rings,
     triangulate,
+)
+from saearth.generate._facademesh import (
+    PARTY_GAP_M,
+    LookBuilder,
+    Placed,
+    Shade,
+    facade_building,
+    lod_colours,
 )
 from saearth.generate._roadgrade import GridSpec
 from saearth.generate.water import LATTICE_M, Lattice, WaterBuild
@@ -73,6 +81,10 @@ from saearth.model.buildings import (
 )
 from saearth.model.coords import CORE_HALF_M, TILE_M
 from saearth.model.roadgraph import RoadGraph
+
+if TYPE_CHECKING:
+    from saearth.generate.building_style import BuildingStyle
+    from saearth.generate.facades import FacadeLooks
 
 F64 = NDArray[np.float64]
 I64 = NDArray[np.int64]
@@ -96,12 +108,14 @@ __all__ = [
     "Overlaps",
     "RoadOverlap",
     "RoofResult",
+    "RoofRule",
     "Standing",
     "WaterOverlap",
     "build_building_meshes",
     "decide_heights",
     "decide_roofs",
     "find_overlaps",
+    "ground_band_m",
     "tile_origin",
 ]
 
@@ -404,10 +418,23 @@ outbuildings, garages, then houses, then main-street blocks, then sheds)."""
 
 
 def rule_class(b: Building) -> str:
-    """The class whose defaults apply (``unknown`` resolved by area)."""
+    """The class whose defaults apply: the mapped class, else the class the typing rules
+    inferred (``saearth.generate.building_class``), else by footprint area."""
     if b.type_class in CLASS_RULES:
         return b.type_class
+    if b.inferred_class is not None and b.inferred_class in CLASS_RULES:
+        return b.inferred_class
     return next(cls for limit, cls in UNKNOWN_BY_AREA if b.area_m2 < limit)
+
+
+def ground_band_m(b: Building) -> float:
+    """Height of a building's ground-floor band (after ``decide_heights``): the class's
+    ground floor, or the whole wall for a one-storey building."""
+    if b.eave_m is None or b.levels is None:
+        raise ValueError(f"{b.id}: decide_heights must run first")
+    if b.levels <= 1.0:
+        return float(b.eave_m)
+    return float(min(CLASS_RULES[rule_class(b)].ground_floor_m, b.eave_m))
 
 
 # --------------------------------------------------------------------------------------
@@ -541,6 +568,22 @@ def decide_heights(
 # --------------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class RoofRule:
+    """A regional override of a class's roofs (``saearth.generate.building_style.
+    roof_rules``): whether the class may have pitched roofs, and its pitch, largest span
+    (short side) and largest footprint; None keeps the module default."""
+
+    pitched: bool
+    pitch_deg: float | None = None
+    span_m: float | None = None
+    area_m2: float | None = None
+
+
+RIDGE_CAP_OVERRIDE_M = 12.0
+"""Own choice: the ridge cap when a regional rule sets its own pitch (church naves)."""
+
+
 @dataclass(frozen=True, eq=False)
 class RoofResult:
     buildings: tuple[Building, ...]
@@ -549,18 +592,24 @@ class RoofResult:
     """Why houses that could have had a pitched roof kept a flat one."""
 
 
-def _pitched_shape(b: Building) -> tuple[RoofForm | None, str]:
+def _pitched_shape(b: Building, rule: RoofRule | None = None) -> tuple[RoofForm | None, str]:
     """(gabled / hipped / None, reason) for one building."""
     tag = b.tag_roof_shape
+    max_area = PITCHED_MAX_AREA_M2
+    max_span = PITCHED_MAX_SPAN_M
+    if rule is not None:
+        max_area = rule.area_m2 if rule.area_m2 is not None else max_area
+        max_span = rule.span_m if rule.span_m is not None else max_span
     if tag is not None and tag not in GABLE_SHAPES | HIP_SHAPES:
         return None, f"roof:shape={tag} drawn flat"
     if tag is None:
-        if not CLASS_RULES[rule_class(b)].pitched:
+        pitched = rule.pitched if rule is not None else CLASS_RULES[rule_class(b)].pitched
+        if not pitched:
             return None, "class has flat roofs"
         if b.attached:
             return None, "attached"
-        if b.area_m2 > PITCHED_MAX_AREA_M2:
-            return None, f"over {PITCHED_MAX_AREA_M2:.0f} m2"
+        if b.area_m2 > max_area:
+            return None, f"over {max_area:.0f} m2"
     if b.holes:
         return None, "has a courtyard"
     _, _, half_l, half_w = oriented_rectangle(b.outer)
@@ -569,8 +618,8 @@ def _pitched_shape(b: Building) -> tuple[RoofForm | None, str]:
     fill = b.area_m2 / (4 * half_l * half_w)
     if fill < ROOF_FILL_MIN:
         return None, f"fill under {ROOF_FILL_MIN:.2f}"
-    if 2 * half_w > PITCHED_MAX_SPAN_M:
-        return None, f"span over {PITCHED_MAX_SPAN_M:.0f} m"
+    if 2 * half_w > max_span:
+        return None, f"span over {max_span:.0f} m"
     if tag is not None:
         return ("gabled" if tag in GABLE_SHAPES else "hipped"), f"roof:shape={tag}"
     if half_l / half_w >= GABLE_MIN_ASPECT:
@@ -578,15 +627,20 @@ def _pitched_shape(b: Building) -> tuple[RoofForm | None, str]:
     return "hipped", "near-square house"
 
 
-def _ridge_m(b: Building, half_w: float) -> float:
+def _ridge_m(b: Building, half_w: float, rule: RoofRule | None = None) -> float:
     if b.tag_roof_height_m is not None and 0.3 <= b.tag_roof_height_m <= 3 * half_w:
         return float(b.tag_roof_height_m)
     if b.tag_roof_levels is not None and 0 < b.tag_roof_levels <= 3:
         return float(b.tag_roof_levels) * CLASS_RULES[rule_class(b)].storey_m
+    if rule is not None and rule.pitch_deg is not None:
+        rise = half_w * math.tan(math.radians(rule.pitch_deg))
+        return min(rise, RIDGE_CAP_OVERRIDE_M)
     return min(half_w * math.tan(math.radians(ROOF_PITCH_DEG)), MAX_RIDGE_M)
 
 
-def decide_roofs(buildings: Sequence[Building]) -> RoofResult:
+def decide_roofs(
+    buildings: Sequence[Building], *, rules: Mapping[str, RoofRule] | None = None
+) -> RoofResult:
     """Roof form per building (after ``decide_heights``).
 
     - Canopies (``building=roof``, carports, shelters, fuel) are a slab
@@ -606,6 +660,9 @@ def decide_roofs(buildings: Sequence[Building]) -> RoofResult:
     The ridge rises ``ROOF_PITCH_DEG`` (or ``roof:height``, or ``roof:levels`` storeys),
     capped at ``MAX_RIDGE_M``. With a tagged ``height`` the roof fits under it; with
     levels or a rule it sits on top of the walls.
+
+    ``rules`` (class -> ``RoofRule``, from a regional preset) replaces, for the classes
+    it lists, whether pitched roofs are allowed and the pitch, span and area limits.
     """
     out: list[Building] = []
     by_form: dict[str, int] = {}
@@ -618,16 +675,17 @@ def decide_roofs(buildings: Sequence[Building]) -> RoofResult:
             why = "canopy"
             out_b = replace(b, roof=form, roof_reason=why)
         else:
-            shape, why = _pitched_shape(b)
+            rule = (rules or {}).get(rule_class(b))
+            shape, why = _pitched_shape(b, rule)
             if shape is None:
                 form = "flat"
-                if CLASS_RULES[rule_class(b)].pitched:
+                if rule.pitched if rule is not None else CLASS_RULES[rule_class(b)].pitched:
                     reasons[why] = reasons.get(why, 0) + 1
                 out_b = replace(b, roof=form, roof_reason=why)
             else:
                 form = shape
                 _, _, _, half_w = oriented_rectangle(b.outer)
-                ridge = _ridge_m(b, half_w)
+                ridge = _ridge_m(b, half_w, rule)
                 if b.height_source == "tag":
                     eave = max(b.height_m - ridge, 2.0)
                     height = eave + ridge
@@ -655,6 +713,8 @@ class BuildingTileMesh:
     triangles: I64
     colors: U8 | None
     uvs: F64 | None
+    face_looks: I64 | None = None
+    """Textured buildings: per triangle, an index into ``BuildingMeshes.look_names``."""
 
     @property
     def vertex_count(self) -> int:
@@ -718,6 +778,20 @@ class BuildingMeshes:
     collision_split: tuple[tuple[str, int], ...] = field(default=())
     """(building ID, tiles): buildings too large for one tile's collision range, whose
     collision was cut at the tile lines and shared out to those tiles."""
+    look_names: tuple[str, ...] = field(default=())
+    """Textured buildings: the look keys (``saearth.generate.facades``) that
+    ``BuildingTileMesh.face_looks`` indexes. Empty for vertex-colour buildings."""
+    colours: Mapping[str, tuple[Rgb, Rgb]] = field(default_factory=dict)
+    """Building ID -> (wall, roof) colour it reads as (full brightness); the stand-in
+    boxes and the radar use them."""
+    extras: Mapping[str, int] = field(default_factory=dict)
+    """Textured buildings: triangles by part (walls, doors, roof, eaves, porch, ...)."""
+
+    @property
+    def textured(self) -> bool:
+        """Detailed meshes carry looks and colours at game brightness (vertex colour
+        128 shows a texture at its own brightness), not full-brightness colours."""
+        return bool(self.look_names)
 
     def stats(self) -> dict[str, dict[str, int]]:
         """Totals and per-tile maxima of triangles and vertices for the three meshes."""
@@ -1107,8 +1181,21 @@ def build_building_meshes(
     tile_m: float = TILE_M,
     extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
     roads: RoadGraph | None = None,
+    styles: Mapping[str, BuildingStyle] | None = None,
+    looks: FacadeLooks | None = None,
+    replaced: frozenset[str] = frozenset(),
 ) -> BuildingMeshes:
     """Per-tile detailed, collision and stand-in meshes (after ``decide_roofs``).
+
+    With ``styles`` (``saearth.generate.building_style.choose_styles``) and ``looks``
+    (``saearth.generate.facades.build_facade_looks``) the detailed meshes are textured:
+    facades in bays and storeys, textured roofs and the extras of the style (see
+    ``saearth.generate._facademesh``), each triangle with a look key, vertex colours at
+    game brightness; the stand-in boxes and ``BuildingMeshes.colours`` take the colours
+    the textures read as. Without them, the vertex-colour buildings of before.
+
+    Buildings in ``replaced`` (stock stand-ins, ``saearth.generate.standins``) get no
+    detailed mesh and no collision; they keep their stand-in box and ``standing``.
 
     With ``roads`` a canopy gets no post inside a vehicle carriageway (half the drawn
     width either side of the centreline plus ``CANOPY_POST_ROAD_M``): a drive-through
@@ -1145,6 +1232,13 @@ def build_building_meshes(
     squared: list[tuple[str, float]] = []
     flattened: list[tuple[str, str]] = []
     split: list[tuple[str, int]] = []
+    textured = styles is not None and looks is not None
+    registry: dict[str, int] = {}
+    tdetail: dict[int, LookBuilder] = {}
+    extras: dict[str, int] = {}
+    colours: dict[str, tuple[Rgb, Rgb]] = {}
+    party = _party_test(buildings) if textured else None
+    shade = Shade(SUN, SHADE_BASE, SHADE_GAIN)
 
     for b in sorted(buildings, key=lambda x: x.id):
         if b.roof is None or b.eave_m is None or b.height_m is None or b.levels is None:
@@ -1174,9 +1268,65 @@ def build_building_meshes(
         top_z = floor + b.height_m
         storey = max(b.eave_m / max(b.levels, 1.0), 1.0)
 
+        style = styles.get(b.id) if styles is not None else None
+        extra_col: list[tuple[F64, I64]] = []
+        if textured and style is not None and looks is not None:
+            wall_c, roof_c = lod_colours(style, looks)
+            wall_rgb = (
+                min(round(wall_c[0]), 255),
+                min(round(wall_c[1]), 255),
+                min(round(wall_c[2]), 255),
+            )
+            roof_rgb = (
+                min(round(roof_c[0]), 255),
+                min(round(roof_c[1]), 255),
+                min(round(roof_c[2]), 255),
+            )
+            g_band = ground_band_m(b)
+            upper_storey = (
+                (b.eave_m - g_band) / max(b.levels - 1.0, 1.0) if b.levels > 1 else storey
+            )
+            placed = Placed(floor, base, eave_z, top_z, max(upper_storey, 1.0), g_band, g_min)
+            posts = off_carriageways(canopy_posts(drawn[0]), lanes) if form == "slab" else None
+            if form == "slab" and triangulate(drawn[0], drawn[1:]) is None:
+                skipped.append((b.id, "canopy did not triangulate"))
+                continue
+            if form == "flat" and triangulate(drawn[0], drawn[1:]) is None:
+                if triangulate(drawn[0]) is None:
+                    skipped.append((b.id, "footprint did not triangulate"))
+                    continue
+                flattened.append((b.id, "courtyard roof did not triangulate; roofed over"))
+            upper_spec = looks.specs.get(f"f/{style.facade}/upper")
+            bay = 3.0
+            if upper_spec is not None and not upper_spec.metric:
+                bay = upper_spec.width_m
+            elif upper_spec is not None:
+                bay = _facade_bay(style.facade, looks)
+            one = LookBuilder(registry)
+            if b.id in replaced:
+                pass
+            else:
+                extra_col = facade_building(
+                    b,
+                    style,
+                    looks,
+                    drawn,
+                    rect_info,
+                    placed,
+                    shade,
+                    one,
+                    extras,
+                    party=party,
+                    bay_m=bay,
+                    canopy_posts=posts,
+                )
+                tdetail.setdefault(tile, LookBuilder(registry)).extend(one)
+        colours[b.id] = (wall_rgb, roof_rgb)
         # Detailed model.
         dmesh = _Builder(with_uv=True, with_colour=True)
-        if form == "slab":
+        if textured:
+            pass
+        elif form == "slab":
             bottom = floor + b.min_height_m
             tri = triangulate(drawn[0], drawn[1:])
             if tri is None:
@@ -1216,10 +1366,11 @@ def build_building_meshes(
             _flat(drawn, eave_z, roof_rgb, dmesh, tri=tri)
             if b.min_height_m > 0:
                 _flat(drawn, bottom, roof_rgb, dmesh, down=True, tri=tri)
-        detail.setdefault(tile, _Builder(True, True))
-        dfinal = dmesh.finish(tile)
-        assert dfinal is not None
-        detail[tile].add(dfinal.positions, dfinal.triangles, dfinal.colors, dfinal.uvs)
+        if not textured and b.id not in replaced:
+            detail.setdefault(tile, _Builder(True, True))
+            dfinal = dmesh.finish(tile)
+            assert dfinal is not None
+            detail[tile].add(dfinal.positions, dfinal.triangles, dfinal.colors, dfinal.uvs)
 
         # Collision: walls and a flat top (canopies: the slab's top and bottom).
         if tile not in origins:
@@ -1231,7 +1382,9 @@ def build_building_meshes(
             else (simplify_rings(drawn, COLLISION_SIMPLIFY_M) or drawn)
         )
         c_tri = triangulate(col_rings[0], col_rings[1:]) or triangulate(col_rings[0])
-        if c_tri is not None:
+        if b.id in replaced:
+            pass
+        elif c_tri is not None:
             if form == "slab":
                 bottom = floor + b.min_height_m
                 _flat(col_rings, eave_z, None, cmesh, tri=c_tri)
@@ -1247,6 +1400,8 @@ def build_building_meshes(
                 for ring in col_rings:
                     _walls(ring, c_bottom, np.full(len(ring), eave_z), floor, storey, None, cmesh)
                 _flat(col_rings, eave_z, None, cmesh, tri=c_tri)
+            for e_pos, e_tri in extra_col:
+                cmesh.add(e_pos, e_tri)
             cfinal = cmesh.finish(tile)
             if cfinal is not None:
                 c_pos, c_tri_idx = _weld(cfinal.positions, cfinal.triangles)
@@ -1303,8 +1458,22 @@ def build_building_meshes(
                 out[key] = mesh
         return out
 
+    detail_out = done(detail)
+    if textured:
+        for key in sorted(tdetail):
+            lb = tdetail[key]
+            if lb.tri:
+                detail_out[key] = BuildingTileMesh(
+                    key,
+                    np.concatenate(lb.pos),
+                    np.concatenate(lb.tri).astype(np.int64),
+                    np.concatenate(lb.col),
+                    np.concatenate(lb.uv),
+                    np.concatenate(lb.looks).astype(np.int64),
+                )
+    names = sorted(registry, key=lambda k: registry[k])
     return BuildingMeshes(
-        done(detail),
+        detail_out,
         done(collision),
         done(lod),
         tuple(standing),
@@ -1313,7 +1482,74 @@ def build_building_meshes(
         tuple(squared),
         tuple(flattened),
         tuple(split),
+        tuple(names) if textured else (),
+        colours,
+        dict(sorted(extras.items())),
     )
+
+
+def _facade_bay(facade: str, looks: FacadeLooks) -> float:
+    """Bay width of a facade whose upper storeys are a plain (metric) wall: the width
+    of its composed ground-floor bays, else 6 m."""
+    for key, spec in sorted(looks.specs.items()):
+        if key.startswith(f"f/{facade}/") and not spec.metric:
+            return spec.width_m
+    return 6.0
+
+
+def _party_test(buildings: Sequence[Building]) -> Callable[[str, F64, F64], bool]:
+    """A test ``(building ID, a, b) -> bool``: is that building's wall from ``a`` to
+    ``b`` (2-D) shared with another attached building? Three points 0.15 m outside the
+    edge must each lie within ``PARTY_GAP_M`` of an attached outline other than the
+    building's own."""
+    segs_a: list[F64] = []
+    segs_b: list[F64] = []
+    owners: list[NDArray[np.int64]] = []
+    ids: dict[str, int] = {}
+    for b in sorted(buildings, key=lambda x: x.id):
+        if not b.attached:
+            continue
+        ids[b.id] = len(ids)
+        segs_a.append(b.outer)
+        segs_b.append(np.roll(b.outer, -1, axis=0))
+        owners.append(np.full(len(b.outer), ids[b.id], dtype=np.int64))
+    if not segs_a:
+        return lambda bid, a, b: False
+    sa = np.concatenate(segs_a)
+    sb = np.concatenate(segs_b)
+    own = np.concatenate(owners)
+    cell = 20.0
+    grid: dict[tuple[int, int], list[int]] = {}
+    for i in range(sa.shape[0]):
+        lo = np.minimum(sa[i], sb[i]) - PARTY_GAP_M
+        hi = np.maximum(sa[i], sb[i]) + PARTY_GAP_M
+        for cx in range(math.floor(lo[0] / cell), math.floor(hi[0] / cell) + 1):
+            for cy in range(math.floor(lo[1] / cell), math.floor(hi[1] / cell) + 1):
+                grid.setdefault((cx, cy), []).append(i)
+
+    def test(bid: str, a: F64, b: F64) -> bool:
+        length = float(np.hypot(*(b - a)))
+        if length < 1e-6:
+            return False
+        d = (b - a) / length
+        out = np.array([d[1], -d[0]]) * 0.15
+        pts = np.array([a + (b - a) * t + out for t in (0.25, 0.5, 0.75)])
+        cand: set[int] = set()
+        for q in pts:
+            cand.update(grid.get((math.floor(q[0] / cell), math.floor(q[1] / cell)), ()))
+        me = ids.get(bid, -1)
+        idx = np.array(sorted(i for i in cand if own[i] != me), dtype=np.int64)
+        if idx.size == 0:
+            return False
+        ea, eb = sa[idx], sb[idx]
+        dd = eb - ea
+        l2 = np.maximum((dd * dd).sum(axis=1), 1e-12)
+        rel = pts[:, None, :] - ea[None]
+        t = np.clip((rel * dd[None]).sum(axis=2) / l2[None], 0.0, 1.0)
+        dist = np.hypot(*(rel - t[..., None] * dd[None]).transpose(2, 0, 1))
+        return bool((dist.min(axis=1) <= PARTY_GAP_M).all())
+
+    return test
 
 
 # --------------------------------------------------------------------------------------

@@ -230,6 +230,13 @@ class Building:
     estimated_height_m: float | None = None
     """Height from a machine-learning dataset (not a mapped height)."""
     estimated_height_dataset: str | None = None
+    # Decided by saearth.generate.building_class (None until then; ``type_class`` stays
+    # the mapped class, so an edit can replace the inferred one):
+    inferred_class: str | None = None
+    """The class an untyped footprint was given by the typing rules."""
+    class_reason: str | None = None
+    """Which rule gave ``inferred_class`` (``landuse:residential``, ``outbuilding``,
+    ``neighbours:commercial``, ``mainstreet``, ``name``, ``size``)."""
     # Decided by saearth.generate.buildings (None until then):
     levels: float | None = None
     levels_source: HeightSource | None = None

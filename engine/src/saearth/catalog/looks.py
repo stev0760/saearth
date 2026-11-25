@@ -36,6 +36,13 @@ class StockLook:
     tint: tuple[float, float, float] | None = None
     """Colour the look should read as on average (``tint=r,g,b``); the texture's own
     mean colour when absent."""
+    height: float | None = None
+    """Height in metres of one repeat (walls) or of the piece (windows, doors) when it
+    is not ``metres`` (``height=``); None means square."""
+
+    @property
+    def height_m(self) -> float:
+        return self.height if self.height is not None else self.metres
 
 
 def default_looks_path() -> Path | None:
@@ -59,7 +66,7 @@ def parse_look_table(text: str, where: str = "stock-looks") -> dict[str, StockLo
         values: dict[str, str] = {}
         for item in rest:
             key, sep, value = item.partition("=")
-            if not sep or key not in ("texture", "txd", "metres", "tint"):
+            if not sep or key not in ("texture", "txd", "metres", "tint", "height"):
                 raise LookTableError(f"{where}:{number}: bad field {item!r}")
             values[key] = value
         if not {"texture", "txd", "metres"} <= set(values):
@@ -82,8 +89,16 @@ def parse_look_table(text: str, where: str = "stock-looks") -> dict[str, StockLo
             if len(rgb) != 3 or not all(0 <= v <= 255 for v in rgb):
                 raise LookTableError(f"{where}:{number}: tint must be r,g,b in 0..255")
             tint = (rgb[0], rgb[1], rgb[2])
+        height = None
+        if "height" in values:
+            try:
+                height = float(values["height"])
+            except ValueError as err:
+                raise LookTableError(f"{where}:{number}: height must be a number") from err
+            if not height > 0:
+                raise LookTableError(f"{where}:{number}: height must be positive")
         out[look] = StockLook(
-            look, values["texture"], values["txd"].removesuffix(".txd"), metres, tint
+            look, values["texture"], values["txd"].removesuffix(".txd"), metres, tint, height
         )
     return out
 

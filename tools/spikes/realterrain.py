@@ -32,6 +32,7 @@ from rwfury import Col, ColBounds, ColModel
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import baseimg
 import emptyworld
+import facades
 import groundcover
 import looks
 import mapextras
@@ -288,6 +289,7 @@ def write_radar(
     heights,
     prop_features_ok,
     rails=(),
+    building_colours=None,
 ) -> str:
     """radar00..radar143 TXDs drawn from our layers (saearth.generate.radar), loose in
     the map folder so they take the place of the stock tiles; plus a preview PNG."""
@@ -319,6 +321,12 @@ def write_radar(
         building_rings=[]
         if building_set is None
         else [(b.outer, *b.holes) for b in building_set.buildings],
+        building_colours=[]
+        if building_set is None or building_colours is None
+        else [
+            building_colours[b.id][1] if b.id in building_colours else (150, 132, 120)
+            for b in building_set.buildings
+        ],
         roads=radar.road_lines(road_graph.edges) if road_graph is not None else [],
         rails=rails,
     )
@@ -913,6 +921,7 @@ SHOT_GROUPS = (
     "looks",
     "rail",
     "raildrive",
+    "facades",
 )
 """Shot list groups (``--shots``). ``core`` is a short overview; the rest are opt-in, so
 a run stays inside the harness's time. ``restart`` starts a second new game."""
@@ -1063,6 +1072,27 @@ def main() -> int:
         default="overture",
         help="with --buildings: footprints from OpenStreetMap (Overpass) or Overture",
     )
+    parser.add_argument(
+        "--facades",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="with --buildings: building classes from land use and the regional preset, "
+        "facade and roof textures from the install, porches, chimneys, parapets, "
+        "steeples, docks (default; --no-facades: vertex-colour boxes; "
+        "docs/spikes/18-facades.md)",
+    )
+    parser.add_argument(
+        "--standins",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="with --facades: stock models in place of extrusions where the preset lists "
+        "one that fits (barns, small churches, fuel canopies; default)",
+    )
+    parser.add_argument(
+        "--building-preset",
+        default="ne-us-small-town",
+        help="regional building preset in data/presets (with --facades)",
+    )
     parser.add_argument("--props", action="store_true", help="trees and street furniture")
     parser.add_argument(
         "--surfaces", action="store_true", help="collision surface ids from the ground cover"
@@ -1190,6 +1220,9 @@ def main() -> int:
     if wanted_shots - set(SHOT_GROUPS):
         sys.exit(f"unknown shot groups {sorted(wanted_shots - set(SHOT_GROUPS))}")
     args.airfield = args.airfield or args.parked
+    # Facades need buildings and the map's texture dictionary; stand-ins need facades.
+    args.facades = args.facades and args.buildings and args.textures
+    args.standins = args.standins and args.facades
 
     install = os.environ.get("SAEARTH_SA_INSTALL")
     library = os.environ.get("SAEARTH_LIBRARY")
@@ -1354,6 +1387,11 @@ def main() -> int:
         air_meshes = gair.airfield_meshes(air_grade, final)
         air_note = mapextras.airfield_note(air_grade, air_meshes)
     building_meshes = None
+    facade_plan = None
+    standin_plan = None
+    standin_cat = None
+    standin_floors = {}
+    standin_note = "no stand-ins"
     building_set = None
     building_note = "no buildings"
     if args.buildings:
@@ -1372,14 +1410,43 @@ def main() -> int:
             building_set = clean_machine_footprints(building_set, keep_off, water_bodies).buildings
         print(b_inputs.describe())
         print("building credits: " + " ".join(b_inputs.credits(building_set)))
-        decided = gbuildings.decide_heights(building_set.buildings)
-        roofed = gbuildings.decide_roofs(decided.buildings).buildings
+        typing = None
+        to_decide = building_set.buildings
+        if args.facades:
+            # Classes from land use and the regional preset (docs/spikes/18-facades.md).
+            prop_raw = fetch_props(Path(library) / "cache", *props_bbox(frame, extent)).raw
+            preset_obj = facades.load_building_preset(args.building_preset)
+            areas = facades.land_use_areas(prop_raw, frame, extent, preset_obj)
+            typing = facades.type_buildings(building_set, road_graph, areas, args.building_preset)
+            to_decide = typing.buildings
+            building_set = dataclasses.replace(building_set, buildings=tuple(to_decide))
+        decided = gbuildings.decide_heights(to_decide)
+        roof_override = facades.roof_rules(typing.preset) if typing is not None else None
+        roofed = gbuildings.decide_roofs(decided.buildings, rules=roof_override).buildings
         removed = deleted_features(map_edits, BUILDINGS_LAYER)  # hand edits (findings fixes)
         roofed = [
             b
             for b in roofed
             if b.id not in removed and (b.osm_ref is None or b.osm_ref not in removed)
         ]
+        if typing is not None:
+            facade_plan = facades.plan_facades(install, typing, roofed)
+            if args.standins:
+                standin_plan, _, standin_cat = facades.plan_standins(
+                    library, install, typing, roofed
+                )
+                standin_floors, flat_nodes = facades.flatten_for_standins(
+                    real, standin_plan, roofed, road_graph, SPACING, core_origin
+                )
+                standin_note = (
+                    f"stand-ins: {len(standin_plan.placements)} "
+                    + ", ".join(
+                        f"{p.model} for {p.building_id} (size error {p.size_error:.2f})"
+                        for p in standin_plan.placements
+                    )
+                    + f"; kept the extrusion: {dict(standin_plan.rejected)}; "
+                    f"cost {standin_plan.cost()}; {flat_nodes} ground nodes levelled"
+                )
         building_meshes = gbuildings.build_building_meshes(
             roofed,
             real,
@@ -1387,6 +1454,11 @@ def main() -> int:
             (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
             lod_stride=args.lod_stride,
             roads=road_graph if not air_keep else gair.keep_out_graph(air_keep, road_graph),
+            styles=facade_plan.styles if facade_plan is not None else None,
+            looks=facade_plan.looks if facade_plan is not None else None,
+            replaced=frozenset(p.building_id for p in standin_plan.placements)
+            if standin_plan is not None
+            else frozenset(),
         )
         overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies)
         on_air = (
@@ -1407,6 +1479,15 @@ def main() -> int:
                 f"{k} {v['triangles']} triangles in {v['tiles']} tiles" for k, v in stats.items()
             )
         )
+        if typing is not None and facade_plan is not None:
+            building_note += "\n".join(
+                [
+                    "",
+                    typing.note,
+                    facade_plan.note,
+                    f"building triangles by part: {dict(building_meshes.extras)}",
+                ]
+            )
     prop_plan = None
     prop_features = None
     prop_note = "no props"
@@ -1520,6 +1601,10 @@ def main() -> int:
             rail_lines=rail_lines,
         )
         tex_note = tex.note
+        if facade_plan is not None:
+            # Facade and roof textures join the map's one TXD.
+            tex.textures.extend(facade_plan.textures)
+            tex_note += f"; {len(facade_plan.textures)} building textures"
         lod_full = texturing.lod_colours(tex, args.lod_stride, BRIGHTNESS)
         lots = None
         if prop_features is not None and "paved" in tex.looks.names:
@@ -1684,7 +1769,12 @@ def main() -> int:
             # Buildings join the tile's model, collision and stand-in: no extra objects.
             shift = (origin[0], origin[1], origin[2] + datum)
             if index in building_meshes.tiles:
-                part = building_part(building_meshes.tiles[index], shift)
+                if building_meshes.textured:
+                    part = facades.building_part(
+                        building_meshes.tiles[index], shift, building_meshes, facade_plan.looks
+                    )
+                else:
+                    part = building_part(building_meshes.tiles[index], shift)
                 if tex is not None:
                     mesh = merge_textured([mesh, part])
                 else:
@@ -1787,6 +1877,19 @@ def main() -> int:
             f"ring to {args.ring_km:g} km in {len(bands)} objects, "
             f"ring Z {ring_heights.min():.0f}..{ring_heights.max():.0f}"
         )
+    standin_insts = []
+    if standin_plan is not None and standin_plan.placements:
+        extra_ide, standin_insts = facades.write_standins(
+            standin_plan,
+            standin_cat,
+            install,
+            models,
+            col,
+            FIRST_ID + 2 * tile_count + 10,
+            standin_floors,
+            datum,
+        )
+        ide_lines += extra_ide
     ide_lines.append("end")
     radar_note = "no radar (stock tiles)"
     if args.radar:
@@ -1802,6 +1905,9 @@ def main() -> int:
             heights,
             prop_features_ok=prop_features is not None,
             rails=railway.radar_lines(rail_build) if rail_build is not None else (),
+            building_colours=building_meshes.colours
+            if building_meshes is not None and building_meshes.textured
+            else None,
         )
     if tex is not None:
         tex_note += f"; {texturing.TXD_NAME}.txd {texturing.write(tex, models) / 1e6:.2f} MB"
@@ -1831,6 +1937,9 @@ def main() -> int:
         ipl_names.append("ring.ipl")
     if prop_plan is not None:
         ipl_names += write_props(prop_plan, heights, maps)
+    if standin_insts:
+        write_ipl(standin_insts, maps / "standins.ipl")
+        ipl_names.append("standins.ipl")
     rail_files_note = "no railway files"
     if rail_build is not None:
 
@@ -2107,7 +2216,28 @@ def main() -> int:
             "rail", railway.rail_shots(rail_build, graded, ground_bilinear, datum, top)
         )
         all_shots += grouped("raildrive", railway.drive_shots(rail_build, datum))
+    bld_views = looks.building_views(
+        building_set=building_set,
+        road_graph=road_graph,
+        prop_features=prop_features,
+        ground=ground_bilinear,
+        places=places,
+    )
+    if standin_plan is not None and road_graph is not None:
+        segs = looks._road_segments(road_graph)
+        for k, p in enumerate(standin_plan.placements[:3]):
+            bld_views += looks._street_and_air(
+                f"bld_standin{k}", segs, p.footprint[0], p.footprint[1], ground_bilinear
+            )
+    if facade_plan is not None and building_set is not None and road_graph is not None:
+        bld_views += facades.style_views(
+            facade_plan, building_set, looks._road_segments(road_graph), ground_bilinear
+        )
+    bld_views += looks.town_sweep(places, FIRST_ID)
+    # Building views: their own group, and part of "looks" (docs/spikes/18-facades.md).
+    all_shots += grouped("facades", bld_views)
     if "looks" in wanted_shots:
+        all_shots += grouped("looks", bld_views)
         all_shots += grouped(
             "looks",
             looks.looks_shots(
@@ -2185,6 +2315,7 @@ def main() -> int:
     print(road_note)
     print(water_note)
     print(building_note)
+    print(standin_note)
     print(prop_note)
     print(surface_note)
     print(canopy_note)

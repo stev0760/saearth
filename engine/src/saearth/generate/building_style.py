@@ -1,0 +1,198 @@
+"""Which wall set, roof and extras each building gets, from the regional preset.
+
+``choose_styles(buildings, preset, fronts, groups)`` (after ``decide_roofs``) returns a
+``BuildingStyle`` per building. Every choice is a weighted pick seeded by SHA-256 of a
+stable ID (never Python's salted ``hash``, never random), so a building looks the same
+in every build:
+
+- the wall set (facade) and the roof look are seeded by the building's *group*: the
+  attached row it belongs to (``building_class.attached_groups``), so a row of attached
+  houses or a main-street block shares its brick and its roof; a detached building is
+  its own group;
+- the paint colour (one of the facade's tints) and a brightness variation of up to 5 %
+  are seeded by the building's own ID, so neighbours in a row still differ a little;
+- the street front (``building_class.road_fronts``) decides where the door, shopfront,
+  garage door or loading doors go, and whether a porch fits: a porch needs a pitched
+  roof and ``PORCH_DEPTH_M`` plus a metre of setback, a shopfront needs the street
+  within ``SHOPFRONT_SETBACK_M``.
+
+``roof_rules(preset)`` gives ``saearth.generate.buildings.decide_roofs`` the classes that
+may have pitched roofs in this region.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from saearth.generate.building_class import Front
+from saearth.generate.building_preset import BuildingPreset
+from saearth.generate.buildings import RoofRule, rule_class
+from saearth.model.buildings import Building
+
+__all__ = [
+    "FRONT_MAX_M",
+    "PORCH_DEPTH_M",
+    "SHOPFRONT_SETBACK_M",
+    "BuildingStyle",
+    "choose_styles",
+    "roof_rules",
+    "style_counts",
+]
+
+Rgb = tuple[int, int, int]
+
+PORCH_DEPTH_M = 2.2
+"""Own estimate: a front porch about 7 ft deep."""
+SHOPFRONT_SETBACK_M = 8.0
+"""Own choice: a shopfront only when the street edge is this close (a main-street
+block stands at the pavement)."""
+FRONT_MAX_M = 40.0
+"""Own choice: a building further than this from its street has no street front (no
+door side is chosen; every wall is drawn alike)."""
+PITCHED_CLASSES_DEFAULT = ("house", "residential")
+
+
+@dataclass(frozen=True)
+class BuildingStyle:
+    cls: str
+    facade: str
+    tint: Rgb | None
+    """Paint colour of the walls (None: the wall texture's own colour)."""
+    roof_look: str
+    roof_shade: float
+    """Brightness factor of the roof colour (0.95 .. 1.05)."""
+    front: tuple[float, float] | None
+    """Unit direction to the street, when the building has a street front."""
+    front_kind: str
+    """``door``, ``shop``, ``garage``, ``dock`` or ``none``."""
+    setback_m: float | None
+    porch: bool = False
+    stoop: bool = False
+    chimney: bool = False
+    parapet_m: float = 0.0
+    steeple: bool = False
+    dock: bool = False
+    overhang_m: float = 0.0
+    group: str = ""
+
+
+def _hash(*parts: str) -> int:
+    text = "\x1f".join(parts)
+    return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "big")
+
+
+def _unit(h: int) -> float:
+    return (h % 1_000_003) / 1_000_003
+
+
+def _pick(choices: Sequence[tuple[str, float]], h: int) -> str:
+    total = sum(w for _, w in choices)
+    x = _unit(h) * total
+    for name, w in choices:
+        if x < w:
+            return name
+        x -= w
+    return choices[-1][0]
+
+
+def roof_rules(preset: BuildingPreset) -> dict[str, RoofRule]:
+    """Classes whose preset style says ``pitched=yes`` or ``pitched=no`` (with their
+    pitch, largest span and footprint), for ``decide_roofs``."""
+    out: dict[str, RoofRule] = {}
+    for cls, style in sorted(preset.classes.items()):
+        if style.pitched is None:
+            continue
+        out[cls] = RoofRule(style.pitched, style.pitch_deg, style.span_m, style.area_m2)
+    return out
+
+
+def choose_styles(
+    buildings: Sequence[Building],
+    preset: BuildingPreset,
+    fronts: Mapping[str, Front],
+    groups: Mapping[str, str] | None = None,
+) -> dict[str, BuildingStyle]:
+    """The style of every building (after ``decide_roofs``); see the module docstring."""
+    out: dict[str, BuildingStyle] = {}
+    for b in sorted(buildings, key=lambda x: x.id):
+        cls = rule_class(b)
+        cs = preset.style(cls)
+        group = (groups or {}).get(b.id, b.id)
+        facade = preset.facades[_pick(cs.facades, _hash(group, "facade"))]
+        tint = None
+        if facade.tints:
+            base = facade.tints[_hash(b.id, "tint") % len(facade.tints)]
+            k = 0.95 + 0.10 * _unit(_hash(b.id, "shade"))
+            tint = (
+                min(round(base[0] * k), 255),
+                min(round(base[1] * k), 255),
+                min(round(base[2] * k), 255),
+            )
+        pitched = b.roof in ("gabled", "hipped")
+        roof_choices = cs.roofs if pitched and cs.roofs else cs.flat or cs.roofs
+        if not roof_choices:
+            roof_choices = preset.style("default").flat or preset.style("default").roofs
+        roof_look = _pick(roof_choices, _hash(group, "roof"))
+        roof_shade = 0.95 + 0.10 * _unit(_hash(b.id, "roofshade"))
+        f = fronts.get(b.id)
+        front = None
+        setback = None
+        kind = "none"
+        if f is not None and f.setback_m <= FRONT_MAX_M and cls != "canopy":
+            front = f.direction
+            setback = f.setback_m
+            kind = cs.front
+            if kind == "shop" and (f.setback_m > SHOPFRONT_SETBACK_M or facade.shop is None):
+                kind = "door"
+            if kind != "none" and facade.piece(kind) is None:
+                kind = "door" if facade.door is not None else "none"
+        porch = (
+            kind == "door"
+            and pitched
+            and setback is not None
+            and setback >= PORCH_DEPTH_M + 1.0
+            and _unit(_hash(b.id, "porch")) < cs.porch
+        )
+        stoop = kind == "door" and not porch and setback is not None and setback >= 2.0
+        chimney = pitched and _unit(_hash(b.id, "chimney")) < cs.chimney
+        out[b.id] = BuildingStyle(
+            cls,
+            facade.name,
+            tint,
+            roof_look,
+            roof_shade,
+            front,
+            kind,
+            setback,
+            porch=porch,
+            stoop=stoop,
+            chimney=chimney,
+            parapet_m=cs.parapet_m if b.roof == "flat" else 0.0,
+            steeple=cs.steeple,
+            dock=kind == "dock" and cs.front == "dock",
+            overhang_m=cs.overhang_m if pitched else 0.0,
+            group=group,
+        )
+    return out
+
+
+def style_counts(styles: Mapping[str, BuildingStyle]) -> dict[str, dict[str, int]]:
+    """Counts by facade, roof look, front kind and extra, for the build log."""
+    out: dict[str, dict[str, int]] = {"facade": {}, "roof": {}, "front": {}, "extras": {}}
+    for s in styles.values():
+        out["facade"][s.facade] = out["facade"].get(s.facade, 0) + 1
+        out["roof"][s.roof_look] = out["roof"].get(s.roof_look, 0) + 1
+        out["front"][s.front_kind] = out["front"].get(s.front_kind, 0) + 1
+        for name, on in (
+            ("porch", s.porch),
+            ("stoop", s.stoop),
+            ("chimney", s.chimney),
+            ("parapet", s.parapet_m > 0),
+            ("steeple", s.steeple),
+            ("dock", s.dock),
+        ):
+            if on:
+                out["extras"][name] = out["extras"].get(name, 0) + 1
+    return {k: dict(sorted(v.items())) for k, v in out.items()}

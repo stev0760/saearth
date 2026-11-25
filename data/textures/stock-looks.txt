@@ -3,6 +3,7 @@
 # models/gta3.img at build time and writes it only into the build folder.
 #
 #   <look>  texture=<stock texture name>  txd=<stock TXD it is read from>  metres=<repeat>
+#           [height=<m>]  (height of one repeat or piece when it is not metres)
 #           [tint=r,g,b]  (the colour the look should read as; vertex colours tint it)
 #
 # metres: ground size of one texture repeat. Ground looks are snapped so that a whole
@@ -39,3 +40,59 @@ deck_side        texture=concretenewb256128 txd=gazsfn1        metres=6
 # 141 of 256 px apart, 1.5 m at standard gauge) and repeats every 2.72 m along it.
 ballast       texture=ws_traingravel      txd=railwaycuntw     metres=4
 track         texture=ws_traintrax1       txd=railwaycuntw     metres=2.72
+
+# --- buildings (saearth.generate.facades, preset data/presets/<region>.txt) ---
+# Chosen 2026-11-25 from contact sheets of the user's gta3.img (walls, windows, doors,
+# roofs), with the seam test of spike 16 (opposite edges of a tiling texture must
+# match). metres= is the width of one repeat (walls, roofs) or of the piece (windows,
+# doors); height= its height when it is not square. Sheets are stock textures that
+# already show one bay of one storey with its window(s), so a building tiles them as
+# they are; pieces are composed onto a plain wall at build time, in memory, into the
+# map's own TXD only.
+# plain walls
+wall_siding_grey   texture=des_greyboards      txd=des_ntown          metres=2.0
+wall_siding_tan    texture=tanboard1           txd=ce_burbhouse       metres=2.5
+wall_siding_white  texture=ws_vic_wood1        txd=ce_pizza           metres=2.5
+wall_brick_red     texture=sw_brick05          txd=cunte_cop          metres=4.0  height=3.2
+wall_brick_old     texture=ws_oldredbrick      txd=junkpiles          metres=2.4
+wall_brick_white   texture=sw_brick04          txd=ce_bankalley2      metres=2.4
+wall_stone         texture=sw_wallbrick_06     txd=cw2_photoblockcs_t metres=2.5
+wall_stucco        texture=sun_plasterwall     txd=eastls4_lae2       metres=2.5
+wall_concrete      texture=concretewall22_256  txd=cunteroads3        metres=3.0
+wall_metal         texture=ws_corrugated2      txd=des_bigearstuff    metres=2.0
+wall_metal_ribbed  texture=corr_2_plaintiledblue txd=des_factory      metres=2.0
+wall_barn          texture=darkplanks1         txd=cunte_house1       metres=2.5
+wall_barnwood      texture=sw_barnwood1        txd=sw_farm1           metres=2.5
+# sheets: one bay of one storey with its windows
+sheet_siding       texture=des_geywin1         txd=des_geyser         metres=3.0  height=3.0
+sheet_brick        texture=sw_brick05b         txd=cunte_cop          metres=4.0  height=3.2
+sheet_brick_arch   texture=sf_windos_14b       txd=chinatownsfe       metres=4.4  height=3.8
+sheet_brick_brown  texture=des_roswin4         txd=des_stownmain1     metres=2.4  height=3.4
+sheet_stone_tall   texture=sf_windos_13a       txd=chinatownsfe       metres=4.0  height=3.8
+# pieces: windows and doors, composed onto a wall
+win_white          texture=des_whitewin1       txd=des_nstuff         metres=0.85 height=1.6
+win_cream          texture=des_ntwnwin3        txd=des_ntown          metres=0.85 height=1.6
+win_sash           texture=des_ntwnwin2        txd=des_nstuff         metres=1.3  height=1.4
+shop_cream         texture=des_creamshopwin    txd=des_ntown          metres=1.7  height=3.3
+shop_wood          texture=des_woodshopwin1    txd=des_nwtown         metres=1.7  height=3.0
+door_shop          texture=des_creamshopdoor   txd=des_damquay        metres=1.7  height=3.3
+door_house         texture=sw_door13           txd=cunte_blockammo    metres=0.95 height=2.1
+door_green         texture=des_greendoor       txd=des_nwtown         metres=1.0  height=2.1
+door_grand         texture=des_ntwndoor1       txd=des_ntown          metres=1.3  height=2.7
+door_church        texture=ws_wood_doors2      txd=sw_church          metres=1.9  height=2.6
+garage_door        texture=ws_garagedoor3_white txd=counte_b2         metres=2.6  height=2.1
+dock_door          texture=LoadingDoorClean    txd=des_factory        metres=3.0  height=3.0
+barn_door          texture=sw_barndoor2        txd=cw2_photoblockcs_t metres=2.0  height=3.2
+# roofs
+roof_shingle_dark  texture=shingles1           txd=des_geyser         metres=2.0
+roof_shingle_grey  texture=shingles2           txd=des_stownmots1     metres=1.5
+roof_shingle_blend texture=shingles5           txd=cw_truckstopcs_t   metres=2.0
+roof_shingle_brown texture=comptroof4          txd=ganghouse1_lax     metres=2.0
+roof_slate         texture=hc_roofslates       txd=countryclub_sfs    metres=3.0  tint=92,96,104
+roof_metal         texture=corr_2_plaintiledblue txd=des_factory      metres=2.0
+roof_metal_grey    texture=sw_corrugtile       txd=des_byoffice       metres=3.0
+roof_flat_light    texture=sw_flatroof01       txd=desn2_stud         metres=6.0  tint=132,130,124
+# Tar roofs: ws_rooftarmac1 (a51_ext) read as camouflage from the air (spike 18, run
+# fac1) and ws_rooftarmac2 (officy_sfs) as a blue crackle (run fac2); the smooth light
+# roof texture, tinted dark, reads as tar.
+roof_flat_tar      texture=sw_flatroof01       txd=desn2_stud         metres=6.0  tint=86,86,88

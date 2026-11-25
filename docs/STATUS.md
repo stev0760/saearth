@@ -21,8 +21,14 @@ adjuster and no Sanny Builder, as:
   least as wide as the game's lanes, with bridge decks;
 - traffic and pedestrians following generated path files;
 - the Susquehanna and other water at measured levels, with carved beds;
-- 1287 buildings as extruded footprints with pitched roofs where they fit (5558 with
-  `--buildings-source overture`, built but not yet seen in game: `spikes/15`);
+- 5558 buildings from Overture (OpenStreetMap plus Microsoft footprints, `spikes/15`)
+  as extruded footprints, textured from the user's own install (`--facades`, default
+  on, `spikes/18`): clapboard and brick houses with shingled, slate or metal roofs,
+  porches, stoops and chimneys; brick main-street blocks with shopfronts and parapets;
+  metal and concrete industry with loading docks; churches with steeples. Untyped
+  footprints take a class from the land use around them through a regional preset
+  (`data/presets/ne-us-small-town.txt`); two small churches are a stock country
+  church (`--standins`);
 - about 7000 stock trees, street lamps, traffic lights and other street furniture;
   traffic stops at the lights on red.
 - ground surface types on the terrain collision, so the game scatters grass
@@ -61,6 +67,7 @@ the game, takes pictures and reports crashes.
 | Writers: DFF (several materials per model), COL, IMG, TXD (also copies stored textures), IDE, IPL, gta.dat, water.dat, minimal main.scm, path files, PNG | Done, tested; several proven in game |
 | Readers: DFF, COL, IMG, TXD (stored form and decoded) | Done, tested on synthetic data |
 | Looks: ground looks, road looks and markings, paved areas, radar picture | Done, tested; seen in game (`spikes/16`) |
+| Buildings: regional preset, typing by land use, facades and roofs composed from stock pieces, shape extras, stock stand-ins | Done, tested; seen in game (`spikes/18`) |
 | Fetch stages: elevation (Copernicus), roads, water, buildings (OpenStreetMap; Overture) | Done; the OpenStreetMap ones are for development only; Overture buildings read by box from the release files (`spikes/15`) |
 | Generate stages: height grid, roads and grading, path nodes, water, buildings, props | Done, tested, proven in game |
 | Stock model catalogue | Built and tested; trees and street furniture are placed from it |
@@ -72,8 +79,8 @@ the game, takes pictures and reports crashes.
 
 - Moving map assembly out of `tools/spikes/realterrain.py` into the engine, with the
   override log replayed, preflight checks and proper errors.
-- Facade textures; buildings are vertex colour today. Ground and roads are textured
-  (`spikes/16`).
+- A second regional building preset (only `ne-us-small-town` exists); stock
+  stand-ins beyond barns, small churches and fuel canopies; interiors behind doors.
 - Timecyc presets. Zone names cannot be edited yet: they are to be
   hand-editable in the wizard later, keyed on the stable district ID
   (`zone:osm:relation/...`); historic or nostalgic naming is a wizard job too.
@@ -223,10 +230,10 @@ on the map-data licence before any release. The name is settled (decision 0009).
 
 ## Next steps, in order
 
-1. Facade textures and regional roof styles on generated buildings.
-   (The railway is done: `spikes/17`. Open for the owner: freight only and the speed
-   cap are on in the test map only as a comparison; rail bridges and stations with
-   real stops are untested.)
+1. The owner's look at the textured town (`spikes/18`, "what still looks wrong").
+   (Facades are done: `spikes/18`. The railway is done: `spikes/17`; open for the
+   owner: freight only and the speed cap are on in the test map only as a comparison;
+   rail bridges and stations with real stops are untested.)
 2. Zone name editing in the wizard. (Radar, paved car parks and ground and road
    textures are done: `spikes/16`.)
 3. Move map assembly into the engine's build stage.

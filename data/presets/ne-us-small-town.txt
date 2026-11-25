@@ -1,0 +1,110 @@
+# Regional building preset: a north-eastern US small town (Pennsylvania river towns:
+# clapboard and brick houses with steep shingled roofs and porches, a brick main
+# street of two- and three-storey blocks with shopfronts, churches with steeples, mills
+# and metal sheds, barns in the country). Format: saearth.generate.building_preset.
+# Names only (rule 1): every look is a name in data/textures/stock-looks.txt; the
+# pixels are read from the user's own install at build time.
+
+region ne-us-small-town
+
+defaults foundation=wall_concrete soffit=wall_siding_white chimney=wall_brick_old porch=wall_siding_grey dock=wall_concrete canopy=wall_metal spire=roof_slate
+
+# --- wall sets ---------------------------------------------------------------------
+# Painted clapboard with a window per bay (most houses). Tints: white, cream, pale
+# yellow, light grey, pale blue, sage, tan.
+facade siding upper=sheet_siding wall=wall_siding_grey door=door_house garage=garage_door shop=shop_cream shopdoor=door_green bay=3.0 tints=228,226,218/222,212,180/220,206,150/188,190,188/170,186,198/170,180,150/202,184,152
+facade siding_tan window=win_cream wall=wall_siding_tan door=door_green garage=garage_door bay=2.8 sill=0.9 tints=210,196,168/226,222,210/196,184,160
+facade siding_white window=win_white wall=wall_siding_white door=door_house garage=garage_door bay=2.8 sill=0.9 tints=236,234,228/226,226,222
+# Red brick houses and rows.
+facade brick_house upper=sheet_brick wall=wall_brick_red door=door_grand garage=garage_door shop=shop_cream shopdoor=door_shop bay=4.0 tints=150,94,74/140,88,72/164,108,86/132,90,78
+# Brick main street: arched upper windows, cream shopfronts.
+facade brick_arch upper=sheet_brick_arch wall=wall_brick_old door=door_shop shop=shop_cream shopdoor=door_shop bay=4.4 tints=164,104,84/150,92,74/176,124,100/138,88,74
+facade brick_brown upper=sheet_brick_brown wall=wall_brick_old door=door_grand shop=shop_cream shopdoor=door_shop bay=2.4 tints=124,94,76/140,104,84/116,90,80
+facade stone_tall upper=sheet_stone_tall wall=wall_stone door=door_grand shop=shop_cream shopdoor=door_shop bay=4.0 tints=156,150,140/170,164,150
+facade stucco window=win_white wall=wall_stucco door=door_shop shop=shop_cream shopdoor=door_shop bay=3.0 sill=1.0 tints=214,206,186/198,192,178/220,210,190
+# Painted white brick (civic and school annexes).
+facade brick_white window=win_sash wall=wall_brick_white door=door_grand shop=shop_cream shopdoor=door_shop bay=3.2 sill=0.9 tints=222,220,214/206,204,196
+# Industry: metal sheds, ribbed metal, concrete, brick mills.
+facade metal upper=wall_metal wall=wall_metal dock=dock_door door=door_house bay=6.0 tints=176,178,178/152,158,162/186,182,170
+facade metal_ribbed upper=wall_metal_ribbed wall=wall_metal_ribbed dock=dock_door door=door_house bay=6.0 tints=110,140,134/150,152,150/120,124,130
+facade concrete upper=wall_concrete wall=wall_concrete dock=dock_door door=door_house bay=6.0
+facade brick_mill upper=sheet_brick wall=wall_brick_red dock=dock_door door=door_house bay=4.0 tints=146,92,74/132,88,76
+# Barns: red boards and weathered boards, a wide barn door.
+facade barn upper=wall_barn wall=wall_barn dock=barn_door door=barn_door bay=4.0 tints=150,58,46/164,70,56/136,52,44
+facade barnwood upper=wall_barnwood wall=wall_barnwood dock=barn_door door=barn_door bay=4.0 tints=150,146,138/124,118,108
+# Churches: stone, brick, white clapboard; wooden double door.
+facade church_stone upper=sheet_stone_tall wall=wall_stone door=door_church bay=4.0 tints=160,154,144/176,170,158
+facade church_brick upper=sheet_brick_arch wall=wall_brick_old door=door_church bay=4.4 tints=156,98,80/140,90,74
+facade church_white window=win_white wall=wall_siding_white door=door_church bay=3.0 sill=1.2 tints=236,234,228
+
+# --- classes ---------------------------------------------------------------------
+class house       facades=siding:6,siding_white:2,siding_tan:1,brick_house:2 roofs=roof_shingle_dark:3,roof_shingle_grey:3,roof_shingle_blend:2,roof_shingle_brown:1,roof_slate:1 flat=roof_flat_tar:1 front=door porch=0.55 chimney=0.5 overhang=0.4
+class residential facades=siding:6,siding_white:2,siding_tan:1,brick_house:2 roofs=roof_shingle_dark:3,roof_shingle_grey:3,roof_shingle_blend:2,roof_shingle_brown:1,roof_slate:1 flat=roof_flat_tar:1 front=door porch=0.45 chimney=0.5 overhang=0.4
+class terrace     facades=brick_house:3,brick_brown:1,siding:1 roofs=roof_shingle_dark:1 flat=roof_flat_tar:2,roof_flat_light:1 front=door parapet=0.5
+class apartments  facades=brick_house:3,brick_brown:1,siding:2,brick_white:1 roofs=roof_shingle_grey:1 flat=roof_flat_light:2,roof_flat_tar:1 front=door parapet=0.6
+class garage      facades=siding:3,siding_white:1,siding_tan:1 roofs=roof_shingle_grey:2,roof_shingle_dark:1 flat=roof_flat_tar:1 front=garage pitched=yes span=8 area=90 overhang=0.25
+class shed        facades=barnwood:2,siding:1 roofs=roof_metal_grey:1,roof_shingle_grey:1 flat=roof_metal_grey:1 front=none pitched=yes span=6 area=40 overhang=0.2
+class commercial  facades=brick_arch:3,brick_brown:2,brick_house:1,stone_tall:1,stucco:1 flat=roof_flat_light:2,roof_flat_tar:1 front=shop parapet=0.9
+class retail      facades=brick_arch:2,brick_house:1,stucco:2,brick_white:1 flat=roof_flat_light:2,roof_flat_tar:1 front=shop parapet=0.9
+class industrial  facades=metal:3,metal_ribbed:2,concrete:1,brick_mill:1 roofs=roof_metal_grey:1 flat=roof_flat_light:2,roof_flat_tar:1 front=dock parapet=0.3
+class hangar      facades=metal:2,metal_ribbed:1 flat=roof_metal_grey:1 front=dock
+class church      facades=church_stone:2,church_brick:2,church_white:1 roofs=roof_slate:2,roof_shingle_dark:1 flat=roof_flat_tar:1 pitched=yes pitch=45 span=24 area=1200 front=door steeple=yes overhang=0.3
+class school      facades=brick_house:2,brick_arch:1,brick_white:1 flat=roof_flat_light:2,roof_flat_tar:1 front=door parapet=0.8
+class university  facades=brick_house:2,brick_arch:2,stone_tall:1,brick_white:1 flat=roof_flat_light:2,roof_flat_tar:1 front=door parapet=0.8
+class hospital    facades=brick_white:2,brick_house:1,concrete:1 flat=roof_flat_light:1 front=door parapet=0.8
+class civic       facades=brick_arch:2,stone_tall:2,brick_white:1 flat=roof_flat_light:1,roof_flat_tar:1 front=door parapet=0.9
+class farm        facades=barn:3,barnwood:1 roofs=roof_metal:2,roof_metal_grey:2,roof_shingle_grey:1 flat=roof_metal_grey:1 front=dock pitched=yes pitch=35 span=20 area=900 overhang=0.3
+class stadium     facades=concrete:1 flat=roof_flat_light:1 front=none
+class canopy      facades=metal:1 flat=roof_metal_grey:1 front=none
+class default     facades=siding:2,brick_house:1 roofs=roof_shingle_grey:1 flat=roof_flat_light:1 front=door
+
+# --- typing untyped footprints ---------------------------------------------------
+# Inside a land-use area: the class by footprint area (m2), first row that fits.
+landuse residential 22:shed 60:garage 400:house inf:apartments
+landuse commercial  30:shed 60:garage inf:commercial
+landuse industrial  40:shed inf:industrial
+landuse farmland    40:shed 250:house inf:farm
+landuse cemetery    60:shed inf:civic
+landuse park        60:shed inf:civic
+landuse sport       60:shed inf:civic
+landuse campus      30:shed inf:university
+# Mapped classes that vote for a land use in the neighbour rule.
+group residential house,residential,apartments,terrace
+group commercial  commercial,retail,civic
+group industrial  industrial,hangar
+group farmland    farm
+outbuilding max_area=60 near=12 ratio=1.8 garage_min=18
+neighbours radius=80 min=3 share=0.5
+mainstreet roads=primary,secondary,tertiary,trunk within=10 min_area=100 near=2 radius=60 class=commercial
+# Names (English): whole words, any case.
+name church church
+name chapel church
+name cathedral church
+name "elementary school" school
+name "high school" school
+name "middle school" school
+name school school
+name academy school
+name hospital hospital
+name "fire company" civic
+name "fire station" civic
+name "fire department" civic
+name library civic
+name "post office" civic
+name "town hall" civic
+name "city hall" civic
+name courthouse civic
+name supermarket retail
+name market retail
+name warehouse industrial
+name mill industrial
+name factory industrial
+name barn farm
+
+# --- stock stand-ins (saearth.generate.standins) ----------------------------------
+# Stock models (names only) that take the place of an extrusion when one fits the
+# footprint: a white clapboard country church with its spire, a stone chapel, barns,
+# and truck-stop fuel canopies.
+standin church models=cuntw_weechurch_,chapel_SFN max_error=0.3
+standin farm   models=cw_bigbarn02,cw_tempbarn01,cw_barnie,sjmoldbarn03,CE_logbarn02,truth_barn02,des_weebarn1_,cw_combbarn max_error=0.3
+standin canopy models=cw_tscanopy,cw2_garagecanopy max_error=0.35 tags=amenity:fuel

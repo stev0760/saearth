@@ -9,7 +9,10 @@ layer (pickups, collectibles, parked vehicles, ...) is one more provider.
 Layers today:
 
 - ``service_picks``: the spots picked for the stock services (default selection with
-  the user's choices, moves and added spots), from ``api.services``. Movable.
+  the user's choices, moves and added spots), from ``api.services``. Movable and
+  turnable (``move_service_spot``); ``heading_deg`` is the way the door faces (0
+  north, counter-clockwise, as ``generate.poi_doors``), ``data.street_heading_deg``
+  the heading that faces the street the scan found for it.
 - ``service_candidates``: every other candidate of the scan, including rejected ones.
 - ``places``: the teleport places of the last build, read from
   ``<map>/build/saearth-places.txt`` (the file the runtime plugin's teleport keys
@@ -109,6 +112,15 @@ def _candidate_data(c: Any) -> dict[str, Any]:
     return doc
 
 
+def _street_heading(c: Any) -> float | None:
+    """The heading that faces the candidate's street from its door, as the scan found
+    it (None without a door). Clients snap a turned door to it and to its quarter
+    turns (along the street)."""
+    if c is None or c.door is None:
+        return None
+    return float(c.door.heading_deg)
+
+
 def service_picks(entry: MapEntry) -> MarkerLayer:
     try:
         state = service_state(entry)
@@ -129,6 +141,7 @@ def service_picks(entry: MapEntry) -> MarkerLayer:
                 "spacing_m": p.spacing_m,
                 "note": p.note,
                 "user_choice": p.id in state.overrides,
+                "street_heading_deg": _street_heading(p.candidate),
             }
             if p.candidate is not None:
                 data["candidate"] = _candidate_data(p.candidate)
@@ -141,7 +154,7 @@ def service_picks(entry: MapEntry) -> MarkerLayer:
                     _service_label(state.labels, p.service, name),
                     "picked" if p.origin == "default" else p.origin,
                     p.heading_deg,
-                    movable=p.origin != "added",
+                    movable=True,
                     data=data,
                 )
             )
@@ -180,6 +193,7 @@ def service_candidates(entry: MapEntry) -> MarkerLayer:
                         "variant": c.variant,
                         "score": c.score,
                         "user_choice": c.id in state.overrides,
+                        "street_heading_deg": _street_heading(c),
                         "candidate": _candidate_data(c),
                     },
                 )

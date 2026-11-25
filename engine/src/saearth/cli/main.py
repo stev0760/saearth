@@ -127,11 +127,13 @@ def _build_parser() -> argparse.ArgumentParser:
     s_choose.add_argument("candidate_id")
     s_choose.add_argument("--reject", action="store_true", help="never pick this candidate")
     s_choose.set_defaults(handler=_services_choose)
-    s_move = s_commands.add_parser("move", help="move a candidate's spot (and pick it)")
+    s_move = s_commands.add_parser(
+        "move", help="move or turn a spot (a candidate is picked at the same time)"
+    )
     s_move.add_argument("map_id")
-    s_move.add_argument("candidate_id")
-    s_move.add_argument("x", type=float)
-    s_move.add_argument("y", type=float)
+    s_move.add_argument("candidate_id", help="candidate id, or the id of a spot added by hand")
+    s_move.add_argument("x", type=float, nargs="?", help="omit x and y to keep the position")
+    s_move.add_argument("y", type=float, nargs="?")
     s_move.add_argument("--heading", type=float, help="degrees, 0 north, counter-clockwise")
     s_move.set_defaults(handler=_services_move)
     s_add = s_commands.add_parser("add", help="add a spot for a service by hand")
@@ -299,12 +301,11 @@ def _services_choose(ctx: EngineContext, args: argparse.Namespace) -> int:
 
 
 def _services_move(ctx: EngineContext, args: argparse.Namespace) -> int:
-    arguments: dict[str, Any] = {
-        "map_id": args.map_id,
-        "candidate_id": args.candidate_id,
-        "x": args.x,
-        "y": args.y,
-    }
+    arguments: dict[str, Any] = {"map_id": args.map_id, "candidate_id": args.candidate_id}
+    if args.x is not None:
+        arguments["x"] = args.x
+    if args.y is not None:
+        arguments["y"] = args.y
     if args.heading is not None:
         arguments["heading_deg"] = args.heading
     _print_json(REGISTRY.call(ctx, "move_service_spot", arguments))

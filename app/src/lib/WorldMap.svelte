@@ -1,8 +1,10 @@
 <script lang="ts">
   // World map: the map picture drawn by the engine (get_world_map) with the marker
   // layers (list_map_markers) on top. Pan with a drag, zoom with the wheel. Service
-  // spots can be chosen, rejected, reset and dragged to a new place; every change is an
-  // engine call that lands in the map's override log. The UI writes no files.
+  // spots can be chosen, rejected, reset, dragged to a new place and turned (a door
+  // arrow per spot; the selected one has a rotate handle and a heading field); every
+  // change is an engine call that lands in the map's override log. The UI writes no
+  // files. Headings are game headings: 0 faces north, counter-clockwise (poi_doors).
   import { onMount } from "svelte";
   import type { EngineClient } from "$lib/engine";
   import type { MapMarker, MapMarkers, MarkerLayer, WorldMapPicture } from "$lib/types";
@@ -19,6 +21,10 @@
   const PICTURE_SIZE = 2048;
   const LIST_LIMIT = 300;
   const DRAG_THRESHOLD_PX = 4;
+  const SNAP_DEG = 15;
+  const STREET_SNAP_DEG = 8;
+  const ARROW_PX = 16;
+  const HANDLE_PX = 42;
 
   let picture = $state<WorldMapPicture | null>(null);
   let pictureUrl = $state<string | null>(null);
@@ -40,6 +46,9 @@
 
   // A marker being dragged: its id and where it is now, in map metres.
   let dragging = $state<{ id: string; x: number; y: number } | null>(null);
+  // A door being turned with the rotate handle: its id and the heading so far.
+  let turning = $state<{ id: string; heading: number } | null>(null);
+  let headingInput = $state("");
 
   let allMarkers = $derived(layers.flatMap((layer) => layer.markers));
   let selected = $derived(allMarkers.find((m) => m.id === selectedId) ?? null);
@@ -52,6 +61,12 @@
     return shown.filter(
       (m) => m.label.toLowerCase().includes(needle) || m.kind.toLowerCase().includes(needle),
     );
+  });
+
+  // The heading field follows the selected spot (and the handle while turning).
+  $effect(() => {
+    const h = selected ? headingOf(selected) : null;
+    headingInput = h === null ? "" : String(Math.round(h * 10) / 10);
   });
 
   onMount(() => {
@@ -217,6 +232,8 @@
       }),
     );
 
+  // A move keeps the door's heading; a turn keeps the position (move_service_spot
+  // leaves out what it is not given).
   const move = (marker: MapMarker, x: number, y: number) =>
     act(() =>
       engine.call("move_service_spot", {
@@ -224,8 +241,107 @@
         candidate_id: candidateId(marker),
         x: Math.round(x * 100) / 100,
         y: Math.round(y * 100) / 100,
+        ...(marker.heading_deg === null ? {} : { heading_deg: marker.heading_deg }),
       }),
     );
+
+  const turn = (marker: MapMarker, heading: number) =>
+    act(() =>
+      engine.call("move_service_spot", {
+        map_id: mapId,
+        candidate_id: candidateId(marker),
+        heading_deg: Math.round(norm(heading) * 10) / 10,
+      }),
+    );
+
+  const norm = (a: number) => ((a % 360) + 360) % 360;
+  const angleGap = (a: number, b: number) => {
+    const d = Math.abs(norm(a) - norm(b));
+    return Math.min(d, 360 - d);
+  };
+
+  /** Snap a turned heading: to the street the scan found (facing it, or along it)
+   *  when close, else to 15 degrees; free with Shift held. */
+  function snapHeading(raw: number, street: number | null, free: boolean): number {
+    if (free) return Math.round(norm(raw) * 10) / 10;
+    if (street !== null) {
+      for (let k = 0; k < 4; k++) {
+        const along = norm(street + 90 * k);
+        if (angleGap(raw, along) <= STREET_SNAP_DEG) return Math.round(along * 10) / 10;
+      }
+    }
+    return norm(Math.round(raw / SNAP_DEG) * SNAP_DEG);
+  }
+
+  function headingOf(marker: MapMarker): number | null {
+    return turning?.id === marker.id ? turning.heading : marker.heading_deg;
+  }
+
+  function streetHeading(marker: MapMarker): number | null {
+    const h = marker.data.street_heading_deg;
+    return typeof h === "number" ? h : null;
+  }
+
+  /** Screen direction (dx, dy) of a game heading: 0 up, 90 left. */
+  function screenDir(heading: number): [number, number] {
+    const r = (heading * Math.PI) / 180;
+    return [-Math.sin(r), -Math.cos(r)];
+  }
+
+  function arrowPoints(sx: number, sy: number, heading: number, length: number): string {
+    const [dx, dy] = screenDir(heading);
+    const [nx, ny] = [-dy, dx];
+    const tip = [sx + dx * length, sy + dy * length];
+    const base = [sx + dx * (length - 7), sy + dy * (length - 7)];
+    return [
+      `${sx + nx * 1.5},${sy + ny * 1.5}`,
+      `${base[0] + nx * 1.5},${base[1] + ny * 1.5}`,
+      `${base[0] + nx * 4.5},${base[1] + ny * 4.5}`,
+      `${tip[0]},${tip[1]}`,
+      `${base[0] - nx * 4.5},${base[1] - ny * 4.5}`,
+      `${base[0] - nx * 1.5},${base[1] - ny * 1.5}`,
+      `${sx - nx * 1.5},${sy - ny * 1.5}`,
+    ].join(" ");
+  }
+
+  // The rotate handle of the selected spot.
+  function onHandleDown(event: PointerEvent, marker: MapMarker) {
+    if (event.button !== 0 || busy) return;
+    event.stopPropagation();
+    turning = { id: marker.id, heading: headingOf(marker) ?? 0 };
+    (event.currentTarget as Element).setPointerCapture(event.pointerId);
+  }
+
+  function onHandleMove(event: PointerEvent, marker: MapMarker) {
+    if (turning?.id !== marker.id || !viewport) return;
+    const rect = viewport.getBoundingClientRect();
+    const [mx, my] = toScreen(marker.x, marker.y);
+    const dx = event.clientX - rect.left - mx;
+    const dy = event.clientY - rect.top - my;
+    if (Math.hypot(dx, dy) < 6) return;
+    const raw = (Math.atan2(-dx, -dy) * 180) / Math.PI;
+    turning = { id: marker.id, heading: snapHeading(raw, streetHeading(marker), event.shiftKey) };
+  }
+
+  async function onHandleUp(event: PointerEvent, marker: MapMarker) {
+    event.stopPropagation();
+    const done = turning;
+    if (done?.id === marker.id && done.heading !== marker.heading_deg) {
+      await turn(marker, done.heading);
+    }
+    turning = null;
+  }
+
+  function onHeadingField(event: Event, marker: MapMarker) {
+    event.preventDefault();
+    const raw = String(headingInput ?? "").trim();
+    const value = Number(raw);
+    if (raw === "" || !Number.isFinite(value)) {
+      error = "The heading must be a number of degrees.";
+      return;
+    }
+    if (norm(value) !== marker.heading_deg) turn(marker, value);
+  }
 
   const reset = (marker: MapMarker) =>
     act(() => engine.call("clear_service_choice", { map_id: mapId, spot_id: candidateId(marker) }));
@@ -297,6 +413,20 @@
         style:height="{picture.size}px"
         style:transform="translate({tx}px, {ty}px) scale({scale})"
       />
+      <svg class="doors" width={width} height={height} aria-hidden="true">
+        {#each shown as marker (marker.id)}
+          {@const h = isService(marker) ? headingOf(marker) : null}
+          {#if h !== null}
+            {@const [x, y] = position(marker)}
+            {@const [sx, sy] = toScreen(x, y)}
+            <polygon
+              class="door {marker.layer}"
+              class:selected={marker.id === selectedId}
+              points={arrowPoints(sx, sy, h, marker.id === selectedId ? ARROW_PX + 6 : ARROW_PX)}
+            />
+          {/if}
+        {/each}
+      </svg>
       {#each shown as marker (marker.id)}
         {@const [x, y] = position(marker)}
         {@const [sx, sy] = toScreen(x, y)}
@@ -313,6 +443,24 @@
           onpointerup={(e) => onMarkerUp(e, marker)}
         ></button>
       {/each}
+      {#if selected && isService(selected) && selected.movable && visible[selected.layer]}
+        {@const [x, y] = position(selected)}
+        {@const [sx, sy] = toScreen(x, y)}
+        {@const [dx, dy] = screenDir(headingOf(selected) ?? 0)}
+        <svg class="handle-line" width={width} height={height} aria-hidden="true">
+          <line x1={sx} y1={sy} x2={sx + dx * HANDLE_PX} y2={sy + dy * HANDLE_PX} />
+        </svg>
+        <button
+          class="handle"
+          style:left="{sx + dx * HANDLE_PX}px"
+          style:top="{sy + dy * HANDLE_PX}px"
+          title="Turn the door: drag (snaps to 15 degrees and to the street; Shift turns freely)"
+          aria-label="Turn the door"
+          onpointerdown={(e) => onHandleDown(e, selected)}
+          onpointermove={(e) => onHandleMove(e, selected)}
+          onpointerup={(e) => onHandleUp(e, selected)}
+        ></button>
+      {/if}
     {/if}
     {#if loading}<p class="overlay">{loading}</p>{/if}
   </div>
@@ -354,7 +502,28 @@
           <dd>{selected.state}</dd>
           <dt>Position</dt>
           <dd>x {metres(sx)}, y {metres(sy)}</dd>
-          {#if selected.heading_deg !== null}
+          {#if isService(selected) && selected.movable}
+            <dt>Door faces</dt>
+            <dd>
+              <form class="heading" onsubmit={(e) => onHeadingField(e, selected)}>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  max="360"
+                  bind:value={headingInput}
+                  placeholder="none"
+                  disabled={busy}
+                  aria-label="Door heading in degrees"
+                />
+                <span>deg</span>
+                <button type="submit" disabled={busy}>Set</button>
+              </form>
+              {#if streetHeading(selected) !== null}
+                <span class="hint small">street at {streetHeading(selected)} deg</span>
+              {/if}
+            </dd>
+          {:else if selected.heading_deg !== null}
             <dt>Heading</dt>
             <dd>{selected.heading_deg} deg</dd>
           {/if}
@@ -412,13 +581,24 @@
                 Choose
               </button>
               <button disabled={busy} onclick={() => choose(selected, false)}>Reject</button>
-            {/if}
-            {#if selected.data.user_choice}
-              <button disabled={busy} onclick={() => reset(selected)}>Reset</button>
+              {#if selected.data.user_choice}
+                <button
+                  disabled={busy}
+                  onclick={() => reset(selected)}
+                  title="Back to the default: position, heading and choice"
+                >
+                  Reset
+                </button>
+              {/if}
+            {:else}
+              <button disabled={busy} onclick={() => reset(selected)}>Remove spot</button>
             {/if}
           </div>
           {#if selected.movable}
-            <p class="hint small">Drag the marker on the map to move this spot.</p>
+            <p class="hint small">
+              Drag the marker to move this spot; drag the round handle to turn its door
+              (snaps to 15 degrees and to the street; hold Shift to turn freely).
+            </p>
           {/if}
         {/if}
       </section>
@@ -501,6 +681,56 @@
     transform-origin: 0 0;
     image-rendering: auto;
     pointer-events: none;
+  }
+  .doors,
+  .handle-line {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+  }
+  .door {
+    fill: var(--accent);
+    stroke: #1b1f24;
+    stroke-width: 1;
+  }
+  .door.service_candidates {
+    fill: #c9ced6;
+  }
+  .door.selected {
+    fill: #fff;
+  }
+  .handle-line {
+    z-index: 4;
+  }
+  .handle-line line {
+    stroke: #fff;
+    stroke-width: 1.5;
+    stroke-dasharray: 3 3;
+  }
+  .handle {
+    position: absolute;
+    z-index: 5;
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+    padding: 0;
+    border: 2px solid #1b1f24;
+    border-radius: 50%;
+    background: #fff;
+    cursor: grab;
+  }
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .heading input {
+    width: 80px;
+    padding: 2px 6px;
+  }
+  .heading button {
+    padding: 2px 8px;
   }
   .overlay {
     position: absolute;

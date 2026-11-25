@@ -26,7 +26,12 @@ Steps, each deterministic (places and buildings visited in ID order):
    radius (``MERGE_M``; ``MERGE_AREA_M`` for sites such as airfields) when their names
    share a word or one has no name.
 4. Score: the rule's score plus or minus the adjustments in ``_score``, every one
-   recorded as a reason (fixed text; names stay in their own fields).
+   recorded as a reason (fixed text; names stay in their own fields). An airfield
+   site (``entry=area``, a place tagged as an aerodrome or airstrip, or an Overture
+   airport) is put on its paving when the map data has it (``airfield_spot``): the
+   largest paved apron of the site, else the longest runway (paved first), instead
+   of the site's single point. The site is the aerodrome's outline when it is mapped
+   as an area, else everything within ``AIRFIELD_REACH_M`` of the point.
 5. Each service's list is ordered real first, then by score, then by a hash of the seed
    and the candidate ID (so ties, for example among houses, spread differently per
    seed but never by chance), and cut at ``CANDIDATE_CAP``; candidates with a hand
@@ -48,9 +53,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+import numpy as np
+
 from saearth.fetch.pois import PoiRecord
+from saearth.generate.airfield import is_paved
 from saearth.generate.building_class import Front, road_fronts
 from saearth.generate.buildings import rule_class
+from saearth.generate.parking import AirfieldSurface
 from saearth.generate.poi_doors import (
     Door,
     StreetIndex,
@@ -60,11 +69,12 @@ from saearth.generate.poi_doors import (
     door_for_point,
 )
 from saearth.generate.poi_rules import Rule, ServiceDef, ServiceRules
-from saearth.model.buildings import Building
+from saearth.model.buildings import Building, point_in_ring, ring_centroid
 from saearth.model.coords import LocalFrame
 from saearth.model.roadgraph import RoadGraph
 
 __all__ = [
+    "AIRFIELD_REACH_M",
     "ATTACH_NEAR_M",
     "CANDIDATE_CAP",
     "FORMAT_VERSION",
@@ -73,6 +83,7 @@ __all__ = [
     "Candidate",
     "CandidateScan",
     "LocalPlace",
+    "airfield_spot",
     "candidate_from_json",
     "find_candidates",
     "local_places",
@@ -88,6 +99,16 @@ MERGE_M = 40.0
 """Own choice: the same service seen by both sources this close together is one place."""
 MERGE_AREA_M = 400.0
 """Merge radius for ``entry=area`` services (an airfield's centre differs per source)."""
+AIRFIELD_REACH_M = 1500.0
+"""Own choice: aprons and runways this close to an airfield mapped as a point belong
+to it (a small field's runways reach about a kilometre from its centre point)."""
+_AIRFIELD_TAGS = frozenset(
+    {
+        ("aeroway", "aerodrome"),
+        ("aeroway", "airstrip"),
+        ("overture:taxonomy", "airport"),
+    }
+)
 CANDIDATE_CAP = 250
 """Candidates kept per service (thousands of houses could suit a safe house)."""
 MAIN_ROADS = frozenset({"trunk", "primary", "secondary", "tertiary"})
@@ -303,6 +324,90 @@ def _score(
     return round(min(max(score, 0.01), 1.25), 3), reasons
 
 
+def _is_airfield(g: _Group) -> bool:
+    return g.service.entry == "area" and any(
+        pair in _AIRFIELD_TAGS for p in g.places for pair in p.record.tags
+    )
+
+
+def _area_spot(rings: Sequence[Any]) -> tuple[float, float]:
+    """A point inside an area: the outer ring's centroid when it lies inside (and not in
+    a hole), else the outline vertex nearest to it."""
+    outer = np.asarray(rings[0], dtype=np.float64)[:, :2]
+    cx, cy = ring_centroid(outer)
+    holes = [np.asarray(r, dtype=np.float64)[:, :2] for r in rings[1:]]
+    if point_in_ring(cx, cy, outer) and not any(point_in_ring(cx, cy, h) for h in holes):
+        return float(cx), float(cy)
+    k = int(np.argmin(np.hypot(outer[:, 0] - cx, outer[:, 1] - cy)))
+    return float(outer[k, 0]), float(outer[k, 1])
+
+
+def _line_middle(points: Any) -> tuple[float, float]:
+    """The point half-way along a polyline."""
+    pts = np.asarray(points, dtype=np.float64)[:, :2]
+    seg = np.hypot(*np.diff(pts, axis=0).T)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    half = s[-1] / 2.0
+    k = min(int(np.searchsorted(s, half, side="right")) - 1, len(pts) - 2)
+    t = (half - s[k]) / max(float(seg[k]), 1e-9)
+    p = pts[k] + t * (pts[k + 1] - pts[k])
+    return float(p[0]), float(p[1])
+
+
+def _polyline_length(points: Any) -> float:
+    pts = np.asarray(points, dtype=np.float64)[:, :2]
+    return float(np.hypot(*np.diff(pts, axis=0).T).sum()) if len(pts) > 1 else 0.0
+
+
+def airfield_spot(
+    feature_ids: Iterable[str], x: float, y: float, airfields: AirfieldSurface
+) -> tuple[float, float, str] | None:
+    """Where an airfield site's spot goes on its paving, as ``(x, y, reason)``, or None
+    when the map data has no apron or runway for it. ``feature_ids`` are the site's
+    places; when one of them is an aerodrome mapped as an area the paving must lie
+    inside that outline, else within ``AIRFIELD_REACH_M`` of (x, y). Prefers the
+    largest paved apron, then the longest runway, paved before unpaved."""
+    ids = set(feature_ids)
+    outline: list[Any] = []
+    for fid, _name, rings, _centre in airfields.aerodromes:
+        if fid in ids and rings:
+            outline = [np.asarray(r, dtype=np.float64)[:, :2] for r in rings]
+            break
+
+    def belongs(px: float, py: float) -> bool:
+        if outline:
+            return sum(point_in_ring(px, py, r) for r in outline) % 2 == 1
+        return math.hypot(px - x, py - y) <= AIRFIELD_REACH_M
+
+    aprons = []
+    for a in airfields.areas:
+        if a.kind != "apron" or not a.rings or not is_paved(a.surface):
+            continue
+        ax, ay = _area_spot(a.rings)
+        if belongs(ax, ay):
+            aprons.append((-a.area_m2, a.id, ax, ay))
+    if aprons:
+        _, aid, ax, ay = min(aprons)
+        return round(ax, 2), round(ay, 2), f"on the apron {aid}, the site's largest"
+    runways: list[tuple[bool, float, str, float, float]] = []
+    for st in airfields.strips:
+        if st.kind != "runway" or len(st.points) < 2:
+            continue
+        mx, my = _line_middle(st.points)
+        if belongs(mx, my):
+            runways.append((not is_paved(st.surface), -_polyline_length(st.points), st.id, mx, my))
+    for ar in airfields.areas:
+        if ar.kind != "runway" or not ar.rings:
+            continue
+        mx, my = _area_spot(ar.rings)
+        if belongs(mx, my):
+            runways.append((not is_paved(ar.surface), -math.sqrt(ar.area_m2), ar.id, mx, my))
+    if runways:
+        _, _, rid, mx, my = min(runways)
+        return round(mx, 2), round(my, 2), f"on the runway {rid} (the site has no apron)"
+    return None
+
+
 def find_candidates(
     places: Sequence[LocalPlace],
     buildings: Sequence[Building],
@@ -313,10 +418,12 @@ def find_candidates(
     seed: int = 0,
     cap: int = CANDIDATE_CAP,
     keep: frozenset[str] = frozenset(),
+    airfields: AirfieldSurface | None = None,
 ) -> CandidateScan:
     """Ranked candidates per service (see the module docstring). Candidates whose ID
     is in ``keep`` (those the user chose, moved or rejected) stay past the cap, after the
-    others, so a hand choice is never lost to the cut."""
+    others, so a hand choice is never lost to the cut. ``airfields`` (the map's runways,
+    taxiways and aprons) puts airfield sites on their paving."""
     lo, hi = extent
     blds = sorted(buildings, key=lambda b: b.id)
     by_osm = {b.osm_ref: i for i, b in enumerate(blds) if b.osm_ref}
@@ -401,11 +508,21 @@ def find_candidates(
     for (sid, _anchor), g in sorted(merged.items()):
         b = blds[g.building] if g.building is not None else None
         front = fronts.get(b.id) if b is not None else None
-        if b is not None and front is not None:
-            door: Door | None = door_for_building(b, front, streets)
+        site = None
+        if airfields is not None and _is_airfield(g):
+            site = airfield_spot((q.record.id for q in g.places), g.x, g.y, airfields)
+        door: Door | None
+        if site is not None:
+            # The site's paving, not its centre point or a building standing on it.
+            b, front = None, None
+            door = door_for_point(site[0], site[1], streets)
+        elif b is not None and front is not None:
+            door = door_for_building(b, front, streets)
         else:
             door = door_for_point(g.x, g.y, streets)
         score, reasons = _score(g, b, front, door)
+        if site is not None:
+            reasons.append(site[2])
         members = sorted(g.places, key=lambda q: q.record.id)
         osm = [q for q in members if q.record.source == "osm"]
         best_pool = osm or members
@@ -416,7 +533,12 @@ def find_candidates(
                 q.record.id,
             ),
         )
-        x, y = (primary.x, primary.y) if b is None else (float(b.centroid[0]), float(b.centroid[1]))
+        if site is not None:
+            x, y = site[0], site[1]
+        elif b is None:
+            x, y = primary.x, primary.y
+        else:
+            x, y = float(b.centroid[0]), float(b.centroid[1])
         datasets = sorted({d for q in members for d in q.record.datasets})
         srcs = g.sources()
         stats[sid]["from_both" if len(srcs) == 2 else f"from_{next(iter(srcs))}"] += 1

@@ -13,6 +13,8 @@ build does. Delete it once the build stage writes those layers.
   machine footprints cleaned against the roads and water, then typed by the regional
   preset from the land use around them (``building_class``);
 - places: OpenStreetMap points of interest and, optionally, Overture places;
+- airfields: runways, taxiways and aprons (optional: left out when not cached), so
+  the scan puts an airfield's spot on its paving;
 - for the map picture (``load_map_layers``) also: water, land use and woods, the
   elevation (for the ground classes), car parks and airfield paving, railways.
 
@@ -74,7 +76,7 @@ from saearth.generate.building_class import LandUseArea, classify_buildings, roa
 from saearth.generate.building_clean import clean_machine_footprints
 from saearth.generate.building_preset import DEFAULT_PRESET, load_building_preset
 from saearth.generate.heightgrid import grid_bbox, sample_heights
-from saearth.generate.parking import airfield_surface, build_vehicle_sites
+from saearth.generate.parking import AirfieldSurface, airfield_surface, build_vehicle_sites
 from saearth.generate.poi_candidates import LocalPlace, local_places
 from saearth.generate.props import forest_weight
 from saearth.generate.radar import MapLayers, RailLine, road_lines
@@ -110,6 +112,8 @@ class ScanInputs:
     buildings: tuple[Building, ...]
     roads: RoadGraph
     provenance: dict[str, object]
+    airfields: AirfieldSurface | None = None
+    """Runways, taxiways and aprons; None when the snapshot is not cached."""
 
 
 def _offline_post(url: str, body: bytes) -> bytes:
@@ -204,6 +208,20 @@ def _load_base(
     return _Base(roads, bodies, tuple(typed), features, prov)
 
 
+def _load_airfields(
+    cache_dir: Path, frame: LocalFrame, extent: tuple[float, float], *, allow_network: bool
+) -> tuple[AirfieldSurface, str]:
+    """Runways, taxiways and aprons, with the snapshot's hash. Raises
+    ``SiteFetchError`` or ``OSError`` when not cached (offline) or not fetched."""
+    if allow_network:
+        sites = fetch_sites(cache_dir, *sites_bbox(frame, extent))
+    else:
+        sites = fetch_sites(
+            cache_dir, *sites_bbox(frame, extent), post=_offline_post, sleep=_no_sleep, retries=0
+        )
+    return airfield_surface(build_vehicle_sites(sites.raw, frame, extent)), sites.sha256
+
+
 def load_scan_inputs(
     cache_dir: Path,
     frame: LocalFrame,
@@ -250,7 +268,17 @@ def load_scan_inputs(
             prov["overture_places"] = {"sha256": ovp.sha256, "release": ovp.release}
     except _FETCH_ERRORS as exc:
         raise ScanInputError(str(exc)) from exc
-    return ScanInputs(local_places(records, frame, extent), base.buildings, base.roads, prov)
+    airfields: AirfieldSurface | None = None
+    try:
+        airfields, sites_sha = _load_airfields(
+            cache_dir, frame, extent, allow_network=allow_network
+        )
+        prov["sites"] = sites_sha
+    except (SiteFetchError, OSError):
+        prov["sites"] = None
+    return ScanInputs(
+        local_places(records, frame, extent), base.buildings, base.roads, prov, airfields
+    )
 
 
 # --------------------------------------------------------------------------------------
@@ -327,12 +355,8 @@ def load_map_layers(
 
     paved: list[Sequence[F64]] = [tuple(a.rings) for a in base.features.areas_of("parking")]
     try:
-        sites = fetch_sites(
-            cache_dir, *sites_bbox(frame, extent), post=_offline_post, sleep=_no_sleep, retries=0
-        )
-        air = airfield_surface(build_vehicle_sites(sites.raw, frame, extent))
+        air, prov["sites"] = _load_airfields(cache_dir, frame, extent, allow_network=False)
         paved += [tuple(r) for r in airfield_paved_rings(air)]
-        prov["sites"] = sites.sha256
     except (SiteFetchError, OSError) as exc:
         notes.append(f"airfield paving not cached ({exc})")
 

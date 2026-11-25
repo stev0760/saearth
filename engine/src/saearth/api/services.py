@@ -263,7 +263,14 @@ def scan_service_spots(
     seed = map_seed(entry)
     keep = frozenset(_overrides(entry))
     scan = find_candidates(
-        inputs.places, inputs.buildings, inputs.roads, rules, extent, seed=seed, keep=keep
+        inputs.places,
+        inputs.buildings,
+        inputs.roads,
+        rules,
+        extent,
+        seed=seed,
+        keep=keep,
+        airfields=inputs.airfields,
     )
     doc = scan_document(scan, {**inputs.provenance, "mapping": rules.name})
     doc["scale"] = {
@@ -378,22 +385,41 @@ def move_service_spot(
     ctx: EngineContext,
     map_id: str,
     candidate_id: str,
-    x: float,
-    y: float,
+    x: float | None = None,
+    y: float | None = None,
     heading_deg: float | None = None,
 ) -> dict[str, Any]:
-    """Move a candidate's spot (its door or marker) to local map coordinates x, y in
-    metres, optionally with a heading (degrees, 0 north, counter-clockwise). The
-    candidate is picked at the same time. Recorded in the override log."""
+    """Move or turn a service spot: a candidate (which is picked at the same time) or a
+    spot added by hand, by its id. x, y are local map coordinates in metres (give both,
+    or neither to keep the position); heading_deg is the way its door faces (degrees, 0
+    north, counter-clockwise; leave it out to keep the current one). Recorded in the
+    override log under the spot's id; clear_service_choice takes a candidate back to
+    the default."""
     entry = ctx.library.open_map(map_id)
+    if (x is None) != (y is None):
+        raise EngineError(INVALID_INPUT, "give both x and y, or neither")
+    if x is None and heading_deg is None:
+        raise EngineError(INVALID_INPUT, "give a position (x, y), a heading_deg, or both")
+    props: dict[str, Any] = {}
+    if x is not None and y is not None:
+        half = entry.recipe.core_km * 500.0
+        if not (-half <= x <= half and -half <= y <= half):
+            raise EngineError(INVALID_INPUT, f"x and y must lie within -{half:g}..{half:g}")
+        props["x"], props["y"] = round(x, 2), round(y, 2)
+    if heading_deg is not None:
+        props["heading_deg"] = round(heading_deg % 360.0, 1)
+    added = _overrides(entry).get(candidate_id, {})
+    if added.get("user") is True:
+        # A spot added by hand: same id, new position or heading (the id was made from
+        # the first position and stays the key).
+        edit = EditLog(entry.edits_path).append(
+            "set", SERVICE_LAYER, candidate_id, props, client=ctx.client
+        )
+        result = {"seq": edit.seq, "op": "set", "layer": SERVICE_LAYER, "feature": candidate_id}
+        return {"map_id": entry.map_id, "candidate_id": candidate_id, "edit": result}
     _load(entry).candidate(candidate_id)
-    half = entry.recipe.core_km * 500.0
-    if not (-half <= x <= half and -half <= y <= half):
-        raise EngineError(INVALID_INPUT, f"x and y must lie within -{half:g}..{half:g}")
-    props: dict[str, Any] = {"state": "chosen", "x": round(x, 2), "y": round(y, 2)}
-    props["heading_deg"] = None if heading_deg is None else round(heading_deg % 360.0, 1)
-    edit = _write_override(ctx, entry, candidate_id, props)
-    return {"map_id": entry.map_id, "candidate_id": candidate_id, "edit": edit}
+    edit_doc = _write_override(ctx, entry, candidate_id, {"state": "chosen", **props})
+    return {"map_id": entry.map_id, "candidate_id": candidate_id, "edit": edit_doc}
 
 
 @engine_function()

@@ -126,6 +126,16 @@ model loaded for drawing now; `area` 0 is the outside world.
     python tools/dev.py workcopy reports            copy to local/reports/<n>/, print them
     python tools/dev.py workcopy reports --clear    the same, then remove them from the work copy
 
+## Level-crossing arms
+
+The crossing arm (`traincross2`) has no `object.dat` entry, so the game gives it the
+default object data, whose uproot limit is 0: the first car that touches the arm while
+it swings knocks it loose, and the loose arm drops through the map. The plugin marks
+every `traincross1` and `traincross2` object as not moved by collisions (the game's
+"disable collision force" flag), so a car meets a fixed arm; the arm still swings, as
+the game sets its matrix directly (docs/spikes/19-hillside-roads.md). It logs the
+count of arms and poles held fixed when it changes.
+
 ## Unattended test mode
 
 With `saearth-autostart` next to the exe the plugin accepts the device dialog, starts

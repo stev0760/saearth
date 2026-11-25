@@ -50,6 +50,9 @@ class Texturing:
     road_look_names: tuple[str, ...]
     textures: list = field(default_factory=list)
     note: str = ""
+    spacing: float = 0.0
+    origin: tuple[float, float] = (0.0, 0.0)
+    """The ground grid, so verges can take the look of the ground under them."""
 
     def material(self, texture: str) -> Material:
         return Material(texture=texture)
@@ -198,6 +201,8 @@ def prepare(
         road_looks,
         textures,
         note,
+        float(spacing),
+        (float(origin[0]), float(origin[1])),
     )
 
 
@@ -248,24 +253,52 @@ def area_mesh(tex: Texturing, part, shift, look: str) -> TriMesh:
 
 
 def road_mesh(tex: Texturing, part, shift, airfield: bool = False) -> TriMesh:
-    """A road (or airfield) tile part with its looks as materials; neutral colours."""
+    """A road (or airfield) tile part with its looks as materials; neutral colours.
+    Verge faces take the look, tint and shade of the ground cell under them."""
     fields = part.trimesh_fields(shift)
     faces = part.face_looks()
+    n = len(fields["positions"])
+    colors = [(ROAD_NEUTRAL, ROAD_NEUTRAL, ROAD_NEUTRAL, 255)] * n
+    uvs = fields["uvs"]
+    verge_names: dict[int, str] = {}
+    if not airfield and tex.spacing > 0 and rl.VERGE_LOOK in tex.road_look_names:
+        verge = tex.road_look_names.index(rl.VERGE_LOOK)
+        sel = np.flatnonzero(faces == verge)
+        if sel.size:
+            tris = part.triangles[sel]
+            look = gl.draped_look(
+                part.positions[tris],
+                tex.spacing,
+                tex.origin,
+                tex.cell_looks,
+                tex.node_rgb,
+                tex.shade,
+                tex.looks,
+            )
+            colors = list(colors)
+            uvs = list(uvs)
+            for k, face in enumerate(sel.tolist()):
+                verge_names[face] = tex.ground_names[tex.looks.names[int(look.face_looks[k])]]
+                for j in range(3):
+                    v = int(tris[k, j])
+                    colors[v] = tuple(int(c) for c in look.colors[k, j])
+                    uvs[v] = (float(look.uvs[k, j, 0]), float(look.uvs[k, j, 1]))
     names = []
-    for f in faces:
+    for i, f in enumerate(faces):
         f = int(f)
-        if airfield or f == NO_LOOK or f >= len(tex.road_look_names):
+        if i in verge_names:
+            names.append(verge_names[i])
+        elif airfield or f == NO_LOOK or f >= len(tex.road_look_names):
             names.append(tex.ground_names[AIRFIELD_LOOK])
         else:
             names.append(tex.road_names[tex.road_look_names[f]])
     order = sorted(set(names))
     index = {n: i for i, n in enumerate(order)}
-    n = len(fields["positions"])
     return TriMesh(
         positions=fields["positions"],
         triangles=fields["triangles"],
-        uvs=fields["uvs"],
-        colors=[(ROAD_NEUTRAL, ROAD_NEUTRAL, ROAD_NEUTRAL, 255)] * n,
+        uvs=uvs,
+        colors=colors,
         materials=[Material(texture=t) for t in order],
         face_materials=[index[t] for t in names],
     )

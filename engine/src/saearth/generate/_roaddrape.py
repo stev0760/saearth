@@ -96,6 +96,12 @@ VERGE_BURY_M = 0.3
 lies just under the terrain mesh and no seam shows."""
 VERGE_CLEAR_M = 0.5
 """A verge stops this short of another road surface."""
+BANK_MAX_DROP_M = 4.0
+"""Own choice: where a verge runs into another, lower road before it meets the ground
+(two roads side by side at different heights, as where they leave a junction at an
+acute angle on different grades), it becomes a steeper bank straight down to that
+road's surface, up to this drop; more is a stacked hillside and keeps a vertical
+retaining face."""
 CROSSING_RAMP_M = 15.0
 """Level sections: at a level crossing the road follows the graded rail bed (the rails
 cross the road on their own grade, so a level cross-section leaves one rail standing
@@ -427,7 +433,7 @@ def verge_feet(
     spec: GridSpec,
     points: F64,
     normals: F64,
-    blocked: Callable[[F64, F64], NDArray[np.bool_]],
+    other: Callable[[F64, F64], F64],
     *,
     lift: float,
     run: float = VERGE_RUN,
@@ -436,6 +442,7 @@ def verge_feet(
     min_gap: float = VERGE_MIN_GAP_M,
     bury: float = VERGE_BURY_M,
     clear: float = VERGE_CLEAR_M,
+    bank_drop: float = BANK_MAX_DROP_M,
 ) -> tuple[F64, NDArray[np.bool_]]:
     """Where the verge below each outer edge point ends.
 
@@ -444,9 +451,12 @@ def verge_feet(
     edge at 1 in ``run`` along the normal. Returns the feet (n, 3) and whether each foot
     met the ground (``False``: held above it, a retaining face goes below the foot). A
     point less than ``min_gap`` above the ground keeps its foot on itself (no verge).
-    The search stops ``clear`` short of where ``blocked(x, y)`` is true (another road)
-    and at ``max_m``. A foot that met the ground lies ``bury`` further out, on the slope
-    continued under the terrain."""
+    ``other(x, y)`` is the surface height of other roads (NaN where there is none). The
+    search stops where it reaches one: if that road lies below the slope by at most
+    ``bank_drop`` the verge ends there as a steeper bank down to its surface (counted
+    as met), else ``clear`` short of it, held. It also stops at ``max_m``. A foot that
+    met the ground lies ``bury`` further out, on the slope continued under the
+    terrain."""
     n = points.shape[0]
     feet = points.copy()
     landed = np.ones(n, dtype=bool)
@@ -463,7 +473,8 @@ def verge_feet(
     py = points[todo, 1][:, None] + normals[todo, 1][:, None] * d[None, :]
     ramp = top[todo][:, None] - d[None, :] / run
     ground = sample_triangles(heights, spec, px.ravel(), py.ravel()).reshape(px.shape)
-    hit = np.asarray(blocked(px.ravel(), py.ravel()), dtype=bool).reshape(px.shape)
+    z_other = np.asarray(other(px.ravel(), py.ravel()), dtype=np.float64).reshape(px.shape)
+    hit = np.isfinite(z_other)
     below = ramp <= ground
     k_land = np.where(below.any(axis=1), np.argmax(below, axis=1), steps)
     k_block = np.where(hit.any(axis=1), np.argmax(hit, axis=1), steps)
@@ -480,8 +491,18 @@ def verge_feet(
     # Held: the last point clear of the block, or the full reach.
     d_hold = np.where(k_block < steps, np.maximum(k_block * step - clear, 0.0), steps * step)
     dist = np.where(lands, d_land, d_hold)
+    foot_z = points[todo, 2] - dist / run
+    # A lower road beside: a bank down to its surface, ending at its edge.
+    kb = np.minimum(k_block, steps - 1)
+    blocked = ~lands & (k_block < steps)
+    d_bank = np.maximum(k_block * step, 0.5 * step)
+    ramp_bank = top[todo] - d_bank / run
+    z_road = np.where(blocked, z_other[rows, kb], np.nan)
+    bank = blocked & (ramp_bank - z_road <= bank_drop) & (z_road - ramp_bank <= 0.5)
+    dist = np.where(bank, d_bank, dist)
+    foot_z = np.where(bank, np.where(z_road < ramp_bank, z_road + lift, ramp_bank + lift), foot_z)
     feet[todo, 0] = points[todo, 0] + normals[todo, 0] * dist
     feet[todo, 1] = points[todo, 1] + normals[todo, 1] * dist
-    feet[todo, 2] = points[todo, 2] - dist / run
-    landed[todo] = lands
+    feet[todo, 2] = foot_z
+    landed[todo] = lands | bank
     return feet, landed

@@ -334,3 +334,27 @@ def test_roads_far_apart_in_height_are_not_aligned() -> None:
         "b": _profile("b", b_xy, np.full(xs.size, 95.0)),
     }
     assert align_overlaps(edges, profiles) == {}
+
+
+def test_alignment_bends_a_road_no_faster_than_the_grade_change_limit() -> None:
+    """A road leaving a junction beside a stronger one that climbs away: the eased-in
+    height correction adds at most the grade-change limit."""
+    xs = np.arange(0.0, 200.0 + 1e-9, 2.0)
+    main_xy = np.column_stack([xs, np.zeros_like(xs)])
+    main_z = 100.0 + 0.12 * np.clip(xs - 10.0, 0.0, None)
+    side = 5.0 + 0.3 * xs
+    side_xy = np.column_stack([xs, side])
+    side_z = np.full(xs.size, 100.0)
+    edges = {
+        "main": edge("main", "j", "a", [tuple(p) for p in main_xy], highway="secondary"),
+        "side": edge("side", "j", "b", [tuple(p) for p in side_xy], highway="service"),
+    }
+    profiles = {
+        "main": _profile("main", main_xy, main_z),
+        "side": _profile("side", side_xy, side_z),
+    }
+    out = align_overlaps(edges, profiles)
+    assert "side" in out
+    s = profiles["side"].s
+    z = np.interp(np.arange(0.0, s[-1], 2.0), s, out["side"])
+    assert np.abs(np.diff(z, 2)).max() / 4.0 <= GRADE_CHANGE_MAX * 1.25

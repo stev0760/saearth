@@ -234,6 +234,71 @@ def ground_tile(
     )
 
 
+@dataclass(frozen=True)
+class DrapedLook:
+    """How faces lying on the ground (road verges) are drawn to match it."""
+
+    face_looks: NDArray[np.int64]
+    """Per face: index into ``LookSet.names`` of the cell under its centroid."""
+    colors: NDArray[np.uint8]
+    """Per face corner (n, 3, 4): the tinted, shaded colour the ground has there."""
+    uvs: F64
+    """Per face corner (n, 3, 2): world metres over the look's repeat."""
+
+
+def draped_look(
+    triangles: F64,
+    spacing: float,
+    origin_xy: tuple[float, float],
+    cell_looks: NDArray[np.int64],
+    node_rgb: F64,
+    shade: F64,
+    looks: LookSet,
+    *,
+    neutral: float = NEUTRAL,
+) -> DrapedLook:
+    """The ground's own look for faces lying on it: each face (n, 3, 3+, local metres)
+    takes the look of the grid cell under its centroid, and each corner the colour the
+    ground mesh has there (``ground_tile``'s tint, interpolated between the nodes) and
+    world-aligned UVs of that look, so a verge reads as the ground it meets."""
+    tri = np.asarray(triangles, dtype=np.float64)
+    rows, cols = np.asarray(cell_looks).shape
+    cen = tri[:, :, :2].mean(axis=1)
+    fc = np.clip(np.floor((cen[:, 0] - origin_xy[0]) / spacing), 0, cols - 1).astype(np.int64)
+    fr = np.clip(np.floor((cen[:, 1] - origin_xy[1]) / spacing), 0, rows - 1).astype(np.int64)
+    look = np.asarray(cell_looks, dtype=np.int64)[fr, fc]
+    look = np.where(look < 0, 0, look)
+    # Bilinear node colour and shade at every corner.
+    x = tri[:, :, 0].ravel()
+    y = tri[:, :, 1].ravel()
+    gx = np.clip((x - origin_xy[0]) / spacing, 0.0, cols - 1e-9)
+    gy = np.clip((y - origin_xy[1]) / spacing, 0.0, rows - 1e-9)
+    c0 = np.floor(gx).astype(np.int64)
+    r0 = np.floor(gy).astype(np.int64)
+    u = (gx - c0)[:, None]
+    v = (gy - r0)[:, None]
+    rgb = np.asarray(node_rgb, dtype=np.float64)
+    sh = np.asarray(shade, dtype=np.float64)[..., None]
+
+    def bil(a: F64) -> F64:
+        out: F64 = (
+            a[r0, c0] * (1 - u) * (1 - v)
+            + a[r0, c0 + 1] * u * (1 - v)
+            + a[r0 + 1, c0] * (1 - u) * v
+            + a[r0 + 1, c0 + 1] * u * v
+        )
+        return out
+
+    corner_look = np.repeat(look, 3)
+    tint = neutral * bil(rgb) / np.maximum(looks.means[corner_look], 1.0) * bil(sh)
+    colors = np.column_stack([np.clip(np.rint(tint), 0, 255), np.full(x.size, 255.0)]).astype(
+        np.uint8
+    )
+    period = looks.periods[corner_look]
+    uvs = np.column_stack([x / period, y / period])
+    return DrapedLook(look, colors.reshape(-1, 3, 4), uvs.reshape(-1, 3, 2))
+
+
 def cell_colours(cell_looks: NDArray[np.int64], looks: LookSet) -> F64:
     """(rows, cols, 3) target colour of each cell's look (its tint, else the texture
     mean)."""

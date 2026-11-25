@@ -185,15 +185,27 @@ def test_verge_stops_short_of_another_road_and_at_its_reach() -> None:
     pts = np.array([[0.0, 0.0, 105.0 + DRAPE_LIFT_M], [0.0, 10.0, 105.0 + DRAPE_LIFT_M]])
     normals = np.array([[1.0, 0.0], [1.0, 0.0]])
 
-    def road_beyond_6m(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.bool_]:
-        out: NDArray[np.bool_] = (x > 6.0) & (y < 5.0)
+    def road_beyond_6m(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Another road east of x = 6 (south of y = 5), on the ground."""
+        out: NDArray[np.float64] = np.where((x > 6.0) & (y < 5.0), 100.0, np.nan)
         return out
 
     feet, landed = verge_feet(flat, spec, pts, normals, road_beyond_6m, lift=DRAPE_LIFT_M)
-    # The first runs into the other road: held 0.5 m short of it, above the ground.
-    assert not landed[0]
-    assert feet[0, 0] <= 6.0
-    assert feet[0, 2] > 100.0
+    # The first runs into the other road 3 m above it: a steeper bank down to its
+    # surface, ending at its edge.
+    assert landed[0]
+    assert feet[0, 0] == 6.0
+    assert feet[0, 2] == 100.0 + DRAPE_LIFT_M
+
+    def deep_road(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
+        out: NDArray[np.float64] = np.where(x > 6.0, 90.0, np.nan)
+        return out
+
+    held, held_landed = verge_feet(flat, spec, pts[:1], normals[:1], deep_road, lift=DRAPE_LIFT_M)
+    # A road far below (a stacked hillside): held 0.5 m short of it, above the ground.
+    assert not held_landed[0]
+    assert held[0, 0] <= 6.0
+    assert held[0, 2] > 100.0
     # The second needs 10 m of verge for 5 m: it stops at its reach, held.
     assert not landed[1]
     assert feet[1, 0] == VERGE_MAX_M

@@ -35,6 +35,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 START_S = 120.0
 """Start-up to the first shot (load, warm-up), with room to spare."""
+REFOCUS_S = 30.0
+"""Seconds between putting the game window back in the foreground."""
 SHOT_S = 5.0
 """A camera shot or probe: settle frames, the picture and its conversion."""
 COMMAND_S = {
@@ -159,9 +161,15 @@ def main() -> int:
     focus(process.pid)
     outcome = "timeout"
     deadline = time.monotonic() + args.timeout
+    refocus = time.monotonic() + REFOCUS_S
     try:
         while time.monotonic() < deadline:
             time.sleep(0.5)
+            if time.monotonic() >= refocus:
+                # Another window taking the foreground stops the game drawing, and a
+                # picture waits for a draw: put the game back in front now and then.
+                focus(process.pid)
+                refocus = time.monotonic() + REFOCUS_S
             text = read_log(log)
             if "FAULT" in text:
                 outcome = "fault"

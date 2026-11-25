@@ -208,11 +208,16 @@ Details and evidence are in the linked documents.
   98 for Lock Haven). Map-wide, cross-fall over 5% went from 3.0% to 0.06% of road
   stations and grade change over 1% per metre from 5.2% to 0.36%; in game a car on the
   reported Renovo Road stretch rolls at most 2.3 degrees instead of 17.9 and keeps four
-  wheels down. At level crossings the road follows the rail bed. Left: verges drawn in
-  a brighter grass than their surroundings, acute forks and some service roads, and a
-  barrier arm that dropped through the world in each after run when a car stood under
-  it (not seen in the one earlier run with trains at the crossings, spike 17's `rail5`;
-  cause not established) (`spikes/19`).
+  wheels down. At level crossings the road follows the rail bed. Follow-up the same
+  day: verges take the look of the ground they meet; roads side by side at different
+  heights get a bank instead of a wall; the measured drive on two detector-chosen
+  curves had been cutting corners off the road, and with a lane-following route rolls
+  at most 2.6 degrees at 6 m/s. Barrier arms dropped through the world in both
+  section rules (a car touching the arm frees it: the arm has no object.dat entry, so
+  its uproot limit is 0); the plugin now holds arms and poles fixed, and no arm fell in
+  three runs with trains. Left: a car already on the tracks when the lights come on
+  stops there (stock rule; one was hit by a train), and corner-cutters drop onto the
+  verge (`spikes/19`).
 - **The highway "bridge" that was a jank intersection** (reports 28 and 29): South
   Hanna Street ran into the slab of the Appalachian Throughway decks (-0.24 and 0.59 m
   of free height). The bridge had not been flattened. Every deck was a straight line

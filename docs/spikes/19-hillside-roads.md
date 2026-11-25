@@ -388,18 +388,19 @@ Along-lane line tests (grade change per metre, largest within 30 m of the spot):
 
 ## Still wrong or open
 
-- **Verge look.** The `bank` texture is brighter and browner than the tinted lawn and
+- **Verge look** (fixed in the follow-up below). The `bank` texture is brighter and browner than the tinted lawn and
   field around it, so verges read as a strip, most visibly in town (compare-19/curve1_along).
   A verge that takes the ground look and vertex tint of the cells under it is the fix.
 - **Retaining faces** are still there where two roads are stacked closer than the verge
   needs (1,853 edge points; Renovo Road and Upperhill Drive among them). Each face is
   now below a verge, so it is shorter.
-- **Acute forks** (curve2), a few service roads overlapping others (way 1123472225 at
+- **Acute forks** (curve2; the follow-up below replaces the face at the fork with a bank), a few service roads overlapping others (way 1123472225 at
   (-1894, -511), 24% cross-fall over 25 m), and primary links at two interchanges still
   show cross-fall or drops. All are `rough_road` findings.
 - **Grade is not limited.** The steepest graded road is 46%, p99 19%. Deciding a cap is
   the owner's call.
-- **Barrier arms dropping through the world.**
+- **Barrier arms dropping through the world** (cause found and fixed in the follow-up
+  below: not the level sections).
   - After the change: one arm fell in each of the three after runs that had trains at
     the crossings (`ride-after-groups`: crossings 2 and 3; `ride-after-rail-v1`:
     crossings 1 and 3; `ride-after`: crossing 3).
@@ -415,3 +416,186 @@ Along-lane line tests (grade change per metre, largest within 30 m of the spot):
   - Whether this is a regression or chance in traffic was not established.
 - **Vehicle path nodes** went from 5,238 to 5,221 (pedestrian nodes from 5,278 to
   5,288). The cause was not looked into.
+
+## Follow-up (2026-11-25, after commit ea949bf): barrier arms, curve2 and curve3, verge look
+
+Three leftovers from the first pass were taken up in this order.
+
+### 1. Barrier arms falling through the world
+
+**Cause, established in game.**
+
+- **Not the level sections.** Rail-only runs were alternated between two builds of the
+  same code that differ only in `--road-section` (`local/spikes/rt-follow`,
+  `rt-level`), with the same shots. Arms fell in both. Scripts:
+  `local/spikes/road-measure/abruns.sh`, `xinglog.py`, `xstop.py`, `xpaths.py`.
+
+  | Run | Section | Arms that fell |
+  |---|---|---|
+  | `xab-follow1` | follow | none |
+  | `xab-follow2` | follow | crossings 1 and 3 |
+  | `xab-level1` | level | crossing 1 |
+  | `xab-level2` | level | none |
+
+  The earlier level runs also had falls: `ride-after-groups` (2), `ride-after-rail-v1`
+  (2) and `ride-after` (1). The spike 17 run `rail5` had none.
+- **Not the path layout.** The vehicle path nodes and navi nodes within 45 m of the
+  three crossings are identical in position and flags in the two builds. Only their
+  heights differ, by a few centimetres away from the tracks. The node count difference
+  (5,235 follow, 5,224 level) is elsewhere on the map.
+- **The mechanism** is the same in every fall:
+  1. A car stands within about 5 m of the crossing point as the arm swings, or pulls off
+     as the arm comes down or rises. In `xab-level1` crossing 1: car 540 stopped 3.3 m
+     from the point with the stop flag set, then drove off at t = 17 s into the
+     lowering arm. In `xab-follow2` crossing 3: cars 436 and 458, standing 4 to 6 m
+     out without a stop flag, pulled away as the arm lowered.
+  2. The car touches the arm.
+  3. The arm drops through the map (z -2,600 to -9,400 in the logs).
+- **Why touching the arm frees it.** This was read in gta-reversed, used as
+  documentation only; no code was copied.
+  - `CObjectData::Initialise` gives models without an `object.dat` line the default
+    object data, which has an uproot limit of 0. `traincross2` (the arm) has no line in
+    the stock `object.dat`; `traincross1` (the pole) has one, with uproot 240.
+  - `CPhysical`'s collision code frees an object (`SetIsStatic(false)`) whenever the
+    impact is above the uproot limit, unless the object's "disable collision force"
+    flag is set.
+  - So any car touching the arm frees it. Why the freed arm then falls through our
+    ground and not onto it was not established.
+- **Why cars stand on the crossing** (also from gta-reversed; stock behaviour):
+  - `CTrafficLights::ShouldCarStopForBridge` stops a car only while both its current
+    link and its next link lie in a pole's 24 m light box (`SetLinksBridgeLights`,
+    switched when a train is within 120 m).
+  - A car that is already on the link over the tracks when the lights switch on
+    stops there, because the link beyond is in the other pole's box.
+
+**Fix (plugin, general):** `KeepCrossingArmsFixed` in `plugin/src/main.cpp` sets the
+game's "disable collision force" flag on every `traincross1` and `traincross2` object,
+a few times a second. The collision code then treats them as fixed and never frees
+them. The arm still swings, because the game sets its matrix directly.
+
+**Seen in game with the fix:**
+
+| Run | Crossings with trains | Car samples within 6 m of the point | Arms that fell |
+|---|---|---|---|
+| `fix-after` | 1 (300+ s) | 26 | none |
+| `fix-rail2` | 3 | 1, 2 and 3 | none |
+| `fix-rail3` | 3 | 0 | none |
+
+- Cars waited behind the lowered arms; the stop flag was set for cars 12 to 30 m out,
+  in 24 to 79 samples per crossing (`compare-19/arms_fixed_cars_waiting.png`).
+- Still wrong (stock behaviour, not changed): a car already on the link over the tracks
+  when the lights switch on stops there. In `fix-rail2` at crossing 3 a train hit such a
+  car (`compare-19/car_stopped_on_track.png`). A path layout that avoids it was not
+  found: the link beyond the tracks is the other direction's approach link, which must
+  lie in the box.
+
+### 2. curve2 and curve3
+
+**Cause of the roll spikes, measured:**
+
+- The `drive` command steered through route points every 10 m in the right lane. On
+  the tight right-hand curves of curve2 and curve3 the car cut the corners: its centre
+  was 3.6 to 4.0 m from the centreline at the roll spikes, so its right wheels ran off
+  the 8.2 m carriageway onto the verge (`offset.py`).
+- At 12 m/s the corners also gave up to 8 m/s² of lateral acceleration
+  (`lateral.py`).
+- Rerun with route points every 3 m (`ride3-*`), the car stayed within 3.6 m and the
+  spikes went:
+
+| Drive | Roll max, follow / level (deg) | Largest pitch change in 0.25 s, follow / level (deg) |
+|---|---|---|
+| curve2, 12 m/s | 8.4 / 3.4 | 5.0 / 3.1 |
+| curve2, 6 m/s | 7.7 / 2.3 | 4.5 / 1.7 |
+| curve3, 12 m/s | 4.0 / 4.4 | 3.0 / 1.3 |
+| curve3, 6 m/s | 3.2 / 2.6 | 3.0 / 1.2 |
+| Report 5, 6 m/s | 17.6 / 1.5 | 11.9 / 0.2 |
+| Report 6, 6 m/s | 55.5 / 1.8 | 16.8 / 0.2 |
+| Report 26, 6 m/s | 6.9 / 1.5 | 10.4 / 0.9 |
+| curve1, 6 m/s | 12.0 / 3.3 | 7.1 / 2.3 |
+
+"Follow" is a build of today's code with `--road-section follow`; "level" is the final
+build. On curve3 at 12 m/s the roll follows the lateral acceleration (correlation
+0.84): it is cornering.
+
+**Two road faults were also found there and fixed with general rules:**
+
+- **curve3: a 13% sag in 8 m.** It was found 15–20 m from the junction at the start of
+  Shirk Hollow Road (grade change 3.2%/m). The cause was `align_overlaps`: near the
+  junction the road was pulled to the height of another road leaving it at an acute
+  angle, and the correction was eased in linearly over 10 m.
+  - The correction now eases in on a smoothstep.
+  - It may bend the road no faster than `GRADE_CHANGE_MAX`: the correction itself
+    passes through `limit_grade_change`.
+  - Result: 1.4%/m there.
+- **curve2: two roads side by side at different heights.** Where Oak Hollow Road leaves
+  the secondary road at a 24-degree fork, the two carriageways lie 1–2 m apart. One
+  drops at 15% while the other stays level, so there was a 1.5 m retaining face between
+  them. `_roaddrape.verge_feet` now ends a verge that runs into another, lower road as a
+  steeper bank down to that road's surface (up to `BANK_MAX_DROP_M`, 4 m). A deeper
+  drop, the stacked hillsides of spike 10, keeps the vertical face. Skirt triangles
+  went from 4,800 to 1,850.
+- **Tried and dropped:** keeping the overlap alignment on until there is room for a bank
+  between two roads. It put a sag into Oak Hollow Road and doubled the grade change at
+  report 26.
+- **Detector:** a junction fill between branches at an acute angle reaches out to where
+  their kerbs meet, so the ride detector now leaves out stations within that reach
+  (`roadride._junction_radius`; at most 40 m, as the mesh setback). The fork's 14%
+  "cross-fall" was the wheel probe on the junction fill.
+
+### 3. Verges take the look of the ground under them
+
+`groundlook.draped_look` gives each verge face the look of the grid cell under its
+centroid. Each corner gets the tint and hillshade the ground mesh has there (the same
+formula as `ground_tile`, interpolated between nodes), and UVs in world metres of that
+look. `texturing.road_mesh` uses it for verge faces.
+
+Seen in game: `compare-19/verge_curve1_along.png`.
+
+- Before, the brighter `bank` strip stood out along the lawn.
+- After, the verge reads as the lawn.
+
+The stock `bank` texture no longer appears in tiles away from water.
+
+### Numbers after the follow-up (offline, final build, detector with the junction reach)
+
+| Measure | Before (spike 10 rule) | After |
+|---|---|---|
+| Cross-fall over 5% | 2.98% of stations | 0.051% |
+| Grade change over 1%/m | 5.16% | 0.32% |
+| Twist over 1%/m | 2.22% | 0.30% |
+| Edge drop over 0.3 m | 1.47% | 0.31% |
+| Edges over a limit somewhere | 1,418 | 336 |
+| `rough_road` findings | 486 | 92 |
+
+| Spot | Cross-fall before / after | Grade change before / after (%/m) |
+|---|---|---|
+| curve2 | 15.9% / 3.2% | 11.5 / 1.35 |
+| curve3 | 12.8% / 0.9% | 4.9 / 1.37 |
+
+The three reported spots are unchanged from the first pass.
+
+Final build (installed in the work copy with the full flags):
+
+- 130k surface, 1.9k skirt and 167k verge triangles;
+- 768 edge points whose verge could not reach the ground (1,934 before the banks);
+- 976 zero-area collision faces left out;
+- 264 findings, 92 of them `rough_road`.
+
+### Harness
+
+- **Unattended runs stalled when another window took the foreground.** The game stops
+  drawing, and a picture waits for a draw. `ride2-follow` and `fix-after` timed out
+  this way.
+- `run_unattended.py` now puts the game window back in front every 30 s
+  (`REFOCUS_S`).
+- The other agent was working on the desktop at the same time; the game was never
+  closed by us while someone else's run was going.
+
+### Still wrong after the follow-up
+
+- Cars caught on the tracks when the lights switch on (stock rule, above).
+- **Corner cutting:** a car that cuts the inside of a tight curve now drops its wheels
+  onto the 1-in-2 verge. Before, the road there followed the ground. A flatter first
+  metre of verge would soften this; not done.
+- Why a freed arm fell through the ground instead of landing was not established. It
+  no longer gets freed.

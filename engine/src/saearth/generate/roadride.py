@@ -21,7 +21,8 @@ and at the outer wheel track on both sides (``wheel_offset``):
   surface, else the ground): what a car meets when it drives off the road.
 
 Samples near junction nodes (where the cross-section runs into the junction fill or the
-other roads) and samples whose cross-section finds no surface are left out. The worst
+other roads; between branches at an acute angle the fill reaches out to where their kerbs
+meet) and samples whose cross-section finds no surface are left out. The worst
 stretch of each edge is what ``analysis.detect_rough_roads`` lists in the findings.
 """
 
@@ -66,6 +67,8 @@ centre plus about 0.8 m to the wheel)."""
 WHEEL_REACH_M = 3.5
 JUNCTION_CLEAR_M = 2.0
 """Samples within the widest road at a junction node plus this are left out."""
+JUNCTION_MAX_M = 40.0
+"""The farthest a junction fill reaches (``_roadmesh.MAX_SETBACK_M``)."""
 EDGE_PROBE_M = 0.5
 """The edge step compares the surface this far inside and outside the drawn edge."""
 ABOVE_M = 1.5
@@ -292,16 +295,37 @@ def wheel_offset(edge: RoadEdge) -> float:
 
 
 def _junction_radius(graph: RoadGraph) -> dict[str, float]:
-    """Nodes where three or more vehicle edges meet: widest road there plus clearance."""
+    """Nodes where three or more vehicle edges meet: how far the junction fill reaches.
+    That is the widest road there plus clearance, or, between two branches at an acute
+    angle, where their kerbs meet (half the widest road over the tangent of half the
+    angle, as the mesh sets its ribbons back), at most ``JUNCTION_MAX_M``."""
     count: dict[str, int] = {}
     width: dict[str, float] = {}
+    dirs: dict[str, list[tuple[float, float]]] = {}
     for e in graph.edges:
-        if not e.for_vehicles:
+        if not e.for_vehicles or len(e.points) < 2:
             continue
-        for n in (e.start, e.end):
+        for n, pts in ((e.start, e.points), (e.end, e.points[::-1])):
             count[n] = count.get(n, 0) + 1
             width[n] = max(width.get(n, 0.0), e.width_m)
-    return {n: width[n] + JUNCTION_CLEAR_M for n in sorted(count) if count[n] >= 3}
+            (x0, y0), (x1, y1) = pts[0], pts[1]
+            d = math.hypot(x1 - x0, y1 - y0) or 1.0
+            dirs.setdefault(n, []).append(((x1 - x0) / d, (y1 - y0) / d))
+    out: dict[str, float] = {}
+    for n in sorted(count):
+        if count[n] < 3:
+            continue
+        reach = width[n] + JUNCTION_CLEAR_M
+        ds = dirs[n]
+        smallest = math.pi
+        for i in range(len(ds)):
+            for j in range(i + 1, len(ds)):
+                dot = max(-1.0, min(1.0, ds[i][0] * ds[j][0] + ds[i][1] * ds[j][1]))
+                smallest = min(smallest, math.acos(dot))
+        if smallest > 1e-3:
+            reach = max(reach, width[n] / 2.0 / math.tan(smallest / 2.0) + JUNCTION_CLEAR_M)
+        out[n] = min(reach, JUNCTION_MAX_M)
+    return out
 
 
 def _centred(v: F64, s: F64) -> F64:

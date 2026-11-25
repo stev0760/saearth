@@ -216,3 +216,35 @@ def test_stock_looks_found_in_install() -> None:
     got, problems = gather_textures(Path(install), table)
     assert set(got) == set(table), problems
     assert not problems
+
+
+def test_draped_faces_take_the_look_and_colour_of_the_ground_under_them() -> None:
+    from saearth.generate.groundlook import LookSet, draped_look, ground_tile
+
+    looks = LookSet.build(
+        {"grass_lawn": (90.0, 120.0, 60.0), "wood": (60.0, 70.0, 40.0)},
+        {"grass_lawn": 6.25, "wood": 10.0},
+    )
+    heights = np.zeros((3, 3))
+    cell_looks = np.array([[0, 1], [0, 1]], dtype=np.int64)
+    node_rgb = np.full((3, 3, 3), 100.0)
+    node_rgb[:, 2] = 50.0
+    shade = np.ones((3, 3))
+    # One face over each cell, one corner exactly on a grid node.
+    tris = np.array(
+        [
+            [[0.0, 0.0, 0.0], [5.0, 1.0, 0.0], [1.0, 5.0, 0.0]],
+            [[12.5, 0.0, 0.0], [18.0, 2.0, 0.0], [14.0, 6.0, 0.0]],
+        ]
+    )
+    d = draped_look(tris, 12.5, (0.0, 0.0), cell_looks, node_rgb, shade, looks)
+    assert d.face_looks.tolist() == [0, 1]
+    ground = ground_tile(
+        heights, 12.5, (0.0, 0.0), 0, 0, 2, cell_looks, node_rgb, shade, looks, (0.0, 0.0, 0.0)
+    )
+    # The corner on node (0, 0) with look 0 has the ground mesh's colour there.
+    at = np.flatnonzero(np.abs(ground.positions[:, :2]).sum(axis=1) < 1e-9)
+    assert any((ground.colors[i] == d.colors[0, 0]).all() for i in at)
+    # Colour fades between nodes (100 at x = 0 to 50 at x = 25).
+    assert d.colors[1, 1, 0] < d.colors[1, 0, 0]
+    assert np.allclose(d.uvs[0, 1], [5.0 / 6.25, 1.0 / 6.25])

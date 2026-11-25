@@ -656,11 +656,10 @@ def _build_level(
         normals = np.where(norm[:, None] > 1e-9, acc / np.maximum(norm, 1e-9)[:, None], 0.0)
         sampler = surface_sampler([p.positions[p.triangles] for p in road + deck])
 
-        def blocked(x: F64, y: F64) -> NDArray[np.bool_]:
-            out: NDArray[np.bool_] = np.isfinite(sampler.top(x, y))
-            return out
+        def other(x: F64, y: F64) -> F64:
+            return sampler.top(x, y) - lift
 
-        feet, landed = _roaddrape.verge_feet(h, spec, verts, normals, blocked, lift=lift)
+        feet, landed = _roaddrape.verge_feet(h, spec, verts, normals, other, lift=lift)
         verge_held = int(np.count_nonzero(~landed))
         fa, fb = feet[ia], feet[ib]
         moved = (np.abs(fa - ra).max(axis=1) > 1e-9) | (np.abs(fb - rb).max(axis=1) > 1e-9)

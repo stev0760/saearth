@@ -769,6 +769,52 @@ void LetGeneratorsIgnoreThePopulationLimit() {
     }
 }
 
+// Level-crossing arms and poles stay where they are when a car touches them. The arm
+// (traincross2) has no object.dat entry, so it takes the default object data: an uproot
+// limit of 0, so the first car that touches it while it swings (a car waiting on the
+// crossing, or one pulling off as it rises) knocks it loose, and the loose arm then
+// drops through the map (docs/spikes/19-hillside-roads.md). With the collision force
+// disabled the game treats the object as fixed in a collision and never uproots it;
+// the arm still swings, the game sets its matrix directly.
+void KeepCrossingArmsFixed() {
+    static unsigned frame = 0;
+    static int models[2] = {-2, -2};
+    static int logged = -1;
+    if (++frame % 10 != 0) {
+        return;
+    }
+    if (models[0] == -2) {
+        const char* names[2] = {"traincross1", "traincross2"};
+        for (int k = 0; k < 2; ++k) {
+            int id = -1;
+            CModelInfo::GetModelInfo(names[k], &id);
+            models[k] = id;
+        }
+    }
+    auto* pool = CPools::ms_pObjectPool;
+    int count = 0;
+    for (int i = 0; i < pool->m_nSize; ++i) {
+        if (pool->m_byteMap[i].bEmpty) {
+            continue;
+        }
+        CObject* object = pool->GetAt(i);
+        if (object == nullptr) {
+            continue;
+        }
+        const int model = object->m_nModelIndex;
+        if (model >= 0 && (model == models[0] || model == models[1])) {
+            object->bDisableCollisionForce = true;
+            ++count;
+        }
+    }
+    if (count != logged) {
+        char line[96];
+        std::snprintf(line, sizeof(line), "crossing arms and poles held fixed: %d", count);
+        Log(line);
+        logged = count;
+    }
+}
+
 // ---- Trains -------------------------------------------------------------------------
 // Track files, random trains and level crossings (docs/research/trains.md). The game's
 // train state is read through plugin-sdk's CTrain (1.0 US offsets validated there);
@@ -3230,6 +3276,7 @@ public:
         plugin::Events::gameProcessEvent += [] { playAids.OnProcess(); };
         plugin::Events::gameProcessEvent += [] { RequestStandIns(); };
         plugin::Events::gameProcessEvent += [] { LetGeneratorsIgnoreThePopulationLimit(); };
+        plugin::Events::gameProcessEvent += [] { KeepCrossingArmsFixed(); };
         // The speed cap in every launch; the train log in test mode only.
         static const bool trainLog = AutostartRequested();
         plugin::Events::gameProcessEvent += [] { trainMonitor.OnProcess(trainLog); };

@@ -691,9 +691,18 @@ def align_overlaps(
         )
         length = float(prof.s[-1])
         taper = np.clip(np.minimum(prof.s, length - prof.s) / max(taper_m, 1e-6), 0.0, 1.0)
-        corr = corr * taper
+        corr = corr * taper * taper * (3.0 - 2.0 * taper)
         if np.abs(corr).max() < 1e-4:
             continue
+        # The correction may bend the road by at most the grade-change limit.
+        if length > 4 * PROFILE_STEP_M:
+            n = math.ceil(length / PROFILE_STEP_M) + 1
+            u = np.linspace(0.0, length, n)
+            cu = limit_grade_change(
+                np.interp(u, prof.s, corr), float(u[1] - u[0]), GRADE_CHANGE_MAX
+            )
+            corr = np.interp(prof.s, u, cu)
+            corr[0] = corr[-1] = 0.0
         new_z = z_flat[start[k] : start[k + 1]] + corr
         z_flat[start[k] : start[k + 1]] = new_z
         out[eid] = new_z

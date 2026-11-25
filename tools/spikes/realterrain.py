@@ -2288,6 +2288,13 @@ def main() -> int:
         counts[group] = counts.get(group, 0) + 1
     shot_note = f"shots: {len(chosen)} lines written; available by group {counts}"
     (OUT / PLACES_FILE).write_text("\n".join(places) + "\n", encoding="ascii", newline="\n")
+    if map_entry is not None:
+        # The world map's place and respawn layers read these from the library map's
+        # build folder (saearth.api.markers), in the mod folder's own layout.
+        for rel in (Path(PLACES_FILE), Path("data") / "script" / "main.scm"):
+            target = map_entry.build_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(OUT / rel, target)
 
     # The "needs a look" list (docs/spikes/14-bridges-and-findings.md).
     stage_notes = [("props", n) for n in (prop_plan.notes if prop_plan is not None else ())]

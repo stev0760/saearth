@@ -56,3 +56,52 @@ def test_write_passes_it_through(tmp_path: Path) -> None:
 def test_rejects_bad_entries(bad: list[tuple[str, int]]) -> None:
     with pytest.raises(ValueError):
         build_minimal_scm(START, zone_population=bad)
+
+
+def test_car_generators_are_made_and_switched_on_at_every_new_game() -> None:
+    import struct
+
+    from saearth.scm.minimal import (
+        CAR_GENERATOR_FOREVER,
+        CAR_GENERATOR_HANDLE,
+        CarGenerator,
+        build_minimal_scm,
+    )
+
+    gens = [
+        CarGenerator(10.5, -20.25, 31.0, 90.0, 593, force_spawn=True),
+        CarGenerator(1.0, 2.0, 3.0, 180.0, -1, alarm=10, door_lock=10),
+    ]
+    plain = build_minimal_scm((0.0, 0.0, 10.0))
+    scm = build_minimal_scm((0.0, 0.0, 10.0), car_generators=gens)
+    assert scm.count(b"\x4b\x01") >= 2 and plain.count(b"\x4b\x01\x06") == 0
+    first = (
+        b"\x4b\x01"
+        + b"\x06"
+        + struct.pack("<f", 10.5)
+        + b"\x06"
+        + struct.pack("<f", -20.25)
+        + b"\x06"
+        + struct.pack("<f", 31.0)
+        + b"\x06"
+        + struct.pack("<f", 90.0)
+        + b"\x05"
+        + struct.pack("<h", 593)
+        + b"\x04\xff\x04\xff\x04\x01\x04\x00\x04\x00\x04\x00"
+        + b"\x05"
+        + struct.pack("<h", 10000)
+        + b"\x02"
+        + struct.pack("<H", CAR_GENERATOR_HANDLE)
+    )
+    switch = (
+        b"\x4c\x01\x02"
+        + struct.pack("<H", CAR_GENERATOR_HANDLE)
+        + b"\x04"
+        + bytes([CAR_GENERATOR_FOREVER])
+    )
+    assert first + switch in scm
+    assert scm.count(switch) == 2
+    with pytest.raises(ValueError):
+        build_minimal_scm((0.0, 0.0, 10.0), car_generators=[CarGenerator(0, 0, 0, 0, 12)])
+    with pytest.raises(ValueError):
+        build_minimal_scm((0.0, 0.0, 10.0), car_generators=[CarGenerator(0, 0, 0, 0)] * 501)

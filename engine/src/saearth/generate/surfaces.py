@@ -340,12 +340,14 @@ def ground_layers(
     graph: RoadGraph | None = None,
     building_rings: Iterable[Sequence[F64]] = (),
     bed: B | None = None,
+    paved_rings: Iterable[Sequence[F64]] = (),
 ) -> GroundLayers:
     """Layers for ``classify_surfaces`` from the stages' outputs. ``shape`` is the node
-    grid's; ``origin`` is node (0, 0). Any input may be missing."""
+    grid's; ``origin`` is node (0, 0). Any input may be missing. ``paved_rings`` are
+    more paved ground (airfield strips and aprons, ``airfield.paved_rings``)."""
     cells = (shape[0] - 1, shape[1] - 1)
     buildings = ring_cells(building_rings, origin, spacing, cells)
-    paved = buildings.copy()
+    paved = buildings | ring_cells(paved_rings, origin, spacing, cells)
     urban = near_cells(buildings, spacing, URBAN_NEAR_BUILDING_M)
     scrub = park = None
     if features is not None:

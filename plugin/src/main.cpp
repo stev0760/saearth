@@ -14,6 +14,9 @@
 #include <CGameLogic.h>
 #include <CCutsceneMgr.h>
 #include <CGame.h>
+#include <CHud.h>
+#include <CText.h>
+#include <CTheCarGenerators.h>
 #include <CMenuManager.h>
 #include <CModelInfo.h>
 #include <CPools.h>
@@ -181,6 +184,13 @@ bool SetProcessMuted(bool muted) {
     return done;
 }
 
+// Set when the shot list restarts the game (a newgame line): the first game is then
+// started the way the menu's "Start new game" does (the exe's start-game-loading flag,
+// plugin-sdk's m_bWantToRestart at +0x5D), so the exe's main loop has used up its
+// first-start path and a later restart takes the ordinary restart path
+// (CGame::ShutDownForRestart, CGame::InitialiseWhenRestarting), as for a player.
+bool gMenuLikeStart = false;
+
 void WatchGameState() {
     const bool autostart = AutostartRequested();
     Log(autostart ? "autostart requested" : "autostart off");
@@ -201,6 +211,11 @@ void WatchGameState() {
                 // Leaving the menu by flag leaves the game in "user pause", which
                 // freezes the camera and blanks the screen.
                 CTimer::m_UserPause = false;
+                if (gMenuLikeStart) {
+                    // That start leaves the pause menu up in game; nobody is there to
+                    // close it.
+                    FrontEndMenuManager.m_bMenuActive = false;
+                }
             }
             if (state == 0) {
                 EnumWindows(AcceptDeviceDialog, 0);
@@ -208,6 +223,10 @@ void WatchGameState() {
         }
         if (autostart && state == kStateFrontEnd) {
             FrontEndMenuManager.m_bMenuActive = false;
+            if (gMenuLikeStart) {
+                FrontEndMenuManager.m_bFirstTime = false;  // the exe's menu game state
+                FrontEndMenuManager.m_bWantToRestart = true;
+            }
         }
         Sleep(50);
     }
@@ -280,6 +299,7 @@ struct Shot {
     int placeIndex = -1;
     int value = 0;
     int value2 = 0;
+    float radius = 0.0f;
     bool freeze = false;
     bool picture = false;  // take a picture with the follow camera when it is done
 };
@@ -590,6 +610,95 @@ private:
 
 Overlay overlay;
 
+// Car generators in the game's array (500 slots): used, and switched on (a generate
+// count other than 0). Text IPL generators are made at the first game start only.
+std::string GeneratorStatus() {
+    int used = 0, on = 0, fixed = 0, ignore = 0, force = 0;
+    for (int i = 0; i < 500; ++i) {
+        const CCarGenerator& g = CTheCarGenerators::CarGeneratorArray[i];
+        if (!g.m_bIsUsed) {
+            continue;
+        }
+        ++used;
+        on += g.m_nGenerateCount != 0 ? 1 : 0;
+        fixed += g.m_nModelId >= 400 ? 1 : 0;
+        ignore += g.bIgnorePopulationLimit ? 1 : 0;
+        force += g.bHighPriority ? 1 : 0;
+    }
+    char line[200];
+    std::snprintf(line, sizeof(line),
+                  "generators used=%d on=%d fixed_model=%d force_spawn=%d ignore_limit=%d count=%u",
+                  used, on, fixed, force, ignore, CTheCarGenerators::NumOfCarGenerators);
+    return line;
+}
+
+// Vehicles within `radius` of a point: the count, then per vehicle
+// model/created-by (1 traffic, 2 mission, 3 parked, 4 permanent)/distance/heading/
+// height above the given z.
+std::string VehiclesNear(float x, float y, float z, float radius) {
+    std::string list;
+    int count = 0, parked = 0;
+    auto* pool = CPools::ms_pVehiclePool;
+    for (int i = 0; pool != nullptr && i < pool->m_nSize; ++i) {
+        CVehicle* veh = pool->GetAt(i);
+        if (veh == nullptr) {
+            continue;
+        }
+        const CVector p = veh->GetPosition();
+        const float dx = p.x - x, dy = p.y - y;
+        const float d = std::sqrt(dx * dx + dy * dy);
+        if (d > radius) {
+            continue;
+        }
+        ++count;
+        parked += veh->m_nCreatedBy == 3 ? 1 : 0;
+        if (list.size() < 1600) {
+            char one[96];
+            std::snprintf(one, sizeof(one), " %d/%d/%.0fm/%.0fdeg/%+.1f",
+                          static_cast<int>(veh->m_nModelIndex), static_cast<int>(veh->m_nCreatedBy),
+                          d, veh->GetHeading() * 57.29578f, p.z - z);
+            list += one;
+        }
+    }
+    char head[200];
+    std::snprintf(head, sizeof(head),
+                  "vehicles within %.0f m of (%.0f, %.0f): %d (%d parked), pool %d/%d:", radius, x,
+                  y, count, parked, pool != nullptr ? static_cast<int>(pool->GetNoOfUsedSpaces()) : 0,
+                  pool != nullptr ? pool->m_nSize : 0);
+    return head + list;
+}
+
+// sa-earth maps make their parked-vehicle generators in main.scm (014B), which has no
+// argument for the generator flag "ignore the parked-car population limit" that a
+// placement file's flags column has (bit 1). Without it the game shows no more than 5
+// parked cars by day; the parking stage caps density itself. In the 1.0 exe the flag
+// was seen already set on script-made generators (docs/spikes/12); this is a guard that
+// sets it on every generator in use, a few times a second (a pass over 500 records).
+void LetGeneratorsIgnoreThePopulationLimit() {
+    static unsigned frame = 0;
+    static int lastChanged = -1;
+    if (++frame % 15 != 0) {
+        return;
+    }
+    int changed = 0;
+    for (int i = 0; i < 500; ++i) {
+        CCarGenerator& g = CTheCarGenerators::CarGeneratorArray[i];
+        if (g.m_bIsUsed && !g.bIgnorePopulationLimit) {
+            g.bIgnorePopulationLimit = 1;
+            ++changed;
+        }
+    }
+    if (changed > 0 && changed != lastChanged) {
+        char line[96];
+        std::snprintf(line, sizeof(line), "generators: %d set to ignore the population limit",
+                      changed);
+        Log(line);
+    }
+    if (changed > 0) {
+        lastChanged = changed;
+    }
+}
+
 // What the player is doing, for the log and the reports.
 std::string PlayerStatus() {
     CPlayerPed* ped = FindPlayerPed();
@@ -601,14 +710,21 @@ std::string PlayerStatus() {
     const CWanted* wanted = FindPlayerWanted();
     const CZone* zone = CTheZones::FindSmallestZoneForPosition(pos, false);
     char label[9] = "none";
+    char key[9] = "none";
     if (zone != nullptr) {
         std::memcpy(label, zone->m_szLabel, 8);
         label[8] = '\0';
+        std::memcpy(key, zone->m_szTextKey, 8);
+        key[8] = '\0';
     }
-    char line[400];
+    // The name the game would show for this zone, and the one the HUD holds now.
+    const char* name = zone != nullptr ? TheText.Get(key) : nullptr;
+    const char* hud = CHud::m_pZoneName;
+    char line[600];
     std::snprintf(line, sizeof(line),
                   "player=(%.1f, %.1f, %.1f) heading=%.0f health=%.0f pedstate=%d "
-                  "playerstate=%d logic=%d vehicle=%d wanted=%u zone=%s level=%d stat181=%.0f "
+                  "playerstate=%d logic=%d vehicle=%d wanted=%u zone=%s zonekey=%s "
+                  "zonename=\"%s\" hudzone=\"%s\" level=%d stat181=%.0f "
                   "clock=%02d:%02d timer=%u",
                   pos.x, pos.y, pos.z, ped->GetHeading() * 57.29578f, ped->m_fHealth,
                   static_cast<int>(ped->m_ePedState),
@@ -616,6 +732,8 @@ std::string PlayerStatus() {
                   static_cast<int>(CGameLogic::GameState),
                   vehicle != nullptr ? static_cast<int>(vehicle->m_nModelIndex) : -1,
                   wanted != nullptr ? wanted->m_nWantedLevel : 0u, PlainText(label, 8).c_str(),
+                  PlainText(key, 8).c_str(), PlainText(name != nullptr ? name : "", 40).c_str(),
+                  PlainText(hud != nullptr ? hud : "", 40).c_str(),
                   static_cast<int>(CTheZones::GetLevelFromPosition(&pos)),
                   CStats::GetStatValue(181), CClock::ms_nGameClockHours,
                   CClock::ms_nGameClockMinutes, CTimer::m_snTimeInMilliseconds);
@@ -991,6 +1109,9 @@ public:
                 shots_.push_back(shot);
             }
         }
+        for (const Shot& one : shots_) {
+            gMenuLikeStart = gMenuLikeStart || one.command == "newgame";
+        }
         if (!shots_.empty()) {
             CreateDirectoryA((GameFolder() + kShotsFolder).c_str(), nullptr);
             char line2[64];
@@ -1000,6 +1121,13 @@ public:
     }
 
     void OnGameInit() {
+        Log(("text SAN_AND=\"" + PlainText(TheText.Get("SAN_AND"), 40) + "\"; " + GeneratorStatus())
+                .c_str());
+        if (restarting_) {
+            // A restart asked for by the newgame command: carry on with the list.
+            Log("shots: game restarted, carrying on");
+            return;
+        }
         frame_ = 0;
         next_ = 0;
         prepared_ = false;
@@ -1164,10 +1292,21 @@ public:
     //   wanted <level>               set the wanted level
     //   report                       what the report key does
     //   wait <ms>                    let game time pass
+    //   hud <0|1>                    radar and HUD (area names) off or on
+    //   cars <name> <radius> [x y]   log the vehicles within radius of the player (or
+    //                                of x y) and the car generators; no picture
+    //   newgame                      start a new game as the menu does (test of what
+    //                                survives a restart), then log the generators
+    //   gens                         let every car generator in range spawn now, as
+    //                                the game does after a start or a respawn
+    //                                (GenerateEvenIfPlayerIsCloseCounter = 20)
+    //   zonescan <step>              ask the game for the zone at every step metres
+    //                                over -3000..3000 and log each name with a count
     // Returns false if the word is not a command.
     bool LoadCommand(const std::string& word, std::istringstream& fields) {
         static const char* const kCommands[] = {"place", "hold",  "kill",   "arrest", "vehicle",
-                                                "leave", "stat",  "wanted", "report", "wait"};
+                                                "leave", "stat",  "wanted", "report", "wait",
+                                                "hud",   "cars",  "newgame", "zonescan", "gens"};
         bool known = false;
         for (const char* command : kCommands) {
             known = known || word == command;
@@ -1212,8 +1351,12 @@ public:
         } else if (word == "kill" || word == "arrest") {
             ok = static_cast<bool>(fields >> shot.name >> shot.value);
             shot.picture = true;
-        } else if (word == "vehicle" || word == "wanted" || word == "wait") {
+        } else if (word == "vehicle" || word == "wanted" || word == "wait" || word == "hud" ||
+                   word == "zonescan") {
             ok = static_cast<bool>(fields >> shot.value);
+        } else if (word == "cars") {
+            ok = static_cast<bool>(fields >> shot.name >> shot.radius);
+            shot.value = (fields >> shot.place.x >> shot.place.y) ? 1 : 0;
         } else if (word == "stat") {
             ok = static_cast<bool>(fields >> shot.value >> shot.value2);
         }
@@ -1302,6 +1445,26 @@ public:
             } else if (c == "report") {
                 reportsBefore_ = playAids.ReportsWritten();
                 playAids.RequestReport();
+            } else if (c == "hud") {
+                plugin::Command<kDisplayHud>(shot.value != 0);
+                plugin::Command<kDisplayRadar>(shot.value != 0);
+                LogCommand(shot, shot.value != 0 ? "on" : "off");
+            } else if (c == "cars") {
+                const CVector p = player->GetPosition();
+                const float x = shot.value ? shot.place.x : p.x;
+                const float y = shot.value ? shot.place.y : p.y;
+                Log(("  cars " + shot.name + ": " + VehiclesNear(x, y, p.z, shot.radius)).c_str());
+                Log(("  cars " + shot.name + ": " + GeneratorStatus()).c_str());
+            } else if (c == "gens") {
+                CTheCarGenerators::GenerateEvenIfPlayerIsCloseCounter = 20;
+                LogCommand(shot, "spawn as after a respawn");
+            } else if (c == "zonescan") {
+                ZoneScan(shot.value > 0 ? static_cast<float>(shot.value) : 100.0f);
+            } else if (c == "newgame") {
+                LogCommand(shot, ("before, " + GeneratorStatus()).c_str());
+                restarting_ = true;
+                restartFrame_ = frame_;
+                FrontEndMenuManager.m_bWantToRestart = true;
             }
             return;
         }
@@ -1366,6 +1529,13 @@ public:
             done = playAids.ReportsWritten() > reportsBefore_ || elapsed > 5000;
         } else if (c == "wait") {
             done = elapsed >= static_cast<unsigned>(shot.value);
+        } else if (c == "newgame") {
+            // Done some time after the restart has gone through.
+            done = !FrontEndMenuManager.m_bWantToRestart && frame_ > restartFrame_ + 600;
+            if (done) {
+                restarting_ = false;
+                LogCommand(shot, ("after, " + GeneratorStatus()).c_str());
+            }
         }
         if (!done) {
             return;
@@ -1381,6 +1551,61 @@ public:
     }
 
 private:
+    // The zone and name the game reports at points over the whole map: one log line
+    // per text key with the name, the number of points and one label, and a count of
+    // labels that are not ours (stock zones would be "not SZ").
+    static void ZoneScan(float step) {
+        struct Seen {
+            std::string key, name, label;
+            int count;
+        };
+        std::vector<Seen> seen;
+        int points = 0, ours = 0, outside = 0;
+        for (float y = -3000.0f + step / 2; y < 3000.0f; y += step) {
+            for (float x = -3000.0f + step / 2; x < 3000.0f; x += step) {
+                CVector pos(x, y, 50.0f);
+                const CZone* zone = CTheZones::FindSmallestZoneForPosition(pos, false);
+                ++points;
+                char label[9] = "none";
+                char key[9] = "none";
+                if (zone != nullptr) {
+                    std::memcpy(label, zone->m_szLabel, 8);
+                    label[8] = '\0';
+                    std::memcpy(key, zone->m_szTextKey, 8);
+                    key[8] = '\0';
+                }
+                if (label[0] == 'S' && label[1] == 'Z') {
+                    ++ours;
+                } else {
+                    ++outside;
+                }
+                bool found = false;
+                for (Seen& one : seen) {
+                    if (one.key == key) {
+                        ++one.count;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    const char* name = zone != nullptr ? TheText.Get(key) : "";
+                    seen.push_back({key, PlainText(name != nullptr ? name : "", 40), label, 1});
+                }
+            }
+        }
+        char head[160];
+        std::snprintf(head, sizeof(head),
+                      "  zonescan: %d points every %.0f m, %d in SZ boxes, %d elsewhere, %zu names",
+                      points, step, ours, outside, seen.size());
+        Log(head);
+        for (const Seen& one : seen) {
+            char line[160];
+            std::snprintf(line, sizeof(line), "  zonescan %s \"%s\" %d (e.g. %s)", one.key.c_str(),
+                          one.name.c_str(), one.count, PlainText(one.label, 8).c_str());
+            Log(line);
+        }
+    }
+
     // Light phases as CTrafficLights::LightForCars1/2 compute them (0 green, 1 amber,
     // 2 red; gta-reversed, read only), and the cars within 40 m of the look point.
     static void LogTraffic(const Shot& shot) {
@@ -1422,6 +1647,8 @@ private:
                       cars2 == 0 ? "green" : (cars2 == 1 ? "amber" : "red"), nearby, stopped, held,
                       heldMin, heldMax);
         Log(line);
+        const float lz = shot.lookZ;
+        Log(("  near " + shot.name + ": " + VehiclesNear(shot.lookX, shot.lookY, lz, 60.0f)).c_str());
     }
 
     std::vector<Shot> shots_;
@@ -1444,6 +1671,8 @@ private:
     bool stateChanged_ = false;
     int reportsBefore_ = 0;
     unsigned lastObjects_ = 0;
+    bool restarting_ = false;
+    unsigned restartFrame_ = 0;
 } shotRunner;
 
 // The game scatters grass and procedural objects only on models flagged "plant
@@ -1501,6 +1730,7 @@ public:
         // keys are pressed.
         playAids.Load();
         plugin::Events::gameProcessEvent += [] { playAids.OnProcess(); };
+        plugin::Events::gameProcessEvent += [] { LetGeneratorsIgnoreThePopulationLimit(); };
         plugin::Events::drawingEvent += [] { playAids.OnDraw(); };
         if (AutostartRequested()) {
             shotRunner.Load();

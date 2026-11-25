@@ -100,6 +100,37 @@ class SegmentIndex:
             int(idx[k]),
         )
 
+    def clearance_except(
+        self,
+        x: float,
+        y: float,
+        owners: set[int] | frozenset[int],
+        along: tuple[float, float] | None = None,
+        max_deg: float = 30.0,
+    ) -> float:
+        """Distance beyond the nearest edge of a segment whose owner is not in
+        ``owners`` (and, with ``along``, that runs within ``max_deg`` of that direction
+        either way), for one point (``reach`` when none is near)."""
+        idx = self._candidates(x, y)
+        if idx.size == 0:
+            return self.reach
+        s = self.data[idx]
+        keep = ~np.isin(s[:, 5].astype(np.int64), np.array(sorted(owners), dtype=np.int64))
+        if along is not None:
+            dx, dy = s[:, 2] - s[:, 0], s[:, 3] - s[:, 1]
+            norm = np.maximum(np.hypot(dx, dy), 1e-9)
+            cos = np.abs(dx * along[0] + dy * along[1]) / norm
+            keep &= cos >= math.cos(math.radians(max_deg))
+        s = s[keep]
+        if s.shape[0] == 0:
+            return self.reach
+        ax, ay, bx, by, half = s[:, 0], s[:, 1], s[:, 2], s[:, 3], s[:, 4]
+        dx, dy = bx - ax, by - ay
+        dd = np.maximum(dx * dx + dy * dy, 1e-12)
+        t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
+        clear = np.hypot(x - (ax + t * dx), y - (ay + t * dy)) - half
+        return float(min(float(clear.min()), self.reach))
+
     def clearance(self, x: F64, y: F64) -> F64:
         """Distance beyond the nearest edge for many points (``reach`` when none is
         near: the index only knows segments within its reach of a cell)."""

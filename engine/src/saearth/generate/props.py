@@ -183,6 +183,16 @@ SIGNAL_BACK_M = 2.5
 """Behind the crossing road's edge, toward the approaching traffic."""
 SIGNAL_WIDE_M = 9.0
 """Approaches at least this wide (or with two lanes) get the long-arm model."""
+SIGNAL_OTHER_CLEAR_M = 2.0
+"""Own choice: a light keeps this far beyond the edge of every carriageway that runs
+along its approach (within ``SIGNAL_ALIGNED_DEG``) other than the approach itself and
+the road it continues into, so it never stands in a narrow strip between two queues,
+such as between the carriageways of a close one-way pair. Crossing roads only need the
+ordinary margin."""
+SIGNAL_EXTRA_BACK_M = (10.0, 14.0)
+"""Further stop-line distances tried after the usual ones, before the other kerb."""
+SIGNAL_ALIGNED_DEG = 30.0
+"""Incident edges within this of the approach axis count as the same road."""
 STOP_MAJOR_RANK = 3
 STOP_KERB_M = 0.8
 
@@ -898,6 +908,13 @@ def _mapped(features: PropFeatures, ctx: _Ctx) -> list[_Cand]:
 class _Junctions:
     incident: Mapping[str, tuple[RoadEdge, ...]]
     xy: Mapping[str, tuple[float, float]]
+    index: Mapping[str, int] = field(default_factory=dict)
+    """Edge ID -> position in the graph's edge list (the keep-out index owner)."""
+    every: Mapping[str, tuple[RoadEdge, ...]] = field(default_factory=dict)
+    """Node -> every vehicle edge at it."""
+    aligned: Mapping[tuple[str, str], tuple[tuple[int, str], ...]] = field(default_factory=dict)
+    """(node, edge ID) -> (index, ID) of every vehicle edge at the node along the same
+    axis (within ``SIGNAL_ALIGNED_DEG``), the edge itself included."""
 
 
 def _junctions(graph: RoadGraph) -> _Junctions:
@@ -908,7 +925,40 @@ def _junctions(graph: RoadGraph) -> _Junctions:
             if e.end != e.start:
                 inc.setdefault(e.end, []).append(e)
     xy = {n.id: (n.x, n.y) for n in graph.nodes}
-    return _Junctions({k: tuple(v) for k, v in sorted(inc.items())}, xy)
+    index = {e.id: k for k, e in enumerate(graph.edges)}
+    every: dict[str, list[RoadEdge]] = {}
+    for e in graph.edges:
+        if e.for_vehicles:
+            every.setdefault(e.start, []).append(e)
+            if e.end != e.start:
+                every.setdefault(e.end, []).append(e)
+    aligned: dict[tuple[str, str], tuple[tuple[int, str], ...]] = {}
+    for node, es in inc.items():
+        if len(es) < 3:
+            continue
+        dirs = {}
+        for e in every.get(node, ()):
+            pts = _toward(e, node)
+            bx, by = _back_point(pts, min(12.0, max(_length(pts) * 0.5, 1.0)))
+            nx, ny = xy[node]
+            dirs[e.id] = math.degrees(math.atan2(ny - by, nx - bx)) % 180.0
+        for e in es:
+            here = dirs.get(e.id)
+            if here is None:
+                continue
+            same = []
+            for other in every.get(node, ()):
+                d = abs(dirs[other.id] - here) % 180.0
+                if min(d, 180.0 - d) <= SIGNAL_ALIGNED_DEG:
+                    same.append((index[other.id], other.id))
+            aligned[(node, e.id)] = tuple(sorted(same))
+    return _Junctions(
+        {k: tuple(v) for k, v in sorted(inc.items())},
+        xy,
+        index,
+        {k: tuple(v) for k, v in sorted(every.items())},
+        aligned,
+    )
 
 
 def _approaches(j: _Junctions, node: str) -> list[RoadEdge]:
@@ -930,6 +980,75 @@ def _approach_spot(
     others = [e.width_m / 2 for e in j.incident.get(node, ()) if e.id != edge.id]
     back = (max(others) if others else 0.0) + SIGNAL_BACK_M
     return dx, dy, edge.width_m / 2 + kerb, [back, back + 2.0, back + 4.0, back + 7.0]
+
+
+def _signal_options(
+    j: _Junctions, node: str, edge: RoadEdge, heading: float, wide: bool, right_hand: bool
+) -> list[tuple[str, list[tuple[float, float, float | None]], str]]:
+    """Positions to try for an approach's light, in order of preference, each group
+    with the role (model) it needs and a name for the report:
+
+    1. ``near``: the usual side (right in right-hand traffic) at the stop line, then
+       further back;
+    2. ``other_kerb``: the opposite kerb of the approach at the same distances, with the
+       short-arm model (an arm would reach away from the road there);
+    3. ``far``: across the junction on the usual side, facing the approach, with the
+       long-arm model so the lamp still hangs over the lanes.
+
+    All keep the same heading, so the light shows the approach's phase."""
+    nx, ny = j.xy[node]
+    dx, dy, side, backs = _approach_spot(j, node, edge, SIGNAL_KERB_M)
+    rx, ry = (dy, -dx) if right_hand else (-dy, dx)
+    backs_all = backs + [backs[0] + b for b in SIGNAL_EXTRA_BACK_M]
+    role = "traffic_light_wide" if wide else "traffic_light"
+    Opt = tuple[float, float, float | None]
+    near: list[Opt] = [
+        (nx - dx * b + rx * side, ny - dy * b + ry * side, heading) for b in backs_all
+    ]
+    other: list[Opt] = [
+        (nx - dx * b - rx * side, ny - dy * b - ry * side, heading) for b in backs_all
+    ]
+    far: list[Opt] = [(nx + dx * b + rx * side, ny + dy * b + ry * side, heading) for b in backs]
+    return [
+        ("near", near, role),
+        ("other_kerb", other, "traffic_light"),
+        ("far", far, "traffic_light_wide"),
+    ]
+
+
+SIGNAL_CHAIN_M = 40.0
+"""How far back along its own road (through plain joints) a light's approach reaches."""
+
+
+def _same_road(j: _Junctions, node: str, edge: RoadEdge) -> set[int]:
+    """Edge indices (in ``ctx`` order: the graph's) of the approach, the edges at the
+    node along its axis, and the edges the approach continues from (followed back
+    through joints where the road goes on within ``SIGNAL_ALIGNED_DEG``, up to
+    ``SIGNAL_CHAIN_M``): the road a light may stand next to."""
+    out = {e_index for e_index, _ in j.aligned.get((node, edge.id), ())}
+    out.add(j.index[edge.id])
+    here, cur, walked = node, edge, 0.0
+    for _ in range(20):
+        far = cur.start if cur.end == here else cur.end
+        walked += _length(np.asarray(cur.points, dtype=np.float64))
+        if walked >= SIGNAL_CHAIN_M:
+            break
+        a = _toward(cur, here)
+        heading = math.atan2(a[-1][1] - a[0][1], a[-1][0] - a[0][0])
+        best = None
+        for other in j.every.get(far, ()):
+            if other.id == cur.id:
+                continue
+            pts = _toward(other, far)
+            h2 = math.atan2(pts[-1][1] - pts[0][1], pts[-1][0] - pts[0][0])
+            turn = abs((math.degrees(h2 - heading) + 180.0) % 360.0 - 180.0)
+            if turn <= SIGNAL_ALIGNED_DEG and (best is None or turn < best[0]):
+                best = (turn, other)
+        if best is None:
+            break
+        cur, here = best[1], far
+        out.add(j.index[cur.id])
+    return out
 
 
 def light_phase(p: Placement) -> int:
@@ -958,23 +1077,48 @@ def _signals(
             unmatched += 1
     cands = []
     phases: list[tuple[str, str, int]] = []
+    margins = (0.3, 0.8, 0.5)
     for node in sorted(lit):
-        nx, ny = j.xy[node]
         approaches = _approaches(j, node)
         spots = [_approach_spot(j, node, edge, SIGNAL_KERB_M) for edge in approaches]
         assigned = gsignals.assign_phases([(sp[0], sp[1]) for sp in spots])
-        for edge, (dx, dy, side, backs), phase in zip(approaches, spots, assigned, strict=True):
+        for edge, (dx, dy, _, _), phase in zip(approaches, spots, assigned, strict=True):
             phases.append((node, edge.id, phase))
             rx, ry = (dy, -dx) if rules.right_hand else (-dy, dx)
             # +y of a road_neg_x light runs along the approach; turn it into the
             # window of its phase if the approach direction is outside it
             forward = _deg(dx, dy)
             heading = _deg(rx, ry) + gsignals.heading_for_phase(forward, phase) - forward
-            options: list[tuple[float, float, float | None]] = [
-                (nx - dx * b + rx * side, ny - dy * b + ry * side, heading) for b in backs
-            ]
             wide = edge.width_m >= SIGNAL_WIDE_M or edge.lanes_forward >= 2
-            role = "traffic_light_wide" if wide else "traffic_light"
+            groups = _signal_options(j, node, edge, heading, wide, rules.right_hand)
+            own = _same_road(j, node, edge)
+            chosen = None
+            why: list[str] = []
+            for name, options, role in groups:
+                xs = np.array([o[0] for o in options])
+                ys = np.array([o[1] for o in options])
+                codes = _check(ctx, xs, ys, np.tile(np.array(margins), (len(options), 1)))
+                free = []
+                for o, code in zip(options, codes, strict=True):
+                    if code:
+                        why.append(_REASONS.get(int(code), "?"))
+                    elif (
+                        ctx.roads.clearance_except(o[0], o[1], own, (dx, dy), SIGNAL_ALIGNED_DEG)
+                        < SIGNAL_OTHER_CLEAR_M
+                    ):
+                        why.append("near another carriageway")
+                    else:
+                        free.append(o)
+                if free:
+                    chosen = (name, free, role)
+                    break
+            if chosen is None:
+                ctx.count("signals:no legal spot")
+                for reason in sorted(set(why)):
+                    ctx.count(f"signals:no legal spot, tried {reason}")
+                continue
+            name, free, role = chosen
+            ctx.count(f"signals:placed {name}")
             cands.append(
                 _Cand(
                     f"signals/{node}/{edge.id}",
@@ -983,9 +1127,9 @@ def _signals(
                     "traffic_light",
                     1,
                     1.0,
-                    options,
+                    free,
                     node,
-                    margins=(0.3, 0.8, 0.5),
+                    margins=margins,
                 )
             )
     return cands, sorted(lit), unmatched, sorted(phases)
@@ -1453,11 +1597,13 @@ def _space(
     buildings: Sequence[Building],
     water: WaterBuild | None,
     extent: tuple[float, float],
+    keep_out: Sequence[RoadEdge] = (),
 ) -> _Ctx:
     roads: list[tuple[float, float, float, float, float, int]] = []
     paths: list[tuple[float, float, float, float, float, int]] = []
-    if graph is not None:
-        for n, edge in enumerate(graph.edges):
+    edges = (tuple(graph.edges) if graph is not None else ()) + tuple(keep_out)
+    if edges:
+        for n, edge in enumerate(edges):
             if edge.tunnel:
                 continue
             pts = edge.points
@@ -1585,14 +1731,17 @@ def decide_props(
     budget: PropBudget = PropBudget(),
     ground: GroundFn | None = None,
     peak_radius_m: float = 300.0,
+    keep_out: Sequence[RoadEdge] = (),
 ) -> PropPlan:
     """Placements for the features (see the module docstring for the method).
 
     ``graph`` is the cleaned road graph (``generate.roads.clean_graph``), ``buildings``
     the buildings that are drawn, ``water`` the water bodies. ``ground`` (optional,
     terrain height for arrays of x, y) only keeps tree groups off steep slopes.
+    ``keep_out`` are more carriageways to keep clear (airfield strips and aprons,
+    ``airfield.keep_out_edges``); they take no part in the road rules.
     """
-    ctx = _space(graph, buildings, water, extent)
+    ctx = _space(graph, buildings, water, extent, keep_out)
     graph = graph if graph is not None else RoadGraph((), ())
     notes: list[str] = list(models.notes)
     cands: list[_Cand] = []
@@ -1653,6 +1802,13 @@ def decide_props(
     wrong = sum(1 for p in kept if p.id in want and light_phase(p) != want[p.id])
     if wrong:
         notes.append(f"{wrong} traffic lights show another phase than their approach")
+    # An approach whose light was not placed (no legal spot, a clash, the budget) is
+    # left unlit in the path files too, so cars never stop at a light nobody sees.
+    placed = {p.id for p in kept if p.rule == "signals"}
+    unlit = [ph for ph in phases if f"signals/{ph[0]}/{ph[1]}" not in placed]
+    if unlit:
+        notes.append(f"{len(unlit)} signalled approaches left unlit: no light could be placed")
+    phases = [ph for ph in phases if f"signals/{ph[0]}/{ph[1]}" in placed]
     return PropPlan(
         placements=tuple(kept),
         before=dict(sorted(before.items())),

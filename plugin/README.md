@@ -7,6 +7,8 @@ A C++ ASI plugin loaded into the game. It will later read a map's runtime JSON
   and a rough call trail when the game crashes;
 - sets the "plant friendly" flag on our terrain models so the game scatters grass;
 - provides the play-testing aids below (teleport and report keys);
+- sets the "ignore the parked-car population limit" flag on every car generator (a
+  guard for generators made by the map's script);
 - runs the unattended test mode when the marker file `saearth-autostart` is present.
 
 Windows only: the game is a 32-bit Windows program, so the plugin is built with MSVC
@@ -127,8 +129,13 @@ player is not frozen):
     wanted <level>                  set the wanted level
     report                          what the report key does
     wait <ms>                       let game time pass
+    hud <0|1>                       radar and HUD (area names) off or on
+    cars <name> <radius> [x y]      log the vehicles near the player (or x y) and the generators
+    gens                            every car generator in range spawns now (as after a respawn)
+    newgame                         a second new game, as the menu starts one; then log generators
+    zonescan <step>                 the zone and name the game reports every step metres
 
-Status lines carry `wanted=`, `zone=`, `level=`, `playerstate=` (0 playing, 1 wasted,
+Status lines carry `wanted=`, `zone=`, `zonekey=`, `zonename=`, `hudzone=`, `level=`, `playerstate=` (0 playing, 1 wasted,
 2 busted) and the game clock. The per-shot `state` line gained a trailing `wanted=`.
 
 ## Try it

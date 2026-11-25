@@ -102,6 +102,40 @@ OP_SET_ZONE_POPULATION_TYPE = 0x0767
 MAX_POPULATION_TYPE = 19
 ZonePopulation = tuple[str, int]
 
+# Parked-vehicle generators made by the script, as the stock script makes its own:
+# CREATE_CAR_GENERATOR (014B) x y z heading model colour1 colour2 force_spawn
+# alarm_percent door_lock_percent min_delay max_delay -> handle, then
+# SWITCH_CAR_GENERATOR (014C) handle count, where 101 means "for ever" (stock bytes:
+# "4B 01 06 x 06 y 06 z 06 90.0 05 432 04 -1 04 -1 04 1 04 0 04 0 04 0 05 10000
+# 02 <var>", then "4C 01 02 <var> 04 0" and later 101). Heading is in degrees, 0 with
+# the nose to +Y (north). Unlike generators from a text placement file, which the game
+# makes only when the exe first starts a game, these are made again by every new game.
+# The opcode has no argument for the "ignore the parked-car population limit" flag; in
+# the 1.0 exe script-made generators were seen with it set, and the runtime plugin
+# sets it as a guard (docs/spikes/12-zones-parked-airfield.md).
+OP_CREATE_CAR_GENERATOR = 0x014B
+OP_SWITCH_CAR_GENERATOR = 0x014C
+CAR_GENERATOR_FOREVER = 101
+CAR_GENERATOR_HANDLE = 20
+"""Global variable that holds each new generator's handle while it is switched on."""
+MAX_CAR_GENERATORS = 500
+
+
+@dataclass(frozen=True)
+class CarGenerator:
+    """One parked-vehicle generator for the script (``model_id`` -1: a random car)."""
+
+    x: float
+    y: float
+    z: float
+    heading_deg: float
+    model_id: int = -1
+    colour1: int = -1
+    colour2: int = -1
+    force_spawn: bool = False
+    alarm: int = 0
+    door_lock: int = 0
+
 
 @dataclass(frozen=True)
 class Global:
@@ -217,12 +251,25 @@ def _zone_population(entries: Sequence[ZonePopulation] | None) -> list[ZonePopul
     return found
 
 
+def _car_generators(entries: Sequence[CarGenerator] | None) -> list[CarGenerator]:
+    found = list(entries or ())
+    if len(found) > MAX_CAR_GENERATORS:
+        raise ValueError(f"at most {MAX_CAR_GENERATORS} car generators, got {len(found)}")
+    for g in found:
+        if g.model_id != -1 and not 400 <= g.model_id <= 611:
+            raise ValueError(f"car generator model {g.model_id} is not -1 or a vehicle id")
+        if not (0 <= g.alarm <= 100 and 0 <= g.door_lock <= 100):
+            raise ValueError("alarm and door lock are percentages")
+    return found
+
+
 def main_code(
     start: tuple[float, float, float],
     hospitals: Sequence[RestartPoint] | None = None,
     police: Sequence[RestartPoint] | None = None,
     unlock_cities: bool = True,
     zone_population: Sequence[ZonePopulation] | None = None,
+    car_generators: Sequence[CarGenerator] | None = None,
 ) -> Assembler:
     x, y, z = (float(value) for value in start)
     hospital_points = _restart_points(hospitals, start, "hospital")
@@ -239,6 +286,24 @@ def main_code(
         asm.op(OP_SET_INT_STAT, STAT_CITY_UNLOCKED, ALL_CITIES_UNLOCKED)
     for label, pop_type in _zone_population(zone_population):
         asm.op(OP_SET_ZONE_POPULATION_TYPE, label, pop_type)
+    for g in _car_generators(car_generators):
+        asm.op(
+            OP_CREATE_CAR_GENERATOR,
+            float(g.x),
+            float(g.y),
+            float(g.z),
+            float(g.heading_deg),
+            g.model_id,
+            g.colour1,
+            g.colour2,
+            1 if g.force_spawn else 0,
+            g.alarm,
+            g.door_lock,
+            0,
+            10000,
+            Global(CAR_GENERATOR_HANDLE),
+        )
+        asm.op(OP_SWITCH_CAR_GENERATOR, Global(CAR_GENERATOR_HANDLE), CAR_GENERATOR_FOREVER)
     # With no points the game's choice of restart point is left unset after a death
     # or an arrest, so the player has nowhere to go.
     for px, py, pz, heading in hospital_points:
@@ -271,6 +336,7 @@ def build_minimal_scm(
     police: Sequence[RestartPoint] | None = None,
     unlock_cities: bool = True,
     zone_population: Sequence[ZonePopulation] | None = None,
+    car_generators: Sequence[CarGenerator] | None = None,
 ) -> bytes:
     """The bytes of a main.scm that starts the player at `start` and does nothing else.
 
@@ -280,13 +346,15 @@ def build_minimal_scm(
     stock city boundaries does not give the player a wanted level.
     `zone_population` is (zone label, population type 0..19) per zone, set once when a
     new game starts; left out, the script is byte for byte what it was without it.
+    `car_generators` are parked-vehicle generators made and switched on at every new
+    game (at most 500, the game's array, shared with any made elsewhere).
     """
     out = bytearray()
     out += _segment(0, ord("s"), bytes(GLOBAL_SPACE_SIZE))
     # One blank model name, as every stock script has.
     out += _segment(len(out), 0, struct.pack("<I", 1) + bytes(24))
 
-    code = main_code(start, hospitals, police, unlock_cities, zone_population)
+    code = main_code(start, hospitals, police, unlock_cities, zone_population, car_generators)
     # The mission segment needs the size of the main part, which depends on what
     # follows it, so measure the remaining pieces first. All have fixed sizes.
     missions_body_size = 4 + 4 + 2 + 2 + 4
@@ -321,7 +389,8 @@ def write_minimal_scm(
     police: Sequence[RestartPoint] | None = None,
     unlock_cities: bool = True,
     zone_population: Sequence[ZonePopulation] | None = None,
+    car_generators: Sequence[CarGenerator] | None = None,
 ) -> None:
     Path(path).write_bytes(
-        build_minimal_scm(start, hospitals, police, unlock_cities, zone_population)
+        build_minimal_scm(start, hospitals, police, unlock_cities, zone_population, car_generators)
     )

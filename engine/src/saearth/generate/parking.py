@@ -86,7 +86,7 @@ from saearth.generate._propfeatures import (
     points_inside,
 )
 from saearth.generate._propspace import BuildingIndex, Occupancy, SegmentIndex, WaterMask
-from saearth.generate.vehicles import RANDOM_CAR, VEHICLE_KINDS, VehicleModel
+from saearth.generate.vehicles import SizedVehicle, VehicleSize, sized_kinds
 from saearth.generate.water import WaterBuild
 from saearth.model.buildings import Building
 from saearth.model.coords import CORE_HALF_M, LocalFrame
@@ -773,6 +773,11 @@ class _Ctx:
     water: WaterMask
     wet: _WetMask
     rejected: dict[str, int]
+    kinds: Mapping[str, tuple[SizedVehicle, ...]] = field(default_factory=dict)
+
+    @property
+    def random_car(self) -> SizedVehicle:
+        return self.kinds["car"][0]
 
     def count(self, reason: str, n: int = 1) -> None:
         if n:
@@ -821,7 +826,7 @@ class _Cand:
     id: str
     rule: str
     kind: str
-    model: VehicleModel
+    model: SizedVehicle
     x: float
     y: float
     heading: float
@@ -922,9 +927,9 @@ def _filter(
     return [c for c, k in zip(cands, code, strict=True) if k == 0]
 
 
-def _pick(kind: str, key: str, rank: int) -> VehicleModel:
+def _pick(ctx: _Ctx, kind: str, key: str, rank: int) -> SizedVehicle:
     """The kind's primary for rank 0, else a weighted pick from the stable key."""
-    choices = VEHICLE_KINDS[kind]
+    choices = ctx.kinds[kind]
     if rank == 0 or len(choices) == 1:
         return choices[0]
     total = sum(c.weight for c in choices)
@@ -1085,7 +1090,7 @@ def _lots(
                     cid,
                     rule,
                     "car",
-                    RANDOM_CAR,
+                    ctx.random_car,
                     x,
                     y,
                     heading,
@@ -1155,7 +1160,7 @@ def _kerbside(graph: RoadGraph, sites: VehicleSites, ctx: _Ctx, rules: ParkingRu
                         cid,
                         "kerbside",
                         "car",
-                        RANDOM_CAR,
+                        ctx.random_car,
                         x + nx * off,
                         y + ny * off,
                         heading,
@@ -1228,7 +1233,7 @@ def _driveways(graph: RoadGraph, ctx: _Ctx, rules: ParkingRules) -> list[_Cand]:
                 cid,
                 "driveway",
                 "car",
-                RANDOM_CAR,
+                ctx.random_car,
                 x,
                 y,
                 heading,
@@ -1282,7 +1287,7 @@ def _choose_spots(
             ctx.count(f"{rule}:no room", count)
         return []
     # Cheap centre-only test first, so the shortlist is not spent on roads and roofs.
-    smallest = min(m.half_width for m in VEHICLE_KINDS[kind])
+    smallest = min(m.half_width for m in ctx.kinds[kind])
     free = ctx.roads.clearance(x, y) >= ROAD_MARGIN_M + smallest
     if water:
         free &= ctx.wet.wet(x, y)
@@ -1295,7 +1300,7 @@ def _choose_spots(
     hd = np.array([heading(float(a), float(b)) for a, b in zip(px, py, strict=True)])
     tested: dict[str, NDArray[np.bool_]] = {}
 
-    def fits(model: VehicleModel) -> NDArray[np.bool_]:
+    def fits(model: SizedVehicle) -> NDArray[np.bool_]:
         if model.name not in tested:
             n = len(px)
             code = _check(
@@ -1318,7 +1323,7 @@ def _choose_spots(
             break
         rank = start + len(chosen)
         cid = f"{rule}/{source}/{rank}"
-        model = _pick(kind, cid, rank)
+        model = _pick(ctx, kind, cid, rank)
         if not fits(model)[i]:
             continue
         cx, cy = float(px[i]), float(py[i])
@@ -1501,7 +1506,7 @@ def _helipads(sites: VehicleSites, air: AirfieldSurface, ctx: _Ctx) -> list[_Can
         if t.get("location") in _NOT_GROUND or layer not in ("0", "") or "building" in t:
             ctx.count("helipad:not at ground level")
             continue
-        model = _pick("helicopter", f"helipad/{pid}/0", 0)
+        model = _pick(ctx, "helicopter", f"helipad/{pid}/0", 0)
         heading = _to_road(ctx, x, y, 0.0)
         code = _check(
             ctx,
@@ -1814,6 +1819,7 @@ def decide_parking(
     extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
     rules: ParkingRules = ParkingRules(),
     budget: ParkingBudget = ParkingBudget(),
+    sizes: Mapping[str, VehicleSize] | None = None,
 ) -> ParkingPlan:
     """Generators for the map (see the module docstring for the method).
 
@@ -1822,11 +1828,14 @@ def decide_parking(
     ``buildings`` the buildings that are drawn, ``water`` the water bodies,
     ``obstacles`` (x, y, radius) discs to keep clear (the props placements), and
     ``available`` the install's vehicle ids (``vehicles.read_vehicle_ids``): fixed
-    models it does not define are not used.
+    models it does not define are not used. ``sizes`` are the vehicles' sizes by model
+    name (``vehicles.read_vehicle_sizes`` on the install); a model without one takes
+    its kind's ``vehicles.DEFAULT_SIZES`` entry.
     """
     graph = graph if graph is not None else RoadGraph((), ())
     air = airfield_surface(sites)
     ctx = _space(graph, buildings, water, air, extent)
+    ctx.kinds = sized_kinds(sizes)
     notes: list[str] = []
     cands: list[_Cand] = []
     if rules.lots:

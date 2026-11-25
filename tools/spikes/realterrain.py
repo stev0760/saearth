@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import baseimg
 import emptyworld
 import groundcover
+import mapextras
 import ring
 import roadshots
 from saearth.catalog.build import ensure_index
@@ -43,7 +44,9 @@ from saearth.fetch.dem import fetch_dem
 from saearth.fetch.props import fetch_props, props_bbox
 from saearth.fetch.roads import fetch_roads, roads_bbox
 from saearth.fetch.water import fetch_water
+from saearth.generate import airfield as gair
 from saearth.generate import buildings as gbuildings
+from saearth.generate import parking as gpark
 from saearth.generate import pathnodes
 from saearth.generate import props as gprops
 from saearth.generate import signals as gsignals
@@ -507,7 +510,9 @@ def object_dat_names(install: Path) -> set[str]:
     return names
 
 
-def build_props(frame, extent, library, install, road_graph, building_set, water_bodies, real):
+def build_props(
+    frame, extent, library, install, road_graph, building_set, water_bodies, real, keep_out=()
+):
     """Mapped and rule-made trees and street furniture as stock-model placements."""
     times = {}
     start = time.perf_counter()
@@ -537,6 +542,7 @@ def build_props(frame, extent, library, install, road_graph, building_set, water
         buildings=building_set.buildings if building_set is not None else (),
         water=water_bodies,
         ground=ground,
+        keep_out=keep_out,
     )
     times["decide"] = time.perf_counter() - start
     names = sorted({p.model for p in plan.placements})
@@ -742,6 +748,25 @@ def prop_shots(plan, features, graph, ground) -> list[str]:
     return shots
 
 
+SHOT_GROUPS = (
+    "core",
+    "far",
+    "roads",
+    "drape",
+    "water",
+    "buildings",
+    "props",
+    "signals",
+    "ground",
+    "zones",
+    "airfield",
+    "parked",
+    "restart",
+)
+"""Shot list groups (``--shots``). ``core`` is a short overview; the rest are opt-in, so
+a run stays inside the harness's time. ``restart`` starts a second new game."""
+DEFAULT_SHOTS = "core"
+
 PLACES_FILE = "saearth-places.txt"  # read by the runtime plugin's teleport keys
 PLACE_INSET_M = 300.0
 
@@ -902,7 +927,31 @@ def main() -> int:
     parser.add_argument("--lod-count", type=int, default=0, help="0 means every tile")
     parser.add_argument("--no-lod", action="store_true", help="tiles only, no stand-ins")
     parser.add_argument("--tile-distance", type=float, default=299.0)
+    parser.add_argument(
+        "--zones", action="store_true", help="zones, place names and population types"
+    )
+    parser.add_argument(
+        "--parked", action="store_true", help="parked-vehicle generators (implies --airfield)"
+    )
+    parser.add_argument(
+        "--parked-ipl",
+        action="store_true",
+        help="with --parked: generators in a text IPL (first game after start only) "
+        "instead of the script (every new game)",
+    )
+    parser.add_argument(
+        "--airfield", action="store_true", help="runways, taxiways and aprons as flat ground"
+    )
+    parser.add_argument(
+        "--shots",
+        default=DEFAULT_SHOTS,
+        help="shot groups, comma separated, or all: " + ", ".join(SHOT_GROUPS),
+    )
     args = parser.parse_args()
+    wanted_shots = set(SHOT_GROUPS) if args.shots == "all" else set(args.shots.split(","))
+    if wanted_shots - set(SHOT_GROUPS):
+        sys.exit(f"unknown shot groups {sorted(wanted_shots - set(SHOT_GROUPS))}")
+    args.airfield = args.airfield or args.parked
 
     install = os.environ.get("SAEARTH_SA_INSTALL")
     library = os.environ.get("SAEARTH_LIBRARY")
@@ -914,6 +963,21 @@ def main() -> int:
     dem = fetch_dem(Path(library) / "cache", *grid_bbox(frame, extent))
     real = sample_heights(frame, dem, extent, SPACING)
     original = real.copy()
+    core_origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+    sites = None
+    air_surface = None
+    air_grade = None
+    air_keep = ()
+    air_note = "no airfield surface"
+    if args.airfield or args.parked:
+        sites = mapextras.fetch_vehicle_sites(frame, extent, library)
+    if args.airfield:
+        # Levelled once on the elevation so the roads grade onto the airfield level, and
+        # again after road grading so the airfield wins inside its strips and aprons.
+        air_surface = gpark.airfield_surface(sites)
+        air_keep = gair.keep_out_edges(air_surface)
+        air_grade = gair.grade_airfield(real, SPACING, core_origin, air_surface)
+        real = air_grade.heights
     road_graph = None
     graded = None
     road_meshes = None
@@ -950,9 +1014,13 @@ def main() -> int:
             road_graph,
             road_clearance_m=ROAD_CLEARANCE_M if args.no_drape else None,
         )
+        if air_surface is not None:
+            air_grade = gair.grade_airfield(graded.heights, SPACING, core_origin, air_surface)
+            graded = dataclasses.replace(graded, heights=air_grade.heights)
         real = graded.heights
     water = None
     water_bodies = None
+    water_carve = None
     water_note = "no water"
     if args.water:
         # Order: roads graded first (above), then the beds are carved into that grid and
@@ -967,6 +1035,7 @@ def main() -> int:
         if graded is None:
             graded = grade_terrain(real, SPACING, origin_xy, RoadGraph((), ()))
         carve = gwater.carve_water(graded, road_graph or RoadGraph((), ()), levels)
+        water_carve = carve
         water = gwater.cover_water(carve)
         graded = water.grade
         real = graded.heights
@@ -991,6 +1060,11 @@ def main() -> int:
             f"{road_meshes.surface_triangles} surface + {road_meshes.skirt_triangles} skirt "
             f"triangles, {road_meshes.held_vertices} vertices held; " + "; ".join(road_extra)
         )
+    air_meshes = None
+    if air_grade is not None:
+        final = graded.heights if graded is not None else real
+        air_meshes = gair.airfield_meshes(air_grade, final)
+        air_note = mapextras.airfield_note(air_grade, air_meshes)
     building_meshes = None
     building_set = None
     building_note = "no buildings"
@@ -1009,14 +1083,20 @@ def main() -> int:
             SPACING,
             (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
             lod_stride=LOD_STRIDE,
-            roads=road_graph,
+            roads=road_graph if not air_keep else gair.keep_out_graph(air_keep, road_graph),
         )
         overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies)
+        on_air = (
+            gbuildings.find_overlaps(roofed, gair.keep_out_graph(air_keep)).roads
+            if air_keep
+            else ()
+        )
         stats = building_meshes.stats()
         building_note = (
             f"buildings: {len(roofed)} ({len(building_set.dropped)} dropped), heights "
             + ", ".join(f"{k} {v * 100:.0f} %" for k, v in decided.shares().items())
-            + f"; {len(overlaps.roads)} on a carriageway, {len(overlaps.water)} in water; "
+            + f"; {len(overlaps.roads)} on a carriageway, {len(overlaps.water)} in water, "
+            + f"{len({o.building_id for o in on_air})} on the airfield; "
             + "; ".join(
                 f"{k} {v['triangles']} triangles in {v['tiles']} tiles" for k, v in stats.items()
             )
@@ -1027,7 +1107,32 @@ def main() -> int:
     if args.props:
         # After roads, water and buildings, on the final grid (before the datum).
         prop_plan, prop_features, prop_note = build_props(
-            frame, extent, library, install, road_graph, building_set, water_bodies, real
+            frame,
+            extent,
+            library,
+            install,
+            road_graph,
+            building_set,
+            water_bodies,
+            real,
+            keep_out=air_keep,
+        )
+    if prop_features is None and (args.zones or args.parked):
+        # Zones and parking need the land use and car parks even without --props.
+        prop_features = gprops.build_prop_features(
+            fetch_props(Path(library) / "cache", *props_bbox(frame, extent)).raw, frame, extent
+        )
+    zone_plan = None
+    zone_note = "no zones"
+    if args.zones:
+        zone_plan, zone_note = mapextras.build_zone_plan(
+            frame, extent, library, prop_features, water_bodies
+        )
+    parking_plan = None
+    parked_note = "no parked vehicles"
+    if args.parked:
+        parking_plan, parked_note = mapextras.build_parking(
+            install, sites, prop_features, prop_plan, road_graph, building_set, water_bodies
         )
     ring_real = None
     if args.ring_km > 0:
@@ -1052,7 +1157,14 @@ def main() -> int:
     surface_note = "no surfaces (all faces DEFAULT)"
     if args.surfaces:
         surface_grid, surface_note = groundcover.surface_grid(
-            heights, SPACING, prop_features, road_graph, building_set, water, install
+            heights,
+            SPACING,
+            prop_features,
+            road_graph,
+            building_set,
+            water,
+            install,
+            paved_rings=gair.paved_rings(air_surface) if air_surface is not None else (),
         )
     crowns = None
     canopy_note = "no tree stand-ins"
@@ -1109,6 +1221,9 @@ def main() -> int:
             road_parts = [
                 part[index] for part in (road_meshes.tiles, road_meshes.decks) if index in part
             ]
+        if air_meshes is not None and index in air_meshes.tiles:
+            # Paved airfield: drawn and collided like a road surface (grey: ROAD).
+            road_parts.append(air_meshes.tiles[index])
         for road_part in road_parts:
             # Road surface (with skirts) and bridge decks join the tile's own model and
             # collision: no extra objects.
@@ -1256,6 +1371,32 @@ def main() -> int:
         ipl_names.append("ring.ipl")
     if prop_plan is not None:
         ipl_names += write_props(prop_plan, heights, maps)
+    script_generators = None
+    if parking_plan is not None:
+
+        def parked_ground(x, y):
+            return terrain_height(
+                heights,
+                SPACING,
+                core_origin,
+                np.clip(x, -coords.CORE_HALF_M, coords.CORE_HALF_M),
+                np.clip(y, -coords.CORE_HALF_M, coords.CORE_HALF_M),
+            )
+
+        level = (
+            mapextras.water_level_fn(water_carve, SPACING, datum)
+            if water_carve is not None
+            else None
+        )
+        if args.parked_ipl:
+            parked_name, _ = mapextras.write_parked(parking_plan, parked_ground, level, maps)
+            ipl_names.append(parked_name)
+        else:
+            script_generators = mapextras.script_generators(parking_plan, parked_ground, level)
+            parked_note += f"; {len(script_generators)} generators made by the script"
+    if zone_plan is not None:
+        zone_files = mapextras.write_zone_files(zone_plan, OUT)
+        zone_note += f"; wrote {', '.join(zone_files)}"
     path_note = "no traffic paths"
     if road_graph is not None and not args.no_paths:
         # ModLoader takes nodes*.dat only from a folder named like the archive.
@@ -1334,7 +1475,13 @@ def main() -> int:
     script_dir.mkdir(parents=True)
     # Restart points default to the player start until hospitals and police stations
     # are picked from map data.
-    write_minimal_scm(script_dir / "main.scm", start)
+    # The zone labels the script names come from the same plan as info.zon.
+    write_minimal_scm(
+        script_dir / "main.scm",
+        start,
+        zone_population=zone_plan.population() if zone_plan is not None else None,
+        car_generators=script_generators,
+    )
 
     top = float(heights.max())
     steep = np.unravel_index(
@@ -1382,45 +1529,100 @@ def main() -> int:
     props_shots: list[str] = []
     if prop_plan is not None:
         props_shots = prop_shots(prop_plan, prop_features, road_graph, ground_bilinear)
-    if surface_grid is not None:
-        props_shots += groundcover.surface_shots(surface_grid, SPACING, ground_bilinear, heights)
-    if crowns is not None:
-        props_shots += groundcover.woods_distance_shots(
-            prop_features, SPACING, heights.shape, ground_bilinear
-        )
     building_shots: list[str] = []
     if building_meshes is not None and building_meshes.standing:
         building_shots = building_shots_for(
             building_meshes, building_set, road_graph, graded, ground, datum
         )
-    shots = [
-        "# name x y z lookx looky lookz [wait_ms]   |   probe name x y z",
-        f"from_south 0 -2900 {top + 250:.0f} 0 0 {ground(0, 0):.0f}",
-        f"from_east 2900 0 {top + 250:.0f} 0 0 {ground(0, 0):.0f}",
-        f"north 0 0 {eye:.0f} 0 2500 {eye - 60:.0f}",
-        f"east 0 0 {eye:.0f} 2500 0 {eye - 60:.0f}",
-        f"south 0 0 {eye:.0f} 0 -2500 {eye - 60:.0f}",
-        f"west 0 0 {eye:.0f} -2500 0 {eye - 60:.0f}",
-        f"probe centre 0 0 {ground(0, 0) + 6:.0f}",
-        f"high_north 0 -1500 {top + 600:.0f} 0 6000 {top:.0f}",
-        f"high_east -1500 0 {top + 600:.0f} 6000 0 {top:.0f}",
-        f"high_south 0 1500 {top + 600:.0f} 0 -6000 {top:.0f}",
-        f"high_west 1500 0 {top + 600:.0f} -6000 0 {top:.0f}",
-        *road_shots,
-        *(
+
+    def grouped(group, lines):
+        return [(group, line) for line in lines]
+
+    signal_part = [s_ for s_ in props_shots if s_.startswith("signal")]
+    props_part = [s_ for s_ in props_shots if not s_.startswith("signal")]
+    ground_part = []
+    if surface_grid is not None:
+        ground_part += groundcover.surface_shots(surface_grid, SPACING, ground_bilinear, heights)
+    if crowns is not None:
+        ground_part += groundcover.woods_distance_shots(
+            prop_features, SPACING, heights.shape, ground_bilinear
+        )
+    props_part = [s_ for s_ in props_part if s_ not in ground_part]
+    town_views = [s_ for s_ in building_shots if s_.split()[0] in ("town_oblique", "main_street")]
+    all_shots = [
+        *grouped(
+            "core",
+            [
+                f"from_south 0 -2900 {top + 250:.0f} 0 0 {ground(0, 0):.0f}",
+                f"from_east 2900 0 {top + 250:.0f} 0 0 {ground(0, 0):.0f}",
+                f"north 0 0 {eye:.0f} 0 2500 {eye - 60:.0f}",
+                f"east 0 0 {eye:.0f} 2500 0 {eye - 60:.0f}",
+                f"south 0 0 {eye:.0f} 0 -2500 {eye - 60:.0f}",
+                f"west 0 0 {eye:.0f} -2500 0 {eye - 60:.0f}",
+                f"probe centre 0 0 {ground(0, 0) + 6:.0f}",
+                *town_views,
+            ],
+        ),
+        *grouped(
+            "far",
+            [
+                f"high_north 0 -1500 {top + 600:.0f} 0 6000 {top:.0f}",
+                f"high_east -1500 0 {top + 600:.0f} 6000 0 {top:.0f}",
+                f"high_south 0 1500 {top + 600:.0f} 0 -6000 {top:.0f}",
+                f"high_west 1500 0 {top + 600:.0f} -6000 0 {top:.0f}",
+            ],
+        ),
+        *grouped("roads", road_shots),
+        *grouped(
+            "drape",
             roadshots.drape_shots(
                 road_graph, graded, original, SPACING, ground_bilinear, datum, building_set
             )
             if road_graph is not None and graded is not None
-            else ()
+            else (),
         ),
-        *water_shots,
-        *building_shots,
-        *props_shots,
-        f"probe steep {steep_x:.0f} {steep_y:.0f} {ground(steep_x, steep_y) + 6:.0f}",
+        *grouped("water", water_shots),
+        *grouped("buildings", [s_ for s_ in building_shots if s_ not in town_views]),
+        *grouped("props", props_part),
+        *grouped("signals", signal_part),
+        *grouped("ground", ground_part),
+        *grouped(
+            "ground",
+            [f"probe steep {steep_x:.0f} {steep_y:.0f} {ground(steep_x, steep_y) + 6:.0f}"],
+        ),
+        *grouped(
+            "zones",
+            mapextras.zone_shots(zone_plan, ground_bilinear) if zone_plan is not None else (),
+        ),
+        *grouped(
+            "airfield",
+            mapextras.airfield_shots(air_grade, ground_bilinear) if air_grade is not None else (),
+        ),
+        *grouped(
+            "parked",
+            mapextras.parked_shots(parking_plan, ground_bilinear)
+            if parking_plan is not None
+            else (),
+        ),
+        *grouped(
+            "restart",
+            mapextras.parked_restart_shots(parking_plan, ground_bilinear)
+            if parking_plan is not None
+            else (),
+        ),
     ]
-    SHOTS.write_text("\n".join(shots) + "\n", encoding="ascii", newline="\n")
+    chosen = [line for group, line in all_shots if group in wanted_shots]
+    header = (
+        "# name x y z lookx looky lookz [wait_ms]   |   probe name x y z   |   commands; "
+        f"groups {','.join(g for g in SHOT_GROUPS if g in wanted_shots)}"
+    )
+    SHOTS.write_text("\n".join([header, *chosen]) + "\n", encoding="ascii", newline="\n")
+    counts = {}
+    for group, _ in all_shots:
+        counts[group] = counts.get(group, 0) + 1
+    shot_note = f"shots: {len(chosen)} lines written; available by group {counts}"
     places = play_places(heights, road_graph, building_set, prop_features)
+    places += mapextras.extra_places(parking_plan, air_grade)
     (OUT / PLACES_FILE).write_text("\n".join(places) + "\n", encoding="ascii", newline="\n")
 
     print(f"Wrote {OUT} and {SHOTS}")
@@ -1443,6 +1645,10 @@ def main() -> int:
             "limit 65535 vertices and faces per model"
         )
     print(path_note)
+    print(air_note)
+    print(zone_note)
+    print(parked_note)
+    print(shot_note)
     print(
         f"{len(stock)} stock gta.dat lines kept; "
         f"far clip {args.far_clip:g}; start {start[0]:.0f}, {start[1]:.0f}, {start[2]:.1f}; "

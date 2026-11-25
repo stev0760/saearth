@@ -45,7 +45,7 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -123,7 +123,9 @@ COARSER = (1, 2, 3, 4, 5, 6, 8, 10, 12)
 MIN_PATCH_CELLS = 8
 """Patches under this many 50 m cells (2 ha) are folded into a neighbour."""
 MIN_NAMED_CELLS = 8
-"""Named areas covering fewer cells are dropped (their name would only flash by)."""
+"""Named areas covering fewer cells are dropped (their name would only flash by). The
+default of ``build_zones(min_named_cells=...)``; a named area that meets the minimum is
+also kept through folding and grid coarsening (see ``_fold_small``, ``_coarsen``)."""
 WATER_COVER = 0.5
 """A cell is water when at least this share of it is water."""
 Z_MIN = -500
@@ -836,14 +838,25 @@ def _components(labels: I32, connect8: bool = False) -> tuple[I32, int]:
     return comp, count
 
 
-def _fold_small(labels: I32, min_cells: int) -> I32:
+def _fold_small(
+    labels: I32, min_cells: int, keep: frozenset[int] = frozenset(), keep_cells: int = 1
+) -> I32:
     """Fold patches under ``min_cells`` into the neighbouring label they share most
-    border with (ties: the lower label). Repeats until no small patch is left."""
+    border with (ties: the lower label). Repeats until no small patch is left. Patches
+    of a label in ``keep`` are folded only when under ``keep_cells``."""
     out = labels.copy()
     for _ in range(50):
         comp, count = _components(out)
         sizes = np.bincount(comp.ravel(), minlength=count)
-        small = [k for k in range(count) if sizes[k] < min_cells]
+        first = np.zeros(count, dtype=np.int64)
+        flat = comp.ravel()
+        first[flat[::-1]] = np.arange(flat.size)[::-1]
+        lab_of = out.ravel()[first]
+        small = [
+            k
+            for k in range(count)
+            if sizes[k] < (keep_cells if int(lab_of[k]) in keep else min_cells)
+        ]
         if not small:
             break
         changed = False
@@ -897,17 +910,122 @@ def _rectangles(labels: I32) -> list[tuple[int, int, int, int, int]]:
     return out
 
 
-def _coarsen(labels: I32, k: int) -> I32:
-    """Majority label of each k x k block (ties: the lower label)."""
+def _box_size(box: tuple[int, int, int, int, int]) -> int:
+    _, r0, c0, r1, c1 = box
+    return (r1 - r0 + 1) + (c1 - c0 + 1)
+
+
+def _winners(boxes: Sequence[tuple[int, int, int, int, int]], shape: tuple[int, int]) -> I32:
+    """The label the game shows in each cell: of the boxes holding the cell centre, the
+    one with the smallest width plus height, the earlier of two the same size
+    (``CTheZones::FindSmallestZoneForPosition``). -1 where no box holds the cell."""
+    out = np.full(shape, -1, dtype=np.int32)
+    best = np.full(shape, np.iinfo(np.int32).max, dtype=np.int64)
+    for box in boxes:
+        lab, r0, c0, r1, c1 = box
+        size = _box_size(box)
+        view = best[r0 : r1 + 1, c0 : c1 + 1]
+        better = size < view
+        view[better] = size
+        out[r0 : r1 + 1, c0 : c1 + 1][better] = lab
+    return out
+
+
+def _cut(mask: B) -> list[tuple[int, int, int, int]]:
+    """Rectangles (row0, col0, row1, col1) tiling ``mask``: the row-wise or the
+    column-wise greedy cut of ``_rectangles``, whichever needs fewer."""
+    lab = np.where(mask, 1, 0).astype(np.int32)
+    rows = [(r0, c0, r1, c1) for v, r0, c0, r1, c1 in _rectangles(lab) if v == 1]
+    cols = [(r0, c0, r1, c1) for v, c0, r0, c1, r1 in _rectangles(lab.T) if v == 1]
+    return cols if len(cols) < len(rows) else rows
+
+
+def _nested_cover(labels: I32) -> list[tuple[int, int, int, int, int]]:
+    """Boxes (label, row0, col0, row1, col1) that give ``labels`` under the game's
+    smallest-box rule, using nesting: a patch is cut with its holes filled (the boxes
+    lie under the smaller boxes of what it encloses), which needs far fewer boxes than
+    cutting round every enclosed patch. The result is checked cell by cell; a patch
+    whose filled boxes would win over something it encloses is cut exactly instead,
+    until every cell shows its own label. Boxes are listed smallest first."""
+    comp, count = _components(labels)
+    exact: set[int] = set()
+    filled: dict[int, B] = {}
+    for k in range(count):
+        cells = comp == k
+        ys, xs = np.nonzero(cells)
+        r0, r1, c0, c1 = ys.min(), ys.max(), xs.min(), xs.max()
+        sub = cells[r0 : r1 + 1, c0 : c1 + 1]
+        # Holes: cells of the bounding box not reachable from outside it.
+        pad = np.pad(~sub, 1, constant_values=True)
+        seen = np.zeros(pad.shape, dtype=bool)
+        stack = [(0, 0)]
+        seen[0, 0] = True
+        while stack:
+            y, x = stack.pop()
+            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                yy, xx = y + dy, x + dx
+                if (
+                    0 <= yy < pad.shape[0]
+                    and 0 <= xx < pad.shape[1]
+                    and pad[yy, xx]
+                    and not seen[yy, xx]
+                ):
+                    seen[yy, xx] = True
+                    stack.append((yy, xx))
+        full = np.zeros(labels.shape, dtype=bool)
+        full[r0 : r1 + 1, c0 : c1 + 1] = sub | ~seen[1:-1, 1:-1]
+        filled[k] = full
+    lab_of = {k: int(labels[comp == k].flat[0]) for k in range(count)}
+    for _ in range(count + 1):
+        boxes: list[tuple[int, int, int, int, int, int]] = []  # + owning component
+        for k in range(count):
+            mask = (comp == k) if k in exact else filled[k]
+            for r0, c0, r1, c1 in _cut(mask):
+                boxes.append((lab_of[k], r0, c0, r1, c1, k))
+        boxes.sort(key=lambda b: (_box_size(b[:5]), b[1], b[2], b[5]))
+        win = np.full(labels.shape, -1, dtype=np.int32)
+        best = np.full(labels.shape, np.iinfo(np.int32).max, dtype=np.int64)
+        for b in boxes:
+            _, r0, c0, r1, c1, k = b
+            size = _box_size(b[:5])
+            view = best[r0 : r1 + 1, c0 : c1 + 1]
+            better = size < view
+            view[better] = size
+            win[r0 : r1 + 1, c0 : c1 + 1][better] = k
+        wrong = win != comp
+        if not wrong.any():
+            return [b[:5] for b in boxes]
+        exact |= {int(k) for k in np.unique(win[wrong])}
+    raise AssertionError("nested cover did not converge")  # pragma: no cover
+
+
+NAMED_BLOCK_SHARE = 0.5
+"""When the grid is coarsened, a kept (named) label takes a block it covers at least
+this share of, so a small park is not outvoted by the streets round it. (Lock Haven,
+100 m grid: 0.5 kept one more name than 0.25 with fewer boxes; 0.25 let parks eat
+into a narrow creek.)"""
+
+
+def _coarsen(labels: I32, k: int, keep: frozenset[int] = frozenset()) -> I32:
+    """Majority label of each k x k block (ties: the lower label). A label in ``keep``
+    covering at least ``NAMED_BLOCK_SHARE`` of a block takes it (the largest such,
+    ties: the lower label)."""
     if k == 1:
         return labels
     n = labels.shape[0] // k
     blocks = labels[: n * k, : n * k].reshape(n, k, n, k).transpose(0, 2, 1, 3).reshape(n, n, -1)
     out = np.empty((n, n), dtype=np.int32)
+    need = NAMED_BLOCK_SHARE * k * k
     for r in range(n):
         for c in range(n):
             vals, counts = np.unique(blocks[r, c], return_counts=True)
-            out[r, c] = int(vals[np.argmax(counts)])
+            pick = int(vals[np.argmax(counts)])
+            if keep:
+                best = -1
+                for v, cnt in zip(vals.tolist(), counts.tolist(), strict=True):
+                    if v in keep and cnt >= need and (best < 0 or cnt > best):
+                        best, pick = cnt, v
+            out[r, c] = pick
     return out
 
 
@@ -922,6 +1040,8 @@ def build_zones(
     label_prefix: str = "SZ",
     key_prefix: str = "SN",
     protected_names: bool = False,
+    min_named_cells: int = MIN_NAMED_CELLS,
+    nested: bool = True,
 ) -> ZonePlan:
     """Divide the extent into named, typed boxes (see the module docstring).
 
@@ -931,7 +1051,13 @@ def build_zones(
     both at most 7 characters. With ``protected_names`` protected areas (state forests,
     nature reserves) name the land they cover over townships; off by default because
     their ragged outlines cost many boxes (Lock Haven: the grid falls from 100 m to
-    150 m to fit)."""
+    150 m to fit). ``min_named_cells`` is the smallest named area (in 50 m cells, so 4
+    is one hectare) that gets a zone; one that does is kept through folding and
+    coarsening. With ``nested`` (the default) boxes may lie inside larger ones and the
+    game's smallest-box rule decides (``_nested_cover``); without it they tile the core
+    with no overlap."""
+    if min_named_cells < 1:
+        raise ValueError(f"min_named_cells must be at least 1, got {min_named_cells}")
     if not 1 <= budget <= MAX_ZONES:
         raise ValueError(f"budget must be 1..{MAX_ZONES}, got {budget}")
     for prefix in (label_prefix, key_prefix):
@@ -1059,12 +1185,14 @@ def build_zones(
     # Named areas.
     named = [a for a in places.areas if a.layer == "named"]
     pop_override: dict[int, str] = {}
+    named_ids: set[int] = set()
     for area in sorted(named, key=lambda a: (-a.area_m2, a.id)):
         m = mask_of(area)
-        if int(m.sum()) < MIN_NAMED_CELLS:
-            dropped.append((area.id, f"named area under {MIN_NAMED_CELLS} cells"))
+        if int(m.sum()) < min_named_cells:
+            dropped.append((area.id, f"named area under {min_named_cells} cells"))
             continue
         d = district(f"zone:{area.id}", area.display, area.name, area.category, (area.id,))
+        named_ids.add(d)
         name_of[m] = d
         if area.kind is not None:
             kind[m] = kcode[area.kind]
@@ -1074,7 +1202,7 @@ def build_zones(
         if p.category == "aerodrome" and _inside(grid, p.x, p.y):
             dist = np.maximum(np.abs(gx - p.x), np.abs(gy - p.y))
             sel = (dist <= 300.0) & (kind == kcode["countryside"])
-            if int(sel.sum()) >= MIN_NAMED_CELLS:
+            if int(sel.sum()) >= min_named_cells:
                 d = district(f"zone:{p.id}", p.display, p.name, p.category, (p.id,))
                 name_of[sel] = d
 
@@ -1096,16 +1224,25 @@ def build_zones(
     combo = name_of.astype(np.int64) * len(KINDS) + kind
     uniq, inverse = np.unique(combo, return_inverse=True)
     labels = inverse.reshape(n, n).astype(np.int32)
-    labels = _fold_small(labels, MIN_PATCH_CELLS)
+    # Labels of named areas: folded only below the named minimum, never outvoted when
+    # the grid is coarsened while they still cover a fair share of a block.
+    keep = frozenset(i for i, v in enumerate(uniq.tolist()) if v // len(KINDS) in named_ids)
+    keep_cells = min(min_named_cells, MIN_PATCH_CELLS)
+    labels = _fold_small(labels, MIN_PATCH_CELLS, keep, keep_cells)
     chosen: list[tuple[int, int, int, int, int]] = []
     factor = 1
     for factor in COARSER:
         if n % factor:
             continue
-        grid_labels = labels if factor == 1 else _fold_small(_coarsen(labels, factor), 2)
-        by_rows = _rectangles(grid_labels)
-        by_cols = [(lab, r0, c0, r1, c1) for lab, c0, r0, c1, r1 in _rectangles(grid_labels.T)]
-        chosen = by_cols if len(by_cols) < len(by_rows) else by_rows
+        grid_labels = (
+            labels if factor == 1 else _fold_small(_coarsen(labels, factor, keep), 2, keep, 1)
+        )
+        if nested:
+            chosen = _nested_cover(grid_labels)
+        else:
+            by_rows = _rectangles(grid_labels)
+            by_cols = [(lab, r0, c0, r1, c1) for lab, c0, r0, c1, r1 in _rectangles(grid_labels.T)]
+            chosen = by_cols if len(by_cols) < len(by_rows) else by_rows
         if len(chosen) <= budget:
             break
     else:
@@ -1114,9 +1251,14 @@ def build_zones(
     if factor > 1:
         notes.append(f"grid coarsened to {step:g} m to fit {budget} boxes")
 
-    # Boxes sorted by district, kind and position for a stable file.
+    # Exact tiling: boxes sorted by district, kind and position for a stable file.
+    # Nested: smallest first, in the order the cover was checked in, since of two boxes
+    # the same size holding a point the game takes the earlier.
+    if nested and (_winners(chosen, grid_labels.shape) != grid_labels).any():
+        raise AssertionError("nested zone boxes do not reproduce the labels")
     boxes = []
-    for lab, r0, c0, r1, c1 in chosen:
+    order: dict[tuple[int, str, int, int, int, int], int] = {}
+    for j, (lab, r0, c0, r1, c1) in enumerate(chosen):
         value = int(uniq[lab])
         d, kind_index = divmod(value, len(KINDS))
         x1 = round(lo + c0 * step)
@@ -1126,6 +1268,7 @@ def build_zones(
         if x1 <= lo and x2 >= hi and y1 <= lo and y2 >= hi:
             x2 -= 1  # must be smaller than the game's whole-map zone to win
         boxes.append((d, KINDS[kind_index], x1, y1, x2, y2))
+        order[boxes[-1]] = j
     used = sorted({b[0] for b in boxes}, key=lambda d: districts[d].id)
     # One text key per display name: boxes of two districts with the same name (two
     # pieces of one river) then read as one place and the name is not shown again.
@@ -1137,7 +1280,10 @@ def build_zones(
     keyed: dict[int, District] = {}
     for d in used:
         keyed[d] = replace(districts[d], text_key=key_of[districts[d].name])
-    boxes.sort(key=lambda b: (districts[b[0]].id, b[1], b[3], b[2]))
+    if nested:
+        boxes.sort(key=lambda b: ((b[4] - b[2]) + (b[5] - b[3]), order[b]))
+    else:
+        boxes.sort(key=lambda b: (districts[b[0]].id, b[1], b[3], b[2]))
     zones: list[Zone] = []
     width = max(3, 7 - len(label_prefix))
     for i, (d, box_kind, x1, y1, x2, y2) in enumerate(boxes, start=1):
@@ -1178,6 +1324,47 @@ def build_zones(
         notes=tuple(notes),
         stats=stats,
     )
+
+
+MIN_NAMED_CHOICES = (2, 3, 4, 5, 6, 8)
+"""Named-area minimums ``choose_min_named_cells`` tries (50 m cells: 0.5 to 2 ha)."""
+
+
+@dataclass(frozen=True)
+class NamedSweep:
+    """One tried minimum: boxes, grid and display names it gave."""
+
+    min_named_cells: int
+    boxes: int
+    cell_m: float
+    names: tuple[str, ...]
+
+
+def choose_min_named_cells(
+    places: PlaceFeatures,
+    land: Sequence[LandArea] = (),
+    water: Sequence[WaterArea] = (),
+    *,
+    choices: Sequence[int] = MIN_NAMED_CHOICES,
+    budget: int = DEFAULT_BUDGET,
+    **kwargs: Any,
+) -> tuple[ZonePlan, tuple[NamedSweep, ...]]:
+    """The plan with the smallest named-area minimum in ``choices`` that fits
+    ``budget`` boxes on the grid the largest minimum gets (a coarser grid would lose
+    more names than a small park gains). Of minimums that give the same names the
+    larger is kept (fewer boxes). Returns the plan and every try, for the report.
+    Other keywords go to ``build_zones``."""
+    tries: list[tuple[ZonePlan, NamedSweep]] = []
+    for m in sorted(set(choices), reverse=True):
+        plan = build_zones(places, land, water, budget=budget, min_named_cells=m, **kwargs)
+        names = tuple(sorted({d.name for d in plan.districts}))
+        tries.append((plan, NamedSweep(m, len(plan.zones), plan.cell_m, names)))
+    finest = tries[0][1].cell_m
+    best = tries[0]
+    for plan, sweep in tries[1:]:
+        if sweep.cell_m <= finest and len(sweep.names) > len(best[1].names):
+            best = (plan, sweep)
+    return best[0], tuple(t[1] for t in tries)
 
 
 def _ring_area(rings: Sequence[F64]) -> float:

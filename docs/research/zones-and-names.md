@@ -248,7 +248,7 @@ invented (Downtown Lock Haven); 18 named areas under 2 ha dropped (among them Tr
 Veterans Park, Hammermill Park, Lock Haven Memorial Park, Robb Elementary School, the
 YMCA and William McCollum Field).
 
-## 8. Integration note (for the build script; not wired in yet)
+## 8. Integration note (wired in: `realterrain.py --zones`, see `spikes/12-zones-parked-airfield.md`)
 
 In `tools/spikes/realterrain.py`, after the props features and water bodies exist
 (`prop_features` is the `generate.props.build_prop_features` result, `water_build` the

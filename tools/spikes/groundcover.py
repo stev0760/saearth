@@ -43,8 +43,11 @@ RING_CANOPY_LIFT_M = 12.0
 CANOPY_COLOUR = (50, 90, 50)  # realterrain.FOREST, before BRIGHTNESS
 
 
-def surface_grid(heights, spacing, prop_features, road_graph, building_set, water, install):
-    """Surface class per terrain cell from whatever layers were built."""
+def surface_grid(
+    heights, spacing, prop_features, road_graph, building_set, water, install, paved_rings=()
+):
+    """Surface class per terrain cell from whatever layers were built. ``paved_rings``
+    are more paved ground (the airfield's paved strips and aprons)."""
     forest = None
     if prop_features is not None:
         forest = gprops.forest_weight(prop_features, ORIGIN, spacing, heights.shape)
@@ -60,6 +63,7 @@ def surface_grid(heights, spacing, prop_features, road_graph, building_set, wate
         graph=road_graph,
         building_rings=rings,
         bed=None if water is None else water.bed,
+        paved_rings=paved_rings,
     )
     grid = gsurfaces.classify_surfaces(heights, spacing, layers)
     problems = gsurfaces.check_surface_names(read_surface_names(Path(install)))

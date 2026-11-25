@@ -26,7 +26,14 @@ adjuster and no Sanny Builder, as:
   traffic stops at the lights on red.
 - ground surface types on the terrain collision, so the game scatters grass
   (`--surfaces`, needs the runtime plugin), and tree crowns in the long-range
-  stand-ins (`--tree-lods`).
+  stand-ins (`--tree-lods`);
+- zones and place names from map data (`--zones`): 340 nested boxes, 44 names on
+  screen, "Lock Haven" as the whole-map name, no stock zone name anywhere in the core;
+- parked vehicles (`--parked`): 450 generators made by the script at every new game
+  (cars in car parks, Dodos on the apron, fire engines, police cars, ambulances, a
+  helicopter on the hospital pad, a dinghy at the slipway);
+- the airfield as flat paved ground (runway, taxiways, apron; grass runway graded
+  only), drivable.
 
 All of it was built and checked through an unattended, muted test harness that starts
 the game, takes pictures and reports crashes.
@@ -50,7 +57,12 @@ the game, takes pictures and reports crashes.
 - Moving map assembly out of `tools/spikes/realterrain.py` into the engine, with the
   override log replayed, preflight checks and proper errors.
 - Facade and ground textures; everything is vertex colour today.
-- Zones, place names, population types, radar tiles, timecyc presets.
+- Radar tiles, timecyc presets. Zone names cannot be edited yet: they are to be
+  hand-editable in the wizard later, keyed on the stable district ID
+  (`zone:osm:relation/...`); historic or nostalgic naming is a wizard job too.
+- Population: stock GTA population behaviour is kept by default (stock population
+  types per zone, stock popcycle, including the night-time street life); a calmer
+  population would only ever be an optional setting.
 - Shops and interiors (spike 3 has not been run), missions, gang territory.
 - Editor, previews, suitability report.
 - The switch from Overpass to Overture and our own tag files (decision 0008).
@@ -91,10 +103,10 @@ Details and evidence are in the linked documents.
 - Widening roads to the game's lanes makes close carriageways overlap (unconnected
   pairs 195 to 533, crossings included); split one-way pairs a few metres apart need
   a rule. (`spikes/10`)
-- With wider roads, 10 traffic lights would stand on a footpath and are not placed
-  (56 lights for 66 lit approaches, 62 before). With `--roads` the shot list now runs
-  past the harness's 300 s timeout and loses the grass and woods shots at its end.
-  (`spikes/10`)
+- Traffic lights: a light now tries the other kerb, further back and the far side
+  before giving up, and an approach without a light is left unlit in the path files
+  too: 61 lights for 61 lit approaches (4 approaches unlit). The shot list is split
+  into groups (`--shots`) and the harness timeout follows from it. (`spikes/12`)
 - The game has no stop-sign model. (`spikes/07-props.md`)
 - Ground surfaces scatter grass, but no procedural trees appear in woods; long-range
   tree crowns are stylised pyramids and end with the tile stand-ins at 1500 m.
@@ -134,6 +146,9 @@ Details and evidence are in the linked documents.
 - Each respawn moves the clock on 12 hours (stock behaviour, confirmed in game).
 - For play-testing, the plugin now has teleport (F7/F6) and report (F8) keys
   (`plugin/README.md`).
+- Zones, parked vehicles and the airfield were added after this session and checked
+  unattended in game (`spikes/12-zones-parked-airfield.md`). Car parks are still drawn
+  as grass; a paved surface for them is next.
 
 ## Decisions made
 
@@ -152,7 +167,7 @@ name; a legal read on the map-data licence before any release.
 ## Next steps, in order
 
 1. Facade textures and regional roof styles on generated buildings.
-2. Zones, place names and population types; radar.
+2. Radar; paved car parks; zone name editing in the wizard.
 3. Move map assembly into the engine's build stage.
 4. A second, different place.
 
@@ -167,6 +182,24 @@ name; a legal read on the map-data licence before any release.
   `research/road-width-and-markings.md`.
 - A dense big-city district as a stress test of object, path and draw-distance limits.
 
+## The owner's vision for later stages (2026-11-24)
+
+- After generation the tool scans the map for candidate spots (shops, Pay 'n' Spray,
+  safe houses, save points) and the user chooses, moves, adds or removes them in the
+  wizard. Whole stock assets (a shop building with its door and interior) may be
+  transplanted from the user's own game files.
+- Reuse as much of the base game as possible: purchasable safe houses, gang
+  territories per zone, stock vehicle jobs. A light "story" layer comes after.
+- Missions and activities are the last stage of the pipeline: the mission deck from
+  the design doc, plus collectibles placed by criteria (viewpoints, under bridges,
+  islands, underwater, per-zone share, graded difficulty), seeded from the recipe and
+  hand-adjustable. Prior tools to study: DYOM and CLEO.
+- Detail pass before that: facades and stock assets on buildings, pavements and
+  kerbs, realistic retaining structures where roads stack on hillsides (walls are the
+  accepted placeholder), bridge piers and railings, car parks drawn as paved.
+- The shop-door experiment (spike 3) is the gateway: it shows how much of the base
+  game runs without the story script.
+
 ## Where to find things
 
 | You want | Read |
@@ -177,5 +210,6 @@ name; a legal read on the map-data licence before any release.
 | Engine limits and prior art | `docs/research/prior-art-and-limits.md` |
 | How other projects do roads and buildings | `docs/research/beamng-earth-notes.md`, `docs/research/brick-island-notes.md` |
 | Path file format | `docs/research/path-nodes-format.md` |
+| Zones, place names, parked vehicles | `docs/research/zones-and-names.md`, `docs/research/parked-vehicles.md`, `docs/spikes/12-zones-parked-airfield.md` |
 | What the stock game's models can offer | `docs/research/stock-catalog-survey.md` |
 | Data providers, terms and costs | `docs/research/data-sources-for-production.md` |

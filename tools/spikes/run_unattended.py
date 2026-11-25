@@ -32,6 +32,40 @@ SHOTS_FILE = "saearth-shots.txt"
 SHOTS_FOLDER = "saearth-shots"
 ROOT = Path(__file__).resolve().parents[2]
 
+START_S = 120.0
+"""Start-up to the first shot (load, warm-up), with room to spare."""
+SHOT_S = 5.0
+"""A camera shot or probe: settle frames, the picture and its conversion."""
+COMMAND_S = {"place": 8.0, "newgame": 60.0, "cars": 0.5, "hud": 0.5, "zonescan": 2.0, "gens": 0.5}
+"""Commands that do not say how long they take; others take 1 s plus their own time."""
+
+
+def shots_timeout(path: Path) -> float:
+    """Seconds to allow for a shot list: start-up, then per line its own time (hold,
+    kill and arrest give seconds, wait gives milliseconds) plus some slack."""
+    total = START_S
+    for raw in path.read_text(encoding="latin-1").splitlines():
+        fields = raw.split()
+        if not fields or fields[0].startswith("#"):
+            continue
+        word = fields[0]
+        if word in ("hold",) and len(fields) >= 6:
+            total += float(fields[5]) + 6.0
+        elif word in ("kill", "arrest") and len(fields) >= 3:
+            total += float(fields[2]) + 8.0
+        elif word == "wait" and len(fields) >= 2:
+            total += float(fields[1]) / 1000.0 + 1.0
+        elif word == "place" and len(fields) >= 2 and fields[1] == "all":
+            total += 12 * COMMAND_S["place"]
+        elif word in COMMAND_S:
+            total += COMMAND_S[word]
+        elif word in ("vehicle", "leave", "stat", "wanted", "report"):
+            total += 2.0
+        else:
+            wait_ms = float(fields[7]) if word != "probe" and len(fields) >= 8 else 0.0
+            total += SHOT_S + wait_ms / 1000.0
+    return total
+
 
 def focus(pid: int) -> None:
     """The game idles until its window is in the foreground, so put it there."""
@@ -53,13 +87,29 @@ def to_png(bitmap: Path, picture: Path) -> None:
     subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True)
 
 
+def read_log(log: Path) -> str:
+    """The log text, or "" while it is missing or the game holds it locked."""
+    try:
+        return log.read_text(encoding="latin-1") if log.exists() else ""
+    except OSError:
+        return ""
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--timeout", type=float, default=150.0, help="give up after this long")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="give up after this long (default: 150 s, or from the shot list with --shots)",
+    )
     parser.add_argument("--hold", type=float, default=8.0, help="stay in game this long")
     parser.add_argument("--shots", type=Path, help="shot list file")
     parser.add_argument("--label", default="run", help="folder name under local/shots/")
     args = parser.parse_args()
+    if args.timeout is None:
+        args.timeout = shots_timeout(args.shots) if args.shots else 150.0
+        print(f"timeout {args.timeout:.0f} s")
 
     copy = Path(os.environ["SAEARTH_WORK_COPY"])
     if not (copy / MARKER).is_file():
@@ -78,7 +128,7 @@ def main() -> int:
     try:
         while time.monotonic() < deadline:
             time.sleep(0.5)
-            text = log.read_text(encoding="latin-1") if log.exists() else ""
+            text = read_log(log)
             if "FAULT" in text:
                 outcome = "fault"
                 time.sleep(2.0)
@@ -93,7 +143,7 @@ def main() -> int:
                 continue
             if IN_GAME in text:
                 time.sleep(args.hold)
-                text = log.read_text(encoding="latin-1")
+                text = read_log(log)
                 outcome = "fault in game" if "FAULT" in text else "in game"
                 break
     finally:

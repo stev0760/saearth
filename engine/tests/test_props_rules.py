@@ -535,3 +535,65 @@ def test_jitter_and_model_choice_are_hashes_of_stable_ids() -> None:
     assert gp._h("a", 1) == gp._h("a", 1) != gp._h("a", 2)
     chosen = models().pick("street_tree", "street_trees/e/l0")
     assert chosen is not None and chosen == models().pick("street_tree", "street_trees/e/l0")
+
+
+def test_signal_moves_to_the_other_kerb_when_the_usual_side_is_a_footpath() -> None:
+    feats = features([PropPoint("osm:node/9", "traffic_signals", 2.0, 1.0, ())])
+    g = crossroads()
+    walk = edge("fw", "f1", "f2", [(-80.0, -5.2), (-3.0, -5.2)], "footway", 2.0, mode="pedestrian")
+    g = graph(*g.edges, walk)
+    plan = decide(feats, g, rules=only("signals"))
+    lights = {p.id.rsplit("/", 1)[1]: p for p in plan.placements}
+    assert set(lights) == {"w", "e", "s", "n"}
+    w = lights["w"]
+    assert not (w.x < -3.0 and abs(w.y + 5.2) < 2.0)  # not on the footway
+    phases = {e: ph for _, e, ph in plan.signal_phases}
+    assert gp.light_phase(w) == phases["w"]
+    assert any(
+        k.startswith("signals:placed ") and k != "signals:placed near" for k in plan.rejected
+    )
+
+
+def test_approach_without_a_legal_light_is_left_unlit() -> None:
+    feats = features([PropPoint("osm:node/9", "traffic_signals", 2.0, 1.0, ())])
+    blocks = [
+        house("osm:way/80", -30.0, -5.0, 52.0, 3.0),  # usual side of the west approach
+        house("osm:way/81", -30.0, 5.0, 52.0, 3.0),  # its other kerb
+        house("osm:way/82", 30.0, -5.0, 52.0, 3.0),  # its far side
+    ]
+    plan = decide(feats, crossroads(), buildings=blocks, rules=only("signals"))
+    lit = {e for _, e, _ in plan.signal_phases}
+    placed = {p.id.rsplit("/", 1)[1] for p in plan.placements}
+    assert "w" not in placed and "w" not in lit
+    assert lit == placed and lit
+    assert plan.rejected.get("signals:no legal spot", 0) >= 1
+    assert any("left unlit" in n for n in plan.notes)
+
+
+def test_signal_keeps_clear_of_a_close_parallel_carriageway() -> None:
+    # A one-way pair: the light of the left carriageway must not stand in the narrow
+    # strip between the two (it would be between two queues).
+    feats = features([PropPoint("osm:node/9", "traffic_signals", 0.0, 0.0, ())])
+    cross = edge("x", "xa", "xb", [(-6.0, -100.0), (-6.0, 100.0)], "secondary", 8.0)
+    a = edge("a", "a0", "ja", [(-100.0, 2.6), (-6.0, 2.6)], "secondary", 3.0, oneway=True)
+    b = edge("b", "jb", "b0", [(-6.0, -2.6), (-100.0, -2.6)], "secondary", 3.0, oneway=True)
+    nodes = {
+        "xa": RoadNode("xa", -6.0, -100.0),
+        "xb": RoadNode("xb", -6.0, 100.0),
+        "a0": RoadNode("a0", -100.0, 2.6),
+        "ja": RoadNode("ja", -6.0, 2.6),
+        "jb": RoadNode("jb", -6.0, -2.6),
+        "b0": RoadNode("b0", -100.0, -2.6),
+    }
+    # Split the crossing road at both junctions.
+    x1 = edge("x1", "xa", "jb", [(-6.0, -100.0), (-6.0, -2.6)], "secondary", 8.0)
+    x2 = edge("x2", "jb", "ja", [(-6.0, -2.6), (-6.0, 2.6)], "secondary", 8.0)
+    x3 = edge("x3", "ja", "xb", [(-6.0, 2.6), (-6.0, 100.0)], "secondary", 8.0)
+    del cross
+    g = RoadGraph(tuple(nodes.values()), (a, b, x1, x2, x3))
+    feats = features([PropPoint("osm:node/9", "traffic_signals", -6.0, 2.6, ())])
+    plan = decide(feats, g, rules=only("signals"))
+    for p in plan.placements:
+        if p.id.endswith("/a"):
+            # Right of eastbound traffic on a is toward b: the strip between is 2.2 m.
+            assert not (-1.1 < p.y < 1.1 and p.x < -6.0)

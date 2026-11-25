@@ -99,6 +99,15 @@ Then build, install, run unattended and collect pictures in one step:
         --lod-tiles "$(cat local/spikes/lod-tiles.txt)" \
         --ring-km 20 --far-clip 22000 --roads --water --buildings
 
+More layers: `--props --surfaces --tree-lods` (trees, street furniture, ground
+surfaces, distant crowns), `--zones` (zone boxes, place names in a ModLoader `.fxt`,
+population types in the script), `--parked` (parked-vehicle generators in
+`parked.ipl`; implies `--airfield`, runways, taxiways and aprons as flat paved ground).
+`--shots core,zones,parked,...` picks the shot groups (default `core`; `all` for every
+group: core, far, roads, drape, water, buildings, props, signals, ground, zones,
+airfield, parked, restart); the harness timeout follows from the list. The build log
+is kept in `local/spikes/realterrain.build.txt`.
+
 `local/spikes/lod-tiles.txt` lists every tile index except 552 (a known problem: see
 `docs/spikes/03-real-terrain.md`). Create it with:
 
@@ -110,7 +119,8 @@ Pictures land in `local/shots/my-run/`. To play it yourself afterwards:
 
 and start a New Game. Saved games do not carry over between builds. Places for the
 teleport keys: spawn, downtown, university, west_of_university, jay_street_bridge,
-highway, the four corners (300 m in), and wooded_hilltop.
+highway, the four corners (300 m in), wooded_hilltop, and with `--parked` apron,
+runway_end, car_park, fire_station, slipway, helipad, police and ambulance.
 
 The first build downloads elevation and map data into `local/library/cache`. The map
 data comes from the public Overpass service, which is often busy; later builds read

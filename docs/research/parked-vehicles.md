@@ -77,22 +77,13 @@ These rules come from the reversed code (`CCarGenerator::Process`, `DoInternalPr
   (`CCarCtrl::NumParkedCars`). A town built only from plain generators would show
   about five cars.
 - **Blockage.** No spawn happens while another vehicle or a pedestrian lies within the
-  sum of the two bounding radii. Buildings and objects are not checked. The radii
-  measured on stock models are:
-
-  | Vehicle | Radius |
-  |---|---|
-  | Saloons (premier, sentinel) | 2.8 m |
-  | Pickups | 2.7 m |
-  | Tractor | 2.0 m |
-  | Ambulance | 3.9 m |
-  | Fire truck | 4.2 m |
-  | Dodo | 6.6 m |
-  | Dinghy | 2.6 m |
-  | Reefer | 6.0 m |
-
-  Two saloons in neighbouring 2.7 m bays therefore block each other. A blocked
-  generator retries once the player has left and come back.
+  sum of the two bounding radii. Buildings and objects are not checked. The radius is
+  the bounding sphere of the model's collision (embedded in each vehicle `.dff`): a
+  saloon's is a little under 3 m, a fire engine's about 4 m and a Dodo's over 6 m, so
+  two saloons in neighbouring 2.7 m bays block each other. The stage reads the radii
+  from the user's install at build time (`vehicles.read_vehicle_sizes`); no measured
+  value is kept in the repo. A blocked generator retries once the player has left and
+  come back.
 - **Random model (-1).**
   - The generator takes a car from the zone's current list of suitable loaded models
     (`CPopulation::m_AppropriateLoadedCars`, driven by popcycle.dat and the zone type).
@@ -186,14 +177,15 @@ There are two sturdier routes. Neither is built yet.
   - Ordinary parking has no force spawn, so cars do not pop in beside the player.
 - **Special places** use flags 3, as stock does for its Dodos, with alarm 0 and lock 0.
   They cover aircraft, helicopters, boats, emergency vehicles and farm vehicles.
-- **Spacing.** Generators are kept apart by the sum of their radii; the random-car
-  radius is taken as 2.9 m.
-  - The radii and box sizes in `generate/vehicles.py` were measured from the install's
-    vehicle models. The task asked for names and ids only. These are a few numbers per
-    model, not model data, but if the owner prefers, the stage can read them from the
-    install at build time instead, from the embedded collision of each vehicle `.dff`
-    in gta3.img. In a lot this leaves about one car in three bays. Lots
-  look used, not full, as stock car parks do.
+- **Spacing.** Generators are kept apart by the sum of their radii; the random car
+  takes our own estimate of 3.0 m (`vehicles.RANDOM_CAR_SIZE`).
+  - The table in `generate/vehicles.py` holds names, ids, kinds and weights only.
+    Radii and half sizes are read at build time from the user's install: the bounds of
+    the collision embedded in each vehicle `.dff` in `models/gta3.img`
+    (`read_vehicle_sizes`, read only). A model the install gives no size for takes a
+    round per-kind estimate of our own (`DEFAULT_SIZES`), each a little generous. In a
+    lot this leaves about one car in three bays. Lots look used, not full, as stock car
+    parks do.
 - **Heights.**
   - Ground: z = terrain + 0.5 m, so the game's ray finds the ground.
   - Boats: z = water level.
@@ -270,7 +262,7 @@ the first aircraft at each aerodrome is the `light_aircraft` kind's primary vehi
 the Dodo (id 593). The second and third are picked by weight from Dodo 4, Cropduster
 1, Stuntplane 1, and here both came out as Dodos too.
 
-## Integration note (for the build script; not wired in yet)
+## Integration note (wired in: `realterrain.py --parked`; generators now go in the script by default, see `spikes/12-zones-parked-airfield.md`)
 
 All of the following runs after roads, water, buildings and props have been decided,
 on the final graded height grid.

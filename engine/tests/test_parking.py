@@ -16,10 +16,21 @@ from saearth.fetch.parking import parse_sites_overpass
 from saearth.fetch.props import RawProps
 from saearth.generate import parking as gp
 from saearth.generate._propfeatures import PropArea, PropFeatures
-from saearth.generate.vehicles import VEHICLE_KINDS, check_vehicle_table, read_vehicle_ids
+from saearth.generate.vehicles import (
+    DEFAULT_SIZES,
+    VEHICLE_KINDS,
+    VehicleSize,
+    check_vehicle_table,
+    embedded_collision_size,
+    read_vehicle_ids,
+    read_vehicle_sizes,
+    sized_kinds,
+)
 from saearth.generate.water import Lattice, Patch, WaterBody, WaterBuild
 from saearth.model.coords import LocalFrame
 from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
+from saearth.writers.col import build_col_model
+from saearth.writers.mesh import TriMesh
 from test_props_rules import edge, house
 
 EXTENT = (-400.0, 400.0)
@@ -269,7 +280,7 @@ def test_airfield_gets_a_dodo_on_the_apron() -> None:
     for p in planes:
         assert -60 < p.x < 60 and -30 < p.y < 30
         # Clear of the taxiway (half width plus the margin) and of the hangar.
-        assert p.y - VEHICLE_KINDS["light_aircraft"][0].half_width > -60 + 5.25
+        assert p.y - DEFAULT_SIZES["light_aircraft"].half_width > -60 + 5.25
     _pairwise_ok(tuple(planes))
     # Budget of one: the special place survives, cars would not.
     tiny = gp.decide_parking(
@@ -309,7 +320,7 @@ def test_boat_beside_slipway_stands_in_water() -> None:
     plan = gp.decide_parking(features(), sites, water=water, extent=EXTENT)
     (boat,) = [g for g in plan.generators if g.rule == "boats"]
     assert boat.surface == "water" and boat.model == "dinghy"
-    assert boat.y < -4 - VEHICLE_KINDS["boat"][0].half_length
+    assert boat.y < -4 - DEFAULT_SIZES["boat"].half_length
     assert 180.0 < boat.heading < 360.0  # nose away from the slipway, out on the water
     dry = gp.decide_parking(features(), sites, extent=EXTENT)
     assert not dry.generators and dry.rejected["boats:no water data"] == 1
@@ -386,11 +397,76 @@ def test_vehicle_table_ids_are_valid() -> None:
         assert models, kind
         for m in models:
             assert m.model_id == -1 or 400 <= m.model_id <= 611
-            assert m.radius > 0 and m.half_length > 0 and m.half_width > 0
+        size = DEFAULT_SIZES[kind]
+        assert size.radius > 0 and size.half_length > 0 and size.half_width > 0
     assert VEHICLE_KINDS["light_aircraft"][0].name == "dodo"
+    # No size of any model is stored with the table: defaults are per kind.
+    assert not any(hasattr(m, "radius") for ms in VEHICLE_KINDS.values() for m in ms)
+
+
+def test_sizes_from_the_install_replace_the_defaults() -> None:
+    sized = sized_kinds({"dodo": VehicleSize(1.0, 2.0, 3.0)})
+    dodo = sized["light_aircraft"][0]
+    assert (dodo.radius, dodo.half_length, dodo.half_width) == (1.0, 2.0, 3.0)
+    crop = sized["light_aircraft"][1]
+    assert crop.radius == DEFAULT_SIZES["light_aircraft"].radius
+    assert sized["car"][0].model_id == -1
+
+
+def test_sizes_change_the_spacing() -> None:
+    sites = gp.build_vehicle_sites(overpass(airfield_elements()), FRAME, EXTENT)
+    small = {
+        "dodo": VehicleSize(3.0, 2.5, 3.0),
+        "cropdust": VehicleSize(3.0, 2.5, 3.0),
+        "stunt": VehicleSize(3.0, 2.5, 3.0),
+    }
+    big = gp.decide_parking(features(), sites, extent=EXTENT)
+    many = gp.decide_parking(features(), sites, extent=EXTENT, sizes=small)
+    planes = [g for g in many.generators if g.rule == "airfield"]
+    assert all(g.radius == 3.0 for g in planes)
+    assert len(planes) >= len([g for g in big.generators if g.rule == "airfield"])
+
+
+def _vehicle_dff(chunk_body: bytes) -> bytes:
+    """A fake .dff: some bytes, then the collision plugin chunk."""
+    head = b"\x10\x00\x00\x00" + b"\x00" * 40
+    return (
+        head
+        + (0x0253F2FA).to_bytes(4, "little")
+        + len(chunk_body).to_bytes(4, "little")
+        + (0x1803FFFF).to_bytes(4, "little")
+        + chunk_body
+    )
+
+
+def test_embedded_collision_size_from_a_synthetic_model() -> None:
+    from rwfury import Col
+
+    mesh = TriMesh(
+        positions=[(-1.0, -2.5, 0.0), (1.0, -2.5, 0.0), (1.0, 2.5, 1.0), (-1.0, 2.5, 1.0)],
+        triangles=[(0, 1, 2), (0, 2, 3)],
+    )
+    col = Col()
+    col.models = [build_col_model(mesh, model_name="fakecar")]
+    size = embedded_collision_size(_vehicle_dff(col.to_bytes()))
+    assert size is not None
+    assert size.half_length == pytest.approx(2.5, abs=0.02)
+    assert size.half_width == pytest.approx(1.0, abs=0.02)
+    assert size.radius > 2.5
+    assert embedded_collision_size(b"no chunk here") is None
+    assert embedded_collision_size(_vehicle_dff(b"COL3" + b"\x00" * 4)) is None
+
+
+def test_read_vehicle_sizes_without_an_archive(tmp_path: Path) -> None:
+    assert read_vehicle_sizes(tmp_path, ["dodo"]) == {}
 
 
 def test_real_vehicle_table(sa_install: Path) -> None:
     ids = read_vehicle_ids(sa_install / "data" / "vehicles.ide")
     assert len(ids) == 212
     assert check_vehicle_table(ids) == []
+    names = {m.name for ms in VEHICLE_KINDS.values() for m in ms if m.model_id >= 0}
+    sizes = read_vehicle_sizes(sa_install, names)
+    assert set(sizes) == names
+    for size in sizes.values():
+        assert 0 < size.half_width < size.radius and 0 < size.half_length < 1.5 * size.radius

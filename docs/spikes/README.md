@@ -13,6 +13,7 @@
 | `09-surfaces-and-tree-lods.md` | Ground surface ids for grass scatter; trees seen from far away | Works with a plugin fix; grass yes, procedural trees not seen; crowns in stand-ins |
 | `10-drivable-roads.md` | Roads you can drive on and off; close roads; lanes the game's width; floating pieces | Roads draped on the terrain (edges > 30 cm proud 11.4% to 0.3%); lanes are 5.4 m apart in the exe, roads widened to 8.2 m; floating pieces were canopies, now on posts |
 | `11-play-testing-aids.md` | Teleport and report keys; locked-city stars, respawn, stock restricted zones | Keys work through test commands; no stars with stat 181 = 4; wasted and busted respawn (+12 h); no stars or SAMs in the stock military zones |
+| `12-zones-parked-airfield.md` | Zones and place names; parked vehicles; the airfield as ground; lights without a lamp | Names show, whole map is the town, no stock name left; parked vehicles everywhere, made by the script (a text IPL loses them on a second new game); runway flat and drivable; every lit approach has a light |
 | `rwfury-audit.md` | What does the rwfury library really read and write? | See file; path files now use our own codec |
 | `research-ring-and-shops.md` | Early research for spikes 1 and 3 | Partly superseded by the spikes above |
 

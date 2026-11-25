@@ -20,6 +20,7 @@ from saearth.generate.zones import (
     ZonePlan,
     build_place_features,
     build_zones,
+    choose_min_named_cells,
     fit_name,
     sanitize_name,
     street_names,
@@ -104,24 +105,60 @@ def plan() -> ZonePlan:
     return build_zones(features(), LAND, (river(),))
 
 
+@pytest.fixture(scope="module")
+def tiled() -> ZonePlan:
+    return build_zones(features(), LAND, (river(),), nested=False)
+
+
 def covering(plan: ZonePlan, x: float, y: float) -> list[str]:
     return [z.label for z in plan.zones if z.x1 <= x <= z.x2 and z.y1 <= y <= z.y2]
 
 
-def test_boxes_tile_the_core_without_gaps_or_overlaps(plan: ZonePlan) -> None:
-    total = sum((z.x2 - z.x1) * (z.y2 - z.y1) for z in plan.zones)
+def winner(plan: ZonePlan, x: float, y: float) -> str:
+    """The game's pick: the smallest width plus height, the earlier of two the same."""
+    best = None
+    for z in plan.zones:
+        if z.x1 <= x <= z.x2 and z.y1 <= y <= z.y2:
+            size = (z.x2 - z.x1) + (z.y2 - z.y1)
+            if best is None or size < best[0]:
+                best = (size, z.label)
+    assert best is not None, (x, y)
+    return best[1]
+
+
+def test_tiled_boxes_cover_the_core_without_gaps_or_overlaps(tiled: ZonePlan) -> None:
+    total = sum((z.x2 - z.x1) * (z.y2 - z.y1) for z in tiled.zones)
     assert total == 6000 * 6000
     rng = np.random.default_rng(7)
     for x, y in rng.uniform(-2999, 2999, size=(400, 2)):
         if float(x) % 50 and float(y) % 50:  # off the shared edges
-            assert len(covering(plan, float(x), float(y))) == 1
-    for z in plan.zones:
+            assert len(covering(tiled, float(x), float(y))) == 1
+    for z in tiled.zones:
         # Strictly smaller than the game's own whole-map zone, or it would never win.
         assert (z.x2 - z.x1) + (z.y2 - z.y1) < 12000
 
 
+def test_nested_boxes_show_the_same_places_with_fewer_boxes(
+    plan: ZonePlan, tiled: ZonePlan
+) -> None:
+    assert len(plan.zones) < len(tiled.zones)
+    by_label = {z.label: z for z in plan.zones}
+    by_label_tiled = {z.label: z for z in tiled.zones}
+    rng = np.random.default_rng(11)
+    for x, y in rng.uniform(-2999, 2999, size=(600, 2)):
+        if float(x) % 50 and float(y) % 50:
+            a = by_label[winner(plan, float(x), float(y))]
+            (lab,) = covering(tiled, float(x), float(y))
+            b = by_label_tiled[lab]
+            assert (a.name, a.kind, a.pop_type) == (b.name, b.kind, b.pop_type), (x, y)
+    for z in plan.zones:
+        assert (z.x2 - z.x1) + (z.y2 - z.y1) < 12000
+    sizes = [(z.x2 - z.x1) + (z.y2 - z.y1) for z in plan.zones]
+    assert sizes == sorted(sizes)  # smallest first: the earlier wins a tie in game
+
+
 def name_at(plan: ZonePlan, x: float, y: float) -> tuple[str, str, int]:
-    (label,) = covering(plan, x, y)
+    label = winner(plan, x, y)
     z = next(z for z in plan.zones if z.label == label)
     return z.name, z.kind, z.pop_type
 
@@ -183,8 +220,29 @@ def test_deterministic(plan: ZonePlan) -> None:
     assert again.districts == plan.districts
 
 
+def test_small_named_areas_with_a_lower_minimum() -> None:
+    low = build_zones(features(), LAND, (river(),), min_named_cells=1)
+    assert "Tiny Park" in {d.name for d in low.districts}
+    assert name_at(low, 30, 1030)[0] == "Tiny Park"
+    with pytest.raises(ValueError):
+        build_zones(features(), min_named_cells=0)
+
+
+def test_choose_min_named_cells_takes_the_most_names_that_fit() -> None:
+    chosen, tries = choose_min_named_cells(features(), LAND, (river(),), choices=(1, 8))
+    assert [t.min_named_cells for t in tries] == [8, 1]
+    assert "Tiny Park" in {d.name for d in chosen.districts}
+    assert "Tiny Park" not in tries[0].names
+    # Too tight a budget for the smaller minimum on the same grid: the larger is kept.
+    tight, tries = choose_min_named_cells(
+        features(), LAND, (river(),), choices=(1, 8), budget=len(tries[0].names) + 3
+    )
+    assert all(t.boxes <= len(tries[0].names) + 3 for t in tries)
+    assert tight.districts
+
+
 def test_budget_coarsens_the_grid() -> None:
-    small = build_zones(features(), LAND, (river(),), budget=20)
+    small = build_zones(features(), LAND, (river(),), budget=20, nested=False)
     assert len(small.zones) <= 20
     assert small.cell_m > 50
     assert any("coarsened" in n for n in small.notes)
@@ -193,7 +251,7 @@ def test_budget_coarsens_the_grid() -> None:
 
 
 def test_no_data_still_covers_the_core_with_invented_names() -> None:
-    plan = build_zones(PlaceFeatures((), (), ()), town_name="Lock Haven")
+    plan = build_zones(PlaceFeatures((), (), ()), town_name="Lock Haven", nested=False)
     assert sum((z.x2 - z.x1) * (z.y2 - z.y1) for z in plan.zones) == 6000 * 6000
     names = {d.name for d in plan.districts}
     assert names == {

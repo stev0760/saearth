@@ -1,8 +1,10 @@
 name: CI
 
+# Manual only: the private repository has no Actions minutes. Run the same checks
+# locally with `python tools/dev.py check`. Restore push and pull_request triggers when
+# the repository goes public.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -46,6 +46,8 @@ diamond (seen at 400 m in the first run with 0.3)."""
 WAIST_SHARE = 0.45
 SIDES = 5
 SHADE = (0.55, 0.85, 1.15)
+ROUND_RINGS = ((0.38, 1.0, 0.8), (0.68, 0.88, 1.0))
+"""Round crowns: (height share, radius share, shade) of the lower and upper ring."""
 """Colour factors for the bottom, waist and top vertices."""
 TONE_SPREAD = 0.25
 """Each crown's colour is scaled by 1 +- this (a hash per crown)."""
@@ -186,10 +188,16 @@ def canopy_mesh(
     ground: GroundFn,
     origin: tuple[float, float, float],
     color: tuple[int, int, int],
+    shape: str = "cone",
 ) -> TriMesh | None:
-    """Closed crowns (7 vertices, 10 triangles each) standing on ``ground(x, y)``, in
-    the frame of ``origin``, coloured ``color`` times the shade and the crown's tone.
-    None when there are no points."""
+    """Closed crowns standing on ``ground(x, y)``, in the frame of ``origin``, coloured
+    ``color`` times the shade and the crown's tone. None when there are no points.
+
+    ``shape``: "cone" is a pentagonal double pyramid (7 vertices, 10 triangles);
+    "round" a broadleaf blob, two pentagonal rings between a low and a high point
+    (12 vertices, 20 triangles), whose outline reads as rounded from a distance."""
+    if shape not in ("cone", "round"):
+        raise ValueError(f"crown shape {shape!r} must be 'cone' or 'round'")
     n = len(points)
     if n == 0:
         return None
@@ -215,16 +223,35 @@ def canopy_mesh(
         colors.append(rgba(SHADE[0] * tone))
         positions.append((cx, cy, z0 + h))
         colors.append(rgba(SHADE[2] * tone))
-        for s in range(SIDES):
-            a = float(points.angle[k]) + 2.0 * math.pi * s / SIDES
-            positions.append((cx + rad * math.cos(a), cy + rad * math.sin(a), z0 + WAIST_SHARE * h))
-            colors.append(rgba(SHADE[1] * tone))
         bottom, top = start, start + 1
+        if shape == "cone":
+            for s in range(SIDES):
+                a = float(points.angle[k]) + 2.0 * math.pi * s / SIDES
+                positions.append(
+                    (cx + rad * math.cos(a), cy + rad * math.sin(a), z0 + WAIST_SHARE * h)
+                )
+                colors.append(rgba(SHADE[1] * tone))
+            for s in range(SIDES):
+                p = start + 2 + s
+                q = start + 2 + (s + 1) % SIDES
+                triangles.append((p, q, top))
+                triangles.append((q, p, bottom))
+            continue
+        # Round: a lower and an upper ring, the upper one turned half a step.
+        for ring, (share, scale, shade) in enumerate(ROUND_RINGS):
+            for s in range(SIDES):
+                a = float(points.angle[k]) + 2.0 * math.pi * (s + 0.5 * ring) / SIDES
+                positions.append(
+                    (cx + scale * rad * math.cos(a), cy + scale * rad * math.sin(a), z0 + share * h)
+                )
+                colors.append(rgba(shade * tone))
+        low, high = start + 2, start + 2 + SIDES
         for s in range(SIDES):
-            p = start + 2 + s
-            q = start + 2 + (s + 1) % SIDES
-            triangles.append((p, q, top))
-            triangles.append((q, p, bottom))
+            s1 = (s + 1) % SIDES
+            triangles.append((low + s1, low + s, bottom))
+            triangles.append((high + s, high + s1, top))
+            triangles.append((low + s, low + s1, high + s))
+            triangles.append((low + s1, high + s1, high + s))
     return TriMesh(positions=positions, triangles=triangles, colors=colors)
 
 

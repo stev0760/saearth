@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -174,6 +174,55 @@ class Texture:
                 )
 
 
+@dataclass(frozen=True)
+class EncodedTexture:
+    """A texture already in the stored form: the raster header and the data of each
+    mip level exactly as a TXD holds them (``saearth.catalog.txdread`` reads these).
+
+    The writer copies the levels as they are, so a texture taken from one dictionary
+    goes into another without decoding or re-compressing it. ``filter_flags`` is the
+    dword after the platform id (filter mode, U and V addressing).
+    """
+
+    name: str
+    width: int
+    height: int
+    raster_format: int
+    d3d_format: int
+    depth: int
+    flags: int
+    levels: tuple[bytes, ...]
+    filter_flags: int = 0x1106
+
+    def __post_init__(self) -> None:
+        # Stock names include characters our own names avoid (such as '-'), so only
+        # what the 32-byte field can hold is checked here.
+        if not 1 <= len(self.name) <= 31 or not self.name.isascii() or chr(0) in self.name:
+            raise ValueError(f"texture name {self.name!r} does not fit a TXD name field")
+        for side, value in (("width", self.width), ("height", self.height)):
+            if not isinstance(value, int) or not 1 <= value <= MAX_SIZE:
+                raise ValueError(f"texture {self.name!r}: {side} {value!r} must be 1..{MAX_SIZE}")
+        if not self.levels:
+            raise ValueError(f"texture {self.name!r}: no mip levels")
+        if len(self.levels) > 0xFF:
+            raise ValueError(f"texture {self.name!r}: {len(self.levels)} mip levels")
+        if not 0 <= self.flags <= 0xFF or not 0 <= self.depth <= 0xFF:
+            raise ValueError(f"texture {self.name!r}: flags and depth are bytes")
+        object.__setattr__(self, "levels", tuple(bytes(level) for level in self.levels))
+
+    def renamed(self, name: str) -> EncodedTexture:
+        """The same texture under another name (the game looks names up per TXD)."""
+        return replace(self, name=name)
+
+    def with_addressing(
+        self, address_u: Addressing = "wrap", address_v: Addressing = "wrap"
+    ) -> EncodedTexture:
+        """The same texture with other U and V addressing (the filter mode is kept)."""
+        mode = self.filter_flags & 0xFF
+        flags = mode | ADDRESSING[address_u] << 8 | ADDRESSING[address_v] << 12
+        return replace(self, filter_flags=flags)
+
+
 def raster_header(tex: Texture) -> tuple[int, int, int, int]:
     """(raster format, D3DFORMAT, depth, flags byte) the writer stores for ``tex``."""
     if tex.compression == "dxt1":
@@ -225,10 +274,16 @@ def _chunk(chunk_id: int, payload: bytes) -> bytes:
     return struct.pack("<III", chunk_id, len(payload), RW_VERSION_3_6_0_3) + payload
 
 
-def _texture_native(tex: Texture) -> bytes:
-    raster, d3d, depth, flags = raster_header(tex)
-    levels = encode_levels(tex)
-    body = bytearray(struct.pack("<II", PLATFORM_D3D, filter_flags(tex)))
+def _texture_native(tex: Texture | EncodedTexture) -> bytes:
+    if isinstance(tex, EncodedTexture):
+        raster, d3d, depth, flags = tex.raster_format, tex.d3d_format, tex.depth, tex.flags
+        levels = list(tex.levels)
+        filt = tex.filter_flags
+    else:
+        raster, d3d, depth, flags = raster_header(tex)
+        levels = encode_levels(tex)
+        filt = filter_flags(tex)
+    body = bytearray(struct.pack("<II", PLATFORM_D3D, filt))
     body += tex.name.encode("ascii").ljust(NAME_FIELD, b"\x00")
     body += bytes(NAME_FIELD)  # mask name
     body += struct.pack(
@@ -249,16 +304,16 @@ def _texture_native(tex: Texture) -> bytes:
     )
 
 
-def build_txd(textures: Iterable[Texture]) -> bytes:
+def build_txd(textures: Iterable[Texture | EncodedTexture]) -> bytes:
     """The bytes ``write_txd`` writes.
 
     Textures are stored sorted by lower-cased name, so the output does not depend on
     input order. Names that are equal ignoring case are rejected, because the game
     looks textures up case-insensitively.
     """
-    by_key: dict[str, Texture] = {}
+    by_key: dict[str, Texture | EncodedTexture] = {}
     for tex in textures:
-        if not isinstance(tex, Texture):
+        if not isinstance(tex, Texture | EncodedTexture):
             raise TypeError(f"expected Texture, got {type(tex).__name__}")
         key = tex.name.lower()
         if key in by_key:
@@ -273,7 +328,7 @@ def build_txd(textures: Iterable[Texture]) -> bytes:
     return _chunk(CHUNK_TEXTURE_DICTIONARY, bytes(body))
 
 
-def write_txd(textures: Iterable[Texture], path: Path) -> None:
+def write_txd(textures: Iterable[Texture | EncodedTexture], path: Path) -> None:
     """Write ``textures`` as a San Andreas PC texture dictionary at ``path``."""
     data = build_txd(textures)
     Path(path).write_bytes(data)

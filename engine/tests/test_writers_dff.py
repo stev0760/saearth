@@ -149,3 +149,45 @@ def test_texture_needs_uvs(tmp_path: Path) -> None:
     mesh = TriMesh(pos, tris, material=Material(texture="x"))
     with pytest.raises(ValueError, match="UVs"):
         write_dff(mesh, tmp_path / "x.dff", model_name="x")
+
+
+def test_multi_material_round_trip(tmp_path: Path) -> None:
+    """Several materials: per-triangle indices, one bin-mesh split each, order kept."""
+    import numpy as np
+
+    from saearth.catalog.dffread import read_dff
+
+    pos, tris = grid()
+    uvs = [((p[0] + 5) / 10, (p[1] + 5) / 10) for p in pos]
+    colours = [(128, 128, 128, 255)] * len(pos)
+    mats = (
+        Material(texture="sae_grass"),
+        Material(texture="sae_dirt"),
+        Material((90, 90, 90, 255)),
+    )
+    faces = [(i // 3) % 3 for i in range(len(tris))]
+    mesh = TriMesh(pos, tris, uvs=uvs, colors=colours, materials=mats, face_materials=faces)
+    out = tmp_path / "m.dff"
+    write_dff(mesh, out, model_name="sae_multi")
+    data = read_dff(out.read_bytes())
+    (geom,) = data.geometries
+    assert [m[1] for m in geom.materials] == ["sae_grass", "sae_dirt", ""]
+    assert geom.materials[2][0] == (90, 90, 90, 255)
+    assert geom.triangle_materials.tolist() == faces
+    assert geom.triangles.tolist() == [list(t) for t in tris]
+    assert geom.flags & 0x40  # a non-white material colour modulates
+    (rw,) = Dff.from_file(str(out)).geometries
+    splits = rw.bin_mesh.splits
+    assert [s.material_index for s in splits] == [0, 1, 2]
+    for s in splits:
+        want = [i for t, m in zip(tris, faces, strict=True) if m == s.material_index for i in t]
+        assert list(s.indices) == want
+    assert np.isclose(sum(len(s.indices) for s in splits), 3 * len(tris))
+
+
+def test_multi_material_validation() -> None:
+    pos, tris = grid(1)
+    with pytest.raises(ValueError, match="go together"):
+        TriMesh(pos, tris, materials=(Material(),))
+    with pytest.raises(ValueError, match="outside"):
+        TriMesh(pos, tris, materials=(Material(),), face_materials=[0, 1])

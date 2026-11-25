@@ -1,0 +1,35 @@
+# Ground and road looks: which stock texture each look takes from the user's own
+# install. Names only (rule 1): the build reads the texture from the user's
+# models/gta3.img at build time and writes it only into the build folder.
+#
+#   <look>  texture=<stock texture name>  txd=<stock TXD it is read from>  metres=<repeat>
+#           [tint=r,g,b]  (the colour the look should read as; vertex colours tint it)
+#
+# metres: ground size of one texture repeat. Ground looks are snapped so that a whole
+# number of repeats fits a 250 m tile (UVs then match across tile seams). Road bases:
+# the size of one repeat of the tarmac grain inside the composed road texture.
+# Chosen by eye from contact sheets of the candidates and the repeat sizes the stock
+# countryside models use (median metres per UV unit, measured on the user's files).
+# Checked 2026-11-25 against the PC 1.0 US data.
+
+# --- ground (saearth.generate.groundlook) ---
+grass_field   texture=grasstype4          txd=des_se3          metres=8.33
+grass_lawn    texture=grasstype10         txd=cs_town          metres=6.25
+grass_park    texture=sw_copgrass01       txd=cunte_cop        metres=6.25
+scrub         texture=grassgrnbrn256      txd=ce_ground04      metres=8.33
+wood_edge     texture=grassgrnbrn256      txd=ce_ground04      metres=10.42
+wood          texture=forestfloor256      txd=cs_forest        metres=8.33   tint=78,92,52
+rock          texture=cs_rockdetail2      txd=ce_ground01      metres=20.83
+bank          texture=grasstype3          txd=cuntwland        metres=8.33
+river_bed     texture=sw_stones           txd=ce_ground01      metres=8.33
+paved         texture=ws_carpark2         txd=cs_town          metres=10.42
+concrete      texture=ws_airpt_concrete   txd=airportgnd_sfse  metres=15.63
+
+# --- road bases (saearth.generate.roadlook); markings are drawn on them ---
+tarmac_motorway  texture=ws_asphalt2       txd=crackdrive_sfse metres=6
+tarmac_main      texture=tarmacplain_bank  txd=lomall          metres=8
+tarmac_minor     texture=ap_tarmac         txd=gnhotel1        metres=8
+tarmac_service   texture=ws_carparknew2    txd=sw_block04      metres=8
+track_dirt       texture=sw_farmroad01     txd=ce_ground11     metres=8
+track_gravel     texture=ws_patchygravel   txd=cunte_blockammo metres=8
+deck_side        texture=concretenewb256128 txd=gazsfn1        metres=6

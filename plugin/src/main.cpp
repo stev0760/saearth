@@ -31,6 +31,7 @@
 #include <CColPoint.h>
 #include <CTheScripts.h>
 #include <CTimer.h>
+#include <CTxdStore.h>
 #include <extensions/ScriptCommands.h>
 
 #include <windows.h>
@@ -306,6 +307,8 @@ struct Shot {
     bool picture = false;  // take a picture with the follow camera when it is done
     // rays / near / vscan / push numbers (see ShotRunner::LoadCommand)
     float a = 0.0f, b = 0.0f, c = 0.0f, d = 0.0f, e = 0.0f;
+    float sweepSeconds = 0.0f;  // sweep: duration; value = picture interval, value2 = first id
+    int sweepCount = 0;         // sweep: map tile count (stand-ins follow the tiles)
 };
 
 std::string GameFolder() {
@@ -437,6 +440,62 @@ void LogPools(const char* when) {
         CPools::ms_pVehiclePool->GetNoOfUsedSpaces(), CPools::ms_pVehiclePool->m_nSize,
         singleUsed, singleSize, doubleUsed, doubleSize, entryUsed, entrySize);
     Log(line);
+    std::snprintf(line, sizeof(line),
+                  "pools %s: txd %u/%d streaming memory %.1f/%.1f MB models requested %u "
+                  "lod multiplier %.2f",
+                  when, CTxdStore::ms_pTxdPool->GetNoOfUsedSpaces(), CTxdStore::ms_pTxdPool->m_nSize,
+                  CStreaming::ms_memoryUsed / 1048576.0f, CStreaming::ms_memoryAvailable / 1048576.0f,
+                  CStreaming::ms_numModelsRequested, TheCamera.m_fLODDistMultiplier);
+    Log(line);
+}
+
+// The pause-menu map picture (shot command pausemap): the menu runs while the game is
+// paused, so the steps happen in the menu drawing event. 0 idle, 1 menu asked for,
+// 2 on the map page, 3 picture taken, 4 menu closed.
+int gPauseMapState = 0;
+int gPauseMapFrames = 0;
+std::string gPauseMapPath;
+
+void PauseMapStep() {
+    if (gPauseMapState == 1 && FrontEndMenuManager.m_bMenuActive) {
+        FrontEndMenuManager.SwitchToNewScreen(5);  // MENUPAGE_MAP
+        gPauseMapFrames = 0;
+        gPauseMapState = 2;
+    } else if (gPauseMapState == 2 && ++gPauseMapFrames > 400) {
+        const bool ok = SaveBackBuffer(gPauseMapPath);
+        Log(("pausemap picture " + gPauseMapPath + (ok ? " saved" : " FAILED")).c_str());
+        gPauseMapState = 3;
+    } else if (gPauseMapState == 3) {
+        FrontEndMenuManager.m_bShutDownFrontEndRequested = true;
+        gPauseMapState = 4;
+    }
+}
+
+// Map model ids for the hand-over counters (sweep): tiles and stand-ins of the map, as
+// realterrain.py numbers them (first id, tile count; stand-ins follow the tiles).
+struct HandoverCount {
+    int tilesFading = 0, lodsFading = 0, tilesLoaded = 0, lodsLoaded = 0;
+};
+
+HandoverCount CountHandover(int firstId, int count) {
+    HandoverCount out;
+    for (int i = 0; i < 2 * count; ++i) {
+        const int id = firstId + i;
+        const CBaseModelInfo* info = CModelInfo::ms_modelInfoPtrs[id];
+        if (info == nullptr) {
+            continue;
+        }
+        const bool loaded = CStreaming::ms_aInfoForModel[id].m_nLoadState == 1;
+        const bool fading = loaded && info->m_nAlpha != 255;
+        if (i < count) {
+            out.tilesLoaded += loaded ? 1 : 0;
+            out.tilesFading += fading ? 1 : 0;
+        } else {
+            out.lodsLoaded += loaded ? 1 : 0;
+            out.lodsFading += fading ? 1 : 0;
+        }
+    }
+    return out;
 }
 
 // Which dynamic objects exist and what models they use.
@@ -1534,6 +1593,12 @@ public:
             sawDraw_ = true;
             Log((std::string("shots: first draw callback from ") + hook).c_str());
         }
+        if (!sweepPicture_.empty()) {
+            const bool ok =
+                SaveBackBuffer(GameFolder() + kShotsFolder + "\\" + sweepPicture_ + ".bmp");
+            Log(("shot " + sweepPicture_ + (ok ? " saved" : " FAILED")).c_str());
+            sweepPicture_.clear();
+        }
         if (!capture_) {
             return;
         }
@@ -1603,7 +1668,7 @@ public:
                                                 "leave", "stat",  "wanted", "report", "wait",
                                                 "hud",   "cars",  "newgame", "zonescan", "gens",
                                                 "rays",  "near",  "vscan",  "push",
-                                                "ahead"};
+                                                "ahead", "sweep", "pausemap"};
         bool known = false;
         for (const char* command : kCommands) {
             known = known || word == command;
@@ -1687,6 +1752,18 @@ public:
                  ParseHeight(height, shot.place);
             shot.place.hasHeading = true;
             shot.place.name = shot.name;
+        } else if (word == "pausemap") {
+            // pausemap <name> [reveal]: reveal marks every map area explored first
+            std::string option;
+            ok = static_cast<bool>(fields >> shot.name);
+            shot.value = (fields >> option) && option == "reveal" ? 1 : 0;
+        } else if (word == "sweep") {
+            // sweep <name> <x0> <y0> <z0> <x1> <y1> <z1> <seconds> <every_ms> <first_id>
+            //       <tile_count>: a fixed camera flown in a straight line, looking ahead
+            //       and down; a picture every every_ms of game time
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c >>
+                                   shot.d >> shot.e >> shot.radius >> shot.sweepSeconds >>
+                                   shot.value >> shot.value2 >> shot.sweepCount);
         } else if (word == "push") {
             // push <name> <heading> <metres per second> <seconds>
             ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c);
@@ -1740,6 +1817,36 @@ public:
                 teleporter.Start(shot.place, true);
             } else if (c == "vscan") {
                 VerticalScan("  vscan " + shot.name, shot.a, shot.b, shot.c, shot.d, shot.e);
+            } else if (c == "pausemap") {
+                gPauseMapPath = GameFolder() + kShotsFolder + "\\" + shot.name + ".bmp";
+                if (shot.value == 1) {
+                    // CTheZones::ExploredTerritoriesArray (0xBA3730): 10 x 10 flags,
+                    // one per 600 m square (gta-reversed ZonesVisited, read only).
+                    std::memset(CTheZones::ExploredTerritoriesArray, 1, 10 * 10);
+                }
+                gPauseMapState = 1;
+                FrontEndMenuManager.m_bStartUpFrontEndRequested = true;
+                LogCommand(shot, "menu asked for");
+            } else if (c == "sweep") {
+                plugin::Command<kSetPlayerControl>(0, false);
+                plugin::Command<kDisplayHud>(false);
+                plugin::Command<kDisplayRadar>(false);
+                plugin::Command<kSetTimeOfDay>(12, 0);
+                plugin::Command<kForceWeatherNow>(1);
+                plugin::Command<kFreezeCharPosition>(handle, true);
+                {
+                    const float z0 = shot.c < 0.0f ? 200.0f : shot.c;
+                    plugin::Command<kSetCharCoordinates>(handle, shot.a, shot.b, z0 - 3.0f);
+                    plugin::Command<kLoadScene>(shot.a, shot.b, z0);
+                }
+                sweepIndex_ = 0;
+                sweepFrames_ = 0;
+                sweepFpsSum_ = 0.0f;
+                if (shot.c < 0.0f) {
+                    sweepZ_ = CWorld::FindGroundZForCoord(shot.a, shot.b) - shot.c;
+                }
+                nextLog_ = now + 1500;  // first picture after the scene settles
+                LogPools(("sweep " + shot.name + " start").c_str());
             } else if (c == "push") {
                 plugin::Command<kFreezeCharPosition>(handle, false);
                 if (player->bInVehicle && player->m_pVehicle != nullptr) {
@@ -1904,6 +2011,94 @@ public:
             done = aheadAsked_ && (playAids.ReportsWritten() > reportsBefore_ || elapsed > 6000);
             if (done) {
                 aheadAsked_ = false;
+            }
+        } else if (c == "pausemap") {
+            // Wall-clock limit: game time can stand still while a menu is pending. The
+            // menu is asked for again every 2 s until it shows.
+            const unsigned long long wall = GetTickCount64();
+            if (pauseMapStart_ == 0) {
+                pauseMapStart_ = wall;
+            }
+            if (gPauseMapState == 1 && !FrontEndMenuManager.m_bMenuActive &&
+                (wall - pauseMapStart_) % 2000 < 20) {
+                FrontEndMenuManager.m_bStartUpFrontEndRequested = true;
+            }
+            done = gPauseMapState == 4 || wall - pauseMapStart_ > 20000;
+            if (done) {
+                pauseMapStart_ = 0;
+                LogCommand(shot, gPauseMapState == 4 ? "done" : "GAVE UP");
+                if (FrontEndMenuManager.m_bMenuActive) {
+                    FrontEndMenuManager.m_bShutDownFrontEndRequested = true;
+                }
+                gPauseMapState = 0;
+            }
+        } else if (c == "sweep") {
+            // 1.5 s settle at the start point, then fly to the end point.
+            const float settle = 1500.0f;
+            float t = (static_cast<float>(elapsed) - settle) / (shot.sweepSeconds * 1000.0f);
+            t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+            const float x = shot.a + (shot.d - shot.a) * t;
+            const float y = shot.b + (shot.e - shot.b) * t;
+            float z = shot.c + (shot.radius - shot.c) * t;
+            if (shot.c < 0.0f) {
+                // Terrain following: -z0 metres above the ground ahead, smoothed.
+                bool found = false;
+                CEntity* surface = nullptr;
+                float ground = -1000.0f;
+                for (int k = 0; k <= 4; ++k) {
+                    const float f = static_cast<float>(k) / 4.0f;
+                    const float gx = shot.a + (shot.d - shot.a) * t + (shot.d - shot.a) /
+                        (std::sqrt((shot.d - shot.a) * (shot.d - shot.a) + (shot.e - shot.b) * (shot.e - shot.b)) + 1e-3f) * 60.0f * f;
+                    const float gy = shot.b + (shot.e - shot.b) * t + (shot.e - shot.b) /
+                        (std::sqrt((shot.d - shot.a) * (shot.d - shot.a) + (shot.e - shot.b) * (shot.e - shot.b)) + 1e-3f) * 60.0f * f;
+                    const float g = CWorld::FindGroundZForCoord(gx, gy);
+                    ground = g > ground ? g : ground;
+                }
+                (void)found;
+                (void)surface;
+                const float want = ground - shot.c;
+                sweepZ_ = sweepFrames_ == 0 && t <= 0.0f ? want : sweepZ_ + (want - sweepZ_) * 0.08f;
+                sweepZ_ = sweepZ_ < want - 5.0f ? want - 5.0f : sweepZ_;
+                z = sweepZ_;
+            }
+            float dx = shot.d - shot.a, dy = shot.e - shot.b;
+            const float len = std::sqrt(dx * dx + dy * dy) + 1e-3f;
+            dx /= len;
+            dy /= len;
+            plugin::Command<kSetCharCoordinates>(handle, x, y, z - 3.0f);
+            plugin::Command<kSetFixedCameraPosition>(x, y, z, 0.0f, 0.0f, 0.0f);
+            plugin::Command<kPointCameraAtPoint>(x + dx * 200.0f, y + dy * 200.0f, z - 28.0f, 2);
+            TheCamera.m_fFadeAlpha = 0.0f;
+            if (static_cast<float>(elapsed) > settle) {
+                if (sweepFrames_ == 0) {
+                    sweepWallStart_ = GetTickCount64();
+                }
+                ++sweepFrames_;
+            }
+            if (now >= nextLog_ && sweepPicture_.empty()) {
+                const HandoverCount h = CountHandover(shot.value2, shot.sweepCount);
+                char name[96];
+                std::snprintf(name, sizeof(name), "%s_%02d", shot.name.c_str(), sweepIndex_++);
+                char what[300];
+                std::snprintf(what, sizeof(what),
+                              "%s t=%.2f fps=%.0f cam=(%.0f, %.0f, %.0f) tiles loaded %d fading %d, "
+                              "stand-ins loaded %d fading %d, streaming %.1f/%.1f MB",
+                              name, t, CTimer::game_FPS, x, y, z, h.tilesLoaded, h.tilesFading,
+                              h.lodsLoaded, h.lodsFading, CStreaming::ms_memoryUsed / 1048576.0f,
+                              CStreaming::ms_memoryAvailable / 1048576.0f);
+                LogCommand(shot, what);
+                sweepPicture_ = name;
+                nextLog_ = now + static_cast<unsigned>(shot.value);
+            }
+            done = t >= 1.0f && sweepPicture_.empty();
+            if (done) {
+                char what[160];
+                const double wall = (GetTickCount64() - sweepWallStart_) / 1000.0;
+                std::snprintf(what, sizeof(what),
+                              "done, %d frames in %.1f s wall clock: %.1f fps (pictures included)",
+                              sweepFrames_, wall, wall > 0 ? sweepFrames_ / wall : 0.0);
+                LogCommand(shot, what);
+                LogPools(("sweep " + shot.name + " end").c_str());
             }
         } else if (c == "push") {
             // Drive or walk the player along a heading at a set speed (map edge tests).
@@ -2078,6 +2273,13 @@ private:
     bool started_ = false;
     unsigned startTime_ = 0;
     unsigned nextLog_ = 0;
+    unsigned long long pauseMapStart_ = 0;  // pausemap: wall clock at the start
+    std::string sweepPicture_;  // sweep: save this picture at the next draw
+    int sweepIndex_ = 0;
+    int sweepFrames_ = 0;
+    float sweepFpsSum_ = 0.0f;
+    float sweepZ_ = 0.0f;
+    unsigned long long sweepWallStart_ = 0;
     unsigned maxWanted_ = 0;
     unsigned char lastPlayerState_ = 0;
     bool arrestFallback_ = false;
@@ -2128,6 +2330,90 @@ void SetPlantFriendlyFlags() {
     Log(line);
 }
 
+// Streaming memory and long-range stand-ins. The stock game streams models into 50 MB.
+// A generated map fills that (textured tiles, detailed stand-ins), and the streaming
+// then throws out stand-ins; when one is needed again it streams back in and fades
+// in from transparent, which shows as hills turning see-through for a moment
+// (docs/spikes/16-textures-and-radar.md). So: a bigger streaming budget, as limit
+// adjusters set it, and every long-range model (draw distance above 300) loaded once
+// and kept (GAME_REQUIRED, never removed). A file saearth-stock-streaming next to the
+// exe switches both off, for comparisons.
+const unsigned kStreamingMemoryMb = 256;
+
+bool StockStreamingRequested() {
+    return GetFileAttributesA((GameFolder() + "saearth-stock-streaming").c_str()) !=
+           INVALID_FILE_ATTRIBUTES;
+}
+
+void KeepStandIns() {
+    if (StockStreamingRequested()) {
+        Log("streaming: stock (saearth-stock-streaming present)");
+        return;
+    }
+    const unsigned before = CStreaming::ms_memoryAvailable;
+    if (CStreaming::ms_memoryAvailable < kStreamingMemoryMb * 1048576u) {
+        CStreaming::ms_memoryAvailable = kStreamingMemoryMb * 1048576u;
+    }
+    char line[200];
+    std::snprintf(line, sizeof(line), "streaming: memory %.0f -> %.0f MB", before / 1048576.0f,
+                  CStreaming::ms_memoryAvailable / 1048576.0f);
+    Log(line);
+}
+
+// Once, a few frames into the game (asking for models and loading them at game init
+// hangs the game): every long-range model requested as GAME_REQUIRED, which the
+// streamer loads over the next frames and never removes.
+int gStandInFrames = 0;  // frames since game init; reset by every new game
+
+// From 30 frames into a game and then every 300 frames: every long-range model that is
+// not marked GAME_REQUIRED is asked for again with that flag. The check is cheap and
+// also covers a restart or a loaded save, which flush the streamer without going
+// through game init (seen: after a second new game the flags were gone).
+void RequestStandIns() {
+    int& frames = gStandInFrames;
+    ++frames;
+    if (frames < 30 || (frames - 30) % 300 != 0 || StockStreamingRequested()) {
+        return;
+    }
+    if (CStreaming::ms_memoryAvailable < kStreamingMemoryMb * 1048576u) {
+        CStreaming::ms_memoryAvailable = kStreamingMemoryMb * 1048576u;
+    }
+    int kept = 0;
+    int already = 0;
+    int skipped = 0;
+    for (int id = 0; id < 20000; ++id) {
+        CBaseModelInfo* info = CModelInfo::ms_modelInfoPtrs[id];
+        if (info == nullptr || info->GetModelType() != MODEL_INFO_ATOMIC ||
+            info->m_fDrawDistance <= 300.0f) {
+            continue;
+        }
+        // Only models whose file (and texture dictionary) is in an archive: asking for
+        // one without a file stalls the streamer for good (a stock model whose file
+        // the slim base leaves out did exactly that).
+        const int txd = 20000 + info->m_nTxdIndex;
+        if (CStreaming::ms_aInfoForModel[id].m_nCdSize == 0 ||
+            (info->m_nTxdIndex >= 0 && CStreaming::ms_aInfoForModel[txd].m_nCdSize == 0 &&
+             CStreaming::ms_aInfoForModel[txd].m_nLoadState != 1)) {
+            ++skipped;
+            continue;
+        }
+        if (CStreaming::ms_aInfoForModel[id].m_nFlags & 0x2) {
+            ++already;
+            continue;
+        }
+        CStreaming::RequestModel(id, 0x2);  // GAME_REQUIRED: not removed by the streamer
+        ++kept;
+    }
+    if (kept > 0) {
+        char line[200];
+        std::snprintf(line, sizeof(line),
+                      "streaming: %d long-range models requested and kept (%d already kept, %d "
+                      "without a file left), frame %d",
+                      kept, already, skipped, frames);
+        Log(line);
+    }
+}
+
 class Runtime {
 public:
     Runtime() {
@@ -2138,12 +2424,15 @@ public:
             Log("game initialised");
             LogPools("at game init");
             SetPlantFriendlyFlags();
+            KeepStandIns();
+            gStandInFrames = 0;  // ask for the stand-ins again a few frames into this game
             shotRunner.OnGameInit();
         };
         // The play-testing aids are on in every launch; they do nothing until their
         // keys are pressed.
         playAids.Load();
         plugin::Events::gameProcessEvent += [] { playAids.OnProcess(); };
+        plugin::Events::gameProcessEvent += [] { RequestStandIns(); };
         plugin::Events::gameProcessEvent += [] { LetGeneratorsIgnoreThePopulationLimit(); };
         plugin::Events::drawingEvent += [] { playAids.OnDraw(); };
         if (AutostartRequested()) {
@@ -2155,6 +2444,7 @@ public:
             plugin::Events::drawHudEvent += [] { shotRunner.OnDraw("hud"); };
             plugin::Events::drawAfterFadeEvent += [] { shotRunner.OnDraw("after fade"); };
             plugin::Events::drawFontsEvent += [] { shotRunner.OnDraw("fonts"); };
+            plugin::Events::menuDrawingEvent += [] { PauseMapStep(); };
         }
     }
 } runtime;

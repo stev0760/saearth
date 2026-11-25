@@ -44,7 +44,15 @@ CANOPY_COLOUR = (50, 90, 50)  # realterrain.FOREST, before BRIGHTNESS
 
 
 def surface_grid(
-    heights, spacing, prop_features, road_graph, building_set, water, install, paved_rings=()
+    heights,
+    spacing,
+    prop_features,
+    road_graph,
+    building_set,
+    water,
+    install,
+    paved_rings=(),
+    yards=False,
 ):
     """Surface class per terrain cell from whatever layers were built. ``paved_rings``
     are more paved ground (the airfield's paved strips and aprons)."""
@@ -64,6 +72,7 @@ def surface_grid(
         building_rings=rings,
         bed=None if water is None else water.bed,
         paved_rings=paved_rings,
+        yards=yards,
     )
     grid = gsurfaces.classify_surfaces(heights, spacing, layers)
     problems = gsurfaces.check_surface_names(read_surface_names(Path(install)))
@@ -119,7 +128,7 @@ def canopy_points(prop_features, prop_plan, heights, spacing, grid):
     return points, f"canopy: {len(points)} crowns ({len(parts[0])} over woods)"
 
 
-def lod_canopy(points, heights, spacing, lod_stride, index, origin, brightness):
+def lod_canopy(points, heights, spacing, lod_stride, index, origin, brightness, shape="cone"):
     """Crowns of one tile, seated on the stand-in's own coarse surface (the same
     diagonal split as its grid mesh), in the tile's frame."""
     b = coords.tile_bounds(index)
@@ -132,7 +141,7 @@ def lod_canopy(points, heights, spacing, lod_stride, index, origin, brightness):
         return terrain_height(coarse, spacing * lod_stride, ORIGIN, x, y)
 
     colour = tuple(int(v * brightness) for v in CANOPY_COLOUR)
-    return gcanopy.canopy_mesh(here, ground, origin, colour)
+    return gcanopy.canopy_mesh(here, ground, origin, colour, shape=shape)
 
 
 def retune_tree_ides(stock_lines, install, out, map_dir, prop_plan):

@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-11-24. This is the page to read first. It says what works, what
+Last updated: 2026-11-25. This is the page to read first. It says what works, what
 does not, and where the details are. `docs/HANDOFF.md` is the original plan; where the
 two differ, this page and the linked write-ups reflect what was actually found.
 
@@ -34,7 +34,12 @@ adjuster and no Sanny Builder, as:
   (cars in car parks, Dodos on the apron, fire engines, police cars, ambulances, a
   helicopter on the hospital pad, a dinghy at the slipway);
 - the airfield as flat paved ground (runway, taxiways, apron; grass runway graded
-  only), drivable.
+  only), drivable;
+- ground and road textures taken from the user's own install at build time: ground
+  by surface class with tinted vertex colours, roads with US markings composed on
+  stock tarmac, car parks draped as asphalt, distant stand-ins coloured to match
+  (`spikes/16`);
+- the HUD radar and the pause map drawn from our own layers (`spikes/16`).
 
 All of it was built and checked through an unattended, muted test harness that starts
 the game, takes pictures and reports crashes.
@@ -47,7 +52,9 @@ the game, takes pictures and reports crashes.
 | Front doors: CLI, JSON-RPC, MCP (library and findings tools) | Done, tested |
 | "Needs a look" list: findings with stable ids, review and fixes through the override log | Engine stage and functions done, tested; written by the spike build (`spikes/14`) |
 | Desktop app shell with Library screen | Runs; a stand-in for the designed UI |
-| Writers: DFF, COL, IMG, TXD, IDE, IPL, gta.dat, water.dat, minimal main.scm, path files | Done, tested; several proven in game |
+| Writers: DFF (several materials per model), COL, IMG, TXD (also copies stored textures), IDE, IPL, gta.dat, water.dat, minimal main.scm, path files, PNG | Done, tested; several proven in game |
+| Readers: DFF, COL, IMG, TXD (stored form and decoded) | Done, tested on synthetic data |
+| Looks: ground looks, road looks and markings, paved areas, radar picture | Done, tested; seen in game (`spikes/16`) |
 | Fetch stages: elevation (Copernicus), roads, water, buildings (OpenStreetMap; Overture) | Done; the OpenStreetMap ones are for development only; Overture buildings read by box from the release files (`spikes/15`) |
 | Generate stages: height grid, roads and grading, path nodes, water, buildings, props | Done, tested, proven in game |
 | Stock model catalogue | Built and tested; trees and street furniture are placed from it |
@@ -58,8 +65,9 @@ the game, takes pictures and reports crashes.
 
 - Moving map assembly out of `tools/spikes/realterrain.py` into the engine, with the
   override log replayed, preflight checks and proper errors.
-- Facade and ground textures; everything is vertex colour today.
-- Radar tiles, timecyc presets. Zone names cannot be edited yet: they are to be
+- Facade textures; buildings are vertex colour today. Ground and roads are textured
+  (`spikes/16`).
+- Timecyc presets. Zone names cannot be edited yet: they are to be
   hand-editable in the wizard later, keyed on the stable district ID
   (`zone:osm:relation/...`); historic or nostalgic naming is a wizard job too.
 - Population: stock GTA population behaviour is kept by default (stock population
@@ -150,7 +158,10 @@ Details and evidence are in the linked documents.
   them (no drop, and no road or water crossing beneath) are now built as road.
   (`spikes/10`)
 - Hills turn transparent for a moment where nearby terrain and its distant stand-in
-  hand over. Distant tree crowns are plainly triangles.
+  hand over. Distant tree crowns are plainly triangles. Cause found on 2026-11-25:
+  the stock 50 MB streaming memory fills, the streamer throws stand-ins out and each
+  one fades back in from transparent; the plugin now raises the memory to 256 MB and
+  keeps every long-range model loaded. Crowns are round now. (`spikes/16`)
 - Each respawn moves the clock on 12 hours (stock behaviour, confirmed in game).
 - For play-testing, the plugin now has teleport (F7/F6), report (F8) and "what is
   ahead" (F9) keys (`plugin/README.md`).
@@ -206,7 +217,8 @@ on the map-data licence before any release. The name is settled (decision 0009).
 ## Next steps, in order
 
 1. Facade textures and regional roof styles on generated buildings.
-2. Radar; paved car parks; zone name editing in the wizard.
+2. Zone name editing in the wizard. (Radar, paved car parks and ground and road
+   textures are done: `spikes/16`.)
 3. Move map assembly into the engine's build stage.
 4. A second, different place.
 
@@ -234,7 +246,7 @@ on the map-data licence before any release. The name is settled (decision 0009).
   aerial imagery, as saved edits the user reviews. Check imagery terms first (NAIP is
   public domain in the US; some providers forbid tracing).
 - The in-game radar and map still show stock San Andreas; drawing them from our data
-  is wanted soon, with ground and road textures.
+  is wanted soon, with ground and road textures. Done 2026-11-25 (`spikes/16`).
 
 ## The owner's vision for later stages (2026-11-24)
 

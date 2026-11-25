@@ -188,3 +188,19 @@ def test_deterministic() -> None:
     a = gs.classify_surfaces(h, SPACING, gs.GroundLayers(forest=forest)).classes
     b = gs.classify_surfaces(h.copy(), SPACING, gs.GroundLayers(forest=forest.copy())).classes
     assert np.array_equal(a, b)
+
+
+def test_paved_yards_in_commercial_land() -> None:
+    building = [(square(42, 82, 58, 98),)]
+    features = PropFeatures(
+        points=(), rows=(), areas=(area("w/9", "commercial", square(0, 60, 100, 100)),)
+    )
+    plain = gs.ground_layers(NODES, ORIGIN, SPACING, features=features, building_rings=building)
+    yards = gs.ground_layers(
+        NODES, ORIGIN, SPACING, features=features, building_rings=building, yards=True
+    )
+    a = gs.classify_surfaces(flat(), SPACING, plain).classes
+    b = gs.classify_surfaces(flat(), SPACING, yards).classes
+    assert a[8, 3] == Surface.URBAN_GRASS and b[8, 3] == Surface.PAVED  # beside the building
+    assert b[8, 7] == Surface.URBAN_GRASS  # two cells away
+    assert b[2, 2] == a[2, 2]  # outside the commercial land

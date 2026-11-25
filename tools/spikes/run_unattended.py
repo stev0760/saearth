@@ -61,6 +61,10 @@ def shots_timeout(path: Path) -> float:
         word = fields[0]
         if word in ("hold",) and len(fields) >= 6:
             total += float(fields[5]) + 6.0
+        elif word == "pausemap":
+            total += 25.0
+        elif word == "sweep" and len(fields) >= 9:
+            total += float(fields[8]) + 10.0
         elif word == "push" and len(fields) >= 5:
             total += float(fields[4]) + 8.0
         elif word in ("kill", "arrest") and len(fields) >= 3:

@@ -1,0 +1,243 @@
+"""The map picture: the in-game radar and pause-menu map drawn from our own layers.
+
+San Andreas draws the HUD radar and the pause map from 144 textures, ``radar00`` to
+``radar143``, each in its own TXD of the same name: a 12 x 12 grid over the 6 x 6 km
+world, 500 m per tile. This module renders one north-up picture of the core from the
+world-model layers (ground classes, water, roads by class, buildings, paved areas) in
+a clean map style, and cuts it into those tiles (``radar_tiles``). The same picture
+serves as a preview for the app.
+
+Tile order, as the game numbers them: tile ``row * 12 + col``, row 0 at the north edge
+(y = +3000), col 0 at the west edge (x = -3000). Pixel row 0 of a tile is its north
+edge.
+
+Pure array work on synthetic or real layers; no game files.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.generate import roadlook
+from saearth.generate._propfeatures import fill_even_odd
+from saearth.generate.surfaces import Surface
+from saearth.model.roadgraph import RoadEdge
+
+F64 = NDArray[np.float64]
+U8 = NDArray[np.uint8]
+Rgb = tuple[int, int, int]
+
+GRID = 12
+TILE_PX = 128
+
+
+@dataclass(frozen=True)
+class RadarStyle:
+    ground: Mapping[Surface, Rgb]
+    default_ground: Rgb
+    water: Rgb
+    building: Rgb
+    building_edge: Rgb
+    paved: Rgb
+    road: Mapping[str, Rgb]
+    """Road colour by class group (``roadlook.GROUP_OF`` values)."""
+    road_edge: Rgb
+    road_min_px: float = 2.0
+    """Roads are drawn at least this wide so small streets stay visible."""
+
+
+CLEAN = RadarStyle(
+    ground={
+        Surface.FIELD: (170, 190, 130),
+        Surface.URBAN_GRASS: (176, 188, 150),
+        Surface.PARK_GRASS: (140, 186, 120),
+        Surface.SCRUB: (160, 172, 120),
+        Surface.WOOD_EDGE: (120, 160, 100),
+        Surface.WOOD: (96, 140, 86),
+        Surface.ROCK: (160, 150, 135),
+        Surface.BANK: (160, 180, 130),
+        Surface.PAVED: (190, 188, 182),
+        Surface.RIVER_BED: (110, 150, 200),
+    },
+    default_ground=(170, 190, 130),
+    water=(110, 150, 200),
+    building=(150, 132, 120),
+    building_edge=(110, 96, 88),
+    paved=(196, 194, 188),
+    road={
+        "motorway": (236, 186, 90),
+        "main": (250, 236, 170),
+        "minor": (250, 250, 250),
+        "service": (232, 232, 228),
+        "track": (196, 170, 130),
+        "runway": (120, 120, 124),
+    },
+    road_edge=(120, 120, 120),
+)
+"""A plain map style: soft land colours, white streets, yellow main roads, orange
+motorways."""
+
+
+@dataclass(frozen=True)
+class RoadLine:
+    points: F64
+    """(n, 2) metres."""
+    width_m: float
+    group: str
+
+
+@dataclass(frozen=True)
+class MapLayers:
+    """What the radar picture is drawn from. Every layer may be empty."""
+
+    extent: tuple[float, float]
+    """(lo, hi) of the square core in metres (the same both ways)."""
+    cell_classes: NDArray[np.uint8] | None = None
+    """Ground ``Surface`` per cell, row 0 at the south edge (as ``generate.surfaces``)."""
+    cell_spacing: float = 12.5
+    water_rings: Sequence[Sequence[F64]] = ()
+    paved_rings: Sequence[Sequence[F64]] = ()
+    building_rings: Sequence[Sequence[F64]] = ()
+    roads: Sequence[RoadLine] = field(default_factory=tuple)
+
+
+def _pixel_grid(extent: tuple[float, float], size: int) -> tuple[float, float]:
+    """(x of pixel column 0 centre, metres per pixel)."""
+    lo, hi = extent
+    step = (hi - lo) / size
+    return lo + step / 2, step
+
+
+def _fill(img: U8, rings: Sequence[F64], colour: Rgb, extent: tuple[float, float]) -> None:
+    """Fill rings (even-odd) into a north-up image, limited to their bounding box."""
+    size = img.shape[0]
+    x0, step = _pixel_grid(extent, size)
+    lo, hi = extent
+    pts = np.concatenate([np.asarray(r, dtype=np.float64)[:, :2] for r in rings if len(r) >= 3])
+    if pts.size == 0:
+        return
+    c0 = max(int(np.floor((pts[:, 0].min() - x0) / step)), 0)
+    c1 = min(int(np.ceil((pts[:, 0].max() - x0) / step)), size - 1)
+    # Image rows go north to south: row i is at y = hi - step / 2 - i * step.
+    r0 = max(int(np.floor((hi - step / 2 - pts[:, 1].max()) / step)), 0)
+    r1 = min(int(np.ceil((hi - step / 2 - pts[:, 1].min()) / step)), size - 1)
+    if c1 < c0 or r1 < r0:
+        return
+    # fill_even_odd counts rows from the south: flip the window.
+    south_row = size - 1 - r1
+    rows = r1 - r0 + 1
+    cols = c1 - c0 + 1
+    mask = fill_even_odd(
+        [np.asarray(r, dtype=np.float64)[:, :2] for r in rings],
+        x0 + c0 * step,
+        lo + step / 2 + south_row * step,
+        step,
+        (rows, cols),
+    )[::-1]
+    img[r0 : r1 + 1, c0 : c1 + 1, :3][mask] = colour
+
+
+def _line(img: U8, pts: F64, half_px: float, colour: Rgb, extent: tuple[float, float]) -> None:
+    size = img.shape[0]
+    x0, step = _pixel_grid(extent, size)
+    hi = extent[1]
+    # Pixel coordinates (column, row) of the polyline.
+    px = (pts[:, 0] - x0) / step
+    py = (hi - step / 2 - pts[:, 1]) / step
+    rgb = np.array(colour, dtype=np.uint8)
+    for k in range(len(px) - 1):
+        ax, ay, bx, by = px[k], py[k], px[k + 1], py[k + 1]
+        c0 = max(int(np.floor(min(ax, bx) - half_px - 1)), 0)
+        c1 = min(int(np.ceil(max(ax, bx) + half_px + 1)), size - 1)
+        r0 = max(int(np.floor(min(ay, by) - half_px - 1)), 0)
+        r1 = min(int(np.ceil(max(ay, by) + half_px + 1)), size - 1)
+        if c1 < c0 or r1 < r0:
+            continue
+        cc, rr = np.meshgrid(np.arange(c0, c1 + 1), np.arange(r0, r1 + 1))
+        dx, dy = bx - ax, by - ay
+        length2 = dx * dx + dy * dy
+        t = (
+            np.zeros_like(cc, dtype=np.float64)
+            if length2 == 0
+            else np.clip(((cc - ax) * dx + (rr - ay) * dy) / length2, 0.0, 1.0)
+        )
+        d = np.hypot(cc - (ax + t * dx), rr - (ay + t * dy))
+        img[r0 : r1 + 1, c0 : c1 + 1, :3][d <= half_px] = rgb
+
+
+GROUP_ORDER = ("track", "service", "minor", "main", "motorway", "runway")
+
+
+def render_map(layers: MapLayers, size: int = GRID * TILE_PX, style: RadarStyle = CLEAN) -> U8:
+    """The north-up RGBA picture of the core, ``size`` pixels square."""
+    lo, hi = layers.extent
+    img = np.zeros((size, size, 4), dtype=np.uint8)
+    img[..., :3] = style.default_ground
+    img[..., 3] = 255
+    if layers.cell_classes is not None:
+        classes = np.asarray(layers.cell_classes)
+        table = np.zeros((256, 3), dtype=np.uint8)
+        table[:] = style.default_ground
+        for surface, colour in style.ground.items():
+            table[int(surface)] = colour
+        x0, step = _pixel_grid(layers.extent, size)
+        centres = x0 + np.arange(size) * step
+        cols = np.clip(
+            ((centres - lo) / layers.cell_spacing).astype(np.int64), 0, classes.shape[1] - 1
+        )
+        rows_y = hi - step / 2 - np.arange(size) * step
+        rows = np.clip(
+            ((rows_y - lo) / layers.cell_spacing).astype(np.int64), 0, classes.shape[0] - 1
+        )
+        img[..., :3] = table[classes[rows][:, cols]]
+    for rings in layers.paved_rings:
+        _fill(img, rings, style.paved, layers.extent)
+    for rings in layers.water_rings:
+        _fill(img, rings, style.water, layers.extent)
+    metres_per_px = (hi - lo) / size
+    ordered = sorted(
+        layers.roads,
+        key=lambda r: GROUP_ORDER.index(r.group) if r.group in GROUP_ORDER else 0,
+    )
+    for road in ordered:  # casing first, then fill, so crossings read cleanly
+        half = max(road.width_m / metres_per_px, style.road_min_px) / 2 + 0.6
+        _line(img, np.asarray(road.points, dtype=np.float64), half, style.road_edge, layers.extent)
+    for road in ordered:
+        colour = style.road.get(road.group, style.road["minor"])
+        half = max(road.width_m / metres_per_px, style.road_min_px) / 2
+        _line(img, np.asarray(road.points, dtype=np.float64), half, colour, layers.extent)
+    for rings in layers.building_rings:
+        _fill(img, rings, style.building, layers.extent)
+    return img
+
+
+def radar_tiles(img: U8, grid: int = GRID) -> dict[int, U8]:
+    """Cut a north-up picture into ``grid`` x ``grid`` tiles numbered as the game
+    numbers its radar textures (row-major from the north-west corner)."""
+    size = img.shape[0]
+    if img.shape[1] != size or size % grid:
+        raise ValueError(f"picture {img.shape[:2]} is not square or not divisible by {grid}")
+    px = size // grid
+    return {
+        row * grid + col: np.ascontiguousarray(
+            img[row * px : (row + 1) * px, col * px : (col + 1) * px]
+        )
+        for row in range(grid)
+        for col in range(grid)
+    }
+
+
+def road_lines(edges: Iterable[RoadEdge]) -> list[RoadLine]:
+    """Road lines from road graph edges (vehicle roads only; tunnels left out), grouped
+    as ``roadlook`` groups them."""
+    out = []
+    for e in edges:
+        if not e.for_vehicles or e.tunnel or len(e.points) < 2:
+            continue
+        group = "track" if roadlook.is_unpaved(e) else roadlook.group_of(e)
+        out.append(RoadLine(np.asarray(e.points, dtype=np.float64), e.width_m, group))
+    return out

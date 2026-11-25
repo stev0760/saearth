@@ -17,7 +17,8 @@ Priority, highest first (``classify_surfaces``):
 2. ``UNDER_ROAD``: the cell touches a vehicle road's footprint (half width plus a
    margin). The terrain is sunk only a few centimetres under the road surface, so
    grass on these faces would show through the tarmac. No scatter.
-3. ``PAVED``: parking areas and cells whose centre is inside a building footprint.
+3. ``PAVED``: parking areas, cells whose centre is inside a building footprint and, in
+   commercial and industrial land, the cells around buildings (``PAVED_YARD_CELLS``).
 4. ``BANK``: next to a river-bed cell.
 5. ``ROCK``: slope of at least ``ROCK_SLOPE_DEG``.
 6. ``WOOD`` / ``WOOD_EDGE``: mean forest weight of the corners (``forest_weight`` of
@@ -106,6 +107,10 @@ ROAD_MARGIN_M = 1.5
 """Beyond the carriageway edge (skirts, rounding of the road mesh)."""
 ROAD_SAMPLE_M = 2.0
 URBAN_NEAR_BUILDING_M = 40.0
+PAVED_YARD_CELLS = 1
+"""In commercial and industrial land, cells this many cells (square dilation) around a
+building are paved: forecourts, yards and service areas."""
+PAVED_YARD_KINDS = ("commercial", "industrial")
 
 PARK_KINDS = ("park", "cemetery", "sport", "grass")
 URBAN_KINDS = ("residential", "commercial", "industrial")
@@ -341,10 +346,12 @@ def ground_layers(
     building_rings: Iterable[Sequence[F64]] = (),
     bed: B | None = None,
     paved_rings: Iterable[Sequence[F64]] = (),
+    yards: bool = False,
 ) -> GroundLayers:
     """Layers for ``classify_surfaces`` from the stages' outputs. ``shape`` is the node
     grid's; ``origin`` is node (0, 0). Any input may be missing. ``paved_rings`` are
-    more paved ground (airfield strips and aprons, ``airfield.paved_rings``)."""
+    more paved ground (airfield strips and aprons, ``airfield.paved_rings``). ``yards``
+    paves the ground around buildings in commercial and industrial land."""
     cells = (shape[0] - 1, shape[1] - 1)
     buildings = ring_cells(building_rings, origin, spacing, cells)
     paved = buildings | ring_cells(paved_rings, origin, spacing, cells)
@@ -353,6 +360,9 @@ def ground_layers(
     if features is not None:
         paved |= area_cells(features, ("parking",), origin, spacing, cells)
         urban |= area_cells(features, URBAN_KINDS, origin, spacing, cells)
+        if yards:
+            yard_land = area_cells(features, PAVED_YARD_KINDS, origin, spacing, cells)
+            paved |= _dilate(buildings, PAVED_YARD_CELLS) & yard_land
         scrub = area_cells(features, ("scrub",), origin, spacing, cells)
         park = area_cells(features, PARK_KINDS, origin, spacing, cells)
     road = road_cells(graph, origin, spacing, cells) if graph is not None else None

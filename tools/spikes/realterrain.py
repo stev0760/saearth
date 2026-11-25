@@ -33,10 +33,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import baseimg
 import emptyworld
 import groundcover
+import looks
 import mapextras
 import needslook
 import ring
 import roadshots
+import texturing
 from saearth.catalog.build import ensure_index
 from saearth.catalog.index import Catalog
 from saearth.catalog.query import required_assets
@@ -75,7 +77,8 @@ from saearth.writers.col import build_col_model
 from saearth.writers.dff import write_dff
 from saearth.writers.gtadat import GtaDatLine, Kind, format_gta_dat
 from saearth.writers.ipl import IplInst, quaternion_from_heading, write_ipl
-from saearth.writers.mesh import TriMesh
+from saearth.writers.mesh import Material, TriMesh
+from saearth.writers.mesh import merge_meshes as merge_textured
 from saearth.writers.water import WaterPlane, WaterVertex, write_water
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -105,7 +108,9 @@ CANOPY_TINT = (0.45, 0.62, 0.42)
 PROPS_PER_IPL = 1000  # well under the 4096 limit; a ~1000-line file crashed once (spike 03)
 
 
-def shade_colours(heights: np.ndarray, spacing: float = SPACING) -> np.ndarray:
+def shade_colours(
+    heights: np.ndarray, spacing: float = SPACING, field=FIELD, rock=ROCK
+) -> np.ndarray:
     """An RGB colour per height sample: slope picks the land cover, the sun shades it."""
     dz_dy, dz_dx = np.gradient(heights.astype(np.float64), spacing)
     normal = np.stack([-dz_dx, -dz_dy, np.ones_like(dz_dx)], axis=-1)
@@ -113,9 +118,10 @@ def shade_colours(heights: np.ndarray, spacing: float = SPACING) -> np.ndarray:
     light = np.clip(normal @ np.array(SUN), 0.0, 1.0)
     slope = np.degrees(np.arctan(np.hypot(dz_dx, dz_dy)))
     forest = np.clip((slope - 5.0) / 10.0, 0.0, 1.0)[..., None]
+    rock_colour = rock
     rock = np.clip((slope - 32.0) / 8.0, 0.0, 1.0)[..., None]
-    base = np.array(FIELD) * (1 - forest) + np.array(FOREST) * forest
-    base = base * (1 - rock) + np.array(ROCK) * rock
+    base = np.array(field) * (1 - forest) + np.array(FOREST) * forest
+    base = base * (1 - rock) + np.array(rock_colour) * rock
     shaded = base * (0.45 + 0.75 * light[..., None]) * BRIGHTNESS
     return np.clip(shaded, 0, 255).astype(np.uint8)
 
@@ -213,6 +219,117 @@ def band_mesh(
             d = vertex(i + 1, j + 1)
             triangles += [(a, b, d), (a, d, c)]
     return TriMesh(positions=positions, triangles=triangles, colors=vertex_colours)
+
+
+def skirt_mesh(heights, colours, row0, col0, stride, origin, depth, tex=None) -> TriMesh:
+    """Strips under the tile edges (saearth.generate.groundlook.tile_skirts), coloured
+    like the edge (stand-ins) or textured like the edge cell (tiles, with tex)."""
+    from saearth.generate import groundlook as gl
+
+    pos, tris, nodes = gl.tile_skirts(
+        heights,
+        SPACING,
+        (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
+        row0,
+        col0,
+        STEPS,
+        stride,
+        depth,
+        origin,
+    )
+    cols = heights.shape[1]
+    r, c = nodes // cols, nodes % cols
+    if tex is None:
+        rgb = colours[r, c]
+        return TriMesh(
+            positions=[tuple(p) for p in pos.tolist()],
+            triangles=[tuple(t) for t in tris.tolist()],
+            colors=[(int(a), int(b), int(d), 255) for a, b, d in rgb.tolist()],
+        )
+    # Textured: the look of the cell inside the tile at each strip, UVs along the edge.
+    cr = np.clip(r - (r == row0 + STEPS), row0, row0 + STEPS - 1)
+    cc = np.clip(c - (c == col0 + STEPS), col0, col0 + STEPS - 1)
+    looks = tex.cell_looks[cr, cc]
+    face_look = looks[tris[:, 0]]
+    period = tex.looks.periods[looks]
+    along = (pos[:, 0] + pos[:, 1]) / period
+    uvs = np.column_stack([along, pos[:, 2] / period])
+    tint = (
+        128.0
+        * tex.node_rgb[r, c]
+        / np.maximum(tex.looks.means[looks], 1.0)
+        * tex.shade[r, c][:, None]
+    )
+    rgb = np.clip(np.rint(tint * 0.8), 0, 255).astype(int)
+    used = sorted(set(int(v) for v in face_look))
+    remap = {old: new for new, old in enumerate(used)}
+    return TriMesh(
+        positions=[tuple(p) for p in pos.tolist()],
+        triangles=[tuple(t) for t in tris.tolist()],
+        uvs=[tuple(u) for u in uvs.tolist()],
+        colors=[(a, b, d, 255) for a, b, d in rgb.tolist()],
+        materials=[Material(texture=tex.ground_names[tex.looks.names[i]]) for i in used],
+        face_materials=[remap[int(v)] for v in face_look],
+    )
+
+
+def write_radar(
+    models,
+    out,
+    surface_grid,
+    tex,
+    road_graph,
+    building_set,
+    prop_features,
+    air_surface,
+    heights,
+    prop_features_ok,
+) -> str:
+    """radar00..radar143 TXDs drawn from our layers (saearth.generate.radar), loose in
+    the map folder so they take the place of the stock tiles; plus a preview PNG."""
+    from saearth.generate import radar
+    from saearth.writers.png import write_png
+    from saearth.writers.txd import Texture, write_txd
+
+    t0 = time.time()
+    if tex is not None:
+        from saearth.generate.groundlook import GROUND_LOOK
+
+        names = {v: k for k, v in GROUND_LOOK.items()}
+        classes = np.vectorize(lambda i: int(names[tex.looks.names[i]]))(tex.cell_looks)
+        classes = classes.astype(np.uint8)
+    elif surface_grid is not None:
+        classes = surface_grid.classes
+    else:
+        classes = None
+    paved = []
+    if prop_features_ok:
+        paved += [a.rings for a in prop_features.areas_of("parking")]
+    if air_surface is not None:
+        paved += [tuple(r) for r in gair.paved_rings(air_surface)]
+    layers = radar.MapLayers(
+        extent=(-coords.CORE_HALF_M, coords.CORE_HALF_M),
+        cell_classes=classes,
+        cell_spacing=SPACING,
+        paved_rings=paved,
+        building_rings=[]
+        if building_set is None
+        else [(b.outer, *b.holes) for b in building_set.buildings],
+        roads=radar.road_lines(road_graph.edges) if road_graph is not None else [],
+    )
+    picture = radar.render_map(layers)
+    write_png(picture, out / "radar-preview.png")
+    tiles = radar.radar_tiles(picture)
+    for number, tile in tiles.items():
+        name = f"radar{number:02d}"
+        write_txd(
+            [Texture(name, tile.shape[1], tile.shape[0], tile.tobytes(), mipmaps=False)],
+            models / f"{name}.txd",
+        )
+    return (
+        f"radar: {len(tiles)} tiles of {tiles[0].shape[0]} px from our layers, "
+        f"preview radar-preview.png, {time.time() - t0:.1f} s"
+    )
 
 
 def whole_bounds(name: str, mesh: TriMesh) -> ColModel:
@@ -765,6 +882,7 @@ SHOT_GROUPS = (
     "airfield",
     "parked",
     "restart",
+    "looks",
 )
 """Shot list groups (``--shots``). ``core`` is a short overview; the rest are opt-in, so
 a run stays inside the harness's time. ``restart`` starts a second new game."""
@@ -922,7 +1040,46 @@ def main() -> int:
     parser.add_argument(
         "--tree-lods", action="store_true", help="with --props: trees drawn from far away"
     )
+    parser.add_argument(
+        "--round-crowns",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="with --tree-lods: broadleaf crowns (default; --no-round-crowns: pyramids)",
+    )
+    parser.add_argument(
+        "--radar",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="radar and pause-map tiles drawn from our layers (default; --no-radar: stock)",
+    )
+    parser.add_argument(
+        "--textures",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="ground and road textures from the user's install, draped car parks "
+        "(default; --no-textures: vertex colour only; docs/spikes/16)",
+    )
     parser.add_argument("--lod-distance", type=float, default=1500.0)
+    parser.add_argument(
+        "--lod-stride",
+        type=int,
+        default=2,
+        help="stand-in terrain uses every Nth height sample (default 2: 25 m; 10: 125 m, "
+        "the earlier stand-ins)",
+    )
+    parser.add_argument(
+        "--lod-sink",
+        type=float,
+        default=0.5,
+        help="stand-in terrain lowered by this (m; default 0.5, 0 for none)",
+    )
+    parser.add_argument(
+        "--skirts",
+        type=float,
+        default=6.0,
+        help="strips this deep under tile and stand-in edges against cracks (default 6 m, "
+        "0 for none)",
+    )
     parser.add_argument("--unlinked", action="store_true", help="stand-ins not linked as LODs")
     parser.add_argument(
         "--lod-col", action="store_true", help="give stand-ins a bounds-only collision entry"
@@ -1136,7 +1293,7 @@ def main() -> int:
             real,
             SPACING,
             (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
-            lod_stride=LOD_STRIDE,
+            lod_stride=args.lod_stride,
             roads=road_graph if not air_keep else gair.keep_out_graph(air_keep, road_graph),
         )
         overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies)
@@ -1219,7 +1376,42 @@ def main() -> int:
             water,
             install,
             paved_rings=gair.paved_rings(air_surface) if air_surface is not None else (),
+            yards=args.textures,
         )
+    tex = None
+    tex_note = "no textures (vertex colour only)"
+    if args.textures:
+        tex = texturing.prepare(
+            install,
+            heights,
+            SPACING,
+            core_origin,
+            SUN,
+            prop_features,
+            road_graph,
+            building_set,
+            water,
+            surface_grid,
+            road_meshes,
+            paved_rings=gair.paved_rings(air_surface) if air_surface is not None else (),
+        )
+        tex_note = tex.note
+        lod_full = texturing.lod_colours(tex, args.lod_stride, BRIGHTNESS)
+        lots = None
+        if prop_features is not None and "paved" in tex.looks.names:
+            from saearth.generate.paved import paved_area_meshes
+
+            lots = paved_area_meshes(
+                [(a.id, a.rings) for a in prop_features.areas_of("parking")],
+                heights,
+                SPACING,
+                core_origin,
+                uv_m=tex.looks.periods[tex.looks.index("paved")],
+            )
+            tex_note += (
+                f"; car parks draped: {lots.areas} areas, {lots.triangles} triangles, "
+                f"{len(lots.skipped)} skipped"
+            )
     crowns = None
     canopy_note = "no tree stand-ins"
     if args.tree_lods and prop_features is not None:
@@ -1239,6 +1431,7 @@ def main() -> int:
     col = Col()
     col.models = []
     tile_count = coords.TILE_COUNT
+    lod_heights = heights - args.lod_sink
     # With --lod-count N only the N tiles nearest the map centre get a stand-in.
     centre_tile = coords.tile_index(0.0, 0.0)
     by_distance = sorted(
@@ -1271,6 +1464,11 @@ def main() -> int:
         name = f"sae_t{index:03d}"
         lod_name = f"LODsae{index:03d}"
         mesh = grid_mesh(heights, colours, row0, col0, 1, origin)
+        visual = None
+        if tex is not None:
+            visual = [
+                texturing.ground_mesh(tex, heights, SPACING, core_origin, row0, col0, STEPS, origin)
+            ]
         road_parts = []
         if road_meshes is not None:
             road_parts = [
@@ -1279,7 +1477,17 @@ def main() -> int:
         if air_meshes is not None and index in air_meshes.tiles:
             # Paved airfield: drawn and collided like a road surface (grey: ROAD).
             road_parts.append(air_meshes.tiles[index])
+        air_part = air_meshes.tiles.get(index) if air_meshes is not None else None
         for road_part in road_parts:
+            if visual is not None:
+                visual.append(
+                    texturing.road_mesh(
+                        tex,
+                        road_part,
+                        (origin[0], origin[1], origin[2] + datum),
+                        airfield=road_part is air_part,
+                    )
+                )
             # Road surface (with skirts) and bridge decks join the tile's own model and
             # collision: no extra objects.
             fields = road_part.trimesh_fields((origin[0], origin[1], origin[2] + datum))
@@ -1292,14 +1500,49 @@ def main() -> int:
                 ],
             )
             mesh = merge_meshes([mesh, road])
-        lod_mesh = grid_mesh(heights, colours, row0, col0, LOD_STRIDE, origin)
+        if visual is not None and lots is not None and index in lots.tiles:
+            visual.append(texturing.area_mesh(tex, lots.tiles[index], origin, "paved"))
+        lod_mesh = grid_mesh(
+            lod_heights,
+            lod_full if tex is not None else colours,
+            row0,
+            col0,
+            args.lod_stride,
+            origin,
+        )
+        if args.skirts > 0:
+            lod_mesh = merge_meshes(
+                [
+                    lod_mesh,
+                    skirt_mesh(
+                        lod_heights,
+                        lod_full if tex is not None else colours,
+                        row0,
+                        col0,
+                        args.lod_stride,
+                        origin,
+                        args.skirts,
+                    ),
+                ]
+            )
+            if visual is not None:
+                visual.append(skirt_mesh(heights, None, row0, col0, 1, origin, args.skirts, tex))
         if crowns is not None:
             crown_mesh = groundcover.lod_canopy(
-                crowns, heights, SPACING, LOD_STRIDE, index, origin, BRIGHTNESS
+                crowns,
+                lod_heights,
+                SPACING,
+                args.lod_stride,
+                index,
+                origin,
+                BRIGHTNESS,
+                shape="round" if args.round_crowns else "cone",
             )
             if crown_mesh is not None:
                 lod_mesh = merge_meshes([lod_mesh, crown_mesh])
         col_mesh = mesh
+        if visual is not None:
+            mesh = merge_textured(visual)
         col_materials = None
         if surface_grid is not None:
             col_materials = groundcover.col_materials(
@@ -1309,7 +1552,11 @@ def main() -> int:
             # Buildings join the tile's model, collision and stand-in: no extra objects.
             shift = (origin[0], origin[1], origin[2] + datum)
             if index in building_meshes.tiles:
-                mesh = merge_meshes([mesh, building_part(building_meshes.tiles[index], shift)])
+                part = building_part(building_meshes.tiles[index], shift)
+                if tex is not None:
+                    mesh = merge_textured([mesh, part])
+                else:
+                    mesh = merge_meshes([mesh, part])
             if index in building_meshes.collision:
                 col_mesh = merge_meshes(
                     [col_mesh, building_part(building_meshes.collision[index], shift)]
@@ -1352,7 +1599,8 @@ def main() -> int:
             col.models.append(bounds_only(lod_name, lod_mesh, origin, args.lod_inset))
         tile_id = FIRST_ID + index
         lod_id = FIRST_ID + tile_count + index
-        ide_lines.append(f"{tile_id}, {name}, {STOCK_TXD}, {args.tile_distance:g}, 0")
+        tile_txd = texturing.TXD_NAME if tex is not None else STOCK_TXD
+        ide_lines.append(f"{tile_id}, {name}, {tile_txd}, {args.tile_distance:g}, 0")
         if args.no_lod or (args.lod_count and index not in lod_tiles):
             if args.lod_col:
                 col.models.pop()
@@ -1370,7 +1618,13 @@ def main() -> int:
     ring_insts: list[IplInst] = []
     if ring_real is not None:
         ring_heights = ring_real - datum
-        ring_colours = shade_colours(ring_heights, RING_SPACING)
+        if tex is not None:
+            bases = texturing.ring_bases(tex)
+            ring_colours = shade_colours(
+                ring_heights, RING_SPACING, bases.get("field", FIELD), bases.get("rock", ROCK)
+            )
+        else:
+            ring_colours = shade_colours(ring_heights, RING_SPACING)
         ring_half = args.ring_km * 1000.0
         if args.tree_lods:
             ring_heights, ring_colours = groundcover.ring_canopy(
@@ -1402,6 +1656,22 @@ def main() -> int:
             f"ring Z {ring_heights.min():.0f}..{ring_heights.max():.0f}"
         )
     ide_lines.append("end")
+    radar_note = "no radar (stock tiles)"
+    if args.radar:
+        radar_note = write_radar(
+            models,
+            OUT,
+            surface_grid,
+            tex,
+            road_graph,
+            building_set,
+            prop_features,
+            air_surface,
+            heights,
+            prop_features_ok=prop_features is not None,
+        )
+    if tex is not None:
+        tex_note += f"; {texturing.TXD_NAME}.txd {texturing.write(tex, models) / 1e6:.2f} MB"
     (maps / "terrain.ide").write_text("\n".join(ide_lines) + "\n", encoding="ascii", newline="\n")
     # A placement file lists its stand-ins first; a tile names its stand-in by its
     # index in the same file. One file with more than about a thousand lines crashed
@@ -1668,6 +1938,25 @@ def main() -> int:
             else (),
         ),
     ]
+    places = play_places(heights, road_graph, building_set, prop_features)
+    places += mapextras.extra_places(parking_plan, air_grade)
+    if "looks" in wanted_shots:
+        all_shots += grouped(
+            "looks",
+            looks.looks_shots(
+                heights=heights,
+                spacing=SPACING,
+                ground=ground_bilinear,
+                road_graph=road_graph,
+                graded=graded,
+                prop_features=prop_features,
+                surface_grid=surface_grid,
+                places=places,
+                air_grade=air_grade,
+                water_shots=water_shots,
+                first_id=FIRST_ID,
+            ),
+        )
     chosen = [line for group, line in all_shots if group in wanted_shots]
     header = (
         "# name x y z lookx looky lookz [wait_ms]   |   probe name x y z   |   commands; "
@@ -1678,8 +1967,6 @@ def main() -> int:
     for group, _ in all_shots:
         counts[group] = counts.get(group, 0) + 1
     shot_note = f"shots: {len(chosen)} lines written; available by group {counts}"
-    places = play_places(heights, road_graph, building_set, prop_features)
-    places += mapextras.extra_places(parking_plan, air_grade)
     (OUT / PLACES_FILE).write_text("\n".join(places) + "\n", encoding="ascii", newline="\n")
 
     # The "needs a look" list (docs/spikes/14-bridges-and-findings.md).
@@ -1733,6 +2020,8 @@ def main() -> int:
     print(prop_note)
     print(surface_note)
     print(canopy_note)
+    print(tex_note)
+    print(radar_note)
     if building_meshes is not None:
         print(
             "largest tiles (vertices, faces, tile): "

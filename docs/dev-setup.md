@@ -105,8 +105,24 @@ population types in the script), `--parked` (parked-vehicle generators in
 `parked.ipl`; implies `--airfield`, runways, taxiways and aprons as flat paved ground).
 `--shots core,zones,parked,...` picks the shot groups (default `core`; `all` for every
 group: core, far, roads, drape, water, buildings, props, signals, ground, zones,
-airfield, parked, restart); the harness timeout follows from the list. The build log
-is kept in `local/spikes/realterrain.build.txt`.
+airfield, parked, restart, looks); the harness timeout follows from the list. The build
+log is kept in `local/spikes/realterrain.build.txt`.
+
+Textures, the radar, round tree crowns and the detailed stand-ins are on by default
+(`--no-textures`, `--no-radar`, `--no-round-crowns`, `--lod-stride 10 --skirts 0
+--lod-sink 0` give the earlier map): ground and road textures are read from your
+install's `gta3.img` at build time (names in `data/textures/stock-looks.txt`) and
+written only into the map folder (see `docs/spikes/16-textures-and-radar.md`).
+The `looks` group takes views for judging the look (town, main road, motorway, car
+park, runway, woods, field, river bank, the HUD radar, the pause map) and three fast
+camera sweeps; after a run,
+
+    python tools/dev.py py tools/spikes/skyholes.py local/work-copy/saearth-shots
+
+counts sky showing through the ground in the sweep pictures. The build the owner
+plays:
+
+    bash tools/spikes/shoot.sh realterrain best --lod-col         --lod-tiles "$(cat local/spikes/lod-tiles.txt)" --ring-km 20 --far-clip 22000         --roads --water --buildings --props --surfaces --tree-lods --zones --parked         --airfield --shots looks
 
 `local/spikes/lod-tiles.txt` lists every tile index except 552 (a known problem: see
 `docs/spikes/03-real-terrain.md`). Create it with:

@@ -4,6 +4,7 @@ crown geometry and colour mottling."""
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from saearth.generate import canopy as gc
 
@@ -88,3 +89,27 @@ def test_densest_count() -> None:
     count, cx, cy = gc.densest_count(x, y, 60.0)
     assert count >= 50
     assert np.hypot(cx - 100.0, cy - 100.0) < 60.0
+
+
+def test_round_crowns_closed_and_outward() -> None:
+    pts = gc.tree_points(np.array([10.0, 30.0]), np.array([5.0, 5.0]))
+
+    def ground(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return 100.0 + 0.0 * x
+
+    mesh = gc.canopy_mesh(pts, ground, (0.0, 0.0, 90.0), (40, 80, 40), shape="round")
+    assert mesh is not None
+    assert mesh.vertex_count == 24 and mesh.triangle_count == 40
+    edges: dict[tuple[int, int], int] = {}
+    for a, b, c in mesh.triangles:
+        for e in ((a, b), (b, c), (c, a)):
+            edges[e] = edges.get(e, 0) + 1
+    assert all(edges.get((b, a)) == 1 for a, b in edges) and all(v == 1 for v in edges.values())
+    pos = np.array(mesh.positions)
+    centre = np.array([10.0, 5.0, 10.0 + 0.5 * float(pts.height[0])])
+    for tri in mesh.triangles[:20]:  # the first crown
+        a, b, c = (pos[i] for i in tri)
+        n = np.cross(b - a, c - a)
+        assert np.dot(n, (a + b + c) / 3 - centre) > 0
+    with pytest.raises(ValueError):
+        gc.canopy_mesh(pts, ground, (0, 0, 0), (1, 1, 1), shape="square")

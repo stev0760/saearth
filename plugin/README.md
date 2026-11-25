@@ -6,6 +6,7 @@ A C++ ASI plugin loaded into the game. It will later read a map's runtime JSON
 - writes `saearth-runtime.log` next to the game executable, with the faulting address
   and a rough call trail when the game crashes;
 - sets the "plant friendly" flag on our terrain models so the game scatters grass;
+- raises the streaming memory and keeps the long-range stand-ins loaded (below);
 - provides the play-testing aids below (teleport and report keys);
 - sets the "ignore the parked-car population limit" flag on every car generator (a
   guard for generators made by the map's script);
@@ -179,9 +180,38 @@ player is not frozen):
                                     player-state changes (map edge tests). Works for
                                     vehicles; a player on foot does not move (the walk
                                     animation overrides the speed)
+    sweep <name> <x0> <y0> <z0> <x1> <y1> <z1> <seconds> <every_ms> <first_id> <tiles>
+                                    a fixed camera flown in a straight line over the
+                                    given seconds, looking ahead and down (8 degrees),
+                                    the player carried along beneath it; a negative z0
+                                    follows the ground at -z0 metres. A picture
+                                    <name>_NN every every_ms of game time, each logged
+                                    with the map's tiles and stand-ins (model ids from
+                                    first_id, tiles of each) loaded and fading in, and
+                                    the streaming memory; at the end the frame rate
+                                    over wall-clock time (pictures included)
+    pausemap <name> [reveal]        open the pause menu on the map page and save a
+                                    picture of it, then close the menu (gives up after
+                                    20 s wall clock; the menu did not always open in
+                                    unattended runs); reveal marks every map area
+                                    explored first
 
 Status lines carry `wanted=`, `zone=`, `zonekey=`, `zonename=`, `hudzone=`, `level=`, `playerstate=` (0 playing, 1 wasted,
 2 busted) and the game clock. The per-shot `state` line gained a trailing `wanted=`.
+
+## Streaming memory and stand-ins
+
+At game init the plugin raises the streaming memory from the stock 50 MB to 256 MB
+(as limit adjusters do), and from 30 frames into a game, then every 300 frames, asks
+for every long-range model (an atomic with draw distance above 300 whose file is in an
+archive) that is not yet marked GAME_REQUIRED, so the streamer loads it once and never
+throws it out (a restart clears the mark without passing game init; the periodic check
+puts it back). Without this, a textured map fills
+the 50 MB, the streamer removes stand-ins, and each one that is needed again streams
+back in and fades in from transparent: hills see-through for a moment
+(`docs/spikes/16-textures-and-radar.md`). A file `saearth-stock-streaming` next to the
+exe switches both off for comparisons. The pool log line `txd ... streaming memory`
+shows the texture dictionary store and streaming use.
 
 ## Try it
 

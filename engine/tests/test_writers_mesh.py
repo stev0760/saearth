@@ -52,3 +52,31 @@ def test_bounding_sphere_encloses() -> None:
     centre, radius = bounding_sphere(pts)
     assert centre == (1.0, 1.0, 2.5)
     assert all(math.dist(centre, p) < radius for p in pts)
+
+
+def test_merge_meshes_keeps_materials() -> None:
+    from saearth.writers.mesh import Material, TriMesh, merge_meshes
+
+    tri = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
+    a = TriMesh(tri, [(0, 1, 2)], uvs=[(0, 0), (1, 0), (0, 1)], material=Material(texture="ta"))
+    b = TriMesh(tri, [(0, 1, 2)], colors=[(1, 2, 3, 255)] * 3)
+    c = TriMesh(
+        tri,
+        [(0, 1, 2), (0, 2, 1)],
+        uvs=[(0, 0)] * 3,
+        materials=[Material(texture="tb"), Material(texture="ta")],
+        face_materials=[0, 1],
+    )
+    m = merge_meshes([a, b, c])
+    assert m.vertex_count == 9 and m.triangle_count == 4
+    assert [x.texture for x in m.material_list()] == ["ta", None, "tb"]
+    assert list(m.face_material_list()) == [0, 1, 2, 0]
+    assert m.uvs is not None and m.uvs[3] == (0.0, 0.0)
+    assert (
+        m.colors is not None
+        and m.colors[0] == (255, 255, 255, 255)
+        and m.colors[3] == (1, 2, 3, 255)
+    )
+    assert m.triangles[3] == (6, 8, 7)
+    single = merge_meshes([a, a])
+    assert single.materials is None and single.material.texture == "ta"

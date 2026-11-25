@@ -6,7 +6,8 @@ flags, the bounding sphere, the bin mesh, atomic flags and the frame name. See
 ``docs/spikes/rwfury-audit.md`` for what rwfury does and does not do.
 
 Output layout: Clump > FrameList (one identity frame named after the model) >
-GeometryList (one geometry, one material, BinMesh triangle list) > Atomic (flags 5).
+GeometryList (one geometry, one or more materials, BinMesh triangle list with one
+split per material) > Atomic (flags 5).
 
 Not written (stock SA static models carry them; assumed not required for a static
 object, unverified in game, spike 5): the breakable plugin (0x253F2FD), night vertex
@@ -55,7 +56,7 @@ def geometry_flags(mesh: TriMesh) -> int:
         flags |= GEO_PRELIT
     if mesh.normals is not None:
         flags |= GEO_NORMALS
-    if mesh.material.color != (255, 255, 255, 255):
+    if any(m.color != (255, 255, 255, 255) for m in mesh.material_list()):
         flags |= GEO_MODULATE_COLOR
     return flags
 
@@ -70,18 +71,28 @@ def build_dff(
 ) -> Dff:
     """The rwfury object ``write_dff`` serialises. Exposed for tests and inspection."""
     check_model_name(model_name)
-    texture = mesh.material.texture
-    if texture is not None:
-        check_texture_name(texture)
-        if mesh.uvs is None:
-            raise ValueError("a textured material needs UVs")
+    materials = mesh.material_list()
+    for material in materials:
+        if material.texture is not None:
+            check_texture_name(material.texture)
+            if mesh.uvs is None:
+                raise ValueError("a textured material needs UVs")
     if mesh.vertex_count > MAX_VERTICES:
         raise ValueError(f"{mesh.vertex_count} vertices; a DFF geometry holds at most 65535")
 
     centre, radius = bounding_sphere(mesh.positions)
     if max_bounding_radius is not None:
         radius = min(radius, max_bounding_radius)
-    indices = [i for tri in mesh.triangles for i in tri]
+    face_mats = mesh.face_material_list()
+    # One bin-mesh split per material in material order; triangles keep their order
+    # inside a split (and in the geometry, where collision materials follow them).
+    splits = []
+    for index in range(len(materials)):
+        indices = [
+            i for tri, m in zip(mesh.triangles, face_mats, strict=True) if m == index for i in tri
+        ]
+        if indices:
+            splits.append(BinMeshSplit(material_index=index, indices=indices))
     geometry = DffGeometry(
         flags=geometry_flags(mesh),
         num_uv_sets=1 if mesh.uvs is not None else 0,
@@ -89,22 +100,23 @@ def build_dff(
         normals=list(mesh.normals) if mesh.normals is not None else [],
         # rwfury's (v1, v2, v3) order is the front-face order: on stock SA models the
         # face normal of (v1, v2, v3) agrees with the stored vertex normals (CCW).
-        triangles=[(a, b, c, 0) for a, b, c in mesh.triangles],
+        triangles=[(a, b, c, m) for (a, b, c), m in zip(mesh.triangles, face_mats, strict=True)],
         texcoord_sets=[list(mesh.uvs)] if mesh.uvs is not None else [],
         vertex_colors=list(mesh.colors) if mesh.colors is not None else [],
         materials=[
             DffMaterial(
-                color=mesh.material.color,
-                texture_name=texture or "",
+                color=material.color,
+                texture_name=material.texture or "",
                 ambient=ambient,
                 specular=0.0,
                 diffuse=diffuse,
             )
+            for material in materials
         ],
         bounding_sphere=(*centre, radius),
         bin_mesh=BinMeshPLG(
             flags=BIN_MESH_TRIANGLE_LIST,
-            splits=[BinMeshSplit(material_index=0, indices=indices)],
+            splits=splits,
         ),
     )
     dff = Dff()

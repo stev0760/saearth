@@ -54,7 +54,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from saearth.generate import _roaddrape
+from saearth.generate import _roaddrape, roadlook
 from saearth.generate._roadgrade import (
     BRANCH_M,
     EdgeProfile,
@@ -138,6 +138,16 @@ class RoadTileMesh:
     triangles: NDArray[np.int64]
     colors: NDArray[np.uint8]
     uvs: F64
+    looks: NDArray[np.uint8] | None = None
+    """Per vertex: index into ``RoadMeshes.look_names``, ``NO_LOOK`` for none. A
+    triangle's look is its first vertex's (all vertices of a piece share one)."""
+
+    def face_looks(self) -> NDArray[np.uint8]:
+        """Per triangle look index (``NO_LOOK`` when the mesh carries none)."""
+        if self.looks is None:
+            return np.full(self.triangles.shape[0], NO_LOOK, dtype=np.uint8)
+        out: NDArray[np.uint8] = self.looks[self.triangles[:, 0]]
+        return out
 
     def trimesh_fields(
         self, origin: tuple[float, float, float] = (0.0, 0.0, 0.0)
@@ -182,6 +192,8 @@ class RoadMeshes:
     """Draped only: surface vertices held above lower ground (retaining faces)."""
     surface_triangles: int = 0
     """Top-surface triangles of the ground road (decks and skirts excluded)."""
+    look_names: tuple[str, ...] = ()
+    """Road look names (``generate.roadlook``) that ``RoadTileMesh.looks`` indexes."""
 
 
 @dataclass
@@ -208,6 +220,25 @@ class _Stats:
     capped: int = 0
     dropped: int = 0
     excluded: list[tuple[str, str]] = field(default_factory=list)
+    looks: list[str] = field(default_factory=list)
+
+    def look_id(self, name: str) -> int:
+        """Index of a road look; inside the tile builders a vertex colour's alpha
+        carries it (``_finish`` moves it to ``RoadTileMesh.looks``)."""
+        if name not in self.looks:
+            if len(self.looks) >= NO_LOOK:
+                raise ValueError(f"more than {NO_LOOK} road looks")
+            self.looks.append(name)
+        return self.looks.index(name)
+
+
+NO_LOOK = 255
+"""``RoadTileMesh.looks`` value of a vertex without a look (pieces made elsewhere,
+such as the airfield's)."""
+
+
+def _with_look(color: Rgba, look: int) -> Rgba:
+    return (color[0], color[1], color[2], look)
 
 
 def edge_color(edge: RoadEdge) -> Rgba:
@@ -333,14 +364,32 @@ def build(
                 return out
 
             sel = ~is_deck
-            skirt_count = _hang(road_builders, a[sel], b[sel], color[sel], ground, tile_m, extent)
+            skirt_count = _hang(
+                road_builders,
+                a[sel],
+                b[sel],
+                color[sel],
+                ground,
+                tile_m,
+                extent,
+                stats.look_id(roadlook.SKIRT_LOOK),
+            )
         if deck:
 
             def slab(p: F64, q: F64) -> F64:
                 out: F64 = np.full(p.shape[0], -np.inf)
                 return out
 
-            _hang(deck_builders, a[is_deck], b[is_deck], color[is_deck], slab, tile_m, extent)
+            _hang(
+                deck_builders,
+                a[is_deck],
+                b[is_deck],
+                color[is_deck],
+                slab,
+                tile_m,
+                extent,
+                stats.look_id(roadlook.SKIRT_LOOK),
+            )
     return RoadMeshes(
         tiles=_finish(road_builders),
         excluded=tuple(sorted(stats.excluded)),
@@ -351,6 +400,7 @@ def build(
         decks=_finish(deck_builders),
         skirt_triangles=skirt_count,
         surface_triangles=sum(int(p.triangles.shape[0]) for p in road),
+        look_names=tuple(stats.looks),
     )
 
 
@@ -408,7 +458,14 @@ def _build_draped(
                 return out
 
             skirt_count = _hang(
-                road_builders, ra[retain], rb[retain], rc[retain], ground, tile_m, extent
+                road_builders,
+                ra[retain],
+                rb[retain],
+                rc[retain],
+                ground,
+                tile_m,
+                extent,
+                stats.look_id(roadlook.SKIRT_LOOK),
             )
         if deck:
 
@@ -416,7 +473,16 @@ def _build_draped(
                 out: F64 = np.full(p.shape[0], -np.inf)
                 return out
 
-            _hang(deck_builders, a[is_deck], b[is_deck], color[is_deck], slab, tile_m, extent)
+            _hang(
+                deck_builders,
+                a[is_deck],
+                b[is_deck],
+                color[is_deck],
+                slab,
+                tile_m,
+                extent,
+                stats.look_id(roadlook.SKIRT_LOOK),
+            )
     ids = sorted(
         e.id
         for e in graph.edges
@@ -436,6 +502,7 @@ def _build_draped(
         centre_z=centre,
         held_vertices=held,
         surface_triangles=sum(int(p.triangles.shape[0]) for p in draped),
+        look_names=tuple(stats.looks),
     )
 
 
@@ -487,6 +554,7 @@ def _hang(
     bottom: Callable[[F64, F64], F64],
     tile_m: float,
     extent: tuple[float, float],
+    look: int = NO_LOOK,
 ) -> int:
     """Vertical quads below outer edges, split at tile lines. ``bottom(p, q)`` gives each
     sub-segment's lowest skirt height; -inf means ``DECK_DEPTH_M`` below the edge."""
@@ -534,6 +602,7 @@ def _hang(
     tile = row * per_side + col
     factor = np.array([SKIRT_SHADE, SKIRT_SHADE, SKIRT_SHADE, 1.0])
     shade = np.round(color[o].astype(np.float64) * factor).astype(np.uint8)
+    shade[:, 3] = look
     count = 0
     for key in np.unique(tile):
         m = tile == key
@@ -681,7 +750,8 @@ def _junction(
         [(positions[:, 0] - centre[0]) / width + 0.5, (positions[:, 1] - centre[1]) / width]
     )
     top = min((edges[eid] for _, eid, _, _ in branches), key=lambda e: (_rank(e), e.id))
-    piece = _Piece(positions, uvs, edge_color(top), tris)
+    look = stats.look_id(roadlook.junction_look(top))
+    piece = _Piece(positions, uvs, _with_look(edge_color(top), look), tris)
     return _keep_up(piece, stats)
 
 
@@ -749,7 +819,10 @@ def _ribbon(
     for i in range(count - 1):
         li, li1, ri, ri1 = i, i + 1, count + i, count + i + 1
         tris += [(ri, ri1, li1), (ri, li1, li)]
-    piece = _Piece(positions, uvs, edge_color(edge), np.array(tris, dtype=np.int64))
+    look = stats.look_id(roadlook.road_look(edge))
+    piece = _Piece(
+        positions, uvs, _with_look(edge_color(edge), look), np.array(tris, dtype=np.int64)
+    )
     return _keep_up(piece, stats)
 
 
@@ -899,8 +972,11 @@ class _TileBuilder:
             tri.append(np.array(self.loose_tri, dtype=np.int64).reshape(-1, 3) + self.count)
         if not tri or sum(t.shape[0] for t in tri) == 0:
             return None
+        colors = np.concatenate(col)
+        looks = colors[:, 3].copy()
+        colors[:, 3] = 255
         return RoadTileMesh(
-            tile, np.concatenate(pos), np.concatenate(tri), np.concatenate(col), np.concatenate(uv)
+            tile, np.concatenate(pos), np.concatenate(tri), colors, np.concatenate(uv), looks
         )
 
 

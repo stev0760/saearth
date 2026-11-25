@@ -222,3 +222,19 @@ road.
 6. Untyped machine footprints of 300 to 1500 m2 become commercial by the area rule. In
    residential areas they are probably apartments or terraces; should the class follow
    the surrounding land use (residential land use would make them apartments)?
+
+## In-game check (2026-11-25, main session)
+
+Run: the usual build with `--buildings-source overture`, then
+`run_unattended.py --shots local/spikes/verify/night1.txt --label night1` (muted).
+No crash. Pools at start: building 6863/13000, ptrsingle 44935/70000 (was 38001).
+
+Seen in `local/shots/night1/`: the housing along Fairview Street and toward
+Flemington is now present as rows of pitched-roof houses (`fairview_air`,
+`flemington_air`, `bellefonte_air`); South Hanna Street passes under both motorway
+decks with traffic on both levels (`hanna_north`, `hanna_side`).
+
+Not checked: a car driven under the decks, the other raised crossings up close, the
+attached-row marking, buildings left standing on roads.
+
+`--buildings-source` now defaults to `overture`.

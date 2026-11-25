@@ -912,7 +912,7 @@ def main() -> int:
     parser.add_argument(
         "--buildings-source",
         choices=("osm", "overture"),
-        default="osm",
+        default="overture",
         help="with --buildings: footprints from OpenStreetMap (Overpass) or Overture",
     )
     parser.add_argument("--props", action="store_true", help="trees and street furniture")

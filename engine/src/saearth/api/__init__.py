@@ -8,6 +8,7 @@ from saearth.api import areas as _areas  # registers the area functions
 from saearth.api import catalog as _catalog  # registers the catalogue functions
 from saearth.api import findings as _findings  # registers the findings functions
 from saearth.api import maps as _maps  # registers the library functions
+from saearth.api import services as _services  # registers the service-spot functions
 from saearth.api.registry import (
     REGISTRY,
     EngineContext,
@@ -17,7 +18,7 @@ from saearth.api.registry import (
     engine_function,
 )
 
-del _areas, _catalog, _findings, _maps
+del _areas, _catalog, _findings, _maps, _services
 
 __all__ = [
     "REGISTRY",

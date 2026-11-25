@@ -36,13 +36,21 @@ async def test_client_can_create_and_list_a_map(tmp_path: Path) -> None:
 
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         assert sorted(tools) == [
+            "add_service_spot",
             "apply_finding_fix",
+            "choose_service_spot",
+            "clear_service_choice",
             "create_map",
             "get_finding",
+            "get_service_selection",
             "list_findings",
             "list_maps",
+            "list_service_candidates",
+            "list_services",
+            "move_service_spot",
             "open_map",
             "review_finding",
+            "scan_service_spots",
         ]
 
         for name in ("list_maps", "open_map", "list_findings", "get_finding"):
@@ -85,7 +93,15 @@ async def test_client_can_create_and_list_a_map(tmp_path: Path) -> None:
 async def test_read_only_mode_hides_writing_tools(tmp_path: Path) -> None:
     async with Client(server(tmp_path / "library", "--read-only")) as client:
         names = sorted(tool.name for tool in (await client.list_tools()).tools)
-        assert names == ["get_finding", "list_findings", "list_maps", "open_map"]
+        assert names == [
+            "get_finding",
+            "get_service_selection",
+            "list_findings",
+            "list_maps",
+            "list_service_candidates",
+            "list_services",
+            "open_map",
+        ]
 
 
 async def test_client_works_through_the_findings(tmp_path: Path) -> None:

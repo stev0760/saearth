@@ -98,6 +98,55 @@ def _build_parser() -> argparse.ArgumentParser:
     f_fix.add_argument("fix", type=int, help="fix index from findings show")
     f_fix.set_defaults(handler=_findings_fix)
 
+    services = commands.add_parser(
+        "services", help="candidate spots for the stock game services, picks and choices"
+    )
+    s_commands = services.add_subparsers(
+        title="services commands", metavar="<action>", required=True
+    )
+    s_kinds = s_commands.add_parser("kinds", help="the services the tool looks for")
+    s_kinds.set_defaults(handler=_services_kinds)
+    s_scan = s_commands.add_parser("scan", help="scan a map for candidate spots")
+    s_scan.add_argument("map_id")
+    s_scan.add_argument("--no-overture", action="store_true", help="OpenStreetMap places only")
+    s_scan.add_argument("--network", action="store_true", help="fetch map data that is not cached")
+    s_scan.set_defaults(handler=_services_scan)
+    s_list = s_commands.add_parser("candidates", help="ranked candidates, best first")
+    s_list.add_argument("map_id")
+    s_list.add_argument("--service")
+    s_list.add_argument("--match", choices=("real", "substitute"))
+    s_list.add_argument("--limit", type=int, default=50)
+    s_list.add_argument("--offset", type=int, default=0)
+    s_list.set_defaults(handler=_services_candidates)
+    s_sel = s_commands.add_parser("selection", help="the picks per service")
+    s_sel.add_argument("map_id")
+    s_sel.add_argument("--service")
+    s_sel.set_defaults(handler=_services_selection)
+    s_choose = s_commands.add_parser("choose", help="pick a candidate (or --reject it)")
+    s_choose.add_argument("map_id")
+    s_choose.add_argument("candidate_id")
+    s_choose.add_argument("--reject", action="store_true", help="never pick this candidate")
+    s_choose.set_defaults(handler=_services_choose)
+    s_move = s_commands.add_parser("move", help="move a candidate's spot (and pick it)")
+    s_move.add_argument("map_id")
+    s_move.add_argument("candidate_id")
+    s_move.add_argument("x", type=float)
+    s_move.add_argument("y", type=float)
+    s_move.add_argument("--heading", type=float, help="degrees, 0 north, counter-clockwise")
+    s_move.set_defaults(handler=_services_move)
+    s_add = s_commands.add_parser("add", help="add a spot for a service by hand")
+    s_add.add_argument("map_id")
+    s_add.add_argument("service")
+    s_add.add_argument("x", type=float)
+    s_add.add_argument("y", type=float)
+    s_add.add_argument("--heading", type=float, help="degrees, 0 north, counter-clockwise")
+    s_add.add_argument("--note", default="")
+    s_add.set_defaults(handler=_services_add)
+    s_clear = s_commands.add_parser("clear", help="take back a hand choice")
+    s_clear.add_argument("map_id")
+    s_clear.add_argument("spot_id")
+    s_clear.set_defaults(handler=_services_clear)
+
     mcp = commands.add_parser("mcp", help="run the MCP server over stdio")
     mcp.add_argument("--read-only", action="store_true", help="expose only read-only tools")
     mcp.set_defaults(handler=_mcp)
@@ -189,6 +238,83 @@ def _findings_fix(ctx: EngineContext, args: argparse.Namespace) -> int:
             {"map_id": args.map_id, "finding_id": args.finding_id, "fix": args.fix},
         )
     )
+    return EXIT_OK
+
+
+def _services_kinds(ctx: EngineContext, args: argparse.Namespace) -> int:
+    del args
+    _print_json(REGISTRY.call(ctx, "list_services"))
+    return EXIT_OK
+
+
+def _services_scan(ctx: EngineContext, args: argparse.Namespace) -> int:
+    arguments = {
+        "map_id": args.map_id,
+        "overture_places": not args.no_overture,
+        "allow_network": args.network,
+    }
+    _print_json(REGISTRY.call(ctx, "scan_service_spots", arguments))
+    return EXIT_OK
+
+
+def _services_candidates(ctx: EngineContext, args: argparse.Namespace) -> int:
+    arguments: dict[str, Any] = {"map_id": args.map_id, "limit": args.limit, "offset": args.offset}
+    if args.service:
+        arguments["service"] = args.service
+    if args.match:
+        arguments["match"] = args.match
+    _print_json(REGISTRY.call(ctx, "list_service_candidates", arguments))
+    return EXIT_OK
+
+
+def _services_selection(ctx: EngineContext, args: argparse.Namespace) -> int:
+    arguments: dict[str, Any] = {"map_id": args.map_id}
+    if args.service:
+        arguments["service"] = args.service
+    _print_json(REGISTRY.call(ctx, "get_service_selection", arguments))
+    return EXIT_OK
+
+
+def _services_choose(ctx: EngineContext, args: argparse.Namespace) -> int:
+    arguments = {
+        "map_id": args.map_id,
+        "candidate_id": args.candidate_id,
+        "chosen": not args.reject,
+    }
+    _print_json(REGISTRY.call(ctx, "choose_service_spot", arguments))
+    return EXIT_OK
+
+
+def _services_move(ctx: EngineContext, args: argparse.Namespace) -> int:
+    arguments: dict[str, Any] = {
+        "map_id": args.map_id,
+        "candidate_id": args.candidate_id,
+        "x": args.x,
+        "y": args.y,
+    }
+    if args.heading is not None:
+        arguments["heading_deg"] = args.heading
+    _print_json(REGISTRY.call(ctx, "move_service_spot", arguments))
+    return EXIT_OK
+
+
+def _services_add(ctx: EngineContext, args: argparse.Namespace) -> int:
+    arguments: dict[str, Any] = {
+        "map_id": args.map_id,
+        "service": args.service,
+        "x": args.x,
+        "y": args.y,
+        "note": args.note,
+    }
+    if args.heading is not None:
+        arguments["heading_deg"] = args.heading
+    _print_json(REGISTRY.call(ctx, "add_service_spot", arguments))
+    return EXIT_OK
+
+
+def _services_clear(ctx: EngineContext, args: argparse.Namespace) -> int:
+    arguments = {"map_id": args.map_id, "spot_id": args.spot_id}
+    _print_json(REGISTRY.call(ctx, "clear_service_choice", arguments))
     return EXIT_OK
 
 

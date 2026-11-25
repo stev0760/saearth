@@ -1,0 +1,310 @@
+# Stock game services and the real-world places that suit them.
+# Format and rules: README.md in this folder. Names and tags only (rule 1).
+#
+# GTA first, not realism: every stock service should exist on a map where anything at
+# all can host it. A real match (a body shop for a Pay 'n' Spray) beats a substitute (a
+# tyre shop, then any industrial unit on a street), and a substitute is marked as one.
+#
+# The "stock" figures are rough counts of each service on the stock 6 x 6 km map, my own
+# estimate from playing knowledge, NOT counted from the game files. They only scale the
+# default number of picks (README, "How many"). Tune them freely.
+
+# --- scaling -------------------------------------------------------------------------
+scale reference_density=300 min_density=0.25 max_density=2.0 stock_area_km2=36
+
+# --- services, in priority order (an earlier service takes a building first) ----------
+service airport            label="Airport or airfield"     stock=4  min=1 max=2  spacing=3000 entry=area     note="hangars, flight school and the plane spawns go here"
+service hospital           label="Hospital (respawn)"      stock=7  min=1 max=3  spacing=1500 entry=marker   note="hospital restart point: where the player wakes up after being wasted"
+service police             label="Police station (respawn)" stock=7 min=1 max=3  spacing=1500 entry=marker   note="police restart point: where the player is released after being busted"
+service pay_n_spray        label="Pay 'n' Spray"           stock=10 min=1 max=6  spacing=900  entry=drive_in note="a garage the player drives into"
+service mod_garage         label="Mod garage"              stock=5  min=1 max=3  spacing=1500 entry=drive_in note="stock TransFender, Loco Low Co and Wheel Arch Angels"
+service ammu_nation        label="Ammu-Nation"             stock=9  min=1 max=4  spacing=1200 entry=door
+service car_dealer         label="Car showroom"            stock=3  min=1 max=2  spacing=1500 entry=door     note="a showroom with cars to buy"
+service gym                label="Gym"                     stock=3  min=1 max=2  spacing=1500 entry=door
+service burger_shot        label="Burger Shot"             stock=11 min=1 max=5  spacing=700  entry=door
+service cluckin_bell       label="Cluckin' Bell"           stock=11 min=1 max=5  spacing=700  entry=door
+service well_stacked_pizza label="Well Stacked Pizza"      stock=8  min=1 max=4  spacing=800  entry=door
+service clothes_shop       label="Clothes shop"            stock=15 min=1 max=6  spacing=500  entry=door     note="stock chains: Binco, SubUrban, ProLaps, Victim, ZIP, Didier Sachs"
+service barber             label="Barber"                  stock=6  min=1 max=3  spacing=800  entry=door
+service tattoo             label="Tattoo parlour"          stock=4  min=1 max=2  spacing=1000 entry=door
+service bar_club           label="Bar or club"             stock=8  min=1 max=4  spacing=500  entry=door     note="pool, arcade machines, dancing"
+service casino             label="Casino"                  stock=5  min=0 max=2  spacing=1500 entry=door     note="substitutes are gambling places only: a town without one gets no casino"
+service twenty_four_seven  label="24/7 store"              stock=12 min=1 max=6  spacing=600  entry=door
+service fuel_station       label="Fuel station"            stock=20 min=1 max=8  spacing=600  entry=area     note="scenery in the stock game: pumps that can explode"
+service driving_school     label="Driving school"          stock=1  min=1 max=1  spacing=0    entry=door
+service boat_school        label="Boat school"             stock=1  min=0 max=1  spacing=0    entry=marker   note="needs water; no substitute away from the water"
+service basketball_court   label="Basketball court"        stock=6  min=0 max=4  spacing=600  entry=area     note="the stock basketball minigame"
+service safe_house         label="Safe house to buy"       stock=30 min=2 max=12 spacing=600  entry=door     note="buy, save, store a car"
+
+# --- rules: rule <service> real|substitute <score> <conditions...> [variant=] [note=] ---
+# A condition is key=value, key=a|b, key=* (present) or key!=value on the place's tags;
+# name~word matches a whole word of the name; building:class=..., building:area>=N and
+# building:area<=N test the building the place stands in. A rule with only building:
+# conditions is matched against every building, place or not.
+
+# airport
+rule airport real       1.00 aeroway=aerodrome
+rule airport real       0.90 aeroway=airstrip
+rule airport real       0.90 overture:taxonomy=airport
+rule airport real       0.70 overture:taxonomy=flight_school
+rule airport substitute 0.40 aeroway=heliport
+rule airport substitute 0.30 overture:taxonomy=heliport
+
+# hospital (matches the parking stage: emergency=no is not a hospital)
+rule hospital real       1.00 amenity=hospital emergency!=no
+rule hospital real       0.95 healthcare=hospital emergency!=no
+rule hospital real       0.95 overture:taxonomy=emergency_department
+rule hospital real       0.90 overture:category=hospital
+rule hospital substitute 0.50 overture:taxonomy=urgent_care_clinic
+rule hospital substitute 0.45 amenity=clinic
+rule hospital substitute 0.45 healthcare=clinic
+rule hospital substitute 0.35 overture:taxonomy=primary_care_or_general_clinic
+rule hospital substitute 0.30 amenity=doctors
+rule hospital substitute 0.30 overture:taxonomy=ambulance_or_ems_service
+rule hospital substitute 0.25 amenity=fire_station
+rule hospital substitute 0.20 building:class=hospital
+
+# police
+rule police real       1.00 amenity=police
+rule police real       0.95 overture:taxonomy=police_station
+rule police substitute 0.45 amenity=townhall
+rule police substitute 0.40 overture:taxonomy=town_hall
+rule police substitute 0.40 overture:taxonomy=courthouse
+rule police substitute 0.35 amenity=fire_station
+rule police substitute 0.30 overture:taxonomy=fire_station
+rule police substitute 0.25 overture:taxonomy=government_office
+rule police substitute 0.20 building:class=civic
+
+# Pay 'n' Spray: a body or paint shop first, then any repair garage
+rule pay_n_spray real       1.00 shop=car_repair service:vehicle:body_repair=yes
+rule pay_n_spray real       1.00 shop=car_repair service:vehicle:painting=yes
+rule pay_n_spray real       0.95 overture:taxonomy=auto_body_shop
+rule pay_n_spray real       0.85 shop=car_repair
+rule pay_n_spray real       0.85 craft=car_repair
+rule pay_n_spray real       0.80 overture:taxonomy=automotive_repair
+rule pay_n_spray real       0.70 overture:taxonomy=automotive_service
+rule pay_n_spray substitute 0.45 amenity=car_wash
+rule pay_n_spray substitute 0.45 overture:taxonomy=car_wash
+rule pay_n_spray substitute 0.40 shop=tyres
+rule pay_n_spray substitute 0.40 overture:taxonomy=tire_dealer_and_repair
+rule pay_n_spray substitute 0.35 amenity=fuel
+rule pay_n_spray substitute 0.20 building:class=industrial building:area>=150 building:area<=3000
+
+# mod garage: tuning and parts first (Loco Low Co, TransFender, Wheel Arch Angels)
+rule mod_garage real       1.00 service:vehicle:tuning=yes
+rule mod_garage real       0.90 overture:taxonomy=car_stereo_store
+rule mod_garage real       0.85 overture:taxonomy=auto_customization
+rule mod_garage real       0.80 shop=car_parts
+rule mod_garage real       0.80 overture:taxonomy=auto_parts_store
+rule mod_garage real       0.75 overture:taxonomy=auto_detailing
+rule mod_garage real       0.70 overture:taxonomy=auto_upholstery
+rule mod_garage substitute 0.45 shop=tyres
+rule mod_garage substitute 0.45 overture:taxonomy=tire_dealer_and_repair
+rule mod_garage substitute 0.40 shop=car_repair
+rule mod_garage substitute 0.40 overture:taxonomy=automotive_repair
+rule mod_garage substitute 0.20 building:class=industrial building:area>=150 building:area<=3000
+
+# Ammu-Nation: a gun shop, else the nearest thing a small town has
+rule ammu_nation real       1.00 shop=weapons
+rule ammu_nation real       1.00 overture:taxonomy=gun_and_ammo_store
+rule ammu_nation real       0.85 shop=hunting
+rule ammu_nation real       0.80 overture:taxonomy=hunting_and_fishing_supplies
+rule ammu_nation real       0.70 overture:taxonomy=shooting_range
+rule ammu_nation real       0.70 leisure=sports_centre sport=shooting
+rule ammu_nation substitute 0.50 shop=outdoor
+rule ammu_nation substitute 0.50 overture:taxonomy=outdoor_store
+rule ammu_nation substitute 0.45 shop=sports
+rule ammu_nation substitute 0.45 overture:taxonomy=sporting_goods_store
+rule ammu_nation substitute 0.40 shop=hardware
+rule ammu_nation substitute 0.40 shop=doityourself
+rule ammu_nation substitute 0.40 overture:taxonomy=hardware_store
+rule ammu_nation substitute 0.35 overture:taxonomy=pawn_shop
+rule ammu_nation substitute 0.30 shop=pawnbroker
+rule ammu_nation substitute 0.30 shop=country_store
+rule ammu_nation substitute 0.30 overture:taxonomy=army_and_navy_store
+rule ammu_nation substitute 0.25 overture:taxonomy=safety_equipment_store
+
+# car showroom
+rule car_dealer real       1.00 shop=car
+rule car_dealer real       0.95 overture:taxonomy=auto_dealer
+rule car_dealer real       0.75 shop=motorcycle
+rule car_dealer real       0.75 overture:taxonomy=motorcycle_dealer
+rule car_dealer substitute 0.45 amenity=car_rental
+rule car_dealer substitute 0.45 overture:taxonomy=car_rental_service
+rule car_dealer substitute 0.35 overture:taxonomy=truck_rental_service
+rule car_dealer substitute 0.30 overture:taxonomy=mobile_home_dealer
+
+# gym
+rule gym real       1.00 leisure=fitness_centre
+rule gym real       0.95 overture:taxonomy=gym
+rule gym real       0.80 leisure=sports_centre sport=fitness
+rule gym real       0.75 overture:taxonomy=boxing_gym
+rule gym real       0.75 overture:taxonomy=martial_arts_club
+rule gym substitute 0.45 leisure=sports_centre
+rule gym substitute 0.40 overture:taxonomy=sport_or_fitness_facility
+rule gym substitute 0.35 overture:taxonomy=fitness_studio
+rule gym substitute 0.30 overture:taxonomy=dance_studio
+rule gym substitute 0.25 amenity=community_centre
+
+# fast food: the three stock chains, by what the real place sells
+rule burger_shot real       1.00 amenity=fast_food cuisine=burger
+rule burger_shot real       0.95 overture:taxonomy=burger_restaurant
+rule burger_shot real       0.70 amenity=fast_food cuisine=american
+rule burger_shot substitute 0.50 amenity=fast_food
+rule burger_shot substitute 0.50 overture:category=fast_food_restaurant
+rule burger_shot substitute 0.40 overture:taxonomy=diner
+rule burger_shot substitute 0.35 overture:taxonomy=american_restaurant
+rule burger_shot substitute 0.35 overture:taxonomy=bar_and_grill_restaurant
+rule burger_shot substitute 0.30 amenity=restaurant cuisine=american|burger|diner
+rule burger_shot substitute 0.25 amenity=restaurant
+rule burger_shot substitute 0.25 overture:category=casual_eatery
+
+rule cluckin_bell real       1.00 amenity=fast_food cuisine=chicken
+rule cluckin_bell real       0.95 overture:taxonomy=chicken_restaurant
+rule cluckin_bell real       0.90 overture:taxonomy=chicken_wings_restaurant
+rule cluckin_bell substitute 0.45 amenity=fast_food cuisine=sandwich|mexican|tex-mex
+rule cluckin_bell substitute 0.45 overture:taxonomy=taco_restaurant
+rule cluckin_bell substitute 0.40 amenity=fast_food
+rule cluckin_bell substitute 0.40 overture:category=fast_food_restaurant
+rule cluckin_bell substitute 0.35 overture:taxonomy=sandwich_shop
+rule cluckin_bell substitute 0.30 overture:taxonomy=barbecue_restaurant
+rule cluckin_bell substitute 0.25 amenity=restaurant
+rule cluckin_bell substitute 0.25 overture:category=casual_eatery
+
+rule well_stacked_pizza real       1.00 amenity=fast_food cuisine=pizza
+rule well_stacked_pizza real       1.00 amenity=restaurant cuisine=pizza
+rule well_stacked_pizza real       0.95 overture:taxonomy=pizza_restaurant
+rule well_stacked_pizza real       0.70 amenity=restaurant cuisine=italian
+rule well_stacked_pizza real       0.70 overture:taxonomy=italian_restaurant
+rule well_stacked_pizza substitute 0.40 amenity=fast_food
+rule well_stacked_pizza substitute 0.40 overture:category=fast_food_restaurant
+rule well_stacked_pizza substitute 0.30 amenity=restaurant
+rule well_stacked_pizza substitute 0.30 overture:category=restaurant
+
+# clothes: the variant names the stock chain that fits best
+rule clothes_shop real       1.00 shop=clothes clothes=sports variant=prolaps
+rule clothes_shop real       1.00 shop=sports variant=prolaps
+rule clothes_shop real       0.95 overture:taxonomy=sports_wear variant=prolaps
+rule clothes_shop real       1.00 shop=boutique variant=didier_sachs
+rule clothes_shop real       0.95 overture:taxonomy=fashion_boutique variant=victim
+rule clothes_shop real       0.95 overture:taxonomy=bridal_shop variant=didier_sachs
+rule clothes_shop real       0.95 shop=second_hand variant=binco
+rule clothes_shop real       0.95 shop=charity variant=binco
+rule clothes_shop real       0.95 overture:taxonomy=second_hand_clothing_store variant=binco
+rule clothes_shop real       0.90 shop=clothes clothes=women|men variant=zip
+rule clothes_shop real       0.90 overture:taxonomy=womens_clothing_store variant=zip
+rule clothes_shop real       0.90 overture:taxonomy=mens_clothing_store variant=zip
+rule clothes_shop real       0.90 shop=clothes variant=suburban
+rule clothes_shop real       0.90 overture:taxonomy=clothing_store variant=suburban
+rule clothes_shop real       0.80 shop=shoes variant=prolaps
+rule clothes_shop real       0.80 overture:taxonomy=shoe_store variant=prolaps
+rule clothes_shop real       0.75 shop=department_store variant=zip
+rule clothes_shop real       0.75 overture:taxonomy=department_store variant=zip
+rule clothes_shop substitute 0.40 overture:taxonomy=second_hand_store variant=binco
+rule clothes_shop substitute 0.40 shop=variety_store variant=binco
+rule clothes_shop substitute 0.40 overture:taxonomy=discount_store variant=binco
+rule clothes_shop substitute 0.35 overture:category=fashion_and_apparel_store variant=suburban
+rule clothes_shop substitute 0.30 shop=gift variant=victim
+rule clothes_shop substitute 0.30 shop=jewelry variant=didier_sachs
+
+# barber
+rule barber real       1.00 shop=hairdresser
+rule barber real       1.00 overture:taxonomy=barber
+rule barber real       0.95 overture:taxonomy=hair_salon
+rule barber real       0.90 overture:taxonomy=hair_stylist
+rule barber substitute 0.45 shop=beauty
+rule barber substitute 0.40 overture:taxonomy=beauty_salon
+rule barber substitute 0.30 overture:taxonomy=nail_salon
+
+# tattoo
+rule tattoo real       1.00 shop=tattoo
+rule tattoo real       1.00 overture:taxonomy=tattoo
+rule tattoo real       0.95 overture:taxonomy=tattoo_and_piercing
+rule tattoo real       0.80 shop=piercing
+rule tattoo substitute 0.40 shop=e-cigarette
+rule tattoo substitute 0.40 overture:taxonomy=smoke_and_vape_store
+rule tattoo substitute 0.35 shop=tobacco
+rule tattoo substitute 0.35 overture:taxonomy=tobacco_shop
+rule tattoo substitute 0.30 shop=beauty
+rule tattoo substitute 0.30 overture:taxonomy=beauty_salon
+
+# bars and clubs: the variant says which stock interior suits it
+rule bar_club real       1.00 amenity=nightclub variant=club
+rule bar_club real       1.00 overture:taxonomy=dance_club variant=club
+rule bar_club real       0.95 overture:taxonomy=night_club variant=club
+rule bar_club real       0.95 amenity=bar variant=bar
+rule bar_club real       0.95 amenity=pub variant=bar
+rule bar_club real       0.90 amenity=biergarten variant=bar
+rule bar_club real       0.90 overture:taxonomy=bar variant=bar
+rule bar_club real       0.90 overture:taxonomy=pub variant=bar
+rule bar_club real       0.85 overture:taxonomy=sports_bar variant=bar
+rule bar_club real       0.80 overture:taxonomy=gastropub variant=bar
+rule bar_club real       0.80 amenity=stripclub variant=strip_club
+rule bar_club real       0.80 overture:taxonomy=music_venue variant=club
+rule bar_club substitute 0.45 overture:taxonomy=bar_and_grill_restaurant variant=bar
+rule bar_club substitute 0.40 leisure=bowling_alley variant=bar
+rule bar_club substitute 0.40 overture:taxonomy=bowling_alley variant=bar
+rule bar_club substitute 0.35 leisure=amusement_arcade variant=bar
+rule bar_club substitute 0.30 overture:taxonomy=fraternal_organization variant=bar
+rule bar_club substitute 0.25 shop=alcohol variant=bar
+
+# casino: gambling places only (min=0)
+rule casino real       1.00 amenity=casino
+rule casino real       0.90 overture:taxonomy=casino
+rule casino real       0.70 amenity=gambling
+rule casino substitute 0.45 leisure=adult_gaming_centre
+rule casino substitute 0.40 overture:taxonomy=bingo_hall
+
+# 24/7
+rule twenty_four_seven real       1.00 shop=convenience
+rule twenty_four_seven real       1.00 overture:taxonomy=convenience_store
+rule twenty_four_seven real       0.80 shop=kiosk
+rule twenty_four_seven real       0.75 amenity=fuel shop=convenience
+rule twenty_four_seven substitute 0.45 shop=supermarket
+rule twenty_four_seven substitute 0.45 overture:taxonomy=grocery_store
+rule twenty_four_seven substitute 0.40 shop=general
+rule twenty_four_seven substitute 0.40 shop=variety_store
+rule twenty_four_seven substitute 0.40 overture:taxonomy=discount_store
+rule twenty_four_seven substitute 0.35 shop=alcohol
+rule twenty_four_seven substitute 0.35 overture:taxonomy=liquor_store
+rule twenty_four_seven substitute 0.30 amenity=fuel
+rule twenty_four_seven substitute 0.30 overture:taxonomy=drugstore
+rule twenty_four_seven substitute 0.30 overture:taxonomy=pharmacy
+
+# fuel
+rule fuel_station real 1.00 amenity=fuel
+rule fuel_station real 0.95 overture:taxonomy=gas_station
+rule fuel_station real 0.70 overture:taxonomy=truck_stop
+
+# driving school
+rule driving_school real       1.00 amenity=driving_school
+rule driving_school real       1.00 overture:taxonomy=driving_school
+rule driving_school substitute 0.45 overture:taxonomy=department_of_motor_vehicles
+rule driving_school substitute 0.35 amenity=car_rental
+rule driving_school substitute 0.30 overture:taxonomy=car_rental_service
+rule driving_school substitute 0.20 building:class=school building:area>=400
+
+# boat school: water only
+rule boat_school real       1.00 leisure=marina
+rule boat_school real       0.90 overture:taxonomy=marina
+rule boat_school real       0.80 leisure=slipway
+rule boat_school real       0.70 overture:taxonomy=boat_rental_and_training
+rule boat_school substitute 0.40 overture:taxonomy=fishing_charter
+rule boat_school substitute 0.35 overture:taxonomy=boat_dealer
+
+# basketball
+rule basketball_court real 1.00 leisure=pitch sport=basketball
+rule basketball_court real 0.80 overture:taxonomy=basketball_court
+
+# safe houses: houses first; motels and hotels are stock-like too
+rule safe_house real       0.90 tourism=motel
+rule safe_house real       0.85 overture:taxonomy=motel
+rule safe_house real       0.75 tourism=hotel
+rule safe_house real       0.70 overture:taxonomy=hotel
+rule safe_house real       0.70 tourism=guest_house
+rule safe_house real       0.70 overture:taxonomy=bed_and_breakfast
+rule safe_house real       0.60 building:class=house building:area>=80 building:area<=400
+rule safe_house real       0.55 building:class=residential building:area>=80 building:area<=400
+rule safe_house real       0.50 building:class=terrace building:area>=60 building:area<=300
+rule safe_house substitute 0.35 building:class=apartments building:area<=1500
+rule safe_house substitute 0.25 building:class=garage building:area>=30

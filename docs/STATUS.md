@@ -17,7 +17,8 @@ adjuster and no Sanny Builder, as:
 - a scenic ring of real terrain out to 20 km;
 - no stock map: the stock exterior is removed and a story-free script written by the
   engine boots the game;
-- roads from map data, graded into the terrain, with bridge decks;
+- roads from map data, graded into the terrain and laid on it (draped), drawn at
+  least as wide as the game's lanes, with bridge decks;
 - traffic and pedestrians following generated path files;
 - the Susquehanna and other water at measured levels, with carved beds;
 - 1287 buildings as extruded footprints with pitched roofs where they fit;
@@ -85,8 +86,15 @@ Details and evidence are in the linked documents.
 - Fixed cameras above about 600 m photograph only sky. Unexplained.
 - Thin bright slivers show at some tile seams.
 - Two main roads cross water as causeways because the map data lacks a bridge tag;
-  43 buildings overlap a carriageway. These belong on a "needs a look" list that does
-  not exist yet.
+  45 buildings overlap a carriageway (43 at mapped widths). These belong on a "needs
+  a look" list that does not exist yet.
+- Widening roads to the game's lanes makes close carriageways overlap (unconnected
+  pairs 195 to 533, crossings included); split one-way pairs a few metres apart need
+  a rule. (`spikes/10`)
+- With wider roads, 10 traffic lights would stand on a footpath and are not placed
+  (56 lights for 66 lit approaches, 62 before). With `--roads` the shot list now runs
+  past the harness's 300 s timeout and loses the grass and woods shots at its end.
+  (`spikes/10`)
 - The game has no stop-sign model. (`spikes/07-props.md`)
 - Ground surfaces scatter grass, but no procedural trees appear in woods; long-range
   tree crowns are stylised pyramids and end with the tile stand-ins at 1500 m.
@@ -100,19 +108,32 @@ Details and evidence are in the linked documents.
 
 ### Reported by the owner after the first play session (2026-11-24)
 
-- Roads stand above the ground with vertical edges and are hard to drive on and off;
-  measured: every edge is at least 9 cm proud, 11% over 30 cm, 5% over 50 cm, worst
-  on downhill side-slopes and where two roads at different heights run close together.
-- Roads are narrower than the game's lanes, so traffic hangs off the edge
-  (`research/road-width-and-markings.md`).
+- Roads stood above the ground behind vertical edges and were hard to drive on and
+  off. Fixed: roads are now draped on the graded terrain 5 cm above it, and roads
+  that run close together at different heights keep their own beds. Edge samples
+  more than 30 cm proud went from 11.4% to 0.30%, and skirts from 188k triangles to
+  2.4k. Left: retaining faces 3 to 7.7 m tall where two roads are stacked on a
+  hillside 12 to 25 m apart. (`spikes/10-drivable-roads.md`)
+- Roads were narrower than the game's lanes, so traffic hung off the edge. The game
+  spaces lanes 5.4 m apart (read from the executable). Routed roads are now drawn at
+  least 8.2 m wide for 1 + 1 and one-way two-lane roads; the mapped width is kept in
+  the model. This is a stopgap until the plugin sets the lane spacing. In the pictures
+  traffic stays on the tarmac. (`spikes/10`, `research/road-width-and-markings.md`)
 - No respawn point and a 4-star wanted level when heading west past the university
-  (stock locked-city rule). Script changes for both are written, not yet run in game.
-- Stock restricted zones (Area 69 footprint north of town) not yet tested.
-- Floating flat pieces in the university courtyard and near the Jay Street bridge,
-  probably bridge decks on short footpath bridges; not yet confirmed.
+  (stock locked-city rule). Fixed in the script and checked unattended in game: no
+  stars with stat 181 = 4 (4 stars with it at 0), wasted and busted both respawn at
+  the player start. Stock Area 69 and naval-base footprints give no stars or SAMs on
+  our map. (`spikes/11-play-testing-aids.md`)
+- Floating flat pieces in the university courtyard and near the Jay Street bridge:
+  these were canopies (`building=roof`, shelters) drawn as slabs with no supports,
+  not bridge decks. They now stand on posts, seen in game. Bridges with nothing under
+  them (no drop, and no road or water crossing beneath) are now built as road.
+  (`spikes/10`)
 - Hills turn transparent for a moment where nearby terrain and its distant stand-in
   hand over. Distant tree crowns are plainly triangles.
-- Each respawn moves the clock on 12 hours (stock behaviour).
+- Each respawn moves the clock on 12 hours (stock behaviour, confirmed in game).
+- For play-testing, the plugin now has teleport (F7/F6) and report (F8) keys
+  (`plugin/README.md`).
 
 ## Decisions made
 

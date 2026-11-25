@@ -5,8 +5,9 @@
     python tools/dev.py py tools/spikes/run_unattended.py --shots FILE --label NAME
 
 With --shots, the plugin takes one screenshot per line of FILE
-("name x y z lookx looky lookz": camera position and the point it looks at) and the
-pictures are copied to local/shots/NAME/.
+("name x y z lookx looky lookz": camera position and the point it looks at; other line
+kinds are listed in plugin/README.md) and the pictures and the log are copied to
+local/shots/NAME/.
 
 Uses the plugin's autostart test mode (a marker file next to the game executable) and
 reads saearth-runtime.log. The game is closed afterwards. Windows only.
@@ -108,6 +109,9 @@ def main() -> int:
         target = ROOT / "local" / "shots" / args.label
         shutil.rmtree(target, ignore_errors=True)
         target.mkdir(parents=True)
+        if log.exists():
+            shutil.copyfile(log, target / LOG)
+            print(f"  log: {target / LOG}")
         for bitmap in sorted((copy / SHOTS_FOLDER).glob("*.bmp")):
             picture = target / (bitmap.stem + ".png")
             to_png(bitmap, picture)

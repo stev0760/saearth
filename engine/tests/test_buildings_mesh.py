@@ -444,3 +444,59 @@ def test_pitched_houses_are_checked_on_the_rectangle_they_are_drawn_on() -> None
     res = gb.find_overlaps(bs, graph)
     assert [r.building_id for r in res.roads] == ["osm:way/1"]
     assert res.roads[0].depth_m == pytest.approx(1.0)
+
+
+# --------------------------------------------------------------------------------------
+# Canopies stand on posts
+# --------------------------------------------------------------------------------------
+
+
+def test_canopy_posts_sit_inside_the_outline() -> None:
+    ring = np.asarray([(0, 0), (20, 0), (20, 5), (0, 5)], dtype=np.float64)
+    posts = gb.canopy_posts(ring)
+    assert points_in_rings(posts[:, 0], posts[:, 1], [ring]).all()
+    # Four corners plus extra posts along the 20 m sides (8 m spacing: 2 more each).
+    assert len(posts) == 8
+    d = np.hypot(*(posts[:, None, :] - posts[None, :, :]).transpose(2, 0, 1))
+    assert d[~np.eye(len(posts), dtype=bool)].min() >= 2 * gb.CANOPY_POST_M
+
+
+def test_canopy_reaches_the_ground_on_posts() -> None:
+    h = slope_grid()
+    (b,) = decided(make("osm:way/9", square(-40, -40, 10), cls="canopy", tag="roof"))
+    assert b.roof == "slab"
+    meshes = gb.build_building_meshes([b], h, SPACING, ORIGIN, lod_stride=10)
+    st = meshes.standing[0]
+    mesh = meshes.tiles[next(iter(meshes.tiles))]
+    corners = np.asarray(square(-40, -40, 10), dtype=np.float64)
+    z = sample_triangles(h, SPEC, corners[:, 0], corners[:, 1])
+    # Without posts the lowest point would be the slab underside, 3.6 m up.
+    assert mesh.positions[:, 2].min() == pytest.approx(st.base_z)
+    assert st.base_z < z.min()
+    col = meshes.collision[next(iter(meshes.collision))]
+    assert col.positions[:, 2].min() < z.min()
+
+
+def test_canopy_posts_keep_out_of_carriageways() -> None:
+    h = flat_grid()
+    (b,) = decided(make("osm:way/9", square(-40, -40, 12), cls="canopy", tag="roof"))
+    # A drive-through: a service road runs under the middle of the canopy.
+    lane = RoadGraph(
+        (RoadNode("lanea", -34.0, -80.0), RoadNode("laneb", -34.0, 0.0)),
+        (_edge("lane", [(-34.0, -80.0), (-34.0, 0.0)], "service", width_m=4.0),),
+    )
+    free = gb.build_building_meshes([b], h, SPACING, ORIGIN)
+    clear = gb.build_building_meshes([b], h, SPACING, ORIGIN, roads=lane)
+
+    def post_feet(m: gb.BuildingMeshes) -> np.ndarray:
+        mesh = m.collision[next(iter(m.collision))]
+        low = mesh.positions[mesh.positions[:, 2] < 99.5]
+        return np.asarray(low[:, :2])
+
+    assert (np.abs(post_feet(free)[:, 0] + 34.0) < 2.0).any()
+    feet = post_feet(clear)
+    assert feet.size
+    assert (np.abs(feet[:, 0] + 34.0) >= 2.0 + gb.CANOPY_POST_ROAD_M - 1e-6).all()
+    posts = gb.canopy_posts(np.asarray(square(-40, -40, 12), dtype=np.float64))
+    kept = gb.off_carriageways(posts, gb._carriageways(lane))
+    assert 0 < len(kept) < len(posts)

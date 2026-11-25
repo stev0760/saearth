@@ -1,0 +1,343 @@
+"""Road surface draped onto the graded terrain. Public entry points:
+``saearth.generate.roads.settle_ground_under_roads`` and
+``saearth.generate.roads.build_road_meshes(..., drape=True)``.
+
+The terrain mesh is the height grid with every cell split along its south-west to
+north-east diagonal (``_roadgrade.sample_triangles``). Each road surface triangle
+(ribbons and junction fills from ``_roadmesh.surface_pieces``) is clipped at the grid
+lines and the cell diagonals, so every resulting polygon lies inside one terrain
+triangle, and each vertex is set to
+
+    z = max(T, P - hold * r) + lift
+
+where ``T`` is the terrain mesh height there, ``P`` the smoothed road profile (the
+height the road was graded to, level across), ``r`` a weight that is 0 at a bridge
+abutment and rises to 1 over ``ABUTMENT_RAMP_M`` and ``hold`` is ``DRAPE_HOLD_M``.
+Where the graded ground is within ``hold`` of the profile (almost everywhere) the road
+lies exactly ``lift`` above the terrain: no wall, no gap, and no terrain sunk under it.
+Where the ground falls further below the profile (a road edge hanging over a lower
+road beside it, ground left ungraded at a bridge) the road is held at ``P - hold``
+and that stretch of outer edge gets a skirt down into the ground: a retaining face.
+
+Before meshing, ``settle`` caps the ground under every road triangle at
+``P + rise * r`` (``DRAPE_RISE_M``) by sinking it exactly where it is higher
+(``_roadsink``, lowering only the corners above the road), so the road never climbs
+more than ``rise`` above its profile and meets the bridge decks (``r = 0``) at the deck
+height. Decks keep their straight profile and are not draped; the ground under them is
+sunk at least ``lift`` below their top as before.
+
+Polygons are clipped with the same canonical cut rule as the tile clipper (the cut
+point of an edge is interpolated between its endpoints in sorted order), so two road
+triangles sharing an edge produce bit-identical vertices on it, and the 250 m tile
+lines are grid lines, so nothing crosses a tile.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.generate._roadgrade import EdgeProfile, GradeResult, GridSpec, sample_triangles
+from saearth.model.roadgraph import RoadGraph
+
+F64 = NDArray[np.float64]
+
+DRAPE_LIFT_M = 0.05
+"""Draped road surface above the terrain mesh. Own choice, checked in game against
+z-fighting with the coplanar ground (docs/spikes/10-drivable-roads.md)."""
+DRAPE_HOLD_M = 1.0
+"""Own choice: the road follows the ground down to at most this far below its smoothed
+profile; lower ground is bridged by a held surface and a retaining face. Chosen from a
+sweep (0.3, 0.6, 1.0 m) on Lock Haven: smaller values leave more edge steps, which is
+what gets cars stuck; see docs/spikes/10-drivable-roads.md."""
+DRAPE_RISE_M = 1.0
+"""Own choice, same sweep: ground more than this above the profile under a road is
+sunk; below it the road rides over the ground."""
+ABUTMENT_RAMP_M = 25.0
+"""Own choice: over this distance from a bridge abutment the road is eased from the
+deck height (exactly on the profile) to the draped surface."""
+RETAIN_MIN_GAP_M = 0.1
+"""An outer road edge more than this above the ground gets a skirt (retaining face)."""
+
+# Vertex: x, y, zp (profile height plus lift), u, v, r (abutment weight).
+_V = tuple[float, float, float, float, float, float]
+
+
+@dataclass(frozen=True)
+class DrapeStats:
+    clipped_from: int
+    """Road surface triangles before clipping (decks excluded)."""
+    triangles: int
+    """Draped triangles after clipping."""
+    held_vertices: int
+    """Vertices held above the ground (ground lower than ``P - hold``)."""
+    vertices: int
+
+
+def abutment_points(graph: RoadGraph, profiles: Mapping[str, EdgeProfile]) -> F64:
+    """(k, 3) nodes where a bridge deck meets a graded road: x, y and the radius of the
+    deck end (the widest road there), inside which the abutment weight is 0."""
+    kinds: dict[str, set[str]] = {}
+    width: dict[str, float] = {}
+    for e in graph.edges:
+        prof = profiles.get(e.id)
+        if prof is None or not e.for_vehicles:
+            continue
+        for n in (e.start, e.end):
+            kinds.setdefault(n, set()).add(prof.kind)
+            width[n] = max(width.get(n, 0.0), e.width_m)
+    nodes = sorted(n for n, k in kinds.items() if "bridge" in k and "graded" in k)
+    if not nodes:
+        return np.zeros((0, 3))
+    return np.array([(graph.node(n).x, graph.node(n).y, width[n]) for n in nodes], dtype=np.float64)
+
+
+def ramp_weight(x: F64, y: F64, abutments: F64, ramp_m: float = ABUTMENT_RAMP_M) -> F64:
+    """0 at an abutment (within its radius), rising linearly to 1 at ``ramp_m``
+    beyond the radius of the nearest one. ``abutments`` as from ``abutment_points``."""
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    out = np.ones(x.shape)
+    if abutments.shape[0] == 0 or x.size == 0:
+        return out
+    flat_x, flat_y = x.ravel(), y.ravel()
+    best = np.full(flat_x.size, np.inf)
+    for k in range(abutments.shape[0]):
+        ax, ay, radius = abutments[k]
+        reach = ramp_m + radius
+        near = (np.abs(flat_x - ax) < reach) & (np.abs(flat_y - ay) < reach)
+        if near.any():
+            d = np.maximum(np.hypot(flat_x[near] - ax, flat_y[near] - ay) - radius, 0.0)
+            best[near] = np.minimum(best[near], d)
+    res: F64 = np.clip(best / ramp_m, 0.0, 1.0).reshape(x.shape)
+    return res
+
+
+def draped_height(
+    heights: NDArray[np.floating],
+    spec: GridSpec,
+    x: F64,
+    y: F64,
+    profile_z: F64,
+    r: F64,
+    *,
+    hold: float = DRAPE_HOLD_M,
+) -> F64:
+    """The draped road height without lift, ``max(T, P - hold * r)``, at points."""
+    t = sample_triangles(heights, spec, x, y)
+    out: F64 = np.maximum(t, np.asarray(profile_z) - hold * np.asarray(r))
+    return out
+
+
+def centre_heights(
+    grade: GradeResult,
+    edge_ids: list[str],
+    abutments: F64,
+    *,
+    hold: float = DRAPE_HOLD_M,
+    ramp_m: float = ABUTMENT_RAMP_M,
+) -> dict[str, F64]:
+    """Draped height (no lift) at every profile sample of each edge; bridge profiles
+    keep their own heights. This is what path nodes should use."""
+    h = np.asarray(grade.heights, dtype=np.float64)
+    spec = GridSpec(grade.spacing, grade.origin[0], grade.origin[1], h.shape[0], h.shape[1])
+    out: dict[str, F64] = {}
+    for eid in edge_ids:
+        prof = grade.profiles[eid]
+        if prof.kind != "graded":
+            out[eid] = prof.z.copy()
+            continue
+        r = ramp_weight(prof.xy[:, 0], prof.xy[:, 1], abutments, ramp_m)
+        out[eid] = draped_height(h, spec, prof.xy[:, 0], prof.xy[:, 1], prof.z, r, hold=hold)
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# Clipping at grid lines and cell diagonals
+# --------------------------------------------------------------------------------------
+
+
+def _f(v: _V, fam: int) -> float:
+    return v[0] if fam == 0 else v[1] if fam == 1 else v[0] - v[1]
+
+
+def _cut(a: _V, b: _V, fam: int, value: float) -> _V:
+    p, q = (a, b) if a <= b else (b, a)
+    fp, fq = _f(p, fam), _f(q, fam)
+    t = (value - fp) / (fq - fp)
+    out = [p[k] + t * (q[k] - p[k]) for k in range(6)]
+    if fam < 2:
+        out[fam] = value
+    return (out[0], out[1], out[2], out[3], out[4], out[5])
+
+
+def _clip(poly: list[_V], fam: int, value: float, keep_above: bool) -> list[_V]:
+    out: list[_V] = []
+    n = len(poly)
+    for i in range(n):
+        cur, nxt = poly[i], poly[(i + 1) % n]
+        fc, fn = _f(cur, fam), _f(nxt, fam)
+        cin = fc >= value if keep_above else fc <= value
+        nin = fn >= value if keep_above else fn <= value
+        if cin:
+            out.append(cur)
+        if cin != nin:
+            out.append(_cut(cur, nxt, fam, value))
+    return out
+
+
+def _area2(poly: list[_V]) -> float:
+    total = 0.0
+    n = len(poly)
+    for i in range(n):
+        x0, y0 = poly[i][0], poly[i][1]
+        x1, y1 = poly[(i + 1) % n][0], poly[(i + 1) % n][1]
+        total += x0 * y1 - x1 * y0
+    return total
+
+
+def clip_to_terrain(spec: GridSpec, tri: list[_V]) -> list[list[_V]]:
+    """The parts of one triangle inside each terrain triangle it overlaps."""
+    s = spec.spacing
+    xs = [v[0] for v in tri]
+    c0 = max(math.floor((min(xs) - spec.x0) / s), 0)
+    c1 = min(math.floor((max(xs) - spec.x0) / s), spec.cols - 2)
+    out: list[list[_V]] = []
+    for col in range(c0, c1 + 1):
+        xa = spec.x0 + col * s
+        xb = spec.x0 + (col + 1) * s
+        strip = _clip(_clip(tri, 0, xa, True), 0, xb, False)
+        if len(strip) < 3:
+            continue
+        sy = [v[1] for v in strip]
+        r0 = max(math.floor((min(sy) - spec.y0) / s), 0)
+        r1 = min(math.floor((max(sy) - spec.y0) / s), spec.rows - 2)
+        for row in range(r0, r1 + 1):
+            ya = spec.y0 + row * s
+            yb = spec.y0 + (row + 1) * s
+            cell = _clip(_clip(strip, 1, ya, True), 1, yb, False)
+            if len(cell) < 3:
+                continue
+            diag = xa - ya
+            for keep_above in (True, False):
+                part = _clip(cell, 2, diag, keep_above)
+                if len(part) >= 3 and _area2(part) > 1e-9:
+                    out.append(part)
+    return out
+
+
+def _single_terrain_triangle(spec: GridSpec, tris: F64) -> NDArray[np.bool_]:
+    """Road triangles (n, 3, 2+) that lie inside one terrain triangle already."""
+    s = spec.spacing
+    fx = (tris[:, :, 0] - spec.x0) / s
+    fy = (tris[:, :, 1] - spec.y0) / s
+    c = np.floor(fx)
+    r = np.floor(fy)
+    same_cell = (c.min(1) == c.max(1)) & (r.min(1) == r.max(1))
+    inside = (c.min(1) >= 0) & (c.max(1) <= spec.cols - 2)
+    inside &= (r.min(1) >= 0) & (r.max(1) <= spec.rows - 2)
+    u = fx - c
+    v = fy - r
+    d = u - v
+    one_side = (d.min(1) >= 0) | (d.max(1) <= 0)
+    res: NDArray[np.bool_] = same_cell & inside & one_side
+    return res
+
+
+@dataclass
+class DrapedPiece:
+    positions: F64
+    uvs: F64
+    triangles: NDArray[np.int64]
+    gap: F64
+    """Per vertex: road surface minus lift minus terrain (0 where draped)."""
+
+
+def drape_piece(
+    spec: GridSpec,
+    heights: NDArray[np.floating],
+    positions: F64,
+    uvs: F64,
+    triangles: NDArray[np.int64],
+    abutments: F64,
+    *,
+    lift: float,
+    hold: float = DRAPE_HOLD_M,
+    ramp_m: float = ABUTMENT_RAMP_M,
+) -> DrapedPiece | None:
+    """Clip one surface piece (positions at profile height plus ``lift``) at the
+    terrain triangles and drape it."""
+    if triangles.size == 0:
+        return None
+    r_v = ramp_weight(positions[:, 0], positions[:, 1], abutments, ramp_m)
+    attrs = np.column_stack([positions, uvs, r_v])
+    tri_attr = attrs[triangles]
+    simple = _single_terrain_triangle(spec, tri_attr)
+    polys: list[list[_V]] = []
+    for t in tri_attr[simple]:
+        polys.append([(a[0], a[1], a[2], a[3], a[4], a[5]) for a in t.tolist()])
+    for t in tri_attr[~simple]:
+        verts: list[_V] = [(a[0], a[1], a[2], a[3], a[4], a[5]) for a in t.tolist()]
+        polys.extend(clip_to_terrain(spec, verts))
+    if not polys:
+        return None
+    index: dict[_V, int] = {}
+    verts_out: list[_V] = []
+    tris_out: list[tuple[int, int, int]] = []
+    for poly in polys:
+        ids = []
+        for v in poly:
+            k = index.get(v)
+            if k is None:
+                k = len(verts_out)
+                index[v] = k
+                verts_out.append(v)
+            ids.append(k)
+        for j in range(1, len(ids) - 1):
+            tri = (ids[0], ids[j], ids[j + 1])
+            if len(set(tri)) == 3:
+                tris_out.append(tri)
+    arr = np.array(verts_out, dtype=np.float64)
+    tris = np.array(tris_out, dtype=np.int64).reshape(-1, 3)
+    if tris.shape[0] == 0:
+        return None
+    ground = sample_triangles(heights, spec, arr[:, 0], arr[:, 1])
+    profile = arr[:, 2] - lift
+    z = np.maximum(ground, profile - hold * arr[:, 5])
+    pos = np.column_stack([arr[:, 0], arr[:, 1], z + lift])
+    # Clipping keeps only positive-area pieces, but a fan over a polygon with nearly
+    # collinear vertices can still give slivers; drop the ones that face down.
+    p = pos[tris]
+    area = (p[:, 1, 0] - p[:, 0, 0]) * (p[:, 2, 1] - p[:, 0, 1]) - (p[:, 1, 1] - p[:, 0, 1]) * (
+        p[:, 2, 0] - p[:, 0, 0]
+    )
+    tris = tris[area > 1e-12]
+    if tris.shape[0] == 0:
+        return None
+    return DrapedPiece(pos, arr[:, 3:5].copy(), tris, z - ground)
+
+
+def settle(
+    heights: NDArray[np.floating],
+    spec: GridSpec,
+    road_tris: F64,
+    road_r: F64,
+    deck_tris: F64,
+    *,
+    lift: float,
+    rise: float = DRAPE_RISE_M,
+) -> F64:
+    """The grid sunk so that under every road triangle (``road_tris`` (n, 3, 3) at
+    profile height plus ``lift``, ``road_r`` (n, 3) their abutment weights) the ground is
+    at most ``P + rise * r`` and under every deck triangle at most ``P``."""
+    from saearth.generate._roadsink import sink
+
+    h = np.asarray(heights, dtype=np.float64)
+    target = road_tris.copy()
+    target[:, :, 2] = road_tris[:, :, 2] + rise * road_r
+    tris = np.concatenate([target, deck_tris]) if deck_tris.size else target
+    return sink(h, spec, tris, lift, spread="above")

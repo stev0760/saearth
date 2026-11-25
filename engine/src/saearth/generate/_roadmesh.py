@@ -24,10 +24,15 @@ neighbouring branches):
 - a node joining two ribbons of equal width that turn by less than
   ``CONTINUATION_MAX_DEG`` is a plain joint: both ribbons end on one shared mitre.
 
-Skirts: every outer edge of the surface gets a vertical skirt, facing outward, from the
-edge down to ``SKIRT_DEPTH_M`` below the lowest terrain-mesh height along it, so where
-the ground was sunk under the road (``grade_terrain(road_clearance_m=...)``) or falls
-away beside it no gap shows under the road edge.
+Draped (``drape=True``, the default for maps): the surface is clipped at the terrain
+grid and laid on the ground (``_roaddrape``); only outer edges that stand more than
+``RETAIN_MIN_GAP_M`` above the ground get a skirt (a retaining face).
+
+Skirts (``drape=False``): every outer edge of the surface gets a vertical skirt, facing
+outward, from the edge down to ``SKIRT_DEPTH_M`` below the lowest terrain-mesh height
+along it, so where the ground was sunk under the road
+(``grade_terrain(road_clearance_m=...)``) or falls away beside it no gap shows under the
+road edge.
 
 Bridge decks: bridge edges are ribbons on their straight abutment-to-abutment profile,
 joined to the approaches like any edge, and come out separately (``RoadMeshes.decks``) as
@@ -49,7 +54,15 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from saearth.generate._roadgrade import BRANCH_M, EdgeProfile, GradeResult, GridSpec, outward
+from saearth.generate import _roaddrape
+from saearth.generate._roadgrade import (
+    BRANCH_M,
+    EdgeProfile,
+    GradeResult,
+    GridSpec,
+    outward,
+    sample_triangles,
+)
 from saearth.generate._roadsink import min_along
 from saearth.model.coords import CORE_HALF_M, TILE_M
 from saearth.model.roadgraph import RoadEdge, RoadGraph
@@ -160,6 +173,15 @@ class RoadMeshes:
     skirt_triangles: int = 0
     """Vertical triangles hanging from the outer road edges down into the terrain."""
     method: str = "angle-ordered fan"
+    draped: bool = False
+    """The surface lies on the terrain mesh (see ``_roaddrape``)."""
+    centre_z: Mapping[str, F64] = field(default_factory=dict)
+    """Draped only: edge ID -> road height without lift at every profile sample (the
+    profile itself for bridge decks). Path nodes take their heights from here."""
+    held_vertices: int = 0
+    """Draped only: surface vertices held above lower ground (retaining faces)."""
+    surface_triangles: int = 0
+    """Top-surface triangles of the ground road (decks and skirts excluded)."""
 
 
 @dataclass
@@ -286,10 +308,15 @@ def build(
     extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
     skirts: bool = True,
     decks: bool = True,
+    drape: bool = False,
+    hold: float = _roaddrape.DRAPE_HOLD_M,
+    ramp_m: float = _roaddrape.ABUTMENT_RAMP_M,
 ) -> RoadMeshes:
     pieces, stats = surface_pieces(graph, grade, lift=lift, decks=decks)
     road = [p for p in pieces if not p.deck]
     deck = [p for p in pieces if p.deck]
+    if drape:
+        return _build_draped(graph, grade, road, deck, stats, lift, tile_m, extent, hold, ramp_m)
     road_builders = _tile(road, tile_m, extent, stats)
     deck_builders = _tile(deck, tile_m, extent, stats)
     for builder in deck_builders.values():
@@ -323,6 +350,92 @@ def build(
         triangles_dropped=stats.dropped,
         decks=_finish(deck_builders),
         skirt_triangles=skirt_count,
+        surface_triangles=sum(int(p.triangles.shape[0]) for p in road),
+    )
+
+
+def _build_draped(
+    graph: RoadGraph,
+    grade: GradeResult,
+    road: list[_Piece],
+    deck: list[_Piece],
+    stats: _Stats,
+    lift: float,
+    tile_m: float,
+    extent: tuple[float, float],
+    hold: float,
+    ramp_m: float,
+) -> RoadMeshes:
+    if grade.spacing <= 0:
+        raise ValueError("drape needs the GradeResult of grade_terrain (spacing and origin)")
+    h = np.asarray(grade.heights, dtype=np.float64)
+    spec = GridSpec(grade.spacing, grade.origin[0], grade.origin[1], h.shape[0], h.shape[1])
+    abut = _roaddrape.abutment_points(graph, grade.profiles)
+    draped: list[_Piece] = []
+    held = 0
+    for piece in road:
+        d = _roaddrape.drape_piece(
+            spec,
+            h,
+            piece.positions,
+            piece.uvs,
+            piece.triangles,
+            abut,
+            lift=lift,
+            hold=hold,
+            ramp_m=ramp_m,
+        )
+        if d is None:
+            continue
+        held += int(np.count_nonzero(d.gap > 1e-6))
+        draped.append(_Piece(d.positions, d.uvs, piece.color, d.triangles))
+    road_builders = _tile(draped, tile_m, extent, stats)
+    deck_builders = _tile(deck, tile_m, extent, stats)
+    for builder in deck_builders.values():
+        builder.underside(DECK_DEPTH_M)
+    skirt_count = 0
+    a, b, color, is_deck = _boundary_edges(draped + deck)
+    if a.shape[0]:
+        sel = ~is_deck
+        ra, rb, rc = a[sel], b[sel], color[sel]
+        gap_a = ra[:, 2] - lift - sample_triangles(h, spec, ra[:, 0], ra[:, 1])
+        gap_b = rb[:, 2] - lift - sample_triangles(h, spec, rb[:, 0], rb[:, 1])
+        retain = np.maximum(gap_a, gap_b) > _roaddrape.RETAIN_MIN_GAP_M
+        if retain.any():
+
+            def ground(p: F64, q: F64) -> F64:
+                out: F64 = min_along(h, spec, p, q) - SKIRT_DEPTH_M
+                return out
+
+            skirt_count = _hang(
+                road_builders, ra[retain], rb[retain], rc[retain], ground, tile_m, extent
+            )
+        if deck:
+
+            def slab(p: F64, q: F64) -> F64:
+                out: F64 = np.full(p.shape[0], -np.inf)
+                return out
+
+            _hang(deck_builders, a[is_deck], b[is_deck], color[is_deck], slab, tile_m, extent)
+    ids = sorted(
+        e.id
+        for e in graph.edges
+        if e.for_vehicles and e.id in grade.profiles and grade.profiles[e.id].kind != "tunnel"
+    )
+    centre = _roaddrape.centre_heights(grade, ids, abut, hold=hold, ramp_m=ramp_m)
+    return RoadMeshes(
+        tiles=_finish(road_builders),
+        excluded=tuple(sorted(stats.excluded)),
+        junctions=stats.junctions,
+        joints=stats.joints,
+        setbacks_capped=stats.capped,
+        triangles_dropped=stats.dropped,
+        decks=_finish(deck_builders),
+        skirt_triangles=skirt_count,
+        draped=True,
+        centre_z=centre,
+        held_vertices=held,
+        surface_triangles=sum(int(p.triangles.shape[0]) for p in draped),
     )
 
 

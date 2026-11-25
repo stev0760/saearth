@@ -17,7 +17,15 @@ Method (docs/research/beamng-earth-notes.md section 3.4, BeamNG.Earth ``grading.
    set to the road height at the nearest centreline point, so the bed is level across
    the road; beyond that the grid blends back to natural ground over a batter run of
    ``SLOPE_RUN`` times the height difference, clamped to 2..12 m. Where several roads
-   reach one grid node their targets blend with weight ``1 / (1 + (d / BLEND_R_M)^2)``.
+   reach one grid node their targets blend with weight ``1 / (1 + (d / BLEND_R_M)^2)``,
+   but only roads whose targets agree: each node belongs first to the road whose
+   carriageway edge is nearest (smallest distance minus half width), and another road
+   joins the blend only if its target is within ``SEPARATE_DZ_M`` of that road's. Two
+   roads at clearly different heights within a couple of cells of each other therefore
+   no longer meet in one averaged height that suits neither: each keeps its own bed and
+   the grid between them takes the step (a steep batter, at most one cell wide; where a
+   road edge still hangs over lower ground the draped mesh holds it up with a retaining
+   face, see ``_roaddrape``). Junctions are untouched: roads meeting there share heights.
 4. Coarse grids: a terrain mesh is linear between grid nodes, so a road bed is only
    flat if every grid cell the bed touches has all its corners on the road. The core
    is therefore widened by one cell diagonal (``spacing * sqrt(2)``). This collapses to
@@ -51,6 +59,9 @@ SLOPE_RUN = 2.0
 BATTER_MIN_M = 2.0
 BATTER_MAX_M = 12.0
 BLEND_R_M = 4.0
+SEPARATE_DZ_M = 1.5
+"""Own choice: roads whose targets at a grid node differ by more than this do not
+blend there; the road with the nearest carriageway edge wins the node."""
 BRANCH_M = 10.0
 """Branch direction is taken at the point this far out (BeamNG ``BRANCH_M``)."""
 STROKE_MAX_DEFLECT_DEG = 60.0
@@ -316,6 +327,7 @@ def grade(
     graph: RoadGraph,
     *,
     cover_cells: bool = True,
+    separate_dz_m: float | None = SEPARATE_DZ_M,
 ) -> GradeResult:
     h0 = np.asarray(heights, dtype=np.float64)
     if h0.ndim != 2 or h0.shape[0] < 2 or h0.shape[1] < 2:
@@ -366,7 +378,7 @@ def grade(
         profiles[eid] = EdgeProfile(eid, xy, s, z0 + (z1 - z0) * (s / s[-1]), kind)
 
     # 4. The grid.
-    new = _grade_grid(h0, spec, graded, structures, profiles, widen)
+    new = _grade_grid(h0, spec, graded, structures, profiles, widen, separate_dz_m)
     diff = new - h0
     return GradeResult(
         heights=new.astype(np.float32),
@@ -540,6 +552,7 @@ def _grade_grid(
     structures: dict[str, RoadEdge],
     profiles: Mapping[str, EdgeProfile],
     widen: float,
+    separate_dz_m: float | None = SEPARATE_DZ_M,
 ) -> F64:
     flat = h0.ravel().copy()
     size = flat.size
@@ -555,6 +568,20 @@ def _grade_grid(
     sel = _nearest_per_node_edge(node, eidx[seg], dist)
     seg, node, dist, t = seg[sel], node[sel], dist[sel], t[sel]
     zr = z0[seg] + t * (z1[seg] - z0[seg])
+    nearest_road = np.full(size, np.inf)
+    np.minimum.at(nearest_road, node, dist)
+    if separate_dz_m is not None and node.size:
+        # The road whose carriageway edge is nearest owns the node; only roads whose
+        # target agrees with its target blend in.
+        e_of = eidx[seg]
+        half = np.array([graded[i].width_m / 2.0 for i in ids])[e_of]
+        order = np.lexsort((e_of, dist - half, node))
+        first = np.ones(order.size, dtype=bool)
+        first[1:] = node[order][1:] != node[order][:-1]
+        owner_z = np.zeros(size)
+        owner_z[node[order[first]]] = zr[order[first]]
+        agree = np.abs(zr - owner_z[node]) <= separate_dz_m
+        seg, node, dist, t, zr = seg[agree], node[agree], dist[agree], t[agree], zr[agree]
     rc = core[eidx[seg]]
     g = flat[node]
     run = np.clip(SLOPE_RUN * np.abs(zr - g), BATTER_MIN_M, BATTER_MAX_M)
@@ -565,8 +592,6 @@ def _grade_grid(
     np.maximum.at(strength, node, influence)
     wsum = np.bincount(node, weights=weight, minlength=size)
     zsum = np.bincount(node, weights=weight * zr, minlength=size)
-    nearest_road = np.full(size, np.inf)
-    np.minimum.at(nearest_road, node, dist)
 
     # Bridges and tunnels protect the ground nearer to them than to any graded road.
     protected = np.zeros(size, dtype=bool)

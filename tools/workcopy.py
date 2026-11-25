@@ -8,13 +8,17 @@
     python tools/dev.py workcopy spike <name> --no-launch
     python tools/dev.py workcopy clean            remove every installed spike folder
     python tools/dev.py workcopy launch           start the game from the work copy
+    python tools/dev.py workcopy reports          copy play-test reports to local/reports/<n>/
+    python tools/dev.py workcopy reports --clear  the same, then remove them from the work copy
 
 The SA install (SAEARTH_SA_INSTALL) is only ever read. Everything is written to the
 work copy (SAEARTH_WORK_COPY), and only to a folder this tool created itself: it
 carries a marker file, and nothing is written to a folder without it.
 
 Spike folders are hand-made ModLoader folders. They usually contain game-format
-files, so they live under local/spikes/, which is not committed.
+files, so they live under local/spikes/, which is not committed. A spike's
+saearth-places.txt (the runtime plugin's teleport list) is put next to the game
+executable instead of into the ModLoader folder.
 """
 
 from __future__ import annotations
@@ -31,6 +35,10 @@ SPIKES = ROOT / "local" / "spikes"
 MARKER = ".saearth-work-copy"
 GAME_EXE = "gta_sa.exe"
 SPIKE_PREFIX = "saearth-spike-"
+PLACES_FILE = "saearth-places.txt"
+REPORTS_FILE = "saearth-reports.txt"
+REPORTS_FOLDER = "saearth-reports"
+REPORTS = ROOT / "local" / "reports"
 
 
 def env_path(name: str) -> Path:
@@ -123,8 +131,15 @@ def cmd_spike(args: argparse.Namespace) -> int:
     target = modloader / f"{SPIKE_PREFIX}{args.name}"
     if target.exists():
         shutil.rmtree(target)
-    shutil.copytree(source, target)
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns(PLACES_FILE))
     print(f"Installed {source.name} -> {target}")
+    places = copy / PLACES_FILE
+    if (source / PLACES_FILE).is_file():
+        shutil.copyfile(source / PLACES_FILE, places)
+        print(f"Installed {PLACES_FILE} -> {places}")
+    elif places.is_file():
+        places.unlink()
+        print(f"Removed {places} (this spike has no places file)")
     return 0 if args.no_launch else _launch(copy)
 
 
@@ -138,6 +153,52 @@ def cmd_clean(args: argparse.Namespace) -> int:
 def cmd_launch(args: argparse.Namespace) -> int:
     del args
     return _launch(work_copy())
+
+
+def cmd_reports(args: argparse.Namespace) -> int:
+    """Copy the play-test reports (saearth-reports.txt and its pictures) out of the work
+    copy into the next free local/reports/<n>/, pictures as PNG, and print them."""
+    copy = work_copy()
+    text = copy / REPORTS_FILE
+    folder = copy / REPORTS_FOLDER
+    pictures = sorted(folder.glob("*.bmp")) if folder.is_dir() else []
+    if not text.is_file() and not pictures:
+        print("No reports in the work copy.")
+        return 0
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    taken = [int(p.name) for p in REPORTS.iterdir() if p.is_dir() and p.name.isdigit()]
+    target = REPORTS / str(max(taken, default=0) + 1)
+    target.mkdir()
+    if text.is_file():
+        shutil.copyfile(text, target / REPORTS_FILE)
+        print(f"{target / REPORTS_FILE}:")
+        for line in text.read_text(encoding="latin-1").splitlines():
+            print("  " + line)
+    for bitmap in pictures:
+        picture = target / (bitmap.stem + ".png")
+        if not _to_png(bitmap, picture):
+            picture = target / bitmap.name
+            shutil.copyfile(bitmap, picture)
+        print(f"  picture: {picture}")
+    if args.clear:
+        text.unlink(missing_ok=True)
+        for bitmap in pictures:
+            bitmap.unlink()
+        print("Removed them from the work copy.")
+    return 0
+
+
+def _to_png(bitmap: Path, picture: Path) -> bool:
+    """Convert with the imaging library that ships with Windows; no extra dependency."""
+    if sys.platform != "win32":
+        return False
+    script = (
+        "Add-Type -AssemblyName System.Drawing; "
+        f"$image = [System.Drawing.Image]::FromFile('{bitmap}'); "
+        f"$image.Save('{picture}', [System.Drawing.Imaging.ImageFormat]::Png); $image.Dispose()"
+    )
+    done = subprocess.run(["powershell", "-NoProfile", "-Command", script], check=False)
+    return done.returncode == 0 and picture.is_file()
 
 
 def _launch(copy: Path) -> int:
@@ -191,6 +252,9 @@ def main() -> int:
     commands.add_parser("launch", help="start the game from the work copy").set_defaults(
         handler=cmd_launch
     )
+    reports = commands.add_parser("reports", help="copy play-test reports to local/reports/")
+    reports.add_argument("--clear", action="store_true", help="remove them from the work copy")
+    reports.set_defaults(handler=cmd_reports)
     args = parser.parse_args()
     return int(args.handler(args))
 

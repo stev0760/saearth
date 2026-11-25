@@ -212,3 +212,55 @@ def test_grading_is_deterministic() -> None:
     for k in a.profiles:
         assert np.array_equal(a.profiles[k].z, b.profiles[k].z)
     assert a.node_heights == b.node_heights
+
+
+def test_close_roads_at_different_heights_keep_their_own_beds() -> None:
+    """Two parallel roads 20 m apart across a steep slope, not joined: with the
+    close-roads rule each one's carriageway is graded to its own profile; blending them
+    (the earlier rule) pulls both beds toward the average."""
+
+    def hillside(gx: NDArray[np.float64], gy: NDArray[np.float64]) -> NDArray[np.float64]:
+        return 100.0 + 0.4 * gy + 0.0 * gx
+
+    h, origin = grid(12.5, -200.0, 200.0, hillside)
+    nodes = {"a": (-150.0, 0.0), "b": (150.0, 0.0), "c": (-150.0, 20.0), "d": (150.0, 20.0)}
+    g = graph(
+        nodes,
+        [
+            edge("low", "a", "b", [nodes["a"], nodes["b"]]),
+            edge("high", "c", "d", [nodes["c"], nodes["d"]]),
+        ],
+    )
+    xs = np.linspace(-100.0, 100.0, 41)
+
+    def misfit(separate: float | None) -> float:
+        res = grade_terrain(h, 12.5, origin, g, separate_dz_m=separate)
+        worst = 0.0
+        for eid, y in (("low", 0.0), ("high", 20.0)):
+            prof = res.profiles[eid]
+            # On the centrelines; the one cell row between the roads necessarily
+            # holds both heights and is left to the draped mesh (retaining face).
+            t = terrain_height(res.heights, 12.5, origin, xs, np.full(xs.size, y))
+            z = np.interp(xs, prof.xy[:, 0], prof.z)
+            worst = max(worst, float(np.abs(t - z).max()))
+        return worst
+
+    separated = misfit(1.5)
+    blended = misfit(None)
+    assert separated < 0.05
+    assert blended > 1.0
+
+
+def test_close_roads_at_one_height_still_blend() -> None:
+    h, origin = grid(12.5, -200.0, 200.0, lambda gx, gy: 100.0 + 0.0 * gx + 0.0 * gy)
+    nodes = {"a": (-150.0, 0.0), "b": (150.0, 0.0), "c": (-150.0, 20.0), "d": (150.0, 20.0)}
+    g = graph(
+        nodes,
+        [
+            edge("low", "a", "b", [nodes["a"], nodes["b"]]),
+            edge("high", "c", "d", [nodes["c"], nodes["d"]]),
+        ],
+    )
+    a = grade_terrain(h, 12.5, origin, g)
+    b = grade_terrain(h, 12.5, origin, g, separate_dz_m=None)
+    assert np.allclose(a.heights, b.heights)

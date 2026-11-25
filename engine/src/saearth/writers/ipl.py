@@ -1,10 +1,22 @@
-"""San Andreas text item placement (IPL) files: ``inst`` and ``enex`` sections.
+"""San Andreas text item placement (IPL) files: ``inst``, ``enex`` and ``cars`` sections.
 
-Line formats (gtamods.com/wiki/Item_Placement and /ENEX, checked against stock files)::
+Line formats (gtamods.com/wiki/Item_Placement, /ENEX and /CARS_(IPL_Section), checked
+against stock files; cars also against the reversed loader, see
+docs/research/parked-vehicles.md)::
 
     inst: id, model, interior, x, y, z, qx, qy, qz, qw, lod
     enex: x, y, z, angle, size_x, size_y, size_z, exit_x, exit_y, exit_z, exit_angle,
           target_interior, flags, "name", sky, num_peds, time_on, time_off
+    cars: x, y, z, angle, model_id, colour1, colour2, flags, alarm, door_lock,
+          min_delay, max_delay
+
+A ``cars`` line is a parked-vehicle generator. ``angle`` is in radians about +Z with 0
+meaning the vehicle's nose points along +Y (``car_angle_from_heading``); the game stores
+it in 1/256 turns. ``model_id`` is a vehicle id (400..611) or -1 for a random car from
+the zone's traffic mix. Colours -1 mean random. ``flags`` bit 0 spawns even when the
+player is close, bit 1 ignores the parked-car population limit (``CarGenFlags``).
+``alarm`` and ``door_lock`` are percentages. The two delays are read but unused by the
+1.0 exe; stock files write -1.
 
 LOD linking: in a text IPL the ``lod`` column is the zero-based index into this same
 file's ``inst`` list (-1 for none). Stock files (e.g. LA/LAe.ipl) list the LOD
@@ -79,6 +91,35 @@ def quaternion_from_heading(heading_deg: float) -> tuple[float, float, float, fl
 def heading_from_quaternion(qx: float, qy: float, qz: float, qw: float) -> float:
     """Inverse of ``quaternion_from_heading`` for pure Z rotations, in degrees."""
     return math.degrees(2.0 * math.atan2(-qz, qw))
+
+
+def car_angle_from_heading(heading_deg: float) -> float:
+    """IPL ``cars`` angle (radians, in (-pi, pi]) for a vehicle whose nose points
+    ``heading_deg`` degrees counter-clockwise from +X (east). A vehicle model's nose is
+    its +Y axis and the game turns it by the angle about +Z, so heading 90 (north) is
+    angle 0 and heading 180 (west) is +pi/2."""
+    check_finite("heading", heading_deg)
+    angle = math.fmod(heading_deg - 90.0, 360.0)
+    if angle > 180.0:
+        angle -= 360.0
+    elif angle <= -180.0:
+        angle += 360.0
+    return math.radians(angle)
+
+
+def heading_from_car_angle(angle_rad: float) -> float:
+    """Inverse of ``car_angle_from_heading``, degrees in [0, 360)."""
+    return (math.degrees(angle_rad) + 90.0) % 360.0
+
+
+class CarGenFlags(IntFlag):
+    """Bits of the ``cars`` flags column (CFileCarGenerator in the reversed 1.0 exe)."""
+
+    NONE = 0
+    FORCE_SPAWN = 0x1
+    """Spawn even when the player is within the usual 140 m inner radius."""
+    IGNORE_POPULATION_LIMIT = 0x2
+    """Spawn even when the world already has 5 parked cars by day (10 by night)."""
 
 
 class EnexFlags(IntFlag):
@@ -208,7 +249,55 @@ class IplEnex:
         return ", ".join(parts)
 
 
-IplEntry = IplInst | IplEnex
+#: Vehicle model ids the game accepts in a car generator (CTheCarGenerators).
+MIN_VEHICLE_ID = 400
+MAX_VEHICLE_ID = 611
+CAR_POSITION_PLACES = 3
+CAR_ANGLE_PLACES = 6
+
+
+@dataclass(frozen=True, slots=True)
+class IplCar:
+    """One ``cars`` line: a parked-vehicle generator. See the module docstring."""
+
+    x: float
+    y: float
+    z: float
+    angle: float
+    model_id: int = -1
+    colour1: int = -1
+    colour2: int = -1
+    flags: int = 0
+    alarm: int = 0
+    door_lock: int = 0
+    min_delay: int = -1
+    max_delay: int = -1
+
+    def validate(self) -> None:
+        for label, value in (("x", self.x), ("y", self.y), ("z", self.z), ("angle", self.angle)):
+            check_finite(label, value)
+        if self.model_id != -1:
+            check_int_range("vehicle model id", self.model_id, MIN_VEHICLE_ID, MAX_VEHICLE_ID)
+        # Colours are stored in a signed byte; carcols.dat has 0..126.
+        check_int_range("colour 1", self.colour1, -1, 127)
+        check_int_range("colour 2", self.colour2, -1, 127)
+        check_int_range("car flags", self.flags, 0, int(CarGenFlags(3)))
+        check_int_range("alarm chance", self.alarm, 0, 100)
+        check_int_range("door lock chance", self.door_lock, 0, 100)
+        check_int_range("min delay", self.min_delay, -1, 0xFFFF)
+        check_int_range("max delay", self.max_delay, -1, 0xFFFF)
+
+    def to_line(self) -> str:
+        self.validate()
+        parts = [fmt_float(v, CAR_POSITION_PLACES) for v in (self.x, self.y, self.z)]
+        parts.append(fmt_float(self.angle, CAR_ANGLE_PLACES))
+        ints = (self.model_id, self.colour1, self.colour2, self.flags, self.alarm)
+        parts += [str(v) for v in ints]
+        parts += [str(self.door_lock), str(self.min_delay), str(self.max_delay)]
+        return ", ".join(parts)
+
+
+IplEntry = IplInst | IplEnex | IplCar
 
 
 def assign_lod_indices(
@@ -267,15 +356,20 @@ def assign_lod_indices(
 
 
 def format_ipl(entries: Iterable[IplEntry]) -> str:
-    """IPL text: ``inst`` section then ``enex`` section, entry order preserved.
-    Checks that every lod_index points at an existing, other inst."""
+    """IPL text: ``inst``, then ``enex``, then ``cars`` sections, entry order preserved
+    within each. Checks that every lod_index points at an existing, other inst."""
     insts: list[IplInst] = []
     enexes: list[IplEnex] = []
+    cars: list[IplCar] = []
     for entry in entries:
         if isinstance(entry, IplEnex):
             enexes.append(entry)
-        else:
+        elif isinstance(entry, IplCar):
+            cars.append(entry)
+        elif isinstance(entry, IplInst):
             insts.append(entry)
+        else:
+            raise TextFormatError(f"not an IPL entry: {type(entry).__name__}")
     for index, inst in enumerate(insts):
         inst.validate()
         if inst.lod_index >= len(insts):
@@ -286,7 +380,12 @@ def format_ipl(entries: Iterable[IplEntry]) -> str:
         if inst.lod_index == index:
             raise TextFormatError(f"inst {index} ({inst.model}) is its own LOD")
     lines: list[str] = []
-    for name, section in (("inst", insts), ("enex", enexes)):
+    sections: tuple[tuple[str, Sequence[IplInst | IplEnex | IplCar]], ...] = (
+        ("inst", insts),
+        ("enex", enexes),
+        ("cars", cars),
+    )
+    for name, section in sections:
         if section:
             lines.append(name)
             lines.extend(e.to_line() for e in section)
@@ -300,10 +399,12 @@ def write_ipl(entries: Iterable[IplEntry], path: Path) -> None:
 
 
 def parse_ipl(text_or_path: str | Path) -> list[IplEntry]:
-    """Parse ``inst`` and ``enex`` sections (a ``Path`` is read, a ``str`` is the text).
-    Result: all inst in file order, then all enex. Other sections are skipped."""
+    """Parse ``inst``, ``enex`` and ``cars`` sections (a ``Path`` is read, a ``str`` is
+    the text). Result: all inst in file order, then all enex, then all cars. Other
+    sections are skipped."""
     insts: list[IplEntry] = []
     enexes: list[IplEntry] = []
+    cars: list[IplEntry] = []
     section: str | None = None
     for number, line in clean_lines(read_source(text_or_path)):
         toks = tokens(line)
@@ -358,4 +459,10 @@ def parse_ipl(text_or_path: str | Path) -> list[IplEntry]:
                     to_int(toks[17], number),
                 )
             )
-    return [*insts, *enexes]
+        elif section == "cars":
+            if len(toks) != 12:
+                raise TextFormatError(f"line {number}: cars needs 12 fields, got {len(toks)}")
+            h = [to_float(t, number) for t in toks[0:4]]
+            n = [to_int(t, number) for t in toks[4:12]]
+            cars.append(IplCar(h[0], h[1], h[2], h[3], *n))
+    return [*insts, *enexes, *cars]

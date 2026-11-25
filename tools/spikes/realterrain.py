@@ -34,6 +34,7 @@ import baseimg
 import emptyworld
 import groundcover
 import ring
+import roadshots
 from saearth.catalog.build import ensure_index
 from saearth.catalog.index import Catalog
 from saearth.catalog.query import required_assets
@@ -53,7 +54,10 @@ from saearth.generate.roads import (
     build_road_meshes,
     clean_graph,
     grade_terrain,
+    ground_shallow_bridges,
+    settle_ground_under_roads,
     terrain_height,
+    widen_for_game_lanes,
 )
 from saearth.library import Recipe
 from saearth.model import coords
@@ -298,13 +302,24 @@ def river_shots(graph, graded, water, datum: float) -> list[str]:
     ]
 
 
-def path_graph(graph, graded, heights, datum: float, signal_phases=None) -> pathnodes.PathGraph:
+def path_graph(
+    graph, graded, heights, datum: float, signal_phases=None, centre_z=None
+) -> pathnodes.PathGraph:
     """The engine road graph as the path compiler's input, with heights in game Z.
 
     ``signal_phases`` (from the props plan: (junction node ID, approach edge ID,
     phase)) puts a traffic light with that phase on each listed approach, the same
-    phase the placed light model shows."""
+    phase the placed light model shows. ``centre_z`` (``RoadMeshes.centre_z`` of draped
+    roads) gives vehicle path heights on the draped surface instead of the profile;
+    pedestrian nodes where a footway meets a road take the road's height."""
     phases = {(n, e): ph for n, e, ph in (signal_phases or ())}
+    centre_z = centre_z or {}
+    road_node_z: dict[str, float] = {}
+    for edge in graph.edges:
+        zs_here = centre_z.get(edge.id)
+        if zs_here is not None and len(zs_here):
+            road_node_z.setdefault(edge.start, float(zs_here[0]) - datum)
+            road_node_z.setdefault(edge.end, float(zs_here[-1]) - datum)
     ids = {node.id: number for number, node in enumerate(graph.nodes)}
     lookup = {node.id: node for node in graph.nodes}
     origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
@@ -334,7 +349,7 @@ def path_graph(graph, graded, heights, datum: float, signal_phases=None) -> path
             profile = graded.profiles.get(edge.id)
             if profile is None:
                 continue
-            zs = [float(z) - datum for z in profile.z]
+            zs = [float(z) - datum for z in centre_z.get(edge.id, profile.z)]
             a = node_for(vehicle_nodes, edge.start, zs[0])
             b = node_for(vehicle_nodes, edge.end, zs[-1])
             if a == b:
@@ -360,8 +375,8 @@ def path_graph(graph, graded, heights, datum: float, signal_phases=None) -> path
                 )
             )
         if edge.mode == "pedestrian" and not edge.tunnel and not edge.bridge:
-            a = node_for(ped_nodes, edge.start, None)
-            b = node_for(ped_nodes, edge.end, None)
+            a = node_for(ped_nodes, edge.start, road_node_z.get(edge.start))
+            b = node_for(ped_nodes, edge.end, road_node_z.get(edge.end))
             if a == b:
                 continue
             interior = tuple((float(x), float(y), ground(x, y)) for x, y in edge.points[1:-1])
@@ -727,6 +742,126 @@ def prop_shots(plan, features, graph, ground) -> list[str]:
     return shots
 
 
+PLACES_FILE = "saearth-places.txt"  # read by the runtime plugin's teleport keys
+PLACE_INSET_M = 300.0
+
+
+def _heading(dx: float, dy: float) -> float:
+    """Game heading in degrees for a direction: 0 faces north, 90 faces west."""
+    return math.degrees(math.atan2(-dx, dy)) % 360.0
+
+
+def play_places(heights, road_graph, building_set, prop_features) -> list[str]:
+    """Places for the plugin's teleport keys, as "name x y z [heading]" lines with z
+    "ground" (the plugin finds the ground there). Named places are found in the map
+    data by tag or by a street name compared with a constant; map text never becomes
+    a place name. A place whose data is missing is left out."""
+    half = coords.CORE_HALF_M
+    inner = half - PLACE_INSET_M
+    lines = [
+        "# name x y z [heading]; z is a number or ground / ground+N. Written by realterrain.py.",
+        "# Keys (defaults): F7 next place, F6 previous place, F8 report. To change them add a",
+        "# line such as: keys previous=F6 next=F7 report=F8",
+        "spawn 0.0 0.0 ground",
+    ]
+
+    def mid(edge) -> tuple[float, float, float]:
+        pts = np.asarray(edge.points, dtype=float)
+        i = len(pts) // 2
+        a, b = pts[max(i - 1, 0)], pts[min(i, len(pts) - 1)]
+        if len(pts) % 2 == 0:
+            x, y = (a + b) / 2
+        else:
+            x, y = pts[i]
+        return float(x), float(y), _heading(float(b[0] - a[0]), float(b[1] - a[1]))
+
+    vehicle_edges = [] if road_graph is None else [e for e in road_graph.edges if e.for_vehicles]
+    if building_set is not None:
+        halls = [b for b in building_set.buildings if ("amenity", "townhall") in tuple(b.use_tags)]
+        if halls:
+            hall = min(
+                halls, key=lambda b: (float(np.hypot(*np.asarray(b.outer).mean(axis=0))), b.id)
+            )
+            hx, hy = (float(v) for v in np.asarray(hall.outer).mean(axis=0))
+            # Stand on the nearest street point in front of the town hall.
+            best = None
+            for edge in vehicle_edges:
+                if edge.bridge:
+                    continue
+                for px, py in edge.points:
+                    d = math.hypot(px - hx, py - hy)
+                    if best is None or d < best[0]:
+                        best = (d, float(px), float(py))
+            dx, dy = (best[1], best[2]) if best is not None and best[0] < 150 else (hx, hy)
+            lines.append(f"downtown {dx:.1f} {dy:.1f} ground")
+        campuses = [c for c in building_set.campuses if c.kind == "university"] or list(
+            building_set.campuses
+        )
+
+        def area(ring) -> float:
+            x, y = ring[:, 0], ring[:, 1]
+            return abs(float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))) / 2
+
+        if campuses:
+            campus = max(campuses, key=lambda c: (sum(area(r) for r in c.rings), c.id))
+            ring = max(campus.rings, key=area)
+            ux, uy = (float(v) for v in ring.mean(axis=0))
+            lines.append(f"university {ux:.1f} {uy:.1f} ground")
+            west = max(float(ring[:, 0].min()) - 200.0, -inner)
+            lines.append(f"west_of_university {west:.1f} {uy:.1f} ground 90")
+    bridges = sorted(
+        (e for e in vehicle_edges if e.bridge and e.name and "jay" in e.name.lower()),
+        key=lambda e: (-len(e.points), e.id),
+    )
+    if bridges:
+        x, y, h = mid(bridges[0])
+        lines.append(f"jay_street_bridge {x:.1f} {y:.1f} ground {h:.0f}")
+    motorways = sorted(
+        (
+            e
+            for e in vehicle_edges
+            if e.highway == "motorway"
+            and not e.bridge
+            and all(abs(px) < inner and abs(py) < inner for px, py in e.points)
+        ),
+        key=lambda e: (-len(e.points), e.id),
+    )
+    if motorways:
+        x, y, h = mid(motorways[0])
+        lines.append(f"highway {x:.1f} {y:.1f} ground {h:.0f}")
+    corners = (
+        ("corner_sw", -1, -1),
+        ("corner_se", 1, -1),
+        ("corner_nw", -1, 1),
+        ("corner_ne", 1, 1),
+    )
+    for name, sx, sy in corners:
+        lines.append(f"{name} {sx * inner:.1f} {sy * inner:.1f} ground")
+    # The highest point inside the inset, preferring mapped woods.
+    rows, cols = heights.shape
+    ys = -half + np.arange(rows)[:, None] * SPACING
+    xs = -half + np.arange(cols)[None, :] * SPACING
+    usable = (np.abs(xs) <= inner) & (np.abs(ys) <= inner)
+    label = "hilltop"
+    if prop_features is not None:
+        weight = gprops.forest_weight(prop_features, (-half, -half), SPACING, heights.shape)
+        if (usable & (weight > 0.5)).any():
+            usable = usable & (weight > 0.5)
+            label = "wooded_hilltop"
+    # A real top: the highest sample within 250 m all round, not one on the inset edge.
+    reach = int(250.0 / SPACING)
+    padded = np.pad(heights, reach, mode="edge")
+    window = 2 * reach + 1
+    around = np.lib.stride_tricks.sliding_window_view(padded, window, axis=0).max(axis=-1)
+    around = np.lib.stride_tricks.sliding_window_view(around, window, axis=1).max(axis=-1)
+    edge = (np.abs(xs) > inner - SPACING) | (np.abs(ys) > inner - SPACING)
+    tops = usable & ~edge & (heights >= around)
+    masked = np.where(tops if tops.any() else usable, heights, -np.inf)
+    row, col = np.unravel_index(int(np.argmax(masked)), heights.shape)
+    lines.append(f"{label} {-half + col * SPACING:.1f} {-half + row * SPACING:.1f} ground")
+    return lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build the real-terrain spike folder.")
     parser.add_argument("recipe", nargs="?", type=Path, default=DEFAULT_RECIPE)
@@ -734,6 +869,16 @@ def main() -> int:
     parser.add_argument("--ring-km", type=float, default=0.0, help="scenic ring reach, 0 for none")
     parser.add_argument("--roads", action="store_true", help="grade, draw and path the roads")
     parser.add_argument("--no-paths", action="store_true", help="with --roads: no traffic paths")
+    parser.add_argument(
+        "--mapped-widths",
+        action="store_true",
+        help="with --roads: draw mapped widths, not the game-lane minimum (8.2 m for 1 + 1)",
+    )
+    parser.add_argument(
+        "--no-drape",
+        action="store_true",
+        help="with --roads: the earlier road surface (ground sunk under it, skirts everywhere)",
+    )
     parser.add_argument("--water", action="store_true", help="rivers and lakes with carved beds")
     parser.add_argument("--buildings", action="store_true", help="extruded building footprints")
     parser.add_argument("--props", action="store_true", help="trees and street furniture")
@@ -777,14 +922,33 @@ def main() -> int:
         cache = Path(library) / "cache"
         raw = fetch_roads(cache, *roads_bbox(frame, extent)).raw
         road_graph = clean_graph(build_graph(raw, frame, extent).graph).graph
-        # The ground is also sunk under the road surface so the terrain mesh never
-        # pokes through it; the road meshes carry skirts down to that ground.
+        road_extra = []
+        if not args.mapped_widths:
+            # Stopgap until the plugin sets the lane spacing: roads at least as wide as
+            # the game's lanes (docs/spikes/10-drivable-roads.md).
+            road_graph, widen_step = widen_for_game_lanes(road_graph)
+            road_extra.append(f"{len(widen_step.changed)} roads widened for the game's lanes")
+        # Bridges with nothing under them (no drop, no road or water beneath) are road.
+        under = ()
+        if args.water:
+            lines = gwater.build_water_bodies(
+                fetch_water(cache, *roads_bbox(frame, extent)).raw, frame, extent
+            )
+            under = tuple(line.points for line in lines.lines) + tuple(
+                np.vstack([ring, ring[:1]]) for body in lines.bodies for ring in body.rings
+            )
+        road_graph, bridge_step = ground_shallow_bridges(
+            road_graph, real, SPACING, (-coords.CORE_HALF_M, -coords.CORE_HALF_M), under=under
+        )
+        road_extra.append(f"{len(bridge_step.notes)} bridge chains built as road")
+        # Draped roads (default): graded here, the ground settled under them on the final
+        # grid below. --no-drape: the ground sunk under the road surface, skirts.
         graded = grade_terrain(
             real,
             SPACING,
             (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
             road_graph,
-            road_clearance_m=ROAD_CLEARANCE_M,
+            road_clearance_m=ROAD_CLEARANCE_M if args.no_drape else None,
         )
         real = graded.heights
     water = None
@@ -814,12 +978,18 @@ def main() -> int:
             f"{len(water.dropped_regions)} small pieces"
         )
     if road_graph is not None and graded is not None:
-        road_meshes = build_road_meshes(road_graph, graded)
+        if not args.no_drape:
+            graded = settle_ground_under_roads(road_graph, graded)
+            real = graded.heights
+        road_meshes = build_road_meshes(road_graph, graded, drape=not args.no_drape)
         road_note = (
             f"roads: {len(road_graph.edges)} edges, {len(road_meshes.tiles)} tiles with road "
             f"surface, {len(road_meshes.decks)} with bridge decks, grading moved ground by "
             f"up to +{graded.max_raise_m:.1f} / -{graded.max_cut_m:.1f} m "
-            f"(sunk under roads by up to {graded.max_sink_m:.1f} m)"
+            f"(sunk under roads by up to {graded.max_sink_m:.1f} m); "
+            f"{'draped' if road_meshes.draped else 'skirted'}: "
+            f"{road_meshes.surface_triangles} surface + {road_meshes.skirt_triangles} skirt "
+            f"triangles, {road_meshes.held_vertices} vertices held; " + "; ".join(road_extra)
         )
     building_meshes = None
     building_set = None
@@ -839,6 +1009,7 @@ def main() -> int:
             SPACING,
             (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
             lod_stride=LOD_STRIDE,
+            roads=road_graph,
         )
         overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies)
         stats = building_meshes.stats()
@@ -1092,7 +1263,14 @@ def main() -> int:
         nodes_dir.mkdir()
         phases = prop_plan.signal_phases if prop_plan is not None else ()
         compiled = pathnodes.compile_paths(
-            path_graph(road_graph, graded, real, datum, signal_phases=phases)
+            path_graph(
+                road_graph,
+                graded,
+                real,
+                datum,
+                signal_phases=phases,
+                centre_z=road_meshes.centre_z if road_meshes is not None else None,
+            )
         )
         pathnodes.write_path_files(compiled, nodes_dir)
         areas = compiled.areas
@@ -1229,12 +1407,21 @@ def main() -> int:
         f"high_south 0 1500 {top + 600:.0f} 0 -6000 {top:.0f}",
         f"high_west 1500 0 {top + 600:.0f} -6000 0 {top:.0f}",
         *road_shots,
+        *(
+            roadshots.drape_shots(
+                road_graph, graded, original, SPACING, ground_bilinear, datum, building_set
+            )
+            if road_graph is not None and graded is not None
+            else ()
+        ),
         *water_shots,
         *building_shots,
         *props_shots,
         f"probe steep {steep_x:.0f} {steep_y:.0f} {ground(steep_x, steep_y) + 6:.0f}",
     ]
     SHOTS.write_text("\n".join(shots) + "\n", encoding="ascii", newline="\n")
+    places = play_places(heights, road_graph, building_set, prop_features)
+    (OUT / PLACES_FILE).write_text("\n".join(places) + "\n", encoding="ascii", newline="\n")
 
     print(f"Wrote {OUT} and {SHOTS}")
     print(

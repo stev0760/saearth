@@ -1,7 +1,8 @@
 # Open issue: lane spacing, road widths and road markings
 
-Date: 2026-11-24. Status: noted, not fixed. Raised by the owner from the traffic-light
-pictures (`docs/spikes/08-traffic-lights.md`).
+Date: 2026-11-24. Status: lane spacing measured from the executable; a stopgap
+minimum width is in the spike. Raised by the owner from the traffic-light pictures
+(`docs/spikes/08-traffic-lights.md`).
 
 ## What was seen
 
@@ -16,8 +17,14 @@ only width field in a path file is the central reservation, which can only push 
 further apart. Our roads are drawn at their real mapped or class-default width, about
 6 m for a two-way residential street, which is narrower than two game lanes.
 
-To confirm: measure the offset of stock traffic from stock path nodes, or find the
-constant in the executable (needs Ghidra).
+Measured since (2026-11-24, read from the 1.0 US executable, not yet checked against
+car positions in game): lanes are 5.4 m apart. `CCarPathLink::OneWayLaneOffset`
+(0x44DB00) gives the offset in lane units and its callers multiply by the float 5.4 at
+0x858C50, so a 1 + 1 road has its lane centres 2.7 m either side of the path line.
+Option 1 below is now in the spike as a stopgap (`widen_for_game_lanes`, 8.2 m for
+1 + 1 and one-way two-lane roads); see `docs/spikes/10-drivable-roads.md`. Option 2 or
+3 is still the real fix, and the constant to patch is the one at 0x858C50 (27
+references in the car-control code).
 
 ## Options
 

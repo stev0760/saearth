@@ -195,3 +195,43 @@ def test_clearance_is_deterministic() -> None:
     for k in ma.tiles:
         assert np.array_equal(ma.tiles[k].positions, mb.tiles[k].positions)
         assert np.array_equal(ma.tiles[k].triangles, mb.tiles[k].triangles)
+
+
+def test_above_only_sink_is_exact_and_digs_no_ditches() -> None:
+    from saearth.generate._roadgrade import GridSpec
+    from saearth.generate._roadmesh import surface_pieces, surface_triangles
+    from saearth.generate._roadsink import sink
+
+    g = scene("junction")
+    h = terrain("mixed")
+    res = grade_terrain(h, SPACING, (LO, LO), g)
+    hh = np.asarray(res.heights, dtype=np.float64) + 0.5  # ground 0.5 m above the bed
+    pieces, _ = surface_pieces(g, res, lift=0.04, decks=True)
+    tris = surface_triangles(pieces)
+    spec = GridSpec(SPACING, LO, LO, hh.shape[0], hh.shape[1])
+    every = sink(hh, spec, tris, CLEARANCE)
+    above = sink(hh, spec, tris, CLEARANCE, spread="above")
+    assert (above <= hh + 1e-12).all()
+    lattice = np.array([(i, j, 4 - i - j) for i in range(5) for j in range(5 - i)]) / 4.0
+    pts = np.einsum("kv,tvd->tkd", lattice, tris).reshape(-1, 3)
+    t = terrain_height(above, SPACING, (LO, LO), pts[:, 0], pts[:, 1])
+    assert (pts[:, 2] - t >= CLEARANCE - 1e-6).all()
+    # Ground that already lies below the whole road surface is never dug.
+    low = hh < tris[:, :, 2].min() - CLEARANCE - 1e-3
+    assert (above[low] == hh[low]).all()
+    assert np.count_nonzero(above != hh) < np.count_nonzero(every != hh)
+
+
+def test_above_only_sink_moves_only_the_high_corner() -> None:
+    from saearth.generate._roadgrade import GridSpec
+    from saearth.generate._roadsink import sink
+
+    spec = GridSpec(10.0, 0.0, 0.0, 3, 3)
+    h = np.zeros((3, 3))
+    h[1, 1] = 5.0  # one high corner in the middle
+    # A small road triangle near the south-west corner of the first cell, at z 0.5.
+    tris = np.array([[[1.0, 0.5, 0.5], [3.0, 0.5, 0.5], [3.0, 2.0, 0.5]]])
+    out = sink(h, spec, tris, 0.1, spread="above")
+    moved = np.argwhere(out != h)
+    assert [tuple(m) for m in moved] == [(1, 1)]
+    assert 0.0 < h[1, 1] - out[1, 1] < 5.0

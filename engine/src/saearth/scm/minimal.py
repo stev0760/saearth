@@ -92,6 +92,16 @@ RESTART_TOWN = 0
 STAT_CITY_UNLOCKED = 181
 ALL_CITIES_UNLOCKED = 4
 
+# SET_ZONE_POPULATION_TYPE (0767): zone label (8-byte string), population type (the
+# section index in popcycle.dat, 0..19). The stock script sets 340 zones this way at
+# start-up, e.g. "67 07 09 'MARKST' 00 00 04 0E" for MARKST -> 14 (SHOPPING_POSH). The
+# label is the first field of an info.zon line; the game finds it with
+# CTheZones::FindZoneByLabel, which returns -1 for an unknown label, so every label
+# passed here must be in the zone file. A zone never set keeps RESIDENTIAL_AVERAGE.
+OP_SET_ZONE_POPULATION_TYPE = 0x0767
+MAX_POPULATION_TYPE = 19
+ZonePopulation = tuple[str, int]
+
 
 @dataclass(frozen=True)
 class Global:
@@ -189,11 +199,30 @@ def _restart_points(
     return found
 
 
+def _zone_population(entries: Sequence[ZonePopulation] | None) -> list[ZonePopulation]:
+    found: list[ZonePopulation] = []
+    for label, pop_type in entries or ():
+        text = str(label).upper()
+        if not 1 <= len(text) <= 7 or not all(
+            ch.isascii() and (ch.isalnum() or ch == "_") for ch in text
+        ):
+            raise ValueError(f"zone label {label!r} must be 1..7 characters of A-Z, 0-9 and '_'")
+        if isinstance(pop_type, bool) or not isinstance(pop_type, int):
+            raise ValueError(f"population type for {label} must be an int, got {pop_type!r}")
+        if not 0 <= pop_type <= MAX_POPULATION_TYPE:
+            raise ValueError(
+                f"population type for {label} is {pop_type}, not 0..{MAX_POPULATION_TYPE}"
+            )
+        found.append((text, pop_type))
+    return found
+
+
 def main_code(
     start: tuple[float, float, float],
     hospitals: Sequence[RestartPoint] | None = None,
     police: Sequence[RestartPoint] | None = None,
     unlock_cities: bool = True,
+    zone_population: Sequence[ZonePopulation] | None = None,
 ) -> Assembler:
     x, y, z = (float(value) for value in start)
     hospital_points = _restart_points(hospitals, start, "hospital")
@@ -208,6 +237,8 @@ def main_code(
     asm.op(OP_SET_TIME_OF_DAY, 12, 0)
     if unlock_cities:
         asm.op(OP_SET_INT_STAT, STAT_CITY_UNLOCKED, ALL_CITIES_UNLOCKED)
+    for label, pop_type in _zone_population(zone_population):
+        asm.op(OP_SET_ZONE_POPULATION_TYPE, label, pop_type)
     # With no points the game's choice of restart point is left unset after a death
     # or an arrest, so the player has nowhere to go.
     for px, py, pz, heading in hospital_points:
@@ -239,6 +270,7 @@ def build_minimal_scm(
     hospitals: Sequence[RestartPoint] | None = None,
     police: Sequence[RestartPoint] | None = None,
     unlock_cities: bool = True,
+    zone_population: Sequence[ZonePopulation] | None = None,
 ) -> bytes:
     """The bytes of a main.scm that starts the player at `start` and does nothing else.
 
@@ -246,13 +278,15 @@ def build_minimal_scm(
     one to ten of each. Left out, each defaults to the player start, heading 0. With
     `unlock_cities` (the default) every stock city counts as open, so crossing the
     stock city boundaries does not give the player a wanted level.
+    `zone_population` is (zone label, population type 0..19) per zone, set once when a
+    new game starts; left out, the script is byte for byte what it was without it.
     """
     out = bytearray()
     out += _segment(0, ord("s"), bytes(GLOBAL_SPACE_SIZE))
     # One blank model name, as every stock script has.
     out += _segment(len(out), 0, struct.pack("<I", 1) + bytes(24))
 
-    code = main_code(start, hospitals, police, unlock_cities)
+    code = main_code(start, hospitals, police, unlock_cities, zone_population)
     # The mission segment needs the size of the main part, which depends on what
     # follows it, so measure the remaining pieces first. All have fixed sizes.
     missions_body_size = 4 + 4 + 2 + 2 + 4
@@ -286,5 +320,8 @@ def write_minimal_scm(
     hospitals: Sequence[RestartPoint] | None = None,
     police: Sequence[RestartPoint] | None = None,
     unlock_cities: bool = True,
+    zone_population: Sequence[ZonePopulation] | None = None,
 ) -> None:
-    Path(path).write_bytes(build_minimal_scm(start, hospitals, police, unlock_cities))
+    Path(path).write_bytes(
+        build_minimal_scm(start, hospitals, police, unlock_cities, zone_population)
+    )

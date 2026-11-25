@@ -12,13 +12,22 @@ corners. Those corners are:
 3. points where a road triangle edge crosses a grid line (x or y) or a cell diagonal
    (the lines x - y = const through the grid vertices).
 
-For each such point q with violation ``d = terrain(q) - road(q) + clearance > 0`` every
-grid vertex that carries q (non-zero barycentric weight in its terrain triangle) is
-lowered by at least d. Lowering never raises the terrain anywhere, so one pass over
-the original grid meets every constraint at once and the result is exact.
+For each such point q with violation ``d = terrain(q) - road(q) + clearance > 0`` the
+grid vertices that carry q (non-zero barycentric weight in its terrain triangle) are
+lowered. With ``spread="all"`` every carrying vertex goes down by d. With
+``spread="above"`` only the carrying vertices that stand above the target height at q
+go down, all by the same amount ``d / sum(w_k)`` over those vertices. Where every
+carrying vertex is above (ground a little high under a road) that is the same as
+``"all"``; where only one corner is high (a lower road whose edge grazes a cell
+shared with a road above it) only that corner moves, and the lower road's own bed is
+never dug. Either way a vertex takes the largest lowering any constraint asks of it.
+Lowering never raises the terrain anywhere, so one pass over the original grid meets
+every constraint at once and the result is exact.
 """
 
 from __future__ import annotations
+
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -134,9 +143,17 @@ def constraint_points(spec: GridSpec, tris: F64) -> tuple[F64, F64, F64]:
     return np.concatenate(xs), np.concatenate(ys), np.concatenate(zs)
 
 
-def sink(heights: F64, spec: GridSpec, tris: F64, clearance: float) -> F64:
+def sink(
+    heights: F64,
+    spec: GridSpec,
+    tris: F64,
+    clearance: float,
+    *,
+    spread: Literal["all", "above"] = "all",
+) -> F64:
     """The grid lowered so the terrain mesh is at least ``clearance`` below every road
-    triangle in ``tris`` (n, 3, 3). Grid heights only go down."""
+    triangle in ``tris`` (n, 3, 3). Grid heights only go down. ``spread`` picks how a
+    violation is shared among the vertices carrying it (see the module docstring)."""
     flat = heights.ravel().astype(np.float64)
     if tris.shape[0] == 0:
         return flat.reshape(heights.shape)
@@ -150,9 +167,20 @@ def sink(heights: F64, spec: GridSpec, tris: F64, clearance: float) -> F64:
     violation = terrain - z + clearance + 1e-3
     need = violation > 0
     lower = np.zeros(flat.size)
+    if spread == "all":
+        for k in range(3):
+            carries = need & (w[:, k] > 1e-12)
+            np.maximum.at(lower, idx[carries, k], violation[carries])
+        return (flat - lower).reshape(heights.shape)
+    idx, w, z, violation = idx[need], w[need], z[need], violation[need]
+    above = (flat[idx] > (z - clearance - 1e-3)[:, None]) & (w > 1e-12)
+    wsum = np.where(above, w, 0.0).sum(axis=1)
+    # The violation is the weighted sum of the vertices' heights over the target, so it
+    # is positive only if some carrying vertex is above: wsum > 0 here.
+    step = violation / np.where(wsum > 0, wsum, 1.0)
     for k in range(3):
-        carries = need & (w[:, k] > 1e-12)
-        np.maximum.at(lower, idx[carries, k], violation[carries])
+        m = above[:, k]
+        np.maximum.at(lower, idx[m, k], step[m])
     return (flat - lower).reshape(heights.shape)
 
 

@@ -204,6 +204,19 @@ class RoadEdge:
     segment: int = 0
     divided: bool = False
     """Recognised as one half of a dual carriageway (see generate.roads)."""
+    mapped_width_m: float | None = None
+    """The width from the map data (tag, lanes or class default) when ``width_m`` was
+    changed to fit the game (``generate.roads.widen_for_game_lanes``); None when
+    ``width_m`` is that width. ``width_m`` is what every later stage draws and keeps
+    clear."""
+    mapped_bridge: bool = False
+    """Tagged as a bridge in the map data but built as a road on the ground
+    (``generate.roads.ground_shallow_bridges``): ``bridge`` is then False."""
+
+    @property
+    def true_width_m(self) -> float:
+        """The mapped width, whatever the drawn width is."""
+        return self.width_m if self.mapped_width_m is None else self.mapped_width_m
 
     @property
     def length(self) -> float:

@@ -64,7 +64,13 @@ from saearth.generate._buildgeom import (
 )
 from saearth.generate._roadgrade import GridSpec
 from saearth.generate.water import LATTICE_M, Lattice, WaterBuild
-from saearth.model.buildings import Building, HeightSource, RoofForm, points_in_rings
+from saearth.model.buildings import (
+    Building,
+    HeightSource,
+    RoofForm,
+    point_in_ring,
+    points_in_rings,
+)
 from saearth.model.coords import CORE_HALF_M, TILE_M
 from saearth.model.roadgraph import RoadGraph
 
@@ -136,6 +142,17 @@ HIP_SHAPES = frozenset({"hipped", "pyramidal", "mansard"})
 CANOPY_HEIGHT_M = 4.0
 """Own estimate: underside clearance about 3.6 m, enough for a box truck at a pump."""
 CANOPY_THICKNESS_M = 0.4
+CANOPY_POST_M = 0.3
+"""Own choice: canopies (``building=roof``, carports, shelters, fuel station roofs)
+stand on square posts this wide. Without them a canopy is a slab floating 3.6 m up,
+which is what the owner saw in the university courtyard and near the Jay Street bridge
+(docs/spikes/10-drivable-roads.md)."""
+CANOPY_POST_SPACING_M = 8.0
+"""Own choice: at most this far between posts along a canopy edge."""
+CANOPY_POST_INSET_M = 0.4
+"""Own choice: post centres sit this far inside the canopy outline."""
+CANOPY_POST_ROAD_M = 0.5
+"""Own choice: posts keep at least this far outside a carriageway edge."""
 
 SIMPLIFY_M = 0.35
 """[BNG] item 4: footprints simplified at 0.35 m for the detailed mesh."""
@@ -804,6 +821,85 @@ def _walls(
         run += length
 
 
+def canopy_posts(outer: F64) -> F64:
+    """(n, 2) post centres for a canopy: one inside every corner of the counter-clockwise
+    ``outer`` ring and more along edges longer than ``CANOPY_POST_SPACING_M``, each
+    ``CANOPY_POST_INSET_M`` inside the outline; posts closer than two post widths to an
+    earlier one are left out."""
+    n = len(outer)
+    out: list[F64] = []
+    for k in range(n):
+        prev, cur, nxt = outer[k - 1], outer[k], outer[(k + 1) % n]
+        e0, e1 = cur - prev, nxt - cur
+        l0, l1 = float(np.hypot(*e0)), float(np.hypot(*e1))
+        if l0 < 1e-6 or l1 < 1e-6:
+            continue
+        n0 = np.array([-e0[1], e0[0]]) / l0
+        n1 = np.array([-e1[1], e1[0]]) / l1
+        bis = n0 + n1
+        bn = float(np.hypot(*bis))
+        bis = n1 if bn < 1e-6 else bis / bn
+        cos_half = max(float(np.dot(bis, n1)), 0.3)
+        out.append(cur + bis * (CANOPY_POST_INSET_M / cos_half))
+        extra = math.ceil(l1 / CANOPY_POST_SPACING_M) - 1
+        for j in range(1, extra + 1):
+            out.append(cur + e1 * (j / (extra + 1)) + n1 * CANOPY_POST_INSET_M)
+    kept: list[F64] = []
+    for q in out:
+        if not point_in_ring(float(q[0]), float(q[1]), outer):
+            continue
+        if all(float(np.hypot(*(q - o))) >= 2 * CANOPY_POST_M for o in kept):
+            kept.append(q)
+    return np.array(kept, dtype=np.float64).reshape(-1, 2)
+
+
+def _carriageways(roads: RoadGraph | None) -> tuple[F64, F64, F64]:
+    """Segment starts, ends and half widths of every vehicle carriageway on the
+    ground (bridges and tunnels left out)."""
+    a: list[F64] = []
+    b: list[F64] = []
+    half: list[F64] = []
+    for e in roads.edges if roads is not None else ():
+        if not e.for_vehicles or e.bridge or e.tunnel:
+            continue
+        pts = np.asarray(e.points, dtype=np.float64)
+        a.append(pts[:-1])
+        b.append(pts[1:])
+        half.append(np.full(pts.shape[0] - 1, e.width_m / 2.0))
+    if not a:
+        return np.zeros((0, 2)), np.zeros((0, 2)), np.zeros(0)
+    return np.concatenate(a), np.concatenate(b), np.concatenate(half)
+
+
+def off_carriageways(points: F64, lanes: tuple[F64, F64, F64]) -> F64:
+    """The points that lie at least ``CANOPY_POST_ROAD_M`` outside every carriageway
+    (``lanes`` from ``_carriageways``)."""
+    a, b, half = lanes
+    if points.shape[0] == 0 or a.shape[0] == 0:
+        return points
+    lo = points.min(axis=0) - half.max() - CANOPY_POST_ROAD_M
+    hi = points.max(axis=0) + half.max() + CANOPY_POST_ROAD_M
+    near = ((np.maximum(a, b) >= lo) & (np.minimum(a, b) <= hi)).all(axis=1)
+    if not near.any():
+        return points
+    a, b, half = a[near], b[near], half[near]
+    d = b - a
+    len2 = np.maximum((d * d).sum(axis=1), 1e-12)
+    rel = points[:, None, :] - a[None, :, :]
+    t = np.clip((rel * d[None]).sum(axis=2) / len2[None], 0.0, 1.0)
+    gap = np.hypot(*(rel - t[..., None] * d[None]).transpose(2, 0, 1)) - half[None]
+    keep: F64 = points[(gap >= CANOPY_POST_ROAD_M).all(axis=1)]
+    return keep
+
+
+def _posts(centres: F64, bottom: float, top: float, rgb: Rgb | None, out: _Builder) -> None:
+    """Square posts from ``bottom`` to ``top`` at ``centres``."""
+    h = CANOPY_POST_M / 2.0
+    for x, y in centres:
+        ring = np.array([[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]])
+        _walls(ring, bottom, np.full(4, top), bottom, max(top - bottom, 1.0), rgb, out)
+
+
 def _flat(
     rings: Sequence[F64],
     z: float,
@@ -969,8 +1065,13 @@ def build_building_meshes(
     lod_stride: int | None = None,
     tile_m: float = TILE_M,
     extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
+    roads: RoadGraph | None = None,
 ) -> BuildingMeshes:
     """Per-tile detailed, collision and stand-in meshes (after ``decide_roofs``).
+
+    With ``roads`` a canopy gets no post inside a vehicle carriageway (half the drawn
+    width either side of the centreline plus ``CANOPY_POST_ROAD_M``): a drive-through
+    roof stands on the posts outside its lane, never on one in it.
 
     ``heights[row, col]`` is the final grid at ``origin + (col, row) * spacing`` (after
     road grading and water carving), real metres. ``lod_stride``: the stand-in terrain
@@ -994,6 +1095,7 @@ def build_building_meshes(
     per_side = round((hi - lo) / tile_m)
     detail: dict[int, _Builder] = {}
     collision: dict[int, _Builder] = {}
+    lanes = _carriageways(roads)
     lod: dict[int, _Builder] = {}
     origins: dict[int, tuple[float, float, float]] = {}
     standing: list[Standing] = []
@@ -1043,6 +1145,8 @@ def build_building_meshes(
             _flat(drawn, bottom, roof_rgb, dmesh, down=True, tri=tri)
             for ring in drawn:
                 _walls(ring, bottom, np.full(len(ring), eave_z), floor, storey, wall_rgb, dmesh)
+            posts = off_carriageways(canopy_posts(drawn[0]), lanes)
+            _posts(posts, base, bottom, wall_rgb, dmesh)
         elif rect_info is not None:
             rect, axis, half_l, half_w = rect_info
             ridge = b.height_m - b.eave_m
@@ -1091,6 +1195,7 @@ def build_building_meshes(
                 bottom = floor + b.min_height_m
                 _flat(col_rings, eave_z, None, cmesh, tri=c_tri)
                 _flat(col_rings, bottom, None, cmesh, down=True, tri=c_tri)
+                _posts(off_carriageways(canopy_posts(drawn[0]), lanes), base, bottom, None, cmesh)
             else:
                 cg_min, _ = ground_extremes(col_rings, h, spec)
                 c_bottom = (

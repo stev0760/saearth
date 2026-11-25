@@ -25,11 +25,23 @@ from dataclasses import dataclass, replace
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate._roaddrape import (
+    ABUTMENT_RAMP_M,
+    DRAPE_HOLD_M,
+    DRAPE_LIFT_M,
+    DRAPE_RISE_M,
+    abutment_points,
+    ramp_weight,
+    settle,
+)
 from saearth.generate._roadgrade import (
     GRADE_SIGMA_M,
+    PROFILE_STEP_M,
+    SEPARATE_DZ_M,
     EdgeProfile,
     GradeResult,
     GridSpec,
+    densify,
     grade,
     sample_bilinear,
     sample_triangles,
@@ -56,10 +68,20 @@ from saearth.model.roadgraph import (
 )
 
 __all__ = [
+    "ABUTMENT_RAMP_M",
     "DECK_DEPTH_M",
+    "DECK_MIN_DROP_M",
+    "DECK_MIN_LENGTH_M",
+    "DRAPE_HOLD_M",
+    "DRAPE_LIFT_M",
+    "DRAPE_RISE_M",
+    "GAME_CAR_HALF_WIDTH_M",
+    "GAME_LANE_CLASSES",
+    "GAME_LANE_SPACING_M",
     "GRADE_SIGMA_M",
     "ROAD_CLEARANCE_M",
     "ROAD_LIFT_M",
+    "SEPARATE_DZ_M",
     "SKIRT_DEPTH_M",
     "CleanResult",
     "CleanupStep",
@@ -71,13 +93,18 @@ __all__ = [
     "clean_graph",
     "drop_plazas",
     "edge_counts",
+    "game_lane_reach_m",
+    "game_min_width_m",
     "grade_terrain",
+    "ground_shallow_bridges",
     "keep_largest_component",
     "merge_close_junctions",
+    "settle_ground_under_roads",
     "split_carriageways",
     "surface_clearance",
     "terrain_height",
     "trim_dead_ends",
+    "widen_for_game_lanes",
 ]
 
 MERGE_M = 3.0
@@ -353,8 +380,8 @@ def drop_plazas(
         if not e.for_vehicles or e.width_source != "tag":
             continue
         limit = max(min_width_m, class_factor * CLASS_DEFAULTS[e.highway].width_m)
-        if e.width_m > limit:
-            drop[e.id] = f"mapped width {e.width_m:.1f} m > {limit:.1f} m for {e.highway}"
+        if e.true_width_m > limit:
+            drop[e.id] = f"mapped width {e.true_width_m:.1f} m > {limit:.1f} m for {e.highway}"
     out, removed, demoted = _drop_from_vehicles(graph, drop)
     return out, CleanupStep("drop_plazas", removed=tuple(removed), demoted=tuple(demoted))
 
@@ -627,6 +654,248 @@ def clean_graph(graph: RoadGraph, *, right_hand: bool = True) -> CleanResult:
 
 
 # --------------------------------------------------------------------------------------
+# Game-scale widths (after clean-up)
+# --------------------------------------------------------------------------------------
+
+GAME_LANE_SPACING_M = 5.4
+"""Distance between lane centres in the stock game, read from the 1.0 US executable:
+``CCarPathLink::OneWayLaneOffset`` (0x44DB00) returns a lane offset in lane units
+(``0.5 - n / 2`` for a link with lanes one way only, ``0.5 + width / 86.4`` with lanes
+both ways, width in 1/8 m) and its callers add the lane index and multiply by the float
+at 0x858C50, which is 5.4. So a 1 + 1 link has its lane centres 2.7 m either side of
+the path line, a one-way single lane runs on the line and a one-way pair of lanes at
+2.7 m either side. Not stored in the path files."""
+GAME_CAR_HALF_WIDTH_M = 1.4
+"""Own choice: half the width of a stock family car (about 2.1 m) plus 0.35 m, the
+room a car on its lane centre needs either side to keep its wheels on the tarmac."""
+GAME_LANE_CLASSES = frozenset(
+    {
+        "motorway",
+        "motorway_link",
+        "trunk",
+        "trunk_link",
+        "primary",
+        "primary_link",
+        "secondary",
+        "secondary_link",
+        "tertiary",
+        "tertiary_link",
+        "unclassified",
+        "residential",
+        "living_street",
+    }
+)
+"""Classes that carry traffic paths (the spike's routed classes); service roads and
+tracks keep their mapped width."""
+
+
+def game_lane_reach_m(
+    edge: RoadEdge,
+    *,
+    lane_spacing_m: float = GAME_LANE_SPACING_M,
+    max_lanes_per_direction: int = 2,
+    max_lanes_two_way: int = 1,
+) -> float:
+    """How far from the path line the outermost lane centre of ``edge`` lies in game,
+    for the lanes the path compiler writes (its default clamps: at most 2 per
+    direction, 1 + 1 on a two-way link) and no median."""
+    fwd = max(edge.lanes_forward, 0)
+    bwd = 0 if edge.oneway else max(edge.lanes_backward, 0)
+    cap = max_lanes_per_direction
+    if fwd and bwd:
+        cap = min(cap, max_lanes_two_way)
+    fwd, bwd = min(fwd, cap), min(bwd, cap)
+    if fwd and bwd:
+        # Lane k (0-based) on either side sits at (0.5 + k) lane spacings.
+        return (max(fwd, bwd) - 0.5) * lane_spacing_m
+    n = max(fwd, bwd, 1)
+    return (n - 1) / 2.0 * lane_spacing_m
+
+
+def game_min_width_m(
+    edge: RoadEdge,
+    *,
+    lane_spacing_m: float = GAME_LANE_SPACING_M,
+    car_half_width_m: float = GAME_CAR_HALF_WIDTH_M,
+) -> float:
+    """The narrowest carriageway that keeps game traffic on ``edge`` on the tarmac:
+    8.2 m for 1 + 1 and one-way two-lane roads, 2.8 m for a one-way single lane."""
+    reach = game_lane_reach_m(edge, lane_spacing_m=lane_spacing_m)
+    return 2.0 * (reach + car_half_width_m)
+
+
+def widen_for_game_lanes(
+    graph: RoadGraph,
+    *,
+    classes: frozenset[str] = GAME_LANE_CLASSES,
+    lane_spacing_m: float = GAME_LANE_SPACING_M,
+    car_half_width_m: float = GAME_CAR_HALF_WIDTH_M,
+) -> tuple[RoadGraph, CleanupStep]:
+    """Draw routed vehicle roads at least as wide as the game's lanes need
+    (``game_min_width_m``). A stopgap: the stock game spaces lanes 5.4 m apart, wider
+    than small-town streets; a per-map lane spacing set from the runtime plugin is the
+    planned fix. Run it after ``clean_graph`` (junction merging measures with the
+    mapped widths). The mapped width stays in ``RoadEdge.mapped_width_m``; ``width_m``
+    becomes the drawn width that meshes, grading, prop keep-out and building checks
+    all use."""
+    out: list[RoadEdge] = []
+    changed: list[tuple[str, str]] = []
+    for e in graph.edges:
+        if not e.for_vehicles or e.highway not in classes:
+            out.append(e)
+            continue
+        need = game_min_width_m(e, lane_spacing_m=lane_spacing_m, car_half_width_m=car_half_width_m)
+        if e.width_m >= need - 1e-9:
+            out.append(e)
+            continue
+        out.append(replace(e, width_m=need, mapped_width_m=e.true_width_m))
+        changed.append((e.id, f"width {e.width_m:.1f} -> {need:.1f} m for the game's lanes"))
+    return graph.with_edges(out), CleanupStep("widen_for_game_lanes", changed=tuple(changed))
+
+
+# --------------------------------------------------------------------------------------
+# Bridges with nothing under them
+# --------------------------------------------------------------------------------------
+
+DECK_MIN_DROP_M = 1.5
+"""Own choice: a bridge keeps a deck only if the ground under it falls at least this far
+below the straight line between the ground at its two ends somewhere along it."""
+DECK_MIN_LENGTH_M = 8.0
+"""Own choice: shorter bridges (culverts, crossings a few metres long) are built as
+road."""
+
+
+def _bridge_chains(graph: RoadGraph) -> list[list[RoadEdge]]:
+    """Vehicle bridge edges grouped into chains joined at nodes only bridges reach."""
+    bridges = [e for e in graph.edges if e.for_vehicles and e.bridge and not e.tunnel]
+    other: set[str] = set()
+    for e in graph.edges:
+        if e.for_vehicles and not (e.bridge and not e.tunnel):
+            other.update((e.start, e.end))
+    parent: dict[str, str] = {e.id: e.id for e in bridges}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    at: dict[str, list[str]] = {}
+    for e in bridges:
+        for n in (e.start, e.end):
+            if n not in other:
+                at.setdefault(n, []).append(e.id)
+    for ids in at.values():
+        for i in ids[1:]:
+            ra, rb = find(ids[0]), find(i)
+            if ra != rb:
+                parent[max(ra, rb)] = min(ra, rb)
+    groups: dict[str, list[RoadEdge]] = {}
+    for e in bridges:
+        groups.setdefault(find(e.id), []).append(e)
+    return [groups[k] for k in sorted(groups)]
+
+
+def _crosses(chain_pts: list[NDArray[np.float64]], lines: list[NDArray[np.float64]]) -> bool:
+    """Whether any segment of the chain polylines crosses or touches any segment of
+    ``lines`` (2-D)."""
+    a = np.concatenate([np.stack([q[:-1], q[1:]], 1) for q in chain_pts if q.shape[0] >= 2])
+    lo = a.min(axis=(0, 1))
+    hi = a.max(axis=(0, 1))
+    for line in lines:
+        if line.shape[0] < 2:
+            continue
+        if (line.max(0) < lo).any() or (line.min(0) > hi).any():
+            continue
+        b = np.stack([line[:-1], line[1:]], 1)
+        p, r = a[:, None, 0], a[:, None, 1] - a[:, None, 0]
+        q, w = b[None, :, 0], b[None, :, 1] - b[None, :, 0]
+        den = r[..., 0] * w[..., 1] - r[..., 1] * w[..., 0]
+        qp = q - p
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (qp[..., 0] * w[..., 1] - qp[..., 1] * w[..., 0]) / den
+            u = (qp[..., 0] * r[..., 1] - qp[..., 1] * r[..., 0]) / den
+        eps = 1e-9
+        inside_t = (t >= -eps) & (t <= 1 + eps)
+        hit = (np.abs(den) > 1e-12) & inside_t & (u >= -eps) & (u <= 1 + eps)
+        if hit.any():
+            return True
+    return False
+
+
+def ground_shallow_bridges(
+    graph: RoadGraph,
+    heights: NDArray[np.floating],
+    spacing: float,
+    origin: tuple[float, float],
+    *,
+    min_drop_m: float = DECK_MIN_DROP_M,
+    min_length_m: float = DECK_MIN_LENGTH_M,
+    under: tuple[NDArray[np.float64], ...] = (),
+) -> tuple[RoadGraph, CleanupStep]:
+    """Build bridge-tagged vehicle ways with nothing real under them as ordinary
+    graded road: no deck, no abutment, no slab standing on flat ground.
+
+    Bridges are judged per chain (bridge edges joined at nodes no other vehicle road
+    reaches) on the ungraded ``heights``: a chain keeps its deck when it is at least
+    ``min_length_m`` long and the ground somewhere along it lies at least
+    ``min_drop_m`` below the straight line from the ground at one chain end to the
+    other. A chain is always kept when another road of the graph (any mode, not
+    touching the chain) or one of the ``under`` polylines (waterway centrelines, water
+    outlines, railways) crosses beneath it: an elevation model hardly dips under an
+    overpass. Grounded edges get ``bridge=False`` and ``mapped_bridge=True``."""
+    h = np.asarray(heights, dtype=np.float64)
+    spec = GridSpec(float(spacing), float(origin[0]), float(origin[1]), h.shape[0], h.shape[1])
+    flip: dict[str, str] = {}
+    notes: list[str] = []
+    for chain in _bridge_chains(graph):
+        count: dict[str, int] = {}
+        for e in chain:
+            for n in (e.start, e.end):
+                count[n] = count.get(n, 0) + 1
+        ends = sorted(n for n, c in count.items() if c == 1)
+        length = math.fsum(e.length for e in chain)
+        pts = np.concatenate([densify(e.points, PROFILE_STEP_M)[0] for e in chain])
+        ground = sample_bilinear(h, spec, pts[:, 0], pts[:, 1])
+        if len(ends) == 2:
+            a, b = graph.node(ends[0]), graph.node(ends[1])
+            za, zb = sample_bilinear(h, spec, np.array([a.x, b.x]), np.array([a.y, b.y]))
+            ab = np.array([b.x - a.x, b.y - a.y])
+            span = float(ab @ ab)
+            if span > 0:
+                t = np.clip(((pts - np.array([a.x, a.y])) @ ab) / span, 0.0, 1.0)
+            else:
+                t = np.zeros(pts.shape[0])
+            drop = float(np.max(za + t * (zb - za) - ground))
+        else:
+            # A branching or looped chain: the whole relief along it.
+            drop = float(np.max(ground) - np.min(ground))
+        if length >= min_length_m and drop < min_drop_m:
+            nodes = set(count)
+            lines = [
+                np.asarray(e.points, dtype=np.float64)
+                for e in graph.edges
+                if e.start not in nodes and e.end not in nodes
+            ]
+            lines += [np.asarray(q, dtype=np.float64) for q in under]
+            if _crosses([np.asarray(e.points, dtype=np.float64) for e in chain], lines):
+                continue
+        if length < min_length_m or drop < min_drop_m:
+            why = (
+                f"bridge chain of {min(e.id for e in chain)}: {length:.1f} m long, ground "
+                f"{drop:.2f} m below its end line; built as road"
+            )
+            for e in chain:
+                flip[e.id] = why
+            notes.append(why)
+    out = [replace(e, bridge=False, mapped_bridge=True) if e.id in flip else e for e in graph.edges]
+    step = CleanupStep(
+        "ground_shallow_bridges", changed=tuple(sorted(flip.items())), notes=tuple(notes)
+    )
+    return graph.with_edges(out), step
+
+
+# --------------------------------------------------------------------------------------
 # Grading and geometry
 # --------------------------------------------------------------------------------------
 
@@ -645,13 +914,15 @@ def grade_terrain(
     road_clearance_m: float | None = None,
     lift: float = ROAD_LIFT_M,
     decks: bool = True,
+    separate_dz_m: float | None = SEPARATE_DZ_M,
 ) -> GradeResult:
     """A new height grid with a bed under every vehicle road, plus per-edge profiles.
 
     ``heights[row, col]`` is at ``(origin[0] + col * spacing, origin[1] + row * spacing)``
     (row south to north, col west to east, as ``saearth.generate.heightgrid``). Only
     vehicle edges of ``graph`` are used. The input array is not modified. See
-    ``saearth.generate._roadgrade`` for the method.
+    ``saearth.generate._roadgrade`` for the method. ``separate_dz_m`` is the close-roads
+    rule (None blends every road reaching a grid node, the earlier behaviour).
 
     With ``road_clearance_m`` the graded grid is then sunk wherever needed so the
     terrain mesh (each cell split along its south-west to north-east diagonal) lies at
@@ -660,7 +931,9 @@ def grade_terrain(
     ``saearth.generate._roadsink``). Pair it with skirts in ``build_road_meshes`` so
     the lowered ground never shows as a gap under the road edges.
     """
-    result = grade(heights, spacing, origin, graph, cover_cells=cover_cells)
+    result = grade(
+        heights, spacing, origin, graph, cover_cells=cover_cells, separate_dz_m=separate_dz_m
+    )
     if road_clearance_m is None:
         return result
     if road_clearance_m < 0:
@@ -694,20 +967,82 @@ def build_road_meshes(
     extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
     skirts: bool = True,
     decks: bool = True,
+    drape: bool = False,
+    hold: float = DRAPE_HOLD_M,
+    ramp_m: float = ABUTMENT_RAMP_M,
 ) -> RoadMeshes:
     """Road surface triangles per tile from the vehicle edges and their graded profiles.
 
-    ``lift`` defaults to the lift ``grade_terrain`` sank the ground for (else
-    ``ROAD_LIFT_M``). With ``skirts`` every outer road edge gets a vertical skirt down to
+    With ``drape`` the surface is clipped at the terrain grid and laid on the ground
+    ``lift`` above it, held at most ``hold`` below the profile, eased to the deck height
+    over ``ramp_m`` at bridge abutments, with skirts only where an edge stands above the
+    ground (``skirts`` is then ignored); pair it with ``settle_ground_under_roads`` on the
+    final grid. ``RoadMeshes.centre_z`` then holds the road heights for path nodes. See
+    ``saearth.generate._roaddrape``. Without ``drape`` (the earlier method):
+
+    ``lift`` defaults to the lift ``grade_terrain`` sank the ground for or
+    ``settle_ground_under_roads`` settled it for (else ``DRAPE_LIFT_M`` when draping,
+    ``ROAD_LIFT_M`` otherwise). With ``skirts`` every outer road edge gets a vertical skirt down to
     ``SKIRT_DEPTH_M`` below the lowest terrain along it, in the same tile meshes. With
     ``decks`` bridge edges become a plain slab in ``RoadMeshes.decks``; tunnels are
     always left out (listed in ``excluded``). Each tile converts to a ``TriMesh`` with
     ``TriMesh(**mesh.trimesh_fields(origin))``.
     """
     if lift is None:
-        lift = grade_result.lift_m if grade_result.lift_m is not None else ROAD_LIFT_M
+        default = DRAPE_LIFT_M if drape else ROAD_LIFT_M
+        lift = grade_result.lift_m if grade_result.lift_m is not None else default
     return build(
-        graph, grade_result, lift=lift, tile_m=tile_m, extent=extent, skirts=skirts, decks=decks
+        graph,
+        grade_result,
+        lift=lift,
+        tile_m=tile_m,
+        extent=extent,
+        skirts=skirts,
+        decks=decks,
+        drape=drape,
+        hold=hold,
+        ramp_m=ramp_m,
+    )
+
+
+def settle_ground_under_roads(
+    graph: RoadGraph,
+    grade_result: GradeResult,
+    *,
+    lift: float = DRAPE_LIFT_M,
+    rise: float = DRAPE_RISE_M,
+    ramp_m: float = ABUTMENT_RAMP_M,
+    decks: bool = True,
+) -> GradeResult:
+    """The final grid (after water carving) sunk only where the ground stands more than
+    ``rise`` above a road's smoothed profile (no rise at bridge abutments, easing in
+    over ``ramp_m``) or above a bridge deck, exactly, using the least lowering at each
+    point. Then ``build_road_meshes(graph, result, drape=True)`` lays the road on it.
+    ``lift`` (stored as ``lift_m``) is the draped surface's height above the ground."""
+    if grade_result.spacing <= 0:
+        raise ValueError("settle_ground_under_roads needs the GradeResult of grade_terrain")
+    pieces, _ = surface_pieces(graph, grade_result, lift=lift, decks=decks)
+    road = [p for p in pieces if not p.deck]
+    deck = [p for p in pieces if p.deck]
+    abut = abutment_points(graph, grade_result.profiles)
+    road_tris = surface_triangles(road)
+    deck_tris = surface_triangles(deck)
+    road_r = (
+        ramp_weight(road_tris[:, :, 0], road_tris[:, :, 1], abut, ramp_m)
+        if road_tris.size
+        else np.zeros((0, 3))
+    )
+    h = np.asarray(grade_result.heights, dtype=np.float64)
+    spec = GridSpec(grade_result.spacing, *grade_result.origin, h.shape[0], h.shape[1])
+    sunk = settle(h, spec, road_tris, road_r, deck_tris, lift=lift, rise=rise)
+    drop = h - sunk
+    return replace(
+        grade_result,
+        heights=sunk.astype(np.float32),
+        lift_m=float(lift),
+        max_sink_m=max(grade_result.max_sink_m, float(drop.max()) if drop.size else 0.0),
+        sunk_cells=int(np.count_nonzero(drop > 0)),
+        max_cut_m=max(grade_result.max_cut_m, float(drop.max()) if drop.size else 0.0),
     )
 
 

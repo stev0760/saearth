@@ -72,7 +72,19 @@ See `plugin/README.md`. Build and install it into the work copy with
   the game executable: it accepts the game's device dialog, starts a new game with
   no input, mutes the game, and, if `saearth-shots.txt` is present, moves a camera
   through the listed positions, saves a screenshot at each and can drop the player
-  to test collision. A normal launch unmutes the game again.
+  to test collision. A normal launch unmutes the game again. The shot list also takes
+  command lines (teleport, hold and log, kill, arrest, spawn a vehicle, set a stat or
+  the wanted level, report, wait), listed in `plugin/README.md`;
+  `run_unattended.py` copies the log next to the pictures in `local/shots/<label>/`;
+- play-testing aids for a person at the machine: with `saearth-places.txt` next to
+  the exe (written by `realterrain.py`, put there by `workcopy spike`), **F7** and
+  **F6** teleport to the next and previous place with the area loaded first, and
+  **F8** writes a report line to `saearth-reports.txt` plus a picture in
+  `saearth-reports/`. Keys can be changed in `saearth-keys.ini` or a `keys` line in
+  the places file (see `plugin/README.md`). After playing, collect the reports with
+
+      python tools/dev.py workcopy reports            copy to local/reports/<n>/ and print
+      python tools/dev.py workcopy reports --clear    the same, then empty them in the work copy
 
 ## 7. Building and running the test map (Windows)
 
@@ -96,7 +108,9 @@ Pictures land in `local/shots/my-run/`. To play it yourself afterwards:
 
     python tools/dev.py workcopy launch
 
-and start a New Game. Saved games do not carry over between builds.
+and start a New Game. Saved games do not carry over between builds. Places for the
+teleport keys: spawn, downtown, university, west_of_university, jay_street_bridge,
+highway, the four corners (300 m in), and wooded_hilltop.
 
 The first build downloads elevation and map data into `local/library/cache`. The map
 data comes from the public Overpass service, which is often busy; later builds read

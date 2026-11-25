@@ -1,20 +1,29 @@
-// sa-earth runtime plugin (stub).
+// sa-earth runtime plugin.
 //
-// Loaded into the game by an ASI loader. For now it only proves the toolchain: it
-// writes a log line when it is loaded and another when the game has initialised.
-// Later it will read a map's runtime JSON (backdrop, boundary rules, mission deck).
+// Loaded into the game by an ASI loader. It writes saearth-runtime.log next to the
+// game executable (crash addresses included), sets the plant flags our terrain needs,
+// provides the play-testing aids (teleport and report keys) and, when a marker file is
+// present, the unattended test mode. Later it will read a map's runtime JSON
+// (backdrop, boundary rules, mission deck).
 
 #include <plugin.h>
 
 #include <CCamera.h>
 #include <CClock.h>
+#include <CFont.h>
+#include <CGameLogic.h>
 #include <CCutsceneMgr.h>
 #include <CGame.h>
 #include <CMenuManager.h>
 #include <CModelInfo.h>
 #include <CPools.h>
 #include <CVehicle.h>
+#include <CWanted.h>
 #include <CScene.h>
+#include <CStats.h>
+#include <CStreaming.h>
+#include <CTheZones.h>
+#include <CWorld.h>
 #include <CTheScripts.h>
 #include <CTimer.h>
 #include <extensions/ScriptCommands.h>
@@ -25,7 +34,10 @@
 #include <d3d9.h>
 #include <mmdeviceapi.h>
 
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -217,27 +229,59 @@ const int kWarmUpFrames = 200;
 // Script command ids (the exe's own opcodes).
 enum : int {
     kSetCharCoordinates = 0x00A1,
+    kCreateCar = 0x00A5,
+    kSetCarCoordinates = 0x00AB,
     kSetTimeOfDay = 0x00C0,
     kSetFixedCameraPosition = 0x015F,
     kPointCameraAtPoint = 0x0160,
     kDoFade = 0x016A,
     kSetPlayerControl = 0x01B4,
     kForceWeatherNow = 0x01B6,
+    kSetCharHeading = 0x0173,
+    kSetCarHeading = 0x0175,
+    kSetCharHealth = 0x0223,
+    kRequestModel = 0x0247,
+    kMarkModelAsNoLongerNeeded = 0x0249,
     kSwitchWidescreen = 0x02A3,
     kRestoreCameraJumpcut = 0x02EB,
+    kWarpCharFromCarToCoord = 0x0362,
+    kWarpCharIntoCar = 0x036A,
+    kSetCameraBehindPlayer = 0x0373,
+    kLoadAllModelsNow = 0x038B,
     kLoadScene = 0x03CB,
     kFreezeCharPosition = 0x04D7,
+    kRequestCollision = 0x04E4,
+    kFreezeCarPosition = 0x0519,
+    kSetIntStat = 0x0629,
     kDisplayRadar = 0x0581,
     kDisplayHud = 0x0826,
 };
 
+// A place to put the player: x y, and z either as given or, with `ground`, that many
+// metres above the ground found at x y.
+struct Place {
+    std::string name;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool ground = false;
+    bool hasHeading = false;
+    float heading = 0.0f;  // degrees
+};
+
 struct Shot {
     std::string name;
-    float x, y, z, lookX, lookY, lookZ;
+    float x = 0.0f, y = 0.0f, z = 0.0f, lookX = 0.0f, lookY = 0.0f, lookZ = 0.0f;
     unsigned waitMs = 0;  // at least this much game time between setup and picture
     // A probe drops the player at x y z, unfrozen, with the normal follow camera, and
     // logs where the player ended up: a test of collision.
     bool probe = false;
+    // A command line (see ShotRunner::Load): the keyword, its place and numbers.
+    std::string command;
+    Place place;
+    int placeIndex = -1;
+    int value = 0;
+    int value2 = 0;
+    bool freeze = false;
+    bool picture = false;  // take a picture with the follow camera when it is done
 };
 
 std::string GameFolder() {
@@ -394,6 +438,527 @@ void LogObjects(const char* when) {
     Log(line.c_str());
 }
 
+// Play-testing aids, for a person at the machine (the unattended mode reaches the same
+// code through shot-list commands). A normal launch behaves as before unless these
+// files exist or the keys are pressed:
+// - saearth-places.txt next to the executable: one place per line,
+//   "name x y z [heading]", where z is a number or "ground" / "ground+N" (N metres
+//   above the ground found there). A line "keys previous=F6 next=F7 report=F8" sets
+//   the keys. The next / previous keys cycle through the places, loading the area's
+//   collision first and showing the place name on screen.
+// - saearth-keys.ini ([keys] previous=, next=, report=) sets the keys too, and wins.
+// - the report key appends a line to saearth-reports.txt and saves a picture of the
+//   screen as saearth-reports\report-NNNN.bmp.
+const char kPlacesFile[] = "saearth-places.txt";
+const char kKeysFile[] = "saearth-keys.ini";
+const char kReportsFile[] = "saearth-reports.txt";
+const char kReportsFolder[] = "saearth-reports";
+
+// Map text (street names and the like) can end up in a place name: keep only plain
+// characters, since '~' starts a formatting code in the game's font.
+std::string PlainText(const std::string& text, std::size_t limit = 48) {
+    std::string out;
+    for (const char c : text) {
+        if (out.size() >= limit) {
+            break;
+        }
+        const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                           (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' ||
+                           c == ',' || c == '(' || c == ')' || c == ' ' || c == '/';
+        out += plain ? c : ' ';
+    }
+    return out;
+}
+
+bool ParseHeight(const std::string& text, Place& place) {
+    const char* start = text.c_str();
+    char* end = nullptr;
+    if (text.rfind("ground", 0) == 0) {
+        place.ground = true;
+        place.z = 0.0f;
+        if (text.size() == 6) {
+            return true;
+        }
+        place.z = std::strtof(start + 6, &end);
+        return end != start + 6 && *end == '\0';
+    }
+    place.ground = false;
+    place.z = std::strtof(start, &end);
+    return end != start && *end == '\0';
+}
+
+// The fields after the name: "x y z [heading]".
+bool ParsePlace(std::istringstream& fields, Place& place) {
+    std::string height;
+    if (!(fields >> place.x >> place.y >> height) || !ParseHeight(height, place)) {
+        return false;
+    }
+    float heading = 0.0f;
+    if (fields >> heading) {
+        place.hasHeading = true;
+        place.heading = heading;
+    }
+    return true;
+}
+
+// "F6", "NUMPAD5", "A", "0x75", "none". Returns -1 for an unknown name, 0 for none.
+int KeyCode(std::string name) {
+    for (char& c : name) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    if (name == "NONE" || name == "OFF") {
+        return 0;
+    }
+    if (name.size() >= 2 && name[0] == 'F' && std::isdigit(static_cast<unsigned char>(name[1]))) {
+        const int n = std::atoi(name.c_str() + 1);
+        return n >= 1 && n <= 24 ? VK_F1 + n - 1 : -1;
+    }
+    if (name.rfind("NUMPAD", 0) == 0 && name.size() == 7 &&
+        std::isdigit(static_cast<unsigned char>(name[6]))) {
+        return VK_NUMPAD0 + (name[6] - '0');
+    }
+    if (name.rfind("0X", 0) == 0 && name.size() > 2) {
+        char* end = nullptr;
+        const long value = std::strtol(name.c_str() + 2, &end, 16);
+        return *end == '\0' && value > 0 && value < 256 ? static_cast<int>(value) : -1;
+    }
+    if (name.size() == 1 && std::isalnum(static_cast<unsigned char>(name[0]))) {
+        return name[0];
+    }
+    if (name == "HOME") return VK_HOME;
+    if (name == "END") return VK_END;
+    if (name == "INSERT") return VK_INSERT;
+    if (name == "DELETE") return VK_DELETE;
+    if (name == "PAGEUP") return VK_PRIOR;
+    if (name == "PAGEDOWN") return VK_NEXT;
+    return -1;
+}
+
+std::string KeyName(int code) {
+    if (code == 0) {
+        return "none";
+    }
+    if (code >= VK_F1 && code <= VK_F24) {
+        return "F" + std::to_string(code - VK_F1 + 1);
+    }
+    if (code >= VK_NUMPAD0 && code <= VK_NUMPAD9) {
+        return "NUMPAD" + std::to_string(code - VK_NUMPAD0);
+    }
+    if ((code >= '0' && code <= '9') || (code >= 'A' && code <= 'Z')) {
+        return std::string(1, static_cast<char>(code));
+    }
+    char hex[8];
+    std::snprintf(hex, sizeof(hex), "0x%02X", code);
+    return hex;
+}
+
+// A short line of text near the bottom of the screen.
+class Overlay {
+public:
+    void Show(const std::string& text, unsigned ms = 3000) {
+        text_ = PlainText(text, 96);
+        until_ = CTimer::m_snTimeInMillisecondsPauseMode + ms;
+    }
+
+    void Draw() {
+        if (text_.empty()) {
+            return;
+        }
+        if (CTimer::m_snTimeInMillisecondsPauseMode > until_) {
+            text_.clear();
+            return;
+        }
+        const float w = static_cast<float>(RsGlobal.maximumWidth);
+        const float h = static_cast<float>(RsGlobal.maximumHeight);
+        CFont::SetBackground(false, false);
+        CFont::SetProportional(true);
+        CFont::SetJustify(false);
+        CFont::SetOrientation(ALIGN_CENTER);
+        CFont::SetCentreSize(w * 0.9f);
+        CFont::SetFontStyle(FONT_SUBTITLES);
+        CFont::SetScale(w / 640.0f * 0.6f, h / 448.0f * 1.2f);
+        CFont::SetDropShadowPosition(1);
+        CFont::SetDropColor(CRGBA(0, 0, 0, 255));
+        CFont::SetColor(CRGBA(255, 255, 200, 255));
+        CFont::PrintString(w * 0.5f, h * 0.78f, text_.c_str());
+    }
+
+private:
+    std::string text_;
+    unsigned until_ = 0;
+};
+
+Overlay overlay;
+
+// What the player is doing, for the log and the reports.
+std::string PlayerStatus() {
+    CPlayerPed* ped = FindPlayerPed();
+    if (ped == nullptr) {
+        return "no player";
+    }
+    CVector pos = ped->GetPosition();
+    const CVehicle* vehicle = ped->bInVehicle ? ped->m_pVehicle : nullptr;
+    const CWanted* wanted = FindPlayerWanted();
+    const CZone* zone = CTheZones::FindSmallestZoneForPosition(pos, false);
+    char label[9] = "none";
+    if (zone != nullptr) {
+        std::memcpy(label, zone->m_szLabel, 8);
+        label[8] = '\0';
+    }
+    char line[400];
+    std::snprintf(line, sizeof(line),
+                  "player=(%.1f, %.1f, %.1f) heading=%.0f health=%.0f pedstate=%d "
+                  "playerstate=%d logic=%d vehicle=%d wanted=%u zone=%s level=%d stat181=%.0f "
+                  "clock=%02d:%02d timer=%u",
+                  pos.x, pos.y, pos.z, ped->GetHeading() * 57.29578f, ped->m_fHealth,
+                  static_cast<int>(ped->m_ePedState),
+                  static_cast<int>(CWorld::Players[0].m_nPlayerState),
+                  static_cast<int>(CGameLogic::GameState),
+                  vehicle != nullptr ? static_cast<int>(vehicle->m_nModelIndex) : -1,
+                  wanted != nullptr ? wanted->m_nWantedLevel : 0u, PlainText(label, 8).c_str(),
+                  static_cast<int>(CTheZones::GetLevelFromPosition(&pos)),
+                  CStats::GetStatValue(181), CClock::ms_nGameClockHours,
+                  CClock::ms_nGameClockMinutes, CTimer::m_snTimeInMilliseconds);
+    return line;
+}
+
+// Puts the player, or the vehicle the player is in, at a place with the area loaded
+// first: collision is requested and the scene loaded at the target while the player
+// is held still there, then the ground is looked for and the player put just above it.
+class Teleporter {
+public:
+    void Start(const Place& place, bool freeze) {
+        if (FindPlayerPed() == nullptr) {
+            return;
+        }
+        place_ = place;
+        freeze_ = freeze;
+        frames_ = 0;
+        busy_ = true;
+        // For "ground", wait high up (held still) until the ground is known.
+        hold_ = place.ground ? 1000.0f : place.z;
+        Move(hold_, true);
+        plugin::Command<kRequestCollision>(place.x, place.y);
+        plugin::Command<kLoadScene>(place.x, place.y, hold_);
+    }
+
+    bool Busy() const { return busy_; }
+    const std::string& Result() const { return result_; }
+
+    void Process() {
+        if (!busy_) {
+            return;
+        }
+        ++frames_;
+        if (FindPlayerPed() == nullptr) {
+            busy_ = false;
+            return;
+        }
+        bool found = false;
+        CEntity* surface = nullptr;
+        // For "ground", look straight down, also a fraction of a metre to the side:
+        // seen in game, a line exactly on a terrain tile seam (x or y a multiple of
+        // 250, such as 0 2900) often finds nothing although the player lands there.
+        // Lower starts are a further fallback.
+        float ground = 0.0f;
+        float from = place_.z + 2.0f;
+        if (place_.ground) {
+            static const float kNudge[][2] = {{0.0f, 0.0f}, {0.4f, 0.3f}, {-0.4f, -0.3f}};
+            for (float start = 1500.0f; !found && start > -150.0f;
+                 start -= (start > 800.0f ? 350.0f : 50.0f)) {
+                for (const auto& nudge : kNudge) {
+                    from = start;
+                    ground = CWorld::FindGroundZFor3DCoord(place_.x + nudge[0], place_.y + nudge[1],
+                                                           from, &found, &surface);
+                    if (found) {
+                        break;
+                    }
+                }
+            }
+        } else {
+            ground = CWorld::FindGroundZFor3DCoord(place_.x, place_.y, from, &found, &surface);
+        }
+        if (frames_ < 3 || (!found && frames_ < kMaxFrames)) {
+            Move(hold_, true);  // stay where the scene is loading
+            if (frames_ % 30 == 0) {
+                plugin::Command<kRequestCollision>(place_.x, place_.y);
+                plugin::Command<kLoadScene>(place_.x, place_.y, hold_);
+            }
+            return;
+        }
+        const float fallback = 300.0f;
+        float z = place_.z;
+        if (place_.ground) {
+            z = (found ? ground : fallback) + place_.z + 0.3f;
+        } else if (found && z < ground + 0.3f) {
+            z = ground + 0.3f;
+        }
+        Move(z, freeze_);
+        CPlayerPed* ped = FindPlayerPed();
+        CVehicle* vehicle = ped->bInVehicle ? ped->m_pVehicle : nullptr;
+        if (place_.hasHeading) {
+            if (vehicle != nullptr) {
+                plugin::Command<kSetCarHeading>(CPools::GetVehicleRef(vehicle), place_.heading);
+            } else {
+                plugin::Command<kSetCharHeading>(CPools::GetPedRef(ped), place_.heading);
+            }
+        }
+        plugin::Command<kRestoreCameraJumpcut>();
+        plugin::Command<kSetCameraBehindPlayer>();
+        char line[320];
+        std::snprintf(line, sizeof(line),
+                      "teleport %s: to (%.1f, %.1f, %.1f), ground %s%.1f (looking down from "
+                      "%.0f, surface model %d) after %u frames, %s%s",
+                      place_.name.c_str(), place_.x, place_.y, z,
+                      found ? "at " : "NOT FOUND, used ", found ? ground : fallback, from,
+                      found && surface != nullptr ? static_cast<int>(surface->m_nModelIndex) : -1,
+                      frames_,
+                      vehicle != nullptr ? "with the vehicle" : "on foot",
+                      freeze_ ? ", held still" : "");
+        result_ = line;
+        Log(line);
+        overlay.Show(found ? place_.name : place_.name + " (no ground found)");
+        busy_ = false;
+    }
+
+private:
+    static constexpr unsigned kMaxFrames = 120;
+
+    void Move(float z, bool still) {
+        CPlayerPed* ped = FindPlayerPed();
+        CVehicle* vehicle = ped->bInVehicle ? ped->m_pVehicle : nullptr;
+        if (vehicle != nullptr) {
+            const int handle = CPools::GetVehicleRef(vehicle);
+            plugin::Command<kFreezeCarPosition>(handle, still);
+            plugin::Command<kSetCarCoordinates>(handle, place_.x, place_.y, z);
+            vehicle->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+            vehicle->m_vecTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
+        } else {
+            const int handle = CPools::GetPedRef(ped);
+            plugin::Command<kFreezeCharPosition>(handle, still);
+            plugin::Command<kSetCharCoordinates>(handle, place_.x, place_.y, z);
+        }
+    }
+
+    Place place_;
+    bool freeze_ = false;
+    bool busy_ = false;
+    unsigned frames_ = 0;
+    float hold_ = 0.0f;
+    std::string result_;
+};
+
+Teleporter teleporter;
+
+class PlayAids {
+public:
+    // At plugin load: read the places and the keys.
+    void Load() {
+        std::ifstream file(GameFolder() + kPlacesFile);
+        std::string line;
+        int bad = 0;
+        while (std::getline(file, line)) {
+            std::istringstream fields(line);
+            std::string first;
+            if (!(fields >> first) || first[0] == '#') {
+                continue;
+            }
+            if (first == "keys") {
+                std::string item;
+                while (fields >> item) {
+                    const std::size_t eq = item.find('=');
+                    if (eq != std::string::npos) {
+                        SetKey(item.substr(0, eq), item.substr(eq + 1));
+                    }
+                }
+                continue;
+            }
+            Place place;
+            place.name = PlainText(first);
+            if (ParsePlace(fields, place)) {
+                places_.push_back(place);
+            } else {
+                ++bad;
+            }
+        }
+        const std::string ini = GameFolder() + kKeysFile;
+        const bool haveIni = GetFileAttributesA(ini.c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (haveIni) {
+            for (const char* action : {"previous", "next", "report"}) {
+                char value[32] = {};
+                GetPrivateProfileStringA("keys", action, "", value, sizeof(value), ini.c_str());
+                if (value[0] != '\0') {
+                    SetKey(action, value);
+                }
+            }
+        }
+        char note[200];
+        std::snprintf(note, sizeof(note),
+                      "play aids: %zu places (%d bad lines), keys previous=%s next=%s report=%s%s",
+                      places_.size(), bad, KeyName(previous_).c_str(), KeyName(next_).c_str(),
+                      KeyName(report_).c_str(), haveIni ? " (keys set in saearth-keys.ini)" : "");
+        Log(note);
+    }
+
+    const std::vector<Place>& Places() const { return places_; }
+
+    int Find(const std::string& name) const {
+        for (std::size_t i = 0; i < places_.size(); ++i) {
+            if (places_[i].name == name) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    // What the next / previous keys do.
+    void Cycle(int step) {
+        if (places_.empty() || teleporter.Busy()) {
+            return;
+        }
+        const int count = static_cast<int>(places_.size());
+        const int index = current_ < 0 ? (step > 0 ? 0 : count - 1)
+                                       : ((current_ + step) % count + count) % count;
+        GoTo(index, false);
+    }
+
+    void GoTo(int index, bool freeze) {
+        if (index < 0 || index >= static_cast<int>(places_.size())) {
+            return;
+        }
+        current_ = index;
+        char line[160];
+        std::snprintf(line, sizeof(line), "place %d of %zu: %s", index + 1, places_.size(),
+                      places_[index].name.c_str());
+        Log(line);
+        teleporter.Start(places_[index], freeze);
+    }
+
+    void RequestReport() { reportPending_ = true; }
+    bool ReportPending() const { return reportPending_; }
+
+    // Once per game frame, in every launch.
+    void OnProcess() {
+        teleporter.Process();
+        if (gGameState != 9 || FrontEndMenuManager.m_bMenuActive || !Foreground()) {
+            return;
+        }
+        if (Pressed(next_)) {
+            Cycle(1);
+        }
+        if (Pressed(previous_)) {
+            Cycle(-1);
+        }
+        if (Pressed(report_)) {
+            RequestReport();
+        }
+    }
+
+    // While a frame is drawn. The picture is the last presented frame, taken before the
+    // confirmation is shown, so the confirmation is not in it.
+    void OnDraw() {
+        if (reportPending_) {
+            reportPending_ = false;
+            WriteReport();
+        }
+        overlay.Draw();
+    }
+
+private:
+    void SetKey(const std::string& action, const std::string& name) {
+        const int code = KeyCode(name);
+        if (code < 0) {
+            Log(("play aids: unknown key name " + PlainText(name, 16)).c_str());
+            return;
+        }
+        if (action == "previous") {
+            previous_ = code;
+        } else if (action == "next") {
+            next_ = code;
+        } else if (action == "report") {
+            report_ = code;
+        }
+    }
+
+    static bool Foreground() {
+        DWORD process = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &process);
+        return process == GetCurrentProcessId();
+    }
+
+    bool Pressed(int code) {
+        if (code <= 0 || code >= 256) {
+            return false;
+        }
+        const bool down = (GetAsyncKeyState(code) & 0x8000) != 0;
+        const bool pressed = down && !down_[code];
+        down_[code] = down;
+        return pressed;
+    }
+
+    // The running number continues from the reports already in the file.
+    int NextReportNumber() {
+        if (reportNumber_ == 0) {
+            std::ifstream file(GameFolder() + kReportsFile);
+            std::string line;
+            while (std::getline(file, line)) {
+                int n = 0;
+                if (sscanf_s(line.c_str(), "report %d", &n) == 1 && n > reportNumber_) {
+                    reportNumber_ = n;
+                }
+            }
+        }
+        return ++reportNumber_;
+    }
+
+    void WriteReport() {
+        const int number = NextReportNumber();
+        CreateDirectoryA((GameFolder() + kReportsFolder).c_str(), nullptr);
+        char picture[64];
+        std::snprintf(picture, sizeof(picture), "%s\\report-%04d.bmp", kReportsFolder, number);
+        const bool saved = SaveBackBuffer(GameFolder() + picture);
+        const CCam& cam = TheCamera.m_aCams[TheCamera.m_nActiveCam];
+        SYSTEMTIME now = {};
+        GetLocalTime(&now);
+        const std::string place = current_ >= 0 && current_ < static_cast<int>(places_.size())
+                                      ? places_[current_].name
+                                      : "-";
+        char line[900];
+        std::snprintf(line, sizeof(line),
+                      "report %d game=%02d:%02d last_place=%s %s camera=(%.1f, %.1f, %.1f) "
+                      "look=(%.3f, %.3f, %.3f) picture=%s wall=%04d-%02d-%02d %02d:%02d:%02d",
+                      number, CClock::ms_nGameClockHours, CClock::ms_nGameClockMinutes,
+                      place.c_str(), PlayerStatus().c_str(), cam.m_vecSource.x, cam.m_vecSource.y,
+                      cam.m_vecSource.z, cam.m_vecFront.x, cam.m_vecFront.y, cam.m_vecFront.z,
+                      saved ? picture : "FAILED", now.wYear, now.wMonth, now.wDay, now.wHour,
+                      now.wMinute, now.wSecond);
+        std::FILE* out = nullptr;
+        if (fopen_s(&out, (GameFolder() + kReportsFile).c_str(), "a") == 0 && out != nullptr) {
+            std::fprintf(out, "%s\n", line);
+            std::fclose(out);
+        }
+        Log(line);
+        char shown[48];
+        std::snprintf(shown, sizeof(shown), "Report %d saved", number);
+        overlay.Show(shown, 2000);
+        ++reportsWritten_;
+    }
+
+public:
+    int ReportsWritten() const { return reportsWritten_; }
+
+private:
+    std::vector<Place> places_;
+    int current_ = -1;
+    int previous_ = VK_F6;
+    int next_ = VK_F7;
+    int report_ = VK_F8;
+    bool down_[256] = {};
+    bool reportPending_ = false;
+    int reportNumber_ = 0;
+    int reportsWritten_ = 0;
+} playAids;
+
 class ShotRunner {
 public:
     void Load() {
@@ -404,6 +969,9 @@ public:
             Shot shot;
             std::string first;
             if (!(fields >> first) || first[0] == '#') {
+                continue;
+            }
+            if (LoadCommand(first, fields)) {
                 continue;
             }
             if (first == "probe") {
@@ -497,6 +1065,10 @@ public:
             scriptsParked_ = true;
         }
         const Shot& shot = shots_[next_];
+        if (!shot.command.empty()) {
+            RunCommand(shot);
+            return;
+        }
         if (!prepared_) {
             const int handle = CPools::GetPedRef(player);
             plugin::Command<kSetPlayerControl>(0, false);
@@ -549,18 +1121,21 @@ public:
             const CVector cam = TheCamera.GetPosition();
             const CPed* ped = FindPlayerPed();
             const CVector pos = ped ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
-            char state[280];
+            const CWanted* wanted = FindPlayerWanted();
+            char state[300];
             std::snprintf(state, sizeof(state),
                           "  %s fps=%.0f clock=%02d:%02d camera=(%.1f, %.1f, %.1f) "
-                          "player=(%.2f, %.2f, %.2f) building=%d dummy=%d object=%d",
-                          shot.probe ? "probe" : "state", CTimer::game_FPS,
+                          "player=(%.2f, %.2f, %.2f) building=%d dummy=%d object=%d wanted=%u",
+                          shot.probe ? "probe" : (shot.command.empty() ? "state" : shot.command.c_str()),
+                          CTimer::game_FPS,
                           CClock::ms_nGameClockHours, CClock::ms_nGameClockMinutes, cam.x, cam.y,
                           cam.z, pos.x, pos.y, pos.z, CPools::ms_pBuildingPool->GetNoOfUsedSpaces(),
                           CPools::ms_pDummyPool->GetNoOfUsedSpaces(),
-                          CPools::ms_pObjectPool->GetNoOfUsedSpaces());
+                          CPools::ms_pObjectPool->GetNoOfUsedSpaces(),
+                          wanted != nullptr ? wanted->m_nWantedLevel : 0u);
             Log(state);
         }
-        if (!shot.probe) {
+        if (!shot.probe && shot.command.empty()) {
             LogTraffic(shot);
         }
         char note[160];
@@ -571,6 +1146,238 @@ public:
         capture_ = false;
         prepared_ = false;
         ++next_;
+    }
+
+    // Command lines in the shot list, run in order with the shots. Each logs what it
+    // did; those that take a picture save it as <name>.bmp with the follow camera.
+    //   place <name|number|all>      teleport as the keys do (all: every place in
+    //                                turn); picture place_<name>
+    //   hold <name> <x> <y> <z> <seconds> [freeze]
+    //                                put the player there (z may be ground or
+    //                                ground+N) and log the status every second;
+    //                                freeze holds the player (or vehicle) still
+    //   kill <name> <seconds>        health 0, then log every second
+    //   arrest <name> <seconds>      put the player in the arrested state, then log
+    //   vehicle <model>              create a vehicle at the player, put them in it
+    //   leave                        take the player out of the vehicle
+    //   stat <id> <value>            set an integer stat
+    //   wanted <level>               set the wanted level
+    //   report                       what the report key does
+    //   wait <ms>                    let game time pass
+    // Returns false if the word is not a command.
+    bool LoadCommand(const std::string& word, std::istringstream& fields) {
+        static const char* const kCommands[] = {"place", "hold",  "kill",   "arrest", "vehicle",
+                                                "leave", "stat",  "wanted", "report", "wait"};
+        bool known = false;
+        for (const char* command : kCommands) {
+            known = known || word == command;
+        }
+        if (!known) {
+            return false;
+        }
+        Shot shot;
+        shot.command = word;
+        bool ok = true;
+        if (word == "place") {
+            std::string which;
+            ok = static_cast<bool>(fields >> which);
+            const auto& places = playAids.Places();
+            if (ok && which == "all") {
+                for (std::size_t i = 0; i < places.size(); ++i) {
+                    shot.placeIndex = static_cast<int>(i);
+                    shot.name = "place_" + FileName(places[i].name);
+                    shot.picture = true;
+                    shots_.push_back(shot);
+                }
+                return true;
+            }
+            int index = ok ? playAids.Find(which) : -1;
+            if (ok && index < 0) {
+                index = std::atoi(which.c_str()) - 1;
+            }
+            ok = ok && index >= 0 && index < static_cast<int>(places.size());
+            if (ok) {
+                shot.placeIndex = index;
+                shot.name = "place_" + FileName(places[index].name);
+                shot.picture = true;
+            }
+        } else if (word == "hold") {
+            std::string height, option;
+            ok = static_cast<bool>(fields >> shot.name >> shot.place.x >> shot.place.y >> height >>
+                                   shot.value) &&
+                 ParseHeight(height, shot.place);
+            shot.place.name = shot.name;
+            shot.freeze = (fields >> option) && option == "freeze";
+            shot.picture = true;
+        } else if (word == "kill" || word == "arrest") {
+            ok = static_cast<bool>(fields >> shot.name >> shot.value);
+            shot.picture = true;
+        } else if (word == "vehicle" || word == "wanted" || word == "wait") {
+            ok = static_cast<bool>(fields >> shot.value);
+        } else if (word == "stat") {
+            ok = static_cast<bool>(fields >> shot.value >> shot.value2);
+        }
+        if (shot.name.empty()) {
+            shot.name = word;
+        }
+        if (ok) {
+            shots_.push_back(shot);
+        } else {
+            Log(("shot list: bad " + word + " line skipped").c_str());
+        }
+        return true;
+    }
+
+    static std::string FileName(const std::string& text) {
+        std::string out;
+        for (const char c : text) {
+            out += std::isalnum(static_cast<unsigned char>(c)) || c == '-' ? c : '_';
+        }
+        return out;
+    }
+
+    void LogCommand(const Shot& shot, const char* what) {
+        char head[160];
+        std::snprintf(head, sizeof(head), "  %s %s %s: ", shot.command.c_str(), shot.name.c_str(),
+                      what);
+        Log((head + PlayerStatus()).c_str());
+    }
+
+    // One frame of a command line. Shots that are commands skip the camera set-up
+    // (no fixed camera, no forced time of day, the player is not frozen).
+    void RunCommand(const Shot& shot) {
+        const unsigned now = CTimer::m_snTimeInMilliseconds;
+        CPlayerPed* player = FindPlayerPed();
+        const int handle = CPools::GetPedRef(player);
+        const std::string& c = shot.command;
+        if (!prepared_) {
+            prepared_ = true;
+            started_ = false;
+            maxWanted_ = 0;
+            lastPlayerState_ = CWorld::Players[0].m_nPlayerState;
+            arrestFallback_ = false;
+            stateChanged_ = false;
+            if (c == "place") {
+                playAids.GoTo(shot.placeIndex, false);
+            } else if (c == "hold") {
+                teleporter.Start(shot.place, shot.freeze);
+            } else if (c == "kill" || c == "arrest") {
+                plugin::Command<kFreezeCharPosition>(handle, false);
+                plugin::Command<kRestoreCameraJumpcut>();
+                plugin::Command<kSetCameraBehindPlayer>();
+                LogCommand(shot, "before");
+                if (c == "kill") {
+                    plugin::Command<kSetCharHealth>(handle, 0);
+                } else {
+                    player->SetPedState(PEDSTATE_ARRESTED);
+                }
+            } else if (c == "vehicle") {
+                const int model = shot.value;
+                plugin::Command<kRequestModel>(model);
+                plugin::Command<kLoadAllModelsNow>();
+                const bool loaded = model > 0 && model < 20000 &&
+                                    CStreaming::ms_aInfoForModel[model].m_nLoadState == 1;
+                if (loaded) {
+                    const CVector p = player->GetPosition();
+                    int car = 0;
+                    plugin::Command<kCreateCar>(model, p.x, p.y, p.z + 2.0f, &car);
+                    plugin::Command<kWarpCharIntoCar>(handle, car);
+                    plugin::Command<kMarkModelAsNoLongerNeeded>(model);
+                }
+                LogCommand(shot, loaded ? "created" : "MODEL NOT LOADED");
+            } else if (c == "leave") {
+                if (player->bInVehicle && player->m_pVehicle != nullptr) {
+                    const CVector p = player->GetPosition();
+                    plugin::Command<kWarpCharFromCarToCoord>(handle, p.x + 5.0f, p.y, p.z);
+                }
+                LogCommand(shot, "done");
+            } else if (c == "stat") {
+                plugin::Command<kSetIntStat>(shot.value, shot.value2);
+                char what[48];
+                std::snprintf(what, sizeof(what), "stat %d set to %d", shot.value, shot.value2);
+                LogCommand(shot, what);
+            } else if (c == "wanted") {
+                player->SetWantedLevel(shot.value);
+                LogCommand(shot, "set");
+            } else if (c == "report") {
+                reportsBefore_ = playAids.ReportsWritten();
+                playAids.RequestReport();
+            }
+            return;
+        }
+        if (teleporter.Busy()) {
+            return;
+        }
+        if (!started_) {
+            // Timing starts once any teleport is done.
+            started_ = true;
+            startTime_ = now;
+            nextLog_ = now;
+        }
+        const unsigned elapsed = now - startTime_;
+        const unsigned wanted = FindPlayerWanted() != nullptr ? FindPlayerWanted()->m_nWantedLevel : 0;
+        maxWanted_ = wanted > maxWanted_ ? wanted : maxWanted_;
+        bool done = true;
+        if (c == "place") {
+            done = elapsed >= 2000;
+            if (done) {
+                LogCommand(shot, "arrived");
+            }
+        } else if (c == "hold" || c == "kill" || c == "arrest") {
+            const unsigned char state = CWorld::Players[0].m_nPlayerState;
+            if (state != lastPlayerState_) {
+                char what[64];
+                std::snprintf(what, sizeof(what), "player state %d -> %d at %u ms",
+                              lastPlayerState_, state, elapsed);
+                LogCommand(shot, what);
+                lastPlayerState_ = state;
+            }
+            if (state != 0) {
+                stateChanged_ = true;
+            }
+            // Only while the arrest has not taken at all (not again after the respawn).
+            if (c == "arrest" && !stateChanged_ && !arrestFallback_) {
+                if (elapsed < 2000) {
+                    player->SetPedState(PEDSTATE_ARRESTED);
+                } else {
+                    // The ped state alone did not take: do what CGameLogic::Update does
+                    // when it sees an arrested player (CPlayerInfo::ArrestPlayer at
+                    // 0x56E5D0 per gta-reversed; game logic state 2 is "busted").
+                    plugin::CallMethod<0x56E5D0, CPlayerInfo*>(&CWorld::Players[0]);
+                    CGameLogic::GameState = 2;
+                    CGameLogic::TimeOfLastEvent = now;
+                    arrestFallback_ = true;
+                    LogCommand(shot, "ped state did not take, called ArrestPlayer");
+                }
+            }
+            if (now >= nextLog_) {
+                char what[48];
+                std::snprintf(what, sizeof(what), "t=%u", elapsed / 1000);
+                LogCommand(shot, what);
+                nextLog_ += 1000;
+            }
+            done = elapsed >= static_cast<unsigned>(shot.value) * 1000u;
+            if (done) {
+                char what[48];
+                std::snprintf(what, sizeof(what), "done, highest wanted level %u", maxWanted_);
+                LogCommand(shot, what);
+            }
+        } else if (c == "report") {
+            done = playAids.ReportsWritten() > reportsBefore_ || elapsed > 5000;
+        } else if (c == "wait") {
+            done = elapsed >= static_cast<unsigned>(shot.value);
+        }
+        if (!done) {
+            return;
+        }
+        if (shot.picture) {
+            plugin::Command<kDoFade>(0, 1);
+            TheCamera.m_fFadeAlpha = 0.0f;
+            capture_ = true;
+        } else {
+            prepared_ = false;
+            ++next_;
+        }
     }
 
 private:
@@ -627,6 +1434,15 @@ private:
     bool done_ = false;
     bool sawDraw_ = false;
     bool scriptsParked_ = false;
+    // Command lines
+    bool started_ = false;
+    unsigned startTime_ = 0;
+    unsigned nextLog_ = 0;
+    unsigned maxWanted_ = 0;
+    unsigned char lastPlayerState_ = 0;
+    bool arrestFallback_ = false;
+    bool stateChanged_ = false;
+    int reportsBefore_ = 0;
     unsigned lastObjects_ = 0;
 } shotRunner;
 
@@ -681,6 +1497,11 @@ public:
             SetPlantFriendlyFlags();
             shotRunner.OnGameInit();
         };
+        // The play-testing aids are on in every launch; they do nothing until their
+        // keys are pressed.
+        playAids.Load();
+        plugin::Events::gameProcessEvent += [] { playAids.OnProcess(); };
+        plugin::Events::drawingEvent += [] { playAids.OnDraw(); };
         if (AutostartRequested()) {
             shotRunner.Load();
             plugin::Events::gameProcessEvent += [] { shotRunner.OnProcess(); };

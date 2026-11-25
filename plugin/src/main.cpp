@@ -27,6 +27,8 @@
 #include <CStreaming.h>
 #include <CTheZones.h>
 #include <CWorld.h>
+#include <CColModel.h>
+#include <CColPoint.h>
 #include <CTheScripts.h>
 #include <CTimer.h>
 #include <extensions/ScriptCommands.h>
@@ -302,6 +304,8 @@ struct Shot {
     float radius = 0.0f;
     bool freeze = false;
     bool picture = false;  // take a picture with the follow camera when it is done
+    // rays / near / vscan / push numbers (see ShotRunner::LoadCommand)
+    float a = 0.0f, b = 0.0f, c = 0.0f, d = 0.0f, e = 0.0f;
 };
 
 std::string GameFolder() {
@@ -740,6 +744,228 @@ std::string PlayerStatus() {
     return line;
 }
 
+// ---- Collision probes ---------------------------------------------------------------
+// What the game's own collision tests find: line tests along a direction (each hit
+// logged, the line carried on past it), vertical lines, and the entities whose
+// collision box is near a point. Used by the shot-list commands rays, near and vscan
+// and by the "what is ahead" key. The game keeps only a hash of model names, so lines
+// carry the model id; map ids to names with the IDE files.
+
+const char* EntityTypeName(const CEntity* e) {
+    switch (e->m_nType) {
+        case ENTITY_TYPE_BUILDING: return "building";
+        case ENTITY_TYPE_VEHICLE: return "vehicle";
+        case ENTITY_TYPE_PED: return "ped";
+        case ENTITY_TYPE_OBJECT: return "object";
+        case ENTITY_TYPE_DUMMY: return "dummy";
+        default: return "other";
+    }
+}
+
+// One entity: type, model, position, whether it is drawn now, its LOD, draw distance,
+// placement file index and its collision (box in world terms, shape counts).
+std::string EntityInfo(CEntity* e) {
+    if (e == nullptr) {
+        return "entity=none";
+    }
+    const CVector p = e->GetPosition();
+    CBaseModelInfo* mi = CModelInfo::GetModelInfo(e->m_nModelIndex);
+    const float draw = mi != nullptr ? mi->m_fDrawDistance : -1.0f;
+    const unsigned key = mi != nullptr ? mi->m_nKey : 0u;
+    int lod = -1;
+    if (e->m_nType == ENTITY_TYPE_BUILDING && e->m_pLod != nullptr &&
+        reinterpret_cast<unsigned>(e->m_pLod) > 0x10000u) {
+        lod = e->m_pLod->m_nModelIndex;
+    }
+    char col[200] = "col=none";
+    CColModel* cm = mi != nullptr ? mi->m_pColModel : nullptr;
+    if (cm != nullptr) {
+        const CVector& lo = cm->m_boundBox.m_vecMin;
+        const CVector& hi = cm->m_boundBox.m_vecMax;
+        const CCollisionData* d = cm->m_pColData;
+        std::snprintf(col, sizeof(col),
+                      "colbox=(%.1f..%.1f, %.1f..%.1f, %.1f..%.1f) spheres=%d boxes=%d faces=%d",
+                      p.x + lo.x, p.x + hi.x, p.y + lo.y, p.y + hi.y, p.z + lo.z, p.z + hi.z,
+                      d != nullptr ? d->m_nNumSpheres : -1, d != nullptr ? d->m_nNumBoxes : -1,
+                      d != nullptr ? d->m_nNumTriangles : -1);
+    }
+    char line[420];
+    std::snprintf(line, sizeof(line),
+                  "%s model=%d key=%08X pos=(%.1f, %.1f, %.1f) drawn=%d visible=%d collides=%d "
+                  "area=%d ipl=%d lod=%d draw=%.0f big=%d %s",
+                  EntityTypeName(e), static_cast<int>(e->m_nModelIndex), key, p.x, p.y, p.z,
+                  e->m_pRwObject != nullptr ? 1 : 0, e->bIsVisible ? 1 : 0,
+                  e->bUsesCollision ? 1 : 0, static_cast<int>(e->m_nAreaCode),
+                  static_cast<int>(e->m_nIplIndex), lod, draw, e->bIsBIGBuilding ? 1 : 0, col);
+    return line;
+}
+
+struct RayHit {
+    float distance;
+    CVector point;
+    CVector normal;
+    int surface;
+    CEntity* entity;
+};
+
+// Every hit along a line, nearest first: the line test returns the nearest hit only,
+// so it is repeated from just past each hit.
+std::vector<RayHit> HitsAlong(const CVector& from, const CVector& to, bool buildings,
+                              bool vehicles, bool peds, bool objects, bool dummies,
+                              int maxHits = 6) {
+    std::vector<RayHit> hits;
+    CVector dir = to - from;
+    const float length = dir.Magnitude();
+    if (length <= 0.0f) {
+        return hits;
+    }
+    dir *= 1.0f / length;
+    float travelled = 0.0f;
+    CVector start = from;
+    for (int i = 0; i < maxHits && travelled < length; ++i) {
+        CColPoint point;
+        CEntity* entity = nullptr;
+        if (!CWorld::ProcessLineOfSight(start, to, point, entity, buildings, vehicles, peds,
+                                        objects, dummies, false, false, false)) {
+            break;
+        }
+        const CVector d = point.m_vecPoint - from;
+        const float along = d.x * dir.x + d.y * dir.y + d.z * dir.z;
+        hits.push_back({along, point.m_vecPoint, point.m_vecNormal,
+                        static_cast<int>(point.m_nSurfaceTypeB), entity});
+        travelled = along + 0.05f;
+        start = from + dir * travelled;
+    }
+    return hits;
+}
+
+std::string HitText(const RayHit& h) {
+    char line[600];
+    std::snprintf(line, sizeof(line),
+                  "hit at %.2f m point=(%.2f, %.2f, %.2f) normal=(%.2f, %.2f, %.2f) surface=%d %s",
+                  h.distance, h.point.x, h.point.y, h.point.z, h.normal.x, h.normal.y, h.normal.z,
+                  h.surface, EntityInfo(h.entity).c_str());
+    return line;
+}
+
+// Game heading in degrees (0 north, 90 west) to a unit direction.
+CVector HeadingDirection(float degrees) {
+    const float r = degrees * 0.01745329f;
+    return CVector(-std::sin(r), std::cos(r), 0.0f);
+}
+
+// A fan of lines from (x, y, z) at three heights above z: headings heading-spread to
+// heading+spread every step degrees, plus (unless quiet) the four axis directions.
+// Logs every hit with the prefix (quiet: only lines that hit). Peds are left out (the
+// player stands at the start). Returns the first hit that is not ground (a normal
+// steeper than 45 degrees) on the middle height straight ahead, if any.
+bool RayFan(const std::string& prefix, float x, float y, float z, float heading, float length,
+            float spread, float step, bool quiet, RayHit* ahead) {
+    bool found = false;
+    static const float kHeights[] = {0.4f, 1.0f, 2.0f};
+    std::vector<float> headings;
+    for (float a = -spread; a <= spread + 0.01f; a += (step > 0.0f ? step : 1000.0f)) {
+        headings.push_back(heading + a);
+    }
+    const std::size_t fan = headings.size();
+    if (!quiet) {
+        for (float axis : {0.0f, 90.0f, 180.0f, 270.0f}) {
+            headings.push_back(axis);
+        }
+    }
+    int lines = 0, blocked = 0;
+    for (float h : kHeights) {
+        for (std::size_t i = 0; i < headings.size(); ++i) {
+            const CVector from(x, y, z + h);
+            const CVector to = from + HeadingDirection(headings[i]) * length;
+            const auto hits = HitsAlong(from, to, true, true, false, true, true);
+            ++lines;
+            bool wall = false;
+            for (const RayHit& hit : hits) {
+                if (std::fabs(hit.normal.z) < 0.7071f) {
+                    if (!wall && ahead != nullptr && !found && h == 1.0f &&
+                        std::fabs(headings[i] - heading) < 0.01f) {
+                        *ahead = hit;
+                        found = true;
+                    }
+                    wall = true;
+                }
+            }
+            blocked += wall ? 1 : 0;
+            if (quiet && hits.empty()) {
+                continue;
+            }
+            char head[200];
+            std::snprintf(head, sizeof(head), "%s ray z+%.1f heading=%.0f%s: %zu hits%s",
+                          prefix.c_str(), h, headings[i], i >= fan ? " (axis)" : "", hits.size(),
+                          wall ? ", steep" : "");
+            Log(head);
+            for (const RayHit& hit : hits) {
+                Log((prefix + "   " + HitText(hit)).c_str());
+            }
+        }
+    }
+    char summary[200];
+    std::snprintf(summary, sizeof(summary),
+                  "%s rays from (%.2f, %.2f, %.2f) heading %.0f, %.0f m: %d lines, %d with a "
+                  "steep hit",
+                  prefix.c_str(), x, y, z, heading, length, lines, blocked);
+    Log(summary);
+    return found;
+}
+
+// The entities whose collision box (in world terms) meets a cube around a point, from
+// the game's own cube search; every pool type.
+void LogNear(const std::string& prefix, float x, float y, float z, float radius) {
+    const CVector a(x - radius, y - radius, z - radius);
+    const CVector b(x + radius, y + radius, z + radius);
+    static CEntity* found[512];
+    short count = 0;
+    CWorld::FindObjectsIntersectingCube(a, b, &count, 512, found, true, true, true, true, true);
+    char head[160];
+    std::snprintf(head, sizeof(head), "%s near (%.1f, %.1f, %.1f) within %.1f m: %d entities",
+                  prefix.c_str(), x, y, z, radius, count);
+    Log(head);
+    for (short i = 0; i < count; ++i) {
+        Log((prefix + "   " + EntityInfo(found[i])).c_str());
+    }
+}
+
+// Vertical lines (buildings only, from z 1500 down to -100) every step metres from
+// (x0, y0) to (x1, y1); logs every miss and a summary.
+void VerticalScan(const std::string& prefix, float x0, float y0, float x1, float y1, float step) {
+    const float dx = x1 - x0, dy = y1 - y0;
+    const float length = std::sqrt(dx * dx + dy * dy);
+    const int count = step > 0.0f ? static_cast<int>(length / step) + 1 : 1;
+    int misses = 0;
+    float lowest = 1e9f, highest = -1e9f;
+    for (int i = 0; i < count; ++i) {
+        const float t = count > 1 ? static_cast<float>(i) / (count - 1) : 0.0f;
+        const float x = x0 + dx * t, y = y0 + dy * t;
+        CColPoint point;
+        CEntity* entity = nullptr;
+        const bool hit = CWorld::ProcessVerticalLine(CVector(x, y, 1500.0f), -100.0f, point,
+                                                     entity, true, false, false, false, false,
+                                                     false, nullptr);
+        if (!hit) {
+            ++misses;
+            char line[160];
+            std::snprintf(line, sizeof(line), "%s vscan MISS at (%.3f, %.3f)", prefix.c_str(), x,
+                          y);
+            Log(line);
+            continue;
+        }
+        lowest = point.m_vecPoint.z < lowest ? point.m_vecPoint.z : lowest;
+        highest = point.m_vecPoint.z > highest ? point.m_vecPoint.z : highest;
+    }
+    char line[240];
+    std::snprintf(line, sizeof(line),
+                  "%s vscan (%.2f, %.2f) to (%.2f, %.2f) every %.2f m: %d lines, %d missed, "
+                  "ground z %.1f..%.1f",
+                  prefix.c_str(), x0, y0, x1, y1, step, count, misses, lowest, highest);
+    Log(line);
+}
+
 // Puts the player, or the vehicle the player is in, at a place with the area loaded
 // first: collision is requested and the scene loaded at the target while the player
 // is held still there, then the ground is looked for and the player put just above it.
@@ -775,9 +1001,11 @@ public:
         bool found = false;
         CEntity* surface = nullptr;
         // For "ground", look straight down, also a fraction of a metre to the side:
-        // seen in game, a line exactly on a terrain tile seam (x or y a multiple of
-        // 250, such as 0 2900) often finds nothing although the player lands there.
-        // Lower starts are a further fallback.
+        // a line exactly on a terrain tile seam (x or y a multiple of 250) used to find
+        // nothing, because the game treats a collision box as open at its faces; the
+        // writer now pads the boxes (docs/spikes/13-invisible-walls.md), and the nudge
+        // stays as a fallback for maps built before that. Lower starts are a further
+        // fallback.
         float ground = 0.0f;
         float from = place_.z + 2.0f;
         if (place_.ground) {
@@ -902,7 +1130,7 @@ public:
         const std::string ini = GameFolder() + kKeysFile;
         const bool haveIni = GetFileAttributesA(ini.c_str()) != INVALID_FILE_ATTRIBUTES;
         if (haveIni) {
-            for (const char* action : {"previous", "next", "report"}) {
+            for (const char* action : {"previous", "next", "report", "ahead"}) {
                 char value[32] = {};
                 GetPrivateProfileStringA("keys", action, "", value, sizeof(value), ini.c_str());
                 if (value[0] != '\0') {
@@ -912,9 +1140,10 @@ public:
         }
         char note[200];
         std::snprintf(note, sizeof(note),
-                      "play aids: %zu places (%d bad lines), keys previous=%s next=%s report=%s%s",
+                      "play aids: %zu places (%d bad lines), keys previous=%s next=%s report=%s "
+                      "ahead=%s%s",
                       places_.size(), bad, KeyName(previous_).c_str(), KeyName(next_).c_str(),
-                      KeyName(report_).c_str(), haveIni ? " (keys set in saearth-keys.ini)" : "");
+                      KeyName(report_).c_str(), KeyName(ahead_).c_str(), haveIni ? " (keys set in saearth-keys.ini)" : "");
         Log(note);
     }
 
@@ -953,6 +1182,11 @@ public:
     }
 
     void RequestReport() { reportPending_ = true; }
+    // A report with a line test of what is straight ahead of the player (the ahead key).
+    void RequestAhead() {
+        aheadPending_ = true;
+        reportPending_ = true;
+    }
     bool ReportPending() const { return reportPending_; }
 
     // Once per game frame, in every launch.
@@ -969,6 +1203,9 @@ public:
         }
         if (Pressed(report_)) {
             RequestReport();
+        }
+        if (Pressed(ahead_)) {
+            RequestAhead();
         }
     }
 
@@ -995,6 +1232,8 @@ private:
             next_ = code;
         } else if (action == "report") {
             report_ = code;
+        } else if (action == "ahead") {
+            ahead_ = code;
         }
     }
 
@@ -1012,6 +1251,55 @@ private:
         const bool pressed = down && !down_[code];
         down_[code] = down;
         return pressed;
+    }
+
+    // The ahead key: line tests from the player's feet straight ahead (and a fan of
+    // 15 degrees either side) at three heights, 30 m; every hit goes to the log, the
+    // first steep one straight ahead into the reports file and onto the screen.
+    void WriteAhead(int number, char* shown, std::size_t size) {
+        CPlayerPed* ped = FindPlayerPed();
+        if (ped == nullptr) {
+            return;
+        }
+        CVehicle* vehicle = ped->bInVehicle ? ped->m_pVehicle : nullptr;
+        CEntity* self = vehicle != nullptr ? static_cast<CEntity*>(vehicle) : ped;
+        const CVector p = self->GetPosition();
+        const float heading = self->GetHeading() * 57.29578f;
+        bool found = false;
+        CEntity* surface = nullptr;
+        float z = CWorld::FindGroundZFor3DCoord(p.x, p.y, p.z + 1.0f, &found, &surface);
+        if (!found) {
+            z = p.z - 1.0f;
+        }
+        CEntity* ignored = CWorld::pIgnoreEntity;
+        CWorld::pIgnoreEntity = self;
+        char prefix[32];
+        std::snprintf(prefix, sizeof(prefix), "  ahead %d", number);
+        RayHit hit = {};
+        const bool wall = RayFan(prefix, p.x, p.y, z, heading, 30.0f, 15.0f, 15.0f, true, &hit);
+        CWorld::pIgnoreEntity = ignored;
+        char line[800];
+        if (wall) {
+            std::snprintf(line, sizeof(line), "ahead %d heading=%.0f first steep %s", number,
+                          heading, HitText(hit).c_str());
+            std::snprintf(shown, size, "Report %d: %s model %d %.1f m ahead%s", number,
+                          EntityTypeName(hit.entity != nullptr ? hit.entity : self),
+                          hit.entity != nullptr ? static_cast<int>(hit.entity->m_nModelIndex) : -1,
+                          hit.distance,
+                          hit.entity != nullptr && hit.entity->m_pRwObject == nullptr
+                              ? " (not drawn)"
+                              : "");
+        } else {
+            std::snprintf(line, sizeof(line), "ahead %d heading=%.0f nothing steep within 30 m",
+                          number, heading);
+            std::snprintf(shown, size, "Report %d: nothing ahead", number);
+        }
+        std::FILE* out = nullptr;
+        if (fopen_s(&out, (GameFolder() + kReportsFile).c_str(), "a") == 0 && out != nullptr) {
+            std::fprintf(out, "%s\n", line);
+            std::fclose(out);
+        }
+        Log(line);
     }
 
     // The running number continues from the reports already in the file.
@@ -1056,9 +1344,14 @@ private:
             std::fclose(out);
         }
         Log(line);
-        char shown[48];
+        char shown[160];
         std::snprintf(shown, sizeof(shown), "Report %d saved", number);
-        overlay.Show(shown, 2000);
+        const bool ahead = aheadPending_;
+        if (ahead) {
+            aheadPending_ = false;
+            WriteAhead(number, shown, sizeof(shown));
+        }
+        overlay.Show(shown, ahead ? 5000 : 2000);
         ++reportsWritten_;
     }
 
@@ -1071,6 +1364,8 @@ private:
     int previous_ = VK_F6;
     int next_ = VK_F7;
     int report_ = VK_F8;
+    int ahead_ = VK_F9;
+    bool aheadPending_ = false;
     bool down_[256] = {};
     bool reportPending_ = false;
     int reportNumber_ = 0;
@@ -1306,7 +1601,9 @@ public:
     bool LoadCommand(const std::string& word, std::istringstream& fields) {
         static const char* const kCommands[] = {"place", "hold",  "kill",   "arrest", "vehicle",
                                                 "leave", "stat",  "wanted", "report", "wait",
-                                                "hud",   "cars",  "newgame", "zonescan", "gens"};
+                                                "hud",   "cars",  "newgame", "zonescan", "gens",
+                                                "rays",  "near",  "vscan",  "push",
+                                                "ahead"};
         bool known = false;
         for (const char* command : kCommands) {
             known = known || word == command;
@@ -1359,6 +1656,41 @@ public:
             shot.value = (fields >> shot.place.x >> shot.place.y) ? 1 : 0;
         } else if (word == "stat") {
             ok = static_cast<bool>(fields >> shot.value >> shot.value2);
+        } else if (word == "rays") {
+            // rays <name> <x> <y> <z|ground|ground+N> <heading> <length> [spread step]
+            std::string height;
+            ok = static_cast<bool>(fields >> shot.name >> shot.place.x >> shot.place.y >> height >>
+                                   shot.a >> shot.b) &&
+                 ParseHeight(height, shot.place);
+            if (!(fields >> shot.c >> shot.d)) {
+                shot.c = 60.0f;
+                shot.d = 15.0f;
+            }
+            shot.place.name = shot.name;
+            shot.picture = true;
+        } else if (word == "near") {
+            // near <name> <x> <y> <z|ground|ground+N> <radius>
+            std::string height;
+            ok = static_cast<bool>(fields >> shot.name >> shot.place.x >> shot.place.y >> height >>
+                                   shot.a) &&
+                 ParseHeight(height, shot.place);
+            shot.place.name = shot.name;
+        } else if (word == "vscan") {
+            // vscan <name> <x0> <y0> <x1> <y1> <step>
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c >> shot.d >>
+                                   shot.e);
+        } else if (word == "ahead") {
+            // ahead <name> <x> <y> <z|ground|ground+N> <heading>: what the ahead key does
+            std::string height;
+            ok = static_cast<bool>(fields >> shot.name >> shot.place.x >> shot.place.y >> height >>
+                                   shot.place.heading) &&
+                 ParseHeight(height, shot.place);
+            shot.place.hasHeading = true;
+            shot.place.name = shot.name;
+        } else if (word == "push") {
+            // push <name> <heading> <metres per second> <seconds>
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c);
+            shot.picture = true;
         }
         if (shot.name.empty()) {
             shot.name = word;
@@ -1404,6 +1736,23 @@ public:
                 playAids.GoTo(shot.placeIndex, false);
             } else if (c == "hold") {
                 teleporter.Start(shot.place, shot.freeze);
+            } else if (c == "rays" || c == "near" || c == "ahead") {
+                teleporter.Start(shot.place, true);
+            } else if (c == "vscan") {
+                VerticalScan("  vscan " + shot.name, shot.a, shot.b, shot.c, shot.d, shot.e);
+            } else if (c == "push") {
+                plugin::Command<kFreezeCharPosition>(handle, false);
+                if (player->bInVehicle && player->m_pVehicle != nullptr) {
+                    plugin::Command<kFreezeCarPosition>(CPools::GetVehicleRef(player->m_pVehicle),
+                                                        false);
+                    plugin::Command<kSetCarHeading>(CPools::GetVehicleRef(player->m_pVehicle),
+                                                    shot.a);
+                } else {
+                    plugin::Command<kSetCharHeading>(handle, shot.a);
+                }
+                plugin::Command<kRestoreCameraJumpcut>();
+                plugin::Command<kSetCameraBehindPlayer>();
+                LogCommand(shot, "start");
             } else if (c == "kill" || c == "arrest") {
                 plugin::Command<kFreezeCharPosition>(handle, false);
                 plugin::Command<kRestoreCameraJumpcut>();
@@ -1525,6 +1874,70 @@ public:
                 std::snprintf(what, sizeof(what), "done, highest wanted level %u", maxWanted_);
                 LogCommand(shot, what);
             }
+        } else if (c == "rays" || c == "near") {
+            // Let objects and dummies near the spot appear first.
+            done = elapsed >= 1500;
+            if (done) {
+                const CVector p = player->GetPosition();
+                float z = shot.place.z;
+                if (shot.place.ground) {
+                    bool found = false;
+                    CEntity* surface = nullptr;
+                    z = CWorld::FindGroundZFor3DCoord(shot.place.x, shot.place.y, p.z + 1.0f,
+                                                      &found, &surface) +
+                        shot.place.z;
+                }
+                LogCommand(shot, "at");
+                if (c == "rays") {
+                    RayFan("  rays " + shot.name, shot.place.x, shot.place.y, z, shot.a, shot.b,
+                           shot.c, shot.d, false, nullptr);
+                } else {
+                    LogNear("  near " + shot.name, shot.place.x, shot.place.y, z + 1.0f, shot.a);
+                }
+            }
+        } else if (c == "ahead") {
+            if (!aheadAsked_ && elapsed >= 1000) {
+                aheadAsked_ = true;
+                reportsBefore_ = playAids.ReportsWritten();
+                playAids.RequestAhead();
+            }
+            done = aheadAsked_ && (playAids.ReportsWritten() > reportsBefore_ || elapsed > 6000);
+            if (done) {
+                aheadAsked_ = false;
+            }
+        } else if (c == "push") {
+            // Drive or walk the player along a heading at a set speed (map edge tests).
+            CVehicle* vehicle = player->bInVehicle ? player->m_pVehicle : nullptr;
+            const CVector dir = HeadingDirection(shot.a) * (shot.b / 50.0f);
+            if (vehicle != nullptr) {
+                vehicle->m_vecMoveSpeed.x = dir.x;
+                vehicle->m_vecMoveSpeed.y = dir.y;
+            } else if (CWorld::Players[0].m_nPlayerState == 0) {
+                player->m_vecMoveSpeed.x = dir.x;
+                player->m_vecMoveSpeed.y = dir.y;
+            }
+            const unsigned char state = CWorld::Players[0].m_nPlayerState;
+            if (state != lastPlayerState_) {
+                char what[64];
+                std::snprintf(what, sizeof(what), "player state %d -> %d at %u ms",
+                              lastPlayerState_, state, elapsed);
+                LogCommand(shot, what);
+                lastPlayerState_ = state;
+            }
+            if (now >= nextLog_) {
+                const CVector p = player->GetPosition();
+                bool found = false;
+                CEntity* surface = nullptr;
+                const float ground =
+                    CWorld::FindGroundZFor3DCoord(p.x, p.y, p.z + 2.0f, &found, &surface);
+                char what[160];
+                std::snprintf(what, sizeof(what), "t=%.1f ground below %s%.1f (model %d)",
+                              elapsed / 1000.0f, found ? "at " : "NONE ", found ? ground : 0.0f,
+                              found && surface != nullptr ? surface->m_nModelIndex : -1);
+                LogCommand(shot, what);
+                nextLog_ += 500;
+            }
+            done = elapsed >= static_cast<unsigned>(shot.c * 1000.0f);
         } else if (c == "report") {
             done = playAids.ReportsWritten() > reportsBefore_ || elapsed > 5000;
         } else if (c == "wait") {
@@ -1670,6 +2083,7 @@ private:
     bool arrestFallback_ = false;
     bool stateChanged_ = false;
     int reportsBefore_ = 0;
+    bool aheadAsked_ = false;
     unsigned lastObjects_ = 0;
     bool restarting_ = false;
     unsigned restartFrame_ = 0;

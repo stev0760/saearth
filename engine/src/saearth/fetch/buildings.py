@@ -34,7 +34,7 @@ import math
 import time
 import urllib.parse
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from saearth.fetch.roads import (
@@ -59,6 +59,7 @@ __all__ = [
     "RETRY_DELAY_S",
     "BuildingFetch",
     "BuildingFetchError",
+    "BuildingProvenance",
     "RawBuildingRelation",
     "RawBuildingWay",
     "RawBuildings",
@@ -134,6 +135,29 @@ class RawBuildingRelation:
 
 
 @dataclass(frozen=True)
+class BuildingProvenance:
+    """Where one raw building came from, for inputs other than Overpass (which leaves
+    ``RawBuildings.provenance`` empty: every feature is plain OpenStreetMap)."""
+
+    datasets: tuple[str, ...]
+    """Datasets of the footprint (attribution), sorted."""
+    machine: bool
+    """The footprint is machine-derived (no mapper drew it): cleaned and kept off roads
+    more strictly (``saearth.model.buildings``)."""
+    osm_ref: str | None = None
+    """``osm:way/1`` or ``osm:relation/2`` when the footprint is an OpenStreetMap
+    element, so edits keyed by the OSM ID can still be found."""
+    estimated_height_m: float | None = None
+    """A height from a machine-derived dataset (used by rule, never as a mapped
+    height)."""
+    estimated_height_dataset: str | None = None
+    subtype: str | None = None
+    """Overture's coarse use (``residential``, ``commercial`` ...) when the class is
+    unknown."""
+    release: str | None = None
+
+
+@dataclass(frozen=True)
 class RawBuildings:
     """Nodes (lat, lon), ways and relations, each sorted by ID. Ways include the
     untagged members of relations."""
@@ -141,6 +165,8 @@ class RawBuildings:
     nodes: Mapping[str, tuple[float, float]]
     ways: tuple[RawBuildingWay, ...]
     relations: tuple[RawBuildingRelation, ...]
+    provenance: Mapping[str, BuildingProvenance] = field(default_factory=dict)
+    """Feature ID (without a ``#k`` outer suffix) -> provenance; empty for Overpass."""
 
 
 @dataclass(frozen=True)

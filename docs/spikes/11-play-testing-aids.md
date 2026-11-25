@@ -156,5 +156,5 @@ once there is more than one restart point.
 ## Open
 
 - The teleport keys and the report key need one attended check by a person.
-- Why a straight-down line on a terrain tile seam finds nothing.
+- Why a straight-down line on a terrain tile seam finds nothing. (Answered in spike 13: the game treats a collision box as open at its faces; boxes are now padded.)
 - A list of the worst road spots, for the places file, once the roads work has one.

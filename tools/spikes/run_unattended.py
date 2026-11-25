@@ -36,7 +36,17 @@ START_S = 120.0
 """Start-up to the first shot (load, warm-up), with room to spare."""
 SHOT_S = 5.0
 """A camera shot or probe: settle frames, the picture and its conversion."""
-COMMAND_S = {"place": 8.0, "newgame": 60.0, "cars": 0.5, "hud": 0.5, "zonescan": 2.0, "gens": 0.5}
+COMMAND_S = {
+    "place": 8.0,
+    "newgame": 60.0,
+    "cars": 0.5,
+    "hud": 0.5,
+    "zonescan": 2.0,
+    "gens": 0.5,
+    "rays": 16.0,
+    "near": 10.0,
+    "vscan": 0.5,
+}
 """Commands that do not say how long they take; others take 1 s plus their own time."""
 
 
@@ -51,6 +61,8 @@ def shots_timeout(path: Path) -> float:
         word = fields[0]
         if word in ("hold",) and len(fields) >= 6:
             total += float(fields[5]) + 6.0
+        elif word == "push" and len(fields) >= 5:
+            total += float(fields[4]) + 8.0
         elif word in ("kill", "arrest") and len(fields) >= 3:
             total += float(fields[2]) + 8.0
         elif word == "wait" and len(fields) >= 2:

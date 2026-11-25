@@ -48,6 +48,7 @@ behaves as before (and still unmutes the game).
 | F7 | next place in `saearth-places.txt` |
 | F6 | previous place |
 | F8 | report: a line in `saearth-reports.txt` and a picture `saearth-reports/report-NNNN.bmp` |
+| F9 | what is ahead: a report (as F8) plus the game's own collision line test straight ahead |
 
 As far as known F6 to F8 are not bound by the default PC controls, and stock cheats
 are typed letters; this was not checked against the game's control settings. Numpad
@@ -56,12 +57,13 @@ vehicles. If your own bindings use one of these keys, change it in either place 
 (the ini wins). The keys have so far only been exercised through the unattended test
 commands, which call the same functions; nobody has pressed them yet.
 
-    keys previous=F6 next=F7 report=F8     a line in saearth-places.txt
+    keys previous=F6 next=F7 report=F8 ahead=F9     a line in saearth-places.txt
 
     [keys]                                 saearth-keys.ini next to gta_sa.exe
     previous=F6
     next=F7
     report=F8
+    ahead=F9
 
 Key names: `F1`..`F24`, `NUMPAD0`..`NUMPAD9`, a letter or digit, `HOME`, `END`,
 `INSERT`, `DELETE`, `PAGEUP`, `PAGEDOWN`, a hex virtual-key code such as `0x75`, or
@@ -100,6 +102,24 @@ eport-0003.bmp
 (one line in the file). The picture is the last frame shown before the key press, so
 the on-screen confirmation is not in it. Collect them with
 
+**What is ahead (F9).** Use it when you hit something you cannot see. It writes the
+same report as F8, then casts the game's collision line test from the player's (or the
+vehicle's) position over the ground, straight ahead and 15 degrees either side, at
+0.4, 1 and 2 m up, 30 m long, ignoring the player's own vehicle. The first steep hit
+(steeper than 45 degrees) straight ahead at 1 m goes into the reports file on the line
+after the report:
+
+    ahead 12 heading=-90 first steep hit at 0.72 m point=(x, y, z) normal=(1.00, 0.00, 0.00)
+    surface=0 building model=18998 key=153D9EFD pos=(..) drawn=1 visible=1 collides=1 area=0
+    ipl=0 lod=19574 draw=299 big=0 colbox=(..) spheres=0 boxes=0 faces=1993
+
+and the screen shows for example "Report 12: building model 18998 0.7 m ahead" (or
+"nothing ahead"). Every hit of every line is in `saearth-runtime.log`. The game keeps
+only a hash of model names (`key`), so the line names the model id: ids 18631 and up
+are the map's own (`data/maps/saearth/terrain.ide` in the map folder; `sae_tNNN` is
+terrain tile NNN), lower ids are stock models. `drawn` says whether the entity has a
+model loaded for drawing now; `area` 0 is the outside world.
+
     python tools/dev.py workcopy reports            copy to local/reports/<n>/, print them
     python tools/dev.py workcopy reports --clear    the same, then remove them from the work copy
 
@@ -134,6 +154,31 @@ player is not frozen):
     gens                            every car generator in range spawns now (as after a respawn)
     newgame                         a second new game, as the menu starts one; then log generators
     zonescan <step>                 the zone and name the game reports every step metres
+    rays <name> <x> <y> <z|ground|ground+N> <heading> <length> [spread step]
+                                    teleport there (held still), wait 1.5 s, then cast the
+                                    game's line test (buildings, vehicles, objects, dummies;
+                                    not peds) from z (or the ground) + 0.4, 1 and 2 m at
+                                    headings heading-spread..heading+spread every step
+                                    degrees (default 60 and 15) and the four axis
+                                    directions; logs every hit along each line (model,
+                                    normal, drawn, LOD, draw distance, collision box);
+                                    picture <name>.bmp
+    near <name> <x> <y> <z|ground|ground+N> <radius>
+                                    teleport there, then log every entity whose collision
+                                    box meets the cube of that radius around the point
+    vscan <name> <x0> <y0> <x1> <y1> <step>
+                                    vertical line tests (buildings only, z 1500 down to
+                                    -100) every step metres along the segment; logs each
+                                    miss and a summary line with the count
+    ahead <name> <x> <y> <z|ground|ground+N> <heading>
+                                    teleport there facing heading (in the vehicle, if the
+                                    player is in one), then do what the ahead key (F9) does
+    push <name> <heading> <m/s> <seconds>
+                                    drive (in a vehicle) or walk the player along a heading
+                                    at that speed; logs position and ground every 0.5 s and
+                                    player-state changes (map edge tests). Works for
+                                    vehicles; a player on foot does not move (the walk
+                                    animation overrides the speed)
 
 Status lines carry `wanted=`, `zone=`, `zonekey=`, `zonename=`, `hudzone=`, `level=`, `playerstate=` (0 playing, 1 wasted,
 2 busted) and the game clock. The per-shot `state` line gained a trailing `wanted=`.

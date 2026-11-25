@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from rwfury import Col
 
-from saearth.writers.col import DEFAULT_FACE_LIGHT, write_col
+from saearth.writers.col import BOUNDS_PAD_M, DEFAULT_FACE_LIGHT, degenerate_faces, write_col
 from saearth.writers.mesh import Tri, TriMesh, Vec3
 
 
@@ -56,8 +56,9 @@ def test_round_trip(tmp_path: Path) -> None:
 
     b = model.bounds
     lo, hi = mesh.bounds()
-    assert b.min == pytest.approx(lo, abs=1 / 256)
-    assert b.max == pytest.approx(hi, abs=1 / 256)
+    # The box is padded so a line exactly on its face still counts as inside.
+    assert b.min == pytest.approx(tuple(v - BOUNDS_PAD_M for v in lo), abs=1 / 256)
+    assert b.max == pytest.approx(tuple(v + BOUNDS_PAD_M for v in hi), abs=1 / 256)
     for v in model.vertices:
         assert all(b.min[k] <= v[k] <= b.max[k] for k in range(3))
         assert sum((v[k] - b.center[k]) ** 2 for k in range(3)) ** 0.5 <= b.radius
@@ -78,7 +79,7 @@ def test_unused_vertices_dropped(tmp_path: Path) -> None:
     write_col(mesh, out, model_name="u")
     (model,) = Col.from_file(str(out)).models
     assert len(model.vertices) == 3
-    assert model.bounds.max == pytest.approx((1, 1, 0))
+    assert model.bounds.max == pytest.approx((1 + BOUNDS_PAD_M, 1 + BOUNDS_PAD_M, BOUNDS_PAD_M))
 
 
 @pytest.mark.parametrize("z", [256.0, -300.0])
@@ -107,3 +108,46 @@ def test_deterministic(tmp_path: Path) -> None:
     write_col(mesh, tmp_path / "a.col", model_name="same")
     write_col(TriMesh(list(pos), list(tris)), tmp_path / "b.col", model_name="same")
     assert (tmp_path / "a.col").read_bytes() == (tmp_path / "b.col").read_bytes()
+
+
+def test_zero_area_faces_dropped(tmp_path: Path) -> None:
+    # A face whose corners share y and z (the game turns it into an endless x = const
+    # wall), one whose corners collapse to a point, one collinear along y, and one made
+    # degenerate only by quantisation; the good face and its material survive.
+    pos: list[Vec3] = [
+        (0.0, 0.0, 0.0),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (5.0, 7.0, 3.0),
+        (9.0, 7.0, 3.0),
+        (12.0, 7.0, 3.0),
+        (20.0, 20.0, 1.0),
+        (20.0, 25.0, 1.0),
+        (20.0, 30.0, 1.0),
+        (30.0, 30.0, 2.0),
+        (30.001, 30.0, 2.0),
+        (30.0, 30.001, 2.0),
+    ]
+    tris = [(3, 4, 5), (0, 1, 2), (6, 6, 6), (6, 7, 8), (9, 10, 11)]
+    mesh = TriMesh(pos, tris)
+    assert degenerate_faces(mesh) == [0, 2, 3, 4]
+    out = tmp_path / "d.col"
+    write_col(mesh, out, model_name="d", materials=[5, 9, 5, 5, 5])
+    (model,) = Col.from_file(str(out)).models
+    assert len(model.faces) == 1
+    assert model.faces[0].material == 9
+    assert len(model.vertices) == 3  # vertices only of the kept face
+    for f in model.faces:
+        a, b, c = (model.vertices[i] for i in (f.a, f.b, f.c))
+        cross = [
+            (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
+            (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]),
+        ]
+        assert any(v != 0 for v in cross)
+
+
+def test_only_zero_area_faces_raises(tmp_path: Path) -> None:
+    mesh = TriMesh([(0, 0, 0), (1, 0, 0), (2, 0, 0)], [(0, 1, 2)])
+    with pytest.raises(ValueError, match="zero area"):
+        write_col(mesh, tmp_path / "z.col", model_name="z")

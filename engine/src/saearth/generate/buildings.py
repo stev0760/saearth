@@ -50,7 +50,7 @@ import hashlib
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -82,6 +82,7 @@ Rgb = tuple[int, int, int]
 __all__ = [
     "CLASS_RULES",
     "COL_REACH_M",
+    "ESTIMATE_POLICY",
     "FACADE_BAY_M",
     "FOUNDATION_M",
     "ROOF_UV_M",
@@ -90,6 +91,7 @@ __all__ = [
     "BuildingMeshes",
     "BuildingTileMesh",
     "ClassRule",
+    "EstimatePolicy",
     "HeightResult",
     "Overlaps",
     "RoadOverlap",
@@ -118,6 +120,17 @@ HEIGHT_RANGE_M = (2.0, 250.0)
 """Own choice: a tagged height outside this range is ignored."""
 LEVELS_RANGE = (1.0, 80.0)
 """Own choice: a tagged level count outside this range is ignored."""
+EstimatePolicy = Literal["raise", "use", "ignore"]
+ESTIMATE_POLICY: EstimatePolicy = "raise"
+"""What a machine-learning height (``Building.estimated_height_m``) does when there is
+no mapped height and no floor count. ``raise`` (default): it replaces the class rule's
+wall height only when it is taller by more than ``ESTIMATE_MARGIN_M``; ``use``: it is
+the wall height whenever it is in ``HEIGHT_RANGE_M``; ``ignore``: the class rule. The
+default is conservative because in the Lock Haven box Microsoft's heights are low
+against tagged floors (about 2.5 m per floor, houses at a median of 4.5 m; docs/spikes/
+15-overture-buildings.md). An open question for the owner."""
+ESTIMATE_MARGIN_M = 1.0
+"""Own choice: an estimate must clear the rule by a storey-third to count as taller."""
 FOUNDATION_M = 1.0
 """Own choice: walls reach this far below the lowest ground under the footprint."""
 
@@ -411,6 +424,8 @@ class HeightResult:
     """For ``rule``: ``<class> <row>`` -> number of buildings."""
     ignored: tuple[tuple[str, str], ...]
     """(building ID, why a tag value was not used)."""
+    estimates_kept_rule: int = 0
+    """Buildings with a machine-learning height where the class rule was kept."""
 
     def shares(self) -> dict[str, float]:
         total = max(sum(self.by_source.values()), 1)
@@ -421,15 +436,24 @@ def _eave_from_levels(levels: float, rule: ClassRule) -> float:
     return rule.ground_floor_m + max(levels - 1.0, 0.0) * rule.storey_m
 
 
-def decide_heights(buildings: Sequence[Building]) -> HeightResult:
-    """Height of every building: a plausible tagged ``height``; else ``building:levels``
-    times the storey height (the class's ground floor first); else the class rule by
-    footprint area. ``height_m`` here is the wall height; ``decide_roofs`` adds a pitched
-    roof on top (or, for a tagged height, fits it under)."""
+def decide_heights(
+    buildings: Sequence[Building], *, estimates: EstimatePolicy = ESTIMATE_POLICY
+) -> HeightResult:
+    """Height of every building, first match wins:
+
+    1. a plausible mapped ``height`` (source ``tag``);
+    2. a floor count (``building:levels``, Overture ``num_floors``) times the class's
+       storey height, its ground floor first (``levels``);
+    3. the class rule by footprint area (``rule``), which a machine-learning height may
+       replace by ``estimates`` (``estimate``; see ``ESTIMATE_POLICY``).
+
+    ``height_m`` here is the wall height; ``decide_roofs`` adds a pitched roof on top
+    (or, for a mapped height, fits it under)."""
     out: list[Building] = []
     by_source: dict[str, int] = {}
     by_rule: dict[str, int] = {}
     ignored: list[tuple[str, str]] = []
+    kept_rule = 0
     for b in buildings:
         cls = rule_class(b)
         rule = CLASS_RULES[cls]
@@ -473,7 +497,20 @@ def decide_heights(buildings: Sequence[Building]) -> HeightResult:
                 lv = max(1.0, round(eave / rule.storey_m))
             lv_source = "rule"
             rule_name = f"{cls} {row}"
-            by_rule[rule_name] = by_rule.get(rule_name, 0) + 1
+            est = b.estimated_height_m
+            if est is not None and not HEIGHT_RANGE_M[0] <= est <= HEIGHT_RANGE_M[1]:
+                ignored.append((b.id, f"estimated height {est:g} m outside {HEIGHT_RANGE_M}"))
+                est = None
+            if est is not None and estimates != "ignore" and cls != "canopy":
+                if estimates == "use" or est > eave + ESTIMATE_MARGIN_M:
+                    source = "estimate"
+                    eave = est
+                    lv = max(1.0, float(round(est / rule.storey_m)))
+                    rule_name = None
+                else:
+                    kept_rule += 1
+            if rule_name is not None:
+                by_rule[rule_name] = by_rule.get(rule_name, 0) + 1
         if cls == "canopy":
             min_h = min_h if min_h is not None else max(eave - CANOPY_THICKNESS_M, 0.0)
         min_h = min_h if min_h is not None and 0.0 <= min_h < eave - 0.1 else 0.0
@@ -491,7 +528,11 @@ def decide_heights(buildings: Sequence[Building]) -> HeightResult:
             )
         )
     return HeightResult(
-        tuple(out), dict(sorted(by_source.items())), dict(sorted(by_rule.items())), tuple(ignored)
+        tuple(out),
+        dict(sorted(by_source.items())),
+        dict(sorted(by_rule.items())),
+        tuple(ignored),
+        kept_rule,
     )
 
 

@@ -19,7 +19,7 @@ see their docstrings for the method.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -57,6 +57,8 @@ from saearth.generate._roadmesh import (
     surface_triangles,
 )
 from saearth.generate._roadsink import sink
+from saearth.generate.crossings import UnderLine, edge_rank, find_crossings, line_rank
+from saearth.generate.gradesep import Separation
 from saearth.model.coords import CORE_HALF_M, TILE_M
 from saearth.model.roadgraph import (
     CLASS_DEFAULTS,
@@ -831,28 +833,80 @@ def ground_shallow_bridges(
     *,
     min_drop_m: float = DECK_MIN_DROP_M,
     min_length_m: float = DECK_MIN_LENGTH_M,
-    under: tuple[NDArray[np.float64], ...] = (),
+    under: Sequence[NDArray[np.float64] | UnderLine] = (),
 ) -> tuple[RoadGraph, CleanupStep]:
     """Build bridge-tagged vehicle ways with nothing real under them as ordinary
     graded road: no deck, no abutment, no slab standing on flat ground.
 
     Bridges are judged per chain (bridge edges joined at nodes no other vehicle road
-    reaches) on the ungraded ``heights``: a chain keeps its deck when it is at least
-    ``min_length_m`` long and the ground somewhere along it lies at least
-    ``min_drop_m`` below the straight line from the ground at one chain end to the
-    other. A chain is always kept when another road of the graph (any mode, not
-    touching the chain) or one of the ``under`` polylines (waterway centrelines, water
-    outlines, railways) crosses beneath it: an elevation model hardly dips under an
-    overpass. Grounded edges get ``bridge=False`` and ``mapped_bridge=True``."""
+    reaches) on the ungraded ``heights``:
+
+    - a chain always keeps its deck when something that needs headroom passes beneath
+      it: a road or footpath of the graph, or a railway in ``under``, that crosses it
+      without a shared node and ranks lower by its tags (``crossings.edge_rank``). An
+      elevation model hardly dips under an overpass, so the drop is not asked for;
+      ``gradesep`` then builds the headroom;
+    - otherwise it keeps its deck when it is at least ``min_length_m`` long and either
+      the ground somewhere along it lies at least ``min_drop_m`` below the straight
+      line from the ground at one chain end to the other, or water crosses beneath
+      (a waterway ``UnderLine``, or a bare polyline in ``under``: waterway centrelines
+      and water outlines, as before);
+    - a hand edit wins: ``RoadEdge.deck == "keep"`` keeps the chain, ``"ground"``
+      grounds it.
+
+    Grounded edges get ``bridge=False`` and ``mapped_bridge=True``."""
     h = np.asarray(heights, dtype=np.float64)
     spec = GridSpec(float(spacing), float(origin[0]), float(origin[1]), h.shape[0], h.shape[1])
+    arrays = [np.asarray(q, dtype=np.float64) for q in under if not isinstance(q, UnderLine)]
+    lines = [q for q in under if isinstance(q, UnderLine)]
+    line_by_id = {q.id: q for q in lines}
+    edges = {e.id: e for e in graph.edges}
+    chains = _bridge_chains(graph)
+    in_chain = {e.id for chain in chains for e in chain}
+    crossings = find_crossings(graph, lines, edges=in_chain)
     flip: dict[str, str] = {}
     notes: list[str] = []
-    for chain in _bridge_chains(graph):
+    for chain in chains:
+        ids = {e.id for e in chain}
         count: dict[str, int] = {}
         for e in chain:
             for n in (e.start, e.end):
                 count[n] = count.get(n, 0) + 1
+        nodes = set(count)
+        first = min(e.id for e in chain)
+        clearance: list[str] = []
+        water = False
+        for c in crossings:
+            if c.a in ids and c.b_is_edge and c.b not in ids:
+                mine, other_id = edges[c.a], c.b
+            elif c.b_is_edge and c.b in ids and c.a not in ids:
+                mine, other_id = edges[c.b], c.a
+            elif not c.b_is_edge and c.a in ids:
+                line = line_by_id[c.b]
+                if line_rank(line) < edge_rank(edges[c.a]):
+                    if line.kind == "water":
+                        water = True
+                    else:
+                        clearance.append(line.id)
+                continue
+            else:
+                continue
+            other = edges[other_id]
+            if other.start in nodes or other.end in nodes:
+                continue
+            if edge_rank(other) < edge_rank(mine):
+                clearance.append(other.id)
+        decks = {e.deck for e in chain}
+        if "keep" in decks:
+            continue
+        if "ground" in decks:
+            why = f"bridge chain of {first}: built as road by a hand edit"
+            for e in chain:
+                flip[e.id] = why
+            notes.append(why)
+            continue
+        if clearance:
+            continue
         ends = sorted(n for n, c in count.items() if c == 1)
         length = math.fsum(e.length for e in chain)
         pts = np.concatenate([densify(e.points, PROFILE_STEP_M)[0] for e in chain])
@@ -871,18 +925,13 @@ def ground_shallow_bridges(
             # A branching or looped chain: the whole relief along it.
             drop = float(np.max(ground) - np.min(ground))
         if length >= min_length_m and drop < min_drop_m:
-            nodes = set(count)
-            lines = [
-                np.asarray(e.points, dtype=np.float64)
-                for e in graph.edges
-                if e.start not in nodes and e.end not in nodes
-            ]
-            lines += [np.asarray(q, dtype=np.float64) for q in under]
-            if _crosses([np.asarray(e.points, dtype=np.float64) for e in chain], lines):
+            if not water and arrays:
+                water = _crosses([np.asarray(e.points, dtype=np.float64) for e in chain], arrays)
+            if water:
                 continue
         if length < min_length_m or drop < min_drop_m:
             why = (
-                f"bridge chain of {min(e.id for e in chain)}: {length:.1f} m long, ground "
+                f"bridge chain of {first}: {length:.1f} m long, ground "
                 f"{drop:.2f} m below its end line; built as road"
             )
             for e in chain:
@@ -915,6 +964,7 @@ def grade_terrain(
     lift: float = ROAD_LIFT_M,
     decks: bool = True,
     separate_dz_m: float | None = SEPARATE_DZ_M,
+    separations: Sequence[Separation] = (),
 ) -> GradeResult:
     """A new height grid with a bed under every vehicle road, plus per-edge profiles.
 
@@ -923,6 +973,10 @@ def grade_terrain(
     vehicle edges of ``graph`` are used. The input array is not modified. See
     ``saearth.generate._roadgrade`` for the method. ``separate_dz_m`` is the close-roads
     rule (None blends every road reaching a grid node, the earlier behaviour).
+    ``separations`` (from ``saearth.generate.gradesep.plan_grade_separations``) are
+    solved in the profiles before the terrain is shaped: decks get their headroom over
+    the roads, paths and railways beneath, on ramps and embankments
+    (``GradeResult.separations`` holds the outcome per crossing).
 
     With ``road_clearance_m`` the graded grid is then sunk wherever needed so the
     terrain mesh (each cell split along its south-west to north-east diagonal) lies at
@@ -932,7 +986,14 @@ def grade_terrain(
     the lowered ground never shows as a gap under the road edges.
     """
     result = grade(
-        heights, spacing, origin, graph, cover_cells=cover_cells, separate_dz_m=separate_dz_m
+        heights,
+        spacing,
+        origin,
+        graph,
+        cover_cells=cover_cells,
+        separate_dz_m=separate_dz_m,
+        separations=separations,
+        lower_lift=None if road_clearance_m is None else lift,
     )
     if road_clearance_m is None:
         return result

@@ -212,6 +212,17 @@ class RoadEdge:
     mapped_bridge: bool = False
     """Tagged as a bridge in the map data but built as a road on the ground
     (``generate.roads.ground_shallow_bridges``): ``bridge`` is then False."""
+    mapped_tunnel: bool = False
+    """Tagged as a tunnel in the map data but built as a road in a cutting under the
+    road above it (``generate.gradesep``): ``tunnel`` is then False."""
+    invented_bridge: bool = False
+    """A deck the engine added where the map data has none (``generate.gradesep``):
+    a road passes over another one here without a bridge tag, or a mapped deck was
+    too short to span the road beneath. ``bridge`` is then True."""
+    deck: str = "auto"
+    """Hand override of the bridge rule (``generate.road_edits``): ``"keep"`` always
+    builds this bridge as a deck, ``"ground"`` always as road, ``"auto"`` lets
+    ``generate.roads.ground_shallow_bridges`` decide."""
 
     @property
     def true_width_m(self) -> float:

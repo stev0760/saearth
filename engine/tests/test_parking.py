@@ -29,7 +29,7 @@ from saearth.generate.vehicles import (
 from saearth.generate.water import Lattice, Patch, WaterBody, WaterBuild
 from saearth.model.coords import LocalFrame
 from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
-from saearth.writers.col import build_col_model
+from saearth.writers.col import BOUNDS_PAD_M, build_col_model
 from saearth.writers.mesh import TriMesh
 from test_props_rules import edge, house
 
@@ -450,8 +450,9 @@ def test_embedded_collision_size_from_a_synthetic_model() -> None:
     col.models = [build_col_model(mesh, model_name="fakecar")]
     size = embedded_collision_size(_vehicle_dff(col.to_bytes()))
     assert size is not None
-    assert size.half_length == pytest.approx(2.5, abs=0.02)
-    assert size.half_width == pytest.approx(1.0, abs=0.02)
+    # Our writer pads the box by BOUNDS_PAD_M on every side.
+    assert size.half_length == pytest.approx(2.5 + BOUNDS_PAD_M, abs=0.02)
+    assert size.half_width == pytest.approx(1.0 + BOUNDS_PAD_M, abs=0.02)
     assert size.radius > 2.5
     assert embedded_collision_size(b"no chunk here") is None
     assert embedded_collision_size(_vehicle_dff(b"COL3" + b"\x00" * 4)) is None

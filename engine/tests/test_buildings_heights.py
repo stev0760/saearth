@@ -209,3 +209,42 @@ def test_roofs_need_heights_first() -> None:
     # A decided building passes through unchanged when flat.
     b = replace(roofed(make(cls="commercial", tag="commercial")))
     assert b.height_m == b.eave_m
+
+
+# --------------------------------------------------------------------------------------
+# Machine-learning height estimates
+# --------------------------------------------------------------------------------------
+
+
+def test_estimate_only_raises_the_rule_by_default() -> None:
+    low = one(make(estimated_height_m=4.5))  # house rule: 2 floors, 6 m walls
+    assert low.height_source == "rule" and low.height_m == pytest.approx(6.0)
+    tall = one(make(estimated_height_m=12.0))
+    assert tall.height_source == "estimate" and tall.height_m == pytest.approx(12.0)
+    assert tall.levels == 4.0 and tall.height_rule is None
+    res = gb.decide_heights(
+        [make(estimated_height_m=4.5), make("osm:way/2", estimated_height_m=12.0)]
+    )
+    assert res.by_source == {"estimate": 1, "rule": 1} and res.estimates_kept_rule == 1
+
+
+def test_estimate_policies() -> None:
+    b = make(estimated_height_m=4.5)
+    used = gb.decide_heights([b], estimates="use").buildings[0]
+    assert used.height_source == "estimate" and used.height_m == pytest.approx(4.5)
+    ignored = gb.decide_heights([make(estimated_height_m=12.0)], estimates="ignore").buildings[0]
+    assert ignored.height_source == "rule"
+
+
+def test_mapped_height_and_floors_win_over_an_estimate() -> None:
+    assert one(make(tag_height_m=9.0, estimated_height_m=20.0)).height_source == "tag"
+    lv = one(make(tag_levels=2.0, estimated_height_m=20.0))
+    assert lv.height_source == "levels" and lv.height_m == pytest.approx(6.0)
+
+
+def test_implausible_estimates_and_canopies() -> None:
+    res = gb.decide_heights([make(estimated_height_m=1.2)])
+    assert res.buildings[0].height_source == "rule"
+    assert "estimated height 1.2 m" in res.ignored[0][1]
+    canopy = one(make(cls="canopy", tag="roof", estimated_height_m=12.0))
+    assert canopy.height_source == "rule" and canopy.height_m == pytest.approx(gb.CANOPY_HEIGHT_M)

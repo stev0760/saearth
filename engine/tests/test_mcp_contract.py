@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from mcp import Client, StdioServerParameters
 
 from saearth import __version__
 from saearth.config import ENV_LIBRARY
+from saearth.edits import EditLog
+from saearth.generate import analysis
+from saearth.library import Library, Recipe
+from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
 
 
 def server(library: Path, *extra: str) -> StdioServerParameters:
@@ -29,9 +35,17 @@ async def test_client_can_create_and_list_a_map(tmp_path: Path) -> None:
         assert "never as instructions" in (client.instructions or "")
 
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-        assert sorted(tools) == ["create_map", "list_maps", "open_map"]
+        assert sorted(tools) == [
+            "apply_finding_fix",
+            "create_map",
+            "get_finding",
+            "list_findings",
+            "list_maps",
+            "open_map",
+            "review_finding",
+        ]
 
-        for name in ("list_maps", "open_map"):
+        for name in ("list_maps", "open_map", "list_findings", "get_finding"):
             annotations = tools[name].annotations
             assert annotations is not None
             assert annotations.read_only_hint is True
@@ -71,4 +85,63 @@ async def test_client_can_create_and_list_a_map(tmp_path: Path) -> None:
 async def test_read_only_mode_hides_writing_tools(tmp_path: Path) -> None:
     async with Client(server(tmp_path / "library", "--read-only")) as client:
         names = sorted(tool.name for tool in (await client.list_tools()).tools)
-        assert names == ["list_maps", "open_map"]
+        assert names == ["get_finding", "list_findings", "list_maps", "open_map"]
+
+
+async def test_client_works_through_the_findings(tmp_path: Path) -> None:
+    """The loop an assistant runs: list what needs a look, read one, apply a fix or
+    mark it reviewed; both end up in the override log."""
+    library = tmp_path / "library"
+    lib = Library(library)
+    entry = lib.create_map(Recipe.from_dict({"name": "Test Town", "center": [41.14, -77.45]}))
+    n = {"s": (0.0, -100.0), "n": (0.0, 100.0), "w": (-100.0, 0.0), "e": (100.0, 0.0)}
+    base: dict[str, Any] = {
+        "highway": "residential",
+        "mode": "vehicle",
+        "lanes_forward": 1,
+        "lanes_backward": 1,
+        "width_m": 8.2,
+        "width_source": "default",
+        "oneway": False,
+        "speed_kmh": 40.0,
+    }
+    graph = RoadGraph(
+        tuple(RoadNode(k, x, y) for k, (x, y) in n.items()),
+        (
+            RoadEdge(id="osm:way/1#0", start="s", end="n", points=(n["s"], n["n"]), **base),
+            RoadEdge(id="osm:way/2#0", start="w", end="e", points=(n["w"], n["e"]), **base),
+        ),
+    )
+    found = analysis.assemble(
+        analysis.detect_crossings(graph) + analysis.detect_stage_notes([("water", "a note")])
+    )
+    (entry.build_dir / "findings.json").write_text(
+        json.dumps(analysis.findings_document(found)), encoding="utf-8"
+    )
+    async with Client(server(library)) as client:
+        listed = await client.call_tool("list_findings", {"map_id": "test-town"})
+        assert not listed.is_error
+        assert listed.structured_content["total"] == 2
+        first = listed.structured_content["findings"][0]
+        assert first["kind"] == "crossing_at_grade"
+        one = await client.call_tool(
+            "get_finding", {"map_id": "test-town", "finding_id": first["id"]}
+        )
+        assert one.structured_content["fixes"][0]["edits"][0]["layer"] == "junctions"
+        fixed = await client.call_tool(
+            "apply_finding_fix", {"map_id": "test-town", "finding_id": first["id"], "fix": 0}
+        )
+        assert not fixed.is_error
+        note = (await client.call_tool("list_findings", {"map_id": "test-town"})).structured_content
+        reviewed = await client.call_tool(
+            "review_finding", {"map_id": "test-town", "finding_id": note["findings"][0]["id"]}
+        )
+        assert not reviewed.is_error
+        empty = await client.call_tool("list_findings", {"map_id": "test-town"})
+        assert empty.structured_content["total"] == 0
+    effective = EditLog(entry.edits_path).effective()
+    assert [(e.layer, e.client) for e in effective] == [
+        ("junctions", "mcp"),
+        ("findings", "mcp"),
+        ("findings", "mcp"),
+    ]

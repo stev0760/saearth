@@ -34,12 +34,12 @@ import baseimg
 import emptyworld
 import groundcover
 import mapextras
+import needslook
 import ring
 import roadshots
 from saearth.catalog.build import ensure_index
 from saearth.catalog.index import Catalog
 from saearth.catalog.query import required_assets
-from saearth.fetch.buildings import buildings_bbox, fetch_buildings
 from saearth.fetch.dem import fetch_dem
 from saearth.fetch.props import fetch_props, props_bbox
 from saearth.fetch.roads import fetch_roads, roads_bbox
@@ -51,7 +51,10 @@ from saearth.generate import pathnodes
 from saearth.generate import props as gprops
 from saearth.generate import signals as gsignals
 from saearth.generate import water as gwater
+from saearth.generate._roaddrape import abutment_points, ramp_weight
+from saearth.generate.gradesep import SeparationPlan, plan_grade_separations
 from saearth.generate.heightgrid import grid_bbox, sample_heights
+from saearth.generate.road_edits import BUILDINGS_LAYER, apply_road_edits, deleted_features
 from saearth.generate.roads import (
     ROAD_CLEARANCE_M,
     build_road_meshes,
@@ -906,6 +909,12 @@ def main() -> int:
     )
     parser.add_argument("--water", action="store_true", help="rivers and lakes with carved beds")
     parser.add_argument("--buildings", action="store_true", help="extruded building footprints")
+    parser.add_argument(
+        "--buildings-source",
+        choices=("osm", "overture"),
+        default="osm",
+        help="with --buildings: footprints from OpenStreetMap (Overpass) or Overture",
+    )
     parser.add_argument("--props", action="store_true", help="trees and street furniture")
     parser.add_argument(
         "--surfaces", action="store_true", help="collision surface ids from the ground cover"
@@ -947,7 +956,17 @@ def main() -> int:
         default=DEFAULT_SHOTS,
         help="shot groups, comma separated, or all: " + ", ".join(SHOT_GROUPS),
     )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="output folder (default local/spikes/realterrain); the shot list goes beside it",
+    )
     args = parser.parse_args()
+    if args.out is not None:
+        global OUT, SHOTS
+        OUT = args.out.resolve()
+        SHOTS = OUT.parent / f"{OUT.name}.shots.txt"
     wanted_shots = set(SHOT_GROUPS) if args.shots == "all" else set(args.shots.split(","))
     if wanted_shots - set(SHOT_GROUPS):
         sys.exit(f"unknown shot groups {sorted(wanted_shots - set(SHOT_GROUPS))}")
@@ -982,29 +1001,44 @@ def main() -> int:
     graded = None
     road_meshes = None
     road_note = "no roads"
+    # Hand edits of the library map named like the recipe (override log, rule 7).
+    map_entry, map_edits = needslook.map_entry_and_edits(library, recipe.name)
+    graph_before_clean = None
+    bridge_step = None
+    sep_plan = SeparationPlan()
+    edit_orphans = ()
+    rails, water_lines, lines_note = (), (), "no railways (no --roads)"
     if args.roads:
         cache = Path(library) / "cache"
         raw = fetch_roads(cache, *roads_bbox(frame, extent)).raw
-        road_graph = clean_graph(build_graph(raw, frame, extent).graph).graph
-        road_extra = []
+        edited = apply_road_edits(build_graph(raw, frame, extent).graph, map_edits)
+        edit_orphans = edited.orphans
+        graph_before_clean = edited.graph
+        road_graph = clean_graph(edited.graph).graph
+        road_extra = [f"{len(edited.applied)} hand edits applied, {len(edit_orphans)} not"]
         if not args.mapped_widths:
             # Stopgap until the plugin sets the lane spacing: roads at least as wide as
             # the game's lanes (docs/spikes/10-drivable-roads.md).
             road_graph, widen_step = widen_for_game_lanes(road_graph)
             road_extra.append(f"{len(widen_step.changed)} roads widened for the game's lanes")
-        # Bridges with nothing under them (no drop, no road or water beneath) are road.
-        under = ()
+        # Bridges with nothing under them (no drop, nothing beneath) are road. Railways
+        # and drains count as beneath (docs/spikes/14-bridges-and-findings.md).
+        lines = None
         if args.water:
             lines = gwater.build_water_bodies(
                 fetch_water(cache, *roads_bbox(frame, extent)).raw, frame, extent
             )
-            under = tuple(line.points for line in lines.lines) + tuple(
-                np.vstack([ring, ring[:1]]) for body in lines.bodies for ring in body.rings
-            )
+        rails, water_lines, lines_note = needslook.beneath_lines(cache, frame, extent, lines)
         road_graph, bridge_step = ground_shallow_bridges(
-            road_graph, real, SPACING, (-coords.CORE_HALF_M, -coords.CORE_HALF_M), under=under
+            road_graph,
+            real,
+            SPACING,
+            (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
+            under=rails + water_lines,
         )
-        road_extra.append(f"{len(bridge_step.notes)} bridge chains built as road")
+        road_extra.append(f"{len(bridge_step.notes)} bridge chains built as road ({lines_note})")
+        # Grade separation: decks get headroom over what passes beneath, on ramps.
+        road_graph, sep_plan = plan_grade_separations(road_graph, rails)
         # Draped roads (default): graded here, the ground settled under them on the final
         # grid below. --no-drape: the ground sunk under the road surface, skirts.
         graded = grade_terrain(
@@ -1013,6 +1047,13 @@ def main() -> int:
             (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
             road_graph,
             road_clearance_m=ROAD_CLEARANCE_M if args.no_drape else None,
+            separations=sep_plan.separations,
+        )
+        short = sum(1 for r in graded.separations if not r.met)
+        road_extra.append(
+            f"{len(graded.separations)} grade separations ({short} short of headroom), "
+            f"{len(sep_plan.invented)} decks invented or lengthened, "
+            f"{len(sep_plan.at_grade)} unresolved at-grade crossings"
         )
         if air_surface is not None:
             air_grade = gair.grade_airfield(graded.heights, SPACING, core_origin, air_surface)
@@ -1070,13 +1111,26 @@ def main() -> int:
     building_note = "no buildings"
     if args.buildings:
         # On the final grid: after road grading and water carving.
-        building_set = build_buildings(
-            fetch_buildings(Path(library) / "cache", *buildings_bbox(frame, extent)).raw,
-            frame,
-            extent,
-        )
+        # --buildings-source (docs/spikes/15-overture-buildings.md); osm is the earlier path.
+        from saearth.generate.building_clean import clean_machine_footprints
+        from saearth.model.building_sources import building_inputs
+
+        b_inputs = building_inputs(Path(library) / "cache", frame, extent, args.buildings_source)
+        building_set = build_buildings(b_inputs.raw, frame, extent)
+        if args.buildings_source == "overture":
+            # Machine-derived footprints: squared, thinned, de-duplicated, off roads.
+            keep_off = road_graph if not air_keep else gair.keep_out_graph(air_keep, road_graph)
+            building_set = clean_machine_footprints(building_set, keep_off, water_bodies).buildings
+        print(b_inputs.describe())
+        print("building credits: " + " ".join(b_inputs.credits(building_set)))
         decided = gbuildings.decide_heights(building_set.buildings)
         roofed = gbuildings.decide_roofs(decided.buildings).buildings
+        removed = deleted_features(map_edits, BUILDINGS_LAYER)  # hand edits (findings fixes)
+        roofed = [
+            b
+            for b in roofed
+            if b.id not in removed and (b.osm_ref is None or b.osm_ref not in removed)
+        ]
         building_meshes = gbuildings.build_building_meshes(
             roofed,
             real,
@@ -1202,6 +1256,7 @@ def main() -> int:
         by_distance.reverse()
     lod_tiles = set(by_distance[: args.lod_count])
     largest = {"model": (0, 0, -1), "collision": (0, 0, -1, 0), "stand-in": (0, 0, -1)}
+    zero_area_faces = 0
     for index in range(tile_count):
         tile_col, tile_row = coords.tile_col_row(index)
         bounds = coords.tile_bounds(index)
@@ -1280,6 +1335,8 @@ def main() -> int:
             col_mesh, model_name=name, materials=groundcover.pad_building(col_materials, col_mesh)
         )
         col.models.append(col_model)
+        # Zero-area faces are left out by the writer (each would be an invisible wall).
+        zero_area_faces += col_mesh.triangle_count - len(col_model.faces)
         if building_meshes is not None:
             one = Col()
             one.models = [col_model]
@@ -1625,6 +1682,45 @@ def main() -> int:
     places += mapextras.extra_places(parking_plan, air_grade)
     (OUT / PLACES_FILE).write_text("\n".join(places) + "\n", encoding="ascii", newline="\n")
 
+    # The "needs a look" list (docs/spikes/14-bridges-and-findings.md).
+    stage_notes = [("props", n) for n in (prop_plan.notes if prop_plan is not None else ())]
+    stage_notes += [("parked", n) for n in (parking_plan.notes if parking_plan else ())]
+    stage_notes += [("zones", n) for n in (zone_plan.notes if zone_plan is not None else ())]
+    stage_notes += [("airfield", n) for n in (air_grade.notes if air_grade is not None else ())]
+    if road_graph is not None and not args.no_paths:
+        stage_notes += [("paths", n) for n in compiled.report.notes]
+    if water is not None and water.dropped_regions:
+        stage_notes.append(("water", f"{len(water.dropped_regions)} small water pieces dropped"))
+    abut = abutment_points(road_graph, graded.profiles) if road_graph is not None else None
+    findings_note = needslook.write_findings(
+        OUT,
+        map_entry,
+        map_edits,
+        graph_before_clean=graph_before_clean,
+        road_graph=road_graph,
+        bridge_step=bridge_step,
+        plan=sep_plan,
+        graded=graded if road_graph is not None else None,
+        road_meshes=road_meshes,
+        rails=rails,
+        water=water_lines,
+        edit_orphans=edit_orphans,
+        terrain=lambda x, y: terrain_height(real, SPACING, core_origin, x, y),
+        abutments=None if abut is None else (lambda x, y: ramp_weight(x, y, abut) < 1.0),
+        traffic_classes=TRAFFIC_CLASSES,
+        building_overlaps=overlaps.roads if building_set is not None else (),
+        building_centroids={b.id: b.centroid for b in building_set.buildings}
+        if building_set is not None
+        else None,
+        unlit=prop_plan.signal_unlit if prop_plan is not None else (),
+        zone_dropped=zone_plan.dropped if zone_plan is not None else (),
+        zone_positions=needslook.place_positions(library, frame, extent) if zone_plan else None,
+        parking_emptied=parking_plan.emptied if parking_plan is not None else (),
+        notes=stage_notes,
+        in_water=water_carve.roads_in_water if water_carve is not None else (),
+        source=f"tools/spikes/realterrain.py {recipe.name}",
+    )
+
     print(f"Wrote {OUT} and {SHOTS}")
     print(
         f"{recipe.name}: real elevation {real.min():.1f}..{real.max():.1f} m, datum {datum:.1f}, "
@@ -1644,11 +1740,16 @@ def main() -> int:
             f"({largest['collision'][3]} bytes as a COL entry), stand-in {largest['stand-in']}; "
             "limit 65535 vertices and faces per model"
         )
+    print(
+        f"collision: {zero_area_faces} zero-area faces left out of the tiles' collision "
+        "(docs/spikes/13-invisible-walls.md)"
+    )
     print(path_note)
     print(air_note)
     print(zone_note)
     print(parked_note)
     print(shot_note)
+    print(findings_note)
     print(
         f"{len(stock)} stock gta.dat lines kept; "
         f"far clip {args.far_clip:g}; start {start[0]:.0f}, {start[1]:.0f}, {start[2]:.1f}; "

@@ -613,6 +613,9 @@ class PropPlan:
     """(junction node ID, approach edge ID, phase) for every approach into a lit
     junction, sorted; the light on that approach (``signals/<node>/<edge>``) shows it,
     and the path compiler should give the approach's traffic the same phase."""
+    signal_unlit: tuple[tuple[str, str, int], ...] = ()
+    """(junction node ID, approach edge ID, phase) for signalled approaches whose light
+    could not be placed; they are left unlit in the path files too."""
 
     def counts(self, by: str = "category") -> dict[str, int]:
         out: dict[str, int] = {}
@@ -1822,6 +1825,7 @@ def decide_props(
         signal_junctions=tuple(lit),
         notes=tuple(notes),
         signal_phases=tuple(phases),
+        signal_unlit=tuple(unlit),
     )
 
 

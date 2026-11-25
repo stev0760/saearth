@@ -1,6 +1,7 @@
 """A game-neutral building model in local metres.
 
-``build_buildings(raw, frame)`` turns the raw OpenStreetMap form
+``build_buildings(raw, frame)`` turns the raw OpenStreetMap form (or Overture data in that
+form, ``saearth.model.building_sources``)
 (``saearth.fetch.buildings.RawBuildings``) into ``Building`` records:
 
 - one record per closed way with a ``building`` or ``building:part`` tag, and one per
@@ -45,7 +46,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 import numpy as np
@@ -56,7 +57,7 @@ from saearth.model.coords import CORE_HALF_M, LocalFrame
 
 F64 = NDArray[np.float64]
 
-HeightSource = Literal["tag", "levels", "rule"]
+HeightSource = Literal["tag", "levels", "estimate", "rule"]
 RoofForm = Literal["flat", "gabled", "hipped", "slab"]
 
 DUPLICATE_M = 0.01
@@ -130,6 +131,43 @@ TYPE_CLASSES: Mapping[str, str] = {
     "grandstand": "stadium",
     "stadium": "stadium",
 }
+EXTRA_CLASSES: Mapping[str, str] = {
+    "shelter": "canopy",
+    "post_office": "civic",
+    "library": "civic",
+    "dwelling_house": "house",
+    "semi": "house",
+    "outbuilding": "shed",
+    "silo": "farm",
+    "cowshed": "farm",
+    "agricultural": "farm",
+    "allotment_house": "shed",
+    "transportation": "civic",
+    "train_station": "civic",
+    "sports_hall": "stadium",
+    "sports_centre": "stadium",
+    "parking": "industrial",
+    "military": "industrial",
+}
+"""Overture ``class`` values that are not in ``TYPE_CLASSES`` (Overture's class list is
+built from OSM ``building`` values). Used only for footprints from Overture without
+their OSM tags, so an Overpass build is unchanged."""
+SUBTYPE_CLASSES: Mapping[str, str] = {
+    "residential": "residential",
+    "commercial": "commercial",
+    "industrial": "industrial",
+    "civic": "civic",
+    "education": "school",
+    "religious": "church",
+    "medical": "hospital",
+    "outbuilding": "shed",
+    "agricultural": "farm",
+    "transportation": "civic",
+    "entertainment": "commercial",
+    "military": "industrial",
+    "service": "industrial",
+}
+"""Overture ``subtype`` (coarse use) -> class, when the class decided nothing."""
 AMENITY_CLASSES: Mapping[str, str] = {
     "place_of_worship": "church",
     "school": "school",
@@ -154,7 +192,8 @@ AMENITY_CLASSES: Mapping[str, str] = {
 @dataclass(frozen=True, eq=False)
 class Building:
     id: str
-    """Stable: the OSM ID (``osm:way/1``, ``osm:relation/2`` or ``osm:relation/2#1``)."""
+    """Stable: the OSM ID (``osm:way/1``, ``osm:relation/2`` or ``osm:relation/2#1``), or the
+    GERS ID (``gers:<uuid>``) for buildings read from Overture."""
     kind: Literal["building", "part"]
     outer: F64
     """``(n, 2)`` counter-clockwise, closing edge implied, ``n >= 3``."""
@@ -182,6 +221,15 @@ class Building:
     attached: bool = False
     has_parts: bool = False
     on_campus: bool = False
+    datasets: tuple[str, ...] = ("OpenStreetMap",)
+    """Datasets of the footprint (attribution)."""
+    machine: bool = False
+    """Machine-derived footprint (``saearth.fetch.buildings.BuildingProvenance``)."""
+    osm_ref: str | None = None
+    """The OSM ID when ``id`` is a GERS ID of an OSM-derived footprint."""
+    estimated_height_m: float | None = None
+    """Height from a machine-learning dataset (not a mapped height)."""
+    estimated_height_dataset: str | None = None
     # Decided by saearth.generate.buildings (None until then):
     levels: float | None = None
     levels_source: HeightSource | None = None
@@ -482,7 +530,16 @@ def parse_count(text: str | None) -> tuple[float | None, str | None]:
     return value, None
 
 
-def type_class_for(tags: Mapping[str, str], building_tag: str, on_campus: bool) -> str:
+def type_class_for(
+    tags: Mapping[str, str],
+    building_tag: str,
+    on_campus: bool,
+    *,
+    overture: bool = False,
+    subtype: str | None = None,
+) -> str:
+    """The class from the building value, then use tags, then (Overture input only) the
+    extra class values and the subtype, then the campus."""
     cls = TYPE_CLASSES.get(building_tag)
     if cls is not None:
         return cls
@@ -491,6 +548,10 @@ def type_class_for(tags: Mapping[str, str], building_tag: str, on_campus: bool) 
         return AMENITY_CLASSES.get(amenity, "commercial")
     if tags.get("shop"):
         return "retail"
+    if overture:
+        cls = EXTRA_CLASSES.get(building_tag) or SUBTYPE_CLASSES.get(subtype or "")
+        if cls is not None:
+            return cls
     if on_campus:
         return "university"
     return "unknown"
@@ -753,13 +814,20 @@ def build_buildings(
             n >= 2 and kinds.get(other) == cand.kind
             for other, n in shared.get(cand.fid, {}).items()
         )
+        prov = raw.provenance.get(cand.fid.split("#", 1)[0])
         out.append(
             Building(
                 id=cand.fid,
                 kind=cand.kind,
                 outer=outer,
                 holes=tuple(holes),
-                type_class=type_class_for(tags, building_tag, on_campus),
+                type_class=type_class_for(
+                    tags,
+                    building_tag,
+                    on_campus,
+                    overture=prov is not None,
+                    subtype=prov.subtype if prov is not None else None,
+                ),
                 building_tag=building_tag,
                 area_m2=area,
                 centroid=(cx, cy),
@@ -778,6 +846,15 @@ def build_buildings(
                 on_campus=on_campus,
             )
         )
+        if prov is not None:
+            out[-1] = replace(
+                out[-1],
+                datasets=prov.datasets,
+                machine=prov.machine,
+                osm_ref=prov.osm_ref,
+                estimated_height_m=prov.estimated_height_m,
+                estimated_height_dataset=prov.estimated_height_dataset,
+            )
     out.sort(key=lambda b: b.id)
     campuses.sort(key=lambda c: c.id)
     notes = (

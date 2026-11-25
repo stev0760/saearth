@@ -68,6 +68,36 @@ def _build_parser() -> argparse.ArgumentParser:
     maps_create.add_argument("recipe", type=Path, help="recipe file")
     maps_create.set_defaults(handler=_maps_create)
 
+    findings = commands.add_parser(
+        "findings", help="the places in a built map that need a look, and their fixes"
+    )
+    findings_commands = findings.add_subparsers(
+        title="findings commands", metavar="<action>", required=True
+    )
+    f_list = findings_commands.add_parser("list", help="list findings, most severe first")
+    f_list.add_argument("map_id", help="map id (see maps list)")
+    f_list.add_argument("--kind", help="only this kind")
+    f_list.add_argument("--severity", choices=("high", "medium", "low", "info"))
+    f_list.add_argument("--all", action="store_true", help="include reviewed findings")
+    f_list.add_argument("--limit", type=int, default=100)
+    f_list.add_argument("--offset", type=int, default=0)
+    f_list.set_defaults(handler=_findings_list)
+    f_show = findings_commands.add_parser("show", help="one finding with its fixes")
+    f_show.add_argument("map_id")
+    f_show.add_argument("finding_id")
+    f_show.set_defaults(handler=_findings_show)
+    f_review = findings_commands.add_parser("review", help="mark a finding as reviewed")
+    f_review.add_argument("map_id")
+    f_review.add_argument("finding_id")
+    f_review.add_argument("--note", default="")
+    f_review.add_argument("--undo", action="store_true", help="take the mark back")
+    f_review.set_defaults(handler=_findings_review)
+    f_fix = findings_commands.add_parser("fix", help="apply a suggested fix (next build)")
+    f_fix.add_argument("map_id")
+    f_fix.add_argument("finding_id")
+    f_fix.add_argument("fix", type=int, help="fix index from findings show")
+    f_fix.set_defaults(handler=_findings_fix)
+
     mcp = commands.add_parser("mcp", help="run the MCP server over stdio")
     mcp.add_argument("--read-only", action="store_true", help="expose only read-only tools")
     mcp.set_defaults(handler=_mcp)
@@ -110,6 +140,55 @@ def _maps_create(ctx: EngineContext, args: argparse.Namespace) -> int:
         },
     )
     _print_json(result)
+    return EXIT_OK
+
+
+def _findings_list(ctx: EngineContext, args: argparse.Namespace) -> int:
+    arguments: dict[str, Any] = {
+        "map_id": args.map_id,
+        "include_reviewed": args.all,
+        "limit": args.limit,
+        "offset": args.offset,
+    }
+    if args.kind:
+        arguments["kind"] = args.kind
+    if args.severity:
+        arguments["severity"] = args.severity
+    _print_json(REGISTRY.call(ctx, "list_findings", arguments))
+    return EXIT_OK
+
+
+def _findings_show(ctx: EngineContext, args: argparse.Namespace) -> int:
+    _print_json(
+        REGISTRY.call(ctx, "get_finding", {"map_id": args.map_id, "finding_id": args.finding_id})
+    )
+    return EXIT_OK
+
+
+def _findings_review(ctx: EngineContext, args: argparse.Namespace) -> int:
+    _print_json(
+        REGISTRY.call(
+            ctx,
+            "review_finding",
+            {
+                "map_id": args.map_id,
+                "finding_id": args.finding_id,
+                "reviewed": not args.undo,
+                "note": args.note,
+            },
+        )
+    )
+    return EXIT_OK
+
+
+def _findings_fix(ctx: EngineContext, args: argparse.Namespace) -> int:
+    _print_json(
+        REGISTRY.call(
+            ctx,
+            "apply_finding_fix",
+            {"map_id": args.map_id, "finding_id": args.finding_id, "fix": args.fix},
+        )
+    )
     return EXIT_OK
 
 

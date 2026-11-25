@@ -79,8 +79,14 @@ class DrapeStats:
 
 
 def abutment_points(graph: RoadGraph, profiles: Mapping[str, EdgeProfile]) -> F64:
-    """(k, 3) nodes where a bridge deck meets a graded road: x, y and the radius of the
-    deck end (the widest road there), inside which the abutment weight is 0."""
+    """(k, 3) points where the road must lie exactly on its profile: x, y and a radius
+    inside which the abutment weight is 0. These are the nodes where a bridge deck
+    meets a graded road (radius: the widest road there) and the points where a graded
+    road passes under a deck without meeting it (radius: the deck's half width plus
+    2 m, measured along the lower road at the crossing angle), so the headroom solved
+    in grading (``gradesep``) is the headroom drawn."""
+    from saearth.generate.crossings import find_crossings
+
     kinds: dict[str, set[str]] = {}
     width: dict[str, float] = {}
     for e in graph.edges:
@@ -91,9 +97,22 @@ def abutment_points(graph: RoadGraph, profiles: Mapping[str, EdgeProfile]) -> F6
             kinds.setdefault(n, set()).add(prof.kind)
             width[n] = max(width.get(n, 0.0), e.width_m)
     nodes = sorted(n for n, k in kinds.items() if "bridge" in k and "graded" in k)
-    if not nodes:
+    rows = [(graph.node(n).x, graph.node(n).y, width[n]) for n in nodes]
+    decks = sorted(eid for eid, p in profiles.items() if p.kind == "bridge")
+    if decks:
+        by_id = {e.id: e for e in graph.edges}
+        for c in find_crossings(graph, edges=decks):
+            if not c.b_is_edge:
+                continue
+            pa, pb = profiles.get(c.a), profiles.get(c.b)
+            if pa is None or pb is None or {pa.kind, pb.kind} != {"bridge", "graded"}:
+                continue
+            deck = by_id[c.a] if pa.kind == "bridge" else by_id[c.b]
+            s = max(math.sin(math.radians(c.angle_deg)), 0.25)
+            rows.append((c.x, c.y, (deck.width_m / 2.0 + 2.0) / s))
+    if not rows:
         return np.zeros((0, 3))
-    return np.array([(graph.node(n).x, graph.node(n).y, width[n]) for n in nodes], dtype=np.float64)
+    return np.array(rows, dtype=np.float64)
 
 
 def ramp_weight(x: F64, y: F64, abutments: F64, ramp_m: float = ABUTMENT_RAMP_M) -> F64:

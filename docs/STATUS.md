@@ -21,7 +21,8 @@ adjuster and no Sanny Builder, as:
   least as wide as the game's lanes, with bridge decks;
 - traffic and pedestrians following generated path files;
 - the Susquehanna and other water at measured levels, with carved beds;
-- 1287 buildings as extruded footprints with pitched roofs where they fit;
+- 1287 buildings as extruded footprints with pitched roofs where they fit (5558 with
+  `--buildings-source overture`, built but not yet seen in game: `spikes/15`);
 - about 7000 stock trees, street lamps, traffic lights and other street furniture;
   traffic stops at the lights on red.
 - ground surface types on the terrain collision, so the game scatters grass
@@ -43,10 +44,11 @@ the game, takes pictures and reports crashes.
 | Area | State |
 |---|---|
 | Engine core (`saearth`): recipe, library, stable IDs, override log, coordinates | Done, tested |
-| Front doors: CLI, JSON-RPC, MCP (library tools only) | Done, tested |
+| Front doors: CLI, JSON-RPC, MCP (library and findings tools) | Done, tested |
+| "Needs a look" list: findings with stable ids, review and fixes through the override log | Engine stage and functions done, tested; written by the spike build (`spikes/14`) |
 | Desktop app shell with Library screen | Runs; a stand-in for the designed UI |
 | Writers: DFF, COL, IMG, TXD, IDE, IPL, gta.dat, water.dat, minimal main.scm, path files | Done, tested; several proven in game |
-| Fetch stages: elevation (Copernicus), roads, water, buildings (OpenStreetMap) | Done; the OpenStreetMap ones are for development only |
+| Fetch stages: elevation (Copernicus), roads, water, buildings (OpenStreetMap; Overture) | Done; the OpenStreetMap ones are for development only; Overture buildings read by box from the release files (`spikes/15`) |
 | Generate stages: height grid, roads and grading, path nodes, water, buildings, props | Done, tested, proven in game |
 | Stock model catalogue | Built and tested; trees and street furniture are placed from it |
 | Runtime plugin: crash logging, unattended test mode, pool and frame-rate logging | Works on the dev machine |
@@ -65,7 +67,8 @@ the game, takes pictures and reports crashes.
   population would only ever be an optional setting.
 - Shops and interiors (spike 3 has not been run), missions, gang territory.
 - Editor, previews, suitability report.
-- The switch from Overpass to Overture and our own tag files (decision 0008).
+- The switch from Overpass to Overture and our own tag files (decision 0008); buildings
+  are done (`spikes/15`), roads, water and land use are not.
 - Linux has not been tried at all. CI has never run (nothing is pushed).
 
 ## Findings that changed the plan
@@ -97,9 +100,11 @@ Details and evidence are in the linked documents.
   The build leaves that one out. (`spikes/03`)
 - Fixed cameras above about 600 m photograph only sky. Unexplained.
 - Thin bright slivers show at some tile seams.
-- Two main roads cross water as causeways because the map data lacks a bridge tag;
-  45 buildings overlap a carriageway (43 at mapped widths). These belong on a "needs
-  a look" list that does not exist yet.
+- Two main roads (High Street, Hogan Boulevard) cross water as causeways because the
+  map data lacks a bridge tag; 45 buildings overlap a carriageway (43 at mapped
+  widths). Both are now on the "needs a look" list (`findings.json`, 189 entries for
+  Lock Haven, `saearth findings list` and the MCP tools), each with fixes that are
+  override-log edits; nothing is fixed automatically. (`spikes/14`)
 - Widening roads to the game's lanes makes close carriageways overlap (unconnected
   pairs 195 to 533, crossings included); split one-way pairs a few metres apart need
   a rule. (`spikes/10`)
@@ -116,7 +121,10 @@ Details and evidence are in the linked documents.
   midpoint. A shorter stop link is untried. (`spikes/08-traffic-lights.md`)
 - Fifteen small water pieces were dropped to stay inside the stock water limit.
 - Coverage of buildings in OpenStreetMap is thin for Lock Haven, and no building has a
-  mapped height.
+  mapped height. Overture adds 4271 Microsoft footprints (the owner's missing
+  neighbourhoods south of North Fairview Street and towards Flemington); Overture has
+  no mapped heights either, and Microsoft's are low, so they only raise the class rule
+  (`spikes/15`). The default source switches after an in-game check.
 
 ### Reported by the owner after the first play session (2026-11-24)
 
@@ -144,11 +152,42 @@ Details and evidence are in the linked documents.
 - Hills turn transparent for a moment where nearby terrain and its distant stand-in
   hand over. Distant tree crowns are plainly triangles.
 - Each respawn moves the clock on 12 hours (stock behaviour, confirmed in game).
-- For play-testing, the plugin now has teleport (F7/F6) and report (F8) keys
-  (`plugin/README.md`).
+- For play-testing, the plugin now has teleport (F7/F6), report (F8) and "what is
+  ahead" (F9) keys (`plugin/README.md`).
 - Zones, parked vehicles and the airfield were added after this session and checked
   unattended in game (`spikes/12-zones-parked-airfield.md`). Car parks are still drawn
   as grass; a paved surface for them is next.
+
+### Reported by the owner after the second play session (2026-11-24, 58 reports)
+
+- **Invisible walls** (42 of the 58 reports). Cause, proven with the game's own line
+  test: zero-area faces in the draped road surface's collision. The game turns such a
+  face into an endless north-south plane across its whole 250 m tile (our tiles have no
+  face groups). Fixed in the collision writer, which now leaves zero-area faces out
+  (1513 in this build); after the rebuild no line test at any report spot hits a wall.
+  (`spikes/13-invisible-walls.md`)
+- **Falling through the ground** was the map edge: past +-3000 there is no collision and
+  a vehicle drops about 40 m into an invisible sea at z 0 (air meter shown). The
+  motorway runs straight off the map at both ends, so normal highway driving gets there. How the
+  edge should be guarded is the owner's choice; options are listed in spike 13.
+- A vertical line exactly on a tile seam found no ground (spike 11's puzzle): the game
+  treats a collision box as open at its faces. Collision boxes are now padded by 5 cm;
+  seam lines find the ground. The player never fell through a seam, and the motorway
+  has no holes.
+- Bumpy roads (3 reports): hillside roads whose draped surface steps 0.2 to 0.5 m and
+  tilts up to 0.9 m across the carriageway. Measured, not fixed (spike 13).
+- **The highway "bridge" that was a jank intersection** (reports 28 and 29): South
+  Hanna Street ran into the slab of the Appalachian Throughway decks (-0.24 and 0.59 m
+  of free height). The bridge had not been flattened. Every deck was a straight line
+  between ground-level ends, and 19 of 25 deck crossings over roads and paths had
+  under 2.8 m. Decks now get 5 m headroom over roads and railways (2.5 m over paths),
+  on ramps of at most 4 to 8% and graded embankments (36 crossings, all solved).
+  Railways and drains are loaded as lines and count as beneath a bridge, so the two
+  70 m motorway bridges over the railway are decks again. Built and measured, **not
+  yet seen in game**; shot list in `spikes/14-bridges-and-findings.md`.
+- The plugin has a new F9 key: a report plus the game's line test straight ahead, with
+  the model hit and whether it is drawn, on screen and in the reports file; and test
+  commands `rays`, `near`, `vscan`, `push`, `ahead` (`plugin/README.md`).
 
 ## Decisions made
 
@@ -181,6 +220,21 @@ on the map-data licence before any release. The name is settled (decision 0009).
   not only for Cork. A suitability report should warn about them before a build. See
   `research/road-width-and-markings.md`.
 - A dense big-city district as a stress test of object, path and draw-distance limits.
+
+## Notes from the owner (2026-11-25)
+
+- The current Lock Haven map is not a durable artifact. Once the tool generates a
+  world well enough, the owner will re-centre the area by hand and regenerate. Do not
+  depend on this particular build.
+- Map edge: nothing is solid past the boundary and the motorway runs off it. How the
+  tool guards the edge is undecided; probably several user-selectable ways (solid
+  ground past the edge, roadblocks and barriers, a natural edge, a soft turn-back,
+  water). See `spikes/13-invisible-walls.md`.
+- Missing buildings can also be filled by an AI agent over MCP comparing the map with
+  aerial imagery, as saved edits the user reviews. Check imagery terms first (NAIP is
+  public domain in the US; some providers forbid tracing).
+- The in-game radar and map still show stock San Andreas; drawing them from our data
+  is wanted soon, with ground and road textures.
 
 ## The owner's vision for later stages (2026-11-24)
 

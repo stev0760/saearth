@@ -573,6 +573,10 @@ class ParkingPlan:
     peak_within: tuple[int, float, float, float]
     """(generators, x, y, radius): the most within the budget radius of a generator."""
     notes: tuple[str, ...] = ()
+    emptied: tuple[tuple[str, float, float, int], ...] = ()
+    """(source id, x, y, accepted) for sites that had generators accepted by the
+    keep-out and spacing tests but lost them all to the budget; x, y is the mean of
+    the accepted spots."""
 
     def counts(self, by: str = "rule") -> dict[str, int]:
         out: dict[str, int] = {}
@@ -1903,6 +1907,20 @@ def decide_parking(
     for c in accepted:
         before[c.rule] = before.get(c.rule, 0) + 1
     kept_cands = _thin(accepted, budget, ctx)
+    kept_sources = {c.source for c in kept_cands}
+    by_source: dict[str, list[tuple[float, float]]] = {}
+    for c in accepted:
+        if c.source not in kept_sources:
+            by_source.setdefault(c.source, []).append((c.x, c.y))
+    emptied = tuple(
+        (
+            src,
+            round(math.fsum(x for x, _ in pts) / len(pts), 3),
+            round(math.fsum(y for _, y in pts) / len(pts), 3),
+            len(pts),
+        )
+        for src, pts in sorted(by_source.items())
+    )
     gens = sorted(
         (
             VehicleGenerator(
@@ -1943,4 +1961,5 @@ def decide_parking(
         rejected=dict(sorted(ctx.rejected.items())),
         peak_within=_peak(gens, budget.radius_m),
         notes=tuple(notes),
+        emptied=emptied,
     )

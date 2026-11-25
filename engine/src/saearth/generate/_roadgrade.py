@@ -43,12 +43,15 @@ import itertools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
 from saearth.model.roadgraph import RoadEdge, RoadGraph
+
+if TYPE_CHECKING:
+    from saearth.generate.gradesep import Separation, SeparationResult
 
 F64 = NDArray[np.float64]
 
@@ -131,6 +134,8 @@ class GradeResult:
     lift_m: float | None = None
     max_sink_m: float = 0.0
     sunk_cells: int = 0
+    separations: tuple[SeparationResult, ...] = ()
+    """Grade separations solved in the profiles (``saearth.generate.gradesep``)."""
 
     @property
     def max_change_m(self) -> float:
@@ -328,6 +333,8 @@ def grade(
     *,
     cover_cells: bool = True,
     separate_dz_m: float | None = SEPARATE_DZ_M,
+    separations: Sequence[Separation] = (),
+    lower_lift: float | None = None,
 ) -> GradeResult:
     h0 = np.asarray(heights, dtype=np.float64)
     if h0.ndim != 2 or h0.shape[0] < 2 or h0.shape[1] < 2:
@@ -377,6 +384,32 @@ def grade(
         kind: ProfileKind = "tunnel" if e.tunnel else "bridge"
         profiles[eid] = EdgeProfile(eid, xy, s, z0 + (z1 - z0) * (s / s[-1]), kind)
 
+    # 3b. Grade separations: decks lifted (or roads beneath lowered) to their headroom,
+    # with ramps along the network; the grid below then builds the embankments.
+    solved: tuple[SeparationResult, ...] = ()
+    if separations:
+        from saearth.generate._roaddrape import DRAPE_LIFT_M
+        from saearth.generate._roadmesh import DECK_DEPTH_M
+        from saearth.generate.gradesep import solve_separations
+
+        def ground(x: float, y: float) -> float:
+            return float(sample_bilinear(h0, spec, np.array([x]), np.array([y]))[0])
+
+        new_z, solved = solve_separations(
+            graph,
+            {eid: (p.xy, p.s, p.z) for eid, p in profiles.items()},
+            separations,
+            ground,
+            lift=DRAPE_LIFT_M if lower_lift is None else lower_lift,
+            deck_depth=DECK_DEPTH_M,
+        )
+        for eid in sorted(profiles):
+            p = profiles[eid]
+            profiles[eid] = EdgeProfile(eid, p.xy, p.s, new_z[eid], p.kind)
+            e = vehicle[eid]
+            node_z[e.start] = float(new_z[eid][0])
+            node_z[e.end] = float(new_z[eid][-1])
+
     # 4. The grid.
     new = _grade_grid(h0, spec, graded, structures, profiles, widen, separate_dz_m)
     diff = new - h0
@@ -391,6 +424,7 @@ def grade(
         changed_cells=int(np.count_nonzero(diff)),
         spacing=float(spacing),
         origin=(float(origin[0]), float(origin[1])),
+        separations=solved,
     )
 
 

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from rwfury import Col, Dff, Img
 
-from saearth.writers.col import build_col_model, write_col
+from saearth.writers.col import build_col_model, degenerate_faces, write_col
 from saearth.writers.dff import RW_VERSION_3_6_0_3, write_dff
 from saearth.writers.mesh import Material, TriMesh
 
@@ -155,10 +155,16 @@ def test_stock_col_survives_our_writer(gta3: Any, tmp_path: Path) -> None:
         out = tmp_path / "x.col"
         write_col(mesh, out, model_name="sae_check", materials=materials)
         (back,) = Col.from_file(str(out)).models
+        # Our writer leaves out zero-area faces (stock models have a few; their face
+        # groups keep the game's plane for such a face local, ours would not).
+        zero = set(degenerate_faces(mesh))
+        kept = [f for k, f in enumerate(model.faces) if k not in zero]
+        used = sorted({i for f in kept for i in (f.a, f.b, f.c)})
+        remap = {old: new for new, old in enumerate(used)}
         assert [(f.a, f.b, f.c, f.material) for f in back.faces] == [
-            (f.a, f.b, f.c, f.material) for f in model.faces
+            (remap[f.a], remap[f.b], remap[f.c], f.material) for f in kept
         ]
-        assert back.vertices == model.vertices
+        assert back.vertices == [model.vertices[i] for i in used]
         ours = build_col_model(mesh, model_name="sae_check", materials=materials).bounds
         for v in model.vertices:
             assert all(ours.min[k] <= v[k] <= ours.max[k] for k in range(3))

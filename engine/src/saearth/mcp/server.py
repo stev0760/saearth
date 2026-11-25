@@ -31,6 +31,8 @@ TOOL_NAMES = (
     "move_service_spot",
     "add_service_spot",
     "clear_service_choice",
+    "get_world_map",
+    "list_map_markers",
 )
 
 INSTRUCTIONS = (
@@ -41,7 +43,9 @@ INSTRUCTIONS = (
     "effect at the next build. The service tools list candidate spots for the stock game "
     "services (shops, garages, safe houses, respawn points), the default picks, and record "
     "the user's choices in the override log; scan_service_spots reads only cached map data "
-    "unless allow_network is true."
+    "unless allow_network is true. get_world_map draws the map as a PNG file from cached data "
+    "and returns its path and extent; list_map_markers lists what sits on it (service spots, "
+    "teleport places, respawn points, findings) in the same map metres."
 )
 
 

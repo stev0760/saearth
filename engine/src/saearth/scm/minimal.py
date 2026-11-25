@@ -22,6 +22,7 @@ offsets. Arguments are tagged: 01 int32, 02 global variable, 04 int8, 05 int16,
 
 from __future__ import annotations
 
+import re
 import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -394,3 +395,23 @@ def write_minimal_scm(
     Path(path).write_bytes(
         build_minimal_scm(start, hospitals, police, unlock_cities, zone_population, car_generators)
     )
+
+
+_RESTART_RE = re.compile(
+    rb"([\x6c\x6d])\x01\x06(.{4})\x06(.{4})\x06(.{4})\x06(.{4})\x04(.)", re.DOTALL
+)
+
+
+def read_restart_points(scm: bytes) -> dict[str, list[RestartPoint]]:
+    """The hospital and police restart points of a main.scm written by
+    ``build_minimal_scm``, in script order, as ``{"hospital": [...], "police": [...]}``.
+
+    It looks for the exact argument layout this module writes (four floats and a small
+    town number after opcode 016C or 016D), so it is meant for our own scripts, not for
+    decompiling arbitrary ones."""
+    out: dict[str, list[RestartPoint]] = {"hospital": [], "police": []}
+    for m in _RESTART_RE.finditer(scm):
+        x, y, z, heading = (struct.unpack("<f", m.group(k))[0] for k in (2, 3, 4, 5))
+        kind = "hospital" if m.group(1)[0] == OP_ADD_HOSPITAL_RESTART & 0xFF else "police"
+        out[kind].append((float(x), float(y), float(z), float(heading)))
+    return out

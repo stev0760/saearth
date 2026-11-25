@@ -3,6 +3,7 @@
   // the selected (or drafted) area.
   import { onMount } from "svelte";
   import AreaMap from "$lib/AreaMap.svelte";
+  import WorldMap from "$lib/WorldMap.svelte";
   import { EngineClient, resolveEngineUrl } from "$lib/engine";
   import type { Area, AreaOverlay, MapSummary, Ping } from "$lib/types";
 
@@ -21,6 +22,8 @@
   let creating = $state(false);
 
   let overlay = $state<AreaOverlay | null>(null);
+  // The map whose world map is open, or null for the library screen.
+  let worldMapId = $state<string | null>(null);
 
   let selected = $derived(maps.find((m) => m.map_id === selectedId) ?? null);
 
@@ -136,6 +139,16 @@
     `${Math.abs(value).toFixed(4)}° ${value >= 0 ? positive : negative}`;
 </script>
 
+{#if engine && worldMapId}
+  <div class="full">
+    <WorldMap
+      {engine}
+      mapId={worldMapId}
+      mapName={maps.find((m) => m.map_id === worldMapId)?.recipe.name ?? worldMapId}
+      onBack={() => (worldMapId = null)}
+    />
+  </div>
+{:else}
 <div class="shell">
   <header>
     <h1>SAndbox Earth</h1>
@@ -186,6 +199,10 @@
       </ul>
     {/if}
 
+    {#if selected && !drafting && status === "ready"}
+      <button onclick={() => (worldMapId = selected.map_id)}>Open world map</button>
+    {/if}
+
     {#if drafting && status === "ready"}
       <form onsubmit={create}>
         <h3>New map</h3>
@@ -229,8 +246,12 @@
     <AreaMap {overlay} onPick={drafting ? pick : null} />
   </main>
 </div>
+{/if}
 
 <style>
+  .full {
+    height: 100vh;
+  }
   .shell {
     display: grid;
     grid-template: "header header" auto "aside main" minmax(0, 1fr) / 320px minmax(0, 1fr);

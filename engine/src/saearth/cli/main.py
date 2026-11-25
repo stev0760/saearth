@@ -147,6 +147,19 @@ def _build_parser() -> argparse.ArgumentParser:
     s_clear.add_argument("spot_id")
     s_clear.set_defaults(handler=_services_clear)
 
+    world = commands.add_parser("worldmap", help="the map picture and what sits on it")
+    w_commands = world.add_subparsers(title="worldmap commands", metavar="<action>", required=True)
+    w_pic = w_commands.add_parser("picture", help="draw (or reuse) the map picture, print its path")
+    w_pic.add_argument("map_id")
+    w_pic.add_argument("--size", type=int, choices=(512, 1024, 2048), default=1024)
+    w_pic.set_defaults(handler=_worldmap_picture)
+    w_marks = w_commands.add_parser("markers", help="marker layers: service spots, places, ...")
+    w_marks.add_argument("map_id")
+    w_marks.add_argument(
+        "--layer", action="append", dest="layers", help="only this layer (repeatable)"
+    )
+    w_marks.set_defaults(handler=_worldmap_markers)
+
     mcp = commands.add_parser("mcp", help="run the MCP server over stdio")
     mcp.add_argument("--read-only", action="store_true", help="expose only read-only tools")
     mcp.set_defaults(handler=_mcp)
@@ -315,6 +328,19 @@ def _services_add(ctx: EngineContext, args: argparse.Namespace) -> int:
 def _services_clear(ctx: EngineContext, args: argparse.Namespace) -> int:
     arguments = {"map_id": args.map_id, "spot_id": args.spot_id}
     _print_json(REGISTRY.call(ctx, "clear_service_choice", arguments))
+    return EXIT_OK
+
+
+def _worldmap_picture(ctx: EngineContext, args: argparse.Namespace) -> int:
+    _print_json(REGISTRY.call(ctx, "get_world_map", {"map_id": args.map_id, "size": args.size}))
+    return EXIT_OK
+
+
+def _worldmap_markers(ctx: EngineContext, args: argparse.Namespace) -> int:
+    arguments: dict[str, Any] = {"map_id": args.map_id}
+    if args.layers:
+        arguments["layers"] = args.layers
+    _print_json(REGISTRY.call(ctx, "list_map_markers", arguments))
     return EXIT_OK
 
 

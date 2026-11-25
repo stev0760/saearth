@@ -23,6 +23,7 @@ import json
 import os
 import tempfile
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -157,6 +158,40 @@ def _selection(entry: MapEntry, layer: _Layer) -> Selection:
         layer.area_km2,
         layer.building_count,
         _overrides(entry),
+    )
+
+
+@dataclass(frozen=True)
+class ServiceState:
+    """A scanned map's service spots as other engine functions (the map markers) need
+    them: every candidate, the selection with the hand choices applied, and the
+    replayed hand choices by spot id."""
+
+    labels: dict[str, str]
+    """Service id -> label, in priority order."""
+    candidates: dict[str, tuple[Candidate, ...]]
+    selection: Selection
+    overrides: dict[str, dict[str, Any]]
+
+
+def service_state(entry: MapEntry) -> ServiceState:
+    """Read the map's candidate layer and apply the override log. Raises
+    ``EngineError`` (NOT_FOUND) when the map has not been scanned yet."""
+    layer = _load(entry)
+    overrides = _overrides(entry)
+    selection = select_spots(
+        layer.services,
+        layer.candidates,
+        layer.scale,
+        layer.area_km2,
+        layer.building_count,
+        overrides,
+    )
+    return ServiceState(
+        {s.id: s.label for s in sorted(layer.services, key=lambda s: s.order)},
+        layer.candidates,
+        selection,
+        overrides,
     )
 
 

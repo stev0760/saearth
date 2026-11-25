@@ -113,6 +113,9 @@ class MapLayers:
     """Ground ``Surface`` per cell, row 0 at the south edge (as ``generate.surfaces``)."""
     cell_spacing: float = 12.5
     water_rings: Sequence[Sequence[F64]] = ()
+    water_lines: Sequence[tuple[F64, float]] = ()
+    """Streams and other waterways mapped as centre lines: (points (n, 2) metres, width
+    in metres), drawn in the water colour at least ``road_min_px / 2`` wide."""
     paved_rings: Sequence[Sequence[F64]] = ()
     building_rings: Sequence[Sequence[F64]] = ()
     building_colours: Sequence[Rgb] = ()
@@ -216,6 +219,11 @@ def render_map(layers: MapLayers, size: int = GRID * TILE_PX, style: RadarStyle 
     for rings in layers.water_rings:
         _fill(img, rings, style.water, layers.extent)
     metres_per_px = (hi - lo) / size
+    for pts, width in layers.water_lines:
+        line = np.asarray(pts, dtype=np.float64)[:, :2]
+        if len(line) >= 2:
+            half = max(width / metres_per_px, style.road_min_px / 2) / 2
+            _line(img, line, half, style.water, layers.extent)
     for rail in sorted(layers.rails, key=lambda r: r.main):
         pts = np.asarray(rail.points, dtype=np.float64)[:, :2]
         _rail(img, pts, rail.main, style, layers.extent)

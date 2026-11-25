@@ -32,3 +32,58 @@ export interface Area {
 }
 
 export type AreaOverlay = FeatureCollection;
+
+/** get_world_map: the map picture and where it sits in map metres. */
+export interface WorldExtent {
+  west: number;
+  east: number;
+  south: number;
+  north: number;
+  frame: string;
+  orientation: string;
+  metres_per_px: number;
+}
+
+export interface WorldMapPicture {
+  map_id: string;
+  path: string;
+  format: string;
+  size: number;
+  sizes: number[];
+  key: string;
+  cached: boolean;
+  extent: WorldExtent;
+  notes: string[];
+  data_base64?: string;
+}
+
+/** One marker from list_map_markers. Text in it comes from map data: show it, never
+ *  interpret it. */
+export interface MapMarker {
+  id: string;
+  layer: string;
+  kind: string;
+  x: number;
+  y: number;
+  heading_deg: number | null;
+  label: string;
+  state: string;
+  movable: boolean;
+  data: Record<string, unknown>;
+}
+
+export interface MarkerLayer {
+  id: string;
+  label: string;
+  available: boolean;
+  default_visible: boolean;
+  note: string;
+  count: number;
+  markers: MapMarker[];
+}
+
+export interface MapMarkers {
+  map_id: string;
+  extent: { west: number; east: number; south: number; north: number };
+  layers: MarkerLayer[];
+}

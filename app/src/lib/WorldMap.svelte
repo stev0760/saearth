@@ -5,9 +5,25 @@
   // arrow per spot; the selected one has a rotate handle and a heading field); every
   // change is an engine call that lands in the map's override log. The UI writes no
   // files. Headings are game headings: 0 faces north, counter-clockwise (poi_doors).
+  // The map is drawn on a canvas (lib/mapcanvas.ts): the picture when zoomed out, the
+  // vector shapes (get_map_shapes, loaded per 500 m tile) when zoomed in.
   import { onMount } from "svelte";
   import type { EngineClient } from "$lib/engine";
-  import type { MapMarker, MapMarkers, MarkerLayer, WorldMapPicture } from "$lib/types";
+  import {
+    drawMap,
+    prepareTile,
+    shapeMix,
+    visibleTiles,
+    type PreparedTile,
+  } from "$lib/mapcanvas";
+  import type {
+    MapMarker,
+    MapMarkers,
+    MapShapes,
+    MarkerLayer,
+    ShapeStyle,
+    WorldMapPicture,
+  } from "$lib/types";
 
   interface Props {
     engine: EngineClient;
@@ -23,11 +39,22 @@
   const DRAG_THRESHOLD_PX = 4;
   const SNAP_DEG = 15;
   const STREET_SNAP_DEG = 8;
-  const ARROW_PX = 16;
-  const HANDLE_PX = 42;
+  const ARROW_MIN_PX = 20;
+  const ARROW_MAX_PX = 34;
+  const HANDLE_PX = 52;
+  const FINEST_M_PER_PX = 0.05; // the closest zoom: one screen pixel is 5 cm
 
   let picture = $state<WorldMapPicture | null>(null);
-  let pictureUrl = $state<string | null>(null);
+  let fullImage = $state<HTMLImageElement | null>(null);
+  let groundImage = $state<HTMLImageElement | null>(null);
+  // Vector shapes: prepared tiles by "col_row", and the ones being fetched.
+  let shapeStyle = $state<ShapeStyle | null>(null);
+  let tileM = 500;
+  const tiles = new Map<string, PreparedTile>();
+  const pendingTiles = new Set<string>();
+  let tilesVersion = $state(0);
+  let canvas = $state<HTMLCanvasElement | null>(null);
+  let drawMs = $state(0);
   let layers = $state<MarkerLayer[]>([]);
   let visible = $state<Record<string, boolean>>({});
   let selectedId = $state<string | null>(null);
@@ -69,32 +96,115 @@
     headingInput = h === null ? "" : String(Math.round(h * 10) / 10);
   });
 
+  const urls: string[] = [];
+
   onMount(() => {
     load();
     return () => {
-      if (pictureUrl) URL.revokeObjectURL(pictureUrl);
+      for (const url of urls) URL.revokeObjectURL(url);
     };
   });
+
+  async function fetchPicture(kind: "full" | "ground"): Promise<[WorldMapPicture, HTMLImageElement]> {
+    const pic = await engine.call<WorldMapPicture>(
+      "get_world_map",
+      { map_id: mapId, size: PICTURE_SIZE, include_data: true, kind },
+      (_fraction, message) => (loading = `Drawing the map: ${message}`),
+    );
+    const bytes = Uint8Array.from(atob(pic.data_base64 ?? ""), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: pic.format }));
+    urls.push(url);
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return [{ ...pic, data_base64: undefined }, image];
+  }
 
   async function load() {
     error = "";
     try {
-      const pic = await engine.call<WorldMapPicture>(
-        "get_world_map",
-        { map_id: mapId, size: PICTURE_SIZE, include_data: true },
-        (_fraction, message) => (loading = `Drawing the map: ${message}`),
-      );
-      const bytes = Uint8Array.from(atob(pic.data_base64 ?? ""), (c) => c.charCodeAt(0));
-      pictureUrl = URL.createObjectURL(new Blob([bytes], { type: pic.format }));
-      picture = { ...pic, data_base64: undefined };
-      await refreshMarkers();
+      const [pic, image] = await fetchPicture("full");
+      picture = pic;
+      fullImage = image;
       fit();
       loading = "";
+      await refreshMarkers();
+      groundImage = (await fetchPicture("ground"))[1];
     } catch (e) {
       loading = "";
       error = e instanceof Error ? e.message : String(e);
     }
   }
+
+  // Fetch the shape tiles the view needs once the shapes start to show. One call per
+  // tile (the engine returns at most 9 per call); the box is the tile shrunk by 1 m.
+  function loadTiles(wanted: Array<[number, number]>) {
+    if (!picture) return;
+    const { west, south } = picture.extent;
+    for (const [c, r] of wanted) {
+      const key = `${c}_${r}`;
+      if (tiles.has(key) || pendingTiles.has(key)) continue;
+      pendingTiles.add(key);
+      const w = west + c * tileM;
+      const s = south + r * tileM;
+      engine
+        .call<MapShapes>("get_map_shapes", {
+          map_id: mapId,
+          west: w + 1,
+          south: s + 1,
+          east: w + tileM - 1,
+          north: s + tileM - 1,
+        })
+        .then((result) => {
+          shapeStyle = result.style;
+          tileM = result.tile_m;
+          for (const tile of result.tiles) tiles.set(`${tile.col}_${tile.row}`, prepareTile(tile));
+          tilesVersion++;
+        })
+        .catch((e) => (error = e instanceof Error ? e.message : String(e)))
+        .finally(() => pendingTiles.delete(key));
+    }
+  }
+
+  // Redraw on the next frame whenever the view or what it shows changes.
+  let frameRequest = 0;
+  $effect(() => {
+    const view = { tx, ty, scale, width, height, dpr: window.devicePixelRatio || 1 };
+    const pic = picture;
+    const full = fullImage;
+    const groundImg = groundImage;
+    void tilesVersion;
+    const style = shapeStyle;
+    if (!canvas || !pic || !view.width || !view.height) return;
+    const frame = {
+      west: pic.extent.west,
+      north: pic.extent.north,
+      metresPerPx: pic.extent.metres_per_px,
+      pictureSize: pic.size,
+    };
+    const showing = shapeMix(view.scale) > 0;
+    const side = Math.ceil((pic.extent.east - pic.extent.west) / tileM - 1e-9);
+    const wanted = showing ? visibleTiles(view, frame, tileM, side) : [];
+    if (showing) loadTiles(wanted);
+    cancelAnimationFrame(frameRequest);
+    frameRequest = requestAnimationFrame(() => {
+      const target = canvas;
+      if (!target) return;
+      const w = Math.round(view.width * view.dpr);
+      const h = Math.round(view.height * view.dpr);
+      if (target.width !== w) target.width = w;
+      if (target.height !== h) target.height = h;
+      const ctx = target.getContext("2d");
+      if (!ctx) return;
+      const started = performance.now();
+      const ready = wanted.map(([c, r]) => tiles.get(`${c}_${r}`)).filter((t) => t !== undefined);
+      // Until the first tile arrives the shapes have no style: the picture is drawn.
+      drawMap(ctx, view, frame, full, groundImg, ready, style ?? null);
+      drawMs = performance.now() - started;
+      target.dataset.drawMs = drawMs.toFixed(2);
+      target.dataset.tiles = String(ready.length);
+    });
+  });
 
   async function refreshMarkers() {
     const result = await engine.call<MapMarkers>("list_map_markers", { map_id: mapId });
@@ -133,16 +243,35 @@
     const cx = event.clientX - rect.left;
     const cy = event.clientY - rect.top;
     const minScale = (Math.min(width, height) / picture.size) * 0.5;
-    const next = Math.min(Math.max(scale * Math.exp(-event.deltaY * 0.0015), minScale), 8);
+    const next = Math.min(Math.max(scale * Math.exp(-event.deltaY * 0.0015), minScale), maxScale());
     tx = cx - ((cx - tx) * next) / scale;
     ty = cy - ((cy - ty) * next) / scale;
     scale = next;
   }
 
+  /** The closest zoom: one screen pixel is FINEST_M_PER_PX of world. */
+  function maxScale(): number {
+    return picture ? picture.extent.metres_per_px / FINEST_M_PER_PX : 8;
+  }
+
+  /** Metres of world per screen pixel at the current zoom. */
+  let metresPerScreenPx = $derived(picture ? picture.extent.metres_per_px / scale : 0);
+
+  /** Door arrows grow a little with zoom, up to a cap. */
+  let arrowPx = $derived.by(() => {
+    if (!picture || !width || !height) return ARROW_MIN_PX;
+    const fitScale = Math.min(width, height) / picture.size;
+    const grow = 4 * Math.log2(Math.max(scale / fitScale, 1));
+    return Math.min(ARROW_MIN_PX + grow, ARROW_MAX_PX);
+  });
+
+  /** The rotate handle sits past the selected door arrow's tip. */
+  let handlePx = $derived(Math.max(HANDLE_PX, arrowPx + 26));
+
   function zoomBy(factor: number) {
     const cx = width / 2;
     const cy = height / 2;
-    const next = Math.min(Math.max(scale * factor, 0.05), 8);
+    const next = Math.min(Math.max(scale * factor, 0.05), maxScale());
     tx = cx - ((cx - tx) * next) / scale;
     ty = cy - ((cy - ty) * next) / scale;
     scale = next;
@@ -291,16 +420,19 @@
   function arrowPoints(sx: number, sy: number, heading: number, length: number): string {
     const [dx, dy] = screenDir(heading);
     const [nx, ny] = [-dy, dx];
+    const head = Math.max(9, length * 0.45);
+    const half = Math.max(6, length * 0.3);
+    const shaft = 2.5;
     const tip = [sx + dx * length, sy + dy * length];
-    const base = [sx + dx * (length - 7), sy + dy * (length - 7)];
+    const base = [sx + dx * (length - head), sy + dy * (length - head)];
     return [
-      `${sx + nx * 1.5},${sy + ny * 1.5}`,
-      `${base[0] + nx * 1.5},${base[1] + ny * 1.5}`,
-      `${base[0] + nx * 4.5},${base[1] + ny * 4.5}`,
+      `${sx + nx * shaft},${sy + ny * shaft}`,
+      `${base[0] + nx * shaft},${base[1] + ny * shaft}`,
+      `${base[0] + nx * half},${base[1] + ny * half}`,
       `${tip[0]},${tip[1]}`,
-      `${base[0] - nx * 4.5},${base[1] - ny * 4.5}`,
-      `${base[0] - nx * 1.5},${base[1] - ny * 1.5}`,
-      `${sx - nx * 1.5},${sy - ny * 1.5}`,
+      `${base[0] - nx * half},${base[1] - ny * half}`,
+      `${base[0] - nx * shaft},${base[1] - ny * shaft}`,
+      `${sx - nx * shaft},${sy - ny * shaft}`,
     ].join(" ");
   }
 
@@ -404,25 +536,31 @@
     role="application"
     aria-label="World map"
   >
-    {#if picture && pictureUrl}
-      <img
-        src={pictureUrl}
-        alt="Map of {mapName}"
-        draggable="false"
-        style:width="{picture.size}px"
-        style:height="{picture.size}px"
-        style:transform="translate({tx}px, {ty}px) scale({scale})"
-      />
+    <canvas
+      bind:this={canvas}
+      class="map"
+      style:width="{width}px"
+      style:height="{height}px"
+      aria-label="Map of {mapName}"
+    ></canvas>
+    {#if picture}
       <svg class="doors" width={width} height={height} aria-hidden="true">
         {#each shown as marker (marker.id)}
           {@const h = isService(marker) ? headingOf(marker) : null}
           {#if h !== null}
             {@const [x, y] = position(marker)}
             {@const [sx, sy] = toScreen(x, y)}
+            {@const points = arrowPoints(
+              sx,
+              sy,
+              h,
+              marker.id === selectedId ? arrowPx + 10 : arrowPx,
+            )}
+            <polygon class="door-halo" {points} />
             <polygon
               class="door {marker.layer}"
               class:selected={marker.id === selectedId}
-              points={arrowPoints(sx, sy, h, marker.id === selectedId ? ARROW_PX + 6 : ARROW_PX)}
+              {points}
             />
           {/if}
         {/each}
@@ -448,12 +586,12 @@
         {@const [sx, sy] = toScreen(x, y)}
         {@const [dx, dy] = screenDir(headingOf(selected) ?? 0)}
         <svg class="handle-line" width={width} height={height} aria-hidden="true">
-          <line x1={sx} y1={sy} x2={sx + dx * HANDLE_PX} y2={sy + dy * HANDLE_PX} />
+          <line x1={sx} y1={sy} x2={sx + dx * handlePx} y2={sy + dy * handlePx} />
         </svg>
         <button
           class="handle"
-          style:left="{sx + dx * HANDLE_PX}px"
-          style:top="{sy + dy * HANDLE_PX}px"
+          style:left="{sx + dx * handlePx}px"
+          style:top="{sy + dy * handlePx}px"
           title="Turn the door: drag (snaps to 15 degrees and to the street; Shift turns freely)"
           aria-label="Turn the door"
           onpointerdown={(e) => onHandleDown(e, selected)}
@@ -461,6 +599,16 @@
           onpointerup={(e) => onHandleUp(e, selected)}
         ></button>
       {/if}
+      {#if selected && visible[selected.layer]}
+        {@const [x, y] = position(selected)}
+        {@const [sx, sy] = toScreen(x, y)}
+        <span class="tag" style:left="{sx + 16}px" style:top="{sy - 36}px">{selected.label}</span>
+      {/if}
+      <span class="scale">
+        {metresPerScreenPx >= 1
+          ? `${metresPerScreenPx.toFixed(1)} m`
+          : `${(metresPerScreenPx * 100).toFixed(0)} cm`} per pixel
+      </span>
     {/if}
     {#if loading}<p class="overlay">{loading}</p>{/if}
   </div>
@@ -674,12 +822,35 @@
     touch-action: none;
     user-select: none;
   }
-  .viewport img {
+  .map {
     position: absolute;
     left: 0;
     top: 0;
-    transform-origin: 0 0;
-    image-rendering: auto;
+    pointer-events: none;
+  }
+  .tag {
+    position: absolute;
+    z-index: 6;
+    max-width: 260px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: rgb(17 21 26 / 0.88);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+  .scale {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgb(17 21 26 / 0.75);
+    font: 12px var(--mono);
     pointer-events: none;
   }
   .doors,
@@ -689,16 +860,23 @@
     top: 0;
     pointer-events: none;
   }
+  .door-halo {
+    fill: none;
+    stroke: #fff;
+    stroke-width: 5;
+    stroke-linejoin: round;
+  }
   .door {
     fill: var(--accent);
-    stroke: #1b1f24;
-    stroke-width: 1;
+    stroke: #111;
+    stroke-width: 2;
+    stroke-linejoin: round;
   }
   .door.service_candidates {
     fill: #c9ced6;
   }
   .door.selected {
-    fill: #fff;
+    stroke-width: 2.5;
   }
   .handle-line {
     z-index: 4;
@@ -742,22 +920,23 @@
   }
   .marker {
     position: absolute;
-    width: 12px;
-    height: 12px;
-    margin: -6px 0 0 -6px;
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
     padding: 0;
-    border: 2px solid #1b1f24;
+    border: 2.5px solid #111;
     border-radius: 50%;
     background: var(--accent);
+    box-shadow: 0 0 0 1.5px #fff;
     cursor: pointer;
   }
   .marker:hover:not(:disabled) {
     border-color: #fff;
   }
   .marker.selected {
-    width: 18px;
-    height: 18px;
-    margin: -9px 0 0 -9px;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
     border-color: #fff;
     box-shadow: 0 0 0 3px rgb(242 163 58 / 0.45);
     z-index: 2;
@@ -776,10 +955,11 @@
     background: #c9ced6;
   }
   .marker.service_candidates {
-    width: 9px;
-    height: 9px;
-    margin: -4.5px 0 0 -4.5px;
-    border-width: 1px;
+    width: 11px;
+    height: 11px;
+    margin: -5.5px 0 0 -5.5px;
+    border-width: 1.5px;
+    box-shadow: none;
     opacity: 0.85;
   }
   /* Picked spots and places draw above the many candidates and findings. */
@@ -815,9 +995,11 @@
     background: #a98bf5;
   }
   .marker.findings {
-    width: 8px;
-    height: 8px;
-    margin: -4px 0 0 -4px;
+    width: 11px;
+    height: 11px;
+    margin: -5.5px 0 0 -5.5px;
+    border-width: 1.5px;
+    box-shadow: none;
   }
   aside {
     grid-area: aside;
@@ -861,9 +1043,9 @@
   dl {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 2px 10px;
+    gap: 3px 10px;
     margin: 6px 0 0;
-    font-size: 12px;
+    font-size: 13px;
   }
   dt {
     color: var(--muted);
@@ -903,10 +1085,10 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 4px 8px;
+    padding: 5px 8px;
     border-color: transparent;
     text-align: left;
-    font-size: 12px;
+    font-size: 13px;
   }
   .row.selected {
     border-color: var(--accent);
@@ -944,5 +1126,35 @@
   }
   .notice.error {
     color: var(--bad);
+  }
+  @media (max-width: 760px) {
+    .world {
+      grid-template: "header" auto "map" 58vh "aside" minmax(0, 1fr) / minmax(0, 1fr);
+    }
+    header {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    h2 {
+      flex: 1 1 100%;
+      order: 3;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    aside {
+      border-left: none;
+      border-top: 1px solid var(--line);
+    }
+    .marker {
+      width: 20px;
+      height: 20px;
+      margin: -10px 0 0 -10px;
+    }
+    .handle {
+      width: 24px;
+      height: 24px;
+      margin: -12px 0 0 -12px;
+    }
   }
 </style>

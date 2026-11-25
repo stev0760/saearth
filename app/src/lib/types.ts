@@ -87,3 +87,42 @@ export interface MapMarkers {
   extent: { west: number; east: number; south: number; north: number };
   layers: MarkerLayer[];
 }
+
+/** get_map_shapes: the map as vector shapes, in tiles. Coordinates are flat
+ *  [x0, y0, x1, y1, ...] lists in map metres. */
+export interface ShapeFeature {
+  id: string;
+  layer: "water" | "waterline" | "paved" | "building" | "road" | "rail";
+  kind: string;
+  width_m?: number;
+  rings?: number[][];
+  lines?: number[][];
+}
+
+export interface ShapeTile {
+  col: number;
+  row: number;
+  bounds: { west: number; south: number; east: number; north: number };
+  features: ShapeFeature[];
+}
+
+export interface ShapeStyle {
+  water: string;
+  paved: string;
+  building: string;
+  building_edge: string;
+  road: Record<string, string>;
+  road_edge: string;
+  rail: string;
+}
+
+export interface MapShapes {
+  map_id: string;
+  key: string;
+  cached: boolean;
+  tile_m: number;
+  grid: number;
+  extent: { west: number; east: number; south: number; north: number };
+  style: ShapeStyle;
+  tiles: ShapeTile[];
+}

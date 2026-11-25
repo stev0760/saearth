@@ -32,6 +32,7 @@ TOOL_NAMES = (
     "add_service_spot",
     "clear_service_choice",
     "get_world_map",
+    "get_map_shapes",
     "list_map_markers",
 )
 
@@ -44,7 +45,9 @@ INSTRUCTIONS = (
     "services (shops, garages, safe houses, respawn points), the default picks, and record "
     "the user's choices in the override log; scan_service_spots reads only cached map data "
     "unless allow_network is true. get_world_map draws the map as a PNG file from cached data "
-    "and returns its path and extent; list_map_markers lists what sits on it (service spots, "
+    "and returns its path and extent; get_map_shapes returns its buildings, roads, railways "
+    "and water as vector shapes with feature ids, for a box of at most 9 tiles of 500 m; "
+    "list_map_markers lists what sits on it (service spots, "
     "teleport places, respawn points, findings) in the same map metres."
 )
 

@@ -20,8 +20,14 @@ from saearth.api import REGISTRY, EngineContext, EngineError
 from saearth.api import worldmap as wm
 from saearth.cli.main import EXIT_OK, main
 from saearth.edits import EditLog
-from saearth.generate import analysis, radar
-from saearth.generate.poi_inputs import MAP_SOURCES, MapInputs, ScanInputError, load_map_layers
+from saearth.generate import analysis, mapshapes, radar
+from saearth.generate.poi_inputs import (
+    MAP_SOURCES,
+    LayerIds,
+    MapInputs,
+    ScanInputError,
+    load_map_layers,
+)
 from saearth.generate.surfaces import Surface
 from saearth.library import Library, Recipe
 from saearth.model.coords import LocalFrame
@@ -49,6 +55,15 @@ def synthetic_layers(lo: float = -3000.0, hi: float = 3000.0) -> radar.MapLayers
         roads=[radar.RoadLine(np.array([(-3000.0, -500.0), (3000.0, -500.0)]), 30.0, "main")],
         rails=[radar.RailLine(np.array([(-3000.0, -1500.0), (3000.0, -1500.0)]))],
     )
+
+
+SYNTHETIC_IDS = LayerIds(
+    water_rings=("water:osm:way/1",),
+    water_lines=("osm:way/2",),
+    building_rings=("osm:way/3",),
+    roads=("osm:way/4#0",),
+    rails=("osm:way/5",),
+)
 
 
 def decode_png(data: bytes) -> np.ndarray:
@@ -109,7 +124,9 @@ def fake_inputs(calls: list[int]) -> Any:
     def load(cache_dir: Path, frame: LocalFrame, extent: tuple[float, float], edits: Any) -> Any:
         del cache_dir, frame, edits
         calls.append(1)
-        return MapInputs(synthetic_layers(*extent), ("railways not cached (test)",), {})
+        return MapInputs(
+            synthetic_layers(*extent), ("railways not cached (test)",), {}, SYNTHETIC_IDS
+        )
 
     return load
 
@@ -130,9 +147,13 @@ def test_get_world_map_caches_and_rebuilds(
     assert first["extent"]["west"] == -1000.0 and first["extent"]["north"] == 1000.0
     assert first["notes"] == ["railways not cached (test)"]
     folder = library.open_map(map_id).path / "thumbs" / "worldmap"
+    key = first["key"]
     assert sorted(p.name for p in folder.iterdir()) == sorted(
-        [f"{first['key']}-{s}.png" for s in wm.SIZES] + [f"{first['key']}.json"]
+        [f"{key}-{s}.png" for s in wm.SIZES]
+        + [f"{key}-ground-{s}.png" for s in wm.SIZES]
+        + [f"{key}.json", f"{key}-shapes"]
     )
+    assert len(list((folder / f"{key}-shapes").iterdir())) == 4 * 4  # 2 km, 500 m tiles
     # Another size and include_data come from the cache.
     big = REGISTRY.call(
         ctx, "get_world_map", {"map_id": map_id, "size": 2048, "include_data": True}
@@ -336,3 +357,89 @@ def test_cli_worldmap(
     )
     assert main(["--library", root, "worldmap", "markers", map_id, "--layer", "places"]) == EXIT_OK
     assert [layer["id"] for layer in json.loads(capsys.readouterr().out)["layers"]] == ["places"]
+
+
+# --------------------------------------------------------------------------------------
+# Vector shapes
+# --------------------------------------------------------------------------------------
+
+
+def test_clip_ring_and_polyline() -> None:
+    rect = (0.0, 0.0, 10.0, 10.0)
+    cut = mapshapes.clip_ring(square(-5, -5, 5, 5), rect)
+    assert cut is not None
+    assert sorted(map(tuple, cut.tolist())) == [(0.0, 0.0), (0.0, 5.0), (5.0, 0.0), (5.0, 5.0)]
+    assert mapshapes.clip_ring(square(20, 20, 30, 30), rect) is None
+    inside = square(1, 1, 2, 2)
+    kept = mapshapes.clip_ring(inside, rect)
+    assert kept is not None and np.array_equal(kept, inside)
+
+    line = np.array([(-5.0, 5.0), (15.0, 5.0), (15.0, 8.0), (5.0, 8.0), (5.0, 20.0)])
+    pieces = mapshapes.clip_polyline(line, rect)
+    assert [p.tolist() for p in pieces] == [
+        [[0.0, 5.0], [10.0, 5.0]],
+        [[10.0, 8.0], [5.0, 8.0], [5.0, 10.0]],
+    ]
+    assert mapshapes.clip_polyline(np.array([(20.0, 0.0), (30.0, 0.0)]), rect) == []
+
+
+def test_tiles_cover_the_map_with_stable_ids() -> None:
+    layers = synthetic_layers()
+    tiles = mapshapes.tile_shapes(layers, SYNTHETIC_IDS)
+    assert len(tiles) == 12 * 12
+    assert tiles == mapshapes.tile_shapes(layers, SYNTHETIC_IDS)  # deterministic
+    by_id: dict[str, list[tuple[int, int]]] = {}
+    for key, feats in tiles.items():
+        for f in feats:
+            by_id.setdefault(f["id"], []).append(key)
+    # The road along y = -500 runs through every column, in the rows next to it.
+    assert {c for c, _ in by_id["osm:way/4#0"]} == set(range(12))
+    # The building is in one tile only: x -2500, y 2000 is column 1, row 10.
+    assert by_id["osm:way/3"] == [(1, 10)]
+    # The lake 1500..2500 is cut into the tiles it covers.
+    assert sorted(by_id["water:osm:way/1"]) == [(9, 9), (9, 10), (10, 9), (10, 10)]
+    lake = next(f for f in tiles[(9, 9)] if f["layer"] == "water")
+    xs, ys = lake["rings"][0][0::2], lake["rings"][0][1::2]
+    assert (min(xs), max(xs), min(ys), max(ys)) == (1500.0, 2000.0, 1500.0, 2000.0)
+    road = next(f for f in tiles[(0, 4)] if f["layer"] == "road")
+    assert road["kind"] == "main" and road["width_m"] == 30.0
+    layers_in_order = [f["layer"] for f in tiles[(1, 10)]]
+    assert layers_in_order == sorted(layers_in_order, key=mapshapes._LAYER_ORDER.__getitem__)
+
+
+def test_get_map_shapes(
+    ctx: EngineContext, library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr(wm, "load_map_layers", fake_inputs(calls))
+    map_id = make_map(library)
+    args = {"map_id": map_id, "west": -2600.0, "south": 1900.0, "east": -2100.0, "north": 2400.0}
+    first = REGISTRY.call(ctx, "get_map_shapes", args)
+    assert first["cached"] is False and calls == [1]
+    assert [(t["col"], t["row"]) for t in first["tiles"]] == [(0, 9), (1, 9), (0, 10), (1, 10)]
+    ids = {f["id"] for t in first["tiles"] for f in t["features"]}
+    assert "osm:way/3" in ids and "osm:way/2" in ids
+    assert first["tiles"][0]["bounds"] == {
+        "west": -3000.0,
+        "south": 1500.0,
+        "east": -2500.0,
+        "north": 2000.0,
+    }
+    assert first["style"]["road"]["main"].startswith("#")
+    # Second call and the picture come from the same cached build.
+    again = REGISTRY.call(ctx, "get_map_shapes", args)
+    assert again["cached"] is True and again["tiles"] == first["tiles"] and calls == [1]
+    assert REGISTRY.call(ctx, "get_world_map", {"map_id": map_id})["cached"] is True
+    ground = REGISTRY.call(ctx, "get_world_map", {"map_id": map_id, "kind": "ground"})
+    assert ground["cached"] is True and "ground" in Path(ground["path"]).name
+
+    too_big = {**args, "west": -3000.0, "east": 0.0}
+    with pytest.raises(EngineError) as err:
+        REGISTRY.call(ctx, "get_map_shapes", too_big)
+    assert "at most 9" in err.value.message
+    for bad in ({"west": 0.0, "east": -1.0}, {"west": 4000.0, "east": 5000.0}):
+        with pytest.raises(EngineError):
+            REGISTRY.call(ctx, "get_map_shapes", {**args, **bad})
+    # A road edit rebuilds the shapes too.
+    EditLog(library.open_map(map_id).edits_path).append("set", "roads", "osm:way/4#0", {"x": 1})
+    assert REGISTRY.call(ctx, "get_map_shapes", args)["cached"] is False

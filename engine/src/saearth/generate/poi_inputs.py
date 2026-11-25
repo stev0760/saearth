@@ -79,7 +79,7 @@ from saearth.generate.heightgrid import grid_bbox, sample_heights
 from saearth.generate.parking import AirfieldSurface, airfield_surface, build_vehicle_sites
 from saearth.generate.poi_candidates import LocalPlace, local_places
 from saearth.generate.props import forest_weight
-from saearth.generate.radar import MapLayers, RailLine, road_lines
+from saearth.generate.radar import MapLayers, RailLine, RoadLine, road_lines
 from saearth.generate.road_edits import apply_road_edits
 from saearth.generate.roads import clean_graph
 from saearth.generate.surfaces import classify_surfaces, ground_layers
@@ -91,6 +91,7 @@ from saearth.model.roadgraph import RoadGraph, build_graph
 
 __all__ = [
     "MAP_SOURCES",
+    "LayerIds",
     "MapInputs",
     "ScanInputError",
     "ScanInputs",
@@ -309,11 +310,25 @@ _RAILWAYS = frozenset({"rail", "light_rail", "narrow_gauge", "tram", "subway", "
 
 
 @dataclass(frozen=True)
+class LayerIds:
+    """Stable feature ids, one per entry of the ``MapLayers`` list of the same name, so
+    the map's vector shapes can name what they draw."""
+
+    water_rings: tuple[str, ...] = ()
+    water_lines: tuple[str, ...] = ()
+    paved_rings: tuple[str, ...] = ()
+    building_rings: tuple[str, ...] = ()
+    roads: tuple[str, ...] = ()
+    rails: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class MapInputs:
     layers: MapLayers
     notes: tuple[str, ...]
     """One line per optional layer that was left out, and why."""
     provenance: dict[str, object]
+    ids: LayerIds = LayerIds()
 
 
 def load_map_layers(
@@ -353,14 +368,20 @@ def load_map_layers(
         heights = np.zeros(shape, dtype=np.float64)
         notes.append(f"elevation not cached: no rock from slopes ({exc})")
 
-    paved: list[Sequence[F64]] = [tuple(a.rings) for a in base.features.areas_of("parking")]
+    parking = base.features.areas_of("parking")
+    paved: list[Sequence[F64]] = [tuple(a.rings) for a in parking]
+    paved_ids = [a.id for a in parking]
     try:
         air, prov["sites"] = _load_airfields(cache_dir, frame, extent, allow_network=False)
-        paved += [tuple(r) for r in airfield_paved_rings(air)]
+        air_rings = [tuple(r) for r in airfield_paved_rings(air)]
+        paved += air_rings
+        # The airfield's paving is one shape per strip or area, in the stage's order.
+        paved_ids += [f"airfield:paved#{k}" for k in range(len(air_rings))]
     except (SiteFetchError, OSError) as exc:
         notes.append(f"airfield paving not cached ({exc})")
 
     rails: list[RailLine] = []
+    rail_ids: list[str] = []
     try:
         lines = fetch_lines(
             cache_dir,
@@ -370,7 +391,9 @@ def load_map_layers(
             retries=0,
             offline=True,
         )
-        rails = rail_lines(lines.raw, frame)
+        named = rail_lines_with_ids(lines.raw, frame)
+        rails = [r for _, r in named]
+        rail_ids = [i for i, _ in named]
         prov["lines"] = lines.sha256
     except (LineFetchError, OSError) as exc:
         notes.append(f"railways not cached ({exc})")
@@ -389,22 +412,33 @@ def load_map_layers(
         rail_lines=[(np.asarray(r.points, dtype=np.float64), RAIL_HALF_WIDTH_M) for r in rails],
     )
     classes = classify_surfaces(heights, spacing, ground).classes
+    bodies = [b for b in base.water.bodies if b.rings]
+    wlines = [line for line in base.water.lines if len(line.points) > 1]
+    roads: list[tuple[str, RoadLine]] = []
+    for edge in base.roads.edges:
+        roads += [(edge.id, line) for line in road_lines([edge])]
     layers = MapLayers(
         extent=extent,
         cell_classes=classes,
         cell_spacing=spacing,
-        water_rings=[b.rings for b in base.water.bodies if b.rings],
+        water_rings=[b.rings for b in bodies],
         water_lines=[
-            (np.asarray(line.points, dtype=np.float64), line.width_m or 3.0)
-            for line in base.water.lines
-            if len(line.points) > 1
+            (np.asarray(line.points, dtype=np.float64), line.width_m or 3.0) for line in wlines
         ],
         paved_rings=paved,
         building_rings=rings,
-        roads=road_lines(base.roads.edges),
+        roads=[line for _, line in roads],
         rails=rails,
     )
-    return MapInputs(layers, tuple(notes), prov)
+    ids = LayerIds(
+        water_rings=tuple(b.id for b in bodies),
+        water_lines=tuple(line.feature_id for line in wlines),
+        paved_rings=tuple(paved_ids),
+        building_rings=tuple(b.id for b in base.buildings),
+        roads=tuple(i for i, _ in roads),
+        rails=tuple(rail_ids),
+    )
+    return MapInputs(layers, tuple(notes), prov, ids)
 
 
 def _bed_nodes(
@@ -434,7 +468,12 @@ def rail_lines(raw: RawLines, frame: LocalFrame) -> list[RailLine]:
     """Railways from the cached line snapshot as map lines: running lines with ticks,
     yards and sidings plain. Abandoned and disused lines and tunnels are left out. Tag
     values are data (rule 10)."""
-    out: list[RailLine] = []
+    return [line for _, line in rail_lines_with_ids(raw, frame)]
+
+
+def rail_lines_with_ids(raw: RawLines, frame: LocalFrame) -> list[tuple[str, RailLine]]:
+    """``rail_lines`` with each line's feature id."""
+    out: list[tuple[str, RailLine]] = []
     for way in raw.ways:
         tags = way.tag_map()
         if tags.get("railway") not in _RAILWAYS or tags.get("tunnel", "no") != "no":
@@ -442,5 +481,6 @@ def rail_lines(raw: RawLines, frame: LocalFrame) -> list[RailLine]:
         pts = [frame.to_local(*raw.nodes[r]) for r in way.node_refs if r in raw.nodes]
         if len(pts) < 2:
             continue
-        out.append(RailLine(np.asarray(pts, dtype=np.float64), tags.get("service") not in _SIDINGS))
+        line = RailLine(np.asarray(pts, dtype=np.float64), tags.get("service") not in _SIDINGS)
+        out.append((way.feature_id, line))
     return out

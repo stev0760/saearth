@@ -42,6 +42,7 @@ async def test_client_can_create_and_list_a_map(tmp_path: Path) -> None:
             "clear_service_choice",
             "create_map",
             "get_finding",
+            "get_map_shapes",
             "get_service_selection",
             "get_world_map",
             "list_findings",

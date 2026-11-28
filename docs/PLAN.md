@@ -87,6 +87,15 @@ To do:
   position 1285, -733): the player stands inside a trunk. The build log says all 421,742
   stand trees have trunk collision, so find which trees do not, or whether the collision
   is thinner than or offset from the drawn trunk. A general rule, not a fix for this spot.
+- Mission points inside buildings break missions (owner, York, first mission of the
+  story): a delivery to a stadium put the person to deliver to inside the stadium's
+  solid building block, so the mission cannot be finished. Rule for every generated
+  mission, on any map: nothing a mission needs the player to reach (people, markers,
+  vehicles, pickups, the start) is ever placed inside a building's footprint or other
+  solid ground object. Place it at a spot the player can walk or drive to, such as the
+  side of the building that faces its nearest road. The mission check must also name
+  any point that sits inside a building as a problem, for hand-written missions too.
+  First in the mission work: a broken first mission stops the whole chain.
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;

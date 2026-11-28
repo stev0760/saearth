@@ -104,6 +104,28 @@ To do:
   the town is right: CJ is Grove Street, so the story is Grove taking the city back
   and bringing peace. The opening and the mission lines should say so (item above).
 
+## Story structure, the way the base game paces it (owner, 2026-11-28)
+
+The basic mission loop works in game (owner's test). His direction for the next step:
+the script should be slower and more deliberate, structured like the base game, without
+being as slow as it.
+
+- Contacts are introduced as characters. Each has a map icon with the letter of their
+  name (a contact called Zeke gets a Z). The player goes to the icon for a mission.
+- Missions come in chains per contact: do one, go back to the same contact for the
+  next. A contact's chain is done before, or alongside, the next contact's opens.
+- Some mundane missions at the start, as the base game has: buy clothes, get a haircut
+  and the like, using the map's own shops.
+- The story it tells, lightly and a little fourth-wall-breaking: CJ is transported to a
+  new place; the place is taken over by gangs; he and Grove Street bring it back to
+  order. Not serious storytelling, and it stays generated, but the gameplay structure
+  is deliberate.
+- Still generic: every name, place and district comes from the chosen map.
+
+To find out before building: the stock game has letter icons only for its own
+characters, so a letter for any generated name needs either the nearest stock icon or
+new icons drawn by the tool. Bring the owner the options; do not decide silently.
+
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 
 Overture as the main data source. The reader is built (`fetch/overture.py`); the

@@ -89,6 +89,13 @@ To do:
   is thinner than or offset from the drawn trunk. A general rule, not a fix for this spot.
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
+- Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;
+  the saves of older builds stay on disk but the game never offers them, so to the
+  player they are simply gone. The app says this only in the install confirmation
+  (2db0804). Wanted: wherever the user changes something that needs a build, the app
+  says before the build that the map will start from a new game and current saves will
+  not carry over. Question for the owner with it: should small changes that do not move
+  the script (a shop pick, a building look) keep the saves? Today any change drops them.
 - Gang districts on the test map are almost all one gang (102 of 120 held boxes). Not
   looked at in game; ask the owner whether that reads right before changing the rule.
 

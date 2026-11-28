@@ -210,6 +210,12 @@ What it would take, as understood today (nothing built or tried):
 - The assistant can see its work through the 3D program's renders, which the MCP tools
   alone do not give it.
 
+First test the owner has in mind (not started): an assistant models the university
+campus on the Lock Haven test map accurately and gets it into the game as a landmark.
+With today's MCP tools that can only go as far as looks and heights of the campus
+buildings; real shapes need the way out and the way back in described above. Running
+the test with today's tools first shows exactly where they stop.
+
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 
 Overture as the main data source. The reader is built (`fetch/overture.py`); the

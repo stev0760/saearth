@@ -61,6 +61,14 @@ Done when: a generated chain plays start to finish on the test map with no fault
 same generator gives sensible chains on two other maps, and it is all reachable from
 the app.
 
+## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
+
+Overture as the main data source. The reader is built (`fetch/overture.py`); the
+converters that turn its roads, buildings and places into world-model layers are not
+wired. The owner expected this done already. Goal: a new map downloads from Overture
+files instead of waiting on Overpass, with OpenStreetMap through Overpass kept as the
+fallback, and the test maps looking no worse than they do now.
+
 ## Rules that keep this on track
 
 - One agent per goal, with a written end condition. No side investigations: a finding
@@ -81,7 +89,6 @@ World generation
   counts on the small-city and northern maps; desert scrub hills without bushes; green
   far trees on the desert map.
 - Narrow streets, quays and road tunnels.
-- Overture as the main data source (reader built, converters not wired).
 - Region by country for road signs and building styles; more building styles.
 - Cables between utility poles; yard objects for the desert style.
 - Build speed: stage caching and parallel stages.

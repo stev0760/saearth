@@ -91,6 +91,7 @@ To do:
   checked: the build log counts trunk collision for the stand trees only; it says
   nothing about the edge thicket (young trees in a strip along the edge of each wood)
   or the trees added from land cover. Check those two groups first.
+  The rural sighting is report 143 in the game copy (map position -343, -1491).
 - Mission points inside buildings break missions (owner, York, first mission of the
   story): a delivery to a stadium put the person to deliver to inside the stadium's
   solid building block, so the mission cannot be finished. Rule for every generated

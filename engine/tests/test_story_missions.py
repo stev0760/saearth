@@ -262,7 +262,7 @@ def test_missions_round_trip_through_the_override_log(ctx: EngineContext, librar
     log = EditLog(entry.edits_path)
     assert [e.op for e in log.effective() if e.layer == sm.LAYER] == ["add", "add", "set", "delete"]
     # The build glue compiles what the log holds.
-    entries, notes = sidejobs.story_entries(log.effective(), lambda x, y: 0.0)
+    entries, notes, _ = sidejobs.story_entries(log.effective(), lambda x, y: 0.0)
     assert [e.id for e in entries] == [mid] and notes
     log.undo(client="test")
     assert len(call(ctx, "list_missions", map_id=map_id)["missions"]) == 2

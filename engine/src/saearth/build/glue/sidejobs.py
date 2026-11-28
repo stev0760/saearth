@@ -11,6 +11,7 @@ entry would override it).
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 __all__ = [
     "FXT_PATH",
@@ -78,11 +79,15 @@ def side_job_script(
     edits=(),
     ground=None,
     half: float = 2950.0,
+    story=None,
 ):
     """(MissionScript or None, notes). ``map_data`` (``job_map_data``) feeds the jobs
     that name stock places (paramedic, taxi). With ``missions`` in ``value`` the map's
     own mission documents (layer ``story_missions`` of ``edits``) are compiled too; a
-    document that does not compile is left out with its problems in the notes."""
+    document that does not compile is left out with its problems in the notes.
+    ``story`` (``StoryContext``) carries the generated story, the zone plan, the
+    contacts and the start: takeovers get their zone label, contacts stand at their
+    markers, and the opening's help boxes are added."""
     from saearth.scm.lift import lift_jobs_from_install
     from saearth.scm.missions import MissionScript
 
@@ -93,13 +98,16 @@ def side_job_script(
         return None, ["side jobs: left out, they need every stock city open (stat 181)"]
     lifted = [n for n in names if n in LIFTED]
     entries, notes = lift_jobs_from_install(Path(install), lifted, map_data) if lifted else ([], [])
+    opening: tuple[tuple[str, str], ...] = ()
     if "missions" in names:
-        own, own_notes = story_entries(edits, ground, half)
+        own, own_notes, opening = story_entries(edits, ground, half, story)
         entries += own
         notes += own_notes
     if not entries:
         return None, notes
-    script = MissionScript(tuple(entries))
+    script = MissionScript(tuple(entries), opening=opening)
+    if opening:
+        notes.append(f"side jobs: the opening, {len(opening)} help boxes")
     script.validate()
     for e in script.ordered():
         notes.append(f"side jobs: {e.id} (registry {e.number}) {e.source}")
@@ -210,21 +218,115 @@ def job_map_data(restarts, road_graph, zone_plan, garages, ground, model_table: 
     )
 
 
-def story_entries(edits, ground, half: float = 2950.0):
-    """(entries, notes): the map's own mission documents compiled (docs/spikes/56 D3)."""
-    from saearth.edits.log import replay
+class StoryContext:
+    """What the map's own missions need from the build besides the override log."""
+
+    def __init__(
+        self,
+        base: Any = None,
+        zone_plan: Any = None,
+        contacts: Any = (),
+        places: Any = (),
+        start: Any = None,
+        chain: Any = (),
+    ) -> None:
+        self.base = dict(base or {})
+        self.zone_plan = zone_plan
+        self.contacts = list(contacts)
+        self.places = list(places)
+        self.start = start
+        self.chain = list(chain)
+
+
+def story_context(map_entry, zone_plan, start, edits):
+    """The generated story, contacts and places of a map entry (none without one)."""
+    if map_entry is None:
+        return StoryContext(zone_plan=zone_plan, start=start)
+    from saearth.api.story import generated_story
+    from saearth.generate import story_places as sp
+
+    story = generated_story(map_entry) or {}
+    contacts, places = [], []
+    path = map_entry.model_dir / "story_places.json"
+    if path.is_file():
+        import json
+
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        places = list(doc.get("places", ()))
+        base = [
+            sp.Contact(str(c["id"]), str(c["name"]), str(c["role"]), int(c["model"]),
+                       str(c["place"]), str(c["zone"]))
+            for c in doc.get("contacts", ())
+        ]  # fmt: skip
+        contacts = [c.to_json() for c in sp.effective_contacts(base, list(edits))]
+    return StoryContext(
+        base=story.get("missions", {}),
+        zone_plan=zone_plan,
+        contacts=contacts,
+        places=places,
+        start=start,
+        chain=story.get("chain", ()),
+    )
+
+
+def _opening(docs, story, compiled_ids):
+    from saearth.generate.story import opening_boxes
+
+    district = None
+    if story.zone_plan is not None and story.start is not None:
+        x, y = float(story.start[0]), float(story.start[1])
+        inside = [z for z in story.zone_plan.zones if z.x1 <= x <= z.x2 and z.y1 <= y <= z.y2]
+        if inside:
+            district = min(inside, key=lambda z: ((z.x2 - z.x1) * (z.y2 - z.y1), z.id)).name
+    order = [c["id"] for c in story.chain if c["id"] in compiled_ids]
+    order += sorted(
+        (k for k in compiled_ids if k not in order), key=lambda k: int(docs[k].get("number", 0))
+    )
+    first = next((k for k in order if not docs[k].get("unlocks_after")), None)
+    contact = place = None
+    if first is not None:
+        doc = docs[first]
+        c = next((c for c in story.contacts if c["id"] == doc.get("contact")), None)
+        p = next(
+            (p for p in story.places if p["id"] == (doc.get("start") or {}).get("place")), None
+        )
+        contact = c["name"] if c else None
+        place = (p.get("name") or p.get("label")) if p else None
+    return opening_boxes(district, contact, place)
+
+
+def story_entries(edits, ground, half: float = 2950.0, story=None):
+    """(entries, notes, opening): the map's own mission documents compiled (docs/spikes/56
+    D3, 68): the generated story with the override log replayed over it."""
     from saearth.scm import storymissions as sm
 
-    mine = [e for e in edits if e.layer == sm.LAYER]
-    docs = replay({sm.LAYER: {}}, mine).features.get(sm.LAYER, {})
+    story = story or StoryContext()
+    docs = sm.effective_missions(story.base, list(edits))
     numbers = {k: int(v.get("number", 0)) for k, v in docs.items()}
-    entries, notes = [], []
+    wars = sorted(
+        numbers[k]
+        for k, d in docs.items()
+        if any(o.get("type") == "take_over_zone" for o in d.get("objectives", ()))
+    )
+    zones = story.zone_plan.zones if story.zone_plan is not None else ()
+    zone_at = sm.zone_finder(zones)
+    models = {c["id"]: int(c["model"]) for c in story.contacts}
+    entries, notes, ok = [], [], set()
     for mid in sorted(docs):
-        doc = {"id": mid, **docs[mid]}
-        compiled = sm.compile_mission(doc, ground=ground, half=half, numbers=numbers)
+        doc = docs[mid]
+        compiled = sm.compile_mission(
+            doc, ground=ground, half=half, numbers=numbers, zone_at=zone_at,
+            war_numbers=wars, contacts=models,
+        )  # fmt: skip
         if compiled.entry is None:
             notes.append(f"missions: {mid} left out: " + " ".join(compiled.problems))
             continue
         entries.append(compiled.entry)
+        ok.add(mid)
         notes += [f"missions: {n}" for n in compiled.notes]
-    return entries, notes
+    generated = sum(1 for k in ok if k in story.base)
+    notes.append(
+        f"missions: {len(ok)} compiled ({generated} generated, {len(ok) - generated} by hand)"
+    )
+    opening = _opening(docs, story, ok) if ok else ()
+    return entries, notes, opening

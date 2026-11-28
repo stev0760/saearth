@@ -2877,6 +2877,7 @@ def _run(
             edits=map_edits or (),
             ground=standing_ground,
             half=coords.CORE_HALF_M - 50.0,
+            story=sidejobs.story_context(map_entry, zone_plan, start, map_edits or ()),
         )
         for line in job_notes:
             log.note(line)

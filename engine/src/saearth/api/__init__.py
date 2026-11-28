@@ -20,6 +20,7 @@ from saearth.api import polish as _polish  # registers boards, bulk building, pr
 from saearth.api import services as _services  # registers the service-spot functions
 from saearth.api import setup as _setup  # registers the first-run setup functions
 from saearth.api import story as _story  # registers the mission document functions
+from saearth.api import storygen as _storygen  # registers the story generator
 from saearth.api import storyplaces as _storyplaces  # registers story places, contacts
 from saearth.api import weather as _weather  # registers the weather functions
 from saearth.api import worldmap as _worldmap  # registers the map picture function
@@ -34,6 +35,7 @@ from saearth.api.registry import (
 
 del _areas, _build, _catalog, _findings, _mapdata, _maps, _markers, _pickups, _services, _setup
 del _gangs, _houses, _mapedits, _pins, _polish, _story, _storyplaces, _weather, _worldmap
+del _storygen
 
 __all__ = [
     "REGISTRY",

@@ -82,7 +82,7 @@ launcher scratch at 26144; every version 1 offset is unchanged.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from saearth.scm.layout import Reservation
 
@@ -625,7 +625,7 @@ class MissionScript:
                 self._contact_ped(asm, e.number, p, conds)
 
     @staticmethod
-    def _contact_ped(asm: Assembler, number: int, p: PlaceTrigger, conds: list) -> None:
+    def _contact_ped(asm: Assembler, number: int, p: PlaceTrigger, conds: list[Any]) -> None:
         """The contact stands beside the marker while the mission is available and the
         player is near; created when the model is in (no waiting in the launcher),
         removed out of sight once the mission is gone, deleted when the player is far.

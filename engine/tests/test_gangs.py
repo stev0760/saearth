@@ -33,7 +33,9 @@ BOXES = [
 ]
 
 
-def holders(start=None, edits=()):
+def holders(
+    start: tuple[float, float] | None = None, edits: Any = ()
+) -> tuple[dict[str, tuple[str, int, str]], list[str]]:
     found, notes = gg.holders([gg.ZoneBox.of(b) for b in BOXES], start, edits)
     return {h.box.id: (h.gang, h.strength, h.source) for h in found}, notes
 

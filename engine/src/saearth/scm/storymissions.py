@@ -12,7 +12,9 @@ instructions (rule 10): it is only ever checked and printed in game.
       "title": "Late Delivery",              our own words or the player's; shown big at the start
       "template": "custom" | "delivery" | "takeover" | ...   the template it came from
       "contact": "contact:..." | null,       who gives it (``saearth.generate.story_places``)
-      "start": {"at": [x, y] or [x, y, z], "place": "story:..." | null},
+      "start": {"at": [x, y] or [x, y, z], "place": "story:..." | null,
+                "heading": 0..360},             the way the start faces (the contact
+                                             stands 2 m to its left, facing the marker)
       "unlocks_after": ["mission:..."],      missions that must be passed first
       "time_limit_s": 0,                     0: none; else the whole mission fails at 0
       "reward": {"money": 0..1000000},
@@ -76,9 +78,11 @@ __all__ = [
     "OBJECTIVES",
     "Compiled",
     "compile_mission",
+    "effective_missions",
     "first_number",
     "text_key",
     "validate_mission",
+    "zone_finder",
 ]
 
 LAYER = "story_missions"
@@ -114,7 +118,19 @@ ZONE_LABEL = re.compile(r"[A-Z0-9_]{1,7}")
 PLACEHOLDER_ZONE = "SAEZONE"
 PED_TYPE_MISSION1 = 24
 FAIL_KINDS = ("vehicle_destroyed", "time_out")
-TEMPLATES = ("custom", "delivery", "takeover", "chase", "race", "ambush", "recovery", "stronghold")
+TEMPLATES = (
+    "custom",
+    "delivery",
+    "takeover",
+    "chase",
+    "race",
+    "ambush",
+    "recovery",
+    "stronghold",
+    "heat",
+    "defend",
+    "dealing",
+)
 _ID = re.compile(r"mission:[a-z0-9_]{1,40}")
 _REF = re.compile(r"(story|contact|mission):[A-Za-z0-9_:.\-]{1,80}")
 _B36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -181,7 +197,7 @@ OP_SET_ZONE_FOR_GANG_WARS_TRAINING = 0x08B3
 OP_SET_SPECIFIC_ZONE_TO_TRIGGER_GANG_WAR = 0x090C
 OP_CLEAR_SPECIFIC_ZONES_TO_TRIGGER_GANG_WAR = 0x090D
 DRIVING_AVOID_CARS = 2
-BLIP_GREEN = 2
+BLIP_FRIEND = 2  # BLIP_COLOUR_BLUE, the stock friend colour (gta-reversed eBlipColour)
 NOT = 0x8000
 PICKUP_ONCE = 3
 WAIT_MS = 0
@@ -301,6 +317,8 @@ def validate_mission(
         problems.append('start: give the start as {"at": [x, y]} (and optionally a place id).')
     else:
         _point(start.get("at"), "start.at", half, problems)
+        if "heading" in start:
+            _number(start["heading"], 0, 360, "start.heading", problems)
         place = start.get("place")
         if place is not None and check_refs and place not in places:
             problems.append(f"start.place: this map has no story place {place}.")
@@ -423,15 +441,78 @@ def _xyz(
     return x, y, (float(ground(x, y)) if ground is not None else 0.0)
 
 
+CONTACT_STEP_M = 2.0
+"""The contact stands this far beside the start marker, to the left of the way the start
+faces (``start.heading``, game degrees, 0 north: out of the door), turned towards it."""
+
+
 def _start_trigger(
     doc: Mapping[str, Any],
     number: int,
     title: str,
     ground: Callable[[float, float], float] | None,
+    contacts: Mapping[str, int] | None = None,
 ) -> m.PlaceTrigger:
     x, y, z = _xyz(doc["start"]["at"], ground)
     after = tuple(sorted(doc.get("unlocks_after", ())))
-    return m.PlaceTrigger(title_key=title, x=x, y=y, z=z, after=after)
+    model = (contacts or {}).get(str(doc.get("contact") or ""))
+    if model is None:
+        return m.PlaceTrigger(title_key=title, x=x, y=y, z=z, after=after)
+    heading = float(doc["start"].get("heading", 0.0) or 0.0)
+    a = math.radians(heading + 90.0)
+    px, py = x - CONTACT_STEP_M * math.sin(a), y + CONTACT_STEP_M * math.cos(a)
+    pz = float(ground(px, py)) if ground is not None and len(doc["start"]["at"]) < 3 else z
+    ped = (round(px, 2), round(py, 2), round(pz, 2), (heading + 270.0) % 360.0)
+    return m.PlaceTrigger(
+        title_key=title, x=x, y=y, z=z, after=after, ped_model=int(model), ped=ped
+    )
+
+
+def effective_missions(
+    base: Mapping[str, Mapping[str, Any]], edits: Sequence[Any]
+) -> dict[str, dict[str, Any]]:
+    """The map's mission documents by id, in id order: the generated story (``base``,
+    ``saearth.generate.story``) with the override log's ``story_missions`` edits replayed
+    over it, so hand edits and removals of generated missions survive regeneration and
+    hand-added missions are never touched (rule 7). A mission that waits for a removed
+    generated mission waits for what that one waited for instead."""
+    import copy
+
+    from saearth.edits.log import replay
+
+    mine = [e for e in edits if getattr(e, "layer", None) == LAYER]
+    start = {k: copy.deepcopy(dict(v)) for k, v in base.items()}
+    found = replay({LAYER: start}, mine).features.get(LAYER, {})
+    out = {k: {**copy.deepcopy(v), "id": k} for k, v in sorted(found.items())}
+
+    def through(mid: str, seen: frozenset[str]) -> list[str]:
+        # A generated mission removed by hand passes its own wait on, so the chain
+        # after it stays whole.
+        if mid in out or mid not in base or mid in seen:
+            return [mid] if mid in out or mid not in base else []
+        return [w for a in base[mid].get("unlocks_after", ()) for w in through(a, seen | {mid})]
+
+    for doc in out.values():
+        after = doc.get("unlocks_after")
+        if isinstance(after, list) and any(a in base and a not in out for a in after):
+            doc["unlocks_after"] = sorted({w for a in after for w in through(str(a), frozenset())})
+    return out
+
+
+def zone_finder(zones: Sequence[Any]) -> Callable[[float, float], str | None]:
+    """The zone label at a point: the smallest zone box holding it (then by id), or
+    None. ``zones`` are zone-plan boxes (``x1``, ``y1``, ``x2``, ``y2``, ``label``)."""
+    boxes = sorted(
+        zones, key=lambda z: ((z.x2 - z.x1) * (z.y2 - z.y1), str(getattr(z, "id", z.label)))
+    )
+
+    def at(x: float, y: float) -> str | None:
+        for z in boxes:
+            if z.x1 <= x <= z.x2 and z.y1 <= y <= z.y2:
+                return str(z.label)
+        return None
+
+    return at
 
 
 def compile_mission(
@@ -443,6 +524,7 @@ def compile_mission(
     numbers: Mapping[str, int] | None = None,
     zone_at: Callable[[float, float], str | None] | None = None,
     war_numbers: Sequence[int] = (),
+    contacts: Mapping[str, int] | None = None,
     **refs: Any,
 ) -> Compiled:
     """The mission block for a document (stock shape: ``missions.mission_shell``), our
@@ -450,7 +532,10 @@ def compile_mission(
     the ids in ``unlocks_after`` to their registry numbers (the build passes the map's
     missions). Wasted and busted end it through the game's own cleanup. ``zone_at`` gives
     the zone label at a point (the build passes the map's zone plan); ``war_numbers`` are
-    the map's zone-takeover missions: once one of them is passed, gang wars stay on."""
+    the map's zone-takeover missions: once one of them is passed, gang wars stay on.
+    ``contacts`` maps contact ids to stock ped models: the mission's contact then stands
+    by the start marker while the mission is available. Without ``zone_at`` (a dry run)
+    a takeover's zone label is a placeholder; the build always passes it."""
     from saearth.scm.minimal import Assembler, Global, Label, Local
 
     problems = validate_mission(doc, half=half, check_refs=check_refs, **refs)
@@ -607,7 +692,7 @@ def compile_mission(
             chars.append(ped)
             hb = new_local()
             asm.op(OP_ADD_BLIP_FOR_CHAR, ped, hb)
-            asm.op(OP_CHANGE_BLIP_COLOUR, hb, BLIP_GREEN)
+            asm.op(OP_CHANGE_BLIP_COLOUR, hb, BLIP_FRIEND)
             own.append((NOT | OP_IS_CHAR_DEAD, (ped,)))
             target = ped
         if car_model is not None:
@@ -855,7 +940,7 @@ def compile_mission(
         asm.label("wars_done")
     m.mission_cleanup(asm)
     block = asm.assemble_mission()
-    trigger = _start_trigger(doc, number, title_key, ground)
+    trigger = _start_trigger(doc, number, title_key, ground, contacts)
     after_numbers = tuple(sorted((numbers or {}).get(a, -1) for a in trigger.after))
     if any(n < 0 for n in after_numbers):
         return Compiled(None, {}, ("unlocks_after: a mission it waits for is not on the map.",))

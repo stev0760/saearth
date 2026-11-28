@@ -1,0 +1,145 @@
+{
+  "format": 1,
+  "about": "Story templates for any map (saearth.generate.story, docs/spikes/68). Every line is our own writing. Blanks in braces are filled from the map: {contact} the contact's name, {place} and {place2} story place names, {district} a district name; a name that does not fit (too long, or letters the game text cannot show) becomes the kind word instead. The story's first mission is an opener (a template marked opener) when the map allows one. One wording per line list is chosen by a stable hash of the map and the mission, so maps differ. Each template says what it needs; a map that lacks it does not get the template.",
+  "sizes": {
+    "short": {"contacts": 3, "per_contact": 1},
+    "medium": {"contacts": 5, "per_contact": 2},
+    "long": {"contacts": 8, "per_contact": 3}
+  },
+  "rules": {
+    "about": "Rewards and time limits by rule from distances. Road metres are straight-line metres times road_factor. time = road metres / speed + margin, rounded up to 10 s; a race adds car_margin_s to find a car.",
+    "road_factor": 1.4,
+    "drive_speed_mps": 11.0,
+    "race_speed_mps": 17.0,
+    "margin_s": 45,
+    "car_margin_s": 60,
+    "money_base": 300,
+    "money_per_km": 250,
+    "money_step": 50,
+    "money_per_mission_in_chain": 100,
+    "near_m": 1500,
+    "far_m": 3000
+  },
+  "templates": [
+    {
+      "id": "delivery",
+      "template": "delivery",
+      "opener": true,
+      "needs": ["two other story places 300 m to 3 km apart, both near a street"],
+      "titles": ["Signed For", "Handle With Care", "Express Lane", "No Questions Asked"],
+      "lines": {
+        "collect": [
+          "{contact} has a parcel waiting at {place}. Go and get it.",
+          "Pick up the box at {place}. Do not shake it.",
+          "There is a package at {place} with your name on it. Probably."
+        ],
+        "deliver": [
+          "Get it to {place2} in a vehicle before the clock runs out.",
+          "Drive it to {place2}. The customer hates waiting.",
+          "Take it to {place2}, fast. Late means free, and free means trouble."
+        ]
+      }
+    },
+    {
+      "id": "heat",
+      "template": "heat",
+      "opener": true,
+      "needs": ["one other story place 300 m to 3 km away"],
+      "titles": ["Hot Property", "Sticky Fingers", "Five Finger Discount"],
+      "lines": {
+        "collect": [
+          "Grab the goods behind {place}. Someone will call the cops.",
+          "Lift the crate at {place}. The neighbours are nosy.",
+          "Take the bag from {place}. It is not exactly yours."
+        ],
+        "lose_wanted": [
+          "Lose the cops. {contact} does not want visitors.",
+          "Shake the police off before you go anywhere near {contact}.",
+          "Get rid of the heat. Nobody likes a parade."
+        ]
+      }
+    },
+    {
+      "id": "chase",
+      "template": "chase",
+      "needs": ["a street 150 to 600 m from the contact"],
+      "titles": ["Catch Me Later", "Tail Lights", "Debt Collector", "Unpaid Tab"],
+      "lines": {
+        "chase": [
+          "That car owes {contact} money. Stop it, by any means.",
+          "The driver ran off with {contact}'s takings. Wreck the car.",
+          "Somebody skipped town in that car. Make sure they do not get far."
+        ]
+      }
+    },
+    {
+      "id": "defend",
+      "template": "defend",
+      "needs": ["a story place with open ground (a yard, a farm, an airfield, a depot) 200 m to 3 km away"],
+      "titles": ["Hold The Fort", "Neighbourhood Watch", "Stand Your Ground"],
+      "lines": {
+        "defend": [
+          "Get to {place} and keep it safe until the trouble is over.",
+          "{contact} hears {place} is getting visitors. Be there first.",
+          "Guard {place}. Anyone who shows up armed is not a customer."
+        ]
+      },
+      "variants": ["hold", "ped", "vehicle"]
+    },
+    {
+      "id": "takeover",
+      "template": "takeover",
+      "needs": ["a zone box held by Ballas or Vagos within 1.5 km of the contact, not the player's"],
+      "titles": ["Turf Talk", "Under New Management", "House Rules", "Hostile Takeover"],
+      "lines": {
+        "take_over_zone": [
+          "{district} belongs to the wrong people. Start a war and take it.",
+          "Take {district} back. Drop a few of them and their friends will come.",
+          "{contact} wants {district}. Pick a fight there and win it."
+        ]
+      }
+    },
+    {
+      "id": "race",
+      "template": "race",
+      "needs": ["a road course of 1.2 to 4 km for cars from near the contact"],
+      "titles": ["Street Legal-ish", "Rush Hour", "Red Lights", "Speed Trap"],
+      "lines": {
+        "start": [
+          "Get a car and roll up to the start line. The clock is already running.",
+          "Find some wheels and get to the start. {contact} is timing you."
+        ],
+        "checkpoint": [
+          "Next checkpoint.",
+          "Keep going.",
+          "Through the marker."
+        ],
+        "finish": [
+          "Finish line. Make it before the time runs out.",
+          "Bring it home to the finish."
+        ]
+      }
+    },
+    {
+      "id": "dealing",
+      "template": "dealing",
+      "needs": ["three street points at least 150 m apart in a district within 2 km of the contact"],
+      "titles": ["Door To Door", "Repeat Customers", "Home Delivery", "Small Business"],
+      "lines": {
+        "collect": [
+          "Pick up the merchandise behind {place}. Do not ask what it is.",
+          "Collect the bag at {place}. It is just herbs. Mostly."
+        ],
+        "drop": [
+          "Make a drop in {district}. The cops will start to notice.",
+          "Another customer in {district}. The more you sell, the more they look.",
+          "Drop off in {district}. Business is booming, and so are the sirens."
+        ],
+        "lose_wanted": [
+          "Lose the heat. Profit means nothing in a cell.",
+          "Shake the cops off and the money is yours."
+        ]
+      }
+    }
+  ]
+}

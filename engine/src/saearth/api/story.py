@@ -7,8 +7,9 @@ script. Text in a document is data, never instructions (rule 10)."""
 
 from __future__ import annotations
 
-import copy
+import json
 import re
+from pathlib import Path
 from typing import Any
 
 from saearth.api.registry import (
@@ -19,22 +20,46 @@ from saearth.api.registry import (
     engine_function,
 )
 from saearth.edits import EditLog
-from saearth.edits.log import replay
 from saearth.library import MapEntry
 from saearth.scm import storymissions as sm
 
-__all__ = ["map_missions"]
+__all__ = ["generated_base", "generated_path", "generated_story", "map_missions"]
 
 
 def _half(entry: MapEntry) -> float:
     return entry.recipe.core_km * 500.0 - 50.0
 
 
+GENERATED_FILE = "story_missions.json"
+"""The generated story of a map (``generate_story``), kept in its model folder: the base
+the override log's mission edits are replayed over."""
+
+
+def generated_path(entry: MapEntry) -> Path:
+    return entry.model_dir / GENERATED_FILE
+
+
+def generated_story(entry: MapEntry) -> dict[str, Any] | None:
+    """The generated story file of a map, or None when it has none."""
+    path = generated_path(entry)
+    if not path.is_file():
+        return None
+    doc: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return doc
+
+
+def generated_base(entry: MapEntry) -> dict[str, dict[str, Any]]:
+    """The generated mission documents by id (without their id field), or none."""
+    doc = generated_story(entry)
+    return {k: dict(v) for k, v in (doc or {}).get("missions", {}).items()}
+
+
 def map_missions(entry: MapEntry) -> dict[str, dict[str, Any]]:
-    """The map's mission documents by id, the override log replayed, in id order."""
-    edits = [e for e in EditLog(entry.edits_path).effective() if e.layer == sm.LAYER]
-    found = replay({sm.LAYER: {}}, edits).features.get(sm.LAYER, {})
-    return {k: {"id": k, **copy.deepcopy(v)} for k, v in sorted(found.items())}
+    """The map's mission documents by id, in id order: the generated story with the
+    override log replayed over it (hand edits and removals of generated missions, and
+    hand-added missions)."""
+    edits = EditLog(entry.edits_path).effective()
+    return sm.effective_missions(generated_base(entry), edits)
 
 
 def _refs(entry: MapEntry, docs: dict[str, dict[str, Any]]) -> dict[str, Any]:

@@ -61,7 +61,9 @@ def _preview(library: Library, entry: MapEntry) -> list[gg.ZoneBox]:
         props = gprops.build_prop_features(
             cached.prop_data(library.cache_dir, frame, extent).raw, frame, extent
         )
-        plan, _ = mapextras.build_zone_plan(frame, extent, library.root, props, None)
+        plan, _ = mapextras.build_zone_plan(  # type: ignore[no-untyped-call]
+            frame, extent, library.root, props, None
+        )
     except (OSError, KeyError, ValueError) as exc:
         raise EngineError(
             NOT_FOUND,

@@ -87,6 +87,10 @@ To do:
   position 1285, -733): the player stands inside a trunk. The build log says all 421,742
   stand trees have trunk collision, so find which trees do not, or whether the collision
   is thinner than or offset from the drawn trunk. A general rule, not a fix for this spot.
+  Seen again by the owner on the rural test map, in a dense thicket. A lead, not
+  checked: the build log counts trunk collision for the stand trees only; it says
+  nothing about the edge thicket (young trees in a strip along the edge of each wood)
+  or the trees added from land cover. Check those two groups first.
 - Mission points inside buildings break missions (owner, York, first mission of the
   story): a delivery to a stadium put the person to deliver to inside the stadium's
   solid building block, so the mission cannot be finished. Rule for every generated

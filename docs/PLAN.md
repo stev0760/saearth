@@ -131,6 +131,12 @@ Hard to keep track of where one is in the story, for two reasons:
   The contact icons above answer this; each mission should also open and close clearly
   (its title at the start, the stock "mission passed" and reward at the end).
 - Difficulty: a little harder, and rising along the chain. Tune by rule, not per map.
+- Where missions start: a long story on another test map put a street race at a
+  sheriff's department (owner: "maybe police stations shouldn't be mission start
+  locations"). Police stations are out as start places for criminal work, by rule in
+  the place and template data. Ask the owner whether the same goes for hospitals, fire
+  stations, schools and places of worship, or whether some of those are funny enough
+  to keep.
 
 To find out before building: the stock game has letter icons only for its own
 characters, so a letter for any generated name needs either the nearest stock icon or

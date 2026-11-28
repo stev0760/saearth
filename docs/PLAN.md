@@ -190,6 +190,26 @@ work. Not fixes yet. To record once it is built and played:
   what raising it would take (plugin limit, smarter merging, level of detail), and what
   cannot be raised on this engine.
 
+## Candidate: landmark remodels with a 3D program beside the tool (owner's idea, 2026-11-28)
+
+Not scheduled; to be designed with the owner. His idea: for major remodels an assistant
+works in Blender alongside the MCP tools. Stadiums came out as solid blocks on two test
+maps, and the MCP tools can restyle or remove a building but cannot give it a new shape.
+
+What it would take, as understood today (nothing built or tried):
+
+- Out: the tool hands over one building, or a block, with its ground and neighbours for
+  context, in an open format a 3D program reads.
+- In: the tool takes a remodelled shape back as a hand edit keyed to that building, so
+  it survives making the map again (rule 7); the tool's own writers make the game
+  files and the collision, and check size, triangle count and textures against limits.
+- Looks: stock game textures by name only; no real-world brand marks (standing rule).
+- Licences: the open exchange format keeps the core free of GPL code (rule 4); the
+  existing Blender add-ons for the game's own model format are GPL and stay optional
+  export targets, never a dependency.
+- The assistant can see its work through the 3D program's renders, which the MCP tools
+  alone do not give it.
+
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 
 Overture as the main data source. The reader is built (`fetch/overture.py`); the

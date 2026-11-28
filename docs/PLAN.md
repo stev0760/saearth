@@ -89,6 +89,23 @@ house was put in by an agent. Wanted in the app:
 Done when: all three work from the app with no command line, take effect at the next
 build, and survive making the map again.
 
+## Next build job (owner, 2026-11-28: with the Overture work, 2026-11-29)
+
+Only rebuild what changed. Today any change means a full build of the map, 15 minutes
+or more, even when only the missions changed. The owner: this is very bad for a user
+who wants to iterate and tweak; changing scripts should take seconds, and so should
+other small changes such as a safe house; "we need to be fair to the user".
+
+- A change to the story, missions, gangs, side jobs, contacts, the starter house, safe
+  houses, service picks, pickups, weather or pins rebuilds only the files it touches
+  (scripts, text, the small data files), in seconds.
+- A change to one building, road or sign rebuilds only the tiles it touches.
+- The result is the same, byte for byte, as a full build of the same inputs (rule 8).
+- The app says before the build starts how much will be rebuilt.
+
+Done when: switching missions on, on a map that is already built, reaches an
+installable build in under a minute, and the output hash matches a full build.
+
 ## Rules that keep this on track
 
 - One agent per goal, with a written end condition. No side investigations: a finding

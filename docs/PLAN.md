@@ -96,6 +96,10 @@ To do:
   says before the build that the map will start from a new game and current saves will
   not carry over. Question for the owner with it: should small changes that do not move
   the script (a shop pick, a building look) keep the saves? Today any change drops them.
+- The story says plainly what is going on (owner): the opening states that gangs have
+  taken over the city, by name, with the name of the place the player chose (a new
+  {city} blank in `data/story/opening.json`, filled from the map's own name, never a
+  fixed place). The first mission lines should fit that premise.
 - Gang districts on the test map are almost all one gang (102 of 120 held boxes). Not
   looked at in game; ask the owner whether that reads right before changing the rule.
 

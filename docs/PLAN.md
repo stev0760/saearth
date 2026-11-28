@@ -72,6 +72,20 @@ should arrive in seconds, with no long "waiting" on a public server. Goal: a new
 files instead of waiting on Overpass, with OpenStreetMap through Overpass kept as the
 fallback, and the test maps looking no worse than they do now.
 
+## Next app job (owner, 2026-11-28: with the Overture work, 2026-11-29)
+
+Safe houses by hand, in the app. Today the starter house and a hand-added safe house
+can only be set through the command line or the MCP tools; the old test map's hand
+house was put in by an agent. Wanted in the app:
+
+- "Make this the starter" on a house in the house table (the `safe_houses.starter`
+  setting), and the same as a named MCP tool.
+- Add a safe house of one's own by picking a building on the map picture (the
+  existing add-a-spot function), and remove it again.
+
+Done when: both work from the app with no command line, take effect at the next
+build, and survive making the map again.
+
 ## Rules that keep this on track
 
 - One agent per goal, with a written end condition. No side investigations: a finding

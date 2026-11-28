@@ -100,8 +100,9 @@ To do:
   taken over the city, by name, with the name of the place the player chose (a new
   {city} blank in `data/story/opening.json`, filled from the map's own name, never a
   fixed place). The first mission lines should fit that premise.
-- Gang districts on the test map are almost all one gang (102 of 120 held boxes). Not
-  looked at in game; ask the owner whether that reads right before changing the rule.
+- Gang districts: settled by the owner, no change to the rule. Ballas holding most of
+  the town is right: CJ is Grove Street, so the story is Grove taking the city back
+  and bringing peace. The opening and the mission lines should say so (item above).
 
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 

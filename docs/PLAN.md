@@ -82,8 +82,11 @@ house was put in by an agent. Wanted in the app:
   setting), and the same as a named MCP tool.
 - Add a safe house of one's own by picking a building on the map picture (the
   existing add-a-spot function), and remove it again.
+- Safe houses as their own layer in the map view, easy to find: today they sit inside
+  the service spots layer among the shops, and the owner could not find one. Each
+  house marked, the starter marked differently, garage kind and price on the marker.
 
-Done when: both work from the app with no command line, take effect at the next
+Done when: all three work from the app with no command line, take effect at the next
 build, and survive making the map again.
 
 ## Rules that keep this on track

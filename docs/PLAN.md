@@ -76,6 +76,15 @@ World generation
 - Cables between utility poles; yard objects for the desert style.
 - Build speed: stage caching and parallel stages.
 
+Gameplay, next after the MCP test (owner, 2026-11-28)
+- A reliable way to make money. Safe houses cost $15,000 to $67,000, and a generated
+  chain of ten missions pays about $14,000 in all, so buying houses is not realistic.
+  To settle with the owner: mission rewards scaled to house prices, repeatable paid
+  work (side jobs pay as stock; dealing runs and races repeatable), and income from
+  held districts or owned businesses as the stock game has it.
+- The in-game proof run of the generated missions (build and test scripts are ready
+  in `local/spikes/m68/`; it needs six test-only plugin commands).
+
 Gameplay, later
 - Collectibles counted toward completion as in the stock game.
 - More lifted activities: gym styles, shooting range, pool, arcade machines.

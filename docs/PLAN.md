@@ -10,7 +10,8 @@ every decision; `docs/research/gameplay-loop-plan.md` holds the agreed gameplay 
 
 ### A. MCP test with the owner
 
-Goal: the owner polishes Lock Haven by asking an assistant, and the edits show in game.
+Goal: the owner polishes a map by asking an assistant, and the edits show in game.
+Lock Haven is the test map.
 
 1. Connect an assistant to the server: `python tools/dev.py engine mcp` (stdio), with
    `SAEARTH_LIBRARY` pointing at the library. Example requests: the table at the top of
@@ -22,20 +23,25 @@ Goal: the owner polishes Lock Haven by asking an assistant, and the edits show i
 Done when: each candidate was tried, what worked and what did not is listed in spike
 60, and only the gaps the owner says matter are fixed.
 
-### B. Missions for Lock Haven
+### B. Missions generated for any map
 
-Goal: a first chain of missions the owner can play from a new game.
+Goal: the app generates a first chain of missions for whatever map the user made, and
+the owner can play it from a new game. Lock Haven is only the test map; nothing is
+written for one town.
 
 1. The remaining objective kinds compile: defend, chase, take over a zone.
 2. Contacts stand at their story places; an available mission shows a blip (built;
    to be seen in game together with the time-limit fix).
 3. The opening: the player wakes at the starter house; help boxes for the first minutes.
-4. A first chain of three to five missions as documents, using the generated cast and
-   story places unless the owner names others.
-5. One in-game proof run of the chain. Then the owner plays it.
+4. A story generator: templates filled from the map's story places, contacts and zones
+   give a chain of mission documents, deterministic per map; every generated mission
+   stays editable and removable by hand, and regeneration keeps hand edits.
+5. In the app: generate, review, edit and switch on the story for a map.
+6. One in-game proof run on the test map. Then the owner plays it.
 
-Done when: the chain plays start to finish on Lock Haven with no faults, and side jobs
-and missions can be switched on from the app.
+Done when: a generated chain plays start to finish on the test map with no faults, the
+same generator gives sensible chains on two other maps, and it is all reachable from
+the app.
 
 ## Rules that keep this on track
 

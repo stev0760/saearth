@@ -35,9 +35,14 @@ written for one town.
 3. The opening: the player wakes at the starter house; help boxes for the first minutes.
 4. A story generator: templates filled from the map's story places, contacts and zones
    give a chain of mission documents, deterministic per map; every generated mission
-   stays editable and removable by hand, and regeneration keeps hand edits.
-5. In the app: generate, review, edit and switch on the story for a map.
-6. One in-game proof run on the test map. Then the owner plays it.
+   stays editable and removable by hand, and regeneration keeps hand edits. Templates:
+   timed delivery, collect and lose the heat, chase, defend, zone takeover, street
+   race, drug dealing run.
+5. Gang territories by rule (which gang holds which zone, as the stock territory
+   system stores it), editable per zone.
+6. In the app: generate, review, edit and switch on the story for a map; a gang editor
+   that shows each zone's gang and lets the user change it.
+7. One in-game proof run on the test map. Then the owner plays it.
 
 Done when: a generated chain plays start to finish on the test map with no faults, the
 same generator gives sensible chains on two other maps, and it is all reachable from

@@ -131,6 +131,11 @@ Hard to keep track of where one is in the story, for two reasons:
   The contact icons above answer this; each mission should also open and close clearly
   (its title at the start, the stock "mission passed" and reward at the end).
 - Difficulty: a little harder, and rising along the chain. Tune by rule, not per map.
+- Design call (owner, 2026-11-28): freedom for the user. The tool does not restrict
+  where missions happen; schools, hospitals, churches and the like are not blocked, and
+  what a user builds is on them. In return the user must be able to change anything the
+  generator picked that they find inappropriate, by hand, easily, in the app. The two
+  items below are how.
 - A different story on request. The owner cleared a map's story, made it again and got
   the same list, unwanted mission included: "the user has zero control" and can be
   stuck with an unfortunate story. The generator is fixed for a map on purpose (rule 8)

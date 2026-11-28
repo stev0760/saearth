@@ -134,13 +134,10 @@ Hard to keep track of where one is in the story, for two reasons:
 - Where missions start: a long story on another test map put a street race at a
   sheriff's department (owner: "maybe police stations shouldn't be mission start
   locations"). Police stations are out as start places for criminal work, by rule in
-  the place and template data. Ask the owner whether the same goes for hospitals, fire
-  stations, schools and places of worship, or whether some of those are funny enough
-  to keep.
-
-To find out before building: the stock game has letter icons only for its own
-characters, so a letter for any generated name needs either the nearest stock icon or
-new icons drawn by the tool. Bring the owner the options; do not decide silently.
+  the place and template data. Hospitals, fire stations, schools and places of worship:
+  left open by the owner. He is not sure where the line is and leans toward cutting
+  them, because these are real places, which the stock game never had to deal with.
+  Do not cut or keep them without asking him again.
 
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 

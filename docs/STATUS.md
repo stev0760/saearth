@@ -1,5 +1,14 @@
 # Project status
 
+**Start here (2026-11-28, version 0.6.1).** What is in work, in what order, and what is
+parked: `docs/PLAN.md`. This page is the record of what works and of every decision,
+oldest first below; the newest decisions are at the end. Write-ups of what was run and
+seen: `docs/spikes/` (29 to 68 cover version 0.5.0 to now). State on 2026-11-28: seven
+maps build and run; side jobs, gang districts and generated missions are built, with
+side jobs and two hand-written missions proven in game and the generated chain not yet
+run in game; the owner is testing hand edits through assistants himself. Nothing since
+the last push is pushed; the tag `v0.6.1` is local.
+
 Last updated: 2026-11-26 (spike 28, the town's frame time, collision face groups,
 crowns and stand-ins; before it spike 27, performance and distance; spike 26 and
 map assembly moved into the engine, see below). This is the page to read first. It says what works, what

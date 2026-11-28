@@ -131,6 +131,12 @@ Hard to keep track of where one is in the story, for two reasons:
   The contact icons above answer this; each mission should also open and close clearly
   (its title at the start, the stock "mission passed" and reward at the end).
 - Difficulty: a little harder, and rising along the chain. Tune by rule, not per map.
+- A different story on request. The owner cleared a map's story, made it again and got
+  the same list, unwanted mission included: "the user has zero control" and can be
+  stuck with an unfortunate story. The generator is fixed for a map on purpose (rule 8)
+  and takes no seed. Wanted: a story number kept with the map, and a "Make a different
+  story" action that changes it, so the same number always gives the same story and a
+  new number gives another. The same for one mission (the item below).
 - Control over single missions in the app (owner: more control than clearing the whole
   list and starting over). The engine already changes and removes one mission and
   keeps such changes when the story is made again, and the MCP tools reach that; the

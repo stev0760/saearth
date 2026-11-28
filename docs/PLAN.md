@@ -92,6 +92,13 @@ To do:
   nothing about the edge thicket (young trees in a strip along the edge of each wood)
   or the trees added from land cover. Check those two groups first.
   The rural sighting is report 143 in the game copy (map position -343, -1491).
+  Cause found by reading (2026-11-28; the owner guessed it): it is a rule, not a bug.
+  Trees added from land cover get trunk collision only within 30 m of a road or walk
+  (`LAND_COVER_COLLIDE_M` in `build/glue/forest.py`); deeper in, trunks are drawn only.
+  On the Lock Haven test map that is 21,484 of 29,535 land-cover trees. The owner walks
+  into those woods, so the rule is wrong: give every land-cover tree trunk collision,
+  measure what that costs in collision size and frame rate, and report it. The edge
+  thicket is not the cause as far as read; confirm when fixing.
 - Mission points inside buildings break missions (owner, York, first mission of the
   story): a delivery to a stadium put the person to deliver to inside the stadium's
   solid building block, so the mission cannot be finished. Rule for every generated

@@ -8,6 +8,9 @@ every decision; `docs/research/gameplay-loop-plan.md` holds the agreed gameplay 
 
 ## Now (the only two things in work)
 
+Order (owner, 2026-11-28): gang territories and the gang editor first, then the MCP
+test, then the rest of goal B.
+
 ### A. MCP test with the owner
 
 Goal: the owner polishes a map by asking an assistant, and the edits show in game.

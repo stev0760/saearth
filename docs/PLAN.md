@@ -122,6 +122,16 @@ being as slow as it.
   is deliberate.
 - Still generic: every name, place and district comes from the chosen map.
 
+From the owner's first two or three generated missions (2026-11-28): solid, a bit easy.
+Hard to keep track of where one is in the story, for two reasons:
+
+- The save always reads "In the Beginning". A passed mission should give the save its
+  name, as the stock game does (the last mission passed names the save slot).
+- Every mission start is the same yellow marker, so it feels like one long mission.
+  The contact icons above answer this; each mission should also open and close clearly
+  (its title at the start, the stock "mission passed" and reward at the end).
+- Difficulty: a little harder, and rising along the chain. Tune by rule, not per map.
+
 To find out before building: the stock game has letter icons only for its own
 characters, so a letter for any generated name needs either the nearest stock icon or
 new icons drawn by the tool. Bring the owner the options; do not decide silently.

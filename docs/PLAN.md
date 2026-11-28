@@ -6,6 +6,16 @@ it does not start without the owner's word. `docs/STATUS.md` records what works 
 every decision; `docs/research/gameplay-loop-plan.md` holds the agreed gameplay design;
 `docs/spikes/` holds what was run and seen.
 
+## What this is for (owner, 2026-11-28)
+
+"Choose your own GTA": a sandbox creation tool, not one hand-made story. Generation
+gives any place a playable world with things to do out of the box. Three kinds of user:
+someone with the tool and some creativity; someone who adds their own AI assistant for
+polish and specific wishes, which is what the MCP functions are for; and modders who
+already know what they are doing and build larger hand-crafted mods on top. Because the
+content is generated, the player must always have something to do, even if it is the
+same loop of scripted work with some randomisation.
+
 ## Now (the only two things in work)
 
 Order (owner, 2026-11-28): gang territories and the gang editor first, then the MCP
@@ -77,11 +87,16 @@ World generation
 - Build speed: stage caching and parallel stages.
 
 Gameplay, next after the MCP test (owner, 2026-11-28)
-- A reliable way to make money. Safe houses cost $15,000 to $67,000, and a generated
-  chain of ten missions pays about $14,000 in all, so buying houses is not realistic.
-  To settle with the owner: mission rewards scaled to house prices, repeatable paid
-  work (side jobs pay as stock; dealing runs and races repeatable), and income from
-  held districts or owned businesses as the stock game has it.
+- A reliable way to make money (decided by the owner): a generated chain of ten
+  missions pays about $14,000 while safe houses cost $15,000 to $67,000.
+  1. Mission rewards scaled to the map's house prices: a contact's missions buy a
+     modest house, the full chain a good one.
+  2. Income from what the player holds: a regular payout per held district and per
+     owned property or business, as the stock game pays out from assets.
+  3. An endless loop of paid work: repeatable generated jobs (deliveries, dealing
+     runs, races, chases and the like) offered again and again with some
+     randomisation of places, targets, routes and pay, so there is always something
+     to do after the story ends. The four stock side jobs stay as they are.
 - The in-game proof run of the generated missions (build and test scripts are ready
   in `local/spikes/m68/`; it needs six test-only plugin commands).
 

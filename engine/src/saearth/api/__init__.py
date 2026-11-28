@@ -8,6 +8,7 @@ from saearth.api import areas as _areas  # registers the area functions
 from saearth.api import build as _build  # registers build, install and play
 from saearth.api import catalog as _catalog  # registers the catalogue functions
 from saearth.api import findings as _findings  # registers the findings functions
+from saearth.api import gangs as _gangs  # registers the gang territory functions
 from saearth.api import houses as _houses  # registers the safe-house functions
 from saearth.api import mapdata as _mapdata  # registers place search and data fetch
 from saearth.api import mapedits as _mapedits  # registers building and road edits
@@ -32,7 +33,7 @@ from saearth.api.registry import (
 )
 
 del _areas, _build, _catalog, _findings, _mapdata, _maps, _markers, _pickups, _services, _setup
-del _houses, _mapedits, _pins, _polish, _story, _storyplaces, _weather, _worldmap
+del _gangs, _houses, _mapedits, _pins, _polish, _story, _storyplaces, _weather, _worldmap
 
 __all__ = [
     "REGISTRY",

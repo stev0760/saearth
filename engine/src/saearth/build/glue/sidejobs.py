@@ -12,12 +12,22 @@ from __future__ import annotations
 
 from pathlib import Path
 
-__all__ = ["FXT_PATH", "SIDE_JOBS", "side_job_script", "wanted_jobs", "write_text"]
+__all__ = [
+    "FXT_PATH",
+    "SIDE_JOBS",
+    "gang_strengths",
+    "gangs_on",
+    "side_job_script",
+    "wanted_jobs",
+    "write_text",
+]
 
 FXT_PATH = "text/saearth_script.fxt"
-SIDE_JOBS = ("firefighter", "vigilante", "paramedic", "taxi", "missions")
+SIDE_JOBS = ("firefighter", "vigilante", "paramedic", "taxi", "missions", "gangs")
 """Values the switch accepts (``--side-jobs firefighter,vigilante,paramedic,taxi``);
-``missions`` compiles the map's own mission documents (``saearth.scm.storymissions``)."""
+``missions`` compiles the map's own mission documents (``saearth.scm.storymissions``)
+and implies ``gangs``: gang territory by rule and hand edits (``saearth.generate.gangs``)
+set in the zone info at a new game."""
 LIFTED = ("firefighter", "vigilante", "paramedic", "taxi")
 NO_TAXI_STOP = frozenset({"motorway", "motorway_link", "trunk", "trunk_link"})
 STREET_REACH_M = 80.0
@@ -32,6 +42,32 @@ def wanted_jobs(value: str) -> list[str]:
     if bad:
         raise ValueError(f"side jobs {bad} are not known (known: {list(SIDE_JOBS)})")
     return sorted(set(names), key=SIDE_JOBS.index)
+
+
+def gangs_on(value: str) -> bool:
+    names = wanted_jobs(value)
+    return "gangs" in names or "missions" in names
+
+
+def gang_strengths(zone_plan, start, edits=()):
+    """((label, gang slot, strength) per held box, notes) for the build."""
+    from saearth.generate import gangs as gg
+
+    if zone_plan is None:
+        return [], ["gangs: no zones, so no territory"]
+    boxes = [gg.ZoneBox.of(z) for z in zone_plan.zones]
+    found, notes = gg.holders(boxes, (float(start[0]), float(start[1])), edits)
+    held = gg.script_strengths(found)
+    by: dict[str, int] = {}
+    for h in found:
+        if h.gang != gg.NONE:
+            by[h.gang] = by.get(h.gang, 0) + 1
+    hand = sum(1 for h in found if h.source in ("hand", "district"))
+    notes = [
+        f"gangs: {len(held)} of {len(boxes)} zone boxes held "
+        f"({', '.join(f'{k} {v}' for k, v in sorted(by.items())) or 'none'}), {hand} by hand edit"
+    ] + [f"gangs: {n}" for n in notes]
+    return held, notes
 
 
 def side_job_script(

@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "about": "The stock game's ten gang slots and the rule that gives each generated zone box its holder. Names, ids and colours are interop facts of the stock game (gang slot = eGangID, ped models = stock peds.ide ids of the slot's group in pedgrp.dat, colour = the radar turf colour); no assets. Only slots 0 to 2 take part in gang wars and turf colours (stock GangWars and TheZones read only those three).",
+  "gangs": [
+    {"id": 0, "key": "ballas", "name": "Ballas", "ped_models": [102, 103, 104], "colour": [200, 0, 200], "wars": true, "role": "rival street gang"},
+    {"id": 1, "key": "grove", "name": "Grove Street Families", "ped_models": [105, 106, 107], "colour": [70, 200, 0], "wars": true, "role": "the player's gang"},
+    {"id": 2, "key": "vagos", "name": "Los Santos Vagos", "ped_models": [108, 109, 110], "colour": [255, 200, 0], "wars": true, "role": "rival street gang"},
+    {"id": 3, "key": "rifa", "name": "San Fierro Rifa", "ped_models": [173, 174, 175], "colour": [0, 0, 200], "wars": false, "role": "street gang, no wars"},
+    {"id": 4, "key": "da_nang", "name": "Da Nang Boys", "ped_models": [121, 122, 123], "colour": [255, 220, 190], "wars": false, "role": "street gang, no wars"},
+    {"id": 5, "key": "mafia", "name": "Mafia", "ped_models": [124, 125, 126, 127], "colour": [200, 200, 200], "wars": false, "role": "crime family, no wars"},
+    {"id": 6, "key": "triads", "name": "Triads", "ped_models": [117, 118, 120], "colour": [240, 140, 240], "wars": false, "role": "crime family, no wars"},
+    {"id": 7, "key": "aztecas", "name": "Varrios Los Aztecas", "ped_models": [114, 115, 116], "colour": [0, 200, 255], "wars": false, "role": "street gang, no wars"},
+    {"id": 8, "key": "spare_1", "name": "Spare slot 9", "ped_models": [114, 115, 116], "colour": [255, 255, 255], "wars": false, "role": "unused in stock (its ped group repeats slot 7)"},
+    {"id": 9, "key": "spare_2", "name": "Spare slot 10", "ped_models": [114, 115, 116], "colour": [255, 255, 255], "wars": false, "role": "unused in stock (its ped group repeats slot 7)"}
+  ],
+  "rule": {
+    "about": "Per zone box by its kind (saearth.generate.zones KINDS). Strength is the stock 0..255 zone value: the street share of gang peds is the zones' sum / 100 (at most a half), above 20 the zone counts as gang area, an enemy zone needs 20 or more to send attacks, a player zone above 15 can be attacked. The player's gang holds the box of the new-game start and the boxes of the same kind that touch it.",
+    "kinds": {
+      "residential": {"gang": "ballas", "strength": 25},
+      "industrial": {"gang": "vagos", "strength": 25}
+    },
+    "player": {"gang": "grove", "strength": 30},
+    "default_strength": 25
+  }
+}

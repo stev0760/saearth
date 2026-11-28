@@ -2882,6 +2882,19 @@ def _run(
             log.note(line)
         if mission_script is not None:
             sidejobs.write_text(out, mission_script, install)
+    # Gang territory (docs/spikes/68): by rule and hand edits, set at a new game.
+    gang_zones = None
+    if opts.side_jobs:
+        from saearth.build.glue import sidejobs as _sj
+
+        if _sj.gangs_on(opts.side_jobs):
+            gang_zones, gang_notes = _sj.gang_strengths(zone_plan, start, map_edits or ())
+            for line in gang_notes:
+                log.note(line)
+    if zone_plan is not None and map_entry is not None:
+        from saearth.api.gangs import write_zones
+
+        write_zones(map_entry.model_dir, zone_plan, (start[0], start[1]))
     # The zone labels the script names come from the same plan as info.zon.
     write_minimal_scm(
         script_dir / "main.scm",
@@ -2898,6 +2911,7 @@ def _run(
         weather=True,
         missions=mission_script,
         start_heading=start_pick.heading_deg,
+        gang_zones=gang_zones,
     )
     # The weather sequence and the save folder of this build (saearth-map.ini).
     build_id = housesglue.finish_settings(

@@ -68,6 +68,10 @@ later co-op code read them; ``LAYOUT_VERSION`` changes when this table does):
     26432  our own missions' start blip handles, one per registry number
     26688  our own missions' start blip shown flags, one per registry number
 
+    26944  our own missions' contact ped handles, one per registry number (0: none)
+    27200  the opening's help box stage (0 to 4; docs/spikes/68)
+
+Layout version 4 added the contact peds and the opening (26944 to 27204).
 Layout version 3 added the start blips (26432 to 26944).
     1636   the mission flag (stock offset)
 
@@ -131,14 +135,24 @@ FIRST_OWN_MISSION = 64
 MAX_OWN_MISSIONS = 64
 G_OWN_BLIPS = G_PASSED + 4 * MAX_OWN_MISSIONS  # 26432
 G_OWN_BLIP_ON = G_OWN_BLIPS + 4 * MAX_OWN_MISSIONS  # 26688
-G_BLOCK_END = G_OWN_BLIP_ON + 4 * MAX_OWN_MISSIONS  # 26944
+G_CONTACT_PEDS = G_OWN_BLIP_ON + 4 * MAX_OWN_MISSIONS  # 26944
+G_OPENING = G_CONTACT_PEDS + 4 * MAX_OWN_MISSIONS  # 27200
+G_BLOCK_END = G_OPENING + 4  # 27204
+CONTACT_NEAR_M = 120.0
+"""A contact stands at the start once the player is this close (and the mission is
+available), and goes when the player is ``CONTACT_FAR_M`` away."""
+CONTACT_FAR_M = 160.0
+PED_TYPE_CIVMALE = 4
+OPENING_FIRST_MS = 5000
+OPENING_GAP_MS = 25000
+THREAD_OPENING = "SAEOPEN"
 MISSION_BLIP_SPRITE = 0
 """The start blip of our own missions: a contact-point blip with the plain sprite. The
 radar hides contact points while any mission runs (gta-reversed ``CRadar``), as stock
 mission starts disappear on a job; the launcher takes it away once the mission is
 passed and puts it up when the missions it waits for are passed."""
 LAYOUT_MAGIC = 0x4D45_4153  # "SAEM" in memory order
-LAYOUT_VERSION = 3
+LAYOUT_VERSION = 4
 
 JOB_NUMBERS: dict[str, int] = {"firefighter": 1, "vigilante": 2, "paramedic": 3, "taxi": 4}
 """Stable registry numbers of the side jobs (never reuse or renumber one: the plugin,
@@ -229,6 +243,16 @@ OP_SUB_VAL_FROM_INT_VAR = 0x000C
 OP_FREEZE_ONSCREEN_TIMER = 0x0396
 OP_IS_CHAR_DEAD = 0x0118
 OP_IS_CAR_DEAD = 0x0119
+OP_LOCATE_CHAR_ANY_MEANS_2D = 0x00EC
+OP_DOES_CHAR_EXIST = 0x056D
+OP_REQUEST_MODEL = 0x0247
+OP_HAS_MODEL_LOADED = 0x0248
+OP_MARK_MODEL_AS_NO_LONGER_NEEDED = 0x0249
+OP_CREATE_CHAR = 0x009A
+OP_SET_CHAR_HEADING = 0x0173
+OP_SET_CHAR_STAY_IN_SAME_PLACE = 0x0350
+OP_DELETE_CHAR = 0x009B
+OP_REMOVE_CHAR_ELEGANTLY = 0x034F
 NOT = 0x8000
 
 STAT_CITY_UNLOCKED = 181
@@ -303,6 +327,11 @@ class PlaceTrigger:
     """Mission ids it waits for (for the record)."""
     after_numbers: tuple[int, ...] = ()
     radius: float = 1.5
+    ped_model: int | None = None
+    """The contact standing beside the marker while the mission is available (a stock
+    ped id), or None for no one."""
+    ped: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    """Where the contact stands: x, y, z and heading (game degrees)."""
 
 
 @dataclass(frozen=True)
@@ -338,6 +367,9 @@ class MissionEntry:
 class MissionScript:
     entries: tuple[MissionEntry, ...] = ()
     extra_text: dict[str, str] = field(default_factory=dict)
+    opening: tuple[tuple[str, str], ...] = ()
+    """The opening's help boxes at a new game (key, text), shown once each, in order,
+    a while apart (docs/spikes/68); empty: none."""
 
     def ordered(self) -> list[MissionEntry]:
         """Entries in mission-table order (by registry number)."""
@@ -398,6 +430,7 @@ class MissionScript:
         for e in self.ordered():
             out.update(dict(e.text))
         out.update(self.extra_text)
+        out.update(dict(self.opening))
         return out
 
     def fxt_entries(self) -> dict[str, str]:
@@ -420,9 +453,41 @@ class MissionScript:
         for e in self.ordered():
             if 1 <= e.number <= MAX_SLOTS:
                 asm.op(OP_SET_VAR_INT, _g(job_slot(e.number)), e.number)
+        if self.opening:
+            asm.op(OP_SET_VAR_INT, _g(G_OPENING), 0)
+
+    def emit_opening(self, asm: Assembler) -> None:
+        """The opening thread (label ``op_start``): each help box once, in order, when
+        no help box is up, no mission runs and the player is playing. The thread's
+        place and the stage global are kept in the save, so after a load it carries on
+        and never shows a box twice; it ends after the last one."""
+        if not self.opening:
+            return
+        asm.label("op_start")
+        asm.op(OP_SCRIPT_NAME, THREAD_OPENING)
+        asm.op(OP_WAIT, OPENING_FIRST_MS)
+        for k, (key, _) in enumerate(self.opening):
+            ready = f"op_w{k}"
+            if k:
+                asm.op(OP_WAIT, OPENING_GAP_MS)
+            asm.label(ready)
+            asm.op(OP_WAIT, 500)
+            _if(
+                asm,
+                [
+                    (OP_IS_PLAYER_PLAYING, (_g(8),)),
+                    (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(MISSION_FLAG), 0)),
+                    (NOT | OP_IS_HELP_MESSAGE_BEING_DISPLAYED, ()),
+                ],
+                ready,
+            )
+            asm.op(OP_PRINT_HELP, key)
+            asm.op(OP_SET_VAR_INT, _g(G_OPENING), k + 1)
+        asm.op(OP_TERMINATE_THIS_SCRIPT)
 
     def emit_threads(self, asm: Assembler) -> None:
         """The launcher and the BACKON thread (labels ``lj_start``, ``mj_backon``)."""
+        self.emit_opening(asm)
         player, actor = _g(8), _g(12)
         flag = _g(MISSION_FLAG)
         asm.label("mj_backon")
@@ -556,6 +621,50 @@ class MissionScript:
             asm.op(OP_REMOVE_BLIP, handle)
             asm.op(OP_SET_VAR_INT, shown, 0)
             asm.label(done)
+            if p.ped_model is not None:
+                self._contact_ped(asm, e.number, p, conds)
+
+    @staticmethod
+    def _contact_ped(asm: Assembler, number: int, p: PlaceTrigger, conds: list) -> None:
+        """The contact stands beside the marker while the mission is available and the
+        player is near; created when the model is in (no waiting in the launcher),
+        removed out of sight once the mission is gone, deleted when the player is far.
+        ``DOES_CHAR_EXIST`` decides, not a flag: peds are not kept in a save."""
+        ped = _g(G_CONTACT_PEDS + 4 * (number - FIRST_OWN_MISSION))
+        actor = _g(12)
+        x, y, z, heading = p.ped
+        model = int(p.ped_model or 0)
+        gone, far, done = f"lj_cg{number}", f"lj_cf{number}", f"lj_cx{number}"
+        for c in range(0, len(conds), 8):
+            _if(asm, conds[c : c + 8], gone)
+        _if(
+            asm,
+            [(OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, x, y, CONTACT_NEAR_M, CONTACT_NEAR_M, 0))],
+            far,
+        )
+        _if(asm, [(NOT | OP_DOES_CHAR_EXIST, (ped,))], done)
+        asm.op(OP_REQUEST_MODEL, model)
+        _if(asm, [(OP_HAS_MODEL_LOADED, (model,))], done)
+        asm.op(OP_CREATE_CHAR, PED_TYPE_CIVMALE, model, x, y, z, ped)
+        asm.op(OP_SET_CHAR_HEADING, ped, float(heading))
+        asm.op(OP_SET_CHAR_STAY_IN_SAME_PLACE, ped, 1)
+        asm.op(OP_MARK_MODEL_AS_NO_LONGER_NEEDED, model)
+        asm.op(OP_GOTO, _l(done))
+        asm.label(far)
+        _if(
+            asm,
+            [(NOT | OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, x, y, CONTACT_FAR_M, CONTACT_FAR_M, 0))],
+            done,
+        )
+        _if(asm, [(OP_DOES_CHAR_EXIST, (ped,))], done)
+        asm.op(OP_DELETE_CHAR, ped)
+        asm.op(OP_SET_VAR_INT, ped, 0)
+        asm.op(OP_GOTO, _l(done))
+        asm.label(gone)
+        _if(asm, [(OP_DOES_CHAR_EXIST, (ped,))], done)
+        asm.op(OP_REMOVE_CHAR_ELEGANTLY, ped)
+        asm.op(OP_SET_VAR_INT, ped, 0)
+        asm.label(done)
 
     @staticmethod
     def _press(asm: Assembler, k: int, e: MissionEntry, button: int, skip: str) -> None:

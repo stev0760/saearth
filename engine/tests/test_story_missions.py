@@ -129,10 +129,102 @@ def test_compiled_mission_walks_and_has_the_stock_shape() -> None:
     assert script.progress_total() == 1
 
 
-def test_designed_objectives_do_not_compile_yet() -> None:
-    d = doc(objectives=[{"type": "chase", "vehicle": {"model": 400, "at": [1, 1]}, "text": "Go."}])
-    compiled = sm.compile_mission(d)
-    assert compiled.entry is None and "cannot be compiled yet" in compiled.problems[0]
+DEFEND = {
+    "type": "defend",
+    "at": [40, 40],
+    "seconds": 60,
+    "radius": 15,
+    "attackers": {"model": 7, "count": 3, "weapon": "bat"},
+    "protect": {"ped": 15},
+    "text": "Keep him breathing.",
+}
+CHASE = {
+    "type": "chase",
+    "vehicle": {"model": 400, "at": [1, 1], "heading": 90},
+    "driver": 22,
+    "speed": 20,
+    "text": "Catch the van.",
+}
+TAKEOVER = {"type": "take_over_zone", "at": [5, 5], "gang": "vagos", "text": "Take the block."}
+
+
+def _walked(d: dict[str, Any], **kw: Any) -> list[Any]:
+    compiled = sm.compile_mission(d, ground=lambda x, y: 0.0, **kw)
+    assert compiled.problems == () and compiled.entry is not None, compiled.problems
+    code = walk.walk(compiled.entry.block)
+    assert walk.check_targets(code, 0) == []
+    script = missions.MissionScript((compiled.entry,))
+    script.validate()
+    build_minimal_scm((0.0, 0.0, 10.0), missions=script)
+    assert compiled.entry.locals_used >= 40
+    return code
+
+
+def test_defend_holds_a_place_against_attackers_from_road_points() -> None:
+    code = _walked(doc(time_limit_s=0, fail=[], objectives=[DEFEND]))
+    ops = [i.opcode for i in code]
+    assert ops.count(0x02C1) == 3  # one nearest road point per attacker
+    creates = [i for i in code if i.opcode == 0x009A]
+    assert [c.operands[1].value for c in creates] == [15, 7, 7, 7]  # the protected ped first
+    assert ops.count(0x05E2) == 3 and ops.count(0x01B2) == 3  # kill task, bat
+    assert 0x0118 in ops and 0x00EC in ops  # protected one dead, the player left
+    assert 0x03C3 in ops  # the hold's clock on screen when the mission has none
+
+
+def test_chase_flees_along_the_roads_and_passes_on_a_wreck_or_the_driver() -> None:
+    code = _walked(doc(time_limit_s=0, fail=[], objectives=[CHASE]))
+    ops = [i.opcode for i in code]
+    assert {0x00A5, 0x0129, 0x00A8, 0x00AD, 0x00AE, 0x0202, 0x0186} <= set(ops)
+    wander = ops.index(0x00A8)
+    assert ops.index(0x0202) < wander  # waits for the player first
+
+
+def test_takeover_runs_the_stock_war_on_the_zone_at_the_point() -> None:
+    seen: list[tuple[float, float]] = []
+
+    def zone_at(x: float, y: float) -> str:
+        seen.append((x, y))
+        return "SZ00042"
+
+    code = _walked(
+        doc(time_limit_s=0, fail=[], objectives=[TAKEOVER]), zone_at=zone_at, war_numbers=(70,)
+    )
+    assert seen == [(5.0, 5.0)]
+    ops = [i.opcode for i in code]
+    for op in (0x08AC, 0x08B3, 0x08A3, 0x090C, 0x0879, 0x087A, 0x076D, 0x076C, 0x090D):
+        assert op in ops, hex(op)
+    labels = {i.operands[0].value for i in code if i.opcode in (0x076C, 0x076D, 0x08B3, 0x090C)}
+    assert labels == {"SZ00042"}
+    # Vagos members (ped type 9) are what a war is provoked with.
+    assert {i.operands[0].value for i in code if i.opcode == 0x009A} == {9}
+    # Wars are switched back on in the cleanup once this or another takeover is passed.
+    passed = {i.operands[0].value for i in code if i.opcode == 0x0038}
+    assert {missions.passed_global(64), missions.passed_global(70)} <= passed
+    no_zone = sm.compile_mission(
+        doc(time_limit_s=0, fail=[], objectives=[TAKEOVER]), zone_at=lambda x, y: None
+    )
+    assert no_zone.entry is None and "no zone" in no_zone.problems[0]
+
+
+@pytest.mark.parametrize(
+    ("objective", "words"),
+    [
+        ({**TAKEOVER, "gang": "grove"}, "ballas or vagos"),
+        ({**DEFEND, "attackers": {"model": 7, "weapon": "rocket"}}, "attackers weapon"),
+        ({**DEFEND, "protect": {"cat": 1}}, "protect"),
+        ({**CHASE, "speed": 200}, "speed"),
+    ],
+)
+def test_new_objective_problems_are_in_plain_words(objective: dict[str, Any], words: str) -> None:
+    problems = sm.validate_mission(doc(objectives=[objective]), check_refs=False)
+    assert any(words in p for p in problems), problems
+
+
+def test_drops_pay_and_raise_the_heat() -> None:
+    drop = {"type": "go_to", "at": [9, 9], "wanted": 1, "pay": 150, "text": "Drop one."}
+    code = _walked(doc(time_limit_s=0, fail=[], objectives=[drop]))
+    ops = [i.opcode for i in code]
+    assert 0x010E in ops and ops.count(0x0109) == 2  # the drop and the reward
 
 
 def test_text_keys_are_ours_and_distinct() -> None:

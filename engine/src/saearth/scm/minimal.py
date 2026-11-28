@@ -113,6 +113,7 @@ ALL_CITIES_UNLOCKED = 4
 # CTheZones::FindZoneByLabel, which returns -1 for an unknown label, so every label
 # passed here must be in the zone file. A zone never set keeps RESIDENTIAL_AVERAGE.
 OP_SET_ZONE_POPULATION_TYPE = 0x0767
+OP_SET_ZONE_GANG_STRENGTH = 0x076C  # zone label (8-byte string), gang slot, strength
 MAX_POPULATION_TYPE = 19
 ZonePopulation = tuple[str, int]
 
@@ -773,6 +774,7 @@ def main_code(
     weather: bool = False,
     missions: _missions.MissionScript | None = None,
     start_heading: float | None = None,
+    gang_zones: Sequence[tuple[str, int, int]] | None = None,
 ) -> Assembler:
     x, y, z = (float(value) for value in start)
     hospital_points = _restart_points(hospitals, start, "hospital")
@@ -793,6 +795,12 @@ def main_code(
         missions.startup(asm)
     for label, pop_type in _zone_population(zone_population):
         asm.op(OP_SET_ZONE_POPULATION_TYPE, label, pop_type)
+    for label, gang, strength in gang_zones or ():
+        # Territory as the stock script sets it at a new game; the zone info keeps it
+        # in the save from then on (saearth.generate.gangs).
+        if not (1 <= len(label) <= 7 and 0 <= gang <= 9 and 0 <= strength <= 255):
+            raise ValueError(f"gang zone {label!r} {gang} {strength} is out of range")
+        asm.op(OP_SET_ZONE_GANG_STRENGTH, label, gang, strength)
     for g in _car_generators(car_generators):
         asm.op(
             OP_CREATE_CAR_GENERATOR,
@@ -870,6 +878,8 @@ def main_code(
         asm.op(OP_START_NEW_SCRIPT, Label("hs_start"), End())
     if missions is not None and missions.entries:
         asm.op(OP_START_NEW_SCRIPT, Label("lj_start"), End())
+        if missions.opening:
+            asm.op(OP_START_NEW_SCRIPT, Label("op_start"), End())
     asm.label("idle")
     asm.op(OP_WAIT, 250)
     asm.op(OP_GOTO, Label("idle"))
@@ -897,6 +907,7 @@ def build_minimal_scm(
     weather: bool = False,
     missions: _missions.MissionScript | None = None,
     start_heading: float | None = None,
+    gang_zones: Sequence[tuple[str, int, int]] | None = None,
 ) -> bytes:
     """The bytes of a main.scm that starts the player at `start` and does nothing else.
 
@@ -968,6 +979,7 @@ def build_minimal_scm(
         weather,
         missions,
         start_heading,
+        gang_zones,
     )
     blocks = missions.ordered() if missions is not None else []
     # The mission segment needs the size of the main part, which depends on what
@@ -1056,6 +1068,7 @@ def write_minimal_scm(
     weather: bool = False,
     missions: _missions.MissionScript | None = None,
     start_heading: float | None = None,
+    gang_zones: Sequence[tuple[str, int, int]] | None = None,
 ) -> None:
     Path(path).write_bytes(
         build_minimal_scm(
@@ -1073,6 +1086,7 @@ def write_minimal_scm(
             weather,
             missions,
             start_heading,
+            gang_zones,
         )
     )
 

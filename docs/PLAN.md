@@ -171,6 +171,25 @@ Hard to keep track of where one is in the story, for two reasons:
   chain, and change its title, reward and time limit.
 
 
+## Dense city test: what a real city does to the engine (owner, 2026-11-28)
+
+One of the owner's goals is to push the limits of the engine. He built the first truly
+dense map himself: a large city centred near its university district, the square
+reaching the meeting of two wide rivers with downtown towers, two stadiums and many
+long bridges; every switch at its default except farmland, off.
+
+Wanted: what this build and his play of it show, analysed and written here for later
+work. Not fixes yet. To record once it is built and played:
+
+- From the build: time, counts and what was dropped or left out to stay inside the
+  game's limits (buildings, props, trees, water, paths, collision), and every limit or
+  budget that was reached, with how far over the raw data was.
+- From the game: whether it loads, the runtime log's limits and faults, frame rate, and
+  the owner's reports.
+- Then, in order of what a player notices most: which limit a real city hits first,
+  what raising it would take (plugin limit, smarter merging, level of detail), and what
+  cannot be raised on this engine.
+
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 
 Overture as the main data source. The reader is built (`fetch/overture.py`); the

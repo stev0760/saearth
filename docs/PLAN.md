@@ -61,6 +61,37 @@ Done when: a generated chain plays start to finish on the test map with no fault
 same generator gives sensible chains on two other maps, and it is all reachable from
 the app.
 
+## Queue for the next work session (from the owner's play test, 2026-11-28)
+
+The owner tested the app and the generated missions by hand and asked for all of this to
+be queued. Nothing here is started unless it says so. He picks the order.
+
+Waiting to be finished (work done, not yet in his game):
+
+- Install the plugin built on 2026-11-28 (`plugin/build`, commit 2db0804: no "This map
+  was rebuilt" box in game). Not installed because the game was running.
+- The opening's boxes now stay up 14 s each (opcode 0512, then 03E6). Not seen in game
+  yet: needs a build, an install and a new game, then a look.
+- The app fixes of f33344e and 2db0804 pass the type check only; click through them:
+  story switched on by itself, "Build again" before "Play", the wizard coming back to
+  its step after the world map, the older-saves note at install.
+
+To do:
+
+- American spelling everywhere a person reads (owner: "american spelling only"). Done
+  for the story text and the app's labels. Left: "the neighbourhood" in generated
+  mission lines (`generate/story.py`), the engine's messages shown in the app (findings,
+  build notes: kerb, centre, metres and the like), and a check of every text file the
+  game shows. Code names and data keys stay as they are unless he asks.
+- Some woodland trees have no collision. Report 141 in the game copy (Castanea, map
+  position 1285, -733): the player stands inside a trunk. The build log says all 421,742
+  stand trees have trunk collision, so find which trees do not, or whether the collision
+  is thinner than or offset from the drawn trunk. A general rule, not a fix for this spot.
+- Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
+  three sections below.
+- Gang districts on the test map are almost all one gang (102 of 120 held boxes). Not
+  looked at in game; ask the owner whether that reads right before changing the rule.
+
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 
 Overture as the main data source. The reader is built (`fetch/overture.py`); the

@@ -131,11 +131,7 @@ Hard to keep track of where one is in the story, for two reasons:
   The contact icons above answer this; each mission should also open and close clearly
   (its title at the start, the stock "mission passed" and reward at the end).
 - Difficulty: a little harder, and rising along the chain. Tune by rule, not per map.
-- Where missions start: a long story on another test map put a street race at a
-  sheriff's department. Owner's decision for now: no work on restricting start places.
-  He does not want to overcomplicate it; the generator does not treat places
-  differently, the user chooses whether to accept, change or remove each generated
-  mission, and it is a sandbox tool. Revisit only on his word.
+
 
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 

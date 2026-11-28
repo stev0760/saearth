@@ -383,14 +383,15 @@
     const buildDone = hasBuild && status.current === true;
     const inGame = status.installed === true && status.installed_current === true;
     const on = inGame && status.active === true;
-    const first = !data ? "data" : !hasBuild ? "build" : !inGame ? "install" : "play";
+    // A build that is out of date comes first: the game would get the old one.
+    const first = !data ? "data" : !buildDone ? "build" : !inGame ? "install" : "play";
     const st = (id: string, done: boolean, stale = false): StepState =>
       first === id ? "now" : stale ? "stale" : done ? "done" : "todo";
     return [
       { id: "data", label: "Map data", state: st("data", data) },
       { id: "build", label: "Build", state: st("build", buildDone, hasBuild && !buildDone) },
-      { id: "install", label: "Install", state: st("install", inGame) },
-      { id: "play", label: on ? "In the game" : "Play", state: st("play", on) },
+      { id: "install", label: "Install", state: st("install", inGame && buildDone) },
+      { id: "play", label: on ? "In the game" : "Play", state: st("play", on && buildDone) },
     ];
   });
 
@@ -403,15 +404,17 @@
         return { id: "data", label: "Download map data", disabled: false };
       return { id: "build", label: "Build", disabled: !check.ready || busy };
     }
+    // Changes since the last build (a story switched on, an edit): build before play,
+    // or the game runs the old build without them.
+    if (!status.current)
+      return { id: "rebuild", label: "Build again", disabled: !check.ready || busy };
     if (status.installed && status.installed_current)
       return {
         id: "play",
         label: status.active ? "Play" : "Switch on and play",
         disabled: false,
       };
-    if (status.current)
-      return { id: "install", label: "Install in the game", disabled: !check.install_ready };
-    return { id: "rebuild", label: "Build again", disabled: !check.ready || busy };
+    return { id: "install", label: "Install in the game", disabled: !check.install_ready };
   });
 
   function doNext() {

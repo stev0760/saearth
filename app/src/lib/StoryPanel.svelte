@@ -74,7 +74,7 @@
     void mapId;
     story = null;
     confirmClear = false;
-    if (open) void load();
+    void load();
   });
 
   async function generate() {
@@ -82,6 +82,10 @@
     error = null;
     try {
       await engine.call("generate_story", { map_id: mapId, size });
+      // A story that was just made is meant to be played: put it in the next build.
+      if (!inBuild) {
+        await engine.call("set_build_switches", { map_id: mapId, side_jobs: EVERYTHING });
+      }
       await load();
     } catch (e) {
       error = e;
@@ -130,7 +134,16 @@
     if (open && !story) void load();
   }}
 >
-  <summary>Story and missions</summary>
+  <summary>
+    Story and missions
+    {#if story && story.missions.length > 0}
+      <span class="state" class:off={inBuild === false}>
+        {story.missions.length} made, {inBuild ? "in the next build" : "NOT in the next build"}
+      </span>
+    {:else if story}
+      <span class="state">none yet</span>
+    {/if}
+  </summary>
   {#if error}
     <ErrorBox {error} onDismiss={() => (error = null)} />
   {/if}
@@ -170,6 +183,14 @@
         Put the missions, gang districts and the four side jobs (taxi, paramedic,
         firefighter, vigilante) in the next build
       </label>
+      {#if inBuild && story.missions.length > 0}
+        <p class="sub">
+          They reach the game when the map is built and installed again. Start a new game to
+          see the opening.
+        </p>
+      {:else if story.missions.length > 0}
+        <p class="warn">These missions are switched off: a build now leaves them out.</p>
+      {/if}
     {/if}
     {#if confirmClear}
       <div class="confirm" role="alertdialog" aria-label="Clear the story">
@@ -275,6 +296,19 @@
     flex: none;
     width: auto;
     margin: 3px 0 0;
+  }
+  .state {
+    margin-left: 8px;
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .state.off,
+  .warn {
+    color: var(--bad);
+  }
+  .warn {
+    margin: 0 0 8px;
   }
   .confirm {
     padding: 8px 10px;

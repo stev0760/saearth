@@ -31,6 +31,11 @@
   let view = $state<View>("library");
   // A library map whose data the wizard downloads, or null for a new map.
   let resume = $state<MapSummary | null>(null);
+  // The wizard step to reopen when its world map is closed, or null.
+  let resumeStep = $state<"done" | "build" | null>(null);
+  $effect(() => {
+    if (view !== "wizard") resumeStep = null;
+  });
   let setup = $state<SetupStatus | null>(null);
 
   let maps = $state<MapSummary[]>([]);
@@ -326,11 +331,21 @@
         <NewMapWizard
           {engine}
           {resume}
+          {resumeStep}
           setupReady={setup?.ready_to_build ?? false}
           onCancel={() => (view = "library")}
           onCreated={created}
-          onOpenWorldMap={(id) => {
-            view = "library";
+          onOpenWorldMap={(id, at, layer, filter) => {
+            // Closing the world map comes back to the wizard at the same step.
+            const map = maps.find((m) => m.map_id === id) ?? null;
+            if (map) {
+              resume = map;
+              resumeStep = at;
+            } else {
+              view = "library";
+            }
+            worldMapLayer = layer ?? null;
+            worldMapFilter = filter ?? null;
             worldMapId = id;
           }}
           onOpenSetup={() => (view = "setup")}

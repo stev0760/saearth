@@ -8,6 +8,7 @@
   import { onDestroy, onMount } from "svelte";
   import AreaMap from "./AreaMap.svelte";
   import BuildPanel from "./BuildPanel.svelte";
+  import StoryPanel from "./StoryPanel.svelte";
   import { isCancelled, type EngineClient } from "./engine";
   import ErrorBox from "./ErrorBox.svelte";
   import WeatherPicker from "./WeatherPicker.svelte";
@@ -27,10 +28,18 @@
     setupReady: boolean;
     onCancel: () => void;
     onCreated: (mapId: string) => void;
-    onOpenWorldMap: (mapId: string) => void;
+    /** step: the wizard step to come back to when the world map is closed. */
+    onOpenWorldMap: (
+      mapId: string,
+      step: "done" | "build",
+      layer?: string | null,
+      filter?: string | null,
+    ) => void;
     onOpenSetup: () => void;
     /** An existing map whose data is to be downloaded: the wizard starts at "Data". */
     resume?: MapSummary | null;
+    /** With resume: the step to open at (back from the world map), not "Data". */
+    resumeStep?: "done" | "build" | null;
   }
 
   let {
@@ -41,6 +50,7 @@
     onOpenWorldMap,
     onOpenSetup,
     resume = null,
+    resumeStep = null,
   }: Props = $props();
 
   type Step = "place" | "name" | "weather" | "data" | "fetch" | "scan" | "done" | "build";
@@ -99,7 +109,8 @@
       center = [resume.recipe.center[0], resume.recipe.center[1]];
       coreKm = resume.recipe.core_km;
       ringKm = resume.recipe.ring_km;
-      void toData();
+      if (resumeStep) step = resumeStep;
+      else void toData();
     }
   });
   let stepIndex = $derived(STEPS.findIndex((s) => s.id === step));
@@ -629,7 +640,7 @@
         </p>
       {/if}
       <div class="actions">
-        <button class="primary" onclick={() => mapId && onOpenWorldMap(mapId)}>
+        <button class="primary" onclick={() => mapId && onOpenWorldMap(mapId, "done")}>
           Open world map
         </button>
       </div>
@@ -643,11 +654,15 @@
       </div>
     {:else if step === "build" && mapId}
       <p class="lead">Build the map into game files, install it in the game copy and play.</p>
+      <p class="note">
+        Want missions, gangs and side jobs? Make a story first, below; it goes into the build.
+      </p>
+      <StoryPanel {engine} {mapId} />
       <BuildPanel
         {engine}
         {mapId}
         mapName={name}
-        onOpenWorldMap={(id) => onOpenWorldMap(id)}
+        onOpenWorldMap={(id, layer, filter) => onOpenWorldMap(id, "build", layer, filter)}
         onOpenSetup={onOpenSetup}
       />
       {#if !setupReady}

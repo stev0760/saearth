@@ -1,74 +1,89 @@
 # Development plan
 
-Written 2026-11-28. This is the one place that says what comes next and in what order.
-`docs/STATUS.md` records what works and every decision; `docs/research/gameplay-loop-plan.md`
-holds the agreed gameplay design; `docs/spikes/` holds what was run and seen.
+Written 2026-11-28, revised the same day. This is the one place that says what is being
+worked on, in what order, and what is not to be touched. If work is not on this page,
+it does not start without the owner's word. `docs/STATUS.md` records what works and
+every decision; `docs/research/gameplay-loop-plan.md` holds the agreed gameplay design;
+`docs/spikes/` holds what was run and seen.
 
-## Priorities (owner, 2026-11-28)
+## Now (the only two things in work)
 
-1. Missions.
-2. World generation.
-3. Hand edits through an assistant (MCP).
-4. Everything else, including release packaging, after those.
+### A. MCP test with the owner
 
-Standing rules: stock gameplay by default; fixes are general rules, never one town's
-special case; stability before frame rate or density; do not spend time on small
-polish the owner has called not worth it.
+Goal: the owner polishes Lock Haven by asking an assistant, and the edits show in game.
+
+1. Connect an assistant to the server: `python tools/dev.py engine mcp` (stdio), with
+   `SAEARTH_LIBRARY` pointing at the library. Example requests: the table at the top of
+   `docs/spikes/60-mcp-readiness.md`.
+2. The owner's candidates: the university campus as one area edit, the Rec Center as
+   the gym, building name signs, the big stores and the hospital.
+3. Rebuild Lock Haven once, look in game.
+
+Done when: each candidate was tried, what worked and what did not is listed in spike
+60, and only the gaps the owner says matter are fixed.
+
+### B. Missions for Lock Haven
+
+Goal: a first chain of missions the owner can play from a new game.
+
+1. The remaining objective kinds compile: defend, chase, take over a zone.
+2. Contacts stand at their story places; an available mission shows a blip (built;
+   to be seen in game together with the time-limit fix).
+3. The opening: the player wakes at the starter house; help boxes for the first minutes.
+4. A first chain of three to five missions as documents, using the generated cast and
+   story places unless the owner names others.
+5. One in-game proof run of the chain. Then the owner plays it.
+
+Done when: the chain plays start to finish on Lock Haven with no faults, and side jobs
+and missions can be switched on from the app.
+
+## Rules that keep this on track
+
+- One agent per goal, with a written end condition. No side investigations: a finding
+  outside the goal is written down under "Parked" and left.
+- Stock game behaviour is the default answer. If something behaves as the stock game
+  does, it is not a fault and gets no agent time. Check what stock does first, in one
+  run, before changing anything.
+- A question that is the owner's to answer is asked before work starts, not explored.
+- Before any in-game work: the owner is not at the machine, or has said go.
+- Usage: the week's remaining budget on 2026-11-28 goes to A and B only.
+- Nothing ties a place to the owner in any tracked file.
+
+## Parked (not in work; no order implied)
+
+World generation
+- Open faults from play-tests: the queue at one timed four-way; a dead-end sign that
+  returns out of place; far tree crowns seen close from the air; dropped-building
+  counts on the small-city and northern maps; desert scrub hills without bushes; green
+  far trees on the desert map.
+- Narrow streets, quays and road tunnels.
+- Overture as the main data source (reader built, converters not wired).
+- Region by country for road signs and building styles; more building styles.
+- Cables between utility poles; yard objects for the desert style.
+- Build speed: stage caching and parallel stages.
+
+Gameplay, later
+- Collectibles counted toward completion as in the stock game.
+- More lifted activities: gym styles, shooting range, pool, arcade machines.
+- Side jobs and missions on by default, after the owner has played them.
+
+Tool
+- A "how well will this place play" read when picking an area.
+- An installer; a licence note for the elevation data; then a public release.
+  Version 0.6.1 is prepared as a source release and is not pushed.
+- A world larger than 6 x 6 km: research first, no scale shrinking.
+- Co-op: last.
 
 ## Where things stand
 
 | Area | State |
 |---|---|
-| World generation, temperate towns | Works on six maps, played by the owner (spikes 49, 62) |
-| Desert biome and building style | First tuned version, seen in game on one town (spikes 63-66) |
-| Farmland | Fields, hedges, barns, stock ranch fences; seen in game on one map |
-| Side jobs (firefighter, vigilante, paramedic, taxi) | Proven in game on Lock Haven, off by default (spikes 56, 61) |
-| Missions as data | Two sample missions proven in game; time-limit fix and start blips not yet seen in game |
-| Story places and contacts | Picked by rule; Lock Haven has 24 places and 8 contacts; nothing placed in the world yet |
-| MCP hand edits | Tools built and driven end to end offline (spike 60); not yet used by the owner |
+| World generation, temperate towns | Works on six maps, played by the owner |
+| Desert biome and building style | First version, seen in game on one town |
+| Farmland | Fields, hedges, barns, stock ranch fences with stock behaviour |
+| Side jobs | Four proven in game on Lock Haven, off by default |
+| Missions as data | Two sample missions proven in game |
+| Story places and contacts | Picked by rule (Lock Haven: 24 places, 8 contacts); not in the world yet |
+| MCP hand edits | Built and driven offline; not yet used by the owner |
 | App | One flow per map, Setup with add-ons, findings, safe-house list |
-| Map data | Two requests per map; land cover in; Overture read but not the main source |
-| Saving, garages, SilentPatch | Proven in game (spike 53) |
-
-## Next, in order
-
-### 1. Missions for Lock Haven
-- The owner picks contacts and places (from the 24 story places) or accepts the
-  generated cast.
-- Finish the mission vocabulary: defend, chase, take over a zone.
-- Contacts stand in the world at their places; mission start blips (built, to verify).
-- The opening: the player wakes up at the starter house; help boxes for the first ten
-  minutes.
-- The first chain: three to five missions written as documents, compiled, played.
-- Collectibles count toward completion as in the stock game.
-- Then switch side jobs and missions on by default once the owner has played them.
-
-### 2. MCP test with the owner
-- Lock Haven polish through an assistant: the university campus as one area edit, the
-  Rec Center as the gym, building name signs, the big stores and the hospital.
-- Fix what the session shows is missing (the list in `docs/spikes/60-mcp-readiness.md`).
-
-### 3. World generation
-- Faults still open from play-tests: the queue at one timed four-way; a dead-end sign
-  that returns out of place; far tree crowns seen close from the air; dropped-building
-  counts on York and Kiruna; desert scrub hills without bushes; green far trees on the
-  desert map.
-- Narrow streets, quays and road tunnels (Cochem, Cork): not started.
-- Overture as the main data source: reader built, converters not wired.
-- Region by country: road-sign style and building style for places outside the US.
-- More building styles where the stock game has the pieces (Mediterranean first).
-- Lived-in detail: cables between utility poles, yard objects in the desert style.
-- Build speed: stage caching and parallel stages.
-
-### 4. Later
-- More side activities by lifting (gym styles, shooting range, pool, arcade machines).
-- A "how well will this place play" read when picking an area.
-- A larger world than 6 x 6 km: research first, no scale shrinking.
-- Co-op: last.
-
-## Release
-
-Version 0.6.1 is prepared as a source release (README, CHANGELOG, NOTICE). Nothing is
-pushed. Before a public release: a licence note for the elevation data, Overture as the
-main source so the public map server is only a fallback, and an installer. A release to
-a few testers who build from source needs only the owner's word to push.
+| Saving, garages, SilentPatch | Proven in game |

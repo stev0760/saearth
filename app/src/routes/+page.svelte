@@ -6,6 +6,7 @@
   import BuildPanel from "$lib/BuildPanel.svelte";
   import ErrorBox from "$lib/ErrorBox.svelte";
   import GangEditor from "$lib/GangEditor.svelte";
+  import StoryPanel from "$lib/StoryPanel.svelte";
   import NewMapWizard from "$lib/NewMapWizard.svelte";
   import Setup from "$lib/Setup.svelte";
   import WorldMap from "$lib/WorldMap.svelte";
@@ -429,6 +430,7 @@
               />
             {/key}
             <GangEditor {engine} mapId={selected.map_id} />
+            <StoryPanel {engine} mapId={selected.map_id} />
             <div class="row-actions">
               <button onclick={() => (worldMapId = selected.map_id)}>Open world map</button>
               <button onclick={() => (moreOpen = !moreOpen)} aria-expanded={moreOpen}>

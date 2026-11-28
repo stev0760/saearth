@@ -210,6 +210,10 @@ What it would take, as understood today (nothing built or tried):
 - The assistant can see its work through the 3D program's renders, which the MCP tools
   alone do not give it.
 
+The owner has seen assistants do extensive Blender modelling in earlier work, including
+small detailed props, with simple blocky styles being the easy case. The game's own
+low-polygon buildings are a similar kind of shape, so the modelling half is the lesser
+risk; the exchange with the tool is the part to build.
 First test the owner has in mind (not started): an assistant models the university
 campus on the Lock Haven test map accurately and gets it into the game as a landmark.
 With today's MCP tools that can only go as far as looks and heights of the campus

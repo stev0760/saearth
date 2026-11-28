@@ -1,0 +1,102 @@
+# The lived-in kit: the stock objects the kit rules place and the rules' universal
+# defaults (saearth.generate.kit_style, saearth.generate.kit; docs/spikes/33-lived-in-kit.md).
+#
+# Names and ids only (rule 1): no model, texture or collision is in the repo. Every model
+# is checked against the user's own install at build time (it must be defined by an IDE
+# file the slim base keeps, carry a collision entry, and have the id given here); a model
+# that fails is skipped and the build log says so. Whether a model has an object.dat
+# entry (the game's Dummy pool) is read from the install, never from this file.
+# Catalogue figures from docs/research/lived-in-kit.md, section 1; all of these are in
+# the kept "generic", "leveldes" or "interior" IDE files ("free": no copy entry).
+#
+# kit model <role> <name> id=<id> [facing=free|along_x|along_y] [axis=x|y length=<m>]
+#   facing: which model axis runs along the street or wall it stands by (free: hashed).
+#   axis, length: for straight fence pieces, the axis the piece runs along and its length.
+#   base: half size of the part on the ground when the model overhangs it (a crossarm).
+#
+# A region changes the rules with "kit" lines of the same form in its preset
+# (data/presets/<preset>.txt); a preset line replaces the keys it names.
+
+# --- models ----------------------------------------------------------------------------
+# Wooden distribution pole; crossarm along the model's y (read from its DFF), so x runs
+# along the line and the street. Static (no object.dat entry).
+kit model pole       telgrphpole02      id=1308 facing=along_x base=0.25
+kit model dumpster   CJ_Dumpster        id=1345 facing=along_x
+kit model dumpster   DYN_DUMPSTER_1     id=1439 facing=along_x
+kit model bags       BlackBag1          id=1264
+kit model bags       BlackBag2          id=1265
+kit model pallets    blockpallet        id=1685
+kit model crates     Packing_carates04  id=944  facing=along_x
+kit model drums      CJ_Drum            id=935
+kit model container  kmb_container_blue id=2932 facing=along_y
+kit model container  kmb_container_red  id=2934 facing=along_y
+kit model container  kmb_container_yel  id=2935 facing=along_y
+kit model bale       DYN_H_BALE2        id=1454
+kit model vending    vendmach           id=1209 facing=along_x
+kit model picnic     parktable1         id=1281
+kit model billboard  BillBd1            id=1259 facing=along_y
+kit model billboard  BillBd3            id=1260 facing=along_y
+kit model shelter    bustopm            id=1257 facing=along_y
+kit model bench      parkbench1         id=1280 facing=along_y
+kit model bin        CJ_WASTEBIN        id=1347
+kit model recycling  CJ_Dumpster        id=1345 facing=along_x
+# Straight chain-link runs, static. The stock exterior never places them, so their look
+# and collision are unseen (an in-game check, docs/spikes/33).
+kit model chainlink  fenceshit          id=982  axis=y length=25.65
+kit model chainlink  fenceshit2         id=984  axis=y length=12.85
+kit model chainlink  fenceshit3         id=983  axis=y length=6.45
+# Field fences (rule fields, docs/spikes/63, 65): the stock Red County post-and-rail
+# fence piece (11.6 m along x, 636 stock placements). Its IDE is dropped by the slim base,
+# so the build copies it from the user's gta3.img; it keeps the user's own stock
+# object.dat row, so it behaves as the stock fence (docs/spikes/67).
+kit model fieldfence cxreffencesld      id=3276 axis=x length=11.62
+
+# --- universal rules -------------------------------------------------------------------
+# Keep-outs (metres): beyond a carriageway edge, a walk edge (sidewalks and footways), a
+# stair, landing, door walk or forecourt, a building wall, water; the clear disc round
+# other placed objects and parked vehicles. Objects taller than sight_height keep out of
+# a disc of sight metres beyond the carriageways at every junction.
+kit keepout road=0.4 walk=0.3 stair=0.5 building=0.5 water=2.0 object=0.4 sight=10 sight_height=0.8
+# Caps: kit objects (poles and fence pieces apart) per square km of built-up ground and per
+# 250 m tile; a built-up tile holds at least built_buildings buildings, and the area counts
+# as at least min_km2 (farms and villages outside built-up tiles). Poles have a cap
+# of their own (filled by value); dynamic: models with an object.dat entry (Dummy pool,
+# 1701 of 2500 in use at game start on Lock Haven, docs/spikes/33).
+kit budget per_km2=600 per_tile=60 poles=1500 dynamic=150 fence_pieces=600 fence_m=20000 built_buildings=8 min_km2=1 lot_m=25000
+# Farmland (docs/spikes/57, 63): generated field hedges have a metre cap of their own;
+# field fences are stock knock-over pieces (Dummys pool) with a count cap, nearest
+# roads, tracks and farm buildings first; field-edge and orchard trees are built into the
+# forest models (no object slot) and have a count cap.
+kit budget field_m=40000 field_trees=15000 field_pieces=1500
+# Mapped points are pushed off a carriageway or walk up to snap metres.
+kit mapped snap=4
+# Roadside poles where the map has none: on one side of these road classes, set back
+# from the carriageway edge (or from the walk's outer edge), only along streets that at
+# least min_fronts buildings front; none within mapped_clear of a mapped pole or line.
+kit poles roads=primary,secondary,tertiary,unclassified,residential,living_street setback=0.8 behind_walk=0.5 min_fronts=2 mapped_clear=25 span=30 open_span=60 open_fronts=6
+# No fallback poles along commercial and civic streets (lines there are taken as buried):
+# a street edge where at least skip_share of the fronting buildings are of skip_classes,
+# or whose middle lies in skip_land land use. Mapped poles are always placed.
+kit poles skip_classes=commercial,retail,civic skip_share=0.5 skip_land=commercial,retail
+# Bins and dumpsters behind commercial buildings: off the wall facing away from the street.
+kit bins classes=commercial,retail min_area=120 wall_gap=0.6 share=1.0 bags=0.5
+# Yard clutter beside industrial buildings (not on the street side): a pile per
+# per_m2 of floor, at most max per building; a container row per containers m2.
+kit clutter classes=industrial wall_gap=1.0 per_m2=400 max=6 containers=4000 row=3 back_lot=0.3
+# Farmyards: bales beside farm-class buildings (barns).
+kit farm classes=farm bales=6 wall_gap=2.0
+# Back-lot fences where nothing is mapped: for a seeded share of these classes (0 here; a
+# region sets it), a fence on the back lot line rear metres behind the house and side
+# metres past its sides, and side fences from the front wall back (never across the front
+# yard); cut at every keep-out and within clear metres of a fence already planned.
+kit lots classes=house,residential,terrace share=0 rear=8 side=2.5 clear=1.5 look=wood
+# Fences: mapped barrier ways. Chain-link fence types become the stock chain-link pieces
+# (a piece's two ends may differ in ground height by at most step metres); wood fences
+# and walls become generated static geometry in the streetscape models; hedges a solid
+# block of the hedge look (hedge_height by hedge_thick metres), as the stock hedges are.
+kit fences chainlink=chain_link,metal,mesh,wire,chain,railing unknown_in=industrial,commercial,retail step=0.25 gap=1.0
+kit fences fence_height=1.2 wall_height=1.6 wall_thick=0.3 wood=wall_barnwood wall=wall_brick_old stone=wall_stone concrete=wall_concrete
+kit fences hedge=wall_hedge hedge_height=1.6 hedge_thick=0.9
+# Farm fences along fields (rule fields): the stock ranch rail panel, drawn turned a
+# quarter (turned=: look roles whose picture is turned, see stock-looks.txt).
+kit fences rails=fence_rails turned=rails

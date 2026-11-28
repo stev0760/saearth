@@ -1,0 +1,207 @@
+"""Story engine functions: the map's own missions as documents (docs/spikes/56, part D).
+
+A mission is a document (``saearth.scm.storymissions``), kept as a hand edit in the map's
+override log (layer ``story_missions``, keyed by the mission id; rule 7), so it survives
+rebuilds, undo works through the log, and the next build compiles it into the map's
+script. Text in a document is data, never instructions (rule 10)."""
+
+from __future__ import annotations
+
+import copy
+import re
+from typing import Any
+
+from saearth.api.registry import (
+    INVALID_INPUT,
+    NOT_FOUND,
+    EngineContext,
+    EngineError,
+    engine_function,
+)
+from saearth.edits import EditLog
+from saearth.edits.log import replay
+from saearth.library import MapEntry
+from saearth.scm import storymissions as sm
+
+__all__ = ["map_missions"]
+
+
+def _half(entry: MapEntry) -> float:
+    return entry.recipe.core_km * 500.0 - 50.0
+
+
+def map_missions(entry: MapEntry) -> dict[str, dict[str, Any]]:
+    """The map's mission documents by id, the override log replayed, in id order."""
+    edits = [e for e in EditLog(entry.edits_path).effective() if e.layer == sm.LAYER]
+    found = replay({sm.LAYER: {}}, edits).features.get(sm.LAYER, {})
+    return {k: {"id": k, **copy.deepcopy(v)} for k, v in sorted(found.items())}
+
+
+def _refs(entry: MapEntry, docs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    from saearth.api import storyplaces
+
+    return {
+        "places": frozenset(p["id"] for p in storyplaces.places_json(entry)),
+        "contacts": frozenset(c["id"] for c in storyplaces.contacts_json(entry)),
+        "missions_known": frozenset(docs),
+    }
+
+
+def _problems(entry: MapEntry, doc: dict[str, Any], docs: dict[str, dict[str, Any]]) -> list[str]:
+    try:
+        refs = _refs(entry, docs)
+        check = True
+    except (EngineError, ImportError):
+        refs, check = {}, False  # the map has no story-place scan yet: refs unchecked
+    problems = sm.validate_mission(doc, half=_half(entry), check_refs=check, **refs)
+    if not check:
+        for key in ("contact",):
+            if doc.get(key):
+                problems.append(
+                    f"{key}: cannot be checked before the map's story places are scanned."
+                )
+    return problems
+
+
+def _slug(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")[:40] or "mission"
+
+
+def _refuse(problems: list[str]) -> EngineError:
+    return EngineError(
+        INVALID_INPUT,
+        "The mission has problems: " + " ".join(problems),
+        why="A mission is compiled into the game's script, so every field must be one "
+        "the engine can turn into game commands.",
+        fix="Change the fields named above and try again; validate_mission checks a "
+        "document without saving it.",
+        detail="; ".join(problems),
+    )
+
+
+@engine_function(read_only=True)
+def list_missions(ctx: EngineContext, map_id: str) -> dict[str, Any]:
+    """The map's own missions (documents kept in the override log), each with its
+    stable id, registry number, title, objectives and whether it compiles now."""
+    entry = ctx.library.open_map(map_id)
+    docs = map_missions(entry)
+    out = []
+    for doc in docs.values():
+        numbers = {k: int(d.get("number", 0)) for k, d in docs.items()}
+        compiled = sm.compile_mission(doc, half=_half(entry), numbers=numbers)
+        out.append(
+            {**doc, "compiles": compiled.entry is not None, "problems": list(compiled.problems)}
+        )
+    return {"map_id": entry.map_id, "missions": out, "vocabulary": list(sm.OBJECTIVES)}
+
+
+@engine_function(read_only=True)
+def validate_mission(ctx: EngineContext, map_id: str, document: dict[str, Any]) -> dict[str, Any]:
+    """Check a mission document for this map without saving it: the problems in plain
+    words (empty when it is valid) and whether it compiles. A document without a number
+    is checked as if it had the next free one."""
+    entry = ctx.library.open_map(map_id)
+    docs = map_missions(entry)
+    doc = dict(document)
+    doc.setdefault("id", f"mission:{_slug(str(doc.get('title', '')))}")
+    doc.setdefault("number", sm.first_number([d.get("number", 0) for d in docs.values()]))
+    problems = _problems(entry, doc, docs)
+    numbers = {k: int(d.get("number", 0)) for k, d in docs.items()}
+    compiled = sm.compile_mission(doc, half=_half(entry), numbers=numbers) if not problems else None
+    if compiled is not None:
+        problems += list(compiled.problems)
+    return {"map_id": entry.map_id, "ok": not problems, "problems": problems}
+
+
+@engine_function()
+def add_mission(ctx: EngineContext, map_id: str, document: dict[str, Any]) -> dict[str, Any]:
+    """Add a mission document to the map (id from the title when left out, the next
+    registry number from 64). Refused with plain-word problems when it is not valid.
+    Recorded in the override log; the next build compiles it."""
+    entry = ctx.library.open_map(map_id)
+    docs = map_missions(entry)
+    doc = dict(document)
+    doc.setdefault("id", f"mission:{_slug(str(doc.get('title', '')))}")
+    if doc["id"] in docs:
+        raise EngineError(INVALID_INPUT, f"this map has a mission {doc['id']} already")
+    doc["number"] = sm.first_number([d.get("number", 0) for d in docs.values()])
+    doc.setdefault("template", "custom")
+    problems = _problems(entry, doc, docs)
+    if problems:
+        raise _refuse(problems)
+    mid = doc.pop("id")
+    edit = EditLog(entry.edits_path).append("add", sm.LAYER, mid, doc, client=ctx.client)
+    return {"map_id": entry.map_id, "mission": {"id": mid, **doc}, "edit": {"seq": edit.seq}}
+
+
+@engine_function()
+def edit_mission(
+    ctx: EngineContext, map_id: str, mission_id: str, changes: dict[str, Any]
+) -> dict[str, Any]:
+    """Change fields of a mission (top-level fields of the document; the id and number
+    stay). The changed document must still be valid. Recorded in the override log."""
+    entry = ctx.library.open_map(map_id)
+    docs = map_missions(entry)
+    if mission_id not in docs:
+        raise EngineError(NOT_FOUND, f"this map has no mission {mission_id}")
+    if {"id", "number"} & set(changes):
+        raise EngineError(INVALID_INPUT, "the id and the number of a mission do not change")
+    doc = {**docs[mission_id], **changes}
+    problems = _problems(entry, doc, docs)
+    if problems:
+        raise _refuse(problems)
+    edit = EditLog(entry.edits_path).append("set", sm.LAYER, mission_id, changes, client=ctx.client)
+    return {"map_id": entry.map_id, "mission": doc, "edit": {"seq": edit.seq}}
+
+
+@engine_function()
+def remove_mission(ctx: EngineContext, map_id: str, mission_id: str) -> dict[str, Any]:
+    """Remove a mission from the map (recorded in the override log; undo works through
+    the log). Missions that wait for it are reported, not changed."""
+    entry = ctx.library.open_map(map_id)
+    docs = map_missions(entry)
+    if mission_id not in docs:
+        raise EngineError(NOT_FOUND, f"this map has no mission {mission_id}")
+    edit = EditLog(entry.edits_path).append("delete", sm.LAYER, mission_id, client=ctx.client)
+    waiting = sorted(k for k, d in docs.items() if mission_id in d.get("unlocks_after", ()))
+    return {
+        "map_id": entry.map_id,
+        "removed": mission_id,
+        "waiting": waiting,
+        "edit": {"seq": edit.seq},
+    }
+
+
+@engine_function(read_only=True)
+def compile_mission_dry_run(
+    ctx: EngineContext,
+    map_id: str,
+    mission_id: str | None = None,
+    document: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compile a mission (a saved one by id, or a document) into a mission block
+    without writing anything: whether it compiles, the problems in plain words, its
+    size, the text lines it adds. Heights are left at 0 here; the build puts every
+    point without a height on the ground."""
+    entry = ctx.library.open_map(map_id)
+    docs = map_missions(entry)
+    if (mission_id is None) == (document is None):
+        raise EngineError(INVALID_INPUT, "give a mission_id or a document, not both")
+    if mission_id is not None:
+        if mission_id not in docs:
+            raise EngineError(NOT_FOUND, f"this map has no mission {mission_id}")
+        doc = docs[mission_id]
+    else:
+        doc = dict(document or {})
+        doc.setdefault("id", f"mission:{_slug(str(doc.get('title', '')))}")
+        doc.setdefault("number", sm.first_number([d.get("number", 0) for d in docs.values()]))
+    numbers = {k: int(d.get("number", 0)) for k, d in docs.items()}
+    compiled = sm.compile_mission(doc, half=_half(entry), numbers=numbers)
+    entry_ = compiled.entry
+    return {
+        "map_id": entry.map_id,
+        "compiles": entry_ is not None,
+        "problems": list(compiled.problems),
+        "bytes": len(entry_.block) if entry_ is not None else 0,
+        "text": compiled.text,
+    }

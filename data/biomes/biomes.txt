@@ -1,0 +1,115 @@
+# Biomes: the regional base look of a map, chosen from the climate class that already
+# picks its weather (data/weather/, saearth.model.weather), and what farmland looks like
+# there. Read by saearth.generate.biome; farmland rules in saearth.generate.farmland;
+# docs/spikes/57-biomes-and-farmland.md.
+#
+# Names only (rule 1): looks are names of data/textures/stock-looks.txt, SA surfaces
+# are names of the stock surfinfo.dat (checked against the user's install at build
+# time), tree kinds are names of the regional preset's "forest kind" lines. No game
+# data is in this file.
+#
+# Lines (key=value pairs; "#" starts a comment):
+#
+#   biome <name> climates=<Koeppen classes, comma separated>|default preset=<preset>
+#         [tested=yes|no]
+#       climates: the classes that select the biome; "default" is the biome of every
+#       class no biome names (and of a place with no class). preset: the regional
+#       building preset this biome is meant for (information only tonight: the build
+#       keeps its own building_preset option).
+#   ground <biome> <open|lawn|rock|scrub> look=<look> surface=<SA surface>
+#       The default open ground (no land use: the FIELD class), the lawn round
+#       buildings (URBAN_GRASS), steep rock and mapped scrub. A biome without a ground
+#       line keeps the stock tables.
+#   woods <biome> mix=<forest mix> [scrub=no]
+#       The tree mix of a wood that says nothing about its leaf type (overrides the
+#       preset's "forest default"). A biome without the line keeps the preset's.
+#       scrub=no: mapped and land-cover scrub gets no stand trees.
+#   cover <biome> <bare|shrub|grassland|cropland|wetland> looks=<look>:<SA surface>:<w>,...
+#       Open ground that no OSM area maps takes a look by its land-cover class (one look
+#       per 50 m block by a hash). Together with the field looks at most eight distinct
+#       look and surface pairs per biome.
+#   field <biome> <crop|pasture|meadow|orchard> looks=<look>:<SA surface>:<weight>,...
+#       Ground of farmland by use; a field takes one look by a hash of its id, so
+#       neighbouring fields differ. A biome with no field lines has no farmland rules.
+#       At most eight distinct look and surface pairs per biome with the cover lines
+#       (FIELD_1 .. FIELD_8).
+#   bound <biome> <use> fence=<share> hedge=<share> trees=<share> [fence_look=<role>]
+#         [height=<m>]
+#       What borders a field, per side (a side is the stretch between two corners of
+#       the field's outline): a fence (generated post-and-rail geometry, look role of
+#       the kit's "fences" line), a hedge (the kit's solid hedge block) or a loose line
+#       of small trees and bushes (built into the forest models), chosen per side by a
+#       hash; the shares are of all sides, the rest stays open.
+#   trees <biome> <hedgerow|orchard> kinds=<kind>:<weight>,... spacing=<m>
+#         scale=<lo-hi> [jitter=<0..1>] [offset=<m>] [row=<m>] [inset=<m>]
+#       hedgerow: trees along a side, every spacing metres, offset metres inside the
+#       field. orchard: trees in rows row metres apart, spacing metres along a row,
+#       inset metres from the outline. scale: the kind's size times this.
+#   fields <biome> min=<m2> max=<m2> simplify=<m> cut=<m> clear=<m> wood_clear=<m>
+#          pasture_min=<m2> pasture_clear=<m> near=<m> track_share=<0..1> yards=<n>
+#          [landcover=no]
+#       Field layout. min, max: smallest field kept and largest before it is split
+#       into strips (land-cover fields; mapped fields are kept whole). simplify: the
+#       outline tolerance (a traced 10 m cell edge is a staircase). cut: half width
+#       added to roads, tracks and streams where they split land-cover fields. clear:
+#       fences and hedges keep this far from a carriageway edge (and so leave a gate
+#       where a track or driveway enters). wood_clear: fences, hedges and tree lines
+#       are left out this close to a wood or a tree row (planted already; a fence
+#       there would stand in the trees). pasture_min, pasture_clear: unmapped
+#       grassland is pasture (fenced) only when it is at least this big and mostly
+#       this far from built-up ground; other grass (lawns, verges) is left as it is.
+#       near: a building this close to a field is a farm building for typing.
+#       track_share: a service way with no surface tag that runs through fields for
+#       at least this share of its length is drawn as a dirt track. yards: at most
+#       this many farmyards are added round the biggest farm buildings (none in a
+#       mapped farmyard), where the parking rule parks a tractor and a pickup.
+#       landcover=no: mapped fields only.
+#
+# GTA first: farmland is the stock Red County look (crop rows, ploughed earth, stubble,
+# rough pasture with rail fences, hedges and tree lines), not a survey of real crops.
+
+# --- temperate: every map before biomes; output unchanged where no farmland lies ---
+biome temperate climates=default preset=ne-us-small-town tested=yes
+
+# Red County's own field textures (the stock farmland models use them): crop rows,
+# bare ploughed earth, dry stubble; pasture and meadow are a deeper rough grass.
+# CORNFIELD makes the game grow its tall field plants on crop rows; DIRT and
+# GRASS_SHORT_DRY give dirt and dry-grass grip and sounds.
+field temperate crop    looks=field_rows:CORNFIELD:3,field_ploughed:DIRT:2,field_stubble:GRASS_SHORT_DRY:2
+field temperate pasture looks=field_pasture:GRASS_LONG_LUSH:1
+field temperate meadow  looks=field_pasture:GRASS_LONG_LUSH:1
+field temperate orchard looks=field_pasture:GRASS_LONG_LUSH:1
+
+# Pasture is fenced all round (gaps where a track or driveway comes in); crop fields
+# have a hedge on some sides and a loose tree line on more; meadows are mostly open.
+bound temperate pasture fence=1.0 fence_look=rails height=1.2
+bound temperate crop    hedge=0.15 trees=0.4
+bound temperate meadow  fence=0.3 trees=0.2 fence_look=rails height=1.2
+bound temperate orchard fence=0.5 fence_look=rails height=1.2
+
+# Field-edge trees: hazel-sized bushes and young broadleaves, loosely spaced.
+trees temperate hedgerow kinds=hazel:3,ash:1,elm:1 spacing=5 scale=0.35-0.8 jitter=0.6 offset=1.5
+trees temperate orchard  kinds=hazel:1 spacing=5 row=6 scale=0.3-0.4 inset=4
+
+fields temperate min=4000 max=160000 simplify=9 cut=4 clear=3 wood_clear=12 pasture_min=20000 pasture_clear=30 near=40 track_share=0.6 yards=12
+
+# --- arid: hot and cold deserts and steppes (Koeppen BW, BS) -----------------------
+# Tuned on Socorro, New Mexico (BSk; docs/spikes/63, 64, 65). Bare sand and dirt, scrub
+# with the game's own desert plants (the stock procedural objects of each surface: cacti
+# and bushes on P_SAND, Joshua trees and bushes on P_SAND_ARID; P_BUSHYDRY's junipers did
+# not show in game, spike 64, so it is no longer used), dry grass, bare dirt round
+# buildings, red-brown rock; palms, small desert trees, bushes and cacti as street and
+# park props (props.ARID); the land cover decides which grows where. Woods are only where the land cover or
+# the map shows them (cottonwoods along water); shrubland gets no stand trees. Farmland
+# only where the map shows irrigated fields: green crop rows and alfalfa, no fences.
+biome arid climates=BWh,BWk,BSh,BSk preset=sw-us-desert-town tested=no
+ground arid open  look=desert_scrub surface=P_SAND
+ground arid lawn  look=desert_dirt  surface=DIRT
+ground arid rock  look=desert_rock  surface=ROCK_DRY
+ground arid scrub look=desert_scrub surface=P_SAND_ARID
+woods arid mix=broadleaved scrub=no
+cover arid bare      looks=desert_dirt:P_SAND:2,desert_hardpan:DIRT:1
+cover arid shrub     looks=desert_scrub:P_SAND_ARID:2,desert_dirt:P_SAND:1
+cover arid grassland looks=desert_grass:P_GRASS_DRY:1
+field arid crop looks=field_rows:CORNFIELD:1,field_pasture:GRASS_LONG_LUSH:1
+fields arid min=4000 max=160000 simplify=9 cut=4 clear=3 wood_clear=12 near=40 yards=4 landcover=no

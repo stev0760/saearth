@@ -51,7 +51,8 @@ def test_table_ids_are_unique_where_they_must_be_and_bytes() -> None:
     for info in gs.SA_SURFACES.values():
         assert 0 <= info.id <= 255
     assert set(gs.SA_SURFACES) == set(Surface)
-    shared = (Surface.ROAD, Surface.TRACK, Surface.BUILDING, Surface.PARK_GRASS)
+    # Farmland slots take their ids from the biome table (docs/spikes/57).
+    shared = (Surface.ROAD, Surface.TRACK, Surface.BUILDING, Surface.PARK_GRASS, *gs.FIELD_SLOTS)
     terrain = [s for s in Surface if s not in shared]
     assert len({gs.sa_id(s) for s in terrain}) == len(terrain)
 
@@ -204,3 +205,17 @@ def test_paved_yards_in_commercial_land() -> None:
     assert a[8, 3] == Surface.URBAN_GRASS and b[8, 3] == Surface.PAVED  # beside the building
     assert b[8, 7] == Surface.URBAN_GRASS  # two cells away
     assert b[2, 2] == a[2, 2]  # outside the commercial land
+
+
+def test_walk_lines_stop_grass_but_keep_the_look() -> None:
+    """Drawn walks on the terrain join the road layer: no grass is scattered through
+    them (spike 23)."""
+    walk = (np.array([[5.0, 2.0], [5.0, 40.0]]), 1.0)
+    with_walk = gs.ground_layers((5, 5), (0.0, 0.0), 12.5, walk_lines=[walk])
+    plain = gs.ground_layers((5, 5), (0.0, 0.0), 12.5)
+    assert with_walk.road is not None and with_walk.road[:, 0].all()
+    assert not with_walk.road[:, 3].any()
+    assert plain.road is None
+    grid = gs.classify_surfaces(np.zeros((5, 5)), 12.5, with_walk)
+    assert (grid.classes[:, 0] == int(Surface.UNDER_ROAD)).all()
+    assert gs.sa_id(Surface.STAIRS) == 161

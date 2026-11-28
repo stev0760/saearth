@@ -10,7 +10,9 @@ Layers and operations understood here:
 
 - ``roads``, ``set``: change properties of an edge. Keys:
   ``bridge`` (bool), ``tunnel`` (bool), ``layer`` (int, -5..5) and
-  ``deck`` (``"auto"``, ``"keep"`` or ``"ground"``: overrides the bridge rule).
+  ``deck`` (``"auto"``, ``"keep"`` or ``"ground"``: overrides the bridge rule),
+  ``lanes_forward`` and ``lanes_backward`` (0..6) and ``width_m`` (3..40; the drawn width
+  follows the lanes otherwise).
   A null value restores the generated value.
 - ``roads``, ``delete``: remove the edge.
 - ``junctions``, ``add``: feature ``junction:<edge a>+<edge b>``, props
@@ -60,7 +62,15 @@ def road_base(graph: RoadGraph) -> dict[str, dict[str, dict[str, Any]]]:
     """The generated values the ``roads`` layer edits apply to."""
     return {
         ROADS_LAYER: {
-            e.id: {"bridge": e.bridge, "tunnel": e.tunnel, "layer": e.layer, "deck": e.deck}
+            e.id: {
+                "bridge": e.bridge,
+                "tunnel": e.tunnel,
+                "layer": e.layer,
+                "deck": e.deck,
+                "lanes_forward": e.lanes_forward,
+                "lanes_backward": e.lanes_backward,
+                "width_m": e.width_m,
+            }
             for e in graph.edges
         }
     }
@@ -74,6 +84,12 @@ def _check(key: str, value: Any) -> str | None:
         return None if ok else "layer must be a whole number from -5 to 5"
     if key == "deck":
         return None if value in DECK_VALUES else f"deck must be one of {list(DECK_VALUES)}"
+    if key in ("lanes_forward", "lanes_backward"):
+        ok = isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 6
+        return None if ok else f"{key} must be a whole number from 0 to 6"
+    if key == "width_m":
+        ok = isinstance(value, int | float) and not isinstance(value, bool) and 3 <= value <= 40
+        return None if ok else "width_m must be a number from 3 to 40"
     return f"unknown road property {key!r}"
 
 
@@ -110,6 +126,20 @@ def apply_road_edits(graph: RoadGraph, edits: Iterable[Edit]) -> RoadEditResult:
         tunnel = bool(p.get("tunnel", e.tunnel))
         layer = int(p.get("layer", e.layer))
         deck = str(p.get("deck", e.deck))
+        lanes = (
+            int(p.get("lanes_forward", e.lanes_forward)),
+            int(p.get("lanes_backward", e.lanes_backward)),
+        )
+        width = float(p.get("width_m", e.width_m))
+        if lanes != (e.lanes_forward, e.lanes_backward) or width != e.width_m:
+            applied.append((e.id, f"lanes {lanes[0]}+{lanes[1]}, width {width:g} m"))
+            e = replace(
+                e,
+                lanes_forward=lanes[0],
+                lanes_backward=lanes[1],
+                width_m=width,
+                width_source="tag" if width != e.width_m else e.width_source,
+            )
         if (bridge, tunnel, layer, deck) != (e.bridge, e.tunnel, e.layer, e.deck):
             changes = [
                 f"{k} {old} -> {new}"

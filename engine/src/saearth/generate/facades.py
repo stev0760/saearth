@@ -17,7 +17,10 @@ A *look key* names one material of the building meshes:
   ``garage`` door or ``dock`` door composed onto it;
 - ``r/<look>``: a roof look, metric UVs;
 - ``x/<part>``: the preset's ``defaults`` (foundation, soffit, chimney, porch, dock,
-  canopy, spire), metric UVs.
+  canopy, spire), metric UVs;
+- ``p/pane``: a flat grey texture for the lit shop-window panes (``PANE_KEY``);
+- ``p/window``: the same for the lit windows of houses and upper storeys
+  (``WINDOW_KEY``, a little dimmer at night).
 
 Bay textures are drawn so that one texture repeat is one bay wide and one band (storey)
 tall; the mesh gives every wall edge a whole number of bays. Texture rows run from the
@@ -51,11 +54,14 @@ __all__ = [
     "BAND_KINDS",
     "EXTRA_PARTS",
     "NOMINAL_STOREY_M",
+    "PANE_KEY",
+    "WINDOW_KEY",
     "FacadeLooks",
     "FacadeTexture",
     "LookSpec",
     "band_key",
     "band_key_height",
+    "bay_panes",
     "build_facade_looks",
     "compose_bay",
     "resample",
@@ -83,6 +89,22 @@ class LookSpec:
     """Metric looks: width of one repeat. Bay looks: the facade's bay."""
     height_m: float
     metric: bool
+    panes: tuple[tuple[float, float, float, float], ...] = ()
+    """Bay looks with glass (shopfronts, windows, wall sheets): the glass panes of one
+    bay as (u0, v0, u1, v1) fractions of the bay's width and of the band's (storey's)
+    height from its top (the pieces' and sheets' ``glass``)."""
+    glass: Rgb3 | None = None
+    """Mean colour of those panes' pixels (how a dark pane reads by day)."""
+
+
+PANE_KEY = "p/pane"
+"""The lit-pane look: a flat grey texture, so a pane shows its vertex colour (dark glass
+by day, lit at night; ``saearth.generate.nightlook``)."""
+WINDOW_KEY = "p/window"
+"""The lit-window look of houses and upper storeys: as ``PANE_KEY``, its own night
+colour."""
+PANE_GREY = 128
+"""The pane texture's grey: the game shows ``texture * vertex colour / 128``."""
 
 
 @dataclass(frozen=True)
@@ -188,22 +210,84 @@ def compose_bay(
     ny = max(1, round(band_m / wall_size_m[1]))
     img = _tile(np.asarray(wall, dtype=np.uint8), (h_px, width_px), (nx, ny))
     if piece is not None and count > 0:
-        slot = bay_m / count
-        pw = min(piece_size_m[0], slot * 0.92)
-        ph = min(piece_size_m[1], max(band_m - bottom_m - 0.1, 0.2))
-        w_px = max(2, round(pw / bay_m * width_px))
-        hp_px = max(2, round(ph / band_m * h_px))
+        rects = _piece_rects(bay_m, band_m, piece_size_m, bottom_m, count, width_px, h_px)
+        w_px, hp_px = rects[0][2], rects[0][4]
         scaled = resample(np.asarray(piece, dtype=np.uint8), (hp_px, w_px))
-        bottom_px = h_px - round(bottom_m / band_m * h_px)
-        y0 = max(bottom_px - hp_px, 0)
-        rows = min(hp_px, bottom_px - y0)
-        for k in range(count):
-            cx = (k + 0.5) * slot / bay_m * width_px
-            x0 = round(cx - w_px / 2)
-            x0 = min(max(x0, 0), width_px - w_px)
-            img[y0 : y0 + rows, x0 : x0 + w_px] = scaled[hp_px - rows :, :]
+        for x0, y0, w, rows, _ in rects:
+            img[y0 : y0 + rows, x0 : x0 + w] = scaled[hp_px - rows :, :]
     img[..., 3] = 255
     return img
+
+
+def _piece_rects(
+    bay_m: float,
+    band_m: float,
+    piece_size_m: tuple[float, float],
+    bottom_m: float,
+    count: int,
+    width_px: int,
+    h_px: int,
+) -> list[tuple[int, int, int, int, int]]:
+    """Where ``compose_bay`` puts its pieces: (x0, y0, width, rows drawn, piece height)
+    in pixels of the bay image, rows from the top (a piece taller than the band is cut
+    at its top)."""
+    slot = bay_m / count
+    pw = min(piece_size_m[0], slot * 0.92)
+    ph = min(piece_size_m[1], max(band_m - bottom_m - 0.1, 0.2))
+    w_px = max(2, round(pw / bay_m * width_px))
+    hp_px = max(2, round(ph / band_m * h_px))
+    bottom_px = h_px - round(bottom_m / band_m * h_px)
+    y0 = max(bottom_px - hp_px, 0)
+    rows = min(hp_px, bottom_px - y0)
+    out = []
+    for k in range(count):
+        cx = (k + 0.5) * slot / bay_m * width_px
+        x0 = round(cx - w_px / 2)
+        x0 = min(max(x0, 0), width_px - w_px)
+        out.append((x0, y0, w_px, rows, hp_px))
+    return out
+
+
+def bay_panes(
+    bay_m: float,
+    band_m: float,
+    piece_size_m: tuple[float, float],
+    bottom_m: float,
+    count: int,
+    glass: tuple[float, float, float, float],
+    width_px: int = BAY_PX,
+) -> tuple[tuple[float, float, float, float], ...]:
+    """The glass panes of a composed bay (``compose_bay`` with the same arguments) as
+    (u0, v0, u1, v1) fractions of the bay, v from the top: each piece's ``glass``
+    rectangle, the part of it drawn."""
+    h_px = _pow2(width_px * band_m / bay_m)
+    out = []
+    for x0, y0, w, rows, hp in _piece_rects(
+        bay_m, band_m, piece_size_m, bottom_m, count, width_px, h_px
+    ):
+        top = y0 - (hp - rows)  # the piece's own top row (above the image when cut)
+        v0 = max(top + glass[1] * hp, y0) / h_px
+        v1 = (top + glass[3] * hp) / h_px
+        if v1 - v0 <= 1e-3:
+            continue
+        out.append(
+            ((x0 + glass[0] * w) / width_px, v0, (x0 + glass[2] * w) / width_px, min(v1, 1.0))
+        )
+    return tuple(out)
+
+
+def _pane_glass(img: U8, panes: tuple[tuple[float, float, float, float], ...]) -> Rgb3 | None:
+    """Mean colour of the pane pixels of a composed bay image."""
+    h, w = img.shape[:2]
+    px = []
+    for u0, v0, u1, v1 in panes:
+        cut = img[round(v0 * h) : round(v1 * h), round(u0 * w) : round(u1 * w), :3]
+        if cut.size:
+            px.append(cut.reshape(-1, 3).astype(np.float64))
+    if not px:
+        return None
+    m = np.concatenate(px).mean(axis=0)
+    return (float(m[0]), float(m[1]), float(m[2]))
 
 
 def _mean(img: U8) -> Rgb3:
@@ -213,6 +297,23 @@ def _mean(img: U8) -> Rgb3:
 
 def _reading(look: StockLook, img: U8) -> Rgb3:
     return look.tint if look.tint is not None else _mean(img)
+
+
+def _band_args(
+    facade: Facade, band: str, height: float, table: Mapping[str, StockLook]
+) -> tuple[tuple[float, float], float, int]:
+    """(piece size, bottom, count) of a composed band."""
+    piece_look = facade.piece(band)
+    if piece_look is None:
+        raise KeyError(f"facade {facade.name!r} has no {band} piece")
+    plook = table[piece_look]
+    count = 1
+    bottom = 0.0
+    if band == "window":
+        bottom = facade.sill_m
+    if band == "shop":
+        count = max(1, int((facade.bay_m - 0.3) // plook.metres))
+    return (plook.metres, plook.height_m), bottom, count
 
 
 def _facade_band(
@@ -225,27 +326,11 @@ def _facade_band(
     wall = images[facade.wall]
     wlook = table[facade.wall]
     wall_size = (wlook.metres, wlook.height_m)
+    size, bottom, count = _band_args(facade, band, height, table)
     piece_look = facade.piece(band)
-    if piece_look is None:
-        raise KeyError(f"facade {facade.name!r} has no {band} piece")
-    plook = table[piece_look]
-    count = 1
-    bottom = 0.0
-    if band == "window":
-        bottom = facade.sill_m
-    if band == "shop":
-        count = max(1, int((facade.bay_m - 0.3) // plook.metres))
-    if band == "dock":
-        bottom = 0.0
+    assert piece_look is not None
     return compose_bay(
-        wall,
-        wall_size,
-        facade.bay_m,
-        height,
-        images[piece_look],
-        (plook.metres, plook.height_m),
-        bottom,
-        count=count,
+        wall, wall_size, facade.bay_m, height, images[piece_look], size, bottom, count=count
     )
 
 
@@ -269,6 +354,14 @@ def build_facade_looks(
 
     for key in sorted(set(keys)):
         kind, _, rest = key.partition("/")
+        if key in (PANE_KEY, WINDOW_KEY):
+            name = texture_name(key)
+            flat = np.full((8, 8, 4), PANE_GREY, dtype=np.uint8)
+            flat[..., 3] = 255
+            textures[name] = FacadeTexture(name, rgba=flat)
+            grey = (float(PANE_GREY),) * 3
+            specs[key] = LookSpec(key, name, grey, grey, 1.0, 1.0, True)
+            continue
         if kind == "r" or kind == "x":
             look = rest if kind == "r" else preset.defaults[rest]
             lk = table[look]
@@ -296,6 +389,8 @@ def build_facade_looks(
         elif band == "upper" and facade.upper is not None:
             ulook = table[facade.upper]
             uimg = images[facade.upper]
+            # A wall sheet is one bay of one storey: its glass is the bay's panes.
+            sheet_panes = ulook.glasses
             specs[key] = LookSpec(
                 key,
                 stock(facade.upper),
@@ -304,6 +399,8 @@ def build_facade_looks(
                 facade.bay_m,
                 NOMINAL_STOREY_M,
                 False,
+                sheet_panes,
+                _pane_glass(uimg, sheet_panes) if sheet_panes else None,
             )
         else:
             name = texture_name(key)
@@ -314,6 +411,18 @@ def build_facade_looks(
                 kind_b, _, h_text = band.partition("@")
                 height = float(h_text)
                 img = _facade_band(facade, kind_b, height, table, images)
+            panes: tuple[tuple[float, float, float, float], ...] = ()
+            glass = None
+            glazed = "window" if band == "upper" else band.partition("@")[0]
+            piece = facade.piece(glazed) if glazed in ("shop", "window") else None
+            if piece is not None and table[piece].glasses:
+                size, bottom, count = _band_args(facade, glazed, height, table)
+                panes = tuple(
+                    p
+                    for g in table[piece].glasses
+                    for p in bay_panes(facade.bay_m, height, size, bottom, count, g)
+                )
+                glass = _pane_glass(img, panes)
             textures[name] = FacadeTexture(name, rgba=img)
             specs[key] = LookSpec(
                 key,
@@ -323,6 +432,8 @@ def build_facade_looks(
                 facade.bay_m,
                 height,
                 False,
+                panes,
+                glass,
             )
     return FacadeLooks(specs), [textures[k] for k in sorted(textures)]
 
@@ -332,6 +443,8 @@ def needed_stock_looks(preset: BuildingPreset, keys: Iterable[str]) -> set[str]:
     out: set[str] = set()
     for key in keys:
         kind, _, rest = key.partition("/")
+        if kind == "p":
+            continue
         if kind == "r":
             out.add(rest)
         elif kind == "x":

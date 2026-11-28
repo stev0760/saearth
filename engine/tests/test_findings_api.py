@@ -152,3 +152,42 @@ def test_cli_findings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Non
     assert main(["--library", lib, "findings", "list", map_id]) == EXIT_OK
     assert json.loads(capsys.readouterr().out)["total"] == 2
     assert main(["--library", lib, "findings", "show", map_id, "missing"]) == EXIT_ERROR
+
+
+def test_summary_groups_by_kind_and_counts_what_the_map_shows(
+    ctx: EngineContext, library: Library
+) -> None:
+    from saearth.api.build import _findings
+    from saearth.api.markers import findings as findings_layer
+
+    map_id, found = write_build(library, crossing_graph())
+    entry = library.open_map(map_id)
+    summary = _findings(entry)
+    assert summary["total"] == len(found)
+    layer = findings_layer(entry)
+    assert summary["on_map"] == len(layer.markers)
+    assert summary["notes"] == summary["total"] - summary["on_map"] == 1
+    assert "Library" in layer.note
+    kinds = {g["kind"]: g for g in summary["groups"]}
+    assert kinds["stage_note"]["title"] == "Notes from the build"
+    assert kinds["stage_note"]["on_map"] == 0
+    assert sum(g["count"] for g in summary["groups"]) == summary["total"]
+    # The most severe groups come first.
+    order = ["high", "medium", "low", "info"]
+    ranks = [order.index(g["severity"]) for g in summary["groups"]]
+    assert ranks == sorted(ranks)
+
+
+def test_every_kind_the_builder_makes_has_a_plain_title() -> None:
+    import re
+
+    from saearth.api.findings import KIND_TITLES
+
+    src = Path(__file__).resolve().parents[1] / "src" / "saearth"
+    made: set[str] = set()
+    pattern = re.compile(r"make\(\s*\"([a-z_]+)\"")
+    for path in src.rglob("*.py"):
+        made |= set(pattern.findall(path.read_text(encoding="utf-8")))
+    made |= {"building_dropped", "building_replaced"}  # passed as a variable
+    assert len(made) > 30
+    assert sorted(made - set(KIND_TITLES)) == []

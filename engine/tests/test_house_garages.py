@@ -1,0 +1,97 @@
+"""Mapped garages for safe houses (generate.house_garages): support facts and the box."""
+
+from __future__ import annotations
+
+import dataclasses
+
+import numpy as np
+
+from saearth.generate.house_garages import WALL_M, find_garage
+from saearth.generate.poi_doors import StreetIndex, building_at, buildings_index
+from saearth.model.buildings import Building, point_in_ring, ring_centroid, signed_area
+from test_restarts import street
+
+
+def make(bid: str, x: float, y: float, w: float, h: float, tag: str, cls: str) -> Building:
+    ring = np.array([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], dtype=np.float64)
+    if signed_area(ring) < 0:
+        ring = ring[::-1].copy()
+    return Building(
+        id=bid,
+        kind="building",
+        outer=ring,
+        holes=(),
+        type_class=cls,
+        building_tag=tag,
+        area_m2=abs(signed_area(ring)),
+        centroid=ring_centroid(ring),
+    )
+
+
+HOUSE = make("osm:way/1", -10, 15, 12, 10, "house", "house")
+
+
+def support(buildings: list[Building], roads=None):  # type: ignore[no-untyped-def]
+    grid = buildings_index(buildings)
+
+    def at(x: float, y: float) -> str | None:
+        hit = building_at(x, y, buildings, grid, 0.0)
+        return None if hit is None else buildings[hit[0]].id
+
+    streets = StreetIndex(street() if roads is None else roads)
+    return find_garage(
+        HOUSE, buildings, width=5.0, depth=6.5, road_near=streets.nearest, building_at=at
+    )
+
+
+def test_a_mapped_garage_beside_the_house_takes_the_box_inside_its_walls() -> None:
+    garage = make("osm:way/2", 6, 12, 6.0, 8.0, "garage", "garage")
+    fact = support([HOUSE, garage])
+    assert fact.supported and fact.footprint == "osm:way/2" and fact.reason is None
+    box = np.array(fact.box)
+    for x, y in box:
+        assert point_in_ring(x, y, garage.outer)
+    # The open side (the first two corners) faces the street at y = 0.
+    assert box[0][1] == box[1][1] == 12 + WALL_M
+    assert np.allclose(np.linalg.norm(box[1] - box[0]), 5.0)
+    assert np.allclose(np.linalg.norm(box[3] - box[0]), 6.5)
+
+
+def test_a_small_garage_is_not_used_and_says_why() -> None:
+    shed = make("osm:way/3", 6, 12, 3.0, 4.0, "garage", "garage")
+    fact = support([HOUSE, shed])
+    assert not fact.supported and fact.footprint == "osm:way/3"
+    assert fact.reason is not None and "too small" in fact.reason
+
+
+def test_the_garage_of_the_house_next_door_is_not_this_one() -> None:
+    garage = make("osm:way/2", 20, 12, 6.0, 8.0, "garage", "garage")
+    neighbour = make("osm:way/4", 28, 15, 10, 10, "house", "house")
+    fact = support([HOUSE, garage, neighbour])
+    assert not fact.supported and fact.reason == "the garage building is nearer another house"
+
+
+def test_no_garage_no_road() -> None:
+    assert support([HOUSE]).reason == "no garage or outbuilding beside the house"
+    garage = make("osm:way/2", 6, 12, 6.0, 8.0, "garage", "garage")
+    far_street = street(y=-300.0)
+    fact = support([HOUSE, garage], far_street)
+    assert not fact.supported and fact.reason == "no car access to its open side"
+
+
+def test_a_small_outbuilding_beside_the_house_is_the_second_choice() -> None:
+    shed = dataclasses.replace(
+        make("gers:5", 6, 12, 6.0, 8.0, "yes", "unknown"), inferred_class="garage", machine=True
+    )
+    fact = support([HOUSE, shed])
+    assert fact.supported and fact.kind == "outbuilding" and fact.footprint == "gers:5"
+    # The walls are the footprint, open side on the street side (y = 12).
+    xs = sorted(round(p[0], 3) for p in fact.shell)
+    ys = sorted(round(p[1], 3) for p in fact.shell)
+    assert xs == [6.0, 6.0, 12.0, 12.0] and ys == [12.0, 12.0, 20.0, 20.0]
+    assert fact.shell[0][1] == fact.shell[1][1] == 12.0
+    tagged = make("osm:way/2", -30, 12, 6.0, 8.0, "garage", "garage")
+    both = support([HOUSE, shed, tagged])
+    assert both.kind == "tagged" and both.footprint == "osm:way/2"
+    big = dataclasses.replace(shed, outer=shed.outer * 2.0, area_m2=192.0)
+    assert not support([HOUSE, big]).supported

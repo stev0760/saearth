@@ -30,7 +30,7 @@ def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
         assert command in out
 
 
-@pytest.mark.parametrize("command", ["analyze", "build"])
+@pytest.mark.parametrize("command", ["analyze"])
 def test_stubs_say_so(command: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert main([command, str(LOCK_HAVEN)]) == EXIT_NOT_IMPLEMENTED
     assert "not implemented yet" in capsys.readouterr().err
@@ -81,3 +81,34 @@ def test_serve_announces_its_port_and_exits_with_parent(tmp_path: Path) -> None:
     finally:
         if process.poll() is None:
             process.kill()
+
+
+def test_setup_and_places_commands(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SAEARTH_SETTINGS", str(tmp_path / "settings.json"))
+    monkeypatch.delenv("SAEARTH_SA_INSTALL", raising=False)
+    monkeypatch.delenv("SAEARTH_WORK_COPY", raising=False)
+    library = ["--library", str(tmp_path / "lib")]
+    assert main([*library, "setup", "status"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["items"][0]["id"] == "game_folder"
+    assert main([*library, "setup", "game", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "does not look like San Andreas" in err
+    assert "what to do:" in err
+    assert main([*library, "places", "search", "51.8985, -8.4756"]) == 0
+    assert json.loads(capsys.readouterr().out)["places"][0]["lat"] == 51.8985
+
+
+def test_maps_rename_and_delete(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    library = str(tmp_path / "library")
+    assert main(["--library", library, "maps", "create", str(LOCK_HAVEN)]) == EXIT_OK
+    map_id = json.loads(capsys.readouterr().out)["map_id"]
+    assert main(["--library", library, "maps", "rename", map_id, "Lock Haven 2"]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["recipe"]["name"] == "Lock Haven 2"
+    assert main(["--library", library, "maps", "delete", map_id]) == EXIT_ERROR
+    assert "--yes" in capsys.readouterr().err
+    assert (tmp_path / "library" / "maps" / map_id).is_dir()
+    assert main(["--library", library, "maps", "delete", map_id, "--yes"]) == EXIT_OK
+    assert not (tmp_path / "library" / "maps" / map_id).exists()

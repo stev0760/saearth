@@ -39,6 +39,13 @@ class StockLook:
     height: float | None = None
     """Height in metres of one repeat (walls) or of the piece (windows, doors) when it
     is not ``metres`` (``height=``); None means square."""
+    glass: tuple[float, float, float, float] | None = None
+    """The main glass pane of a window or shopfront piece (``glass=x0,y0,x1,y1``):
+    fractions of the texture's width and height, rows from the top. Lit panes at night
+    are drawn over it (``saearth.generate.nightlook``); None: no pane known."""
+    glasses: tuple[tuple[float, float, float, float], ...] = ()
+    """Every glass pane of the texture (``glass=`` rectangles separated by ``/``: a wall
+    sheet with two windows has two); ``glass`` is the first."""
 
     @property
     def height_m(self) -> float:
@@ -66,7 +73,7 @@ def parse_look_table(text: str, where: str = "stock-looks") -> dict[str, StockLo
         values: dict[str, str] = {}
         for item in rest:
             key, sep, value = item.partition("=")
-            if not sep or key not in ("texture", "txd", "metres", "tint", "height"):
+            if not sep or key not in ("texture", "txd", "metres", "tint", "height", "glass"):
                 raise LookTableError(f"{where}:{number}: bad field {item!r}")
             values[key] = value
         if not {"texture", "txd", "metres"} <= set(values):
@@ -97,8 +104,26 @@ def parse_look_table(text: str, where: str = "stock-looks") -> dict[str, StockLo
                 raise LookTableError(f"{where}:{number}: height must be a number") from err
             if not height > 0:
                 raise LookTableError(f"{where}:{number}: height must be positive")
+        glasses: list[tuple[float, float, float, float]] = []
+        for part in values["glass"].split("/") if "glass" in values else ():
+            try:
+                g = tuple(float(v) for v in part.split(","))
+            except ValueError as err:
+                raise LookTableError(f"{where}:{number}: glass must be x0,y0,x1,y1") from err
+            if len(g) != 4 or not (0 <= g[0] < g[2] <= 1 and 0 <= g[1] < g[3] <= 1):
+                raise LookTableError(
+                    f"{where}:{number}: glass must be x0,y0,x1,y1 fractions, x0 < x1, y0 < y1"
+                )
+            glasses.append((g[0], g[1], g[2], g[3]))
         out[look] = StockLook(
-            look, values["texture"], values["txd"].removesuffix(".txd"), metres, tint, height
+            look,
+            values["texture"],
+            values["txd"].removesuffix(".txd"),
+            metres,
+            tint,
+            height,
+            glasses[0] if glasses else None,
+            tuple(glasses),
         )
     return out
 

@@ -39,6 +39,7 @@ from saearth.api.registry import (
 )
 from saearth.edits import EditLog
 from saearth.generate import mapshapes
+from saearth.generate.pickup_selection import PICKUP_LAYER
 from saearth.generate.poi_inputs import MAP_SOURCES, ScanInputError, load_map_layers
 from saearth.generate.poi_selection import SERVICE_LAYER
 from saearth.generate.radar import CLEAN, MapLayers, Rgb, render_map
@@ -62,7 +63,7 @@ MAX_SHAPE_TILES = 9
 map at full detail."""
 
 FOLDER = "worldmap"
-_NOT_GEOMETRY = frozenset({SERVICE_LAYER, FINDINGS_LAYER})
+_NOT_GEOMETRY = frozenset({SERVICE_LAYER, PICKUP_LAYER, FINDINGS_LAYER})
 """Edit layers that never change the picture."""
 
 ORIENTATION = (
@@ -185,7 +186,13 @@ def build_pictures(library: Library, entry: MapEntry, key: str) -> list[str]:
     try:
         inputs = load_map_layers(library.cache_dir, frame, (lo, hi), edits)
     except ScanInputError as exc:
-        raise EngineError(NOT_FOUND, f"map data for {entry.map_id!r} is missing: {exc}") from exc
+        raise EngineError(
+            NOT_FOUND,
+            f"map data for {entry.map_id!r} is missing: {exc}",
+            why="This map's data has not been downloaded yet, or only in part.",
+            fix="In the library, select the map and choose Download data, then try again.",
+            detail=str(exc),
+        ) from exc
     ground = MapLayers(
         extent=(lo, hi),
         cell_classes=inputs.layers.cell_classes,

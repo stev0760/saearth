@@ -251,6 +251,10 @@ class Building:
     """For ``height_source == "rule"``: which row of the default table decided it."""
     roof: RoofForm | None = None
     roof_reason: str | None = None
+    # Matched by saearth.generate.entrances (None until then, or when none is mapped):
+    entrance: tuple[float, float] | None = None
+    """The main mapped entrance (``entrance=*`` node) on the outline, local metres: the
+    door goes there instead of on the street side."""
 
     @property
     def rings(self) -> tuple[F64, ...]:
@@ -288,6 +292,21 @@ class BuildingSet:
     repaired: tuple[tuple[str, str], ...]
     """(feature ID, what was repaired): self-intersections cut, holes dropped."""
     notes: tuple[str, ...] = field(default=())
+    dropped_where: Mapping[str, DroppedShape] = field(default_factory=dict)
+    """Where each dropped feature was and how big, where its outline could be read
+    (for the dropped-building findings, docs/spikes/54)."""
+
+
+@dataclass(frozen=True)
+class DroppedShape:
+    """A dropped footprint: its outline's centroid (or its nodes' mean for an outline
+    that never closed), its area (0 when it has none) and whether it is a
+    machine-derived detection."""
+
+    x: float
+    y: float
+    area_m2: float
+    machine: bool = False
 
 
 # --------------------------------------------------------------------------------------
@@ -643,6 +662,21 @@ def build_buildings(
 
     dropped: list[tuple[str, str]] = []
     repaired: list[tuple[str, str]] = []
+    where: dict[str, DroppedShape] = {}
+
+    def shape_of(fid: str, pts: F64 | None) -> None:
+        if pts is None or len(pts) == 0:
+            return
+        prov = raw.provenance.get(fid.split("#", 1)[0])
+        machine = bool(prov.machine) if prov is not None else False
+        if len(pts) >= 3:
+            area = abs(signed_area(pts))
+            cx, cy = ring_centroid(oriented(pts, ccw=True)) if area > 1e-6 else pts.mean(axis=0)
+        else:
+            area = 0.0
+            cx, cy = pts.mean(axis=0)
+        where[fid] = DroppedShape(round(float(cx), 2), round(float(cy), 2), round(area, 1), machine)
+
     ways = {w.feature_id: w for w in raw.ways}
     candidates: list[_Candidate] = []
     campuses: list[Campus] = []
@@ -716,6 +750,7 @@ def build_buildings(
             continue
         if not closed:
             dropped.append((way.feature_id, "way is not closed"))
+            shape_of(way.feature_id, xy(refs))
             continue
         pts = xy(refs[:-1])
         if pts is None:
@@ -730,6 +765,7 @@ def build_buildings(
         value = tags.get("building") if cand.kind == "building" else tags.get("building:part")
         if value == "no":
             dropped.append((cand.fid, "building=no"))
+            shape_of(cand.fid, cand.outer)
             continue
         layer_text = tags.get("layer", "").split(";")[0].strip()
         try:
@@ -738,10 +774,12 @@ def build_buildings(
             layer = 0
         if tags.get("location") == "underground" or layer < 0:
             dropped.append((cand.fid, "underground"))
+            shape_of(cand.fid, cand.outer)
             continue
         res = clean_ring(cand.outer)
         if res.ring is None:
             dropped.append((cand.fid, "outer ring: " + "; ".join(res.notes)))
+            shape_of(cand.fid, cand.outer)
             continue
         if res.repaired:
             repaired.append((cand.fid, "outer ring " + "; ".join(res.notes)))
@@ -753,6 +791,7 @@ def build_buildings(
             or (outer[:, 1].max() > hi)
         ):
             dropped.append((cand.fid, "not wholly inside the extent"))
+            shape_of(cand.fid, outer)
             continue
         holes: list[F64] = []
         for h_index, hole in enumerate(cand.holes):
@@ -777,6 +816,7 @@ def build_buildings(
         area = abs(signed_area(outer)) - sum(abs(signed_area(h)) for h in holes)
         if area < min_area_m2:
             dropped.append((cand.fid, f"{area:.1f} m2 is below {min_area_m2:.0f} m2"))
+            shape_of(cand.fid, outer)
             continue
         cleaned.append((cand, outer, holes))
 
@@ -869,5 +909,10 @@ def build_buildings(
         f"{len(dropped)} dropped, {len(repaired)} repairs, {len(campuses)} campus outline(s)",
     )
     return BuildingSet(
-        tuple(out), tuple(campuses), tuple(sorted(dropped)), tuple(sorted(repaired)), notes
+        tuple(out),
+        tuple(campuses),
+        tuple(sorted(dropped)),
+        tuple(sorted(repaired)),
+        notes,
+        {k: where[k] for k in sorted(where)},
     )

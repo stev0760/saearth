@@ -26,14 +26,16 @@ split like a shell line (quotes allowed). Lines start with a keyword:
 ``class <class> facades=<facade>:<weight>,... [roofs=<look>:<w>,...]
         [flat=<look>:<w>,...] [pitched=yes|no] [pitch=<deg>] [span=<m>] [area=<m2>]
         [front=door|shop|garage|dock|none] [porch=<share>] [chimney=<share>]
-        [parapet=<m>] [steeple=yes] [overhang=<m>]``
+        [parapet=<m>] [steeple=yes] [overhang=<m>] [storeys=<n>]``
     The style of one building class (classes as in ``saearth.generate.buildings.
     CLASS_RULES``). ``roofs``: pitched-roof looks, ``flat``: flat-roof looks.
     ``pitched=yes`` lets the class have pitched roofs (with ``span`` and ``area`` the
     largest short side and footprint that still get one); ``front``: what the ground
     floor of the street side shows; ``porch`` and ``chimney``: the share of buildings
     that get one; ``parapet``: height of a parapet round a flat roof; ``steeple``: a
-    tower with a spire; ``overhang``: eaves overhang of pitched roofs. A class named
+    tower with a spire; ``overhang``: eaves overhang of pitched roofs; ``storeys``:
+    the most storeys the class rule gives a building whose height is not mapped (a low
+    town: 1 for houses; mapped heights and levels always win). A class named
     ``default`` is used for classes the preset does not list.
 ``landuse <kind> <max_area>:<class> ...``
     Untyped footprints inside a land-use area of ``kind`` take the class of the first
@@ -92,6 +94,11 @@ __all__ = [
 ENV_PRESETS_DIR = "SAEARTH_PRESETS_DIR"
 DEFAULT_PRESET = "ne-us-small-town"
 FRONT_KINDS = ("door", "shop", "garage", "dock", "none")
+OTHER_ENTRIES = frozenset({"bridge", "street", "forest", "business", "sign", "kit", "roadsign"})
+"""Entries of the same regional preset read by other stages (``bridge``:
+``saearth.generate.bridges.parse_structure_style``; ``street``:
+``saearth.generate.street_style.parse_street_style``; ``forest``:
+``saearth.generate.forest_style.parse_forest_style``)."""
 DEFAULT_LOOKS = ("foundation", "soffit", "chimney", "porch", "dock", "canopy", "spire", "parapet")
 
 Rgb = tuple[int, int, int]
@@ -145,6 +152,8 @@ class ClassStyle:
     parapet_m: float = 0.0
     steeple: bool = False
     overhang_m: float = 0.0
+    storeys: int | None = None
+    """Cap on the rule's storeys (``saearth.generate.buildings.decide_heights``)."""
 
 
 @dataclass(frozen=True)
@@ -292,6 +301,13 @@ def _fields(rest: list[str], where: str, allowed: set[str]) -> dict[str, str]:
     return out
 
 
+def _storeys(text: str, at: str) -> int:
+    value = _float(text, at, "storeys")
+    if value != int(value) or not 1 <= value <= 20:
+        raise PresetError(f"{at}: storeys must be a whole number 1..20")
+    return int(value)
+
+
 def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
     region: str | None = None
     defaults: dict[str, str] = {}
@@ -365,7 +381,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 rest[1:],
                 at,
                 {"facades", "roofs", "flat", "pitched", "pitch", "span", "area", "front"}
-                | {"porch", "chimney", "parapet", "steeple", "overhang"},
+                | {"porch", "chimney", "parapet", "steeple", "overhang", "storeys"},
             )
             if "facades" not in f:
                 raise PresetError(f"{at}: class {cls!r} needs facades=")
@@ -391,6 +407,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 _float(f.get("parapet", "0"), at, "parapet"),
                 _yes(f.get("steeple", "no"), at),
                 _float(f.get("overhang", "0"), at, "overhang"),
+                _storeys(f["storeys"], at) if "storeys" in f else None,
             )
         elif kind == "landuse":
             if len(rest) < 2:
@@ -461,6 +478,8 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
             if not phrase:
                 raise PresetError(f"{at}: empty name phrase")
             names.append((phrase, rest[1]))
+        elif kind in OTHER_ENTRIES:
+            continue
         else:
             raise PresetError(f"{at}: unknown entry {kind!r}")
     if region is None:

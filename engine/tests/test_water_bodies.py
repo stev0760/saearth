@@ -62,3 +62,23 @@ def test_build_is_deterministic() -> None:
     assert [x.id for x in a.bodies] == [x.id for x in b.bodies]
     for x, y in zip(a.bodies, b.bodies, strict=True):
         assert np.array_equal(x.patch.mask, y.patch.mask) and x.patch.r0 == y.patch.r0
+
+
+def test_a_buffered_river_never_covers_a_mapped_building() -> None:
+    b = RawBuilder()
+    b.way(1, b.line([(-300.0, 100.0), (300.0, 100.0)]), waterway="river")
+    b.way(2, b.ring(box(-100.0, -50.0, 100.0, 50.0)), natural="water", water="lake")
+    raw = b.build()
+    house = np.array(box(-20.0, 95.0, 0.0, 115.0), dtype=np.float64)  # on the river
+    shed = np.array(box(-10.0, -10.0, 10.0, 10.0), dtype=np.float64)  # in the lake
+    plain = build_water_bodies(raw, FRAME, EXTENT)
+    dry = build_water_bodies(raw, FRAME, EXTENT, dry_rings=(house, shed))
+    lat = dry.lattice
+
+    def wet(build, x: float, y: float) -> bool:  # type: ignore[no-untyped-def]
+        r, c = int((y - lat.lo) // lat.m), int((x - lat.lo) // lat.m)
+        return any(body.patch.full(lat.n)[r, c] for body in build.bodies)
+
+    assert wet(plain, -10.0, 100.0) and not wet(dry, -10.0, 100.0)
+    assert wet(dry, 50.0, 100.0)  # the rest of the river stays
+    assert wet(dry, 0.0, 0.0)  # a mapped water area keeps its mapped shape

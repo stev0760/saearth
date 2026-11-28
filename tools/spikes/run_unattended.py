@@ -24,8 +24,12 @@ import sys
 import time
 from pathlib import Path
 
+from saearth.setup import profiles
+
 MARKER = ".saearth-work-copy"
 AUTOSTART = "saearth-autostart"
+USER_SETTINGS = "saearth-user/gta_sa.set"
+"""The game's settings with a map active (the plugin's user folder, docs/spikes/37)."""
 LOG = "saearth-runtime.log"
 IN_GAME = "game state 9"
 SHOTS_DONE = "shots done"
@@ -44,6 +48,7 @@ COMMAND_S = {
     "newgame": 60.0,
     "cars": 0.5,
     "hud": 0.5,
+    "clock": 0.5,
     "zonescan": 2.0,
     "gens": 0.5,
     "rays": 16.0,
@@ -77,6 +82,16 @@ def shots_timeout(path: Path) -> float:
             total += 25.0
         elif word == "sweep" and len(fields) >= 9:
             total += float(fields[8]) + 10.0
+        elif word == "bench" and len(fields) >= 10:
+            pts = [float(v) for v in fields[6:]]
+            xy = list(zip(pts[0::2], pts[1::2], strict=False))
+            length = sum(
+                ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+                for (x0, y0), (x1, y1) in itertools.pairwise(xy)
+            )
+            total += length / float(fields[2]) * 1.5 + 15.0
+        elif word == "walk" and len(fields) >= 6:
+            total += float(fields[5]) + 4.0
         elif word == "push" and len(fields) >= 5:
             total += float(fields[4]) + 8.0
         elif word == "drive" and len(fields) >= 7:
@@ -87,15 +102,34 @@ def shots_timeout(path: Path) -> float:
                 for (x0, y0), (x1, y1) in itertools.pairwise(xy)
             )
             total += length / float(fields[2]) * 2.0 + 12.0
-        elif word in ("kill", "arrest") and len(fields) >= 3:
+        elif word in ("kill", "arrest", "counter") and len(fields) >= 3:
             total += float(fields[2]) + 8.0
         elif word == "wait" and len(fields) >= 2:
             total += float(fields[1]) / 1000.0 + 1.0
+        elif word in ("pad", "key") and len(fields) >= 3:
+            total += float(fields[2]) / 1000.0 + 1.5
+        elif word == "aimfire" and len(fields) >= 2:
+            total += float(fields[1]) / 1000.0 + 1.5
         elif word == "place" and len(fields) >= 2 and fields[1] == "all":
             total += 12 * COMMAND_S["place"]
         elif word in COMMAND_S:
             total += COMMAND_S[word]
-        elif word in ("vehicle", "leave", "stat", "wanted", "report"):
+        elif word in (
+            "vehicle",
+            "leave",
+            "stat",
+            "wanted",
+            "report",
+            "money",
+            "scripts",
+            "control",
+            "stats",
+            "pickups",
+            "jumps",
+            "tags",
+            "give",
+            "photo",
+        ):
             total += 2.0
         else:
             wait_ms = float(fields[7]) if word != "probe" and len(fields) >= 8 else 0.0
@@ -151,13 +185,16 @@ def main() -> int:
     if not (copy / MARKER).is_file():
         sys.exit("No work copy.")
     log = copy / LOG
-    log.unlink(missing_ok=True)
-    shutil.rmtree(copy / SHOTS_FOLDER, ignore_errors=True)
-    (copy / SHOTS_FILE).unlink(missing_ok=True)
-    if args.shots:
-        shutil.copyfile(args.shots, copy / SHOTS_FILE)
-    (copy / AUTOSTART).write_text("remove this file to turn autostart off\n", encoding="ascii")
-    process = subprocess.Popen([str(copy / "gta_sa.exe")], cwd=copy)
+    # The engine's launch code in test mode: clears the last run's log and pictures,
+    # puts the shot list in place and switches on the plugin's autostart test mode
+    # (muted, no device dialog, a new game at once).
+    # The game rewrites its settings file whenever a test leaves an options menu (with
+    # the window size the test runs in): put the player's file back afterwards
+    # (docs/spikes/48-redefine-controls-crash.md).
+    settings = copy / USER_SETTINGS
+    settings_before = settings.read_bytes() if settings.is_file() else None
+    exe = profiles.prepare_unattended(copy, args.shots)
+    process = subprocess.Popen([str(exe)], cwd=copy)
     focus(process.pid)
     outcome = "timeout"
     deadline = time.monotonic() + args.timeout
@@ -191,8 +228,14 @@ def main() -> int:
     finally:
         if process.poll() is None:
             process.kill()
-        (copy / AUTOSTART).unlink(missing_ok=True)
-        (copy / SHOTS_FILE).unlink(missing_ok=True)
+        profiles.finish_unattended(copy)
+        if (
+            settings_before is not None
+            and settings.is_file()
+            and settings.read_bytes() != settings_before
+        ):
+            settings.write_bytes(settings_before)
+            print(f"settings: the run changed {USER_SETTINGS}; the file before it is back")
     print(f"RESULT: {outcome}")
     if log.exists():
         for line in log.read_text(encoding="latin-1").splitlines()[:60]:
@@ -204,6 +247,9 @@ def main() -> int:
         if log.exists():
             shutil.copyfile(log, target / LOG)
             print(f"  log: {target / LOG}")
+        for frames in sorted((copy / SHOTS_FOLDER).glob("*.frames.txt")):
+            # Frame times of bench lines (docs/spikes/29-benchmark.md).
+            shutil.copyfile(frames, target / frames.name)
         for bitmap in sorted((copy / SHOTS_FOLDER).glob("*.bmp")):
             picture = target / (bitmap.stem + ".png")
             to_png(bitmap, picture)

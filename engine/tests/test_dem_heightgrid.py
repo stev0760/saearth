@@ -238,13 +238,27 @@ def test_dem_set_must_cover_the_grid(tmp_path: Path) -> None:
         sample_heights(frame, dem, (-3000.0, 3000.0), 500.0)
 
 
-def test_mixed_pixel_spacing_is_rejected(tmp_path: Path) -> None:
+def test_a_latitude_band_edge_is_resampled(tmp_path: Path) -> None:
+    """North of 50 degrees Copernicus tiles have two thirds of the columns: the coarser
+    tile is resampled onto the finer lattice, so a planar surface stays exact across
+    the edge."""
     tiles = [
         write_tile(tmp_path, 49, 8, planar),
         write_tile(tmp_path, 50, 8, planar, per_deg_lon=PER_DEG * 2 // 3),
     ]
     frame = LocalFrame(50.0, 8.5)
-    with pytest.raises(ValueError, match="pixel spacings"):
+    axis = grid_axis((-3000.0, 3000.0), 500.0)
+    got = sample_heights(frame, DemSet(tuple(tiles)), (-3000.0, 3000.0), 500.0)
+    np.testing.assert_allclose(got, expected(frame, axis, planar), atol=2e-2)
+
+
+def test_a_latitude_spacing_mismatch_is_rejected(tmp_path: Path) -> None:
+    tiles = [
+        write_tile(tmp_path, 49, 8, planar),
+        write_tile(tmp_path, 50, 8, planar, per_deg=PER_DEG * 2),
+    ]
+    frame = LocalFrame(50.0, 8.5)
+    with pytest.raises(ValueError, match="latitude spacings"):
         sample_heights(frame, DemSet(tuple(tiles)), (-3000.0, 3000.0), 500.0)
 
 

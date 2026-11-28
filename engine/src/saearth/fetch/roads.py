@@ -40,6 +40,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from saearth.fetch import USER_AGENT
 from saearth.model.coords import LocalFrame
 from saearth.model.ids import osm_id
 from saearth.model.roadgraph import CLASS_DEFAULTS, RawRoads, RawWay
@@ -58,7 +59,7 @@ query, so float noise in the caller cannot change the cache key."""
 
 QUERY_TIMEOUT_S = 180
 _HTTP_TIMEOUT_S = 240.0
-_USER_AGENT = "saearth-engine"
+_USER_AGENT = USER_AGENT
 
 ROAD_TAG_KEYS = frozenset(
     {
@@ -83,6 +84,11 @@ ROAD_TAG_KEYS = frozenset(
         "service",
         "area",
         "access",
+        "step_count",
+        "handrail",
+        "handrail:left",
+        "handrail:right",
+        "handrail:center",
     }
 )
 """Tags kept from the response; everything else is dropped on parse."""

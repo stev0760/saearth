@@ -503,3 +503,16 @@ def test_writer_refuses_values_that_do_not_fit() -> None:
         write_area(area)
     with pytest.raises(fmt.PathFormatError):
         fmt.pack_navi_link(64, 0)
+
+
+def test_a_path_node_1_m_past_the_box_edge_is_clamped_onto_it() -> None:
+    # Bellefonte, 2026-11-27: path_cell_index raised for points just outside the box.
+    # A node must exist for its links, so one just past the edge moves onto it.
+    c = compile_paths(_road({1: (2950.0, 0.0), 2: (3001.0, 0.0)}, [VehicleEdge(1, 2)]))
+    areas = _verify(c)
+    xs = [r.x for a in areas.values() for r in a.nodes]
+    assert max(xs) <= 3000 * 8
+    assert any("moved onto it" in n for n in c.report.notes)
+    # Nothing near the edge: the same graph object is compiled, no note.
+    plain = compile_paths(_road({1: (0.0, 0.0), 2: (50.0, 0.0)}, [VehicleEdge(1, 2)]))
+    assert not any("moved onto it" in n for n in plain.report.notes)

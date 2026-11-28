@@ -8,6 +8,7 @@ the CLI and the MCP server all call through this registry.
 from __future__ import annotations
 
 import inspect
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, get_type_hints
@@ -24,15 +25,60 @@ INVALID_PARAMS = -32602
 METHOD_NOT_FOUND = -32601
 NOT_FOUND = -32001
 INVALID_INPUT = -32002
+CANCELLED = -32800
+"""The caller stopped the call (the code LSP uses for a cancelled request)."""
 
 
 class EngineError(Exception):
-    """An error meant to be shown to the caller as is."""
+    """An error meant to be shown to the caller as is.
 
-    def __init__(self, code: int, message: str) -> None:
+    ``message`` says what went wrong. The optional parts are for people: ``why`` it
+    happened and what they can do (``fix``), in plain words; ``detail`` is the
+    technical text (shown behind a "details" disclosure); ``retryable`` says whether
+    trying the same call again later can work (a busy server, for example). Front
+    doors pass them on: JSON-RPC as the error's ``data``.
+    """
+
+    def __init__(
+        self,
+        code: int,
+        message: str,
+        *,
+        why: str = "",
+        fix: str = "",
+        detail: str = "",
+        retryable: bool = False,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.why = why
+        self.fix = fix
+        self.detail = detail
+        self.retryable = retryable
+
+    def data(self) -> dict[str, Any] | None:
+        """The people-facing parts, or None when there are none."""
+        out: dict[str, Any] = {
+            k: v for k, v in (("why", self.why), ("fix", self.fix), ("detail", self.detail)) if v
+        }
+        if self.retryable:
+            out["retryable"] = True
+        return out or None
+
+
+class Cancelled(EngineError):
+    """The caller asked a running call to stop. Raised at the next progress report
+    (or ``EngineContext.check_cancelled``), so a function stops at a point where its
+    files are consistent."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            CANCELLED,
+            "Stopped",
+            why="You stopped it before it was finished.",
+            fix="What was already finished is kept. Start it again to go on.",
+        )
 
 
 def _no_progress(fraction: float, message: str) -> None:
@@ -45,13 +91,35 @@ class EngineContext:
     # Tags override-log entries with who made them, for example "ui" or "mcp:<client>".
     client: str = ""
     progress: ProgressCallback = field(default=_no_progress)
+    # Set by a front door when the caller asks the running call to stop.
+    stop: threading.Event | None = None
 
     @property
     def library(self) -> Library:
         return Library(self.config.library)
 
-    def with_progress(self, progress: ProgressCallback) -> EngineContext:
-        return EngineContext(self.config, self.client, progress)
+    def with_progress(
+        self, progress: ProgressCallback, stop: threading.Event | None = None
+    ) -> EngineContext:
+        """A context that reports progress to ``progress``. When ``stop`` is given and
+        gets set, the next progress report raises ``Cancelled``."""
+        if stop is None:
+            return EngineContext(self.config, self.client, progress, self.stop)
+
+        def report(fraction: float, message: str) -> None:
+            if stop.is_set():
+                raise Cancelled()
+            progress(fraction, message)
+
+        return EngineContext(self.config, self.client, report, stop)
+
+    def cancelled(self) -> bool:
+        return self.stop is not None and self.stop.is_set()
+
+    def check_cancelled(self) -> None:
+        """Raise ``Cancelled`` if the caller asked to stop."""
+        if self.cancelled():
+            raise Cancelled()
 
 
 @dataclass(frozen=True)
@@ -62,6 +130,8 @@ class EngineFunction:
     read_only: bool
     destructive: bool
     idempotent: bool
+    open_world: bool
+    """It talks to services on the internet (MCP's open-world hint)."""
     # Parameter name -> validator, in declaration order, without the context.
     params: Mapping[str, TypeAdapter[Any]]
     signature: inspect.Signature
@@ -87,9 +157,19 @@ class EngineFunction:
         try:
             return self.fn(ctx, **validated)
         except MapNotFoundError as exc:
-            raise EngineError(NOT_FOUND, str(exc)) from exc
+            raise EngineError(
+                NOT_FOUND,
+                str(exc),
+                why="The map is not in the library (it may have been removed or renamed).",
+                fix="Pick a map from the library list.",
+            ) from exc
         except RecipeError as exc:
-            raise EngineError(INVALID_INPUT, str(exc)) from exc
+            raise EngineError(
+                INVALID_INPUT,
+                str(exc),
+                why="The map's settings are not valid.",
+                fix="Check the values you entered.",
+            ) from exc
 
     def bind(self, ctx: EngineContext) -> Callable[..., Any]:
         """A callable without the context parameter, with an honest signature so
@@ -141,6 +221,7 @@ def engine_function(
     read_only: bool = False,
     destructive: bool = False,
     idempotent: bool = False,
+    open_world: bool = False,
     registry: Registry = REGISTRY,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function. Its docstring becomes the description shown to callers."""
@@ -167,6 +248,7 @@ def engine_function(
                 read_only=read_only,
                 destructive=destructive,
                 idempotent=idempotent or read_only,
+                open_world=open_world,
                 params={p.name: TypeAdapter(p.annotation) for p in parameters},
                 signature=inspect.Signature(parameters, return_annotation=return_hint),
                 annotations=annotations,

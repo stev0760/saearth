@@ -57,7 +57,7 @@ from typing import Any, Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from saearth.generate import _roaddrape, roadlook
+from saearth.generate import _roaddrape, _roadjunction, roadlook
 from saearth.generate._roadgrade import (
     BRANCH_M,
     EdgeProfile,
@@ -91,6 +91,8 @@ SECTOR_SHARE = 0.45
 MAX_SECTOR_DEG = 60.0
 SKIRT_DEPTH_M = 0.25
 """Skirts reach this far below the lowest terrain along their edge."""
+UNDERSIDE_UV_M = 6.0
+"""Deck underside texture repeat (world-aligned)."""
 DECK_DEPTH_M = 1.0
 """Bridge decks are drawn as a slab this thick (top, fascia, underside)."""
 SKIRT_SHADE = 0.8
@@ -215,6 +217,21 @@ class RoadMeshes:
     verge_held: int = 0
     """Level sections: edge vertices whose verge could not reach the ground (into another
     road or wider than ``VERGE_MAX_M``); a retaining face hangs below their foot."""
+    deck_outline: F64 = field(default_factory=lambda: np.zeros((0, 2, 3)))
+    """Level sections: the outer edges of the bridge decks, before tiling, as (n, 2, 3)
+    segments (start, end; the deck on the left of each), drawn heights. Edges a deck
+    shares with an approach or a junction fill are not outer. Bridge structures
+    (``saearth.generate.bridges``) stand their parapets on these."""
+    deck_outline_looks: NDArray[np.uint8] = field(
+        default_factory=lambda: np.zeros(0, dtype=np.uint8)
+    )
+    """Per ``deck_outline`` segment: index into ``look_names`` of its piece."""
+    road_outline: F64 = field(default_factory=lambda: np.zeros((0, 2, 3)))
+    """Level sections: the outer edges of the ground road surface (decks excluded), as
+    ``deck_outline``: where verges and retaining faces start."""
+    road_outline_looks: NDArray[np.uint8] = field(
+        default_factory=lambda: np.zeros(0, dtype=np.uint8)
+    )
 
 
 @dataclass
@@ -224,6 +241,8 @@ class _Piece:
     color: Rgba
     triangles: NDArray[np.int64]
     deck: bool = False
+    owner: str = ""
+    """Edge ID of a ribbon, ``node:<id>`` of a junction fill (``_roadjunction``)."""
 
 
 @dataclass
@@ -242,6 +261,7 @@ class _Stats:
     dropped: int = 0
     excluded: list[tuple[str, str]] = field(default_factory=list)
     looks: list[str] = field(default_factory=list)
+    blend: _roadjunction.JunctionBlend = field(default_factory=_roadjunction.JunctionBlend)
 
     def look_id(self, name: str) -> int:
         """Index of a road look; inside the tile builders a vertex colour's alpha
@@ -296,9 +316,12 @@ def surface_pieces(
     lift: float,
     decks: bool,
     grade_tol: float | None = None,
+    junction_surface: bool = True,
 ) -> tuple[list[_Piece], _Stats]:
     """Ribbons and junction fills: the road surface top, before tiling. ``grade_tol``
-    adds ribbon stations where the profile's grade turns (see ``MESH_GRADE_TOL``)."""
+    adds ribbon stations where the profile's grade turns (see ``MESH_GRADE_TOL``).
+    ``junction_surface``: pieces near a junction take the through road's surface
+    (``_roadjunction``)."""
     stats = _Stats()
     edges: dict[str, RoadEdge] = {}
     for e in graph.edges:
@@ -317,6 +340,7 @@ def surface_pieces(
 
     ends: dict[tuple[str, bool], _EndGeom] = {}
     pieces: list[_Piece] = []
+    fills: set[str] = set()
     at_node: dict[str, list[tuple[str, bool]]] = {}
     for eid in sorted(edges):
         at_node.setdefault(edges[eid].start, []).append((eid, True))
@@ -336,10 +360,25 @@ def surface_pieces(
             _joint(incident, edges, profiles, centre, nz + lift, ends)
         else:
             stats.junctions += 1
+            fills.add(node_id)
             piece = _junction(incident, edges, profiles, centre, nz + lift, lift, ends, stats)
             if piece is not None:
+                piece.owner = f"node:{node_id}"
                 pieces.append(piece)
 
+    blend = (
+        _roadjunction.build_blend(
+            graph,
+            edges,
+            profiles,
+            at_node,
+            {k: v.setback for k, v in ends.items()},
+            frozenset(fills),
+            _RANK,
+        )
+        if junction_surface
+        else _roadjunction.JunctionBlend()
+    )
     ribbons: list[_Piece] = []
     for eid in sorted(edges):
         piece = _ribbon(
@@ -350,11 +389,20 @@ def surface_pieces(
             lift,
             stats,
             grade_tol,
+            dense=blend,
         )
         if piece is not None:
             piece.deck = profiles[eid].kind == "bridge"
+            piece.owner = eid
             ribbons.append(piece)
-    return ribbons + pieces, stats
+    out = ribbons + pieces
+    for piece in out:
+        if piece.deck:
+            continue
+        pos = piece.positions
+        pos[:, 2] = blend.apply(piece.owner, pos[:, :2], pos[:, 2] - lift) + lift
+    stats.blend = blend
+    return out, stats
 
 
 def surface_triangles(pieces: list[_Piece]) -> F64:
@@ -376,10 +424,16 @@ def build(
     hold: float = _roaddrape.DRAPE_HOLD_M,
     ramp_m: float = _roaddrape.ABUTMENT_RAMP_M,
     section: Section = "level",
+    junction_surface: bool = True,
 ) -> RoadMeshes:
     level = drape and section == "level"
     pieces, stats = surface_pieces(
-        graph, grade, lift=lift, decks=decks, grade_tol=MESH_GRADE_TOL if level else None
+        graph,
+        grade,
+        lift=lift,
+        decks=decks,
+        grade_tol=MESH_GRADE_TOL if level else None,
+        junction_surface=junction_surface and level,
     )
     road = [p for p in pieces if not p.deck]
     deck = [p for p in pieces if p.deck]
@@ -390,7 +444,7 @@ def build(
     road_builders = _tile(road, tile_m, extent, stats)
     deck_builders = _tile(deck, tile_m, extent, stats)
     for builder in deck_builders.values():
-        builder.underside(DECK_DEPTH_M)
+        builder.underside(DECK_DEPTH_M, stats.look_id(roadlook.SKIRT_LOOK))
     skirt_count = 0
     if skirts or deck:
         a, b, color, is_deck = _boundary_edges(pieces)
@@ -486,7 +540,7 @@ def _build_draped(
     road_builders = _tile(draped, tile_m, extent, stats)
     deck_builders = _tile(deck, tile_m, extent, stats)
     for builder in deck_builders.values():
-        builder.underside(DECK_DEPTH_M)
+        builder.underside(DECK_DEPTH_M, stats.look_id(roadlook.SKIRT_LOOK))
     skirt_count = 0
     a, b, color, is_deck = _boundary_edges(draped + deck)
     if a.shape[0]:
@@ -702,7 +756,7 @@ def _build_level(
         road_builders = _tile(road, tile_m, extent, stats)
     deck_builders = _tile(deck, tile_m, extent, stats)
     for builder in deck_builders.values():
-        builder.underside(DECK_DEPTH_M)
+        builder.underside(DECK_DEPTH_M, stats.look_id(roadlook.SKIRT_LOOK))
     if deck and is_deck.any():
         _hang_decks(
             deck_builders,
@@ -719,6 +773,10 @@ def _build_level(
         if e.for_vehicles and e.id in grade.profiles and grade.profiles[e.id].kind != "tunnel"
     )
     centre = _roaddrape.centre_heights(grade, ids, abut, level=True)
+    for eid in sorted(centre):
+        # Path nodes on the drawn surface: the junction surface near junctions too.
+        if grade.profiles[eid].kind == "graded":
+            centre[eid] = stats.blend.apply(eid, grade.profiles[eid].xy, centre[eid])
     return RoadMeshes(
         tiles=_finish(road_builders),
         excluded=tuple(sorted(stats.excluded)),
@@ -736,6 +794,10 @@ def _build_level(
         section="level",
         verge_triangles=sum(int(p.triangles.shape[0]) for p in verge_pieces),
         verge_held=verge_held,
+        deck_outline=np.stack([a[is_deck], b[is_deck]], axis=1),
+        deck_outline_looks=color[is_deck, 3].astype(np.uint8),
+        road_outline=np.stack([ra, rb], axis=1),
+        road_outline_looks=rc[:, 3].astype(np.uint8),
     )
 
 
@@ -776,7 +838,64 @@ def _boundary_edges(
     key = np.where(swap[:, None], np.hstack([kb, ka]), np.hstack([ka, kb]))
     _, inverse, counts = np.unique(key, axis=0, return_inverse=True, return_counts=True)
     outer = counts[inverse.ravel()] == 1
+    idx = np.flatnonzero(outer)
+    inner = _split_shared(a[idx], b[idx])
+    outer[idx[inner]] = False
     return a[outer], b[outer], np.concatenate(colors)[outer], np.concatenate(decks)[outer]
+
+
+SPLIT_TOL_M = 2e-3
+"""Two pieces meet along an edge that one of them has split (a piece clipped at a grid
+line meeting an unclipped one): the edge is shared, not outer, when every part of it
+lies within this of a part of the other running the other way."""
+
+
+def _split_shared(a: F64, b: F64) -> NDArray[np.bool_]:
+    """Edges (start ``a``, end ``b``) that lie along another edge running the opposite
+    way, in the same plane: halves of an edge shared by two pieces that cut it at
+    different points (so their vertices do not match one to one)."""
+    n = a.shape[0]
+    out = np.zeros(n, dtype=bool)
+    if n == 0:
+        return out
+    d = b - a
+    length = np.linalg.norm(d, axis=1)
+    ok = length > 1e-6
+    bin_m = 8.0
+    lo = np.minimum(a[:, :2], b[:, :2])
+    hi = np.maximum(a[:, :2], b[:, :2])
+    c0 = np.floor(lo / bin_m).astype(np.int64)
+    c1 = np.floor(hi / bin_m).astype(np.int64)
+    bins: dict[tuple[int, int], list[int]] = {}
+    for i in np.flatnonzero(ok):
+        for cx in range(int(c0[i, 0]), int(c1[i, 0]) + 1):
+            for cy in range(int(c0[i, 1]), int(c1[i, 1]) + 1):
+                bins.setdefault((cx, cy), []).append(int(i))
+    unit = np.zeros_like(d)
+    unit[ok] = d[ok] / length[ok, None]
+    covered: dict[int, float] = {}
+    for i in np.flatnonzero(ok):
+        mid = (a[i] + b[i]) / 2
+        key = (int(np.floor(mid[0] / bin_m)), int(np.floor(mid[1] / bin_m)))
+        for j in bins.get(key, ()):
+            if j == i or float(np.dot(unit[i], unit[j])) > -0.9999:
+                continue
+            # i lies along j: both its ends on j's line, inside j's span (with tolerance)
+            ok_ends = True
+            for p in (a[i], b[i]):
+                t = float(np.dot(p - a[j], unit[j]))
+                off = np.linalg.norm(p - (a[j] + unit[j] * t))
+                if off > SPLIT_TOL_M or t < -SPLIT_TOL_M or t > length[j] + SPLIT_TOL_M:
+                    ok_ends = False
+                    break
+            if ok_ends:
+                out[i] = True
+                covered[j] = covered.get(j, 0.0) + float(length[i])
+                break
+    for j, run in covered.items():
+        if run >= float(length[j]) - SPLIT_TOL_M:
+            out[j] = True
+    return out
 
 
 def _hang(
@@ -1014,13 +1133,15 @@ def _ribbon(
     lift: float,
     stats: _Stats,
     grade_tol: float | None = None,
+    dense: _roadjunction.JunctionBlend | None = None,
 ) -> _Piece | None:
     s_a = start.setback
     s_b = prof.length - end.setback
     if s_b - s_a <= 1e-6:
         return None
     h = edge.width_m / 2.0
-    keep = _decimate(prof, s_a, s_b, grade_tol)
+    force = dense.inside(prof.xy) if dense is not None else None
+    keep = _decimate(prof, s_a, s_b, grade_tol, force)
     stations = prof.s[keep]
     pts = prof.xy[keep]
     lefts: list[tuple[float, float, float]] = [start.left]
@@ -1061,12 +1182,17 @@ def _ribbon(
 
 
 def _decimate(
-    prof: EdgeProfile, s_a: float, s_b: float, grade_tol: float | None = None
+    prof: EdgeProfile,
+    s_a: float,
+    s_b: float,
+    grade_tol: float | None = None,
+    force: NDArray[np.bool_] | None = None,
 ) -> NDArray[np.int64]:
     """Profile samples strictly inside (s_a, s_b): one where the heading has turned
     more than the tolerance since the last kept sample, or every MESH_MAX_STEP_M, or
     (with ``grade_tol``) where the grade has changed by more than ``grade_tol`` since
-    the last kept sample."""
+    the last kept sample, and every sample where ``force`` is set (junction blend
+    zones, where the heights change across the ribbon)."""
     inside = np.nonzero((prof.s > s_a + 1e-3) & (prof.s < s_b - 1e-3))[0]
     if inside.size == 0:
         return inside.astype(np.int64)
@@ -1086,7 +1212,8 @@ def _decimate(
         turn = abs((hd - last_h + math.pi) % (2 * math.pi) - math.pi)
         nxt_s = float(prof.s[i + 1]) if i + 1 < prof.s.size else math.inf
         bend = grade_tol is not None and abs(float(grade[seg]) - last_g) > grade_tol
-        if turn > tol or nxt_s - last_s > MESH_MAX_STEP_M or bend:
+        forced = force is not None and bool(force[i])
+        if turn > tol or nxt_s - last_s > MESH_MAX_STEP_M or bend or forced:
             kept.append(int(i))
             last_s = float(prof.s[i])
             last_h = hd
@@ -1167,14 +1294,19 @@ class _TileBuilder:
         self.tri.append(tris.astype(np.int64) + self.count)
         self.count += pos.shape[0]
 
-    def underside(self, depth: float) -> None:
-        """Add a copy of everything so far, ``depth`` lower and facing down."""
+    def underside(self, depth: float, look: int | None = None) -> None:
+        """Add a copy of everything so far, ``depth`` lower and facing down. With
+        ``look`` the copy takes that look (the deck's concrete, not its road markings)
+        with UVs in world metres over ``UNDERSIDE_UV_M``."""
         self._flush_loose()
         if not self.pos:
             return
         pos = np.concatenate(self.pos) - np.array([0.0, 0.0, depth])
         uv = np.concatenate(self.uv)
-        col = np.concatenate(self.col)
+        col = np.concatenate(self.col).copy()
+        if look is not None:
+            uv = pos[:, :2] / UNDERSIDE_UV_M
+            col[:, 3] = look
         tris = np.concatenate(self.tri)[:, ::-1]
         self.add_arrays(pos, uv, col, tris)
 

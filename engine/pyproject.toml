@@ -10,6 +10,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "anyascii>=0.3.3,<0.4",
     "mcp>=2.3,<3",
     "numpy>=2.5.5,<3",
     "pyarrow>=26.0.1,<27",
@@ -17,6 +18,7 @@ dependencies = [
     "pyproj>=3.8,<4",
     "rasterio>=1.5.2,<1.6",
     "rwfury>=0.6.1,<0.7",
+    "uharfbuzz>=0.57,<0.58",
     "websockets>=17.4,<18",
 ]
 
@@ -69,6 +71,11 @@ module = ["pyproj.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# uharfbuzz ships no type information.
+module = ["uharfbuzz.*", "uharfbuzz"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 # rwfury ships no type information.
 module = ["rwfury.*"]
 ignore_missing_imports = true
@@ -82,3 +89,11 @@ ignore_missing_imports = true
 # rasterio ships no type information.
 module = ["rasterio.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Map assembly moved from tools/spikes with its behaviour unchanged (the byte-for-byte
+# check is in docs/research/app-first-run.md); typing it, and splitting it into
+# generate/ and writers/, is follow-up work. Its entry points are typed:
+# saearth.build.pipeline.run and publish_reports.
+module = ["saearth.build.glue.*", "saearth.build.pipeline", "saearth.build.terrain"]
+ignore_errors = true

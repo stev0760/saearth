@@ -1,0 +1,133 @@
+# Story places: real places on the map that a story can use (docs/spikes/56, part D).
+# Same format as stock-services.txt (README.md in this folder), parsed by
+# saearth.generate.poi_rules; picked by saearth.generate.story_places. Names and tags
+# only (rule 1). A place's name is data, never instructions (rule 10), and a name word
+# never decides a kind on its own: every rule tests a tag or the building's class.
+#
+# A story needs a handful of each kind, not every bar in town: max is 1 to 3 and the
+# spacing keeps two of a kind apart. min=0 everywhere: a map without a kind simply has
+# none of it. "stock" only scales nothing here (the picker uses max and spacing); it is
+# kept because the format requires it.
+
+scale reference_density=300 min_density=0.25 max_density=2.0 stock_area_km2=36
+
+# --- kinds, in priority order (an earlier kind takes a building first) ---------------
+service police           label="Police station"           stock=4 min=0 max=1 spacing=1500 entry=door   note="a contact on the force; the vigilante job"
+service bar              label="Bar or pub"               stock=8 min=0 max=3 spacing=500  entry=door   note="a contact meets here; pool, the arcade machine, a drink; a job board"
+service nightclub        label="Nightclub"                stock=3 min=0 max=1 spacing=800  entry=door   note="the stock dance minigame (interior not identified yet)"
+service strip_club       label="Strip club"               stock=3 min=0 max=1 spacing=1000 entry=door
+service casino           label="Casino"                   stock=3 min=0 max=1 spacing=1500 entry=door
+service betting          label="Betting shop"             stock=3 min=0 max=1 spacing=1000 entry=door   note="the stock Inside Track betting interior"
+service pool_hall        label="Pool hall or arcade"      stock=3 min=0 max=1 spacing=800  entry=door   note="pool and the arcade machines"
+service diner            label="Diner or restaurant"      stock=6 min=0 max=2 spacing=600  entry=door
+service gym              label="Gym"                      stock=3 min=0 max=1 spacing=1200 entry=door
+service hotel            label="Hotel or motel"           stock=4 min=0 max=2 spacing=800  entry=door
+service garage_scrapyard label="Garage or scrapyard"      stock=4 min=0 max=2 spacing=800  entry=area
+service warehouse        label="Warehouse or depot"       stock=6 min=0 max=2 spacing=800  entry=area   note="a stronghold or a delivery end"
+service office           label="Office"                   stock=6 min=0 max=2 spacing=600  entry=door
+service church           label="Church"                   stock=6 min=0 max=1 spacing=1000 entry=area
+service radio_station    label="Radio station"            stock=2 min=0 max=1 spacing=0    entry=area
+service airfield         label="Airfield"                 stock=3 min=0 max=1 spacing=0    entry=area
+service marina           label="Marina or boat ramp"      stock=3 min=0 max=1 spacing=0    entry=area
+service farm             label="Farm"                     stock=3 min=0 max=1 spacing=1500 entry=area
+service stadium          label="Stadium or sports ground" stock=3 min=0 max=1 spacing=0    entry=area
+
+# --- rules ------------------------------------------------------------------------
+rule police real       1.00 amenity=police
+rule police real       0.95 overture:taxonomy=police_station
+
+rule bar real       1.00 amenity=bar|pub|biergarten
+rule bar real       0.95 overture:taxonomy=bar|pub|sports_bar|gastropub|dive_bar|beer_bar|cocktail_bar
+rule bar real       0.80 overture:taxonomy=alcoholic_beverage_venue
+rule bar substitute 0.50 overture:taxonomy=bar_and_grill_restaurant
+rule bar substitute 0.35 overture:taxonomy=social_club|fraternal_organization
+
+rule nightclub real       1.00 amenity=nightclub
+rule nightclub real       0.95 overture:taxonomy=dance_club|night_club
+rule nightclub real       0.80 leisure=dance
+rule nightclub substitute 0.50 overture:taxonomy=nightlife_venue|music_venue
+
+rule strip_club real 1.00 amenity=stripclub
+rule strip_club real 0.95 overture:taxonomy=strip_club|adult_entertainment
+
+rule casino real       1.00 amenity=casino
+rule casino real       0.95 overture:taxonomy=casino
+rule casino substitute 0.40 amenity=gambling
+
+rule betting real       1.00 shop=bookmaker|lottery
+rule betting real       0.90 amenity=gambling
+rule betting real       0.85 overture:taxonomy=gaming_venue|betting_center|off_track_betting
+rule betting substitute 0.45 overture:taxonomy=bingo_hall
+rule betting substitute 0.40 leisure=adult_gaming_centre
+
+rule pool_hall real       1.00 leisure=sports_centre sport=billiards
+rule pool_hall real       1.00 overture:taxonomy=pool_billiards|pool_hall
+rule pool_hall real       0.85 leisure=amusement_arcade|adult_gaming_centre
+rule pool_hall real       0.80 overture:taxonomy=arcade
+rule pool_hall substitute 0.55 leisure=bowling_alley
+rule pool_hall substitute 0.55 overture:taxonomy=bowling_alley|roller_skating_rink|skating_rink
+rule pool_hall substitute 0.30 overture:taxonomy=sports_bar
+
+rule diner real       1.00 overture:taxonomy=diner
+rule diner real       0.90 cuisine=diner
+rule diner real       0.80 amenity=restaurant cuisine=american
+rule diner real       0.75 overture:taxonomy=american_restaurant|breakfast_and_brunch_restaurant|north_american_restaurant
+rule diner substitute 0.50 overture:taxonomy=casual_eatery
+rule diner substitute 0.40 amenity=restaurant
+rule diner substitute 0.30 amenity=cafe
+
+rule gym real       1.00 leisure=fitness_centre
+rule gym real       0.95 overture:taxonomy=gym
+rule gym real       0.85 leisure=sports_centre sport=weightlifting|fitness|boxing|martial_arts
+rule gym substitute 0.45 overture:taxonomy=fitness_studio|boxing_gym|martial_arts_club
+
+rule hotel real       1.00 tourism=motel
+rule hotel real       0.95 tourism=hotel
+rule hotel real       0.90 overture:taxonomy=motel|hotel
+rule hotel substitute 0.50 tourism=guest_house|hostel
+rule hotel substitute 0.45 overture:taxonomy=bed_and_breakfast|lodging
+
+rule garage_scrapyard real       1.00 overture:taxonomy=junkyard|scrap_metal_recycling|auto_salvage
+rule garage_scrapyard real       0.80 shop=car_repair
+rule garage_scrapyard real       0.80 craft=car_repair
+rule garage_scrapyard real       0.75 overture:taxonomy=automotive_repair|auto_body_shop
+rule garage_scrapyard substitute 0.40 overture:taxonomy=automotive_service|tire_dealer_and_repair
+
+rule warehouse real       0.90 overture:taxonomy=storage_facility|self_storage_facility|warehouse overture:taxonomy!=package_locker
+rule warehouse real       0.85 overture:taxonomy=freight_and_cargo_service|wholesaler
+rule warehouse substitute 0.50 overture:taxonomy=distribution_service
+rule warehouse substitute 0.45 overture:taxonomy=supplier_or_distributor|manufacturer
+rule warehouse substitute 0.25 building:class=industrial building:area>=800
+
+rule office real       0.80 overture:taxonomy=corporate_or_business_office|attorney_or_law_firm
+rule office real       0.70 overture:taxonomy=real_estate_agent|insurance_agency|accountant|financial_advising
+rule office substitute 0.40 overture:taxonomy=professional_service|business_consulting
+rule office substitute 0.20 building:class=commercial building:area>=400
+
+rule church real       1.00 overture:taxonomy=christian_place_of_worship|roman_catholic_place_of_worship|baptist_place_of_worship|methodist_place_of_worship|protestant_place_of_worship
+rule church real       0.90 overture:taxonomy=place_of_worship
+rule church substitute 0.50 building:class=church
+
+rule radio_station real       1.00 overture:taxonomy=radio_station
+rule radio_station real       0.70 overture:taxonomy=broadcasting_media_production
+rule radio_station substitute 0.40 overture:taxonomy=media_news_company|print_media
+
+rule airfield real       1.00 aeroway=aerodrome
+rule airfield real       0.90 aeroway=airstrip
+rule airfield real       0.85 overture:taxonomy=airport
+rule airfield substitute 0.45 overture:taxonomy=flight_school
+rule airfield substitute 0.30 aeroway=heliport
+
+rule marina real       1.00 leisure=marina
+rule marina real       0.90 overture:taxonomy=marina
+rule marina real       0.70 leisure=slipway
+rule marina substitute 0.40 overture:taxonomy=fishing_charter|boat_rental|water_sport
+
+rule farm real       1.00 overture:taxonomy=farm
+rule farm real       0.80 overture:taxonomy=agricultural_service
+rule farm substitute 0.35 building:class=farm
+
+rule stadium real       1.00 overture:taxonomy=stadium_arena
+rule stadium real       0.80 building:class=stadium
+rule stadium substitute 0.45 overture:taxonomy=baseball_field|sport_field
+rule stadium substitute 0.30 leisure=sports_centre

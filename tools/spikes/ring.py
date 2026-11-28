@@ -34,6 +34,7 @@ import sys
 from pathlib import Path
 
 from rwfury import Col, ColBounds, ColModel
+from saearth.build.glue.stock import patch_timecyc
 from saearth.writers.dff import write_dff
 from saearth.writers.gtadat import GtaDatLine, Kind, format_gta_dat
 from saearth.writers.ipl import IplInst, write_ipl
@@ -56,9 +57,6 @@ WIDTH_PER_M = 0.35
 HEIGHT_PER_M = 0.15
 BASE_Z = -20.0
 
-TIMECYC_FAR_CLIP = 27
-TIMECYC_FOG_START = 28
-TIMECYC_MIN_FIELDS = 40
 
 Vec3 = tuple[float, float, float]
 
@@ -115,22 +113,6 @@ def bounds_only_col(name: str, mesh: TriMesh, include_origin: bool) -> ColModel:
         vertices=[],
         faces=[],
     )
-
-
-def patch_timecyc(source: Path, target: Path, far_clip: float, fog_start: float) -> int:
-    lines = source.read_text(encoding="latin-1").splitlines()
-    changed = 0
-    for index, line in enumerate(lines):
-        fields = line.split()
-        if line.lstrip().startswith("//") or len(fields) < TIMECYC_MIN_FIELDS:
-            continue
-        fields[TIMECYC_FAR_CLIP] = f"{far_clip:.2f}"
-        if fog_start >= 0:
-            fields[TIMECYC_FOG_START] = f"{fog_start:.2f}"
-        lines[index] = "\t".join(fields)
-        changed += 1
-    target.write_text("\r\n".join(lines) + "\r\n", encoding="latin-1", newline="")
-    return changed
 
 
 def main() -> int:

@@ -133,6 +133,10 @@ reference 300, so it gets about half the stock count of each service.
 
 ## 4. How each stock service is switched on (documented, untested)
 
+Update 2026-11-25: much of this section was tested in game in
+`docs/spikes/20-shop-doors.md` (doors, shop scripts, Pay 'n' Spray, restart points,
+blips); where the two differ, the spike is right.
+
 Main source: ZAZ, "The extern scripts and what they contain",
 https://gtaforums.com/topic/979997-sadoc-the-extern-scripts-and-what-they-contain/ ;
 the ENEX, GRGE, Garage, Interior, Streamed Script, SA SCM and Script.img pages of

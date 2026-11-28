@@ -1,6 +1,6 @@
 {
   "name": "sa-earth-app",
-  "version": "0.0.1",
+  "version": "0.6.1",
   "description": "Desktop app for sa-earth",
   "type": "module",
   "scripts": {
@@ -15,6 +15,8 @@
   "license": "MIT",
   "dependencies": {
     "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-opener": "^2.7.3",
     "maplibre-gl": "^6.19.0"
   },
   "devDependencies": {

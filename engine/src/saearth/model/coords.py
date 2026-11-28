@@ -16,6 +16,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
 from pyproj import CRS, Transformer
 
 CORE_HALF_M = 3000.0
@@ -87,6 +89,29 @@ def core_bounds(core_km: float = MAX_CORE_KM) -> Bounds:
 def in_core_box(x: float, y: float) -> bool:
     """True inside the full -3000..3000 box, edges included."""
     return -CORE_HALF_M <= x <= CORE_HALF_M and -CORE_HALF_M <= y <= CORE_HALF_M
+
+
+def core_mask(x: ArrayLike, y: ArrayLike) -> NDArray[np.bool_]:
+    """``in_core_box`` for arrays: True where the point is inside the box, edges
+    included. Stages that place many points (trees, props) filter with it before they
+    ask for a tile, so a point just past the edge is skipped instead of raising."""
+    xa = np.asarray(x, dtype=np.float64)
+    ya = np.asarray(y, dtype=np.float64)
+    return (np.abs(xa) <= CORE_HALF_M) & (np.abs(ya) <= CORE_HALF_M)
+
+
+def tile_index_or_none(x: float, y: float) -> int | None:
+    """``tile_index``, or None for a point outside the core box (a caller then skips
+    the point: nothing outside the box is written)."""
+    return tile_index(x, y) if in_core_box(x, y) else None
+
+
+def clamp_to_core(x: float, y: float) -> tuple[float, float]:
+    """The nearest point inside the core box (the point itself when inside)."""
+    return (
+        min(max(x, -CORE_HALF_M), CORE_HALF_M),
+        min(max(y, -CORE_HALF_M), CORE_HALF_M),
+    )
 
 
 def path_cell_index(x: float, y: float) -> int:

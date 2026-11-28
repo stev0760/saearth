@@ -64,3 +64,33 @@ def test_stepped_lake_takes_its_dominant_plateau() -> None:
     h = np.where(lake, np.where(gx < 100, 105.0, 104.0), h).astype(np.float32)
     (region,) = estimate_levels(build, h, SPACING, ORIGIN).regions
     assert region.level_m == pytest.approx(105.0)
+
+
+def test_a_narrow_buffered_river_steps_down_its_valley() -> None:
+    # A river 20 m wide with one 40 m wide pool at its head, falling 1 m per 50 m: the
+    # few interior grid nodes all sit in the pool, so it is levelled from every node
+    # inside it, not from those few (which gave one flat level for the whole fall).
+    import numpy as np
+
+    from test_water_scene import RawBuilder
+
+    b = RawBuilder()
+    outline = [
+        (-390.0, -20.0),
+        (-320.0, -20.0),
+        (-320.0, -10.0),
+        (390.0, -10.0),
+        (390.0, 10.0),
+        (-320.0, 10.0),
+        (-320.0, 20.0),
+        (-390.0, 20.0),
+    ]
+    b.way(1, b.ring(outline), natural="water", water="river", name="Narrow Run")
+    build = build_water_bodies(b.build(), FRAME, EXTENT)
+    axis = np.arange(EXTENT[0], EXTENT[1] + SPACING / 2, SPACING)
+    gx, _ = np.meshgrid(axis, axis)
+    h = (120.0 - (gx + 400.0) / 50.0).astype(np.float32)
+    levels = estimate_levels(build, h, SPACING, ORIGIN)
+    assert len(levels.regions) > 3
+    lv = [r.level_m for r in sorted(levels.regions, key=lambda r: r.reach)]
+    assert max(lv) - min(lv) > 8.0

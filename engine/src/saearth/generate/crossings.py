@@ -89,6 +89,12 @@ def line_rank(line: UnderLine) -> int:
     return 2 * line.layer
 
 
+GONE_RAILWAYS = frozenset({"abandoned", "dismantled", "razed"})
+"""``railway=*`` values of lines whose track is gone (often a path or farm track on the
+old bed now): never a party beneath a road, so no deck or headroom is built for them
+(docs/spikes/46). Disused lines keep their track and stay."""
+
+
 def lines_from_raw(
     ways: Iterable[tuple[str, Sequence[str], Mapping[str, str]]],
     nodes: Mapping[str, tuple[float, float]],
@@ -103,6 +109,8 @@ def lines_from_raw(
         if len(pts) < 2:
             continue
         rail = tags.get("railway")
+        if rail in GONE_RAILWAYS:
+            continue  # no track left: nothing passes beneath a road there
         kind: LineKind = "rail" if rail else "water"
         out.append(
             UnderLine(

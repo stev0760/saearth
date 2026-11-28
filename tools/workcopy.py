@@ -103,6 +103,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         and (copy / "modloader").is_dir(),
         "CLEO (cleo.asi)": _has(copy, "cleo.asi"),
         "installed spikes": ", ".join(p.name for p in _installed_spikes(copy)) or "none",
+        "active app map": _active_map(copy) or "none",
     }
     for label, value in rows.items():
         print(f"{label + ':':50} {value}")
@@ -131,6 +132,16 @@ def cmd_spike(args: argparse.Namespace) -> int:
     modloader = copy / "modloader"
     if not modloader.is_dir():
         sys.exit("ModLoader is not installed in the work copy (see docs/dev-setup.md).")
+    # One map in the game at a time: an app-installed map goes back to saearth-maps/
+    # (it stays installed; the app's Library can switch it on again).
+    from saearth.setup import profiles
+
+    try:
+        off = profiles.deactivate(copy)["deactivated"]
+    except profiles.WorkCopyError as exc:
+        sys.exit(f"{exc} ({exc.fix})")
+    if off:
+        print(f"Switched off the installed map {off} (it stays installed)")
     if not args.keep_others:
         _remove_spikes(copy)
     target = modloader / f"{SPIKE_PREFIX}{args.name}"
@@ -236,6 +247,12 @@ def _remove_spikes(copy: Path) -> int:
     for path in spikes:
         shutil.rmtree(path)
     return len(spikes)
+
+
+def _active_map(copy: Path) -> str | None:
+    from saearth.setup import profiles
+
+    return profiles.active_map(copy) if (copy / MARKER).is_file() else None
 
 
 def _has(folder: Path, lowercase_name: str) -> bool:

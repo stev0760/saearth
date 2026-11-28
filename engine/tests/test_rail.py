@@ -82,7 +82,9 @@ def test_classify() -> None:
     assert rail.classify(way("a", [(0, 0), (1, 0)], usage=None)) == "line"
     assert rail.classify(way("a", [(0, 0), (1, 0)], service="yard")) == "yard"
     assert rail.classify(way("a", [(0, 0), (1, 0)], usage="industrial")) == "spur"
-    assert rail.classify(way("a", [(0, 0), (1, 0)], railway="abandoned")) == "inactive"
+    assert rail.classify(way("a", [(0, 0), (1, 0)], railway="abandoned")) == "disused"
+    assert rail.classify(way("a", [(0, 0), (1, 0)], railway="disused")) == "disused"
+    assert rail.classify(way("a", [(0, 0), (1, 0)], railway="razed")) == "inactive"
     assert rail.classify(way("a", [(0, 0), (1, 0)], railway="tram")) == "tram"
 
 

@@ -297,7 +297,69 @@ class IplCar:
         return ", ".join(parts)
 
 
-IplEntry = IplInst | IplEnex | IplCar
+#: The game's garage name buffer is 8 bytes including the NUL.
+MAX_GARAGE_NAME_LEN = 7
+
+
+@dataclass(frozen=True, slots=True)
+class IplGarage:
+    """One ``grge`` line (a garage: Pay 'n' Spray, mod shop, save garage, ...).
+
+    ``x1 y1 z1`` is a corner of the box, ``front_x front_y`` the next corner along one
+    side, ``x2 y2`` the corner along the other side and ``z2`` the top (gtamods GRGE,
+    the reversed loader ``CFileLoader::LoadGarage``). ``garage_type`` is the game's
+    type number (5 a Pay 'n' Spray). ``name`` is up to 7 characters.
+    """
+
+    x1: float
+    y1: float
+    z1: float
+    front_x: float
+    front_y: float
+    x2: float
+    y2: float
+    z2: float
+    flags: int
+    garage_type: int
+    name: str
+
+    def validate(self) -> None:
+        for value in (
+            self.x1,
+            self.y1,
+            self.z1,
+            self.front_x,
+            self.front_y,
+            self.x2,
+            self.y2,
+            self.z2,
+        ):
+            check_finite("garage coordinate", value)
+        check_int_range("garage flags", self.flags, 0, 255)
+        check_int_range("garage type", self.garage_type, 1, 255)
+        check_name("garage name", self.name, MAX_GARAGE_NAME_LEN)
+        if self.z2 <= self.z1:
+            raise TextFormatError(f"garage {self.name}: top z2 must be above z1")
+
+    def to_line(self) -> str:
+        self.validate()
+        nums = [
+            fmt_float(v, POSITION_PLACES)
+            for v in (
+                self.x1,
+                self.y1,
+                self.z1,
+                self.front_x,
+                self.front_y,
+                self.x2,
+                self.y2,
+                self.z2,
+            )
+        ]
+        return ", ".join([*nums, str(self.flags), str(self.garage_type), self.name])
+
+
+IplEntry = IplInst | IplEnex | IplCar | IplGarage
 
 
 def assign_lod_indices(
@@ -356,13 +418,17 @@ def assign_lod_indices(
 
 
 def format_ipl(entries: Iterable[IplEntry]) -> str:
-    """IPL text: ``inst``, then ``enex``, then ``cars`` sections, entry order preserved
-    within each. Checks that every lod_index points at an existing, other inst."""
+    """IPL text: ``inst``, then ``enex``, ``grge`` and ``cars`` sections, entry order
+    preserved within each. Checks that every lod_index points at an existing, other
+    inst."""
     insts: list[IplInst] = []
     enexes: list[IplEnex] = []
     cars: list[IplCar] = []
+    garages: list[IplGarage] = []
     for entry in entries:
-        if isinstance(entry, IplEnex):
+        if isinstance(entry, IplGarage):
+            garages.append(entry)
+        elif isinstance(entry, IplEnex):
             enexes.append(entry)
         elif isinstance(entry, IplCar):
             cars.append(entry)
@@ -380,9 +446,10 @@ def format_ipl(entries: Iterable[IplEntry]) -> str:
         if inst.lod_index == index:
             raise TextFormatError(f"inst {index} ({inst.model}) is its own LOD")
     lines: list[str] = []
-    sections: tuple[tuple[str, Sequence[IplInst | IplEnex | IplCar]], ...] = (
+    sections: tuple[tuple[str, Sequence[IplInst | IplEnex | IplCar | IplGarage]], ...] = (
         ("inst", insts),
         ("enex", enexes),
+        ("grge", garages),
         ("cars", cars),
     )
     for name, section in sections:
@@ -399,12 +466,13 @@ def write_ipl(entries: Iterable[IplEntry], path: Path) -> None:
 
 
 def parse_ipl(text_or_path: str | Path) -> list[IplEntry]:
-    """Parse ``inst``, ``enex`` and ``cars`` sections (a ``Path`` is read, a ``str`` is
-    the text). Result: all inst in file order, then all enex, then all cars. Other
-    sections are skipped."""
+    """Parse ``inst``, ``enex``, ``grge`` and ``cars`` sections (a ``Path`` is read, a
+    ``str`` is the text). Result: all inst in file order, then all enex, all cars, all
+    grge. Other sections are skipped."""
     insts: list[IplEntry] = []
     enexes: list[IplEntry] = []
     cars: list[IplEntry] = []
+    garages: list[IplEntry] = []
     section: str | None = None
     for number, line in clean_lines(read_source(text_or_path)):
         toks = tokens(line)
@@ -465,4 +533,23 @@ def parse_ipl(text_or_path: str | Path) -> list[IplEntry]:
             h = [to_float(t, number) for t in toks[0:4]]
             n = [to_int(t, number) for t in toks[4:12]]
             cars.append(IplCar(h[0], h[1], h[2], h[3], *n))
-    return [*insts, *enexes, *cars]
+        elif section == "grge":
+            if len(toks) != 11:
+                raise TextFormatError(f"line {number}: grge needs 11 fields, got {len(toks)}")
+            gg = [to_float(t, number) for t in toks[0:8]]
+            garages.append(
+                IplGarage(
+                    gg[0],
+                    gg[1],
+                    gg[2],
+                    gg[3],
+                    gg[4],
+                    gg[5],
+                    gg[6],
+                    gg[7],
+                    to_int(toks[8], number),
+                    to_int(toks[9], number),
+                    toks[10],
+                )
+            )
+    return [*insts, *enexes, *cars, *garages]

@@ -112,12 +112,13 @@ from saearth.generate._propspace import (
 )
 from saearth.generate.water import WaterBuild
 from saearth.model.buildings import Building
-from saearth.model.coords import CORE_HALF_M, tile_index
+from saearth.model.coords import CORE_HALF_M, in_core_box, tile_index
 from saearth.model.roadgraph import RoadEdge, RoadGraph
 
 __all__ = [
     "ROLES",
     "TEMPERATE",
+    "KeepOut",
     "Placement",
     "PropArea",
     "PropBudget",
@@ -133,6 +134,7 @@ __all__ = [
     "decide_props",
     "forest_weight",
     "ground_heights",
+    "keep_out_test",
     "light_phase",
 ]
 
@@ -360,6 +362,13 @@ class RegionStyle:
 
 
 TEMPERATE = RegionStyle("temperate", "temperate")
+ARID = RegionStyle(
+    "arid", "arid", exclude_subtypes=("dead",), styles=("country", "vegas", "la", "sf")
+)
+"""A desert town: palms and small desert trees in streets and parks, desert bushes and
+cacti in parks (the ``arid`` tags of ``data/tags/seed.tags``; docs/spikes/65)."""
+REGIONS: Mapping[str, RegionStyle] = {"temperate": TEMPERATE, "arid": ARID}
+"""Prop regions by biome name (``saearth.generate.biome``); others take ``TEMPERATE``."""
 
 
 @dataclass(frozen=True)
@@ -572,6 +581,10 @@ class PropRules:
     commercial: bool = True
     parks: bool = True
     forest: bool = True
+    forest_reach_m: float | None = None
+    """With forest stands (``generate.stands``) only the edge of a wood along roads and
+    walks is planted with stock trees: forest points within this distance of one.
+    None: the whole wood (no stands)."""
     right_hand: bool = True
 
 
@@ -580,13 +593,18 @@ class PropBudget:
     """Caps (see the module docstring). Defaults from docs/research/
     prior-art-and-limits.md: the Buildings pool holds 13000 (terrain tiles, their
     stand-ins use about 1150 and the kept stock text placement files 317 on Lock
-    Haven), Dummys 2500 (15 used by the kept stock files), the visible list 1000 per
-    frame. The defaults leave about 4500 buildings and 1000 dummies for everything
-    else the map will need."""
+    Haven), Dummys 4000 as the runtime plugin raises it (stock 2500; 53 used by the kept
+    stock files and the game), the visible list 1000 per frame. ``dynamic`` leaves about
+    1500 dummies for the kit, the edge, the railway and the knock-over sign posts, which
+    take what is left (docs/spikes/44-knock-over-signs.md). Until spike 44 the names
+    with an object.dat entry were read wrongly (rows without a comma after the name were
+    missed), so the old cap of 1500 counted only some of the dynamic models and was
+    reached on Lock Haven (1435 of 1571 lamp candidates kept); with the names read right
+    the cap is 2400 and no longer cuts lamps there."""
 
     total: int = 7000
     per_tile: int = 150
-    dynamic: int = 1500
+    dynamic: int = 2400
 
 
 @dataclass(frozen=True)
@@ -616,6 +634,9 @@ class PropPlan:
     signal_unlit: tuple[tuple[str, str, int], ...] = ()
     """(junction node ID, approach edge ID, phase) for signalled approaches whose light
     could not be placed; they are left unlit in the path files too."""
+    nudged: Mapping[str, int] = field(default_factory=dict)
+    """Trees and bushes moved off a walk, stair, driveway or pump instead of being
+    dropped, by rule (docs/spikes/38)."""
 
     def counts(self, by: str = "category") -> dict[str, int]:
         out: dict[str, int] = {}
@@ -724,6 +745,11 @@ class _Ctx:
     buildings: BuildingIndex
     water: WaterMask
     rejected: dict[str, int]
+    walk_keeps: SegmentIndex | None = None
+    """The keep-out edges of ``NUDGE_KINDS`` (stairs, door walks, forecourts, pumps)
+    alone: a tree that hits one is nudged aside rather than dropped."""
+    nudged: dict[str, int] = field(default_factory=dict)
+    """Trees and bushes moved off a walk, stair, driveway or pump, by rule."""
 
     def count(self, reason: str, n: int = 1) -> None:
         self.rejected[reason] = self.rejected.get(reason, 0) + n
@@ -795,9 +821,64 @@ def _resolve(ctx: _Ctx, cands: list[_Cand]) -> list[tuple[_Cand, float, float, f
                 nxt.append(i)
         todo = nxt
         depth += 1
+    todo = _nudge(ctx, cands, todo, first_reason, out)
     for i in todo:
         ctx.count(f"{cands[i].rule}:{_REASONS.get(first_reason[i], 'no position')}")
     return [r for r in out if r is not None]
+
+
+NUDGE_KINDS = frozenset({"stairs", "forecourt"})
+"""Keep-out edge kinds (``RoadEdge.highway`` of the keep edges other stages hand in) a
+tree is nudged off: stairs, landings and door walks (``streetglue.keep_edges``), pads,
+driveways, canopies and pumps (``forecourtglue.keep_edges``)."""
+NUDGE_RADII_M = (1.0, 2.0, 3.0, 4.0)
+"""Own choice: a tree on a walk, stair, driveway or pump moves to the nearest free spot
+this far away at most (docs/spikes/38; the owner's decision of 2026-11-27)."""
+NUDGE_DIRECTIONS = 12
+
+
+def _nudge(
+    ctx: _Ctx,
+    cands: list[_Cand],
+    todo: list[int],
+    first_reason: list[int],
+    out: list[tuple[_Cand, float, float, float | None] | None],
+) -> list[int]:
+    """Trees and bushes whose first spot is on a footpath or on a walk, stair, driveway
+    or pump keep-out (``NUDGE_KINDS``) move to the nearest free spot within
+    ``NUDGE_RADII_M`` (rings outward, directions in a fixed order), instead of being
+    dropped. Fills ``out``; returns the candidates still without a spot."""
+    left = []
+    for i in todo:
+        c = cands[i]
+        if c.category not in ("tree", "bush") or not c.options:
+            left.append(i)
+            continue
+        x0, y0, h0 = c.options[0]
+        m = np.array(c.margins or _margins(c.category), dtype=np.float64)
+        reason = first_reason[i]
+        on_keep = (
+            reason == 2
+            and ctx.walk_keeps is not None
+            and bool(ctx.walk_keeps.clearance(np.array([x0]), np.array([y0]))[0] < m[0])
+        )
+        if reason != 3 and not on_keep:
+            left.append(i)
+            continue
+        ang = np.arange(NUDGE_DIRECTIONS) * (2.0 * math.pi / NUDGE_DIRECTIONS)
+        rr = np.repeat(np.asarray(NUDGE_RADII_M, dtype=np.float64), NUDGE_DIRECTIONS)
+        aa = np.tile(ang, len(NUDGE_RADII_M))
+        x = x0 + rr * np.cos(aa)
+        y = y0 + rr * np.sin(aa)
+        codes = _check(ctx, x, y, np.tile(m, (x.size, 1)))
+        free = np.flatnonzero(codes == 0)
+        if free.size == 0:
+            left.append(i)
+            continue
+        k = int(free[0])
+        out[i] = (c, float(x[k]), float(y[k]), h0)
+        ctx.nudged[c.rule] = ctx.nudged.get(c.rule, 0) + 1
+    return left
 
 
 def _heading(facing: str, near: Nearest | None, x: float, y: float, key: str) -> float:
@@ -1466,12 +1547,14 @@ def _parks(features: PropFeatures) -> list[_Cand]:
 
 def _forest_points(
     woods: Sequence[PropArea], ctx: _Ctx, step: float
-) -> tuple[F64, F64, F64, list[tuple[int, int]], list[PropArea]]:
-    """Grid points inside woods with their value ``v`` (see the module docstring)."""
+) -> tuple[F64, F64, F64, F64, list[tuple[int, int]], list[PropArea]]:
+    """Grid points inside woods with their value ``v`` (see the module docstring) and
+    their distance to the nearest road or path."""
     lo = ctx.extent[0]
     all_x: list[F64] = []
     all_y: list[F64] = []
     all_v: list[F64] = []
+    all_d: list[F64] = []
     all_cells: list[tuple[int, int]] = []
     owners: list[PropArea] = []
     seen: set[tuple[int, int]] = set()
@@ -1501,15 +1584,17 @@ def _forest_points(
         all_x.append(px)
         all_y.append(py)
         all_v.append(v)
+        all_d.append(d_road)
         all_cells += [cells[k] for k in idx]
         owners += [wood] * len(idx)
     if not all_x:
         empty = np.zeros(0)
-        return empty, empty, empty, [], []
+        return empty, empty, empty, empty, [], []
     return (
         np.concatenate(all_x),
         np.concatenate(all_y),
         np.concatenate(all_v),
+        np.concatenate(all_d),
         all_cells,
         owners,
     )
@@ -1521,20 +1606,24 @@ def _forest(
     target: float,
     models: PropModels,
     ground: GroundFn | None,
+    reach: float | None = None,
 ) -> tuple[list[_Cand], float | None]:
     if target <= 0 or not woods:
         return [], None
-    _, _, v_probe, _, _ = _forest_points(woods, ctx, FOREST_PROBE_M)
+    _, _, v_probe, d_probe, _, _ = _forest_points(woods, ctx, FOREST_PROBE_M)
+    if reach is not None:
+        v_probe = v_probe[d_probe <= reach]
     expected = float((FOREST_P_MIN + (1 - FOREST_P_MIN) * v_probe).sum())
     if expected <= 0:
         return [], None
     step = FOREST_PROBE_M * math.sqrt(expected / target)
     step = min(max(step, FOREST_SPACING_M[0]), FOREST_SPACING_M[1])
     step = round(step, 2)
-    xs, ys, vs, cells, owners = _forest_points(woods, ctx, step)
+    xs, ys, vs, ds, cells, owners = _forest_points(woods, ctx, step)
     keep = [
         k
         for k in range(xs.size)
+        if reach is None or ds[k] <= reach
         if _h("forest-keep", step, cells[k]) < FOREST_P_MIN + (1 - FOREST_P_MIN) * vs[k]
     ]
     gentle = np.ones(len(keep), dtype=bool)
@@ -1617,6 +1706,12 @@ def _space(
             for (ax, ay), (bx, by) in itertools.pairwise(pts):
                 target.append((ax, ay, bx, by, half, n))
     rings = [b.rings for b in sorted(buildings, key=lambda b: b.id)]
+    walk_keeps: list[tuple[float, float, float, float, float, int]] = []
+    for n, edge in enumerate(keep_out):
+        if edge.highway not in NUDGE_KINDS:
+            continue
+        for (ax, ay), (bx, by) in itertools.pairwise(edge.points):
+            walk_keeps.append((ax, ay, bx, by, edge.width_m / 2, n))
     return _Ctx(
         extent,
         SegmentIndex(roads, reach=60.0),
@@ -1624,6 +1719,7 @@ def _space(
         BuildingIndex(rings),
         WaterMask(water, WATER_MARGIN_M),
         {},
+        SegmentIndex(walk_keeps, reach=60.0) if walk_keeps else None,
     )
 
 
@@ -1639,6 +1735,9 @@ def _accept(
         model = models.pick(cand.role, cand.id)
         if model is None:
             ctx.count(f"{cand.rule}:no model for {cand.role}")
+            continue
+        if not in_core_box(x, y):
+            ctx.count(f"{cand.rule}:outside the core box")
             continue
         radius = cand.radius or CLEARANCE_M.get(cand.category, 1.0)
         if not occupancy.free(x, y, radius):
@@ -1777,11 +1876,14 @@ def decide_props(
     accepted = _accept(_resolve(ctx, cands), models, ctx, occupancy)
     spacing = None
     if rules.forest:
-        target = max(
-            (budget.total - len(accepted)) * FOREST_BUDGET_SHARE,
-            budget.total * FOREST_MIN_SHARE,
+        left = (budget.total - len(accepted)) * FOREST_BUDGET_SHARE
+        # With forest stands the woods are filled without objects: stock trees only take
+        # what the other rules leave, never a floor that would thin street trees.
+        floor = 0.0 if rules.forest_reach_m is not None else budget.total * FOREST_MIN_SHARE
+        target = max(left, floor)
+        forest, spacing = _forest(
+            features.areas_of("wood"), ctx, target, models, ground, rules.forest_reach_m
         )
-        forest, spacing = _forest(features.areas_of("wood"), ctx, target, models, ground)
         accepted += _accept(_resolve(ctx, forest), models, ctx, occupancy)
     before: dict[str, int] = {}
     for p in accepted:
@@ -1818,6 +1920,7 @@ def decide_props(
         after=dict(sorted(after.items())),
         by_rule=dict(sorted(by_rule.items())),
         rejected=dict(sorted(ctx.rejected.items())),
+        nudged=dict(sorted(ctx.nudged.items())),
         models_used=dict(sorted(used.items(), key=lambda kv: (-kv[1], kv[0]))),
         densest_tile=(dense, tiles.get(dense, 0)),
         peak_within=_peak(kept, peak_radius_m, extent),
@@ -1886,3 +1989,61 @@ def forest_weight(
     k = max(0, round(feather_m / spacing / 4))
     weight = _box_blur(_box_blur(mask.astype(np.float64), k), k)
     return np.clip(weight, 0.0, 1.0).astype(np.float32)
+
+
+# --------------------------------------------------------------------------------------
+# Keep-out test for other stages (forest stands)
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False)
+class KeepOut:
+    """Where something may stand, from the same spatial indexes the props use: ``free``
+    is True where a point is at least the given clearances from every carriageway,
+    walk, building, water and extra keep-out line; ``road_distance`` is metres beyond
+    the nearest carriageway or walk edge (at most the index reach, 60 m)."""
+
+    free: Callable[[F64, F64], NDArray[np.bool_]]
+    road_distance: Callable[[F64, F64], F64]
+
+
+def keep_out_test(
+    *,
+    graph: RoadGraph | None,
+    buildings: Sequence[Building],
+    water: WaterBuild | None,
+    extent: tuple[float, float],
+    road_m: float,
+    path_m: float,
+    building_m: float,
+    water_m: float,
+    keep_out: Sequence[RoadEdge] = (),
+    lines: Sequence[tuple[F64, float]] = (),
+) -> KeepOut:
+    """A keep-out test (``KeepOut``). ``lines`` are more keep-out polylines with their
+    half widths (rail beds, flood banks), kept ``road_m`` clear like a carriageway."""
+    ctx = _space(graph, buildings, water, extent, keep_out)
+    wet = WaterMask(water, water_m)
+    segs = []
+    for n, (pts, half) in enumerate(lines):
+        p = np.asarray(pts, dtype=np.float64)
+        for (ax, ay), (bx, by) in itertools.pairwise(p[:, :2]):
+            segs.append((float(ax), float(ay), float(bx), float(by), float(half), n))
+    extra = SegmentIndex(segs, reach=60.0)
+
+    def free(x: F64, y: F64) -> NDArray[np.bool_]:
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        margins = np.tile(np.array([road_m, path_m, building_m]), (x.size, 1))
+        ok: NDArray[np.bool_] = _check(ctx, x, y, margins) == 0
+        if ok.any():
+            idx = np.flatnonzero(ok)
+            bad = wet.wet(x[idx], y[idx]) | (extra.clearance(x[idx], y[idx]) < road_m)
+            ok[idx[bad]] = False
+        return ok
+
+    def road_distance(x: F64, y: F64) -> F64:
+        out: F64 = np.minimum(ctx.roads.clearance(x, y), ctx.paths.clearance(x, y))
+        return out
+
+    return KeepOut(free, road_distance)

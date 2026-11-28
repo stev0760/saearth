@@ -28,7 +28,7 @@ def area_overlay(
     lat: float,
     lon: float,
     core_km: float = MAX_CORE_KM,
-    ring_km: float = 25.0,
+    ring_km: float = 20.0,
 ) -> dict[str, Any]:
     """GeoJSON outline of a map area centred on a WGS84 point.
 

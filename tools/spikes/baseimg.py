@@ -27,32 +27,13 @@ import sys
 from pathlib import Path
 
 from rwfury import Col, Img
+from saearth.build.glue.stock import kept_model_names
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emptyworld
 
 MARKER = ".saearth-work-copy"
 MOD_FOLDER = "saearth-base"
-
-
-def kept_model_names(install: Path) -> set[str]:
-    """Names defined by any IDE file that stays (default.dat and non-exterior gta.dat)."""
-    names: set[str] = set()
-    for dat in ("default.dat", "gta.dat"):
-        for raw in (install / "data" / dat).read_text(encoding="latin-1").splitlines():
-            lower = raw.strip().lower()
-            if not lower.startswith("ide "):
-                continue
-            if any(folder in lower for folder in emptyworld.EXTERIOR_FOLDERS) or lower.endswith(
-                emptyworld.EXTERIOR_IDE_FILES
-            ):
-                continue
-            path = install / raw.strip().split(" ", 1)[1].strip().replace("\\", "/")
-            for line in path.read_text(encoding="latin-1").splitlines():
-                fields = [field.strip() for field in line.split(",")]
-                if len(fields) >= 3 and fields[0].isdigit():
-                    names.add(fields[1].lower())
-    return names
 
 
 SECTOR = 2048

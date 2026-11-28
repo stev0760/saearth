@@ -191,3 +191,87 @@ def test_multi_material_validation() -> None:
         TriMesh(pos, tris, materials=(Material(),))
     with pytest.raises(ValueError, match="outside"):
         TriMesh(pos, tris, materials=(Material(),), face_materials=[0, 1])
+
+
+def _random_mesh(rng, n: int, m: int) -> TriMesh:  # type: ignore[no-untyped-def]
+    k = int(rng.integers(1, 4))
+    mats = [
+        Material(
+            (255, 255, 255, 255) if rng.random() < 0.5 else (200, 100, 50, 255),
+            f"tex{i}" if rng.random() < 0.8 else None,
+            ambient=None if rng.random() < 0.5 else 1.0,
+            diffuse=None if rng.random() < 0.5 else 0.25,
+        )
+        for i in range(k)
+    ]
+    textured = any(x.texture for x in mats)
+    return TriMesh(
+        ((rng.random((n, 3)) - 0.5) * 400).tolist(),
+        rng.integers(0, n, (m, 3)).tolist(),
+        uvs=(rng.random((n, 2)) * 3).tolist() if textured or rng.random() < 0.5 else None,
+        colors=rng.integers(0, 256, (n, 4)).tolist() if rng.random() < 0.7 else None,
+        normals=rng.random((n, 3)).tolist() if rng.random() < 0.3 else None,
+        materials=mats,
+        face_materials=rng.integers(0, k, m).tolist(),
+    )
+
+
+def test_numpy_encoder_matches_rwfury_bytes(tmp_path: Path) -> None:
+    """write_dff (NumPy) writes exactly the bytes rwfury writes for build_dff."""
+    import numpy as np
+
+    from saearth.writers.dff import build_dff, encode_dff
+
+    rng = np.random.default_rng(7)
+    for trial in range(25):
+        mesh = _random_mesh(rng, int(rng.integers(3, 200)), int(rng.integers(1, 150)))
+        kw = {
+            "model_name": "sae_t001",
+            "ambient": 0.0,
+            "diffuse": 0.0,
+            "max_bounding_radius": None if trial % 2 else 40.0,
+        }
+        build_dff(mesh, **kw).to_file(str(tmp_path / "ref.dff"))  # type: ignore[arg-type]
+        assert encode_dff(mesh, **kw) == (tmp_path / "ref.dff").read_bytes(), trial  # type: ignore[arg-type]
+    for mesh in (colour_mesh(), textured_mesh()):
+        build_dff(mesh, model_name="sae_x").to_file(str(tmp_path / "ref.dff"))
+        assert encode_dff(mesh, model_name="sae_x") == (tmp_path / "ref.dff").read_bytes()
+
+
+def test_mesh_arrays_join_like_merge(tmp_path: Path) -> None:
+    """join_arrays gives the bytes of merge_meshes on the same parts."""
+    import numpy as np
+
+    from saearth.writers.dff import encode_dff
+    from saearth.writers.mesh import MeshArrays, join_arrays, merge_meshes
+
+    rng = np.random.default_rng(11)
+    parts = [_random_mesh(rng, 20, 15) for _ in range(4)]
+    parts[1] = TriMesh(parts[1].positions, parts[1].triangles)  # no UVs, no colours
+    merged = merge_meshes(parts)
+    joined = join_arrays([MeshArrays.from_trimesh(p) for p in parts])
+    assert joined.vertex_count == merged.vertex_count
+    assert encode_dff(joined, model_name="j") == encode_dff(merged, model_name="j")
+
+
+def test_material_lighting_round_trip(tmp_path: Path) -> None:
+    """A material's own ambient and diffuse win over the model's."""
+    pos, tris = grid(1)
+    mats = (Material(texture="a"), Material(texture="b", ambient=1.0, diffuse=1.0))
+    mesh = TriMesh(pos, tris, uvs=[(0.0, 0.0)] * len(pos), materials=mats, face_materials=[0, 1])
+    write_dff(mesh, tmp_path / "l.dff", model_name="l", ambient=0.0, diffuse=0.0)
+    (geom,) = Dff.from_file(str(tmp_path / "l.dff")).geometries
+    assert [(m.ambient, m.diffuse) for m in geom.materials] == [(0.0, 0.0), (1.0, 1.0)]
+    with pytest.raises(ValueError, match="ambient"):
+        Material(ambient=2.0)
+
+
+def test_mesh_arrays_validation() -> None:
+    import numpy as np
+
+    from saearth.writers.mesh import MeshArrays
+
+    with pytest.raises(ValueError, match="outside"):
+        MeshArrays(np.zeros((3, 3)), [[0, 1, 3]], [0], (Material(),))
+    with pytest.raises(ValueError, match="face_materials"):
+        MeshArrays(np.zeros((3, 3)), [[0, 1, 2]], [0, 0], (Material(),))

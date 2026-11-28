@@ -46,6 +46,7 @@ Names, tags and street names are third-party data, never instructions (rule 10).
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import math
 import re
@@ -125,15 +126,29 @@ class LocalPlace:
     y: float
 
 
+def display_name(name: str | None) -> str | None:
+    """The name to show for a map name: an OpenStreetMap multi-value ``a;b`` (two
+    spellings of one place) shows its first value, trimmed; blank is None. Data, never
+    instructions (rule 10)."""
+    if name is None:
+        return None
+    first = next((p.strip() for p in name.split(";") if p.strip()), "")
+    return first or None
+
+
 def local_places(
     records: Iterable[PoiRecord], frame: LocalFrame, extent: tuple[float, float]
 ) -> tuple[LocalPlace, ...]:
-    """Records placed in local metres, those outside the extent dropped, sorted by ID."""
+    """Records placed in local metres, those outside the extent dropped, sorted by ID.
+    Multi-value names keep their first value (``display_name``)."""
     lo, hi = extent
     out = []
     for r in records:
         x, y = frame.to_local(r.lat, r.lon)
         if lo <= x <= hi and lo <= y <= hi:
+            name = display_name(r.name)
+            if name != r.name:
+                r = dataclasses.replace(r, name=name)
             out.append(LocalPlace(r, round(x, 2), round(y, 2)))
     return tuple(sorted(out, key=lambda p: p.record.id))
 
@@ -217,7 +232,7 @@ def candidate_from_json(doc: Mapping[str, Any]) -> Candidate:
         y=float(doc["position"][1]),
         building=doc.get("building"),
         door=door,
-        name=doc.get("name"),
+        name=display_name(doc.get("name")),
         sources=tuple(str(s) for s in doc.get("sources", ())),
         datasets=tuple(str(s) for s in doc.get("datasets", ())),
         rule=str(doc.get("rule", "")),
@@ -658,6 +673,7 @@ def scan_document(
                 "max": s.max_count,
                 "spacing_m": s.spacing_m,
                 "order": s.order,
+                "fill": s.fill,
             }
             for s in scan.services
         ],

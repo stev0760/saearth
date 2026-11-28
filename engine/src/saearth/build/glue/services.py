@@ -1,0 +1,776 @@
+"""Service picks in the spike build: restart points now, shops and garages behind flags.
+
+Throwaway glue until map assembly moves into the engine. The rules live in the engine
+(``saearth.generate.restarts``); this file only reads the library map's picks (the
+service scan's candidate layer plus the override log) and hands the build's own
+footprints and roads to them.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+from pathlib import Path
+
+from saearth.api.registry import EngineError
+from saearth.api.services import service_state
+from saearth.generate.restarts import HOSPITAL_SERVICE, POLICE_SERVICE, plan_restarts
+
+PICK_BUILDINGS: dict = {}
+"""Pick ID -> a building the build made for it (a generated building on an empty lot,
+docs/spikes/26): later stages (shop doors, restarts) find the pick's door on it."""
+
+
+def picks(map_entry, services=None):
+    """Every pick of the library map (hand choices applied), or (), note."""
+    if map_entry is None:
+        return (), "no library map for the recipe: no service picks"
+    try:
+        state = service_state(map_entry)
+    except EngineError as exc:
+        return (), f"no service picks ({exc.message if hasattr(exc, 'message') else exc})"
+    out = []
+    for sel in state.selection.services:
+        if services is None or sel.service.id in services:
+            for p in sel.picks:
+                bid = PICK_BUILDINGS.get(p.id)
+                if bid is not None and p.candidate is not None:
+                    p = dataclasses.replace(
+                        p, candidate=dataclasses.replace(p.candidate, building=bid)
+                    )
+                out.append(p)
+    return tuple(out), f"{len(out)} service picks from {map_entry.map_id}"
+
+
+def restart_plan(map_entry, buildings, road_graph, ground, start_ground):
+    """(plan, note) with the build's footprints and roads."""
+    found, note = picks(map_entry, {HOSPITAL_SERVICE, POLICE_SERVICE})
+    plan = plan_restarts(found, buildings or (), road_graph, ground, start_ground)
+    parts = [note]
+    for kind, sites in (("hospital", plan.hospitals), ("police", plan.police)):
+        parts.append(
+            f"{len(sites)} {kind} restart points ("
+            + ", ".join(f"{s.how} {s.x:.0f},{s.y:.0f} h{s.heading_deg:.0f}" for s in sites)
+            + ")"
+        )
+    parts += list(plan.notes)
+    return plan, "restarts: " + "; ".join(parts)
+
+
+def restart_places(plan) -> list[str]:
+    """Teleport places at the restart points (standing on them, facing the street)."""
+    lines = []
+    for kind, sites in (("hospital", plan.hospitals), ("police", plan.police)):
+        for k, s in enumerate(sites):
+            if s.how != "start":
+                lines.append(f"{kind}_{k} {s.x:.1f} {s.y:.1f} ground {s.heading_deg:.0f}")
+    return lines
+
+
+def restart_shots(plan) -> list[str]:
+    """Kill (hospital) and arrest (police) 40 m to the side of each restart point (the
+    command logs where the player comes back and takes a picture there), then a camera
+    looking back at the point from the street, and once half-way between the first two
+    points. No report lines: those go into the owner's reports file."""
+    lines: list[str] = []
+    for kind, sites, cmd in (
+        ("hospital", plan.hospitals, "kill"),
+        ("police", plan.police, "arrest"),
+    ):
+        real = [s for s in sites if s.how != "start"]
+        for k, s in enumerate(real):
+            h = math.radians(s.heading_deg)
+            ux, uy = -math.sin(h), math.cos(h)
+            # 40 m along the street (to the side of the door), on the ground.
+            px, py = s.x + uy * 40.0, s.y - ux * 40.0
+            name = f"{kind}{k}"
+            # A camera out towards the street looking back at the point and the door.
+            ex, ey = s.x + ux * 12.0, s.y + uy * 12.0
+            lines += [
+                f"hold {name}_before {px:.1f} {py:.1f} ground 3",
+                f"{cmd} {name} 14",
+                f"{name}_lookback {ex:.1f} {ey:.1f} {s.z + 4.0:.1f} "
+                f"{s.x - ux * 4.0:.1f} {s.y - uy * 4.0:.1f} {s.z + 2.0:.1f}",
+                "control 1",
+            ]
+        if len(real) >= 2:
+            a, b = real[0], real[1]
+            mx, my = (a.x + b.x) / 2, (a.y + b.y) / 2
+            lines += [
+                f"hold {kind}_mid_before {mx:.1f} {my:.1f} ground 3",
+                f"{cmd} {kind}_mid 14",
+            ]
+    return lines
+
+
+# ---- Shop doors and garages (docs/spikes/20-shop-doors.md) ---------------------------
+
+
+def kept_interior_markers(install, stock_lines):
+    """(names an exterior door can link to, number of markers already in use, interior
+    marker position by name) from the stock placement files the map keeps."""
+    from saearth.writers.ipl import IplEnex, parse_ipl
+
+    names, count, where = set(), 0, {}
+    for line in stock_lines:
+        parts = line.split(None, 1)
+        if len(parts) != 2 or parts[0].upper() != "IPL":
+            continue
+        path = Path(install) / parts[1].strip().replace("\\", "/")
+        if not path.is_file() or path.suffix.lower() != ".ipl":
+            continue
+        try:
+            entries = parse_ipl(path)
+        except Exception:
+            continue
+        for e in entries:
+            if isinstance(e, IplEnex):
+                count += 1
+                if not e.flags & 4:
+                    names.add(e.name.upper())
+                    where.setdefault(e.name.upper(), (e.x, e.y, e.z))
+    return names, count, where
+
+
+def _ide_names(install, stock_lines):
+    names = set()
+    for line in [*stock_lines, "IDE DATA\\DEFAULT.IDE", "IDE DATA\\PEDS.IDE"]:
+        parts = line.split(None, 1)
+        if len(parts) != 2 or parts[0].upper() != "IDE":
+            continue
+        path = Path(install) / parts[1].strip().replace("\\", "/")
+        if not path.is_file():
+            continue
+        for raw in path.read_text(encoding="latin-1").splitlines():
+            f = [x.strip() for x in raw.split(",")]
+            if len(f) >= 2 and f[0].isdigit():
+                names.add(f[1].upper())
+    return names
+
+
+def _ped_ids(install):
+    out = {}
+    for raw in (Path(install) / "data" / "peds.ide").read_text(encoding="latin-1").splitlines():
+        f = [x.strip() for x in raw.split(",")]
+        if len(f) >= 2 and f[0].isdigit():
+            out[f[1].upper()] = int(f[0])
+    return out
+
+
+def resolve_shop_table(install, table, markers_used, stock_lines, blips, globals_on):
+    """(StockTables, ShopTable, notes): the door table's names resolved against the
+    user's own main.scm header, peds.ide and kept IDE files."""
+    from saearth.scm.minimal import StockTables
+    from saearth.scm.shops import ShopEntry, ShopTable
+    from saearth.scm.stock import read_header
+
+    header = read_header(Path(install) / "data" / "script" / "main.scm")
+    differs = table.expect.check(
+        [n for n, _ in header.streamed], len(header.model_names), header.global_space
+    )
+    if differs:
+        # Not the script the table's offsets were read from: no shop scripts.
+        return (
+            None,
+            None,
+            ["main.scm is not the expected stock script, no shops: " + "; ".join(differs)],
+        )
+    scripts = {n.upper(): i for i, (n, _) in enumerate(header.streamed)}
+    table_models = {n.upper(): i for i, n in enumerate(header.model_names) if n}
+    peds = _ped_ids(install)
+    defined = _ide_names(install, stock_lines)
+    notes, entries = [], []
+    for rule in table.shops:
+        if not set(rule.markers) & markers_used:
+            continue
+        missing = [s for s in rule.stream if s.upper() not in scripts]
+        if missing:
+            notes.append(f"shop {','.join(rule.markers)}: scripts {missing} not in main.scm")
+            continue
+        models = []
+        bad = []
+        for m in rule.models:
+            if m.upper() in peds:
+                models.append(peds[m.upper()])
+            elif m.upper() in table_models:
+                models.append(-table_models[m.upper()])
+                if m.upper() not in defined:
+                    bad.append(m)
+            else:
+                bad.append(m)
+        if bad:
+            notes.append(f"shop {','.join(rule.markers)}: models not defined in this map {bad}")
+            continue
+        entries.append(
+            ShopEntry(
+                names=rule.markers,
+                stream=tuple(scripts[s.upper()] for s in rule.stream),
+                start=tuple((scripts[s.upper()], args) for s, args in rule.start),
+                anims=rule.anims,
+                models=tuple(models),
+                sets=rule.sets,
+                area=rule.area,
+                load_shop=rule.load_shop,
+            )
+        )
+    stock = StockTables(tuple(header.model_names), tuple(header.streamed))
+    shop_table = ShopTable(tuple(entries), tuple(table.globals) if globals_on else (), tuple(blips))
+    notes.append(
+        f"script: {len(entries)} shop entries, {len(header.streamed)} streamed scripts and "
+        f"{len(header.model_names)} model names taken from the user's main.scm"
+    )
+    return stock, shop_table, notes
+
+
+def plan_shops(
+    map_entry, install, stock_lines, built, road_graph, ground, wanted, garages_on, skip=()
+):
+    """(doors, garages, table, notes) for the picks of the wanted services."""
+    from saearth.generate.shop_doors import load_door_table, plan_garages, plan_shop_doors
+
+    table = load_door_table()
+    found, note = picks(map_entry)
+    links, reserved, inside = kept_interior_markers(install, stock_lines)
+    notes = [note, f"{reserved} stock door markers kept, {len(links)} interiors to link to"]
+    doors, door_notes = plan_shop_doors(
+        found,
+        built or (),
+        road_graph,
+        ground,
+        table,
+        links,
+        services=None if "all" in wanted else wanted,
+        reserved=reserved,
+    )
+    notes += list(door_notes)
+    garages = ()
+    if garages_on:
+        rest = [p for p in found if p.id not in set(skip)]
+        garages, g_notes = plan_garages(rest, built or (), road_graph, ground, table)
+        notes += list(g_notes)
+    return doors, garages, table, notes, inside
+
+
+def write_shop_ipl(doors, garages, path):
+    from saearth.generate.shop_doors import MARKER_SIZE_M
+    from saearth.writers.ipl import EnexFlags, IplEnex, IplGarage, write_ipl
+
+    entries = []
+    for d in doors:
+        entries.append(
+            IplEnex(
+                d.x,
+                d.y,
+                d.z,
+                0.0,
+                MARKER_SIZE_M,
+                MARKER_SIZE_M,
+                8.0,
+                d.exit_x,
+                d.exit_y,
+                d.exit_z,
+                d.heading_deg,
+                0,
+                int(EnexFlags.CREATE_LINKED_PAIR),
+                d.marker,
+                0,
+                2,
+                0,
+                24,
+            )
+        )
+    for g in garages:
+        entries.append(IplGarage(*g.corner, *g.front, *g.back, 1, g.garage_type, g.name))
+    write_ipl(entries, path)
+
+
+def shop_places(doors, garages) -> list[str]:
+    """Teleport places in front of each door and garage, facing it."""
+    lines = []
+    for k, d in enumerate(doors):
+        face = (d.heading_deg + 180) % 360
+        lines.append(f"{d.service}_{k} {d.exit_x:.1f} {d.exit_y:.1f} ground {face:.0f}")
+    for k, g in enumerate(garages):
+        x = (g.corner[0] + g.front[0]) / 2
+        y = (g.corner[1] + g.front[1]) / 2
+        lines.append(f"{g.service}_{k} {x:.1f} {y:.1f} ground")
+    return lines
+
+
+def shop_shots(
+    doors, garages, inside=None, services_order=("ammu_nation", "burger_shot")
+) -> list[str]:
+    """Walk-in tests: a picture of the door from the street, step into the marker, log
+    the script state inside, stand on the shop's counter spot, press the select key
+    twice, log money and weapons, close the menu, step into the interior's door marker
+    and log where the player comes out. The first door of each listed service."""
+    inside = inside or {}
+    # The shot runner parks the script threads unless told not to; here they must run.
+    lines = ["keepscripts", "money 5000"]
+    for service in services_order:
+        mine = [d for d in doors if d.service == service]
+        if not mine:
+            continue
+        d = mine[0]
+        tag = service.split("_")[0]
+        h = math.radians(d.heading_deg)
+        ux, uy = -math.sin(h), math.cos(h)
+        cx, cy = d.exit_x + ux * 6.0, d.exit_y + uy * 6.0
+        lines += [
+            f"hold {tag}_outside {d.exit_x:.1f} {d.exit_y:.1f} ground 2",
+            f"{tag}_door {cx:.1f} {cy:.1f} {d.z + 3.0:.1f} {d.x:.1f} {d.y:.1f} {d.z + 1.0:.1f}",
+            "control 1",
+            f"hold {tag}_enter {d.x:.1f} {d.y:.1f} ground 8",
+            f"scripts {tag}_inside picture",
+            "wait 3000",
+            f"counter {tag}_counter 4",
+            f"scripts {tag}_menu picture",
+            "key space 300",
+            "wait 2000",
+            f"scripts {tag}_choice picture",
+            "key space 300",
+            "wait 2500",
+            f"scripts {tag}_bought picture",
+            "key enter 300",
+            "wait 1500",
+            "key enter 300",
+            "wait 1500",
+            f"scripts {tag}_closed",
+        ]
+        if d.marker in inside:
+            ix, iy, iz = inside[d.marker]
+            lines += [
+                "control 1",
+                f"hold {tag}_leave {ix:.2f} {iy:.2f} {iz + 0.6:.2f} 6",
+                f"scripts {tag}_out picture",
+            ]
+    return lines
+
+
+def spray_shots(garages, placed=()) -> list[str]:
+    """The first garage: a car with two stars on the street in front of it, driven in
+    under its own power along the approach to the middle of the box, left alone while
+    the door closes and opens, then driven back out to the street; the cars near it are
+    logged before and after, and a camera across the street takes the garage."""
+    lines = ["keepscripts", "money 5000"]
+    for k, g in enumerate(garages[:1]):
+        cx = (g.front[0] + g.back[0]) / 2
+        cy = (g.front[1] + g.back[1]) / 2
+        stand = next((p for p in placed if p.pick_id == g.pick_id), None)
+        if stand is not None:
+            (ex, ey), _ = stand.approach
+            h = math.radians(stand.heading_deg)
+            ux, uy = -math.sin(h), math.cos(h)
+            ax, ay = ex + ux * 2.0, ey + uy * 2.0  # on the carriageway, in front
+            mx, my = ex - ux * 1.0, ey - uy * 1.0  # just off the road, lined up
+        else:
+            sx, sy = (g.corner[0] + g.front[0]) / 2, (g.corner[1] + g.front[1]) / 2
+            dx, dy = sx - cx, sy - cy
+            n = math.hypot(dx, dy) or 1.0
+            ux, uy = dx / n, dy / n
+            ax, ay = cx + ux * 14.0, cy + uy * 14.0
+            mx, my = cx + ux * 9.0, cy + uy * 9.0
+        vx, vy = ax + ux * 14.0 - uy * 6.0, ay + uy * 14.0 + ux * 6.0
+        lines += [
+            f"cars spray{k}_traffic_before 80 {cx:.1f} {cy:.1f}",
+            f"spray{k}_view {vx:.1f} {vy:.1f} {g.corner[2] + 7.0:.1f} "
+            f"{cx:.1f} {cy:.1f} {g.corner[2] + 2.0:.1f} 3000",
+            f"hold spray{k}_street {ax:.1f} {ay:.1f} ground 2",
+            "vehicle 400",
+            f"hold spray{k}_ready {ax:.1f} {ay:.1f} ground 2",
+            "wanted 2",
+            "control 1",
+            f"drive spray{k}_in 4 {ax:.1f} {ay:.1f} {mx:.1f} {my:.1f} {cx:.1f} {cy:.1f}",
+            # Follow-camera pictures only: a fixed-camera shot moves the player.
+            "wait 2500",
+            f"scripts spray{k}_inside picture",
+            "wait 9000",
+            f"scripts spray{k}_after picture",
+            "control 1",
+            f"drive spray{k}_out 4 {cx:.1f} {cy:.1f} {mx:.1f} {my:.1f} {ax:.1f} {ay:.1f}",
+            f"scripts spray{k}_out picture",
+            "leave",
+            "wait 20000",
+            f"cars spray{k}_traffic_after 80 {cx:.1f} {cy:.1f}",
+            f"spray{k}_view_after {vx:.1f} {vy:.1f} {g.corner[2] + 7.0:.1f} "
+            f"{cx:.1f} {cy:.1f} {g.corner[2] + 2.0:.1f} 3000",
+        ]
+    return lines
+
+
+def shop_tour_shots(doors, inside) -> list[str]:
+    """One door per marker name: walk in, log the scripts, stand on the counter spot
+    when the shop script has one (picture of the menu), close the menu with the quit
+    key twice and log whether the player has control again (no control forced), walk
+    out through the interior's own door and log where the player is. Then a second
+    door of a marker with several doors (in, out: back at that door's exit), and a
+    death and an arrest with a shop menu open (the scripts must end, control return)."""
+    lines = ["keepscripts", "money 5000", "control 1"]
+    seen: dict[str, object] = {}
+    for d in doors:
+        if d.marker in seen:
+            continue
+        seen[d.marker] = d
+        tag = d.marker.lower()
+        lines += [
+            f"hold tour_{tag}_enter {d.x:.1f} {d.y:.1f} ground 6",
+            f"scripts tour_{tag}_inside picture",
+            "wait 2000",
+            f"counter tour_{tag}_counter 3",
+            f"scripts tour_{tag}_menu picture",
+            "key enter 300",
+            "wait 1500",
+            "key enter 300",
+            "wait 2000",
+            f"scripts tour_{tag}_closed",
+        ]
+        if d.marker in inside:
+            ix, iy, iz = inside[d.marker]
+            lines += [
+                f"hold tour_{tag}_leave {ix:.2f} {iy:.2f} {iz + 0.6:.2f} 6",
+                f"scripts tour_{tag}_out",
+                "control 1",
+            ]
+    # A second door into an interior already used: leaving must come out at this door.
+    for marker, first in seen.items():
+        others = [d for d in doors if d.marker == marker and d is not first]
+        if others and marker in inside:
+            d = others[0]
+            ix, iy, iz = inside[marker]
+            tag = marker.lower()
+            lines += [
+                f"hold tour2_{tag}_enter {d.x:.1f} {d.y:.1f} ground 6",
+                f"scripts tour2_{tag}_inside",
+                "wait 2000",
+                f"hold tour2_{tag}_leave {ix:.2f} {iy:.2f} {iz + 0.6:.2f} 6",
+                f"scripts tour2_{tag}_out picture",
+                "control 1",
+            ]
+            break
+    # Wasted and busted with a shop menu open.
+    for cmd, marker in (("kill", "AMMUN1"), ("arrest", "FDBURG")):
+        d = seen.get(marker)
+        if d is None:
+            continue
+        tag = marker.lower()
+        lines += [
+            f"hold menu{cmd}_{tag}_enter {d.x:.1f} {d.y:.1f} ground 6",
+            "wait 2000",
+            f"counter menu{cmd}_{tag}_counter 3",
+            f"scripts menu{cmd}_{tag}_menu",
+            f"{cmd} menu{cmd}_{tag} 14",
+            "wait 3000",
+            f"scripts menu{cmd}_{tag}_after picture",
+            "control 1",
+        ]
+    return lines
+
+
+# ---- Stock Pay 'n' Spray buildings standing in at the picks --------------------------
+
+
+def _stock_grge(install, name):
+    """The stock garage line named ``name`` (8 numbers) from the install's text IPLs."""
+    for path in sorted((Path(install) / "data" / "maps").rglob("*")):
+        if path.suffix.lower() != ".ipl":
+            continue
+        section = None
+        for raw in path.read_text(encoding="latin-1").splitlines():
+            line = raw.strip()
+            low = line.lower()
+            if low in ("grge", "end") or (section is None and low and "," not in low):
+                section = low if low != "end" else None
+                continue
+            if section == "grge":
+                f = [v.strip() for v in line.split(",")]
+                if len(f) == 11 and f[10].lower() == name.lower():
+                    return tuple(float(v) for v in f[:8])
+    return None
+
+
+def _stock_ids(install, names):
+    """Stock model id by name (lower case) from the install's map IDE files."""
+    wanted = {n.lower() for n in names}
+    out = {}
+    for path in sorted((Path(install) / "data" / "maps").rglob("*")):
+        if path.suffix.lower() != ".ide":
+            continue
+        for raw in path.read_text(encoding="latin-1").splitlines():
+            f = [v.strip() for v in raw.split(",")]
+            if len(f) >= 2 and f[0].isdigit() and f[1].lower() in wanted:
+                out[f[1].lower()] = int(f[0])
+    return out
+
+
+def load_spray_set(install, library, rule):
+    """(StockGarageSet, catalog, note) for a garage rule with ``stock=``, read from the
+    user's own install: the stock garage box, the stock placements of the named models
+    (the binary placement files in gta3.img) nearest to it, their collision boxes."""
+    import struct
+
+    from saearth.catalog.build import ensure_index
+    from saearth.catalog.index import Catalog
+    from saearth.catalog.sources import ImgArchive
+    from saearth.generate.spray_garages import StockGarageSet
+    from saearth.writers.ipl import heading_from_quaternion
+
+    box = _stock_grge(install, rule.stock)
+    if box is None:
+        return None, None, f"stock garage {rule.stock} not found in the install"
+    ids = _stock_ids(install, rule.models)
+    missing = [m for m in rule.models if m.lower() not in ids]
+    if missing:
+        return None, None, f"stock garage models {missing} not defined in the install"
+    by_id = {v: k for k, v in ids.items()}
+    cx, cy = (box[0] + box[5] + box[3] - box[0]) / 2, (box[1] + box[6] + box[4] - box[1]) / 2
+    best = {}
+    with ImgArchive(Path(install) / "models" / "gta3.img") as img:
+        for name in sorted(img.by_name):
+            if not name.endswith(".ipl"):
+                continue
+            data = img.read(img.by_name[name])
+            if data[:4] != b"bnry":
+                continue
+            count = struct.unpack_from("<i", data, 4)[0]
+            offset = struct.unpack_from("<i", data, 0x1C)[0]
+            for k in range(count):
+                x, y, z, qx, qy, qz, qw, mid, _, _ = struct.unpack_from(
+                    "<7f3i", data, offset + 40 * k
+                )
+                if mid not in by_id:
+                    continue
+                d = math.hypot(x - cx, y - cy)
+                key = by_id[mid]
+                if d < 30.0 and (key not in best or d < best[key][0]):
+                    best[key] = (d, x, y, z, heading_from_quaternion(qx, qy, qz, qw))
+    if len(best) != len(rule.models):
+        return None, None, f"stock placements of {sorted(set(ids) - set(best))} not found"
+    catalog_dir = Path(library) / "catalog"
+    ensure_index(Path(install), catalog_dir)
+    cat = Catalog.load(catalog_dir)
+    placements, bboxes = [], {}
+    for m in rule.models:
+        _, x, y, z, h = best[m.lower()]
+        placements.append((m, x, y, z, h))
+        rec = cat.get(m.lower())
+        if rec is None:
+            return None, None, f"stock model {m} is not in the catalogue"
+        bboxes[m] = rec["col"]["bbox"]
+    stock = StockGarageSet.from_placements(box, placements, bboxes, rule.door)
+    note = (
+        f"stock garage {rule.stock}: {len(placements)} models, box "
+        f"{stock.door_width:.1f} m wide, footprint {stock.footprint}"
+    )
+    return stock, cat, note
+
+
+def flatten_for_sprays(real, placed, road_graph, spacing, origin, margin=1.5):
+    """Grid nodes under each garage (its outline plus margin) set to the garage floor
+    (the ground at the door), raised or lowered, so the stock floor is level and the
+    ground does not show through it; nodes near a carriageway are left alone."""
+    import numpy as np
+
+    from saearth.generate import buildings as gb
+
+    lanes = gb._carriageways(road_graph)
+    rows, cols = real.shape
+    changed = 0
+    for g in placed:
+        poly = np.asarray(g.footprint, dtype=np.float64)
+        centre = poly.mean(axis=0)
+        reach = float(np.hypot(*(poly - centre).T).max()) + margin
+        c0 = max(int(np.floor((centre[0] - reach - origin[0]) / spacing)), 0)
+        c1 = min(int(np.ceil((centre[0] + reach - origin[0]) / spacing)), cols - 1)
+        r0 = max(int(np.floor((centre[1] - reach - origin[1]) / spacing)), 0)
+        r1 = min(int(np.ceil((centre[1] + reach - origin[1]) / spacing)), rows - 1)
+        grown = centre + (poly - centre) * (1.0 + margin / max(reach - margin, 1e-6))
+        for r in range(r0, r1 + 1):
+            for c in range(c0, c1 + 1):
+                q = np.array([origin[0] + c * spacing, origin[1] + r * spacing])
+                inside = all(
+                    (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= 0
+                    for a, b in zip(grown, np.roll(grown, -1, axis=0), strict=True)
+                ) or all(
+                    (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) <= 0
+                    for a, b in zip(grown, np.roll(grown, -1, axis=0), strict=True)
+                )
+                if not inside:
+                    continue
+                off = gb.off_carriageways(q[None, :], (lanes[0], lanes[1], lanes[2] + 5.5))
+                if off.shape[0] == 0:
+                    continue
+                if abs(real[r, c] - g.floor_z) > 1e-6:
+                    real[r, c] = g.floor_z
+                    changed += 1
+    return changed
+
+
+def spray_keep_edges(placed):
+    """The approach and the garage as keep-out edges (props, parked cars)."""
+    from saearth.generate import airfield as gair
+
+    return tuple(
+        gair._keep_edge(f"spray:{g.pick_id}", "garage", g.approach, g.approach_width + 2.0)
+        for g in placed
+    )
+
+
+def spray_obstacles(placed, step_m=3.0):
+    """(x, y, radius) circles along each approach and garage (parked vehicles)."""
+    out = []
+    for g in placed:
+        (ax, ay), (bx, by) = g.approach
+        length = math.hypot(bx - ax, by - ay)
+        n = max(int(length / step_m), 1)
+        for k in range(n + 1):
+            t = k / n
+            out.append((ax + (bx - ax) * t, ay + (by - ay) * t, g.approach_width / 2 + 1.0))
+    return out
+
+
+def write_spray_models(stock, cat, install, placed, models, col, first_id, datum, rule):
+    """IDE lines, loose model files and collision (from the user's own gta3.img, into
+    the build folder only) and the placements of the stand-in garages; plus a
+    ``GaragePlan`` per garage for its box (game heights)."""
+    from rwfury import Col
+
+    from saearth.catalog.sources import ImgArchive
+    from saearth.generate.shop_doors import GaragePlan
+    from saearth.writers.ipl import IplInst, quaternion_from_heading
+
+    ide_lines, insts, boxes = [], [], []
+    ids = {}
+    with ImgArchive(Path(install) / "models" / "gta3.img") as img:
+        for k, m in enumerate(rule.models):
+            rec = cat.get(m.lower())
+            mid = first_id + k
+            ids[m] = (mid, rec["name"])
+            (models / f"{rec['name']}.dff").write_bytes(
+                img.read(img.by_name[rec["dff"]["entry"].lower()])
+            )
+            archive = Col.from_bytes(img.read(img.by_name[rec["col"]["entry"].lower()]))
+            entry = next(e for e in archive.models if e.name.lower() == m.lower())
+            entry.model_id = 0
+            col.models.append(entry)
+            ide_lines.append(
+                f"{mid}, {rec['name']}, {rec['txd']}, "
+                f"{max(float(rec['draw_distance']), 299.0):g}, {int(rec.get('flags') or 0)}"
+            )
+    for n, g in enumerate(placed):
+        floor = g.floor_z - datum
+        for sm in stock.models:
+            mid, name = ids[sm.name]
+            x, y = g.to_world(sm.x, sm.y)
+            insts.append(
+                IplInst(
+                    mid,
+                    name,
+                    0,
+                    round(x, 4),
+                    round(y, 4),
+                    round(floor + sm.z, 4),
+                    *quaternion_from_heading(g.model_heading(sm.heading_deg)),
+                )
+            )
+        (p1, pf, p2) = (g.to_world(*pt) for pt in stock.box)
+        boxes.append(
+            GaragePlan(
+                g.pick_id,
+                g.service,
+                rule.garage_type,
+                (round(p1[0], 3), round(p1[1], 3), round(floor, 3)),
+                (round(pf[0], 3), round(pf[1], 3)),
+                (round(p2[0], 3), round(p2[1], 3), round(floor + stock.box_height, 3)),
+                f"saes{n:03d}",
+                rule.sprite,
+            )
+        )
+    return ide_lines, insts, boxes
+
+
+def tier_shots(doors, inside=None) -> list[str]:
+    """Start money (logged before anything changes it), then the first Ammu-Nation:
+    the pistol list with every tier unlocked, the third pistol bought with enough
+    money, and the shotgun list."""
+    d = next((x for x in doors if x.service == "ammu_nation"), None)
+    lines = ["keepscripts", "scripts tiers_start_money", "control 1"]
+    if d is None:
+        return lines
+    k = list(doors).index(d)
+    # The door seen with the normal follow camera, standing in front of it facing it
+    # (are the door markers drawn in normal play?).
+    lines += [f"place {d.service}_{k}", "wait 1500", "scripts tiers_door_view picture"]
+    lines += [
+        "money 5000",
+        f"hold tiers_enter {d.x:.1f} {d.y:.1f} ground 6",
+        "wait 2000",
+        "counter tiers_counter 3",
+        "scripts tiers_categories picture",
+        "key space 400",
+        "wait 2500",
+        "scripts tiers_pistols picture",
+        "key down 400",
+        "wait 1500",
+        "key down 400",
+        "wait 1500",
+        "key space 400",
+        "wait 2500",
+        "scripts tiers_third picture",
+        "key space 400",
+        "wait 3000",
+        "scripts tiers_bought picture",
+        "key enter 400",
+        "wait 2500",
+        "key enter 400",
+        "wait 2500",
+        "key enter 400",
+        "wait 3000",
+        "scripts tiers_closed",
+    ]
+    if inside and d.marker in inside:
+        ix, iy, iz = inside[d.marker]
+        lines += [
+            "control 1",
+            f"hold tiers_leave {ix:.2f} {iy:.2f} {iz + 0.6:.2f} 6",
+            "scripts tiers_out",
+            "control 1",
+        ]
+    return lines
+
+
+def quit_check_shots(doors, inside) -> list[str]:
+    """The barber and the clothes shops: stand on the spot their script waits at, look
+    at the menu, buy the first item, then quit with the quit key and wait long enough
+    for the getting-up animation; log control and money after each step; leave."""
+    lines = ["keepscripts", "money 5000", "control 1"]
+    for service, spot in (("barber", 2712), ("clothes_shop", 40032)):
+        d = next((x for x in doors if x.service == service), None)
+        if d is None:
+            continue
+        tag = f"quit_{d.marker.lower()}"
+        lines += [
+            f"hold {tag}_enter {d.x:.1f} {d.y:.1f} ground 6",
+            "wait 2500",
+            f"counter {tag}_spot 4 {spot}",
+            f"scripts {tag}_menu picture",
+            "key space 400",
+            "wait 3000",
+            f"scripts {tag}_select picture",
+            "key space 400",
+            "wait 6000",
+            f"scripts {tag}_bought picture",
+            "key enter 400",
+            "wait 5000",
+            f"scripts {tag}_quit1 picture",
+            "key enter 400",
+            "wait 6000",
+            f"scripts {tag}_quit2 picture",
+        ]
+        if d.marker in inside:
+            ix, iy, iz = inside[d.marker]
+            lines += [
+                f"hold {tag}_leave {ix:.2f} {iy:.2f} {iz + 0.6:.2f} 6",
+                f"scripts {tag}_out",
+                "control 1",
+            ]
+    return lines

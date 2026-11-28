@@ -97,3 +97,48 @@ def test_carve_requires_road_grading_first() -> None:
 
     with pytest.raises(ValueError, match="roads first"):
         carve_water(replace(graded, spacing=0.0), RoadGraph((), ()), levels)
+
+
+def test_a_buffered_river_cuts_no_trench_through_high_ground() -> None:
+    # A centreline river (no mapped area) over flat ground at 100 m with a 15 m mound
+    # across it: the mound is a guess gone wrong (a culvert, a valley side), not water.
+    from test_water_scene import RawBuilder
+
+    b = RawBuilder()
+    b.way(1, b.line([(-390.0, 0.0), (390.0, 0.0)]), waterway="river", width="30")
+    build = build_water_bodies(b.build(), FRAME, EXTENT)
+    gx, _ = np.meshgrid(AXIS, AXIS)
+    h = np.full(gx.shape, 100.0, dtype=np.float32)
+    h[:, np.abs(AXIS) < 30.0] = 115.0
+    levels = estimate_levels(build, h, SPACING, ORIGIN)
+    graded = grade_terrain(h, SPACING, ORIGIN, RoadGraph((), ()), road_clearance_m=0.05)
+    carve = carve_water(graded, RoadGraph((), ()), levels)
+    r, c = node(0.0, 0.0)
+    assert carve.grade.heights[r, c] == pytest.approx(115.0)
+    r, c = node(-300.0, 0.0)
+    assert carve.grade.heights[r, c] < 100.0  # the river itself is carved
+
+
+def test_a_narrow_creek_between_grid_nodes_gets_its_channel_cut() -> None:
+    # A 6 m wide mapped creek running between two rows of 12.5 m grid nodes, with the
+    # elevation 1 m above its level everywhere: no node lies in it, yet the nodes of the
+    # cells it runs through are cut under its level so the water shows.
+    from saearth.generate.water import CHANNEL_DEPTH_M
+    from test_water_scene import RawBuilder
+
+    b = RawBuilder()
+    outline = [(-390.0, 3.0), (390.0, 3.0), (390.0, 9.0), (-390.0, 9.0)]
+    b.way(1, b.ring(outline), natural="water", water="river", name="Thin Run")
+    build = build_water_bodies(b.build(), FRAME, EXTENT, min_area_m2=100.0)
+    gx, _ = np.meshgrid(AXIS, AXIS)
+    h = np.full(gx.shape, 100.0, dtype=np.float32)
+    levels = estimate_levels(build, h - 1.0, SPACING, ORIGIN)
+    graded = grade_terrain(h, SPACING, ORIGIN, RoadGraph((), ()), road_clearance_m=0.05)
+    carve = carve_water(graded, RoadGraph((), ()), levels)
+    level = levels.regions[0].level_m
+    for y in (0.0, 12.5):
+        r, c = node(0.0, y)
+        assert carve.grade.heights[r, c] <= level - CHANNEL_DEPTH_M + 1e-4
+        assert carve.node_region[r, c] >= 0
+    r, c = node(0.0, 25.0)
+    assert carve.grade.heights[r, c] == pytest.approx(100.0)

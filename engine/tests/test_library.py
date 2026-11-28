@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import stat
+
 import pytest
 
-from saearth.library import Library, MapNotFoundError, Recipe
+from saearth.library import Library, MapNotFoundError, Recipe, RecipeError
 from saearth.library.library import slugify
 
 LOCK_HAVEN = Recipe(name="Lock Haven, PA", center=(41.1378, -77.4508))
@@ -65,10 +67,58 @@ def test_open_rejects_unknown_and_unsafe_ids(library: Library, map_id: str) -> N
     [
         ("Lock Haven, PA", "lock-haven-pa"),
         ("  São Paulo / Centro  ", "sao-paulo-centro"),
-        ("東京", "map"),
-        ("CON", "con"),
+        ("東京", "dongjing"),
+        ("Αθήνα", "athina"),
+        ("Кам'янець-Подільський", "kam-yanets-podil-s-kiy"),
+        ("القاهرة", "lqhrh"),
+        ("Kyiv Київ", "kyiv"),
+        ("!!!", "map"),
+        ("CON", "con-map"),
+        ("com1", "com1-map"),
         ("a" * 80, "a" * 48),
     ],
 )
 def test_slugify(name: str, slug: str) -> None:
     assert slugify(name) == slug
+
+
+EDIT_LINE = '{"x": 1}\n'
+
+
+def test_rename_keeps_the_id_and_the_edits(library: Library) -> None:
+    entry = library.create_map(LOCK_HAVEN)
+    entry.edits_path.write_text(EDIT_LINE, encoding="utf-8")
+    renamed = library.rename_map(entry.map_id, "  Lock Haven, Pennsylvania ")
+    assert renamed.map_id == entry.map_id
+    assert library.open_map(entry.map_id).recipe.name == "Lock Haven, Pennsylvania"
+    assert library.open_map(entry.map_id).recipe.center == LOCK_HAVEN.center
+    assert entry.edits_path.read_text(encoding="utf-8") == EDIT_LINE
+
+
+def test_rename_refuses_a_blank_name(library: Library) -> None:
+    entry = library.create_map(LOCK_HAVEN)
+    with pytest.raises(RecipeError):
+        library.rename_map(entry.map_id, "   ")
+    assert library.open_map(entry.map_id).recipe.name == LOCK_HAVEN.name
+
+
+def test_delete_removes_only_that_map(library: Library) -> None:
+    first = library.create_map(LOCK_HAVEN)
+    second = library.create_map(LOCK_HAVEN)
+    cached = library.cache_dir / "keep.bin"
+    cached.write_bytes(b"x")
+    read_only = first.build_dir / "locked.txt"
+    read_only.write_text("x", encoding="utf-8")
+    read_only.chmod(stat.S_IREAD)
+    library.delete_map(first.map_id)
+    assert not first.path.exists()
+    assert [e.map_id for e in library.list_maps()] == [second.map_id]
+    assert cached.is_file()
+
+
+@pytest.mark.parametrize("map_id", ["..", "../outside", "a/b", "", "nope"])
+def test_delete_refuses_unsafe_or_unknown_ids(library: Library, map_id: str) -> None:
+    library.create_map(LOCK_HAVEN)
+    with pytest.raises(MapNotFoundError):
+        library.delete_map(map_id)
+    assert len(library.list_maps()) == 1

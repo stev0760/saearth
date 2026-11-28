@@ -1,0 +1,73 @@
+# Safe houses: which stock house room a safe-house pick leads into, what it costs and
+# whether it gets a garage. Names and numbers only (no game data); the build resolves
+# the rooms against the interior placement files and the save spots against the main
+# script of the user's own install. Read by saearth.generate.safe_houses; the picks come
+# from the service scan (service safe_house in stock-services.txt) and hand choices.
+#
+# room <MARKER> size=<size>
+#   A stock house interior (its interior-side door marker name in savehous.ipl) and the
+#   size class it serves. A pick takes one room of its size, chosen by its id, so the
+#   same house keeps its room when other picks change. Several houses may share a room.
+#
+# size <size> max_area=<m2> base=<dollars> ref_area=<m2>
+#   Size classes by footprint area, smallest first (the last one takes the rest).
+#   Price = base x clamp(area / ref_area, 0.75, 1.5) x the district factor, rounded.
+#
+# suite when=<text>,...    a pick whose winning scan rule names one of these is a hotel
+#                          suite (the suite room, its own "bought" text)
+# small when=<text>,...    ... is small whatever its footprint (flats, a garage)
+#
+# district <POPULATION_TYPE> factor=<x>
+#   Price factor by the population type of the zone the house stands in (the zone
+#   plan); types not listed count 1.
+#
+# price round=<n> min=<n> max=<n>
+# garage types=<n>,... width=<m> depth=<m> height=<m> gap=<m>
+#   The game's hide-out garage types (each stores its own four cars, so one type per
+#   house; the list is how many houses can have a garage) and the drive-in box beside
+#   the front door, where the lot in front of the house has room for it.
+# starter rooms=<MARKER>,...
+#   The free starter house takes one of these rooms whatever its size: the cheapest
+#   stock rooms that still have a wardrobe (every savehous.ipl room has a closet).
+# door radius_max=<m> radius_min=<m> sale_out=<m>
+#   The script finds the house door by the nearest door marker within a radius: at most
+#   radius_max, at most half way to any other marker; a house whose door cannot get
+#   radius_min is left out. sale_out: the for-sale sign this far out of the door.
+# savespots x=<g> y=<g> z=<g> out_x=<g> out_y=<g> out_z=<g> heading=<g> count=<n>
+#   Where the stock script keeps its save spots (global variable offsets of the 1.0
+#   script, an interop fact like a command number): the build reads the values the
+#   user's own main.scm sets there and gives each room the stock spot inside it.
+
+room SVLASM  size=small
+room SVSFSM  size=small
+room SVLAMD  size=medium
+room SVVGMD  size=medium
+room SVSFMD  size=medium
+room SVCUNT  size=medium
+room SVSFBG  size=large
+room SVVGHO1 size=large
+room SVVGHO2 size=large
+room SVHOT1  size=suite
+
+size small  max_area=110 base=12000 ref_area=80
+size medium max_area=200 base=30000 ref_area=140
+size large  max_area=0   base=70000 ref_area=240
+size suite  max_area=0   base=25000 ref_area=0
+
+suite when=tourism=motel,tourism=hotel,tourism=guest_house,taxonomy=motel,taxonomy=hotel,taxonomy=bed_and_breakfast
+small when=building:class=apartments,building:class=garage
+
+district RESIDENTIAL_RICH          factor=1.6
+district RESIDENTIAL_RICH_SECLUDED factor=1.8
+district RESIDENTIAL_AVERAGE       factor=1.0
+district RESIDENTIAL_POOR          factor=0.6
+district GANGLAND                  factor=0.5
+district COUNTRYSIDE               factor=0.8
+district BUSINESS                  factor=1.2
+district SHOPPING_POSH             factor=1.4
+
+price round=1000 min=5000 max=150000
+garage types=16,17,18,24,25,26,27,28,29,30,31,32,39,40,41,42 width=5.0 depth=6.5 height=4.0 gap=1.0
+door radius_max=3.0 radius_min=1.0 sale_out=2.5
+starter rooms=SVLASM,SVSFSM
+savespots x=3544 y=3616 z=3688 out_x=3760 out_y=3832 out_z=3904 heading=3976 count=18

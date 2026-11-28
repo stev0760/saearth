@@ -1,0 +1,663 @@
+"""Ways out of the water: the trap check and the beach rule (docs/spikes/34).
+
+The stock game has no ladders a player can use from the water. A swimmer gets out where
+the ground at the water's edge is low enough to grab or wade onto and gentle enough to
+walk up; a quay wall, a steep cut bank or a structure face along the shore is a trap.
+
+**The check** (``trap_report``) works on the water lattice (2 m cells, as the water
+rectangles): every cell under a water rectangle whose ground lies more than
+``WADE_M`` below the level is swimming water; every other cell next to it is shore. A
+shore cell is an **exit** when it is dry (outside every water plane), its ground stands at most
+``CLIMB_M`` above the water, its slope is at most ``WALK_DEG`` and no wall (a steep
+collision face of a structure, ``wall_segments``) stands between it and the water
+higher than ``CLIMB_M`` above the level; shallows that only lead to the foot of a bank
+do not count. The distance from every swimming cell to the nearest exit is measured
+through the water, swum or waded (4-neighbour steps on the lattice); shore further than
+``SWIM_REACH_M`` from any exit is **trapped**, and so is every body with no exit.
+
+**The beach rule** (``plan_beaches``) cuts a graded beach into the bank where a trapped
+stretch of shore is: the terrain nodes of a strip ``BEACH_WIDTH_M`` wide across the
+shore are pulled onto a straight ramp of ``BEACH_GRADE`` that runs from ``BEACH_DEPTH_M``
+under the water up through the bank until it meets the ground. Bank nodes are only
+lowered and never below the level plus ``DRY_M`` (no new water: the water rectangles
+stay valid, ``saearth.generate.water.cover_water``), bed nodes are only raised and stay
+``BEACH_DEPTH_M`` under the level at least one node out. Nodes under roads, rail beds or
+other protected ground are never touched. Sites are chosen in a fixed order (the most
+trapped water first) until no water is trapped or no site is left; what is left is
+listed for the "needs a look" list.
+
+Thresholds are read from the game's code as documentation (gta-reversed,
+``CTaskSimpleClimb``: the climb probe reaches about 2.5 m above a swimmer's origin, which
+sits under the water surface; peds slide on slopes the surface table marks steep) and
+chosen on the safe side. **Read, not yet confirmed in game.**
+
+Deterministic: fixed lattice, sorted inputs, no randomness.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections import deque
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+__all__ = [
+    "BEACH_GRADE",
+    "CLIMB_M",
+    "SWIM_REACH_M",
+    "WALK_DEG",
+    "Beach",
+    "BeachPlan",
+    "TrapReport",
+    "WaterField",
+    "apply_beaches",
+    "plan_beaches",
+    "trap_report",
+    "wall_segments",
+    "water_field",
+]
+
+F64 = NDArray[np.float64]
+B = NDArray[np.bool_]
+Ground = Callable[[F64, F64], F64]
+
+LATTICE_M = 2.0
+"""Water lattice cell (the water rectangles' own grid)."""
+WADE_M = 0.9
+"""Water shallower than this is waded, not swum (own choice: a ped's waist)."""
+CLIMB_M = 1.0
+"""Highest ground above the water a swimmer climbs onto (read: the climb probe reaches
+higher, but the swim exit grabs an edge only near the surface; the safe side)."""
+WALK_DEG = 35.0
+"""Steepest ground a player walks up out of the water (own choice, the safe side of the
+slopes where peds start to slide)."""
+SWIM_REACH_M = 50.0
+"""The furthest a swimmer may have to swim to an exit (own choice)."""
+WALL_SLOPE_NZ = 0.5
+"""A collision face with a normal z under this is a wall (60 degrees)."""
+BEACH_GRADE = 0.4
+"""Rise per metre of a cut beach (1:2.5, 22 degrees: well under ``WALK_DEG``)."""
+BEACH_WIDTH_M = 25.0
+"""Width of a cut beach across the shore (two terrain cells at 12.5 m)."""
+BEACH_DEPTH_M = 1.5
+"""Depth under the level where a beach starts on the bed."""
+DRY_M = 0.15
+"""A lowered bank node stays this far above the water."""
+MAX_CUT_M = 15.0
+"""A beach that would lower any node by more than this is not cut (a cliff or a high
+quay: a stair is the answer there, listed instead)."""
+
+
+@dataclass(frozen=True, eq=False)
+class WaterField:
+    """Water levels on the lattice: ``level[row, col]`` (game Z, NaN where there is no
+    water) at cell centres ``(x0 + (col + 0.5) * m, y0 + (row + 0.5) * m)``."""
+
+    x0: float
+    y0: float
+    m: float
+    level: F64
+
+    def centres(self, rows: NDArray[np.int64], cols: NDArray[np.int64]) -> tuple[F64, F64]:
+        xs = np.asarray(self.x0 + (cols + 0.5) * self.m, dtype=np.float64)
+        ys = np.asarray(self.y0 + (rows + 0.5) * self.m, dtype=np.float64)
+        return xs, ys
+
+
+def water_field(
+    rects: Iterable[tuple[float, float, float, float, float]],
+    extent: tuple[float, float],
+    m: float = LATTICE_M,
+    margin_m: float = 16.0,
+) -> WaterField:
+    """The lattice over the water rectangles ``(x0, y0, x1, y1, level)`` (game Z) plus a
+    margin, clipped to the extent. Overlapping rectangles keep the higher level."""
+    rs = sorted(rects)
+    lo, hi = extent
+    if not rs:
+        return WaterField(lo, lo, m, np.full((0, 0), np.nan))
+    x0 = max(lo, math.floor((min(r[0] for r in rs) - margin_m) / m) * m)
+    y0 = max(lo, math.floor((min(r[1] for r in rs) - margin_m) / m) * m)
+    x1 = min(hi, math.ceil((max(r[2] for r in rs) + margin_m) / m) * m)
+    y1 = min(hi, math.ceil((max(r[3] for r in rs) + margin_m) / m) * m)
+    cols = max(round((x1 - x0) / m), 1)
+    rows = max(round((y1 - y0) / m), 1)
+    level = np.full((rows, cols), np.nan)
+    for rx0, ry0, rx1, ry1, z in rs:
+        c0 = max(math.floor((rx0 - x0) / m + 1e-9), 0)
+        c1 = min(math.ceil((rx1 - x0) / m - 1e-9), cols)
+        r0 = max(math.floor((ry0 - y0) / m + 1e-9), 0)
+        r1 = min(math.ceil((ry1 - y0) / m - 1e-9), rows)
+        if c1 <= c0 or r1 <= r0:
+            continue
+        block = level[r0:r1, c0:c1]
+        level[r0:r1, c0:c1] = np.where(np.isnan(block), z, np.maximum(block, z))
+    return WaterField(x0, y0, m, level)
+
+
+def wall_segments(
+    meshes: Iterable[tuple[F64, NDArray[np.int64]]], max_nz: float = WALL_SLOPE_NZ
+) -> F64:
+    """Walls of collision meshes ``(positions (n, 3) game Z, triangles (k, 3))`` as rows
+    ``(x0, y0, x1, y1, top_z)``: for every face steeper than ``max_nz`` its longest edge in
+    plan, with the face's highest point."""
+    out: list[F64] = []
+    for pos, tri in meshes:
+        if len(tri) == 0:
+            continue
+        p = np.asarray(pos, dtype=np.float64)[np.asarray(tri)]
+        n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        length = np.linalg.norm(n, axis=1)
+        ok = length > 1e-9
+        nz = np.abs(n[:, 2]) / np.where(ok, length, 1.0)
+        steep = ok & (nz < max_nz)
+        if not steep.any():
+            continue
+        q = p[steep]
+        edges = [(0, 1), (1, 2), (2, 0)]
+        lens = np.stack([np.hypot(*(q[:, b, :2] - q[:, a, :2]).T) for a, b in edges], axis=1)
+        pick = np.argmax(lens, axis=1)
+        a_idx = np.array([edges[k][0] for k in pick])
+        b_idx = np.array([edges[k][1] for k in pick])
+        rows = np.arange(q.shape[0])
+        out.append(
+            np.column_stack(
+                [
+                    q[rows, a_idx, 0],
+                    q[rows, a_idx, 1],
+                    q[rows, b_idx, 0],
+                    q[rows, b_idx, 1],
+                    q[:, :, 2].max(axis=1),
+                ]
+            )
+        )
+    return np.concatenate(out) if out else np.zeros((0, 5))
+
+
+def _wall_tops(field_: WaterField, walls: F64) -> F64:
+    """Highest wall top per lattice cell (-inf where none)."""
+    rows, cols = field_.level.shape
+    tops = np.full((rows, cols), -np.inf)
+    if walls.shape[0] == 0 or rows == 0:
+        return tops
+    m = field_.m
+    for x0, y0, x1, y1, top in walls:
+        length = math.hypot(x1 - x0, y1 - y0)
+        n = max(math.ceil(length / (m / 2)), 1)
+        t = np.linspace(0.0, 1.0, n + 1)
+        # The cells either side of the line too (a wall on a cell edge stands in both).
+        nx, ny = ((y1 - y0) / length, -(x1 - x0) / length) if length > 1e-9 else (0.0, 0.0)
+        for off in (-0.3 * m, 0.0, 0.3 * m):
+            c = np.floor((x0 + (x1 - x0) * t + nx * off - field_.x0) / m).astype(np.int64)
+            r = np.floor((y0 + (y1 - y0) * t + ny * off - field_.y0) / m).astype(np.int64)
+            ok = (c >= 0) & (c < cols) & (r >= 0) & (r < rows)
+            if ok.any():
+                np.maximum.at(tops, (r[ok], c[ok]), top)
+    return tops
+
+
+@dataclass(frozen=True)
+class TrapGroup:
+    """A connected stretch of trapped water."""
+
+    body: int
+    """Index of the connected water body (lattice order)."""
+    cells: int
+    shore_m: float
+    x: float
+    y: float
+    """The trapped cell furthest from any exit (or the body's first cell)."""
+    distance_m: float
+    """Swim distance from there to the nearest exit (inf: the body has no exit)."""
+
+
+@dataclass(frozen=True, eq=False)
+class TrapReport:
+    swim_cells: int
+    shore_m: float
+    """Shoreline of swimming water (cell edges between swimming water and the rest)."""
+    exit_shore_m: float
+    """Edges from the water (swum or waded) onto dry ground a player gets out on."""
+    trapped_cells: int
+    """Shore cells (swimming water beside a bank) further than the reach from a way out."""
+    trapped_shore_m: float
+    far_cells: int
+    """Swimming cells further than the reach from a way out (open water included)."""
+    bodies: int
+    bodies_without_exit: int
+    groups: tuple[TrapGroup, ...]
+    distance: F64 = field(repr=False)
+    """Swim distance to the nearest exit per lattice cell (inf: none; NaN: not swimming)."""
+    exits: B = field(repr=False)
+    swim: B = field(repr=False)
+
+    @property
+    def shore(self) -> B:
+        out = np.zeros_like(self.swim)
+        for dr, dc in _STEPS:
+            out |= self.swim & ~_shift(self.swim, dr, dc, True)
+        return out
+
+    @property
+    def worst(self) -> TrapGroup | None:
+        return max(self.groups, key=lambda g: (g.distance_m, g.cells), default=None)
+
+    def summary(self) -> str:
+        return (
+            f"water exits: {self.shore_m:.0f} m of swimming shore, {self.exit_shore_m:.0f} m "
+            f"of water's edge a player gets out on; {self.trapped_shore_m:.0f} m of shore "
+            f"more than {SWIM_REACH_M:.0f} m of swimming from a way out in {len(self.groups)} "
+            "stretches; "
+            f"{self.bodies_without_exit} of {self.bodies} water bodies with no way out"
+        )
+
+
+_STEPS = ((0, 1), (0, -1), (1, 0), (-1, 0))
+
+
+def _shift(a: NDArray[Any], dr: int, dc: int, fill: object) -> NDArray[Any]:
+    """``out[r, c] = a[r + dr, c + dc]`` (fill outside)."""
+    out = np.full_like(a, fill)
+    rows, cols = a.shape
+    rs = slice(max(dr, 0), rows + min(dr, 0))
+    rd = slice(max(-dr, 0), rows + min(-dr, 0))
+    cs = slice(max(dc, 0), cols + min(dc, 0))
+    cd = slice(max(-dc, 0), cols + min(-dc, 0))
+    out[rd, cd] = a[rs, cs]
+    return out
+
+
+_STEPS8 = (*_STEPS, (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+
+def _label(mask: B, diagonal: bool = False) -> tuple[NDArray[np.int64], int]:
+    """4- (or 8-) connected components (row-major first-seen order), -1 outside."""
+    steps = _STEPS8 if diagonal else _STEPS
+    lab = np.full(mask.shape, -1, dtype=np.int64)
+    rows, cols = mask.shape
+    count = 0
+    for r0, c0 in zip(*np.nonzero(mask), strict=True):
+        if lab[r0, c0] >= 0:
+            continue
+        lab[r0, c0] = count
+        queue = deque([(int(r0), int(c0))])
+        while queue:
+            r, c = queue.popleft()
+            for dr, dc in steps:
+                rr, cc = r + dr, c + dc
+                if 0 <= rr < rows and 0 <= cc < cols and mask[rr, cc] and lab[rr, cc] < 0:
+                    lab[rr, cc] = count
+                    queue.append((rr, cc))
+        count += 1
+    return lab, count
+
+
+def trap_report(
+    field_: WaterField,
+    ground: Ground,
+    walls: F64 | None = None,
+    *,
+    climb_m: float = CLIMB_M,
+    walk_deg: float = WALK_DEG,
+    reach_m: float = SWIM_REACH_M,
+    wade_m: float = WADE_M,
+    edge: tuple[float, float] | None = None,
+) -> TrapReport:
+    """Swim distances to the nearest way out over the whole water field."""
+    level = field_.level
+    rows, cols = level.shape
+    if rows == 0:
+        empty = np.zeros((0, 0))
+        no = empty.astype(bool)
+        return TrapReport(0, 0.0, 0.0, 0, 0.0, 0, 0, 0, (), empty, no, no)
+    m = field_.m
+    wet = np.isfinite(level)
+    # The ground only where it matters: the water and one cell round it.
+    near = wet.copy()
+    for dr, dc in _STEPS:
+        near |= _shift(wet, dr, dc, False)
+    rr_, cc_ = np.nonzero(near)
+    x, y = field_.centres(rr_, cc_)
+    g = np.full((rows, cols), np.inf)
+    slope = np.full((rows, cols), 90.0)
+    g[rr_, cc_] = np.asarray(ground(x, y), dtype=np.float64)
+    # Slope from differences half a cell either side (the drawn triangles' own slope).
+    gx = np.asarray(ground(x + m / 2, y), dtype=np.float64) - np.asarray(
+        ground(x - m / 2, y), dtype=np.float64
+    )
+    gy = np.asarray(ground(x, y + m / 2), dtype=np.float64) - np.asarray(
+        ground(x, y - m / 2), dtype=np.float64
+    )
+    slope[rr_, cc_] = np.degrees(np.arctan(np.hypot(gx / m, gy / m)))
+    # Under a plane but above its level is dry ground (the plane spills under the bank).
+    wet = wet & (g < np.where(wet, level, -np.inf))
+    swim = wet & (g < np.where(wet, level, -np.inf) - wade_m)
+    tops = _wall_tops(field_, walls if walls is not None else np.zeros((0, 5)))
+    walkable = slope <= walk_deg
+    # A way out is a step from the water (swimming or wading) onto dry ground that is
+    # low enough to climb onto, gentle enough to walk up and not behind a wall.
+    lv = np.where(wet, level, 0.0)
+    exits = np.zeros((rows, cols), dtype=bool)
+    shore_edges = 0
+    exit_edges = 0
+    for dr, dc in _STEPS:
+        n_wet = _shift(wet, dr, dc, True)  # outside the lattice: not land
+        n_swim = _shift(swim, dr, dc, True)
+        n_g = _shift(g, dr, dc, np.inf)
+        n_walk = _shift(walkable, dr, dc, False)
+        n_top = _shift(tops, dr, dc, -np.inf)
+        ok = (
+            wet
+            & ~n_wet
+            & (n_g <= lv + climb_m)
+            & n_walk
+            & (np.maximum(tops, n_top) <= lv + climb_m)
+        )
+        swim_edge = swim & ~n_swim
+        shore_edges += int(swim_edge.sum())
+        exit_edges += int(ok.sum())
+        exits |= ok
+    if edge is not None:
+        # The map's edge is no bank: no way out past it, no trapped shore along it (the
+        # edge guards and the plugin's rule look after the water there).
+        half, band = edge
+        ar, ac = np.indices((rows, cols))
+        ex, ey = field_.centres(ar.ravel(), ac.ravel())
+        at_edge = (np.maximum(np.abs(ex), np.abs(ey)) > half - band).reshape(rows, cols)
+        exits &= ~at_edge
+    # Multi-source breadth-first distance from the exits through the water (swum or
+    # waded).
+    dist = np.full((rows, cols), np.inf)
+    queue: deque[tuple[int, int]] = deque()
+    for r0, c0 in zip(*np.nonzero(exits), strict=True):
+        dist[r0, c0] = 0.0
+        queue.append((int(r0), int(c0)))
+    while queue:
+        r, c = queue.popleft()
+        d = dist[r, c] + m
+        for dr, dc in _STEPS:
+            rr, cc = r + dr, c + dc
+            if 0 <= rr < rows and 0 <= cc < cols and wet[rr, cc] and dist[rr, cc] > d:
+                dist[rr, cc] = d
+                queue.append((rr, cc))
+    dist = np.where(swim, dist, np.nan)
+    # Shore: swimming cells beside anything else inside the lattice (the core edge and
+    # the lattice's own border are not shore). Trapped: shore further than the reach
+    # from a way out, measured through the water. Open water far from both banks of a
+    # wide river is not a trap: a swimmer crosses it to a bank.
+    shore_cell = np.zeros((rows, cols), dtype=np.int64)
+    for dr, dc in _STEPS:
+        shore_cell += (swim & ~_shift(swim, dr, dc, True)).astype(np.int64)
+    shore = shore_cell > 0
+    if edge is not None:
+        shore &= ~at_edge
+        shore_cell = np.where(at_edge, 0, shore_cell)
+    trapped = shore & ~(dist <= reach_m)
+    bodies, n_bodies = _label(swim)
+    no_exit = 0
+    for b in range(n_bodies):
+        if not np.isfinite(dist[bodies == b]).any():
+            no_exit += 1
+    groups_lab, n_groups = _label(trapped, diagonal=True)
+    groups: list[TrapGroup] = []
+    for k in range(n_groups):
+        sel = groups_lab == k
+        cells = np.nonzero(sel)
+        dvals = np.where(sel, np.nan_to_num(dist, nan=-1.0, posinf=1e12), -1.0)
+        flat = int(np.argmax(dvals))
+        rr, cc = divmod(flat, cols)
+        gx, gy = field_.centres(np.array([rr]), np.array([cc]))
+        dmax = float(dist[rr, cc])
+        groups.append(
+            TrapGroup(
+                body=int(bodies[cells[0][0], cells[1][0]]),
+                cells=int(sel.sum()),
+                shore_m=float(shore_cell[sel].sum() * m),
+                x=float(gx[0]),
+                y=float(gy[0]),
+                distance_m=dmax,
+            )
+        )
+    far = swim & ~(dist <= reach_m)
+    return TrapReport(
+        swim_cells=int(swim.sum()),
+        shore_m=shore_edges * m,
+        exit_shore_m=exit_edges * m,
+        trapped_cells=int(trapped.sum()),
+        trapped_shore_m=float(shore_cell[trapped].sum() * m),
+        far_cells=int(far.sum()),
+        bodies=n_bodies,
+        bodies_without_exit=no_exit,
+        groups=tuple(groups),
+        distance=dist,
+        exits=exits,
+        swim=swim,
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Beaches
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Beach:
+    x: float
+    y: float
+    """Where the beach meets the water (local metres)."""
+    dx: float
+    dy: float
+    """Unit direction from the water up the beach."""
+    level: float
+    """Water level (the heights' frame)."""
+    nodes: int
+    max_cut_m: float
+    max_fill_m: float
+
+
+@dataclass(frozen=True, eq=False)
+class BeachPlan:
+    beaches: tuple[Beach, ...]
+    heights: NDArray[np.float32]
+    """The terrain grid with the beaches cut."""
+    left: tuple[tuple[float, float, str], ...] = ()
+    """Trapped stretches no beach could serve: (x, y, why)."""
+
+    def summary(self) -> str:
+        return (
+            f"{len(self.beaches)} beaches cut "
+            f"({sum(b.nodes for b in self.beaches)} terrain nodes, cut up to "
+            f"{max((b.max_cut_m for b in self.beaches), default=0.0):.1f} m, filled up to "
+            f"{max((b.max_fill_m for b in self.beaches), default=0.0):.1f} m); "
+            f"{len(self.left)} trapped stretches left"
+        )
+
+
+def _beach_nodes(
+    heights: F64,
+    spacing: float,
+    origin: tuple[float, float],
+    x: float,
+    y: float,
+    dx: float,
+    dy: float,
+    level: float,
+    protect: B,
+) -> tuple[dict[tuple[int, int], float], float, float] | None:
+    """Node targets of a beach at (x, y) running up (dx, dy); None if a protected node
+    would change or the cut is too deep."""
+    rows, cols = heights.shape
+    reach = (BEACH_DEPTH_M + MAX_CUT_M) / BEACH_GRADE + 2 * spacing
+    half = BEACH_WIDTH_M / 2
+    span = math.ceil((reach + half) / spacing) + 1
+    c0 = round((x - origin[0]) / spacing)
+    r0 = round((y - origin[1]) / spacing)
+    targets: dict[tuple[int, int], float] = {}
+    max_cut = 0.0
+    max_fill = 0.0
+    for r in range(max(r0 - span, 0), min(r0 + span + 1, rows)):
+        for c in range(max(c0 - span, 0), min(c0 + span + 1, cols)):
+            px = origin[0] + c * spacing - x
+            py = origin[1] + r * spacing - y
+            t = px * dx + py * dy  # along the beach, up from the water's edge
+            s = -px * dy + py * dx  # across
+            if abs(s) > half or t < -spacing * 1.5 or t > reach:
+                continue
+            target = level + BEACH_GRADE * t
+            h = float(heights[r, c])
+            if t >= 0:
+                new = min(h, max(target, level + DRY_M))
+                if new < h - 1e-6 and h - new > MAX_CUT_M:
+                    return None
+            else:
+                new = max(h, min(target, level - BEACH_DEPTH_M * 0.2))
+            if abs(new - h) < 1e-6:
+                continue
+            if protect[r, c]:
+                continue  # roads and rail beds stay: the beach meets them as it can
+            targets[(r, c)] = new
+            max_cut = max(max_cut, h - new)
+            max_fill = max(max_fill, new - h)
+    return targets, max_cut, max_fill
+
+
+def plan_beaches(
+    heights: NDArray[np.floating],
+    spacing: float,
+    origin: tuple[float, float],
+    field_: WaterField,
+    report: TrapReport,
+    protect: B,
+    *,
+    ground_of: Callable[[NDArray[np.floating]], Ground],
+    walls: F64 | None = None,
+    max_beaches: int = 200,
+    edge: tuple[float, float] | None = None,
+) -> BeachPlan:
+    """Cut beaches until no water is trapped (or no site is left). ``ground_of(h)`` gives
+    the ground function of a height grid (the check runs again after every beach)."""
+    h = np.asarray(heights, dtype=np.float64).copy()
+    beaches: list[Beach] = []
+    left: list[tuple[float, float, str]] = []
+    tried: set[tuple[int, int]] = set()
+    current = report
+    rows, cols = field_.level.shape
+    m = field_.m
+    while current.groups and len(beaches) < max_beaches:
+        # The worst stretch first; within it, candidate shore cells nearest its far point.
+        group = max(current.groups, key=lambda g: (g.distance_m, g.cells, -g.x, -g.y))
+        trapped = current.shore & ~(current.distance <= SWIM_REACH_M)
+        cand = []
+        for dr, dc in _STEPS:
+            side_cells = trapped & ~_shift(current.swim, dr, dc, True)
+            for r, c in zip(*np.nonzero(side_cells), strict=True):
+                cx, cy = field_.centres(np.array([r]), np.array([c]))
+                d2 = (cx[0] - group.x) ** 2 + (cy[0] - group.y) ** 2
+                cand.append((d2, int(r), int(c), dc, dr))
+        cand.sort()
+        done = False
+        for _, r, c, dc, dr in cand[:400]:
+            if (r, c) in tried:
+                continue
+            tried.add((r, c))
+            if not (0 <= r < rows and 0 <= c < cols):
+                continue
+            cx, cy = field_.centres(np.array([r]), np.array([c]))
+            lv = float(field_.level[r, c])
+            # The beach runs up the shore normal: the direction to the shore neighbour
+            # averaged with the local dry side, snapped to the lattice step.
+            bx, by = float(cx[0]) + dc * m / 2, float(cy[0]) + dr * m / 2
+            got = _beach_nodes(h, spacing, origin, bx, by, float(dc), float(dr), lv, protect)
+            if got is None or not got[0]:
+                continue
+            targets, cut, fill = got
+            trial = h.copy()
+            for (rr, cc), v in targets.items():
+                trial[rr, cc] = v
+            after = trap_report(field_, ground_of(trial), walls, edge=edge)
+            if after.trapped_cells >= current.trapped_cells:
+                continue
+            h = trial
+            beaches.append(Beach(bx, by, float(dc), float(dr), lv, len(targets), cut, fill))
+            current = after
+            done = True
+            break
+        if not done:
+            left.append((group.x, group.y, "no shore site takes a beach (protected or too high)"))
+            # Stop working on this stretch: mark its cells as served for the loop.
+            current = _without(current, group)
+    left.extend(
+        (g.x, g.y, "beach budget reached") for g in current.groups if len(beaches) >= max_beaches
+    )
+    return BeachPlan(tuple(beaches), h.astype(np.float32), tuple(sorted(left)))
+
+
+def _without(report: TrapReport, group: TrapGroup) -> TrapReport:
+    rest = tuple(g for g in report.groups if g is not group)
+    return TrapReport(
+        report.swim_cells,
+        report.shore_m,
+        report.exit_shore_m,
+        report.trapped_cells - group.cells,
+        report.trapped_shore_m - group.shore_m,
+        report.far_cells,
+        report.bodies,
+        report.bodies_without_exit,
+        rest,
+        report.distance,
+        report.exits,
+        report.swim,
+    )
+
+
+def apply_beaches(heights: NDArray[np.floating], plan: BeachPlan) -> NDArray[np.float32]:
+    """The grid with the plan's beaches (the plan carries the final grid)."""
+    if plan.heights.shape != np.asarray(heights).shape:
+        raise ValueError("beach plan is for another grid")
+    return plan.heights
+
+
+def protected_nodes(
+    shape: tuple[int, int],
+    spacing: float,
+    origin: tuple[float, float],
+    lines: Sequence[tuple[F64, float]],
+    base: B | None = None,
+) -> B:
+    """Grid nodes within ``half width + one cell`` of any line ``(points (n, 2), width)``
+    (rail beds, embankments), or-ed with ``base`` (road nodes)."""
+    rows, cols = shape
+    out = np.zeros(shape, dtype=bool) if base is None else np.asarray(base, dtype=bool).copy()
+    for pts, width in lines:
+        p = np.asarray(pts, dtype=np.float64)
+        if p.shape[0] < 2:
+            continue
+        reach = width / 2 + spacing
+        lo = p.min(axis=0) - reach
+        hi = p.max(axis=0) + reach
+        c0 = max(math.floor((lo[0] - origin[0]) / spacing), 0)
+        c1 = min(math.ceil((hi[0] - origin[0]) / spacing), cols - 1)
+        r0 = max(math.floor((lo[1] - origin[1]) / spacing), 0)
+        r1 = min(math.ceil((hi[1] - origin[1]) / spacing), rows - 1)
+        if c1 < c0 or r1 < r0:
+            continue
+        rr, cc = np.mgrid[r0 : r1 + 1, c0 : c1 + 1]
+        nx = origin[0] + cc.ravel() * spacing
+        ny = origin[1] + rr.ravel() * spacing
+        best = np.full(nx.shape, np.inf)
+        for a, b in itertools.pairwise(p):
+            d = b - a
+            L2 = float(d @ d)
+            t = (
+                np.zeros_like(nx)
+                if L2 < 1e-12
+                else np.clip(((nx - a[0]) * d[0] + (ny - a[1]) * d[1]) / L2, 0, 1)
+            )
+            best = np.minimum(best, np.hypot(nx - a[0] - t * d[0], ny - a[1] - t * d[1]))
+        out[rr.ravel()[best <= reach], cc.ravel()[best <= reach]] = True
+    return out

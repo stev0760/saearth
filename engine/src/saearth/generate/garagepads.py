@@ -1,0 +1,307 @@
+"""Parking pads that show the box of each safe-house garage.
+
+A safe-house garage is the stock hide-out type: an invisible box (``safe_houses``,
+5.0 x 6.5 x 4 m by default) with no door object. When the garage closes, the game
+deletes a car that is not wholly inside the box (docs/spikes/37, part 2), and nothing
+on the ground says where the box is. Each garage therefore gets a pad: a paved
+rectangle the exact size of the box footprint, draped on the ground a few centimetres
+above it, with a painted line along its inner edge, so "fully inside" is "inside the
+line".
+
+This module is the layer: pad geometry and the pad picture from a tarmac picture
+(``pad_picture``). ``saearth.build.glue.garagepads`` takes the tarmac from the user's own
+install and writes the models. The pad has no collision of its own (cars stand on the
+ground under it), and the garage itself is not changed.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.generate.safe_houses import HouseGarage, HousePlan
+from saearth.writers.mesh import Material, TriMesh
+
+PAD_LIFT_M = 0.05
+"""The pad is drawn this far above the ground mesh (no flicker with the ground)."""
+STEP_M = 0.5
+"""Grid step of the draped pad, so it follows the ground's slope and its diagonals."""
+LINE_M = 0.15
+"""Width of the painted line along the pad's edge (a parking-bay line is 10-15 cm)."""
+PICTURE_PX = 256
+"""Side of the pad picture (one picture spans the whole pad)."""
+LINE_RGB = (236, 236, 228)
+"""Line paint: off-white, as the road markings."""
+PAD_RGB = (176, 176, 176)
+"""Prelit colour of the pad (the picture is multiplied by it)."""
+NIGHT_SHARE = 0.45
+"""Night prelight as a share of the day colour."""
+TEXTURE = "sae_gpad"
+"""Texture name of the pad picture."""
+MODEL_PREFIX = "saegp_"
+
+
+@dataclass(frozen=True)
+class GaragePad:
+    name: str
+    """Model name (from the garage name: stable across rebuilds)."""
+    house_id: str
+    garage: str
+    corners: tuple[tuple[float, float], ...]
+    """The four footprint corners of the garage box: street side (corner, front), then
+    facade side (front's partner, back)."""
+    origin: tuple[float, float, float]
+    """Where the model is placed; mesh positions are relative to it."""
+    mesh: TriMesh
+
+
+def garage_corners(g: HouseGarage) -> tuple[tuple[float, float], ...]:
+    """The footprint of a stock garage box: ``corner`` and ``front`` span one side
+    (the width), ``back`` is the far corner beside ``corner`` (the depth); the fourth
+    corner closes the parallelogram."""
+    sx, sy = g.corner[0], g.corner[1]
+    fx, fy = g.front
+    bx, by = g.back[0], g.back[1]
+    return ((sx, sy), (fx, fy), (bx + fx - sx, by + fy - sy), (bx, by))
+
+
+def pad_mesh(
+    g: HouseGarage,
+    ground: Callable[[float, float], float],
+    *,
+    lift_m: float = PAD_LIFT_M,
+    step_m: float = STEP_M,
+) -> tuple[TriMesh, tuple[float, float, float]]:
+    """The pad of one garage, draped on ``ground`` (game metres), and its origin. U runs
+    across the width (corner to front), V across the depth (corner to back)."""
+    (sx, sy), (fx, fy), _, (bx, by) = garage_corners(g)
+    ux, uy = fx - sx, fy - sy
+    vx, vy = bx - sx, by - sy
+    nu = max(1, math.ceil(math.hypot(ux, uy) / step_m))
+    nv = max(1, math.ceil(math.hypot(vx, vy) / step_m))
+    cx = sx + (ux + vx) / 2.0
+    cy = sy + (uy + vy) / 2.0
+    cz = float(ground(cx, cy))
+    positions: list[tuple[float, float, float]] = []
+    uvs: list[tuple[float, float]] = []
+    for j in range(nv + 1):
+        b = j / nv
+        for i in range(nu + 1):
+            a = i / nu
+            x = sx + a * ux + b * vx
+            y = sy + a * uy + b * vy
+            z = float(ground(x, y)) + lift_m
+            positions.append((round(x - cx, 4), round(y - cy, 4), round(z - cz, 4)))
+            uvs.append((a, b))
+    up = (ux * vy - uy * vx) >= 0.0  # corner -> front -> back turns anticlockwise
+    triangles: list[tuple[int, int, int]] = []
+    for j in range(nv):
+        for i in range(nu):
+            p = j * (nu + 1) + i
+            q, r, s = p + 1, p + nu + 1, p + nu + 2
+            if up:
+                triangles += [(p, q, s), (p, s, r)]
+            else:
+                triangles += [(p, s, q), (p, r, s)]
+    colour = (*PAD_RGB, 255)
+    mesh = TriMesh(
+        positions=positions,
+        triangles=triangles,
+        normals=[(0.0, 0.0, 1.0)] * len(positions),
+        uvs=uvs,
+        colors=[colour] * len(positions),
+        material=Material(texture=TEXTURE),
+    )
+    return mesh, (round(cx, 3), round(cy, 3), round(cz, 3))
+
+
+def plan_pads(
+    house_plan: HousePlan | None, ground: Callable[[float, float], float]
+) -> tuple[GaragePad, ...]:
+    """One pad per safe-house garage, in the plan's order."""
+    if house_plan is None:
+        return ()
+    out: list[GaragePad] = []
+    for h in house_plan.houses:
+        if h.garage is None:
+            continue
+        mesh, origin = pad_mesh(h.garage, ground)
+        out.append(
+            GaragePad(
+                name=pad_model_name(h.garage),
+                house_id=h.id,
+                garage=h.garage.name,
+                corners=garage_corners(h.garage),
+                origin=origin,
+                mesh=mesh,
+            )
+        )
+    return tuple(out)
+
+
+def pad_model_name(g: HouseGarage) -> str:
+    return (MODEL_PREFIX + g.name)[:23]
+
+
+def pad_picture(
+    tarmac: NDArray[np.uint8],
+    width_m: float,
+    depth_m: float,
+    *,
+    tarmac_m: float = 8.0,
+    size: int = PICTURE_PX,
+    line_m: float = LINE_M,
+) -> NDArray[np.uint8]:
+    """The pad picture: ``tarmac`` (h, w, 4 RGBA, one repeat of ``tarmac_m`` metres)
+    resampled to the pad's size in metres, with the painted line along the edge. U is
+    across ``width_m``, V across ``depth_m``."""
+    src = np.asarray(tarmac, dtype=np.uint8)
+    th, tw = src.shape[0], src.shape[1]
+    cols = (np.arange(size) + 0.5) / size * width_m / tarmac_m * tw
+    rows = (np.arange(size) + 0.5) / size * depth_m / tarmac_m * th
+    ci = np.floor(cols).astype(np.int64) % tw
+    ri = np.floor(rows).astype(np.int64) % th
+    img: NDArray[np.uint8] = np.asarray(src[ri][:, ci], dtype=np.uint8).copy()
+    img[..., 3] = 255
+    lu = max(1, round(line_m / width_m * size))
+    lv = max(1, round(line_m / depth_m * size))
+    paint = np.array([*LINE_RGB, 255], dtype=np.uint8)
+    img[:lv, :] = paint
+    img[-lv:, :] = paint
+    img[:, :lu] = paint
+    img[:, -lu:] = paint
+    return img
+
+
+def night_colours(mesh: TriMesh) -> NDArray[np.uint8]:
+    cols = np.asarray(mesh.colors, dtype=np.float64)
+    out = cols.copy()
+    out[:, :3] = np.round(cols[:, :3] * NIGHT_SHARE)
+    return out.astype(np.uint8)
+
+
+def pad_size(pads: Sequence[GaragePad]) -> tuple[float, float]:
+    """Width and depth of the first pad (every garage box has the same size)."""
+    if not pads:
+        return (0.0, 0.0)
+    c = pads[0].corners
+    return (
+        math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]),
+        math.hypot(c[3][0] - c[0][0], c[3][1] - c[0][1]),
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Drive-in garages: the chosen footprint built as three walls and a roof (docs/spikes/46)
+# --------------------------------------------------------------------------------------
+
+WALL_TEXTURE = "sae_gwall"
+WALL_LOOK = "wall_concrete"
+SHELL_PREFIX = "saegs_"
+SHELL_WALL_M = 0.2
+SHELL_ROOF_M = 0.25
+SHELL_CLEAR_M = 3.6
+"""Inside height over the highest ground of the footprint (the stock box reaches 3.5 m
+over the floor; the roof stays clear of it)."""
+SHELL_SINK_M = 0.3
+"""The walls start this far under the lowest ground of the footprint."""
+WALL_RGB = (200, 200, 196)
+
+
+@dataclass(frozen=True)
+class GarageShell:
+    name: str
+    footprint: str
+    origin: tuple[float, float, float]
+    mesh: TriMesh
+    door: tuple[float, float, float, float] | None
+    """Where a stock garage door stands: (x, y, z, heading in degrees), the middle of the
+    open side at floor level, facing out."""
+
+
+def shell_mesh(
+    shell: Sequence[tuple[float, float]], ground: Callable[[float, float], float]
+) -> tuple[TriMesh, tuple[float, float, float], tuple[float, float, float, float]]:
+    """Walls on the three closed sides of ``shell`` (open side first: left, right, then
+    back right, back left) and a flat roof, as one mesh with its own collision; UV in
+    metres over ``WALL_LOOK``'s tile. Returns the mesh (relative to its origin), the
+    origin and the door spot."""
+    (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
+    zs = [float(ground(x, y)) for x, y in shell]
+    floor = min(zs)
+    z0 = floor - SHELL_SINK_M
+    z1 = max(zs) + SHELL_CLEAR_M
+    cx = (lx + rx + brx + blx) / 4.0
+    cy = (ly + ry + bry + bly) / 4.0
+    positions: list[tuple[float, float, float]] = []
+    uvs: list[tuple[float, float]] = []
+    tris: list[tuple[int, int, int]] = []
+
+    def quad(
+        a: tuple[float, float, float],
+        b: tuple[float, float, float],
+        c: tuple[float, float, float],
+        d: tuple[float, float, float],
+    ) -> None:
+        # a-b-c-d anticlockwise seen from the face's front; both sides drawn.
+        base = len(positions)
+        w = math.dist(a, b)
+        h = math.dist(b, c)
+        for p, uv in (
+            (a, (0.0, 0.0)),
+            (b, (w / 3.0, 0.0)),
+            (c, (w / 3.0, h / 3.0)),
+            (d, (0.0, h / 3.0)),
+        ):
+            positions.append((round(p[0] - cx, 4), round(p[1] - cy, 4), round(p[2] - floor, 4)))
+            uvs.append(uv)
+        tris.extend([(base, base + 1, base + 2), (base, base + 2, base + 3)])
+        tris.extend([(base, base + 2, base + 1), (base, base + 3, base + 2)])
+
+    corners = [(lx, ly), (rx, ry), (brx, bry), (blx, bly)]
+    # The closed sides: right -> back right, back right -> back left, back left -> left.
+    for (ax, ay), (bx, by) in (
+        (corners[1], corners[2]),
+        (corners[2], corners[3]),
+        (corners[3], corners[0]),
+    ):
+        quad((ax, ay, z0), (bx, by, z0), (bx, by, z1), (ax, ay, z1))
+    # The roof: a slab whose top and underside are both solid (walkable on top).
+    for z in (z1, z1 + SHELL_ROOF_M):
+        quad((lx, ly, z), (rx, ry, z), (brx, bry, z), (blx, bly, z))
+    colour = (*WALL_RGB, 255)
+    mesh = TriMesh(
+        positions=positions,
+        triangles=tris,
+        uvs=uvs,
+        colors=[colour] * len(positions),
+        material=Material(texture=WALL_TEXTURE),
+    )
+    mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0
+    # Facing out of the open side (the game's heading: 0 north, 90 west).
+    heading = math.degrees(math.atan2(-(mx - cx), my - cy))
+    door = (round(mx, 3), round(my, 3), round(floor, 3), round(heading % 360.0, 3))
+    return mesh, (round(cx, 3), round(cy, 3), round(floor, 3)), door
+
+
+def plan_shells(
+    supports: Sequence[tuple[str, Sequence[tuple[float, float]]]],
+    ground: Callable[[float, float], float],
+) -> tuple[GarageShell, ...]:
+    """One drive-in garage per (footprint id, shell rectangle), in footprint-id order."""
+    out: list[GarageShell] = []
+    for fid, shell in sorted(supports, key=lambda t: t[0]):
+        mesh, origin, door = shell_mesh(shell, ground)
+        name = (SHELL_PREFIX + _short(fid))[:23]
+        out.append(GarageShell(name, fid, origin, mesh, door))
+    return tuple(out)
+
+
+def _short(fid: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(fid.encode("utf-8")).hexdigest()[:10]

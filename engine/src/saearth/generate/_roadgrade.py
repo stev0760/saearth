@@ -362,12 +362,15 @@ def limit_grade_change(
     *,
     sigma_m: float = LIMIT_SIGMA_M,
     passes: int = LIMIT_PASSES,
+    fixed: NDArray[np.bool_] | None = None,
 ) -> F64:
     """A profile sampled every ``step`` metres, smoothed further only where its grade
     changes faster than ``limit`` per metre. Each pass blends in a Gaussian-smoothed
     copy (sigma ``sigma_m``) with a weight that is 1 at the offending samples and fades
     out over one sigma, until no sample is over the limit or ``passes`` are done. The
-    ends stay where they are (the junction heights are set from them afterwards)."""
+    smoothing continues the profile past its ends by point reflection, so the ends keep
+    their heights and the samples beside them follow (``_gaussian_odd``). Samples marked
+    in ``fixed`` keep their heights (a landing at a junction)."""
     out = np.asarray(z, dtype=np.float64).copy()
     if out.size < 5 or step <= 0:
         return out
@@ -380,9 +383,27 @@ def limit_grade_change(
             break
         weight = np.clip(gaussian_filter(over, sig) * 3.0, 0.0, 1.0)
         weight = np.maximum(weight, over)
-        weight[0] = weight[-1] = 0.0
-        smooth = gaussian_filter(out, sig)
+        if fixed is not None:
+            weight[fixed] = 0.0
+        smooth = _gaussian_odd(out, sig)
         out = out + weight * (smooth - out)
+    return out
+
+
+def _gaussian_odd(values: F64, sigma_samples: float) -> F64:
+    """Gaussian smoothing with the profile continued past its ends by point reflection
+    (``2 z_end - z``), so a straight grade is kept as it is and each end keeps its own
+    height. A kernel truncated and renormalised at the ends would pull the samples next
+    to an end towards the inside of a steep climb while the end itself stays, which
+    left a step of metres at the first sample (docs/spikes/22-junction-mouths.md)."""
+    if sigma_samples <= 0 or values.size < 2:
+        return values.copy()
+    half = max(1, math.ceil(3.0 * sigma_samples))
+    t = np.arange(-half, half + 1, dtype=np.float64)
+    kernel = np.exp(-0.5 * (t / sigma_samples) ** 2)
+    kernel /= kernel.sum()
+    padded = np.pad(values, half, mode="reflect", reflect_type="odd")
+    out: F64 = np.convolve(padded, kernel, mode="valid")
     return out
 
 
@@ -418,29 +439,17 @@ def grade(
 
     # 1. Strokes over graded edges, smoothed along their length.
     smooth: dict[str, F64] = {}
-    for stroke in build_strokes(graph, graded, dense):
+    strokes = build_strokes(graph, graded, dense)
+    for stroke in strokes:
         _smooth_stroke(stroke, graded, dense, h0, spec, smooth)
 
-    # 2. One height per node, then a linear correction per edge.
-    num: dict[str, float] = {}
-    den: dict[str, float] = {}
-    for eid in sorted(graded):
-        e = graded[eid]
-        w = class_sigma(e.highway)
-        z = smooth[eid]
-        for node_id, value in ((e.start, z[0]), (e.end, z[-1])):
-            num[node_id] = num.get(node_id, 0.0) + w * float(value)
-            den[node_id] = den.get(node_id, 0.0) + w
-    node_z = {n: num[n] / den[n] for n in sorted(num)}
+    # 2. One height per node, then a correction spread along each stroke.
+    node_z, top = junction_heights(graph, graded, dense, smooth, strokes)
     profiles: dict[str, EdgeProfile] = {}
+    corrected = correct_strokes(strokes, graded, dense, smooth, node_z, vehicle, top)
     for eid in sorted(graded):
-        e = graded[eid]
         xy, s = dense[eid]
-        z = smooth[eid]
-        d0 = node_z[e.start] - z[0]
-        d1 = node_z[e.end] - z[-1]
-        frac = s / s[-1]
-        profiles[eid] = EdgeProfile(eid, xy, s, z + d0 + (d1 - d0) * frac, "graded")
+        profiles[eid] = EdgeProfile(eid, xy, s, corrected[eid], "graded")
 
     # 3. Bridges and tunnels: heights between their end nodes.
     structures = {eid: e for eid, e in vehicle.items() if e.bridge or e.tunnel}
@@ -555,6 +564,259 @@ def _smooth_stroke(
         along = start + (s if forward else length - s)
         along = along * (float(s_all[-1]) / total) if total > 0 else along
         out[eid] = np.interp(along, u, zu)
+
+
+JUNCTION_EASE_MIN_M = 12.0
+"""Own choice: a road's height correction at a junction (its node height minus its own
+smoothed height there) eases in over at least this length along its stroke."""
+LANDING_CURVE_RATE = 0.05
+"""Own choice: where a landing meets a climbing side street a vertical curve turns the
+grade by at most this per metre (a kink of 10 % within two metres at most)..."""
+LANDING_CURVE_MAX_M = 10.0
+"""... over at most this length."""
+LANDING_MARGIN_M = 1.0
+"""A side road keeps the junction's height across the main road's carriageway and this
+much beyond its kerb before it climbs (``correct_strokes``)."""
+JUNCTION_EASE_BEND = GRADE_CHANGE_MAX / 2.0
+"""... and long enough that the ease bends the profile by at most this per metre (half
+the limit, so with the road's own bends it stays under the ride detector's 1 %)."""
+JUNCTION_EASE_GRADE = 0.04
+"""Own choice: ... and over a length long enough that the correction adds at most about
+this grade (a smoothstep's steepest grade is 1.5 times the mean)."""
+
+
+def _smoothstep(t: F64) -> F64:
+    c = np.clip(t, 0.0, 1.0)
+    out: F64 = c * c * (3.0 - 2.0 * c)
+    return out
+
+
+def ease_length(delta: float) -> float:
+    """Length over which a junction height correction ``delta`` is eased in along a
+    stroke: at least ``JUNCTION_EASE_MIN_M``, long enough for ``JUNCTION_EASE_GRADE``
+    and for the smoothstep's grade change (6 delta / L^2) to stay within
+    ``JUNCTION_EASE_BEND``."""
+    a = abs(delta)
+    return max(
+        JUNCTION_EASE_MIN_M, a / JUNCTION_EASE_GRADE, math.sqrt(6.0 * a / JUNCTION_EASE_BEND)
+    )
+
+
+def _landing_curve(u: F64, z: F64, at: float, level: float, sign: float) -> F64:
+    """A parabolic vertical curve centred on the end of a landing at ``at`` (the landing
+    lies before it for ``sign`` 1, after it for -1): tangent to the level landing at its
+    start, meeting the profile at its end, as long as ``LANDING_CURVE_RATE`` asks."""
+    probe = at + sign * 2.0
+    rise = float(np.interp(probe, u, z)) - level
+    grade = abs(rise) / 2.0
+    length = min(grade / LANDING_CURVE_RATE, LANDING_CURVE_MAX_M)
+    if length < 0.5:
+        return z
+    half = length / 2.0
+    end = at + sign * half
+    z_end = float(np.interp(end, u, z))
+    x = sign * (u - (at - sign * half))  # distance from the curve's start
+    inside = (x >= 0.0) & (x <= length)
+    out = z.copy()
+    out[inside] = level + (z_end - level) * (x[inside] / length) ** 2
+    return out
+
+
+def _stroke_nodes(
+    stroke: list[tuple[str, bool]],
+    edges: Mapping[str, RoadEdge],
+    dense: Mapping[str, tuple[F64, F64]],
+) -> tuple[list[str], list[float]]:
+    """The nodes a stroke walks through, in order, and their arc length along it."""
+    nodes: list[str] = []
+    pos: list[float] = []
+    total = 0.0
+    for i, (eid, forward) in enumerate(stroke):
+        e = edges[eid]
+        if i == 0:
+            nodes.append(e.start if forward else e.end)
+            pos.append(0.0)
+        total += float(dense[eid][1][-1])
+        nodes.append(e.end if forward else e.start)
+        pos.append(total)
+    return nodes, pos
+
+
+def junction_heights(
+    graph: RoadGraph,
+    edges: Mapping[str, RoadEdge],
+    dense: Mapping[str, tuple[F64, F64]],
+    smooth: Mapping[str, F64],
+    strokes: Sequence[list[tuple[str, bool]]],
+) -> tuple[dict[str, float], dict[str, tuple[frozenset[int], float]]]:
+    """One height per node of the graded edges, and per node where a stroke passes
+    through: the strokes that set its height and the half width of their road.
+
+    Where a stroke passes through a node, the strongest such stroke (class sigma, then
+    width) keeps its own smoothed height there (several equally strong ones: their
+    mean), so a main road is not bent at every side street that meets it; the side
+    streets take its height. Elsewhere (a node where every road ends) the class-weighted
+    mean of the smoothed end heights."""
+    num: dict[str, float] = {}
+    den: dict[str, float] = {}
+    for eid in sorted(edges):
+        e = edges[eid]
+        w = class_sigma(e.highway)
+        z = smooth[eid]
+        for node_id, value in ((e.start, z[0]), (e.end, z[-1])):
+            num[node_id] = num.get(node_id, 0.0) + w * float(value)
+            den[node_id] = den.get(node_id, 0.0) + w
+    node_z = {n: num[n] / den[n] for n in sorted(num)}
+    through: dict[str, list[tuple[float, float, float, int]]] = {}
+    for k, stroke in enumerate(strokes):
+        for (a, fa), (b, _fb) in itertools.pairwise(stroke):
+            ea, eb = edges[a], edges[b]
+            node = ea.end if fa else ea.start
+            za = float(smooth[a][-1] if fa else smooth[a][0])
+            strength = max(class_sigma(ea.highway), class_sigma(eb.highway))
+            width = max(ea.width_m, eb.width_m)
+            through.setdefault(node, []).append((strength, width, za, k))
+    top: dict[str, tuple[frozenset[int], float]] = {}
+    for node in sorted(through):
+        cands = through[node]
+        best = max((c[0], c[1]) for c in cands)
+        chosen = [c for c in cands if (c[0], c[1]) == best]
+        node_z[node] = float(sum(c[2] for c in chosen) / len(chosen))
+        top[node] = (frozenset(c[3] for c in chosen), best[1] / 2.0)
+    return node_z, top
+
+
+def correct_strokes(
+    strokes: Sequence[list[tuple[str, bool]]],
+    edges: Mapping[str, RoadEdge],
+    dense: Mapping[str, tuple[F64, F64]],
+    smooth: Mapping[str, F64],
+    node_z: dict[str, float],
+    vehicle: Mapping[str, RoadEdge],
+    top: Mapping[str, tuple[frozenset[int], float]] | None = None,
+) -> dict[str, F64]:
+    """Each graded edge's profile: its smoothed heights plus a correction that meets
+    the node heights. The correction is set at the nodes where a stroke meets other
+    roads or ends, and spread along the stroke between them, eased in over
+    ``ease_length`` from each (a smoothstep across the whole stretch where two are
+    closer than their ease lengths), so a side street climbs from the main road's
+    height over tens of metres, not over the few metres of a short first edge.
+
+    A stroke that meets a stronger road passing through a node (``top``) keeps the
+    node height across that road's carriageway (its half width plus ``LANDING_MARGIN_M``)
+    before it starts to climb: a landing, so the side road does not start its climb in
+    the middle of the main road. Nodes inside a stroke where nothing else meets (degree
+    2) take the corrected height (``node_z`` is updated)."""
+    degree: dict[str, int] = {}
+    for e in vehicle.values():
+        degree[e.start] = degree.get(e.start, 0) + 1
+        degree[e.end] = degree.get(e.end, 0) + 1
+    top = top or {}
+    out: dict[str, F64] = {}
+    for index, stroke in enumerate(strokes):
+        nodes, pos = _stroke_nodes(stroke, edges, dense)
+        m = len(stroke)
+        # The stroke's own smoothed heights as one function of arc length.
+        s_parts: list[F64] = []
+        z_parts: list[F64] = []
+        for k, (eid, fwd) in enumerate(stroke):
+            _, s = dense[eid]
+            length = float(s[-1])
+            along = pos[k] + (s if fwd else length - s)
+            zz = smooth[eid]
+            if not fwd:
+                along, zz = along[::-1], zz[::-1]
+            s_parts.append(along)
+            z_parts.append(zz)
+        s_all = np.concatenate(s_parts)
+        z_all = np.concatenate(z_parts)
+        order = np.argsort(s_all, kind="stable")
+        s_all, z_all = s_all[order], z_all[order]
+
+        def own(s: F64, s_all: F64 = s_all, z_all: F64 = z_all) -> F64:
+            out_: F64 = np.interp(s, s_all, z_all)
+            return out_
+
+        fixed = [k for k in range(m + 1) if k in (0, m) or degree.get(nodes[k], 0) != 2]
+        land = {}
+        for k in fixed:
+            t = top.get(nodes[k])
+            land[k] = t[1] + LANDING_MARGIN_M if t is not None and index not in t[0] else 0.0
+
+        def corr(
+            s: F64,
+            fixed: list[int] = fixed,
+            land: dict[int, float] = land,
+            pos: list[float] = pos,
+            nodes: list[str] = nodes,
+        ) -> F64:
+            c = np.zeros_like(s)
+            for a, b in itertools.pairwise(fixed):
+                sa, sb = pos[a], pos[b]
+                m_ab = (s >= sa - 1e-9) & (s <= sb + 1e-9)
+                if not m_ab.any():
+                    continue
+                t = s[m_ab]
+                za, zb = node_z[nodes[a]], node_z[nodes[b]]
+                la, lb = land[a], land[b]
+                span = sb - sa
+                if la + lb >= span - 1e-6:
+                    # No room for both landings: straight from one node height to the other.
+                    u = (t - sa) / span if span > 1e-9 else np.zeros_like(t)
+                    c[m_ab] = za + (zb - za) * _smoothstep(u) - own(t)
+                    continue
+                ea, eb = sa + la, sb - lb
+                da = za - float(own(np.array([ea]))[0])
+                db = zb - float(own(np.array([eb]))[0])
+                # On a fine grid: level on the landings, the eased profile between them,
+                # and a vertical curve where a landing meets the climb.
+                inner = eb - ea
+                u = np.linspace(sa, sb, max(2, math.ceil(span / 0.5) + 1))
+                lea, leb = ease_length(da), ease_length(db)
+                if lea + leb <= inner:
+                    base = da * (1.0 - _smoothstep((u - ea) / lea)) + db * (
+                        1.0 - _smoothstep((eb - u) / leb)
+                    )
+                else:
+                    base = da + (db - da) * _smoothstep((u - ea) / inner)
+                total = np.where(u <= ea, za, np.where(u >= eb, zb, own(u) + base))
+                if la > 0.0:
+                    total = _landing_curve(u, total, ea, za, 1.0)
+                if lb > 0.0:
+                    total = _landing_curve(u, total, eb, zb, -1.0)
+                c[m_ab] = np.interp(t, u, total) - own(t)
+            return c
+
+        # The corrected profile on a regular grid per stretch between fixed nodes.
+        grid_s: list[F64] = []
+        grid_z: list[F64] = []
+        for a, b in itertools.pairwise(fixed):
+            sa, sb = pos[a], pos[b]
+            n = max(2, math.ceil((sb - sa) / (PROFILE_STEP_M / 2.0)) + 1)
+            u = np.linspace(sa, sb, n)
+            zu = own(u) + corr(u)
+            grid_s.append(u if not grid_s else u[1:])
+            grid_z.append(zu if not grid_z else zu[1:])
+        gs = np.concatenate(grid_s)
+        gz = np.concatenate(grid_z)
+
+        def final(s: F64, gs: F64 = gs, gz: F64 = gz) -> F64:
+            out_: F64 = np.interp(s, gs, gz)
+            return out_
+
+        for k in range(1, m):
+            if k not in land:
+                node_z[nodes[k]] = float(final(np.array([pos[k]]))[0])
+        for k, (eid, fwd) in enumerate(stroke):
+            _, s = dense[eid]
+            length = float(s[-1])
+            along = pos[k] + (s if fwd else length - s)
+            z = final(along)
+            e = edges[eid]
+            z[0] = node_z[e.start]
+            z[-1] = node_z[e.end]
+            out[eid] = z
+    return out
 
 
 def _road_strength(edge: RoadEdge) -> tuple[float, bool, float, str]:

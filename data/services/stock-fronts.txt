@@ -1,0 +1,72 @@
+# Business fronts: how the building of a service pick shows what it is
+# (saearth.generate.business; docs/spikes/26-businesses-and-signs.md). Names and
+# colours only (rule 1): sign looks are names in data/textures/stock-looks.txt, read
+# from the user's own install at build time.
+#
+# front <service>[/<variant>] kind=<kind> [sign=<look>] [label="..."] [wall=r,g,b] [awning=r,g,b]
+#   kind: the region's look of the business (the preset's business lines): food and
+#   store fronts paint the walls and get a flat roof, a row business (barber, tattoo)
+#   keeps its row's walls and gets the shopfront, awning and sign only.
+#   sign: the stock game's own sign for the service; label: drawn as text where the
+#   stock game has no sign texture for it (the service's stock name, not a real place).
+#   wall, awning: the stock chain's colours as they read in the stock game (own picks
+#   by eye from the stock signs and buildings, not measured).
+#   name=real: a generic local business (barber, tattoo, gym, bar, car dealer) shows the
+#   place's own name from the map data on its board, drawn at build time (text only,
+#   no logo); chain-style services (burger, chicken, pizza, Ammu-Nation, 24/7, the six
+#   clothing chains) keep the stock parody brand (name=stock, the default).
+#   also=<cond>|<cond>: scan rules whose substitute matches still count as this shop
+#   for a front without a door (docs/spikes/35-road-signs-and-names.md). Every real
+#   match of the scan that is not a pick keeps its front and sign (no door, no interior).
+#
+# canopy <service> model=<stock model> [small=<stock model>,...] [pumps=<stock model>] [pump_count=<n>]
+#   A fuel pick gets the stock canopy (a stand-in) and pumps (stock objects that the
+#   game can blow up) on its forecourt where they fit; the small= models are tried in
+#   order where the canopy does not fit the pad (docs/spikes/38).
+
+front burger_shot        kind=food  sign=sign_burger_shot  wall=226,214,186 awning=176,40,34
+front cluckin_bell       kind=food  sign=sign_cluckin_bell wall=232,222,196 awning=214,150,40
+front well_stacked_pizza kind=food  sign=sign_pizza        wall=222,208,184 awning=48,112,56
+front ammu_nation        kind=store sign=sign_ammu         wall=196,194,186 awning=44,58,112
+front twenty_four_seven  kind=store sign=sign_247          wall=232,232,226 awning=36,132,64
+front clothes_shop/binco kind=store sign=sign_binco        wall=226,222,210 awning=232,170,32
+front clothes_shop/victim kind=store sign=sign_victim      wall=232,230,226 awning=30,30,30
+front clothes_shop/prolaps kind=store sign=sign_prolaps    wall=200,200,196 awning=30,30,30
+front clothes_shop/zip   kind=store sign=sign_zip          wall=214,212,206 awning=34,38,64
+front clothes_shop/suburban kind=store label="SubUrban"   wall=226,222,210 awning=120,40,90
+front clothes_shop/didier_sachs kind=store label="Didier Sachs" wall=232,230,226 awning=24,24,24
+front clothes_shop       kind=store label="Clothes"        wall=226,222,210 awning=120,40,90
+front barber             kind=row   sign=sign_barber       awning=60,96,170 name=real
+front tattoo             kind=row   sign=sign_tattoo       awning=30,30,30 name=real
+front gym                kind=row   label="Gym"            awning=40,40,44 name=real also=leisure=sports_centre|overture:taxonomy=fitness_studio
+front car_dealer         kind=store label="Cars"           wall=220,222,224 awning=30,60,120 name=real
+front bar_club           kind=row   label="Bar"            awning=90,30,30 name=real
+front fuel_station       kind=fuel  sign=sign_247          wall=232,232,226 awning=36,132,64
+
+canopy fuel_station model=cw2_garagecanopy small=cw_tscanopy01 pumps=petrolpumpnew pump_count=2
+
+# forecourt <service> [depth=<m>] [width=<m>] [drive=<m>]
+#   A drive-in business (the service's spot is reached by car): a paved pad in front of
+#   its garage door or shop front, depth out from the wall and width along it, and a
+#   driveway of the given width from the pad to the nearest drawn carriageway straight
+#   out, graded on slopes, with a kerb cut through the sidewalk; pad, driveway, canopy
+#   and pumps keep parked cars, trees, street furniture and forest stands off
+#   (saearth.generate.forecourts, docs/spikes/30). A fuel pick whose canopy does not
+#   fit gets its pumps alone on the pad.
+forecourt pay_n_spray  depth=10 width=12 drive=6
+forecourt mod_garage   depth=10 width=12 drive=6
+forecourt fuel_station depth=16 width=20 drive=7
+forecourt car_dealer   depth=10 width=16 drive=6
+
+# exterior <service> model=<stock model> marker=<stock door marker>
+#   A stock building of the service that stands in for the pick's building where the
+#   lot takes it (saearth.generate.business.place_exteriors). The build reads the
+#   model's stock placement and the stock door marker of that name beside it from the
+#   user's install: the marker gives the door, which goes on the pick's door facing
+#   the street. Tried in this order; only free-standing stock buildings are listed
+#   (the city ones are parts of larger blocks).
+exterior cluckin_bell       model=cluckinbell1_cn2 marker=FDCHICK
+exterior cluckin_bell       model=des_cluckin      marker=FDCHICK
+exterior ammu_nation        model=cunts_ammun      marker=AMMUN3
+exterior ammu_nation        model=desn2_ammun      marker=AMMUN3
+exterior well_stacked_pizza model=CE_pizza1        marker=FDPIZA

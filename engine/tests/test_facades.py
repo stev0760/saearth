@@ -319,3 +319,377 @@ def test_radar_building_colours() -> None:
     img = render_map(layers)
     mid = img.shape[0] // 2
     assert tuple(int(v) for v in img[mid, mid, :3]) == (10, 200, 30)
+
+
+def test_porch_deck_and_stoop_are_in_collision() -> None:
+    """A person stands on a generated porch, not in it (the owner's report 66)."""
+    house = _house("h1", 0, 12, 12, 8)
+    meshes, _, styles = _textured(house)
+    assert styles["h1"].porch and meshes.extras.get("porch", 0) > 0
+    col = next(iter(meshes.collision.values()))
+    # The footprint starts at y = 12; the porch deck stands 2.2 m in front of it.
+    front = col.positions[col.positions[:, 1] < 12.0 - 1.0]
+    assert front.shape[0] >= 8
+    assert (np.abs(front[:, 1] - (12.0 - 2.2)) < 0.05).any()  # the deck's front edge
+    # The porch roof collides too, 0.25 m out past the deck (docs/spikes/30).
+    assert front[:, 1].min() == pytest.approx(12.0 - 2.2 - 0.25, abs=0.05)
+
+
+def test_door_piece_marker_and_walk_share_one_door() -> None:
+    """The facade's door bay is centred on the door the markers use (spike 23)."""
+    from saearth.generate._doorpoint import door_point
+
+    house = _house("h1", 0, 12, 12, 8)
+    meshes, _, styles = _textured(house)
+    (spot,) = meshes.doors
+    found = door_point(house, styles["h1"].front)
+    assert found is not None
+    px, py, _, _ = found
+    assert (spot.x, spot.y) == pytest.approx((px, py), abs=0.05)
+    assert (spot.nx, spot.ny) == pytest.approx((0.0, -1.0))
+    assert spot.step in ("porch", "stoop", "none") and spot.step_top >= spot.floor
+    # The door piece's triangles are centred on that point along the wall.
+    tile = next(iter(meshes.tiles.values()))
+    names = {n: i for i, n in enumerate(meshes.look_names)}
+    door = next(n for n in names if n.startswith("f/sheet/door@"))
+    pos = tile.positions[tile.triangles[tile.face_looks == names[door]].ravel()]
+    assert (pos[:, 0].min() + pos[:, 0].max()) / 2 == pytest.approx(px, abs=0.05)
+
+
+def test_mapped_entrance_moves_the_door_to_its_wall() -> None:
+    import dataclasses
+
+    house = dataclasses.replace(_house("h1", 0, 12, 12, 8), entrance=(12.0, 15.0))
+    meshes, _, _ = _textured(house)
+    (spot,) = meshes.doors
+    assert spot.x == pytest.approx(12.0, abs=0.05) and spot.y == pytest.approx(15.0, abs=1.6)
+    assert (spot.nx, spot.ny) == pytest.approx((1.0, 0.0))
+
+
+def test_pitched_roof_collides_as_its_slopes() -> None:
+    """Every roof is walkable (docs/spikes/30): a pitched roof's collision follows its
+    slopes up to the ridge, not a flat lid at the eaves."""
+    house = _house("h1", 0, 12, 12, 8)
+    meshes, _, _ = _textured(house)
+    (st,) = meshes.standing
+    col = next(iter(meshes.collision.values()))
+    tri = col.positions[col.triangles]
+    assert tri[:, :, 2].max() == pytest.approx(st.top_z, abs=1e-6)
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    sloped = (np.abs(n[:, 2]) > 0.2) & (np.abs(n[:, 2]) < 0.98)
+    assert sloped.sum() >= 4  # two roof planes, two triangles each
+    # No flat lid at the eaves any more.
+    flat_at_eaves = (np.abs(n[:, 2]) > 0.999) & (np.abs(tri[:, :, 2] - st.eave_z) < 1e-6).all(
+        axis=1
+    )
+    assert not flat_at_eaves.any()
+
+
+def test_pitched_roof_collision_shapes() -> None:
+    rect = np.array([[-5.0, -3.0], [5.0, -3.0], [5.0, 3.0], [-5.0, 3.0]])
+    axis = np.array([1.0, 0.0])
+    for form in ("gabled", "hipped"):
+        pos, tri = gb.pitched_roof_collision(rect, axis, 5.0, 3.0, form, 3.0, 5.0, 0.4)
+        assert tri.shape[0] == 6
+        assert pos[:, 2].max() == pytest.approx(5.0)
+        assert pos[:, 2].min() < 3.0  # the eaves overhang drops below the eaves line
+
+
+def test_door_far_above_the_street_moves_down_its_wall() -> None:
+    """A door more than ``door_move_rise_m`` over the ground outside moves down its
+    wall to that ground and needs no stair (docs/spikes/30)."""
+    house = _house("h1", 0, 12, 12, 8)
+    decided = gb.decide_heights([house]).buildings
+    roofed = gb.decide_roofs(decided, rules=roof_rules(PRESET)).buildings
+    fronts = bc.road_fronts(roofed, _graph())
+    styles = choose_styles(roofed, PRESET, fronts, bc.attached_groups(roofed))
+    keys = needed_keys(
+        {b.id: b for b in roofed}, styles, {b.id: gb.ground_band_m(b) for b in roofed}
+    )
+    looks, _ = build_facade_looks(PRESET, TABLE, images(), keys)
+    axis = np.arange(481) * 12.5 - 3000.0
+    _, gy = np.meshgrid(axis, axis)
+    grid = (100.0 + 0.6 * gy).astype(np.float32)  # rises 0.6 m per metre northwards
+    plain = gb.build_building_meshes(
+        roofed, grid, 12.5, (-3000.0, -3000.0), styles=styles, looks=looks
+    )
+    moved = gb.build_building_meshes(
+        roofed, grid, 12.5, (-3000.0, -3000.0), styles=styles, looks=looks, door_move_rise_m=3.0
+    )
+    (d0,) = plain.doors
+    (d1,) = moved.doors
+    assert not plain.moved_doors and moved.moved_doors[0][0] == "h1"
+    assert d0.floor - d1.floor > 3.0
+    assert d1.step_top == pytest.approx(d1.floor) and d1.step == "none"
+    assert d1.floor == pytest.approx(100.0 + 0.6 * (d1.y - 1.0), abs=0.2)
+
+
+def test_a_long_shopfront_is_a_row_of_shop_units() -> None:
+    # The 198 m wall of the shopping centre (docs/spikes/38): a shop door piece every
+    # SHOP_UNIT_M, counted from the real door; short fronts keep their one door.
+    from saearth.generate._facademesh import SHOP_UNIT_M, _edge_slots
+
+    slots = _edge_slots(40, "shop", True, True, 10, 3.0)
+    doors = [j for j, k in enumerate(slots) if k == "shopdoor"]
+    step = round(SHOP_UNIT_M / 3.0)
+    assert 10 in doors and all((j - 10) % step == 0 for j in doors)
+    assert len(doors) == len(range(10 % step, 40, step))
+    assert _edge_slots(5, "shop", True, True, 2, 3.0).count("shopdoor") == 1
+    # A front whose door is on another wall still gets its units.
+    assert _edge_slots(40, "shop", True, False, 0, 3.0).count("shopdoor") >= 9
+    # Houses are untouched.
+    assert _edge_slots(40, "door", True, True, 10, 3.0).count("door") == 1
+
+
+# --- lit shop-window panes (docs/spikes/47-play-test-fixes.md, reports 100-103) -------
+
+GLASS_TABLE = parse_look_table(
+    """
+wall_a texture=wa txd=t metres=2
+win texture=wi txd=t metres=1 height=1.5
+door texture=do txd=t metres=1 height=2
+shop texture=sh txd=t metres=1.2 height=3 glass=0.25,0.25,0.75,0.75
+roof_a texture=ra txd=t metres=2
+flat_a texture=fa txd=t metres=6 tint=120,120,120
+conc texture=co txd=t metres=3
+"""
+)
+GLASS_PRESET = parse_building_preset(
+    """
+region t
+defaults foundation=conc soffit=wall_a chimney=wall_a porch=wall_a dock=conc canopy=conc
+defaults spire=roof_a
+facade comp window=win wall=wall_a door=door shop=shop bay=3 sill=0.9
+class commercial facades=comp flat=flat_a front=shop parapet=0.9
+class default facades=comp flat=flat_a
+"""
+)
+
+
+def _glass_images() -> dict[str, np.ndarray]:
+    out = images()
+    shop = solid((200, 200, 180), 64, 32)
+    shop[16:48, 8:24, :3] = (30, 30, 30)  # the glass: the middle half each way
+    out["shop"] = shop
+    return out
+
+
+def test_look_table_reads_the_glass_pane() -> None:
+    from saearth.catalog.looks import LookTableError
+
+    assert GLASS_TABLE["shop"].glass == (0.25, 0.25, 0.75, 0.75)
+    assert GLASS_TABLE["win"].glass is None
+    for bad in ("0.5,0.2,0.4,0.8", "0.1,0.2,0.3", "0,0,1,1.2", "a,b,c,d"):
+        with pytest.raises(LookTableError):
+            parse_look_table(f"shop texture=sh txd=t metres=1 glass={bad}")
+
+
+def test_shop_bay_panes_sit_on_the_composed_glass() -> None:
+    keys = {"f/comp/shop@3.0", "p/pane"}
+    looks, tex = build_facade_looks(GLASS_PRESET, GLASS_TABLE, _glass_images(), keys)
+    spec = looks["f/comp/shop@3.0"]
+    assert len(spec.panes) == 2  # two 1.2 m pieces fit a 3 m bay
+    img = next(t.rgba for t in tex if t.name == spec.texture)
+    assert img is not None
+    h, w = img.shape[:2]
+    for u0, v0, u1, v1 in spec.panes:
+        assert 0 <= u0 < u1 <= 1 and 0 <= v0 < v1 <= 1
+        cut = img[round(v0 * h) + 2 : round(v1 * h) - 2, round(u0 * w) + 2 : round(u1 * w) - 2]
+        assert cut.size and (cut[..., :3] < 80).all()  # all glass (resampled), no frame
+        above = img[round(v0 * h) - 6, round((u0 + u1) / 2 * w), :3]
+        assert (above > 150).all()  # the frame just above the pane
+    assert spec.glass == pytest.approx((35.0, 35.0, 35.0), abs=10)
+    pane = looks["p/pane"]
+    flat = next(t.rgba for t in tex if t.name == pane.texture)
+    assert flat is not None and (flat[..., :3] == 128).all()
+    assert (
+        "p/pane" not in needed_stock_looks(GLASS_PRESET, keys)
+        and needed_stock_looks(GLASS_PRESET, {"p/pane"}) == set()
+    )
+    # A shop piece without a known pane: no panes.
+    looks2, _ = build_facade_looks(PRESET, TABLE, images(), {"f/comp/shop@3.0"})
+    assert looks2["f/comp/shop@3.0"].panes == ()
+
+
+def test_lit_panes_are_a_seeded_share_in_front_of_the_glass() -> None:
+    from saearth.generate._facademesh import PANE_OUT_M
+    from saearth.generate.nightlook import PANE_LIT_SHARE
+
+    def build() -> tuple[gb.BuildingMeshes, Any]:
+        # A long shop block on the street: 15 bays of 3 m.
+        b = _house("shops", -22.5, 6, 45, 12, cls="commercial")
+        decided = gb.decide_heights([b]).buildings
+        roofed = gb.decide_roofs(decided, rules=roof_rules(GLASS_PRESET)).buildings
+        fronts = bc.road_fronts(roofed, _graph())
+        styles = choose_styles(roofed, GLASS_PRESET, fronts, bc.attached_groups(roofed))
+        keys = needed_keys(
+            {x.id: x for x in roofed}, styles, {x.id: gb.ground_band_m(x) for x in roofed}
+        )
+        assert "p/pane" in keys
+        looks, _ = build_facade_looks(GLASS_PRESET, GLASS_TABLE, _glass_images(), keys)
+        grid = np.full((481, 481), 100.0, dtype=np.float32)
+        m = gb.build_building_meshes(
+            roofed, grid, 12.5, (-3000.0, -3000.0), styles=styles, looks=looks
+        )
+        return m, looks
+
+    meshes, _looks = build()
+    tile = next(iter(meshes.tiles.values()))
+    idx = {n: i for i, n in enumerate(meshes.look_names)}
+    pane_tris = tile.triangles[tile.face_looks == idx["p/pane"]]
+    shop_key = next(n for n in meshes.look_names if n.startswith("f/comp/shop@"))
+    shop_tris = tile.triangles[tile.face_looks == idx[shop_key]]
+    n_panes = len(pane_tris) // 2
+    n_slots = 2 * 15  # two panes a bay; a few bays are the shop door
+    assert 0.2 * n_slots <= n_panes <= 0.8 * n_slots
+    assert abs(n_panes / n_slots - PANE_LIT_SHARE) < 0.3
+    assert meshes.extras.get("panes", 0) == 2 * n_panes
+    # In front of the shop wall (the street side faces -y, y = 6), within the band.
+    pv = tile.positions[np.unique(pane_tris)]
+    sv = tile.positions[np.unique(shop_tris)]
+    front = sv[:, 1].min()
+    assert np.allclose(pv[:, 1], front - PANE_OUT_M, atol=1e-6)
+    assert pv[:, 2].min() > sv[:, 2].min() and pv[:, 2].max() < sv[:, 2].max()
+    # By day a pane shows the glass's dark colour: darker than the wall around it.
+    assert tile.colors is not None
+    assert tile.colors[np.unique(pane_tris), :3].max() < tile.colors[np.unique(shop_tris), :3].min()
+    # The same panes every build (rule 8).
+    again, _ = build()
+    t2 = next(iter(again.tiles.values()))
+    assert np.array_equal(t2.positions, tile.positions)
+
+
+def test_look_table_reads_several_glass_panes() -> None:
+    # Spike 47 follow-up: a wall sheet with two windows lists both panes.
+    from saearth.catalog.looks import LookTableError
+
+    t = parse_look_table("sheet texture=s txd=t metres=4 glass=0.1,0.2,0.3,0.6/0.6,0.2,0.8,0.6")
+    assert t["sheet"].glasses == ((0.1, 0.2, 0.3, 0.6), (0.6, 0.2, 0.8, 0.6))
+    assert t["sheet"].glass == (0.1, 0.2, 0.3, 0.6)
+    assert GLASS_TABLE["win"].glasses == ()
+    with pytest.raises(LookTableError):
+        parse_look_table("sheet texture=s txd=t metres=4 glass=0.1,0.2,0.3,0.6/0.9,0.2,0.8")
+
+
+WINDOW_TABLE = parse_look_table(
+    """
+wall_a texture=wa txd=t metres=2
+win texture=wi txd=t metres=1 height=1.5 glass=0.25,0.25,0.75,0.75
+door texture=do txd=t metres=1 height=2
+shop texture=sh txd=t metres=1.2 height=3 glass=0.25,0.25,0.75,0.75
+roof_a texture=ra txd=t metres=2
+flat_a texture=fa txd=t metres=6 tint=120,120,120
+conc texture=co txd=t metres=3
+"""
+)
+
+
+def _window_images() -> dict[str, np.ndarray]:
+    out = _glass_images()
+    win = solid((220, 220, 220), 48, 32)
+    win[12:36, 8:24, :3] = (25, 25, 30)  # the glass: the middle half each way
+    out["win"] = win
+    return out
+
+
+def test_lit_windows_are_a_few_panes_on_the_street_walls() -> None:
+    """Spike 47 follow-up: houses and upper storeys light a few window panes at night,
+    seeded per building (some dark, some with one to three), on the walls facing the
+    street, never a wall or a door; by day the pane quad is as dark as the glass."""
+    from saearth.generate._facademesh import PANE_OUT_M
+    from saearth.generate.facades import WINDOW_KEY
+    from saearth.generate.nightlook import window_count
+
+    def build() -> tuple[gb.BuildingMeshes, tuple[Building, ...]]:
+        # 40 two-storey houses in a row on the north side of the street (y = 0).
+        bs = [_house(f"h{i}", -200.0 + i * 10.0, 8.0, 8.0, 9.0, levels=2.0) for i in range(40)]
+        decided = gb.decide_heights(bs).buildings
+        roofed = gb.decide_roofs(decided, rules=roof_rules(GLASS_PRESET)).buildings
+        fronts = bc.road_fronts(roofed, _graph())
+        styles = choose_styles(roofed, GLASS_PRESET, fronts, bc.attached_groups(roofed))
+        keys = needed_keys(
+            {x.id: x for x in roofed}, styles, {x.id: gb.ground_band_m(x) for x in roofed}
+        )
+        assert WINDOW_KEY in keys
+        looks, _ = build_facade_looks(GLASS_PRESET, WINDOW_TABLE, _window_images(), keys)
+        assert looks["f/comp/upper"].panes  # the window piece's glass on a storey
+        grid = np.full((481, 481), 100.0, dtype=np.float32)
+        m = gb.build_building_meshes(
+            roofed, grid, 12.5, (-3000.0, -3000.0), styles=styles, looks=looks
+        )
+        return m, roofed
+
+    meshes, roofed = build()
+    idx = {n: i for i, n in enumerate(meshes.look_names)}
+    pos = []
+    for tile in meshes.tiles.values():
+        tris = tile.triangles[tile.face_looks == idx[WINDOW_KEY]]
+        pos.append(tile.positions[tris].reshape(-1, 3))
+        if len(tris):
+            assert tile.colors is not None
+            assert tile.colors[np.unique(tris), :3].max() < 60  # dark glass by day
+    pts = np.concatenate(pos)
+    # Every lit pane is on a street wall (the south walls at y = 8), just in front of it.
+    assert np.allclose(pts[:, 1], 8.0 - PANE_OUT_M, atol=1e-6)
+    lit_by_house = {b.id: 0 for b in roofed}
+    for q in pts.reshape(-1, 6, 3):
+        x = float(q[:, 0].mean())
+        lit_by_house[f"h{int((x + 200.0) // 10.0)}"] += 1
+    counts = list(lit_by_house.values())
+    dark = sum(1 for c in counts if c == 0)
+    assert 8 <= dark <= 32  # some houses are dark, most have a window or more
+    assert max(counts) <= 6
+    expected = sum(window_count(b.id, "house") for b in roofed)
+    assert 0.4 * expected <= sum(counts) <= 1.6 * expected
+    # The same windows every build (rule 8).
+    again, _ = build()
+    assert sum(len(t.triangles) for t in again.tiles.values()) == sum(
+        len(t.triangles) for t in meshes.tiles.values()
+    )
+
+
+def test_pane_looks_go_on_the_building_atlas() -> None:
+    # Spike 47 follow-up: the flat pane looks join the atlas pages, so lit windows add no
+    # material of their own to a tile.
+    from saearth.build.glue.atlasglue import candidates
+    from saearth.generate.facades import WINDOW_KEY
+
+    keys = {"f/comp/shop@3.0", "f/comp/upper", "p/pane", WINDOW_KEY}
+    looks, _ = build_facade_looks(GLASS_PRESET, WINDOW_TABLE, _window_images(), keys)
+    names = candidates(looks, [])
+    assert looks["p/pane"].texture in names and looks[WINDOW_KEY].texture in names
+    assert looks["f/comp/shop@3.0"].texture in names
+
+
+def test_a_stock_stand_in_gets_a_textured_foundation_skirt() -> None:
+    """A replaced footprint draws nothing of its own but a foundation strip where the
+    stock model's floor stands over the ground (docs/spikes/54)."""
+    from saearth.generate import standin_pad
+
+    house = _house("h1", 0, 12, 12, 8)
+    decided = gb.decide_heights([house]).buildings
+    roofed = gb.decide_roofs(decided, rules=roof_rules(PRESET)).buildings
+    fronts = bc.road_fronts(roofed, _graph())
+    styles = choose_styles(roofed, PRESET, fronts, bc.attached_groups(roofed))
+    keys = needed_keys(
+        {b.id: b for b in roofed}, styles, {b.id: gb.ground_band_m(b) for b in roofed}
+    )
+    looks, _ = build_facade_looks(PRESET, TABLE, images(), keys)
+    grid = np.full((481, 481), 100.0, dtype=np.float32)
+    ring = np.array([[0.0, 12.0], [12.0, 12.0], [12.0, 20.0], [0.0, 20.0]])
+    meshes = gb.build_building_meshes(
+        roofed,
+        grid,
+        12.5,
+        (-3000.0, -3000.0),
+        styles=styles,
+        looks=looks,
+        replaced=frozenset({"h1"}),
+        skirts={"h1": (ring, 101.0)},
+    )
+    tile = next(iter(meshes.tiles.values()))
+    assert tile.face_looks is not None
+    assert set(meshes.look_names[int(i)] for i in tile.face_looks) == {"x/foundation"}
+    assert meshes.extras.get("skirt", 0) == tile.triangle_count
+    assert tile.positions[:, 2].min() == pytest.approx(100.0 - standin_pad.SKIRT_DEPTH_M)

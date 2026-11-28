@@ -5,7 +5,9 @@ Two cases:
 - The spot is in a building that has a street front (``saearth.generate.building_class.
   road_fronts``, the same front the facade stage puts the shopfront or door on): the door
   is where a ray from the centroid towards the street leaves the outline, pushed
-  ``DOOR_OUT_M`` outside it, and faces along that ray.
+  ``DOOR_OUT_M`` outside it, and faces along that ray; a building with a mapped
+  entrance has its door there instead, facing out of that wall
+  (``_doorpoint.door_point``, the rule the facade's door piece follows too).
 - Otherwise (a place without a building, or a building without a front): the nearest
   street within ``FRONT_REACH_M`` of the spot, by the same street filter as the fronts;
   the door is the spot itself, facing that street.
@@ -25,6 +27,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate._doorpoint import door_point
 from saearth.generate.building_class import FRONT_REACH_M, FRONT_SKIP, Front
 from saearth.model.buildings import Building, point_in_ring
 from saearth.model.roadgraph import RoadEdge, RoadGraph
@@ -146,17 +149,12 @@ def _nearest_on_ring(x: float, y: float, ring: F64) -> tuple[float, float]:
 
 
 def door_for_building(b: Building, front: Front, streets: StreetIndex) -> Door:
-    """The door of a building on its street front (see the module docstring)."""
-    cx, cy = b.centroid
-    ux, uy = front.direction
-    ring = np.asarray(b.outer, dtype=np.float64)
-    t = _ray_exit(cx, cy, ux, uy, ring) if point_in_ring(cx, cy, ring) else None
-    if t is not None:
-        px, py = cx + ux * t, cy + uy * t
-    else:
-        # Concave outline (the centroid lies outside it): the outline point nearest the
-        # street side, along the front direction.
-        px, py = _nearest_on_ring(cx + ux * FRONT_REACH_M, cy + uy * FRONT_REACH_M, ring)
+    """The door of a building on its street front, or at its mapped entrance (see the
+    module docstring and ``_doorpoint.door_point``, the rule the facade's door piece
+    follows too)."""
+    found = door_point(b, front.direction)
+    assert found is not None  # a front is given
+    px, py, ux, uy = found
     dx, dy = px + ux * DOOR_OUT_M, py + uy * DOOR_OUT_M
     edge = streets.by_id.get(front.edge_id)
     near = streets.nearest(dx, dy, FRONT_REACH_M * 2)

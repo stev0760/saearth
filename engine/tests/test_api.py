@@ -70,7 +70,15 @@ def test_bound_function_hides_the_context(ctx: EngineContext) -> None:
     import inspect
 
     bound = REGISTRY.get("create_map").bind(ctx)
-    assert list(inspect.signature(bound).parameters) == ["name", "lat", "lon", "core_km", "ring_km"]
+    assert list(inspect.signature(bound).parameters) == [
+        "name",
+        "lat",
+        "lon",
+        "core_km",
+        "ring_km",
+        "weather_profile",
+        "weather_mix",
+    ]
     assert bound(name="Denver, CO", lat=39.7392, lon=-104.9903)["map_id"] == "denver-co"
 
 

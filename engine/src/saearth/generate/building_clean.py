@@ -49,6 +49,7 @@ from saearth.generate.water import WaterBuild
 from saearth.model.buildings import (
     Building,
     BuildingSet,
+    DroppedShape,
     oriented,
     points_in_rings,
     ring_centroid,
@@ -381,11 +382,23 @@ def clean_machine_footprints(
         f"machine footprints: {squared} squared, {simplified} thinned, {len(all_dropped)} "
         f"dropped, {attached} marked attached",
     )
+    by_id = {b.id: b for b in bset.buildings}
+    where = dict(bset.dropped_where)
+    for bid, _why in all_dropped:
+        src = by_id.get(bid)
+        if src is not None:
+            where[bid] = DroppedShape(
+                round(float(src.centroid[0]), 2),
+                round(float(src.centroid[1]), 2),
+                round(float(src.area_m2), 1),
+                bool(src.machine),
+            )
     out_set = BuildingSet(
         tuple(final),
         bset.campuses,
         tuple(sorted((*bset.dropped, *all_dropped))),
         bset.repaired,
         notes,
+        {k: where[k] for k in sorted(where)},
     )
     return CleanResult(out_set, squared, simplified, all_dropped, attached)

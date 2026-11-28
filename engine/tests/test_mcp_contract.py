@@ -36,25 +36,91 @@ async def test_client_can_create_and_list_a_map(tmp_path: Path) -> None:
 
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         assert sorted(tools) == [
+            "activate_map",
+            "add_mission",
+            "add_name_sign",
+            "add_pickup_spot",
+            "add_pinned_place",
             "add_service_spot",
             "apply_finding_fix",
+            "build_base_archive",
+            "build_map",
+            "check_build",
+            "check_pin_name",
+            "choose_pickup_spot",
             "choose_service_spot",
+            "clear_pickup_choice",
             "clear_service_choice",
+            "compile_mission_dry_run",
             "create_map",
+            "create_work_copy",
+            "deactivate_map",
+            "describe_data_sources",
+            "edit_building",
+            "edit_buildings",
+            "edit_contact",
+            "edit_mission",
+            "edit_name_sign",
+            "edit_road",
+            "fetch_map_data",
+            "find_game_folders",
+            "get_build_status",
             "get_finding",
             "get_map_shapes",
+            "get_map_weather",
+            "get_pickup_selection",
             "get_service_selection",
+            "get_setup_status",
             "get_world_map",
+            "install_asi_loader",
+            "install_map",
+            "install_modloader",
+            "install_runtime_plugin",
+            "list_building_looks",
+            "list_contacts",
             "list_findings",
+            "list_installed_maps",
             "list_map_markers",
             "list_maps",
+            "list_missions",
+            "list_name_signs",
+            "list_pickup_candidates",
+            "list_pickup_kinds",
+            "list_pinned_places",
             "list_service_candidates",
             "list_services",
+            "list_story_places",
+            "list_weather_profiles",
+            "move_pickup_spot",
+            "move_pinned_place",
             "move_service_spot",
             "open_map",
+            "read_runtime_log",
+            "remove_building",
+            "remove_kit_item",
+            "remove_mission",
+            "remove_name_sign",
+            "remove_pinned_place",
+            "remove_prop",
+            "remove_road",
+            "rename_map",
+            "rename_pinned_place",
             "review_finding",
+            "scan_pickup_spots",
             "scan_service_spots",
+            "scan_story_places",
+            "search_places",
+            "set_build_switches",
+            "set_game_folder",
+            "set_map_weather",
+            "set_work_copy",
+            "suggest_weather",
+            "validate_mission",
         ]
+        for name in ("search_places", "fetch_map_data"):
+            hint = tools[name].annotations
+            assert hint is not None
+            assert hint.open_world_hint is True
 
         for name in ("list_maps", "open_map", "list_findings", "get_finding"):
             annotations = tools[name].annotations
@@ -67,7 +133,15 @@ async def test_client_can_create_and_list_a_map(tmp_path: Path) -> None:
         assert create.open_world_hint is False
 
         schema = tools["create_map"].input_schema
-        assert sorted(schema["properties"]) == ["core_km", "lat", "lon", "name", "ring_km"]
+        assert sorted(schema["properties"]) == [
+            "core_km",
+            "lat",
+            "lon",
+            "name",
+            "ring_km",
+            "weather_mix",
+            "weather_profile",
+        ]
         assert sorted(schema["required"]) == ["lat", "lon", "name"]
         assert "ctx" not in schema["properties"]
 
@@ -97,14 +171,37 @@ async def test_read_only_mode_hides_writing_tools(tmp_path: Path) -> None:
     async with Client(server(tmp_path / "library", "--read-only")) as client:
         names = sorted(tool.name for tool in (await client.list_tools()).tools)
         assert names == [
+            "check_build",
+            "check_pin_name",
+            "compile_mission_dry_run",
+            "describe_data_sources",
+            "find_game_folders",
+            "get_build_status",
             "get_finding",
+            "get_map_weather",
+            "get_pickup_selection",
             "get_service_selection",
+            "get_setup_status",
+            "list_building_looks",
+            "list_contacts",
             "list_findings",
+            "list_installed_maps",
             "list_map_markers",
             "list_maps",
+            "list_missions",
+            "list_name_signs",
+            "list_pickup_candidates",
+            "list_pickup_kinds",
+            "list_pinned_places",
             "list_service_candidates",
             "list_services",
+            "list_story_places",
+            "list_weather_profiles",
             "open_map",
+            "read_runtime_log",
+            "search_places",
+            "suggest_weather",
+            "validate_mission",
         ]
 
 

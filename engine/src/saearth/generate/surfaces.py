@@ -23,7 +23,9 @@ Priority, highest first (``classify_surfaces``):
 5. ``ROCK``: slope of at least ``ROCK_SLOPE_DEG``.
 6. ``WOOD`` / ``WOOD_EDGE``: mean forest weight of the corners (``forest_weight`` of
    the props stage) at least ``WOOD_WEIGHT`` / ``WOOD_EDGE_WEIGHT``.
-7. ``SCRUB``, ``PARK_GRASS`` (parks, cemeteries, sport grounds, mapped grass),
+7. Farmland (``FIELD_1`` .. ``FIELD_6``, ``saearth.generate.farmland``): crop fields,
+   pasture, meadow and orchards, one slot per look of the biome's field table.
+8. ``SCRUB``, ``PARK_GRASS`` (parks, cemeteries, sport grounds, mapped grass),
    ``URBAN_GRASS`` (residential, commercial and industrial land, and cells near
    buildings), then ``FIELD`` for everything else.
 
@@ -70,6 +72,32 @@ class Surface(IntEnum):
     TRACK = 12
     BUILDING = 13
     RAIL = 14
+    STAIRS = 15
+    FIELD_1 = 16
+    FIELD_2 = 17
+    FIELD_3 = 18
+    FIELD_4 = 19
+    FIELD_5 = 20
+    FIELD_6 = 21
+    FIELD_7 = 22
+    FIELD_8 = 23
+
+
+FIELD_SLOTS: tuple[Surface, ...] = (
+    Surface.FIELD_1,
+    Surface.FIELD_2,
+    Surface.FIELD_3,
+    Surface.FIELD_4,
+    Surface.FIELD_5,
+    Surface.FIELD_6,
+    Surface.FIELD_7,
+    Surface.FIELD_8,
+)
+"""Farmland and land-cover ground (``saearth.generate.farmland``,
+``build.glue.farmglue.cells``): one slot per (look, SA surface) pair of the map's biome
+field and cover tables (``saearth.generate.biome``). Their look and SA id come
+from that table (``ground_look_table``, ``SurfaceGrid.overrides``); the defaults below
+only stand in when no biome says otherwise."""
 
 
 @dataclass(frozen=True)
@@ -99,6 +127,13 @@ SA_SURFACES: Mapping[Surface, SaSurface] = {
     Surface.TRACK: SaSurface(27, "DIRTTRACK", "unpaved road, no scatter"),
     Surface.BUILDING: SaSurface(0, "DEFAULT", "unchanged for buildings"),
     Surface.RAIL: SaSurface(178, "RAILTRACK", "stock rail track: road grip, no scatter"),
+    Surface.STAIRS: SaSurface(
+        161, "STAIRSSTONE", "the ramp over a flight of steps, as stock stone stairs collide"
+    ),
+    **{
+        slot: SaSurface(10, "GRASS_MEDIUM_LUSH", "farmland slot; the biome sets the real id")
+        for slot in FIELD_SLOTS
+    },
 }
 """The one table from surface class to SA surface id."""
 
@@ -153,17 +188,31 @@ class GroundLayers:
     urban: B | None = None
     rail: B | None = None
     """Per cell: under a railway bed."""
+    fields: NDArray[np.uint8] | None = None
+    """Per cell: a ``FIELD_SLOTS`` code where farmland lies (``farmland.field_cells``),
+    ``NO_FIELD`` elsewhere. Fields win over the open-ground, lawn, park and scrub
+    classes and lose to everything from woods up."""
+
+
+NO_FIELD = 255
+"""``GroundLayers.fields`` value of a cell with no farmland."""
 
 
 @dataclass(frozen=True, eq=False)
 class SurfaceGrid:
     classes: NDArray[np.uint8]
     """``Surface`` code per cell, shape (rows - 1, cols - 1) of the node grid."""
+    overrides: tuple[tuple[int, int], ...] = ()
+    """(``Surface`` code, SA id) pairs that replace ``SA_SURFACES`` for this map: the
+    biome's ground and field surfaces (``saearth.generate.biome``). Empty: the stock
+    table, as every map before biomes."""
 
     def sa_ids(self) -> NDArray[np.uint8]:
         table = np.zeros(max(Surface) + 1, dtype=np.uint8)
         for surface, info in SA_SURFACES.items():
             table[surface] = info.id
+        for code, sa in self.overrides:
+            table[code] = sa
         out: NDArray[np.uint8] = table[self.classes]
         return out
 
@@ -230,6 +279,11 @@ def classify_surfaces(
     put(cell_mask(layers.urban), Surface.URBAN_GRASS)
     put(cell_mask(layers.park), Surface.PARK_GRASS)
     put(cell_mask(layers.scrub), Surface.SCRUB)
+    if layers.fields is not None:
+        if layers.fields.shape != shape:
+            raise ValueError(f"field layer has shape {layers.fields.shape}, expected {shape}")
+        here = layers.fields != NO_FIELD
+        classes[here] = layers.fields[here]
     if layers.forest is not None:
         if layers.forest.shape != h.shape:
             raise ValueError(f"forest weight has shape {layers.forest.shape}, expected {h.shape}")
@@ -374,13 +428,21 @@ def ground_layers(
     paved_rings: Iterable[Sequence[F64]] = (),
     yards: bool = False,
     rail_lines: Iterable[tuple[F64, float]] = (),
+    walk_lines: Iterable[tuple[F64, float]] = (),
+    fields: NDArray[np.uint8] | None = None,
 ) -> GroundLayers:
     """Layers for ``classify_surfaces`` from the stages' outputs. ``shape`` is the node
     grid's; ``origin`` is node (0, 0). Any input may be missing. ``paved_rings`` are
     more paved ground (airfield strips and aprons, ``airfield.paved_rings``). ``yards``
     paves the ground around buildings in commercial and industrial land.
     ``rail_lines`` are railway beds as (centre line, half width): cells they touch get
-    the ``RAIL`` class (stock ``RAILTRACK``: no grass is scattered through the bed)."""
+    the ``RAIL`` class (stock ``RAILTRACK``: no grass is scattered through the bed).
+    ``walk_lines`` are drawn walks and steps lying on the terrain (centre line, half
+    width, ``saearth.generate.streetscape``): cells they touch join the road layer
+    (``UNDER_ROAD``: no grass through the paving; drawn as the ground they lie on).
+    ``fields``: farmland slot codes per cell (``farmland.field_cells``); cells in
+    residential, commercial or industrial land use and the cells of buildings and
+    those next to them (one cell) are left out, so a farmhouse keeps its yard."""
     cells = (shape[0] - 1, shape[1] - 1)
     buildings = ring_cells(building_rings, origin, spacing, cells)
     paved = buildings | ring_cells(paved_rings, origin, spacing, cells)
@@ -395,8 +457,21 @@ def ground_layers(
         scrub = area_cells(features, ("scrub",), origin, spacing, cells)
         park = area_cells(features, PARK_KINDS, origin, spacing, cells)
     road = road_cells(graph, origin, spacing, cells) if graph is not None else None
+    walk_list = list(walk_lines)
+    if walk_list:
+        walks = line_cells(walk_list, origin, spacing, cells)
+        road = walks if road is None else road | walks
     rail_list = list(rail_lines)
     rail = line_cells(rail_list, origin, spacing, cells) if rail_list else None
+    field_layer = None
+    if fields is not None:
+        if fields.shape != cells:
+            raise ValueError(f"field layer has shape {fields.shape}, expected {cells}")
+        field_layer = np.asarray(fields, dtype=np.uint8).copy()
+        clear = _dilate(buildings, 1)
+        if features is not None:
+            clear |= area_cells(features, URBAN_KINDS, origin, spacing, cells)
+        field_layer[clear] = NO_FIELD
     return GroundLayers(
         forest=forest,
         bed=bed,
@@ -406,6 +481,7 @@ def ground_layers(
         park=park,
         urban=urban,
         rail=rail,
+        fields=field_layer,
     )
 
 

@@ -1,0 +1,65 @@
+# Weather profiles: how often each kind of weather comes round on a map, and which
+# profile a place gets by default from its climate class. Format and rules: README.md
+# in this folder. Read by saearth.model.weather. Names and numbers only; no game data.
+#
+# GTA first, not realism: every profile keeps plenty of sunny days (the stock game is
+# sunny most of the time). The shares are relative weights; the reader scales them to
+# sum to 1. They are an estimate per climate family, not measured cloud or rain days.
+#
+# Kinds: sunny, cloudy, rain, fog, storm (thunderstorm), sandstorm (dry places only).
+
+# --- profiles, in the order the app shows them -----------------------------------------
+profile temperate     label="Temperate"     sunny=50 cloudy=28 rain=14 fog=5  storm=3  note="Warm summers, rain in every season: Cfa, Cfb inland, Cwb."
+profile maritime      label="Maritime"      sunny=32 cloudy=36 rain=22 fog=8  storm=2  note="By a cool sea: often grey, frequent showers. Cfb near the coast, Cfc."
+profile mediterranean label="Mediterranean" sunny=72 cloudy=13 rain=7  fog=6  storm=2  note="Long dry sunny summers, a rainy winter. Cs."
+profile continental   label="Continental"   sunny=52 cloudy=22 rain=13 fog=5  storm=8  note="Warm summers with thunderstorms, cold winters. Dfa, Dfb, Dwa, Dwb, Dsa, Dsb."
+profile northern      label="Northern"      sunny=36 cloudy=34 rain=14 fog=14 storm=2  note="Short summers, much cloud and mist. Dfc, Dfd, Dwc, Dwd, Dsc, Dsd, ET, EF."
+profile semi_arid     label="Semi-arid"     sunny=70 cloudy=14 rain=6  fog=2  storm=5  sandstorm=3  note="Dry grassland and steppe. BSh, BSk."
+profile desert        label="Desert"        sunny=82 cloudy=6  rain=2  fog=0  storm=2  sandstorm=8  note="Hot or cold desert: dust instead of rain. BWh, BWk."
+profile tropical      label="Tropical"      sunny=44 cloudy=20 rain=22 fog=2  storm=12 note="Hot and humid, heavy showers and thunderstorms. Af, Am, Aw, Cwa."
+profile always_sunny  label="Always sunny"  sunny=1  note="No other weather, like a test run."
+
+# --- default profile by Koeppen-Geiger class (Beck et al. 2023, see README.md) ----------
+# climate <class> <profile> [coast=<profile>]: coast= is used instead when the open sea
+# is within coast_km of the place (the grid's sea cells; lakes count as land).
+coast_km 30
+climate Af  tropical
+climate Am  tropical
+climate Aw  tropical
+climate BWh desert
+climate BWk desert
+climate BSh semi_arid
+climate BSk semi_arid
+climate Csa mediterranean
+climate Csb mediterranean
+climate Csc mediterranean
+climate Cwa tropical
+climate Cwb temperate
+climate Cwc temperate
+climate Cfa temperate
+climate Cfb temperate coast=maritime
+climate Cfc maritime
+climate Dsa continental
+climate Dsb continental
+climate Dsc northern
+climate Dsd northern
+climate Dwa continental
+climate Dwb continental
+climate Dwc northern
+climate Dwd northern
+climate Dfa continental
+climate Dfb continental
+climate Dfc northern
+climate Dfd northern
+climate ET  northern
+climate EF  northern
+
+# --- when the grid has no land near the place (open sea, a small island) --------------
+# fallback <largest |latitude|> <profile>, first match wins; a place at or above
+# highland_m metres (when its elevation is known) is "northern" instead.
+land_search_km 50
+highland_m 2500
+fallback 23.5 tropical
+fallback 40 mediterranean
+fallback 60 maritime
+fallback 90 northern

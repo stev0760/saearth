@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
 BUILD = PLUGIN / "build"
-SOURCES = [PLUGIN / "src" / "main.cpp"]
+SOURCES = sorted((PLUGIN / "src").glob("*.cpp"))
 DEFINES_HEADER = PLUGIN / "src" / "sdk_defines.h"
 OUTPUT = BUILD / "saearth.asi"
 DEFAULT_SDK = ROOT / "local" / "tools" / "plugin-sdk"
@@ -150,6 +150,7 @@ def build_plugin(sdk: Path, library: Path, env: dict[str, str]) -> None:
         "/LTCG",
         str(library),
         "user32.lib",
+        "winmm.lib",
         "ole32.lib",
         "d3d9.lib",
     ]

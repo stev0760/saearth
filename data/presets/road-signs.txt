@@ -1,0 +1,88 @@
+# Road signs: the neutral default (saearth.generate.roadsigns, roadsign_rules;
+# docs/spikes/35-road-signs-and-names.md). A regional preset (data/presets/<name>.txt)
+# changes what differs with "roadsign" lines of the same section (and face name): a
+# preset line replaces only the keys it names.
+#
+# Names, colours and plain words only (rule 1): "look=" names a stock texture in
+# data/textures/stock-looks.txt, read from the user's own install at build time. Every
+# other face is a plain generated board. No real-world agency design, shield or logo.
+
+# --- traffic -----------------------------------------------------------------------
+# side: which side traffic drives on; signs stand on that side of each approach.
+roadsign traffic side=right
+
+# --- where a post stands ------------------------------------------------------------
+# setback: from the carriageway edge to the post (m); back: extra distance from the
+# junction's widest crossing road; bottom: the lower edge of a plate above the ground
+# (7 ft, the US figure for streets with people on foot; every plate on a post); band: a
+# post may stand in the outer band metres of a sidewalk or footway (the rest of the walk
+# stays clear); clear: from any carriageway edge at least this far.
+roadsign place setback=0.45 back=2.0 bottom=2.1 band=0.55 clear=0.25 edge=40 tries=0,2,4,7
+
+# --- junction control ---------------------------------------------------------------
+# saearth.generate.junctioncontrol; docs/spikes/45-stop-junctions.md. Mapped
+# highway=stop / give_way nodes always win (stop=all on the node, or a stop on every
+# approach: an all-way stop). Where the data has none, a minor road meeting a road of a
+# "major" class that passes through, at a junction without signals, gets the fallback
+# face on its approach. all_way=mapped makes all-way stops only where the data says so;
+# all-way stops are a regional habit: a preset may say all_way=equal (also every
+# unsignalled junction of four or more road legs of the same class rank, major or minor
+# classes) or all_way=minor (the same, minor classes only). Never at roundabouts,
+# motorways and their links, dual carriageways; service roads are not legs.
+# stop_timing=lights gives every approach of an all-way stop the stock traffic-light
+# timing in the path files, with no light object (cars take turns with the two-phase
+# cycle); none: signs only. Stops onto a main road are signs only.
+roadsign control fallback=give_way major=motorway,trunk,primary,secondary,tertiary minor=unclassified,residential,living_street,road all_way=mapped stop_timing=lights
+
+# --- what is signed, and caps -------------------------------------------------------
+# kinds: control (stop / give way), oneway (one way at the entry, no entry at the
+# exit), dead_end, rail (advance warning on each road approach; a crossbuck where the
+# crossing has no barriers), crossing (pedestrian crossings on main roads), speed
+# (speed-limit boards from maxspeed), warn (stock junction-ahead warnings on fast roads). Caps keep the building pool in budget (13,000
+# buildings at once; about 9,900 used before signs on Lock Haven) and the stock warning
+# objects in the Dummy pool (2,500; they have an object.dat entry).
+roadsign kinds control=yes oneway=yes dead_end=yes rail=yes crossing=yes speed=yes warn=yes
+# control: stop and give-way posts; rule all-way stops take whole junctions from what
+# the mapped and minor-road signs leave (spike 45: Lock Haven wants about 470).
+# names: about 300 street-name posts a map (owner's decision of 2026-11-27); the most
+# important junctions first.
+roadsign caps total=900 per_tile=40 control=380 warn=40 crossing=60 dead_end=80 oneway=120 speed=80 names=300 text=40
+roadsign dead_end min_length=60 classes=residential,unclassified,living_street,road
+roadsign crossing classes=trunk,primary,secondary,tertiary values=marked,zebra,uncontrolled,yes
+roadsign rail ahead=60
+# speed: a board with the road's maxspeed (the number in the units it is tagged in) where
+# the limit changes along a road, and after a junction with a road of the "after"
+# classes; "ahead" metres past the junction, no two boards of the same limit facing the
+# same way within "gap" metres. Roads without a maxspeed tag get no board.
+roadsign speed face=speed classes=motorway,trunk,primary,secondary,tertiary,unclassified,residential after=motorway,trunk,primary,secondary ahead=40 gap=300
+# warn: stock ws_roadwarning objects (yellow diamonds: side road, T junction,
+# crossroads) "ahead" metres before an unsignalled junction on a road at min_speed
+# km/h or more of these classes.
+roadsign warn min_speed=70 ahead=110 classes=trunk,primary,secondary,tertiary side=ws_roadwarning_01 tee=ws_roadwarning_03 cross=ws_roadwarning_04
+
+# --- faces (neutral default: plain boards) -------------------------------------------
+roadsign face stop       shape=octagon       size=0.75x0.75 look=rsign_stop
+roadsign face give_way   shape=triangle_down size=0.9x0.8   board=250,250,250 border=200,30,30
+roadsign face no_entry   shape=disc          size=0.7x0.7   board=200,30,30 text=250,250,250 symbol=bar
+roadsign face one_way_r  shape=rect          size=0.9x0.3   board=30,80,170 text=250,250,250 symbol=arrow back=one_way_l
+roadsign face one_way_l  shape=rect          size=0.9x0.3   board=30,80,170 text=250,250,250 symbol=arrow
+roadsign face dead_end   shape=rect          size=0.6x0.6   board=30,80,170 text=250,250,250 symbol=tee
+roadsign face crossing   shape=rect          size=0.6x0.6   board=30,80,170 text=250,250,250 symbol=triangle
+roadsign face rail_ahead shape=disc          size=0.75x0.75 look=rsign_rail_ahead
+roadsign face crossbuck  shape=crossbuck     size=1.2x1.2   look=rsign_crossbuck
+# {speed} is the tagged number, {unit} its unit; | starts a new line on the face.
+roadsign face speed      shape=disc          size=0.75x0.75 board=250,250,250 border=200,30,30 text=20,20,20 label={speed}
+
+# --- street name signs --------------------------------------------------------------
+# One post per junction of two or more named streets (main and downtown streets first,
+# capped), a blade along each street, both sides; or a plate on the corner building's
+# wall where one stands within wall_reach metres (mount=auto; post or wall forces one).
+roadsign names mount=auto wall_reach=4 board=250,250,245 text=30,40,60 border=30,40,60 blade=1.0x0.22 height=2.6 plate_height=3.0 classes=trunk,primary,secondary,tertiary,unclassified,residential,living_street,road
+
+# --- direction and exit signs -------------------------------------------------------
+# A board ahead metres before a link road leaves a road of these classes, with the
+# destination text from the map data (junction:ref / ref of the junction node,
+# destination:ref, destination, exit_to). Text that the stock sign font can show (4
+# lines of 16, its characters) is drawn by the game (road-sign text effect); other text
+# is baked into a generated board.
+roadsign exit classes=motorway,trunk,primary ahead=150 size=4.4x2.2 board=30,80,170 text=250,250,250 lines=4 chars=16 exit_word=EXIT

@@ -65,12 +65,15 @@ def snap_period(metres: float, tile_m: float = 250.0) -> float:
 
 
 def appearance_classes(
-    classes: NDArray[np.integer], without_road: NDArray[np.integer] | None = None
+    classes: NDArray[np.integer],
+    without_road: NDArray[np.integer] | None = None,
+    table: Mapping[Surface, str] | None = None,
 ) -> NDArray[np.uint8]:
     """Surface classes to draw: ``UNDER_ROAD`` and ``RAIL`` cells (drawn over by the
     road or the railway bed) take the class from ``without_road`` (the same
     classification with no road and rail layers), else ``FALLBACK``. Any class without
-    a look becomes ``FALLBACK`` too."""
+    a look in ``table`` (``GROUND_LOOK`` when None) becomes ``FALLBACK`` too."""
+    table = GROUND_LOOK if table is None else table
     c = np.asarray(classes).astype(np.uint8).copy()
     under = (c == Surface.UNDER_ROAD) | (c == Surface.RAIL)
     if without_road is not None:
@@ -79,7 +82,7 @@ def appearance_classes(
             raise ValueError(f"without_road has shape {w.shape}, expected {c.shape}")
         c[under] = w[under]
     known = np.zeros(256, dtype=bool)
-    known[[int(s) for s in GROUND_LOOK]] = True
+    known[[int(s) for s in table]] = True
     c[~known[c]] = int(FALLBACK)
     return c
 
@@ -120,15 +123,19 @@ class LookSet:
         )
 
 
-def look_indices(appearance: NDArray[np.integer], looks: LookSet) -> NDArray[np.int64]:
-    """Index into ``looks.names`` per cell."""
-    table = np.full(256, -1, dtype=np.int64)
-    for surface, name in GROUND_LOOK.items():
+def look_indices(
+    appearance: NDArray[np.integer], looks: LookSet, table: Mapping[Surface, str] | None = None
+) -> NDArray[np.int64]:
+    """Index into ``looks.names`` per cell (looks by ``table``, ``GROUND_LOOK`` when
+    None)."""
+    looks_of = GROUND_LOOK if table is None else table
+    table_idx = np.full(256, -1, dtype=np.int64)
+    for surface, name in looks_of.items():
         if name in looks.names:
-            table[int(surface)] = looks.index(name)
-    out = table[np.asarray(appearance).astype(np.uint8)]
+            table_idx[int(surface)] = looks.index(name)
+    out = table_idx[np.asarray(appearance).astype(np.uint8)]
     if (out < 0).any():
-        fallback = GROUND_LOOK[FALLBACK]
+        fallback = looks_of[FALLBACK]
         if fallback not in looks.names:
             raise ValueError(f"look {fallback!r} missing from the look set")
         out[out < 0] = looks.index(fallback)

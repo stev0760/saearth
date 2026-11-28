@@ -36,6 +36,7 @@ __all__ = [
     "PORCH_DEPTH_M",
     "SHOPFRONT_SETBACK_M",
     "BuildingStyle",
+    "apply_look_overrides",
     "choose_styles",
     "roof_rules",
     "style_counts",
@@ -97,6 +98,38 @@ def _pick(choices: Sequence[tuple[str, float]], h: int) -> str:
     return choices[-1][0]
 
 
+def apply_look_overrides(
+    styles: Mapping[str, BuildingStyle],
+    overrides: Mapping[str, Mapping[str, str]],
+    preset: BuildingPreset,
+) -> dict[str, BuildingStyle]:
+    """The styles with the looks chosen by hand (``building_edits.look_overrides``):
+    ``facade`` (a wall set of the preset), ``roof`` (a roof look) and ``shopfront``
+    (``on``: a shopfront where the wall set has one and the building has a street front;
+    ``off``: a door instead). A name the preset does not have is ignored."""
+    from dataclasses import replace
+
+    out = dict(styles)
+    for bid, wanted in sorted(overrides.items()):
+        st = out.get(bid)
+        if st is None:
+            continue
+        name = wanted.get("facade")
+        if name is not None and name in preset.facades:
+            st = replace(st, facade=name)
+        roof = wanted.get("roof")
+        if roof is not None:
+            st = replace(st, roof_look=roof)
+        shop = wanted.get("shopfront")
+        facade = preset.facades.get(st.facade)
+        if shop == "on" and st.front is not None and facade is not None and facade.shop:
+            st = replace(st, front_kind="shop", porch=False, stoop=False)
+        elif shop == "off" and st.front_kind == "shop":
+            st = replace(st, front_kind="door" if facade is not None and facade.door else "none")
+        out[bid] = st
+    return out
+
+
 def roof_rules(preset: BuildingPreset) -> dict[str, RoofRule]:
     """Classes whose preset style says ``pitched=yes`` or ``pitched=no`` (with their
     pitch, largest span and footprint), for ``decide_roofs``."""
@@ -106,6 +139,16 @@ def roof_rules(preset: BuildingPreset) -> dict[str, RoofRule]:
             continue
         out[cls] = RoofRule(style.pitched, style.pitch_deg, style.span_m, style.area_m2)
     return out
+
+
+def storey_caps(preset: BuildingPreset) -> dict[str, int]:
+    """Classes whose preset style caps the rule's storeys (``storeys=``), for
+    ``decide_heights``."""
+    return {
+        cls: style.storeys
+        for cls, style in sorted(preset.classes.items())
+        if style.storeys is not None
+    }
 
 
 def choose_styles(

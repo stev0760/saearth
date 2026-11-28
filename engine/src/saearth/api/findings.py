@@ -35,6 +35,118 @@ FINDINGS_FILE = "findings.json"
 _SEVERITIES = ("high", "medium", "low", "info")
 
 
+KIND_TITLES = {
+    # Roads and their ground
+    "rough_road": "Rough stretches of road",
+    "grade_break": "Sudden changes of slope on a road",
+    "junction_step": "Steps where roads meet",
+    "road_end_step": "Steps at the end of a road",
+    "road_grade_extreme": "Roads needing a very deep cut or fill",
+    "road_grade_capped": "Steep banks kept beside a road",
+    "dead_end_from_cleanup": "Roads made into dead ends",
+    "traffic_island": "Roads traffic cannot reach or leave",
+    "signal_unlit": "Traffic lights that could not be placed",
+    "edit_not_applied": "Hand edits that could not be applied",
+    # Crossings, bridges and tunnels
+    "crossing_at_grade": "Roads crossing with no junction",
+    "crossing_path_at_grade": "Footpaths crossing a road at the same level",
+    "crossing_unresolved": "Road crossings the tool could not separate",
+    "crossing_low_headroom": "Bridges with too little headroom",
+    "crossing_separated": "Roads passing over each other",
+    "grade_separation_built": "Roads lifted over each other",
+    "water_without_bridge": "Roads crossing water with no bridge",
+    "bridge_flattened": "Bridges built on the ground",
+    "bridge_long_span": "Long bridges without a pier",
+    "deck_invented": "Bridges added where the data had none",
+    "deck_too_short": "Bridges too short for what they cross",
+    "cutting_built": "Tunnels built as open cuttings",
+    "tunnel_unsupported": "Tunnels left out",
+    "retaining_wall": "Retaining walls added",
+    # Buildings and places
+    "building_on_road": "Buildings reaching into a road",
+    "building_dropped": "Buildings left out of the map",
+    "building_replaced": "Buildings drawn as a stock model",
+    "garage_open_pad": "Safe house garages on an open pad",
+    "named_area_dropped": "Place names left out of the zones",
+    "parked_site_emptied": "Car parks left empty",
+    "pickup_not_written": "Pickups and collectibles left out",
+    "pickup_limit": "Pickups over the game's limit",
+    # Railway
+    "rail_building_on_bed": "Buildings on the railway",
+    "rail_grade_clamped": "Railway slopes eased",
+    "rail_cut_too_deep": "Railway cuttings too deep, kept as tunnels",
+    "placements_thinned": "Small things left out to stay within the game limits",
+    "rail_tunnel_shallow": "Railway tunnels close under the ground",
+    "rail_tight_curve": "Tight railway curves",
+    "rail_derail_risk": "Railway bends a driven train may jump",
+    "rail_turn_in_view": "Train turning points close to the map edge",
+    "rail_line_without_trains": "Railway lines without trains",
+    "rail_line_dead_end": "Railway lines ending inside the map",
+    "rail_line_gap": "Gaps between railway lines",
+    "rail_fragment_not_drawn": "Short pieces of track left out",
+    "rail_track_file_invalid": "Train track files over a game limit",
+    "rail_bridge_low": "Low railway bridges",
+    "rail_underpass_cut": "Roads lowered under the railway",
+    # Other
+    "stage_note": "Notes from the build",
+}
+"""Plain names for the kinds of finding, for lists a person reads; an unknown kind is
+shown by its id with spaces."""
+
+KIND_EXPLAIN = {
+    "building_dropped": (
+        "A building in the map data is not in the game map (its outline could not be read, "
+        "it lay on a road or in water, or it was too small). A mapped building of "
+        "1,000 m2 or more is marked important."
+    ),
+    "building_replaced": (
+        "A building is drawn as one of the game's own models instead of its real shape "
+        "(a stand-in church or barn, a shop's stock front, a Pay 'n' Spray, a safe house "
+        "garage). A mapped building of 1,000 m2 or more is marked important."
+    ),
+    "garage_open_pad": (
+        "This safe house has no building to park in, so its garage is an open pad: a car "
+        "not fully inside the marked space is removed when you walk away."
+    ),
+    "road_grade_capped": (
+        "Shaping the ground for a road would have cut or filled more than the limit, so a "
+        "steeper bank is kept beside the road."
+    ),
+    "road_grade_extreme": (
+        "A road needs a very deep cut or fill under its own carriageway: a bridge or "
+        "tunnel is probably missing in the map data."
+    ),
+    "rail_cut_too_deep": (
+        "The railway would need a cutting deeper than the limit, so that stretch is built "
+        "as a tunnel through the hill."
+    ),
+    "traffic_island": (
+        "Road pieces cut off from the rest of the network: traffic gets stuck there or never comes."
+    ),
+}
+"""One plain sentence for kinds whose title alone does not say enough."""
+
+
+def kind_explain(kind: str) -> str:
+    return KIND_EXPLAIN.get(kind, "")
+
+
+SEVERITY_ORDER = ("high", "medium", "low", "info")
+
+
+def kind_title(kind: str) -> str:
+    return KIND_TITLES.get(kind, kind.replace("_", " ").capitalize())
+
+
+def has_position(f: dict[str, Any]) -> bool:
+    pos = f.get("position")
+    return (
+        isinstance(pos, list | tuple)
+        and len(pos) >= 2
+        and all(isinstance(v, int | float) for v in pos[:2])
+    )
+
+
 def findings_path(entry: MapEntry) -> Path:
     return entry.build_dir / FINDINGS_FILE
 

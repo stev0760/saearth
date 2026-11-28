@@ -17,6 +17,7 @@ from saearth.api.registry import (
 from saearth.catalog import Catalog, ensure_index, find_models, store, summary
 from saearth.catalog.sources import SourceError
 from saearth.catalog.tags import TagFormatError, default_tags_dir
+from saearth.settings import resolve
 
 _cache_lock = threading.Lock()
 _cache: dict[str, tuple[tuple[Any, ...], Catalog]] = {}
@@ -60,9 +61,14 @@ def build_catalog(ctx: EngineContext, force: bool = False) -> dict[str, Any]:
     builder and the rules are unchanged since the last build, unless force is true.
     Takes about a minute; progress is reported while it runs.
     """
-    install = ctx.config.sa_install
+    install = resolve(ctx.config).game_folder
     if install is None:
-        raise EngineError(INVALID_INPUT, "no SA install configured (SAEARTH_SA_INSTALL)")
+        raise EngineError(
+            INVALID_INPUT,
+            "no SA install configured (SAEARTH_SA_INSTALL)",
+            why="The catalogue is read from your own game files.",
+            fix="Choose your San Andreas folder in Setup first.",
+        )
     started = time.perf_counter()
     try:
         report = ensure_index(install, ctx.library.catalog_dir, ctx.progress, force=force)

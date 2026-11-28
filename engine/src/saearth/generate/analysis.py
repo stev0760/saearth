@@ -37,7 +37,7 @@ from saearth.generate.road_edits import (
     base_edge_id,
     junction_feature_id,
 )
-from saearth.generate.roadride import RideReport
+from saearth.generate.roadride import Mouth, MouthReport, RideReport
 from saearth.model.roadgraph import RoadEdge, RoadGraph
 
 F64 = NDArray[np.float64]
@@ -471,6 +471,46 @@ def detect_flattened_bridges(graph: RoadGraph, reasons: Mapping[str, str]) -> li
     return out
 
 
+def detect_structure_notes(graph: RoadGraph, notes: Iterable[Any]) -> list[Finding]:
+    """What the bridge structures stage could not build well
+    (``saearth.generate.bridges.StructureNote``): spans longer than the style's
+    longest because no pier fits under them (a road, railway or path beneath, or a
+    deck too low over the ground). One finding per deck, at its longest such span; the
+    id comes from the deck's edge id only."""
+    edges = {e.id: e for e in graph.edges}
+    longest: dict[tuple[str, ...], Any] = {}
+    for note in notes:
+        if note.kind != "long_span":
+            continue
+        key = tuple(note.features)
+        if key not in longest or float(note.data.get("span_m", 0.0)) > float(
+            longest[key].data.get("span_m", 0.0)
+        ):
+            longest[key] = note
+    out: list[Finding] = []
+    for key in sorted(longest):
+        note = longest[key]
+        span = float(note.data.get("span_m", 0.0))
+        deck = note.features[0] if note.features else ""
+        e = edges.get(deck)
+        what = f"{e.highway} {deck}" if e is not None else deck
+        out.append(
+            make(
+                "bridge_long_span",
+                "low",
+                (float(note.x), float(note.y)),
+                note.features,
+                f"The deck of {what} spans {span:.0f} m here without a pier: every place for "
+                "one is taken by a road, railway or path beneath it. It is drawn, but a real "
+                "bridge would need a longer span type (a girder or truss) or a pier in a "
+                "median.",
+                (),
+                {"span_m": _r(span), "names": _names([e]) if e is not None else {}},
+            )
+        )
+    return out
+
+
 def detect_plan_notes(graph: RoadGraph, plan: Any) -> list[Finding]:
     """Decks the separation planner invented or lengthened, decks it could not lengthen
     enough, cuttings it built and tunnels it could not build. ``plan`` is a
@@ -764,12 +804,61 @@ def detect_rough_roads(
     return out
 
 
+def detect_junction_steps(graph: RoadGraph, report: MouthReport) -> list[Finding]:
+    """Junction mouths whose drivable surface has a lip over the report's limit
+    (``saearth.generate.roadride.measure_mouths``): one finding per junction, at its
+    worst branch, with a stable ID from the node."""
+    edges = {e.id: e for e in graph.edges}
+    worst: dict[str, Mouth] = {}
+    for m in report.over():
+        cur = worst.get(m.node)
+        if cur is None or (m.step_m, m.edge_id) > (cur.step_m, cur.edge_id):
+            worst[m.node] = m
+    out: list[Finding] = []
+    for node in sorted(worst):
+        m = worst[node]
+        e = edges.get(m.edge_id)
+        if e is None:
+            continue
+        severity: Severity = "medium" if m.step_m >= 2.0 * report.limit_m else "low"
+        out.append(
+            make(
+                "junction_step",
+                severity,
+                (m.x, m.y),
+                (node, m.edge_id),
+                f"Where {e.highway} {m.edge_id} meets the junction at {node} the road surface "
+                f"has a lip of {m.step_m:.2f} m (limit {report.limit_m} m); the steepest "
+                f"grade into the junction is {m.ramp * 100:.0f}%. Cars can catch on it. "
+                "Usually two roads meeting at very different heights or a road surface "
+                "overlapping another.",
+                (),
+                {
+                    "step_m": _r(m.step_m),
+                    "ramp": round(m.ramp, 4),
+                    "names": _names([e]),
+                },
+            )
+        )
+    return out
+
+
 def detect_water_without_bridge(
-    graph: RoadGraph, water: Sequence[UnderLine], *, in_water: Iterable[str] = ()
+    graph: RoadGraph,
+    water: Sequence[UnderLine],
+    *,
+    in_water: Iterable[str] = (),
+    visible: Callable[[float, float], bool] | None = None,
 ) -> list[Finding]:
-    """Vehicle roads that cross water with no bridge: built as a causeway. Crossings of
-    waterway lines and water outlines, plus ``in_water``: edges the water stage found
-    on mapped water (``water.WaterCarve.roads_in_water``)."""
+    """Vehicle roads that cross water with no bridge: built as a causeway. Candidates
+    are crossings of waterway lines and water outlines, plus ``in_water``: edges the
+    water stage found on mapped water (``water.WaterCarve.roads_in_water``).
+
+    With ``visible`` (``waterdecks.visible_water``: water is drawn at a point), only a
+    candidate with drawn water on both sides of it over more than a culvert's length
+    (``waterdecks.causeway_stretches``) is listed: a road over water that is not drawn
+    (a stream too narrow to draw, water left out for the quad budget), a road along the
+    shore and a culvert are what the game should show."""
     edges = {e.id: e for e in graph.edges}
     hits: dict[str, list[tuple[float, float, str]]] = {}
     for c in find_crossings(graph, [w for w in water if w.kind == "water"]):
@@ -785,6 +874,16 @@ def detect_water_without_bridge(
             continue
         x, y = _mid(found)
         hits[eid] = [(x, y, "mapped water")]
+    if visible is not None:
+        from saearth.generate.waterdecks import causeway_stretches
+
+        kept: dict[str, list[tuple[float, float, str]]] = {}
+        for eid, hs in hits.items():
+            stretches, _ = causeway_stretches(edges[eid], visible)
+            if stretches:
+                x, y, _m = max(stretches, key=lambda t: t[2])
+                kept[eid] = [(x, y, "mapped water"), *hs]
+        hits = kept
     out: list[Finding] = []
     for eid, hs in sorted(hits.items()):
         e = edges[eid]
@@ -800,6 +899,76 @@ def detect_water_without_bridge(
                 "a river needs a bridge.",
                 (Fix("Make it a bridge", (_set_road(eid, bridge=True, deck="keep"),)),),
                 {"water": waters, "names": _names([e])},
+            )
+        )
+    return out
+
+
+def detect_water_decks(graph: RoadGraph, plan: Any) -> list[Finding]:
+    """Decks the water rule lengthened or invented, and mapped decks it could not
+    lengthen to their water (``waterdecks.WaterDeckPlan``)."""
+    edges = {e.id: e for e in graph.edges}
+    out: list[Finding] = []
+    lengthened = {eid for eid, _ in plan.lengthened}
+    for eid, why in (*plan.lengthened, *plan.invented):
+        e = edges.get(eid)
+        if e is None:
+            continue
+        out.append(
+            make(
+                "deck_invented",
+                "low" if eid in lengthened else "medium",
+                _mid(e),
+                (eid,),
+                f"The tool built {e.highway} {eid} ({e.length:.0f} m) as a bridge deck although "
+                f"the map has no bridge there ({why}): the mapped water reaches under it. If "
+                "the water is mapped too wide here, the road may really run on the ground.",
+                (Fix("Build it as road", (_set_road(eid, deck="ground", bridge=False),)),),
+                {"why": why},
+            )
+        )
+    for up, body, missing in plan.short:
+        e = edges.get(up)
+        out.append(
+            make(
+                "deck_too_short",
+                "low",
+                _mid(e) if e else None,
+                (up, body),
+                f"The deck of {up} ends within the margin of {body} (about {missing:.1f} m of "
+                "the margin is missing) and could not be lengthened (a junction is at its "
+                "end): the water is drawn right up to the road there.",
+                (),
+                {"missing_m": missing},
+            )
+        )
+    return out
+
+
+def detect_open_pads(house_plan: Any) -> list[Finding]:
+    """Safe houses whose garage is a marked pad in the open (no tagged garage or
+    outbuilding took the stock box): the stock game removes a car left partly outside
+    the box when the player walks away (docs/spikes/37, 46)."""
+    out: list[Finding] = []
+    for h in house_plan.houses if house_plan is not None else ():
+        s = h.garage_support
+        if h.garage is None or s is None or s.kind != "pad":
+            continue
+        (cx, cy), (fx, fy) = h.garage.corner[:2], h.garage.front
+        bx, by = h.garage.back[:2]
+        pos = ((cx + fx + bx + (bx + fx - cx)) / 4.0, (cy + fy + by + (by + fy - cy)) / 4.0)
+        out.append(
+            make(
+                "garage_open_pad",
+                "low",
+                pos,
+                (h.id, h.pick_id),
+                f"Safe house {h.id} has an open pad for its garage (no garage building "
+                f"beside it takes a car: {s.reason or 'none found'}). A car not fully "
+                "inside the marked space is removed when you walk away. The garage can be "
+                f"switched off for this house (safe_houses.garage_choice {h.pick_id}: false).",
+                (),
+                {"reason": s.reason},
             )
         )
     return out

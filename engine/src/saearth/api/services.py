@@ -258,7 +258,13 @@ def scan_service_spots(
             allow_network=allow_network,
         )
     except ScanInputError as exc:
-        raise EngineError(NOT_FOUND, f"map data for {entry.map_id!r} is missing: {exc}") from exc
+        raise EngineError(
+            NOT_FOUND,
+            f"map data for {entry.map_id!r} is missing: {exc}",
+            why="This map's data has not been downloaded yet, or only in part.",
+            fix="In the library, select the map and choose Download data, then try again.",
+            detail=str(exc),
+        ) from exc
     ctx.progress(0.6, "finding candidates")
     seed = map_seed(entry)
     keep = frozenset(_overrides(entry))

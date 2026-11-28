@@ -235,13 +235,27 @@ def test_markers_of_an_unbuilt_map_are_unavailable(ctx: EngineContext, library: 
     assert list(layers) == [
         "service_picks",
         "service_candidates",
+        "pickup_picks",
+        "pickup_candidates",
+        "pinned_places",
         "places",
         "respawns",
         "findings",
+        "name_signs",
+        "props",
+        "kit",
+        "story_places",
+        "contacts",
+        "missions",
     ]
+    # The user's own pins and missions need no build or scan: available, empty.
+    pins = layers.pop("pinned_places")
+    assert pins["available"] and pins["count"] == 0
+    missions = layers.pop("missions")
+    assert missions["available"] and missions["count"] == 0
     assert all(not layer["available"] and layer["note"] for layer in layers.values())
     with pytest.raises(EngineError):
-        REGISTRY.call(ctx, "list_map_markers", {"map_id": map_id, "layers": ["pickups"]})
+        REGISTRY.call(ctx, "list_map_markers", {"map_id": map_id, "layers": ["parked"]})
 
 
 def build_outputs(library: Library, map_id: str) -> None:
@@ -289,7 +303,12 @@ def test_markers_layers_ids_and_choices(ctx: EngineContext, library: Library) ->
     second = REGISTRY.call(ctx, "list_map_markers", {"map_id": map_id})
     assert first == second
     layers = by_layer(first)
-    assert all(layer["available"] for layer in layers.values())
+    later = {"name_signs", "props", "kit", "story_places", "contacts"}  # spike 60 layers
+    assert all(
+        layer["available"]
+        for name, layer in layers.items()
+        if not name.startswith("pickup_") and name not in later
+    )
     ids = [m["id"] for layer in first["layers"] for m in layer["markers"]]
     assert len(ids) == len(set(ids))
 
@@ -316,7 +335,7 @@ def test_markers_layers_ids_and_choices(ctx: EngineContext, library: Library) ->
     assert respawns["respawn:police:0"]["x"] == 0.0  # defaults to the player start
     finds = layers["findings"]["markers"]
     assert len(finds) == 1 and finds[0]["state"] == "open"  # the stage note has no position
-    assert "without a position" in layers["findings"]["note"]
+    assert "no place on the map" in layers["findings"]["note"]
 
     # Reject a candidate and move a pick: ids stay, states follow the override log.
     cand = cands[0]["id"].removeprefix("service:")

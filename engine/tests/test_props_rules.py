@@ -597,3 +597,55 @@ def test_signal_keeps_clear_of_a_close_parallel_carriageway() -> None:
         if p.id.endswith("/a"):
             # Right of eastbound traffic on a is toward b: the strip between is 2.2 m.
             assert not (-1.1 < p.y < 1.1 and p.x < -6.0)
+
+
+def test_a_tree_on_a_stair_or_pump_is_nudged_aside_not_dropped() -> None:
+    from saearth.generate.airfield import _keep_edge
+
+    # A door walk from a house front down to the street, and a pump keep-out.
+    stair = _keep_edge("stair:0", "stairs", ((20.0, 30.0), (20.0, 4.0)), 1.2)
+    pump = _keep_edge("pump:p:0", "forecourt", ((-60.8, 30.0), (-59.2, 30.0)), 3.0)
+    pts = [
+        PropPoint("osm:node/1", "tree", 20.0, 20.0, ()),  # on the walk
+        PropPoint("osm:node/2", "tree", -60.0, 30.0, ()),  # on the pump
+        PropPoint("osm:node/3", "tree", 0.0, 0.5, ()),  # on the carriageway: dropped
+    ]
+    plan = gp.decide_props(
+        features(pts),
+        models(False),
+        graph=street(),
+        extent=EXTENT,
+        rules=only("mapped"),
+        keep_out=(stair, pump),
+    )
+    by_id = {p.id: p for p in plan.placements}
+    assert set(by_id) == {"mapped/osm:node/1", "mapped/osm:node/2"}
+    walk = by_id["mapped/osm:node/1"]
+    # Clear of the walk by the tree's margin, and within the nudge radius.
+    assert abs(walk.x - 20.0) >= 0.6 + gp.MARGINS_M["tree"][0] - 1e-6
+    assert math.hypot(walk.x - 20.0, walk.y - 20.0) <= max(gp.NUDGE_RADII_M) + 1e-6
+    at_pump = by_id["mapped/osm:node/2"]
+    assert math.hypot(at_pump.x + 60.0, at_pump.y - 30.0) <= max(gp.NUDGE_RADII_M) + 1e-6
+    assert plan.nudged == {"mapped": 2}
+    assert plan.rejected == {"mapped:carriageway": 1}
+    # The same again (deterministic).
+    again = gp.decide_props(
+        features(pts),
+        models(False),
+        graph=street(),
+        extent=EXTENT,
+        rules=only("mapped"),
+        keep_out=(stair, pump),
+    )
+    assert again.placements == plan.placements
+
+
+def test_a_prop_1_m_past_the_box_edge_is_skipped_not_raised() -> None:
+    # Bellefonte, 2026-11-27: tile_index raised for points just outside the core box.
+    pts = [
+        PropPoint("osm:node/1", "tree", 3001.0, 2950.0, ()),
+        PropPoint("osm:node/2", "tree", 2950.0, 2950.0, ()),
+    ]
+    plan = gp.decide_props(features(pts), models(), extent=(2800.0, 3020.0), rules=only("mapped"))
+    assert {p.id for p in plan.placements} == {"mapped/osm:node/2"}
+    assert plan.rejected.get("mapped:outside the core box") == 1

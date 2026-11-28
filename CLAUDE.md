@@ -43,11 +43,19 @@ If the handoff and the design doc disagree, ask.
 - `plugin/` C++ ASI runtime plugin (plugin-sdk, 32-bit MSVC). Windows only.
 - `data/` curated tags and presets (names and tags only, no assets).
 - `recipes/` the seven golden recipes.
-- `tools/` dev scripts. `tools/spikes/` holds the scripts that assemble test maps
-  (`realterrain.py` builds the Lock Haven test map) and the unattended game runner.
-  Map assembly still lives there; moving it into the engine is planned work.
+- `tools/` dev scripts. `tools/spikes/` holds the unattended game runner, the
+  benchmark and audit tools, and `realterrain.py`, a thin wrapper that builds the test
+  map through the engine with every switch exposed as a flag.
+- Map assembly lives in `engine/src/saearth/build/` (options, pipeline, glue, runner,
+  manifest). Generation stages are in `generate/`, writers in `writers/`, the script
+  generator in `scm/`.
 - `local/` is untracked: downloaded mod tools, the game work copy, the dev library and
   its caches, built spike folders, screenshots, reference checkouts.
+
+Inside the game work copy: `saearth-maps/<id>/` holds installed maps that are switched
+off, `modloader/saearth-map-<id>/` the one that is active, `modloader/saearth-base`
+the slim base archive, and `saearth-active.json`, `saearth-map.ini` and
+`saearth-places.txt` sit beside the exe. A built map needs the runtime plugin.
 
 ## Commands
 
@@ -66,10 +74,19 @@ everything else inside `.venv` (Python 3.12).
     python tools/dev.py workcopy status  game work copy and spike harness (Windows)
     python tools/dev.py plugin --install build the ASI plugin into the work copy (Windows)
 
-Building and running the Lock Haven test map (Windows, see `docs/dev-setup.md`):
+Maps through the engine CLI (`python tools/dev.py engine <args>`, or `saearth` in `.venv`):
+
+    build <map> / check <map> / switches <map>     build a map, preflight, build switches
+    install <map> [--no-activate] / installed      put a built map into the work copy
+    activate <map> / deactivate / play / log       switch maps, start the game, read its log
+    pins ... / weather ... / setup ... / places search / maps sources|fetch|rename|delete
+
+Building and running the Lock Haven test map with the spike harness (Windows, see
+`docs/dev-setup.md`):
 
     python tools/dev.py py tools/spikes/baseimg.py        once: slim base archive
     bash tools/spikes/shoot.sh realterrain <label> <options>
+    python tools/dev.py py tools/spikes/benchmark.py      fixed-route frame-rate benchmark
 
 `shoot.sh` builds the map, installs it in the work copy, runs the game unattended and
 muted, and copies screenshots to `local/shots/<label>/`.

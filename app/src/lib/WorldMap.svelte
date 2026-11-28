@@ -1,14 +1,20 @@
 <script lang="ts">
   // World map: the map picture drawn by the engine (get_world_map) with the marker
-  // layers (list_map_markers) on top. Pan with a drag, zoom with the wheel. Service
-  // spots can be chosen, rejected, reset, dragged to a new place and turned (a door
-  // arrow per spot; the selected one has a rotate handle and a heading field); every
-  // change is an engine call that lands in the map's override log. The UI writes no
-  // files. Headings are game headings: 0 faces north, counter-clockwise (poi_doors).
+  // layers (list_map_markers) on top. Pan with a drag, zoom with the wheel. Editable
+  // markers (service spots, pickups; each says how in its `edit` field) can be chosen,
+  // rejected, reset, dragged to a new place and, when they have a heading, turned (an
+  // arrow per marker; the selected one has a rotate handle and a heading field); every
+  // change is an engine call that lands in the map's override log. "Add spot" places
+  // a new service spot or pickup of any kind (zero-count kinds included) with a click
+  // on the map (add_service_spot / add_pickup_spot). "Pin this spot" pins the user's
+  // own teleport spot (add_pinned_place, named, with an optional facing turned by the
+  // same rotate handle); the pins have their own layer and list (rename, move, remove).
+  // The UI writes no files. Headings are game headings: 0 faces north, counter-clockwise (poi_doors).
   // The map is drawn on a canvas (lib/mapcanvas.ts): the picture when zoomed out, the
   // vector shapes (get_map_shapes, loaded per 500 m tile) when zoomed in.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { EngineClient } from "$lib/engine";
+  import ErrorBox from "$lib/ErrorBox.svelte";
   import {
     drawMap,
     prepareTile,
@@ -19,6 +25,7 @@
   import type {
     MapMarker,
     MapMarkers,
+    PinNameCheck,
     MapShapes,
     MarkerLayer,
     ShapeStyle,
@@ -30,9 +37,13 @@
     mapId: string;
     mapName: string;
     onBack: () => void;
+    /** A marker layer to switch on when the map opens, e.g. "findings". */
+    showLayer?: string | null;
+    /** Text to filter the markers by when the map opens, e.g. a kind of finding. */
+    showFilter?: string | null;
   }
 
-  let { engine, mapId, mapName, onBack }: Props = $props();
+  let { engine, mapId, mapName, onBack, showLayer = null, showFilter = null }: Props = $props();
 
   const PICTURE_SIZE = 2048;
   const LIST_LIMIT = 300;
@@ -58,9 +69,10 @@
   let layers = $state<MarkerLayer[]>([]);
   let visible = $state<Record<string, boolean>>({});
   let selectedId = $state<string | null>(null);
-  let filter = $state("");
+  // svelte-ignore state_referenced_locally
+  let filter = $state(showFilter ?? "");
   let loading = $state("Drawing the map...");
-  let error = $state("");
+  let error = $state<unknown>(null);
   let busy = $state(false);
 
   // View: screen = translate + picture pixel * scale.
@@ -76,6 +88,45 @@
   // A door being turned with the rotate handle: its id and the heading so far.
   let turning = $state<{ id: string; heading: number } | null>(null);
   let headingInput = $state("");
+
+  // Adding a spot by hand: the kinds each layer offers, the choice, and whether the
+  // next click on the map places it.
+  type AddLayer = "service" | "pickup";
+  const ADD = {
+    service: {
+      list: "list_services",
+      key: "services",
+      add: "add_service_spot",
+      arg: "service",
+      layer: "service_picks",
+    },
+    pickup: {
+      list: "list_pickup_kinds",
+      key: "kinds",
+      add: "add_pickup_spot",
+      arg: "kind",
+      layer: "pickup_picks",
+    },
+  } as const;
+  let addKinds = $state<Record<AddLayer, { id: string; label: string }[]>>({
+    service: [],
+    pickup: [],
+  });
+  let addLayer = $state<AddLayer>("pickup");
+  let addKind = $state("");
+  let placing = $state(false);
+
+  // Pinning a teleport spot: "pick" waits for a click on the map, then the name form
+  // shows for the clicked point; "move" waits for a click that moves the selected pin.
+  const PIN_LAYER = "pinned_places";
+  let pinMode = $state<"pick" | "move" | null>(null);
+  let pendingPin = $state<{ x: number; y: number } | null>(null);
+  let pinName = $state("");
+  let pinCheck = $state<PinNameCheck | null>(null);
+  let renameInput = $state("");
+  let renameCheck = $state<PinNameCheck | null>(null);
+  let pinInput = $state<HTMLInputElement | null>(null);
+  let pinMarkers = $derived(layers.find((l) => l.id === PIN_LAYER)?.markers ?? []);
 
   let allMarkers = $derived(layers.flatMap((layer) => layer.markers));
   let selected = $derived(allMarkers.find((m) => m.id === selectedId) ?? null);
@@ -98,8 +149,51 @@
 
   const urls: string[] = [];
 
+  async function loadKinds() {
+    for (const which of ["service", "pickup"] as AddLayer[]) {
+      const spec = ADD[which];
+      try {
+        const result = await engine.call<Record<string, { id: string; label: string }[]>>(
+          spec.list,
+        );
+        addKinds[which] = (result[spec.key] ?? []).map((k) => ({ id: k.id, label: k.label }));
+      } catch {
+        addKinds[which] = [];
+      }
+    }
+    if (!addKind) addKind = addKinds[addLayer][0]?.id ?? "";
+  }
+
+  function onAddLayer() {
+    addKind = addKinds[addLayer][0]?.id ?? "";
+    placing = false;
+  }
+
+  async function place(x: number, y: number) {
+    const spec = ADD[addLayer];
+    placing = false;
+    busy = true;
+    error = null;
+    try {
+      const result = await engine.call<{ spot_id: string }>(spec.add, {
+        map_id: mapId,
+        [spec.arg]: addKind,
+        x: Math.round(x * 100) / 100,
+        y: Math.round(y * 100) / 100,
+      });
+      await refreshMarkers();
+      visible[spec.layer] = true;
+      selectedId = `${addLayer}:${result.spot_id}`;
+    } catch (e) {
+      error = e;
+    } finally {
+      busy = false;
+    }
+  }
+
   onMount(() => {
     load();
+    loadKinds();
     return () => {
       for (const url of urls) URL.revokeObjectURL(url);
     };
@@ -121,7 +215,7 @@
   }
 
   async function load() {
-    error = "";
+    error = null;
     try {
       const [pic, image] = await fetchPicture("full");
       picture = pic;
@@ -132,7 +226,7 @@
       groundImage = (await fetchPicture("ground"))[1];
     } catch (e) {
       loading = "";
-      error = e instanceof Error ? e.message : String(e);
+      error = e;
     }
   }
 
@@ -161,7 +255,7 @@
           for (const tile of result.tiles) tiles.set(`${tile.col}_${tile.row}`, prepareTile(tile));
           tilesVersion++;
         })
-        .catch((e) => (error = e instanceof Error ? e.message : String(e)))
+        .catch((e) => (error = e))
         .finally(() => pendingTiles.delete(key));
     }
   }
@@ -209,7 +303,10 @@
   async function refreshMarkers() {
     const result = await engine.call<MapMarkers>("list_map_markers", { map_id: mapId });
     for (const layer of result.layers) {
-      if (!(layer.id in visible)) visible[layer.id] = layer.available && layer.default_visible;
+      if (!(layer.id in visible)) {
+        visible[layer.id] =
+          layer.available && (layer.default_visible || layer.id === showLayer);
+      }
     }
     layers = result.layers;
   }
@@ -295,7 +392,32 @@
     ty = pan.ty + dy;
   }
 
-  function onPanEnd() {
+  function onPanEnd(event: PointerEvent) {
+    if (pan && !pan.moved && pinMode && viewport) {
+      const rect = viewport.getBoundingClientRect();
+      const [x, y] = toWorld(event.clientX - rect.left, event.clientY - rect.top);
+      pan = null;
+      const mode = pinMode;
+      pinMode = null;
+      if (mode === "pick") {
+        pendingPin = { x, y };
+        // The name field: in view (below the map on a phone) and ready to type in.
+        tick().then(() => {
+          pinInput?.scrollIntoView({ block: "nearest" });
+          pinInput?.focus({ preventScroll: true });
+        });
+      } else if (selected && selected.layer === PIN_LAYER) {
+        move(selected, x, y);
+      }
+      return;
+    }
+    if (pan && !pan.moved && placing && addKind && viewport) {
+      const rect = viewport.getBoundingClientRect();
+      const [x, y] = toWorld(event.clientX - rect.left, event.clientY - rect.top);
+      pan = null;
+      place(x, y);
+      return;
+    }
     if (pan && !pan.moved) selectedId = null;
     pan = null;
   }
@@ -335,18 +457,20 @@
     dragging = null;
   }
 
-  function candidateId(marker: MapMarker): string {
-    return marker.id.replace(/^service:/, "");
+  /** The engine functions and id that change an editable marker. */
+  function editOf(marker: MapMarker) {
+    if (!marker.edit) throw new Error(`marker ${marker.id} cannot be edited`);
+    return marker.edit;
   }
 
   async function act(run: () => Promise<unknown>) {
     busy = true;
-    error = "";
+    error = null;
     try {
       await run();
       await refreshMarkers();
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      error = e;
     } finally {
       busy = false;
     }
@@ -354,20 +478,20 @@
 
   const choose = (marker: MapMarker, chosen: boolean) =>
     act(() =>
-      engine.call("choose_service_spot", {
+      engine.call(editOf(marker).choose ?? "", {
         map_id: mapId,
-        candidate_id: candidateId(marker),
+        candidate_id: editOf(marker).target,
         chosen,
       }),
     );
 
-  // A move keeps the door's heading; a turn keeps the position (move_service_spot
-  // leaves out what it is not given).
+  // A move keeps the heading; a turn keeps the position (the move functions leave
+  // out what they are not given).
   const move = (marker: MapMarker, x: number, y: number) =>
     act(() =>
-      engine.call("move_service_spot", {
+      engine.call(editOf(marker).move, {
         map_id: mapId,
-        candidate_id: candidateId(marker),
+        [editOf(marker).target_arg ?? "candidate_id"]: editOf(marker).target,
         x: Math.round(x * 100) / 100,
         y: Math.round(y * 100) / 100,
         ...(marker.heading_deg === null ? {} : { heading_deg: marker.heading_deg }),
@@ -376,9 +500,9 @@
 
   const turn = (marker: MapMarker, heading: number) =>
     act(() =>
-      engine.call("move_service_spot", {
+      engine.call(editOf(marker).move, {
         map_id: mapId,
-        candidate_id: candidateId(marker),
+        [editOf(marker).target_arg ?? "candidate_id"]: editOf(marker).target,
         heading_deg: Math.round(norm(heading) * 10) / 10,
       }),
     );
@@ -469,14 +593,97 @@
     const raw = String(headingInput ?? "").trim();
     const value = Number(raw);
     if (raw === "" || !Number.isFinite(value)) {
-      error = "The heading must be a number of degrees.";
+      error = new Error("The heading must be a number of degrees.");
       return;
     }
     if (norm(value) !== marker.heading_deg) turn(marker, value);
   }
 
   const reset = (marker: MapMarker) =>
-    act(() => engine.call("clear_service_choice", { map_id: mapId, spot_id: candidateId(marker) }));
+    act(() =>
+      engine.call(editOf(marker).clear, {
+        map_id: mapId,
+        [editOf(marker).target_arg ?? "spot_id"]: editOf(marker).target,
+      }),
+    );
+
+  // --- pinned places ---------------------------------------------------------------
+  // Names are checked by the engine as they are typed (check_pin_name): the rule, a
+  // name already used on the map, and a cleaned-up name to offer.
+  let checkRequest = 0;
+  async function checkName(name: string, pinId: string | null): Promise<PinNameCheck | null> {
+    const request = ++checkRequest;
+    if (!name.trim()) return null;
+    try {
+      const out = await engine.call<PinNameCheck>("check_pin_name", {
+        map_id: mapId,
+        name: name.trim(),
+        ...(pinId ? { pin_id: pinId } : {}),
+      });
+      return request === checkRequest ? out : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function startPin() {
+    placing = false;
+    pendingPin = null;
+    pinName = "";
+    pinCheck = null;
+    pinMode = pinMode === "pick" ? null : "pick";
+    // On a phone the map is above this panel: bring it into view for the click.
+    if (pinMode) viewport?.scrollIntoView({ block: "nearest" });
+  }
+
+  async function savePin(event: SubmitEvent) {
+    event.preventDefault();
+    if (!pendingPin) return;
+    const at = pendingPin;
+    busy = true;
+    error = null;
+    try {
+      const out = await engine.call<{ pin: { id: string } }>("add_pinned_place", {
+        map_id: mapId,
+        name: pinName.trim(),
+        x: Math.round(at.x * 100) / 100,
+        y: Math.round(at.y * 100) / 100,
+      });
+      pendingPin = null;
+      pinName = "";
+      pinCheck = null;
+      await refreshMarkers();
+      visible[PIN_LAYER] = true;
+      selectedId = `pin:${out.pin.id}`;
+    } catch (e) {
+      error = e;
+    } finally {
+      busy = false;
+    }
+  }
+
+  // The rename field follows the selected pin.
+  $effect(() => {
+    renameInput = selected?.layer === PIN_LAYER ? String(selected.data.name ?? "") : "";
+    renameCheck = null;
+  });
+
+  async function renamePin(event: SubmitEvent, marker: MapMarker) {
+    event.preventDefault();
+    const name = renameInput.trim();
+    const rename = marker.edit?.rename;
+    if (!name || name === marker.data.name || !rename) return;
+    await act(() => engine.call(rename, { map_id: mapId, pin_id: editOf(marker).target, name }));
+  }
+
+  const clearFacing = (marker: MapMarker) =>
+    act(() =>
+      engine.call(editOf(marker).move, {
+        map_id: mapId,
+        pin_id: editOf(marker).target,
+        clear_heading: true,
+      }),
+    );
 
   function focus(marker: MapMarker) {
     selectedId = marker.id;
@@ -510,6 +717,12 @@
 
   const isService = (marker: MapMarker) =>
     marker.layer === "service_picks" || marker.layer === "service_candidates";
+  const isPickup = (marker: MapMarker) =>
+    marker.layer === "pickup_picks" || marker.layer === "pickup_candidates";
+  const editable = (marker: MapMarker) => marker.edit !== null;
+  const turnable = (marker: MapMarker) => marker.edit?.turn === true;
+  const family = (marker: MapMarker) =>
+    typeof marker.data.family === "string" ? `fam-${marker.data.family}` : "";
 </script>
 
 <div class="world">
@@ -526,6 +739,7 @@
 
   <div
     class="viewport"
+    class:placing={placing || pinMode !== null}
     bind:this={viewport}
     bind:clientWidth={width}
     bind:clientHeight={height}
@@ -545,8 +759,8 @@
     ></canvas>
     {#if picture}
       <svg class="doors" width={width} height={height} aria-hidden="true">
-        {#each shown as marker (marker.id)}
-          {@const h = isService(marker) ? headingOf(marker) : null}
+        {#each listed as marker (marker.id)}
+          {@const h = turnable(marker) ? headingOf(marker) : null}
           {#if h !== null}
             {@const [x, y] = position(marker)}
             {@const [sx, sy] = toScreen(x, y)}
@@ -565,11 +779,11 @@
           {/if}
         {/each}
       </svg>
-      {#each shown as marker (marker.id)}
+      {#each listed as marker (marker.id)}
         {@const [x, y] = position(marker)}
         {@const [sx, sy] = toScreen(x, y)}
         <button
-          class="marker {marker.layer} state-{marker.state}"
+          class="marker {marker.layer} {family(marker)} state-{marker.state}"
           class:selected={marker.id === selectedId}
           class:movable={marker.movable && marker.id === selectedId}
           style:left="{sx}px"
@@ -581,7 +795,11 @@
           onpointerup={(e) => onMarkerUp(e, marker)}
         ></button>
       {/each}
-      {#if selected && isService(selected) && selected.movable && visible[selected.layer]}
+      {#if pendingPin}
+        {@const [px, py] = toScreen(pendingPin.x, pendingPin.y)}
+        <span class="marker pinned_places pending" style:left="{px}px" style:top="{py}px"></span>
+      {/if}
+      {#if selected && turnable(selected) && selected.movable && visible[selected.layer]}
         {@const [x, y] = position(selected)}
         {@const [sx, sy] = toScreen(x, y)}
         {@const [dx, dy] = screenDir(headingOf(selected) ?? 0)}
@@ -592,8 +810,8 @@
           class="handle"
           style:left="{sx + dx * handlePx}px"
           style:top="{sy + dy * handlePx}px"
-          title="Turn the door: drag (snaps to 15 degrees and to the street; Shift turns freely)"
-          aria-label="Turn the door"
+          title="Turn: drag (snaps to 15 degrees and to the street; Shift turns freely)"
+          aria-label="Turn"
           onpointerdown={(e) => onHandleDown(e, selected)}
           onpointermove={(e) => onHandleMove(e, selected)}
           onpointerup={(e) => onHandleUp(e, selected)}
@@ -614,7 +832,7 @@
   </div>
 
   <aside>
-    {#if error}<p class="notice error">{error}</p>{/if}
+    {#if error}<ErrorBox {error} onDismiss={() => (error = null)} />{/if}
 
     <section>
       <h3>Layers</h3>
@@ -650,8 +868,8 @@
           <dd>{selected.state}</dd>
           <dt>Position</dt>
           <dd>x {metres(sx)}, y {metres(sy)}</dd>
-          {#if isService(selected) && selected.movable}
-            <dt>Door faces</dt>
+          {#if turnable(selected) && selected.movable}
+            <dt>{isService(selected) ? "Door faces" : "Faces"}</dt>
             <dd>
               <form class="heading" onsubmit={(e) => onHeadingField(e, selected)}>
                 <input
@@ -662,7 +880,7 @@
                   bind:value={headingInput}
                   placeholder="none"
                   disabled={busy}
-                  aria-label="Door heading in degrees"
+                  aria-label="Heading in degrees"
                 />
                 <span>deg</span>
                 <button type="submit" disabled={busy}>Set</button>
@@ -703,6 +921,37 @@
             {/if}
             <dt>Picked by</dt>
             <dd>{text(selected.data.origin)}</dd>
+          {:else if isPickup(selected)}
+            <dt>Pickup</dt>
+            <dd>
+              {text(selected.data.kind_label)}
+              {#if selected.data.variant}({text(selected.data.variant)}){/if}
+            </dd>
+            {#if selected.data.site_type}
+              <dt>Site</dt>
+              <dd>{text(selected.data.site_type).replaceAll("_", " ")}</dd>
+              <dt>Difficulty</dt>
+              <dd>{text(selected.data.difficulty)} of 5</dd>
+              <dt>Reached</dt>
+              <dd>{text(selected.data.access).replaceAll("_", " ")}</dd>
+              <dt>Height</dt>
+              <dd>{text(selected.data.surface).replaceAll("_", " ")}</dd>
+              <dt>Score</dt>
+              <dd>{text(selected.data.score)}</dd>
+              {#if selected.data.district_name}
+                <dt>Zone</dt>
+                <dd>{text(selected.data.district_name)}</dd>
+              {/if}
+            {/if}
+            <dt>Picked by</dt>
+            <dd>{text(selected.data.origin)}</dd>
+          {:else if selected.layer === PIN_LAYER}
+            <dt>From</dt>
+            <dd>
+              {selected.data.origin === "recipe"
+                ? "the map's recipe file (changes go to the override log)"
+                : "pinned on this map"}
+            </dd>
           {:else if selected.layer === "findings"}
             <dt>Severity</dt>
             <dd>{text(selected.data.severity)}</dd>
@@ -713,7 +962,7 @@
             {/if}
           {/if}
         </dl>
-        {#if isService(selected) && reasons(selected).length}
+        {#if (isService(selected) || isPickup(selected)) && reasons(selected).length}
           <ul class="reasons">
             {#each reasons(selected) as reason, i (i)}<li>{reason}</li>{/each}
           </ul>
@@ -722,7 +971,65 @@
           <p class="statement">{text(selected.data.statement)}</p>
         {/if}
         <p class="mono small id">{selected.id}</p>
-        {#if isService(selected)}
+        {#if selected.layer === PIN_LAYER && selected.edit}
+          {@const pin = selected}
+          <form class="pin-form" onsubmit={(e) => renamePin(e, pin)}>
+            <label>
+              Name
+              <input
+                bind:value={renameInput}
+                maxlength="60"
+                aria-label="Pin name"
+                disabled={busy}
+                oninput={async () =>
+                  (renameCheck = await checkName(renameInput, pin.edit?.target ?? null))}
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={busy ||
+                !renameInput.trim() ||
+                renameInput.trim() === pin.data.name ||
+                renameCheck?.ok === false}
+            >
+              Rename
+            </button>
+          </form>
+          {#if renameCheck && !renameCheck.ok && renameInput.trim() !== pin.data.name}
+            <p class="hint small problem">
+              {renameCheck.problem}
+              <button
+                class="linkish"
+                onclick={async () => {
+                  renameInput = renameCheck?.suggestion ?? "";
+                  renameCheck = await checkName(renameInput, pin.edit?.target ?? null);
+                }}
+              >
+                Use "{renameCheck.suggestion}"
+              </button>
+            </p>
+          {/if}
+          <div class="actions">
+            <button
+              disabled={busy}
+              onclick={() => {
+                pinMode = pinMode === "move" ? null : "move";
+                if (pinMode) viewport?.scrollIntoView({ block: "nearest" });
+              }}
+            >
+              {pinMode === "move" ? "Cancel move" : "Move by click"}
+            </button>
+            {#if pin.heading_deg !== null}
+              <button disabled={busy} onclick={() => clearFacing(pin)}>No facing</button>
+            {/if}
+            <button disabled={busy} onclick={() => reset(pin)}>Remove pin</button>
+          </div>
+          <p class="hint small">
+            Drag the marker to move it. Drag the round handle to set the way the player faces on
+            arriving (optional; snaps to 15 degrees, Shift turns freely). In game the teleport keys
+            (F7 next, F6 previous) reach it after the next build.
+          </p>
+        {:else if editable(selected)}
           <div class="actions">
             {#if selected.data.origin !== "added"}
               <button class="primary" disabled={busy} onclick={() => choose(selected, true)}>
@@ -744,13 +1051,117 @@
           </div>
           {#if selected.movable}
             <p class="hint small">
-              Drag the marker to move this spot; drag the round handle to turn its door
-              (snaps to 15 degrees and to the street; hold Shift to turn freely).
+              Drag the marker to move this spot{#if turnable(selected)}; drag the round
+                handle to turn it (snaps to 15 degrees and to the street; hold Shift to turn
+                freely){/if}.
             </p>
           {/if}
         {/if}
       </section>
     {/if}
+
+    <section class="pins">
+      <h3>Pinned places</h3>
+      <p class="hint small">Your own teleport spots on this map.</p>
+      <button class:primary={pinMode !== "pick"} disabled={busy} onclick={startPin}>
+        {pinMode === "pick" ? "Cancel" : "Pin this spot"}
+      </button>
+      {#if pinMode === "pick"}
+        <p class="hint small">Click the map where the pin goes.</p>
+      {:else if pinMode === "move"}
+        <p class="hint small">Click the map where the selected pin goes.</p>
+      {/if}
+      {#if pendingPin}
+        <form class="pin-form" onsubmit={savePin}>
+          <label>
+            Name the pin
+            <input
+              bind:this={pinInput}
+              bind:value={pinName}
+              maxlength="60"
+              placeholder="for example old_mill"
+              aria-label="New pin name"
+              oninput={async () => (pinCheck = await checkName(pinName, null))}
+            />
+          </label>
+          <div class="actions">
+            <button
+              class="primary"
+              type="submit"
+              disabled={busy || !pinName.trim() || pinCheck?.ok === false}
+            >
+              Pin
+            </button>
+            <button type="button" onclick={() => (pendingPin = null)}>Cancel</button>
+          </div>
+        </form>
+        {#if pinCheck && !pinCheck.ok}
+          <p class="hint small problem">
+            {pinCheck.problem}
+            <button
+              class="linkish"
+              onclick={async () => {
+                pinName = pinCheck?.suggestion ?? "";
+                pinCheck = await checkName(pinName, null);
+              }}
+            >
+              Use "{pinCheck.suggestion}"
+            </button>
+          </p>
+        {/if}
+        <p class="hint small">
+          At x {metres(pendingPin.x)}, y {metres(pendingPin.y)}. Small letters a to z, digits and _
+          (the game's teleport list reads it as one word). A facing can be set after.
+        </p>
+      {/if}
+      {#if pinMarkers.length > 0}
+        <ul class="pin-list">
+          {#each pinMarkers as pin (pin.id)}
+            <li>
+              <button class="row" class:selected={pin.id === selectedId} onclick={() => focus(pin)}>
+                <span class="swatch pinned_places"></span>
+                <span class="row-label">{pin.data.name}</span>
+                <span class="row-state">
+                  {pin.heading_deg === null ? "" : `${Math.round(pin.heading_deg)} deg`}
+                </span>
+              </button>
+              <button class="small-btn" disabled={busy} onclick={() => focus(pin)}>Rename</button>
+              <button
+                class="small-btn"
+                title="Remove the pin"
+                disabled={busy}
+                onclick={() => reset(pin)}
+              >
+                Delete
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    <section class="add">
+      <h3>Add spot</h3>
+      <div class="add-row">
+        <select bind:value={addLayer} onchange={onAddLayer} aria-label="Layer to add to">
+          <option value="pickup">Pickup</option>
+          <option value="service">Service</option>
+        </select>
+        <select bind:value={addKind} aria-label="Kind to add">
+          {#each addKinds[addLayer] as k (k.id)}
+            <option value={k.id}>{k.label}</option>
+          {/each}
+        </select>
+      </div>
+      <button
+        class:primary={!placing}
+        disabled={busy || !addKind}
+        onclick={() => (placing = !placing)}
+      >
+        {placing ? "Cancel" : "Place on the map"}
+      </button>
+      {#if placing}<p class="hint small">Click the map where the spot goes.</p>{/if}
+    </section>
 
     <section class="list">
       <h3>Markers</h3>
@@ -763,7 +1174,7 @@
               class:selected={marker.id === selectedId}
               onclick={() => focus(marker)}
             >
-              <span class="swatch {marker.layer} state-{marker.state}"></span>
+              <span class="swatch {marker.layer} {family(marker)} state-{marker.state}"></span>
               <span class="row-label">{marker.label}</span>
               <span class="row-state">{marker.state}</span>
             </button>
@@ -872,7 +1283,8 @@
     stroke-width: 2;
     stroke-linejoin: round;
   }
-  .door.service_candidates {
+  .door.service_candidates,
+  .door.pickup_candidates {
     fill: #c9ced6;
   }
   .door.selected {
@@ -944,6 +1356,23 @@
   .marker.movable {
     cursor: move;
   }
+  .viewport.placing {
+    cursor: crosshair;
+  }
+  /* While placing, a click anywhere places, also on top of another marker. */
+  .viewport.placing .marker,
+  .viewport.placing .handle {
+    pointer-events: none;
+  }
+  .add-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .add-row select {
+    min-width: 0;
+    flex: 1;
+  }
   .swatch {
     flex: none;
     width: 10px;
@@ -962,7 +1391,41 @@
     box-shadow: none;
     opacity: 0.85;
   }
+  /* Pickups: colour by family; candidates small and pale like service candidates. */
+  .pickup_picks,
+  .fam-pickup {
+    background: #4fc3e8;
+  }
+  .fam-collectible {
+    background: #f5d547;
+  }
+  .fam-stunt_jump {
+    background: #ff7a45;
+  }
+  .fam-vehicle {
+    background: #b58cff;
+  }
+  .pickup_candidates {
+    background: #c9ced6;
+  }
+  .marker.pickup_picks {
+    width: 12px;
+    height: 12px;
+    margin: -6px 0 0 -6px;
+    border-width: 2px;
+    border-radius: 3px;
+  }
+  .marker.pickup_candidates {
+    width: 9px;
+    height: 9px;
+    margin: -4.5px 0 0 -4.5px;
+    border-width: 1.5px;
+    border-radius: 2px;
+    box-shadow: none;
+    opacity: 0.8;
+  }
   /* Picked spots and places draw above the many candidates and findings. */
+  .marker.pickup_picks,
   .marker.service_picks,
   .marker.places,
   .marker.respawns {
@@ -980,6 +1443,70 @@
   }
   .places {
     background: var(--ring);
+  }
+  .pinned_places {
+    background: #7ee081;
+  }
+  .marker.pinned_places {
+    z-index: 1;
+    border-radius: 50% 50% 50% 0;
+  }
+  .marker.pinned_places.pending {
+    z-index: 4;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
+    pointer-events: none;
+    outline: 2px dashed #fff;
+    outline-offset: 2px;
+  }
+  .pin-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 6px;
+  }
+  .pin-form label {
+    display: flex;
+    flex: 1 1 160px;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .pin-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .pin-list li {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .pin-list .row {
+    flex: 1;
+    min-width: 0;
+  }
+  .pin-list .row-state {
+    white-space: nowrap;
+  }
+  .small-btn {
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .problem {
+    color: var(--accent);
+  }
+  .linkish {
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--ring);
+    text-decoration: underline;
   }
   .marker.places {
     border-radius: 2px;

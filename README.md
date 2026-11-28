@@ -1,15 +1,32 @@
 # SAndbox Earth
 
-Turn a real-world area into a playable sandbox map for the original San Andreas on PC,
-built from your own copy of the game.
+Turn a real-world area, up to 6 x 6 km, into a playable sandbox map for the original
+San Andreas on PC (v1.0 US), built on your own computer from your own copy of the game.
 
-Status: viability study. A test town (Lock Haven, PA) runs in the stock game with real
-terrain, roads, traffic, pedestrians, a river and buildings, assembled by development
-scripts. There is no release and no end-user workflow yet. See `docs/STATUS.md` for
-what works and what does not, and `docs/HANDOFF.md` for the original plan.
+Status: early alpha, run from source. There is no installer yet. See `CHANGELOG.md` for
+what each version brings and `docs/STATUS.md` for what works and what does not.
 
 This project contains code only. It ships no game files and never modifies your game
-install: maps are built into a separate work copy.
+install: maps are built into a separate copy of the game (the "work copy").
+
+## What it does today
+
+- A desktop app takes a map from a place search through the data download, the build,
+  the install into the work copy and the start of the game. Several maps can be kept
+  installed, one switched on at a time.
+- A built map has real terrain, roads with traffic and pedestrians, water, buildings
+  with shop fronts and name signs, forests, farmland, road signs, working shops,
+  safe houses with saving, collectibles, weather from the place's climate, and a map
+  edge you cannot fall off.
+- Optional and off by default: the stock firefighter, vigilante, paramedic and taxi
+  jobs, copied from your own game script at build time, and missions written as data.
+- Every hand edit is kept in a log and survives a rebuild. The same engine functions
+  are available on the command line and to an AI assistant through an MCP server.
+
+Seven places have been built and run in the game: three Pennsylvania towns and a small
+city, a Swedish mining town, a German river town and a New Mexico desert town. Places
+with relief, water, a dense core and landmarks make the best maps. Flat farm country,
+narrow old-town streets and big cities are weaker today; `docs/STATUS.md` says where.
 
 ## Requirements
 
@@ -18,13 +35,19 @@ install: maps are built into a separate work copy.
 | Engine, CLI, MCP server | Python 3.12 |
 | Desktop app | Node.js 22+, pnpm, Rust (stable), and the Tauri 2 system prerequisites |
 | Runtime plugin, running the game | Windows, Visual Studio 2022 or newer with the C++ x86 tools |
+| Playing | Your own San Andreas for PC, version 1.0 US |
 
 ## Setup, test, run
 
 Every command is the same on Windows and Linux.
 
-    python tools/dev.py setup          # engine only
     python tools/dev.py setup --app    # engine + app dependencies
+    python tools/dev.py plugin         # build the runtime plugin (Windows)
+    python tools/dev.py app dev        # the desktop app
+
+In the app, open Setup first: it finds your game, makes the work copy and offers the
+add-ons a map needs (each is downloaded from its own author's release, only when you
+agree). Then make a map in the Library.
 
 | Part | Test | Run |
 |---|---|---|
@@ -47,6 +70,20 @@ After `setup`, the `saearth` command is also available directly inside `.venv`.
 For development, put local paths in `local/dev.env` (not committed); see
 `docs/dev-setup.md`.
 
+## Known limits
+
+- Run from source only; a build takes 15 to 45 minutes and several gigabytes of disk.
+- A map needs the runtime plugin; the app installs it into the work copy.
+- Saves belong to the build that made them: rebuilding a map starts a new set.
+- Share recipes and edits, never built maps: a built map contains files made from
+  your game.
+
+## Data and credits
+
+Maps are built from open data downloaded on your computer at build time. The sources,
+their licences and the credit lines are listed in the app (Setup, "Map data and
+credits") and in `NOTICE.md`.
+
 ## Licence
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. Not affiliated with or endorsed by the makers of the game.

@@ -1,0 +1,105 @@
+# What the game writer puts at a pick of each kind: game model ids, ammo, and the stock
+# weights it draws from. Names, ids and counts only (rule 1); no game data. Read by
+# saearth.generate.pickup_items; format in README.md ("Game items").
+#
+# Ids are the game's model ids (default.ide, dynamic.ide, dynamic2.ide, levelxre.ide,
+# vehicles.ide of the 1.0 game). Ammo and weights are those of the stock free-roam
+# pickups made by the stock script's INITIAL mission (counted by a throwaway decode of
+# the user's own main.scm, docs/spikes/25-pickups-in-game.md): weapons are made with
+# their ammo (create-pickup-with-ammo, type 15), melee weapons, gifts without ammo
+# (create-pickup, type 15, the game's own default).
+
+# --- one model per kind --------------------------------------------------------------
+item body_armour  model=1242
+item police_bribe model=1247
+item health       model=1240
+item adrenaline   model=1241
+item parachute    model=371
+
+# --- weapon classes: variant <class> <name> model=<id> [ammo=<n>] weight=<n> ---------
+variant melee knuckles   model=331 weight=4
+variant melee golf_club  model=333 weight=4
+variant melee nightstick model=334 weight=7
+variant melee knife      model=335 weight=4
+variant melee bat        model=336 weight=3
+variant melee shovel     model=337 weight=10
+variant melee pool_cue   model=338 weight=3
+variant melee katana     model=339 weight=7
+variant melee chainsaw   model=341 weight=9
+
+variant gift flowers      model=325 weight=39
+variant gift cane         model=326 weight=17
+variant gift purple_dildo model=321 weight=1
+variant gift dildo        model=322 weight=1
+variant gift spraycan     model=365 ammo=500 weight=3
+variant gift extinguisher model=366 ammo=3000 weight=4
+variant gift camera       model=367 ammo=50 weight=20
+
+variant pistol colt45       model=346 ammo=35 weight=8
+variant pistol silenced     model=347 ammo=30 weight=2
+variant pistol desert_eagle model=348 ammo=30 weight=5
+
+variant shotgun shotgun model=349 ammo=30 weight=7
+variant shotgun sawnoff model=350 ammo=25 weight=5
+variant shotgun combat  model=351 ammo=50 weight=1
+
+variant smg micro_uzi model=352 ammo=60 weight=6
+variant smg mp5       model=353 ammo=70 weight=7
+variant smg tec9      model=372 ammo=50 weight=8
+
+variant thrown grenade  model=342 ammo=20 weight=6
+variant thrown teargas  model=343 ammo=10 weight=5
+variant thrown molotov  model=344 ammo=10 weight=8
+variant thrown satchel  model=363 ammo=15 weight=3
+
+variant rifle country_rifle model=357 ammo=30 weight=3
+variant rifle sniper        model=358 ammo=20 weight=6
+
+variant assault ak47 model=355 ammo=60 weight=7
+variant assault m4   model=356 ammo=70 weight=4
+
+variant heavy rocket_launcher model=359 ammo=10 weight=4
+variant heavy heatseeker      model=360 ammo=10 weight=3
+variant heavy flamethrower    model=361 ammo=2000 weight=5
+variant heavy minigun         model=362 ammo=200 weight=4
+
+# --- spray tags: tag <model name> id=<id> weight=<n> ----------------------------------
+# The stock map's 100 tags use these models (count of each in the stock text placement
+# files). The model is a flat plane facing its local -X axis with the origin on the wall
+# (read from the model's geometry); `tag_face` names that axis, `tag_height` the height
+# of the origin above the ground at the wall (the plane is 2 m tall).
+tag tag_front   id=1524 weight=12
+tag tag_kilo    id=1525 weight=18
+tag tag_rollin  id=1527 weight=13
+tag tag_seville id=1528 weight=4
+tag tag_temple  id=1529 weight=11
+tag tag_vagos   id=1530 weight=25
+tag tag_azteca  id=1531 weight=11
+tag tag_01      id=1490 weight=6
+tag_face -x
+tag_height 1.6
+
+# --- stunt jump ramp: ramp <model name> id=<id> length=<m> lip=<m> width=<m> ----------
+# A stock ramp from levelxre.ide (kept by the empty-world recipe): one slope that rises
+# along its local +Y from the origin, 2.47 m over 5.66 m, 6 m wide (read from the
+# model's geometry). object.dat gives it a mass of 99999.
+ramp ramp_bot id=2939 length=5.66 lip=2.47 width=6.0
+
+# --- hidden vehicles: vehicle <kind> <name> model=<id> weight=<n> --------------------
+# The stock game's hidden special vehicles are script car generators of these models
+# (Rhino, Hunter, Hydra, Vortex, karts, monster trucks, quads, stunt planes, boats).
+vehicle vehicle_land rhino     model=432 weight=1
+vehicle vehicle_land monster   model=444 weight=2
+vehicle vehicle_land kart      model=571 weight=2
+vehicle vehicle_land quad      model=471 weight=3
+vehicle vehicle_land bandito   model=568 weight=2
+vehicle vehicle_land sandking  model=495 weight=2
+vehicle vehicle_air  hunter    model=425 weight=1
+vehicle vehicle_air  hydra     model=520 weight=1
+vehicle vehicle_air  stuntplane model=513 weight=2
+vehicle vehicle_air  rustler   model=476 weight=1
+vehicle vehicle_air  leviathan model=417 weight=1
+vehicle vehicle_boat vortex    model=539 weight=1
+vehicle vehicle_boat squalo    model=446 weight=1
+vehicle vehicle_boat jetmax    model=493 weight=1
+vehicle vehicle_boat seasparrow model=447 weight=1

@@ -1,0 +1,72 @@
+# Stock shop doors: which stock interior a service's door leads into, and what our own
+# script loads and starts when the player walks in. Names only (no game data); the
+# build resolves script, model and animation names against the user's own install.
+# Read by saearth.generate.shop_doors; format in data/services/README.md.
+#
+# door <service>[/<variant>] <MARKER> [sprite=<n>]
+#   The stock door marker (enex) name a pick of the service gets. The first line that
+#   matches the pick's service and variant wins; a line without a variant matches any.
+#   The marker leads into the stock interior with that name (it must exist in the
+#   interior placement files the map keeps). sprite: the radar icon (game number).
+#
+# shop <MARKER>[,<MARKER>...] stream=<SCRIPT>,... start=<SCRIPT>[(<int>)],...
+#      [anims=<BLOCK>,...] [models=<NAME>,...] [set=<global>:<int>,...] [area=<n>]
+#      [load=0]
+#   What the interior watcher does on arrival through one of the markers: load the
+#   streamed scripts, animation blocks and models, then start the listed scripts with
+#   their arguments. Models are ped names (peds.ide) or names in the stock main
+#   script's model table. set: a stock global variable set just before the start.
+#   area: only when the player arrives in that area (interior number). load=0: the
+#   door is no shop, so no shop section is loaded by its name.
+#
+# garage <service> <type> [sprite=<n>] [stock=<GARAGE> models=<MODEL>,... door=<MODEL>]
+#   A drive-in garage of the game's type number at each pick of the service (5: Pay 'n'
+#   Spray). sprite: the radar icon. stock: the stock garage (its grge name) whose
+#   building, made of the listed stock models, stands in at the pick; the build reads
+#   the garage box and the models' placements from the user's own install. Without it
+#   (or where a lot cannot take the building) a doorless box stands on the forecourt.
+#
+# expect streamed=<n> models=<n> globals=<bytes> scripts=<n>:<NAME>,...
+#   What the user's main.scm header must hold for the global offsets and script
+#   numbers used here to mean what they say. A script that differs (a modded or other
+#   version) gets no shops; the build says why.
+#
+# global <offset> <int> [note="..."]
+#   A stock global variable set once at start-up (off unless asked for: --shop-globals).
+
+door ammu_nation        AMMUN1  sprite=6
+door burger_shot        FDBURG  sprite=10
+door cluckin_bell       FDCHICK sprite=14
+door well_stacked_pizza FDPIZA  sprite=29
+door clothes_shop/binco        CSCHP   sprite=45
+door clothes_shop/suburban     LACS1   sprite=45
+door clothes_shop/prolaps      CSSPRT  sprite=45
+door clothes_shop/victim       CSDESGN sprite=45
+door clothes_shop/zip          CLOTHGP sprite=45
+door clothes_shop/didier_sachs CSEXL   sprite=45
+door clothes_shop              CSCHP   sprite=45
+door barber             BARBERS sprite=7
+door tattoo             TATTOO  sprite=39
+door gym                GYM1    sprite=54
+door twenty_four_seven  X7_11S
+
+garage pay_n_spray 5 sprite=63 stock=CEspray models=sw_SHED02,ce_spray,CE_spraydoor1 door=CE_spraydoor1
+
+# The unmodified 1.0 script: stock streamed scripts start these by number.
+expect streamed=79 models=389 globals=43800 scripts=29:FOODBRAINS,36:SHOPKEEPER,37:CUSTOMER_PANIC,38:BAR_STAFF,39:BOUNCER,60:AMMU,65:JUNKFUD
+
+shop AMMUN1,AMMUN2,AMMUN3,AMMUN4,AMMUN5 stream=AMMU start=AMMU
+shop FDBURG  stream=JUNKFUD,FOODBRAINS,SHOPKEEPER,CUSTOMER_PANIC start=JUNKFUD,FOODBRAINS(2) anims=FOOD,INT_SHOP models=WFYBURG,BURGERHIGH,CJ_BURG_1,CJ_BURG_2
+shop FDCHICK stream=JUNKFUD,FOODBRAINS,SHOPKEEPER,CUSTOMER_PANIC start=JUNKFUD,FOODBRAINS(1) anims=FOOD,INT_SHOP models=WMYBELL,BURGERHIGH,CJ_BURG_1,CJ_BURG_2
+shop FDPIZA  stream=JUNKFUD,FOODBRAINS,SHOPKEEPER,CUSTOMER_PANIC start=JUNKFUD,FOODBRAINS(0) anims=FOOD,INT_SHOP models=WMYPIZZ,PIZZAHIGH,CJ_PIZZA_1,CJ_PIZZA_2
+shop CSCHP,CSSPRT,LACS1,CLOTHGP,CSDESGN,CSEXL stream=CLOTHES start=CLOTHES anims=INT_SHOP set=5032:0
+shop BARBERS,BARBER2,BARBER3 stream=BARBER start=BARBER
+shop TATTOO,TATTO2,TATTO3 stream=TATTOO start=TATTOO
+# The wardrobe: every stock house room has a closet door named CHANGER into the shared
+# changing room (area 14); the way back is named CHANGER too, hence area=14.
+shop CHANGER stream=WARDROBE start=WARDROBE area=14 load=0
+
+# Ammu-Nation weapon tiers: the stock gun shop offers more weapons as the story
+# advances, read from story-progress variables. With all of them at 0 (a new game) it
+# offers its first tier. 2388 above 2 offers every weapon of the shop section.
+global 2388 3 note="Ammu-Nation: every weapon tier"

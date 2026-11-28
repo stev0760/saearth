@@ -23,9 +23,17 @@
     overlay: AreaOverlay | null;
     // Called with the clicked point when picking is on.
     onPick?: ((lat: number, lon: number) => void) | null;
+    // When set, the box can be dragged; called with the new centre while dragging.
+    onMove?: ((lat: number, lon: number) => void) | null;
+    center?: [number, number] | null;
+    // The view is fitted to the area when this changes (and for the first area).
+    fitKey?: unknown;
   }
 
-  let { overlay, onPick = null }: Props = $props();
+  let { overlay, onPick = null, onMove = null, center = null, fitKey = null }: Props = $props();
+
+  let dragging = false;
+  let grab = { lat: 0, lon: 0 };
 
   const EMPTY: AreaOverlay = { type: "FeatureCollection", features: [] };
   const ACCENT = "#f2a33a";
@@ -55,8 +63,9 @@
     const created = new MapLibreMap({
       container,
       style: basemapStyle(),
-      center: [-98, 39],
-      zoom: 3,
+      // The whole world: users anywhere are expected.
+      center: [10, 25],
+      zoom: 1,
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
@@ -113,20 +122,63 @@
       ready = true;
     });
     created.on("click", (event) => onPick?.(event.lngLat.lat, event.lngLat.lng));
+    const beginDrag = (lat: number, lon: number) => {
+      if (!onMove || !center) return false;
+      dragging = true;
+      grab = { lat: center[0] - lat, lon: center[1] - lon };
+      created.getCanvas().style.cursor = "grabbing";
+      return true;
+    };
+    const moveDrag = (lat: number, lon: number) => {
+      if (dragging) onMove?.(lat + grab.lat, lon + grab.lon);
+    };
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      created.getCanvas().style.cursor = onMove ? "move" : onPick ? "crosshair" : "";
+    };
+    created.on("mousedown", "core-fill", (event) => {
+      if (beginDrag(event.lngLat.lat, event.lngLat.lng)) event.preventDefault();
+    });
+    created.on("touchstart", "core-fill", (event) => {
+      if (event.points.length === 1 && beginDrag(event.lngLat.lat, event.lngLat.lng)) {
+        event.preventDefault();
+      }
+    });
+    created.on("mousemove", (event) => moveDrag(event.lngLat.lat, event.lngLat.lng));
+    created.on("touchmove", (event) => moveDrag(event.lngLat.lat, event.lngLat.lng));
+    created.on("mouseup", endDrag);
+    created.on("touchend", endDrag);
+    created.on("mouseenter", "core-fill", () => {
+      if (onMove && !dragging) created.getCanvas().style.cursor = "move";
+    });
+    created.on("mouseleave", "core-fill", () => {
+      if (!dragging) created.getCanvas().style.cursor = onPick ? "crosshair" : "";
+    });
     map = created;
+    // The layout can change size without a window resize (phone layout, panels).
+    const observer = new ResizeObserver(() => created.resize());
+    observer.observe(container);
     return () => {
+      observer.disconnect();
       map = null;
       created.remove();
     };
   });
 
   let fittedOnce = false;
+  let fittedKey: unknown = undefined;
   $effect(() => {
     const data = overlay ?? EMPTY;
+    const key = fitKey;
     if (!ready || !map) return;
     (map.getSource("area") as GeoJSONSource).setData(data);
-    applyFit(fittedOnce);
-    fittedOnce = fittedOnce || data.features.length > 0;
+    if (data.features.length === 0) return;
+    if (!fittedOnce || key !== fittedKey) {
+      applyFit(fittedOnce);
+      fittedOnce = true;
+      fittedKey = key;
+    }
   });
 
   $effect(() => {
@@ -148,7 +200,7 @@
     </button>
   </div>
   <ul class="legend">
-    <li><span class="swatch core"></span>Playable box</li>
+    <li><span class="swatch core"></span>Playable box{onMove ? " (drag to move)" : ""}</li>
     <li><span class="swatch grid"></span>750 m path cells</li>
     <li><span class="swatch ring"></span>Scenic ring</li>
   </ul>

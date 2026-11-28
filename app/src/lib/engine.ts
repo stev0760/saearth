@@ -5,10 +5,21 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export type ProgressHandler = (fraction: number, message: string) => void;
 
+/** The people-facing parts of an engine error (JSON-RPC error.data): why it
+ *  happened, what the user can do, the technical text, and whether trying again can
+ *  work. The wording comes from the engine; the UI only shows it. */
+export interface ErrorData {
+  why?: string;
+  fix?: string;
+  detail?: string;
+  retryable?: boolean;
+}
+
 export class EngineError extends Error {
   constructor(
     readonly code: number,
     message: string,
+    readonly data: ErrorData = {},
   ) {
     super(message);
     this.name = "EngineError";
@@ -26,6 +37,11 @@ interface EngineEndpoint {
   url: string | null;
   error: string | null;
 }
+
+/** The error code of a call the user stopped (see the engine's rpc/server.py). */
+export const CANCELLED = -32800;
+
+export const isCancelled = (e: unknown) => e instanceof EngineError && e.code === CANCELLED;
 
 const POLL_MS = 150;
 const START_TIMEOUT_MS = 30_000;
@@ -80,11 +96,28 @@ export class EngineClient {
     });
   }
 
-  call<T>(method: string, params: Record<string, unknown> = {}, onProgress?: ProgressHandler) {
+  /** Call an engine function. When ``signal`` is aborted, the engine is asked to stop
+   *  the call; it then stops at its next progress report and the promise rejects with
+   *  an EngineError whose code is CANCELLED. */
+  call<T>(
+    method: string,
+    params: Record<string, unknown> = {},
+    onProgress?: ProgressHandler,
+    signal?: AbortSignal,
+  ) {
     return new Promise<T>((resolve, reject) => {
       const id = this.nextId++;
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, onProgress });
       this.socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+      signal?.addEventListener(
+        "abort",
+        () => {
+          if (this.pending.has(id)) {
+            this.socket.send(JSON.stringify({ jsonrpc: "2.0", method: "cancel", params: { id } }));
+          }
+        },
+        { once: true },
+      );
     });
   }
 
@@ -103,7 +136,9 @@ export class EngineClient {
     if (!call) return;
     this.pending.delete(message.id);
     if (message.error) {
-      call.reject(new EngineError(message.error.code, message.error.message));
+      call.reject(
+        new EngineError(message.error.code, message.error.message, message.error.data ?? {}),
+      );
     } else {
       call.resolve(message.result);
     }

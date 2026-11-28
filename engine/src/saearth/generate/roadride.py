@@ -434,3 +434,172 @@ def spot_table(
                 row[measure + "_p90"] = round(float(np.percentile(v, 90)), 4)
         out[name] = row
     return out
+
+
+# --------------------------------------------------------------------------------------
+# Junction mouths (docs/spikes/22-junction-mouths.md)
+# --------------------------------------------------------------------------------------
+
+MOUTH_STEP_M = 0.25
+"""Junction mouths are walked in steps of this length (a quarter of a wheel)."""
+MOUTH_STEP_LIMIT_M = 0.10
+"""Own choice: a height jump of more than this between two samples a quarter metre apart
+on the drivable surface of a junction mouth is a lip a car feels (a kerb is 0.1 to
+0.15 m; a 1 in 2 verge falls 0.125 m in a quarter metre but is never counted as a
+step, see ``measure_mouths``)."""
+MOUTH_BEYOND_M = 8.0
+"""The walk runs this far beyond the junction fill along the branch."""
+MOUTH_RAMP_M = 1.5
+"""The mouth ramp is the steepest grade over this length along the branch centreline."""
+
+
+@dataclass(frozen=True)
+class Mouth:
+    """One branch of a junction, walked from the node outward."""
+
+    node: str
+    edge_id: str
+    highway: str
+    step_m: float
+    """Largest lip on the walk (0 when none)."""
+    x: float
+    y: float
+    """Where the largest lip is."""
+    ramp: float
+    """Steepest grade over ``MOUTH_RAMP_M`` along the centreline on the road surface."""
+
+
+@dataclass(frozen=True, eq=False)
+class MouthReport:
+    mouths: tuple[Mouth, ...]
+    limit_m: float = MOUTH_STEP_LIMIT_M
+
+    def over(self, limit: float | None = None) -> list[Mouth]:
+        lim = self.limit_m if limit is None else limit
+        return [m for m in self.mouths if m.step_m > lim]
+
+    def summary(self) -> dict[str, Any]:
+        steps = np.array([m.step_m for m in self.mouths]) if self.mouths else np.zeros(0)
+        ramps = np.array([m.ramp for m in self.mouths]) if self.mouths else np.zeros(0)
+        return {
+            "mouths": len(self.mouths),
+            "limit_m": self.limit_m,
+            "over_limit": int(np.count_nonzero(steps > self.limit_m)),
+            "over_0.2": int(np.count_nonzero(steps > 0.2)),
+            "over_0.5": int(np.count_nonzero(steps > 0.5)),
+            "step_p99": round(float(np.percentile(steps, 99)), 3) if steps.size else 0.0,
+            "ramp_over_15%": int(np.count_nonzero(ramps > 0.15)),
+            "ramp_over_25%": int(np.count_nonzero(ramps > 0.25)),
+            "ramp_p99": round(float(np.percentile(ramps, 99)), 3) if ramps.size else 0.0,
+        }
+
+
+def measure_mouths(
+    graph: RoadGraph,
+    profiles: Mapping[str, EdgeProfile],
+    road: TopFn,
+    other: TopFn,
+    ground: HeightFn,
+    *,
+    step: float = MOUTH_STEP_M,
+    limit: float = MOUTH_STEP_LIMIT_M,
+    extent: tuple[float, float] | None = None,
+) -> MouthReport:
+    """Walk every branch of every junction (three or more vehicle edges at a node) from
+    the node out to ``MOUTH_BEYOND_M`` past the junction fill, along the centreline and
+    the outer wheel tracks, sampling the surface a car meets every ``step``: the road
+    surface ``road`` (carriageways and decks, NaN off them), else the highest of
+    ``other`` (verges and the like) and the ground. A lip is a jump between two samples
+    that are both on the road surface, or a rise from the road onto what lies beside it
+    (a verge or wall standing over the carriageway). A drop off the road edge onto a
+    lower verge is the ride detector's edge step, not a lip here. Samples within 2 m of
+    the map edge (``extent``) are left out: the road ends there."""
+    radius = _junction_radius(graph)
+    out: list[Mouth] = []
+    for e in sorted(graph.edges, key=lambda e: e.id):
+        prof = profiles.get(e.id)
+        if not e.for_vehicles or prof is None or prof.kind != "graded" or prof.length < step * 2:
+            continue
+        off = wheel_offset(e)
+        for node_id, at_start in ((e.start, True), (e.end, False)):
+            r = radius.get(node_id)
+            if r is None:
+                continue
+            reach = min(r + MOUTH_BEYOND_M, prof.length)
+            s = np.arange(0.0, reach + 1e-9, step)
+            ss = s if at_start else prof.length - s
+            x = np.interp(ss, prof.s, prof.xy[:, 0])
+            y = np.interp(ss, prof.s, prof.xy[:, 1])
+            tx, ty = np.gradient(x, s), np.gradient(y, s)
+            norm = np.hypot(tx, ty)
+            norm[norm == 0] = 1.0
+            nx, ny = -ty / norm, tx / norm
+            cap = np.interp(ss, prof.s, prof.z) + ABOVE_M
+            worst, wx, wy = 0.0, float(x[0]), float(y[0])
+            ramp = 0.0
+            for o in (0.0, off, -off):
+                px, py = x + nx * o, y + ny * o
+                zr = road(px, py, cap)
+                zo = other(px, py, cap)
+                g = ground(px, py)
+                beside = np.where(np.isfinite(zo), np.maximum(zo, g), g)
+                on = np.isfinite(zr) & (zr >= beside - 0.02)
+                z = np.where(on, zr, beside)
+                d = np.diff(z)
+                both = on[:-1] & on[1:]
+                lip = np.where(both, np.abs(d), 0.0)
+                rise_out = on[:-1] & ~on[1:]
+                rise_in = ~on[:-1] & on[1:]
+                lip = np.where(rise_out, np.maximum(d, 0.0), lip)
+                lip = np.where(rise_in, np.maximum(-d, 0.0), lip)
+                if extent is not None:
+                    lo, hi = extent
+                    inside = (
+                        (np.minimum(px[:-1], px[1:]) > lo + 2.0)
+                        & (np.maximum(px[:-1], px[1:]) < hi - 2.0)
+                        & (np.minimum(py[:-1], py[1:]) > lo + 2.0)
+                        & (np.maximum(py[:-1], py[1:]) < hi - 2.0)
+                    )
+                    lip = np.where(inside, lip, 0.0)
+                if lip.size:
+                    k = int(np.argmax(lip))
+                    if float(lip[k]) > worst:
+                        worst, wx, wy = float(lip[k]), float(px[k]), float(py[k])
+                if o == 0.0:
+                    n = max(1, round(MOUTH_RAMP_M / step))
+                    if z.size > n:
+                        ok = on[n:] & on[:-n]
+                        g_ = np.abs(z[n:] - z[:-n]) / (n * step)
+                        if ok.any():
+                            ramp = float(g_[ok].max())
+            out.append(Mouth(node_id, e.id, e.highway, round(worst, 4), wx, wy, round(ramp, 4)))
+    return MouthReport(tuple(out), limit)
+
+
+class _Meshes(Protocol):
+    @property
+    def tiles(self) -> Mapping[int, Any]: ...
+    @property
+    def decks(self) -> Mapping[int, Any]: ...
+    @property
+    def look_names(self) -> tuple[str, ...]: ...
+
+
+def mouth_samplers(meshes: _Meshes) -> tuple[SurfaceSampler, SurfaceSampler]:
+    """(road, other) samplers of built road meshes (``roads.RoadMeshes``): the
+    carriageways, junction fills and decks; and the verges beside them."""
+    from saearth.generate.roadlook import SKIRT_LOOK, VERGE_LOOK
+
+    names = meshes.look_names
+    verge = {i for i, n in enumerate(names) if n == VERGE_LOOK}
+    skirt = {i for i, n in enumerate(names) if n == SKIRT_LOOK}
+    road_blocks: list[F64] = []
+    other_blocks: list[F64] = []
+    for part in (*meshes.tiles.values(), *meshes.decks.values()):
+        tri = part.positions[part.triangles]
+        looks = part.face_looks()
+        is_verge = np.array([int(k) in verge for k in looks], dtype=bool)
+        is_skirt = np.array([int(k) in skirt for k in looks], dtype=bool)
+        road_blocks.append(tri[~is_verge & ~is_skirt])
+        other_blocks.append(tri[is_verge])
+    return surface_sampler(road_blocks), surface_sampler(other_blocks)

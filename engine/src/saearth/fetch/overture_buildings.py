@@ -55,6 +55,7 @@ from typing import Any, Literal
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from saearth.fetch import USER_AGENT
 from saearth.fetch.roads import _store, _write_json_atomic
 
 __all__ = [
@@ -92,7 +93,7 @@ FOOTER_PROBE_BYTES = 1 << 16
 more request."""
 
 _TIMEOUT_S = 120.0
-_USER_AGENT = "saearth-engine"
+_USER_AGENT = USER_AGENT
 
 RangeGetter = Callable[[str, tuple[int, int] | None], bytes]
 """Fetch ``url``, or only bytes ``[start, end)`` of it. Raise ``OSError`` on any

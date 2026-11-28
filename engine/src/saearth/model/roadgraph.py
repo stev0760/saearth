@@ -219,6 +219,11 @@ class RoadEdge:
     """A deck the engine added where the map data has none (``generate.gradesep``):
     a road passes over another one here without a bridge tag, or a mapped deck was
     too short to span the road beneath. ``bridge`` is then True."""
+    step_count: int | None = None
+    """``step_count`` of ``highway=steps`` (None when not mapped or not a whole number)."""
+    handrail: str | None = None
+    """``handrail`` of steps (``yes``, ``no``, ``left``, ``right``, ``both``), from
+    ``handrail``, ``handrail:left``, ``handrail:right`` or ``handrail:center``."""
     deck: str = "auto"
     """Hand override of the bridge rule (``generate.road_edits``): ``"keep"`` always
     builds this bridge as a deck, ``"ground"`` always as road, ``"auto"`` lets
@@ -478,6 +483,32 @@ class _WayAttrs:
     junction: str | None
     sidewalk: str | None
     subclass: str | None
+    step_count: int | None = None
+    handrail: str | None = None
+
+
+def _step_count(value: str | None) -> int | None:
+    """A whole, plausible ``step_count`` (1 to 500), else None."""
+    if value is None:
+        return None
+    try:
+        n = int(value.strip())
+    except ValueError:
+        return None
+    return n if 1 <= n <= 500 else None
+
+
+def _handrail(tags: Mapping[str, str]) -> str | None:
+    """``yes``/``no``/``left``/``right``/``both`` from the ``handrail`` keys of steps."""
+    sides = [s for s in ("left", "right") if tags.get(f"handrail:{s}") == "yes"]
+    if len(sides) == 2:
+        return "both"
+    if sides:
+        return sides[0]
+    if tags.get("handrail:center") == "yes":
+        return "yes"
+    value = tags.get("handrail")
+    return value.strip().lower() if value else None
 
 
 def way_attributes(tags: Mapping[str, str]) -> _WayAttrs:
@@ -567,6 +598,8 @@ def way_attributes(tags: Mapping[str, str]) -> _WayAttrs:
         junction=junction,
         sidewalk=sidewalk,
         subclass=subclass,
+        step_count=_step_count(tags.get("step_count")) if highway == "steps" else None,
+        handrail=_handrail(tags) if highway == "steps" else None,
     )
 
 
@@ -681,6 +714,8 @@ def build_graph(
                         junction=attrs.junction,
                         sidewalk=attrs.sidewalk,
                         subclass=attrs.subclass,
+                        step_count=attrs.step_count,
+                        handrail=attrs.handrail,
                         source_id=way.feature_id,
                         segment=seg_index,
                     )

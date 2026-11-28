@@ -1,0 +1,301 @@
+"""Mission documents: schema, validation in plain words, the override log round trip
+through the engine functions, and one compiled synthetic mission (docs/spikes/56 D3)."""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+import pytest
+
+from saearth.api import REGISTRY, EngineContext, EngineError
+from saearth.build.glue import sidejobs
+from saearth.edits import EditLog
+from saearth.library import Library, Recipe
+from saearth.scm import missions, walk
+from saearth.scm import storymissions as sm
+from saearth.scm.minimal import build_minimal_scm
+from saearth.scm.stock import _segments, parse_missions
+
+DOC: dict[str, Any] = {
+    "title": "Late Delivery",
+    "template": "delivery",
+    "start": {"at": [10, 20]},
+    "time_limit_s": 120,
+    "reward": {"money": 500},
+    "fail": ["time_out"],
+    "objectives": [
+        {"type": "collect", "at": [30, 40], "wanted": 2, "text": "Get the package."},
+        {
+            "type": "destroy",
+            "vehicle": {"model": 400, "at": [50, 60], "heading": 90},
+            "text": "Wreck the car.",
+        },
+        {
+            "type": "deliver",
+            "at": [70, 80],
+            "radius": 5,
+            "in_vehicle": True,
+            "text": "Drop it off.",
+        },
+        {"type": "survive", "seconds": 10, "text": "Hold on."},
+        {"type": "lose_wanted", "text": "Lose the cops."},
+    ],
+}
+
+
+def call(ctx: EngineContext, function: str, **params: Any) -> Any:
+    return REGISTRY.call(ctx, function, params)
+
+
+def make_map(library: Library) -> str:
+    recipe = Recipe.from_dict({"name": "Story town", "center": [41.0, -77.0]})
+    return library.create_map(recipe).map_id
+
+
+def doc(**over: Any) -> dict[str, Any]:
+    out = copy.deepcopy(DOC)
+    out.update({"id": "mission:late_delivery", "number": 64})
+    out.update(over)
+    return out
+
+
+def test_valid_document_has_no_problems() -> None:
+    assert sm.validate_mission(doc(), check_refs=False) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"id": "Late"}, "id:"),
+        ({"number": 5}, "number:"),
+        ({"title": "x" * 200}, "title:"),
+        ({"title": "Bad ~r~ code"}, "plain letters"),
+        ({"start": {"at": [9000, 0]}}, "outside the playable map"),
+        ({"objectives": []}, "1 to 16"),
+        ({"objectives": [{"type": "teleport", "text": "x"}]}, "give a type"),
+        ({"fail": ["time_out"], "time_limit_s": 0}, "time_out needs"),
+        ({"reward": {"money": -1}}, "reward.money"),
+        ({"colour": "red"}, "not a field"),
+        (
+            {
+                "objectives": [
+                    {"type": "destroy", "vehicle": {"model": 9, "at": [1, 1]}, "text": "x"}
+                ]
+            },
+            "vehicle model",
+        ),
+    ],
+)
+def test_problems_are_in_plain_words(change: dict[str, Any], words: str) -> None:
+    problems = sm.validate_mission(doc(**change), check_refs=False)
+    assert any(words in p for p in problems), problems
+
+
+def test_references_are_checked_against_the_map() -> None:
+    d = doc(contact="contact:abc", unlocks_after=["mission:other"])
+    d["start"] = {"at": [1, 1], "place": "story:bar:x"}
+    problems = sm.validate_mission(d, check_refs=True)
+    assert any("no contact" in p for p in problems)
+    assert any("no story place" in p for p in problems)
+    assert any("no mission mission:other" in p for p in problems)
+    ok = sm.validate_mission(
+        d,
+        places=frozenset({"story:bar:x"}),
+        contacts=frozenset({"contact:abc"}),
+        missions_known=frozenset({"mission:other"}),
+    )
+    assert ok == []
+
+
+def test_compiled_mission_walks_and_has_the_stock_shape() -> None:
+    compiled = sm.compile_mission(doc(), ground=lambda x, y: 5.0)
+    assert compiled.problems == () and compiled.entry is not None
+    assert compiled.text[sm.text_key(64, 0)] == "Late Delivery"
+    assert len(compiled.text) == 1 + len(DOC["objectives"])
+    block = compiled.entry.block
+    code = walk.walk(block)
+    assert walk.check_targets(code, 0) == []
+    assert [i.opcode for i in code[:3]] == [0x0050, 0x0050, 0x004E]
+    ops = {i.opcode for i in code}
+    assert {0x0213, 0x00A5, 0x0100, 0x010F, 0x010E, 0x030C, 0x00D8} <= ops
+    script = missions.MissionScript((compiled.entry,))
+    script.validate()
+    data = build_minimal_scm((0.0, 0.0, 10.0), missions=script)
+    table = parse_missions(data)
+    main = walk.walk(data, _segments(data)[-1][2], table.main_size)
+    starts = [i for i in main if i.opcode == 0x00FF]
+    assert len(starts) == 1 and starts[0].operands[1].value == 10.0
+    assert script.progress_total() == 1
+
+
+def test_designed_objectives_do_not_compile_yet() -> None:
+    d = doc(objectives=[{"type": "chase", "vehicle": {"model": 400, "at": [1, 1]}, "text": "Go."}])
+    compiled = sm.compile_mission(d)
+    assert compiled.entry is None and "cannot be compiled yet" in compiled.problems[0]
+
+
+def test_text_keys_are_ours_and_distinct() -> None:
+    keys = {sm.text_key(n, k) for n in range(64, 128) for k in range(17)}
+    assert len(keys) == 64 * 17
+    assert all(k.startswith("SAE") and len(k) == 7 for k in keys)
+
+
+def test_missions_round_trip_through_the_override_log(ctx: EngineContext, library: Library) -> None:
+    map_id = make_map(library)
+    added = call(ctx, "add_mission", map_id=map_id, document=copy.deepcopy(DOC))
+    mid = added["mission"]["id"]
+    assert mid == "mission:late_delivery" and added["mission"]["number"] == 64
+    second = call(
+        ctx, "add_mission", map_id=map_id, document={**copy.deepcopy(DOC), "title": "Second Run"}
+    )
+    assert second["mission"]["number"] == 65
+    listed = call(ctx, "list_missions", map_id=map_id)["missions"]
+    assert [m["id"] for m in listed] == ["mission:late_delivery", "mission:second_run"]
+    assert all(m["compiles"] for m in listed)
+    call(
+        ctx, "edit_mission", map_id=map_id, mission_id=mid, changes={"title": "Very Late Delivery"}
+    )
+    with pytest.raises(EngineError, match="problems"):
+        call(ctx, "edit_mission", map_id=map_id, mission_id=mid, changes={"title": ""})
+    with pytest.raises(EngineError, match="do not change"):
+        call(ctx, "edit_mission", map_id=map_id, mission_id=mid, changes={"number": 99})
+    dry = call(ctx, "compile_mission_dry_run", map_id=map_id, mission_id=mid)
+    assert dry["compiles"] and dry["bytes"] > 0 and "Very Late Delivery" in dry["text"].values()
+    check = call(ctx, "validate_mission", map_id=map_id, document={"title": "x"})
+    assert not check["ok"] and check["problems"]
+    removed = call(ctx, "remove_mission", map_id=map_id, mission_id="mission:second_run")
+    assert removed["removed"] == "mission:second_run"
+    entry = library.open_map(map_id)
+    log = EditLog(entry.edits_path)
+    assert [e.op for e in log.effective() if e.layer == sm.LAYER] == ["add", "add", "set", "delete"]
+    # The build glue compiles what the log holds.
+    entries, notes = sidejobs.story_entries(log.effective(), lambda x, y: 0.0)
+    assert [e.id for e in entries] == [mid] and notes
+    log.undo(client="test")
+    assert len(call(ctx, "list_missions", map_id=map_id)["missions"]) == 2
+
+
+def _write_story_layer(library: Library, map_id: str) -> None:
+    from saearth.api import storyplaces
+
+    entry = library.open_map(map_id)
+    place = {"id": "story:bar:b1", "kind": "bar", "name": "Corner Bar", "zone": "b0_0"}
+    contact = {
+        "id": "contact:0123456789abcdef",
+        "name": "Abel Holloway",
+        "role": "bartender",
+        "model": 177,
+        "place": "story:bar:b1",
+        "zone": "b0_0",
+    }
+    storyplaces._write_atomic(  # type: ignore[attr-defined]
+        storyplaces.story_path(entry), {"format": 1, "places": [place], "contacts": [contact]}
+    )
+
+
+def test_contacts_are_edited_through_the_override_log(ctx: EngineContext, library: Library) -> None:
+    map_id = make_map(library)
+    with pytest.raises(EngineError, match="not been scanned"):
+        call(ctx, "list_story_places", map_id=map_id)
+    _write_story_layer(library, map_id)
+    assert [p["id"] for p in call(ctx, "list_story_places", map_id=map_id)["places"]] == [
+        "story:bar:b1"
+    ]
+    cid = "contact:0123456789abcdef"
+    changed = call(ctx, "edit_contact", map_id=map_id, contact_id=cid, name="Abe Holloway")
+    assert changed["contact"]["name"] == "Abe Holloway"
+    with pytest.raises(EngineError, match="ped id"):
+        call(ctx, "edit_contact", map_id=map_id, contact_id=cid, model=900)
+    with pytest.raises(EngineError, match="no story place"):
+        call(ctx, "edit_contact", map_id=map_id, contact_id=cid, place="story:x")
+    # A mission may now name the contact and the place; a wrong one is refused.
+    good = {**copy.deepcopy(DOC), "contact": cid, "start": {"at": [1, 1], "place": "story:bar:b1"}}
+    assert call(ctx, "validate_mission", map_id=map_id, document=good)["ok"]
+    bad = {**good, "contact": "contact:ffffffffffffffff"}
+    problems = call(ctx, "validate_mission", map_id=map_id, document=bad)["problems"]
+    assert any("no contact" in p for p in problems)
+
+
+def test_job_map_data_from_layers() -> None:
+    from types import SimpleNamespace as NS
+
+    from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
+
+    base: dict[str, Any] = {
+        "highway": "residential",
+        "mode": "vehicle",
+        "lanes_forward": 1,
+        "lanes_backward": 1,
+        "width_m": 8.2,
+        "width_source": "default",
+        "oneway": False,
+        "speed_kmh": 40.0,
+    }
+    graph = RoadGraph(
+        (RoadNode("a", 0.0, 0.0), RoadNode("b", 100.0, 0.0)),
+        (RoadEdge(id="e1", start="a", end="b", points=((0.0, 0.0), (100.0, 0.0)), **base),),
+    )
+    restarts = NS(
+        hospitals=(
+            NS(how="pick", x=90.0, y=10.0, z=3.0),
+            NS(how="start", x=0.0, y=0.0, z=0.0),
+        )
+    )
+    zone = NS(id="z1", district="d1", label="SZ00001", x1=0, y1=-20, x2=40, y2=20)
+    plan = NS(
+        zones=(zone,),
+        districts=(NS(id="d1", name="Ganton Hill", source="mapped"),),
+    )
+    garage = NS(service="pay_n_spray", corner=(10.0, 10.0, 2.0), front=(14.0, 10.0))
+    data = sidejobs.job_map_data(restarts, graph, plan, (garage,), lambda x, y: 2.0, 389)
+    assert len(data.hospitals) == 1
+    assert data.hospitals[0].drop == (100.0, 0.0, 3.0) and data.hospitals[0].door == (
+        90.0,
+        10.0,
+        3.0,
+    )
+    assert [(d.name, d.x, d.y) for d in data.destinations] == [("Ganton Hill", 0.0, 0.0)]
+    assert data.sprays == ((12.0, 10.0, 2.0),)
+    assert data.zone_labels == frozenset({"SZ00001"})
+
+
+def test_time_limit_runs_on_the_game_timer_and_writes_the_shown_clock() -> None:
+    """Spike 61: the game's on-screen timer counts slow (whole milliseconds per frame),
+    so the time left comes from the game timer each frame and is written into the
+    variable the clock shows; the fail fires when that reaches 0."""
+    compiled = sm.compile_mission(doc(), ground=lambda x, y: 0.0)
+    assert compiled.entry is not None
+    code = walk.walk(compiled.entry.block)
+    ops = [i.opcode for i in code]
+    assert ops.count(0x01BD) >= 2  # the start, and every check
+    writes = [i for i in code if i.opcode == 0x008A]
+    assert writes and all(i.operands[0].value == missions.G_ONSCREEN_TIMER for i in writes)
+    # Nothing waits for the game to count the shown variable down any more.
+    assert not any(
+        i.opcode == 0x0018 and i.operands[0].value == missions.G_ONSCREEN_TIMER for i in code
+    )
+    # The checks sit in every loop that waits: one per wait of the objectives.
+    waits = sum(1 for i in code if i.opcode == 0x0001)
+    checks = sum(1 for i in code if i.opcode == 0x0019 and i.operands[0].value == 29)
+    assert checks >= waits - 1  # the model-load wait of the destroy objective has none
+
+
+def test_available_missions_have_a_start_blip() -> None:
+    first = sm.compile_mission(doc(), ground=lambda x, y: 0.0).entry
+    second = sm.compile_mission(
+        doc(id="mission:second", number=65, unlocks_after=["mission:late_delivery"]),
+        ground=lambda x, y: 0.0,
+        numbers={"mission:late_delivery": 64},
+    ).entry
+    assert first is not None and second is not None
+    data = build_minimal_scm((0.0, 0.0, 10.0), missions=missions.MissionScript((first, second)))
+    table = parse_missions(data)
+    main = walk.walk(data, _segments(data)[-1][2], table.main_size)
+    adds = [i for i in main if i.opcode == 0x02A7]
+    assert [i.operands[4].value for i in adds] == [missions.G_OWN_BLIPS, missions.G_OWN_BLIPS + 4]
+    removes = [i.operands[0].value for i in main if i.opcode == 0x0164]
+    assert missions.G_OWN_BLIPS in removes and missions.G_OWN_BLIPS + 4 in removes
+    # The second one's blip waits for the first one's passed flag.
+    passed = {i.operands[0].value for i in main if i.opcode == 0x0038}
+    assert missions.passed_global(64) in passed and missions.passed_global(65) in passed

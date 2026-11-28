@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import struct
 from pathlib import Path
 
@@ -151,3 +152,116 @@ def test_only_zero_area_faces_raises(tmp_path: Path) -> None:
     mesh = TriMesh([(0, 0, 0), (1, 0, 0), (2, 0, 0)], [(0, 1, 2)])
     with pytest.raises(ValueError, match="zero area"):
         write_col(mesh, tmp_path / "z.col", model_name="z")
+
+
+def test_bounds_cover_what_the_model_draws() -> None:
+    """A tile that draws a building reaching past its collision: the box takes it in,
+    so the game files the tile into the sectors it draws in (spike 22)."""
+    from saearth.writers.col import build_col_model
+
+    pos, tris = grid()
+    plain = build_col_model(TriMesh(positions=pos, triangles=tris), model_name="t")
+    drawn = [(150.0, -20.0, 70.0), (-10.0, 180.0, 30.0)]
+    covered = build_col_model(TriMesh(positions=pos, triangles=tris), model_name="t", cover=drawn)
+    assert plain.bounds.max[0] < 150.0
+    assert covered.bounds.max[0] >= 150.0 and covered.bounds.max[1] >= 180.0
+    assert covered.bounds.min[2] <= 30.0 and covered.bounds.max[2] >= 70.0
+    assert len(covered.faces) == len(plain.faces)
+    for p in drawn:
+        c = covered.bounds.center
+        d = ((p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2) ** 0.5
+        assert d <= covered.bounds.radius
+
+
+def test_boxes_round_trip() -> None:
+    """Trunk boxes are written in order with their surface and widen the bounds."""
+    from saearth.writers.col import build_col_model
+
+    pos, tris = grid()
+    boxes = [
+        ((-1.0, 2.0, 30.0), (-0.5, 2.5, 34.0), 50),
+        ((90.0, 99.0, 70.0), (90.4, 99.6, 80.0), 51),
+    ]
+    model = build_col_model(TriMesh(pos, tris), model_name="sae_t001", boxes=boxes)
+    col = Col()
+    col.models = [model]
+    (back,) = Col.from_bytes(col.to_bytes()).models
+    assert len(back.boxes) == 2
+    for got, (lo, hi, m) in zip(back.boxes, boxes, strict=True):
+        assert got.min == pytest.approx(lo)
+        assert got.max == pytest.approx(hi)
+        assert got.surface.material == m
+    assert back.bounds.max[2] >= 80.0
+    assert len(back.faces) == len(tris)
+
+
+def test_bad_boxes() -> None:
+    from saearth.writers.col import build_col_model
+
+    pos, tris = grid()
+    with pytest.raises(ValueError, match="min < max"):
+        build_col_model(TriMesh(pos, tris), model_name="x", boxes=[((0, 0, 0), (0, 1, 1), 1)])
+    with pytest.raises(ValueError, match="outside"):
+        build_col_model(TriMesh(pos, tris), model_name="x", boxes=[((0, 0, 0), (1, 1, 300), 1)])
+
+
+def test_face_groups_for_large_models() -> None:
+    """docs/spikes/28: models with more than 80 faces carry face groups of at most 50
+    faces, covering every face once, each box holding its faces; small models none."""
+    from saearth.writers.col import FACE_GROUP_MAX, FACE_GROUP_MIN, build_col_model
+
+    pos, tris = grid(n=12)
+    model = build_col_model(TriMesh(pos, tris), model_name="big")
+    assert len(model.faces) > FACE_GROUP_MIN
+    groups = model.face_groups
+    assert groups and groups[0].start_face == 0
+    assert groups[-1].end_face == len(model.faces) - 1
+    for g0, g1 in itertools.pairwise(groups):
+        assert g1.start_face == g0.end_face + 1
+    for g in groups:
+        assert 1 <= g.end_face - g.start_face + 1 <= FACE_GROUP_MAX
+        for f in model.faces[g.start_face : g.end_face + 1]:
+            for i in (f.a, f.b, f.c):
+                v = model.vertices[i]
+                assert all(g.min[k] <= v[k] <= g.max[k] for k in range(3))
+    # Same faces as without grouping, in another order.
+    key = sorted((min(f.a, f.b, f.c), f.material) for f in model.faces)
+    assert len(key) == len(tris)
+    # Round trip through the file keeps the groups.
+    col = Col()
+    col.models = [model]
+    back = Col.from_bytes(col.to_bytes()).models[0]
+    assert [(g.start_face, g.end_face) for g in back.face_groups] == [
+        (g.start_face, g.end_face) for g in groups
+    ]
+    assert back.faces == model.faces
+    small = build_col_model(TriMesh(*grid(n=4)), model_name="small")
+    assert len(small.faces) <= FACE_GROUP_MIN and not small.face_groups
+    # Deterministic.
+    again = build_col_model(TriMesh(pos, tris), model_name="big")
+    assert again.faces == model.faces and again.face_groups == model.face_groups
+
+
+def test_spheres_round_trip_and_bounds() -> None:
+    """Spheres (the posts of knock-over signs, docs/spikes/44) are written with their
+    surface, read back, and inside the bounds."""
+    from saearth.writers.col import build_col_model
+
+    model = build_col_model(
+        None,
+        model_name="post",
+        boxes=[((-0.06, -0.06, 0.0), (0.06, 0.06, 2.6), 53)],
+        spheres=[((0.0, 0.0, 0.37), 0.2, 53), ((0.1, 0.05, 2.1), 0.3, 53)],
+    )
+    col = Col()
+    col.models = [model]
+    back = Col.from_bytes(col.to_bytes()).models[0]
+    assert [(s.center, s.radius, s.surface.material) for s in back.spheres] == [
+        (pytest.approx((0.0, 0.0, 0.37)), pytest.approx(0.2), 53),
+        (pytest.approx((0.1, 0.05, 2.1)), pytest.approx(0.3), 53),
+    ]
+    assert len(back.boxes) == 1
+    lo, hi = back.bounds.min, back.bounds.max
+    assert lo[2] <= 0.37 - 0.2 and hi[2] >= 2.6 and hi[0] >= 0.4
+    with pytest.raises(ValueError):
+        build_col_model(None, model_name="post", spheres=[((0.0, 0.0, 0.0), 0.0, 53)])

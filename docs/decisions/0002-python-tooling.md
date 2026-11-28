@@ -47,3 +47,19 @@ water and building stages were written on NumPy alone and did not need Shapely.
   high-level `mcp.Client`. The handoff's reference link points at the v1 docs.
 - A lock file is still to do before the first release, so that release builds are
   reproducible down to transitive dependencies.
+
+Added 2026-11-26 (name signs, `docs/spikes/26-businesses-and-signs.md`):
+
+- uharfbuzz 0.57.0 (Apache-2.0, the only licence file in its wheel's `dist-info`; the
+  HarfBuzz library it links in is under HarfBuzz's own MIT-style "Old MIT" licence per
+  the HarfBuzz project, which the wheel does not ship, so a release bundle must add
+  it): text shaping for signs (`saearth.text`). abi3 wheels for Windows
+  and Linux. Glyph outlines come from HarfBuzz too and are filled by our own NumPy code,
+  so no FreeType, Pillow or platform text API is involved and the same fonts give the
+  same pixels on every machine.
+- Bundled fonts in `data/fonts/`: Noto Sans, Noto Sans Arabic, Hebrew, Devanagari and
+  Thai, bold, from notofonts (SIL Open Font License 1.1, `data/fonts/OFL.txt`, sources and
+  copyright lines in `data/fonts/README.md`; about 1.2 MB). The OFL allows bundling and redistribution with MIT software; the fonts
+  may not be sold on their own and keep their licence and names. Chinese, Japanese
+  and Korean are not bundled (8 to 16 MB a font); a font in `SAEARTH_FONTS_EXTRA_DIR`
+  is used for them (an owner question, spike 26).

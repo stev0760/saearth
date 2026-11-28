@@ -1,0 +1,683 @@
+"""Mission groundwork of our main.scm: the mission flag, the mission table, the job
+launcher, our own text, and the state block the runtime plugin can read
+(docs/spikes/56-mission-groundwork-and-firefighter.md).
+
+How the stock game runs a mission (read from the user's own script and gta-reversed,
+described in our words):
+
+- The main script names one global as the **mission flag** (``DECLARE_MISSION_FLAG``,
+  0180). The game treats the player as "on a mission" exactly while that global holds 1
+  (``CTheScripts::IsPlayerOnAMission``): the for-sale and other non-mission pickups
+  refuse, gang wars and the pedestrian groups change, contact blips hide, and the
+  game's death and arrest handling of missions (below) only runs then. Without the
+  declaration the game never sees a mission at all.
+- A mission is a **block** at the end of main.scm, listed in the mission table, and is
+  started by ``LOAD_AND_LAUNCH_MISSION_INTERNAL n`` (0417): the game reads up to 69,000
+  bytes from the block's file offset into its mission buffer and starts them as a
+  thread marked "uses mission cleanup". Only one mission runs at a time. Jumps inside a
+  block are negative (relative to its start), so a block runs wherever it sits.
+- Every stock mission block has the same shape: ``GOSUB body``, ``GOSUB cleanup``,
+  ``TERMINATE_THIS_SCRIPT``. The body sets the flag to 1 first; the cleanup removes
+  what the mission made, sets the flag to 0 and calls ``MISSION_HAS_FINISHED`` (00D8).
+  When the player is wasted or busted while the flag is 1, the game clears the flag and
+  unwinds the mission thread's GOSUB stack to its bottom (``DoDeathArrestCheck``), so
+  the thread continues straight into the cleanup GOSUB. That is why a mission must be a
+  block in that shape and launched through 0417: a plain ``START_NEW_SCRIPT`` thread
+  gets no death or arrest cleanup.
+- Side jobs start from a trigger thread in the main part (stock ``R3``): in the job's
+  vehicle, with the flag 0, not in a minigame, the player playing, it shows a help text
+  once per ride, and when the sub-mission button (19, or 14 in controller mode 3) is
+  pressed and released it prints the job's title big and launches the block.
+
+What this module writes:
+
+- at a new game: the flag declared at the stock offset 1636 (``saearth.scm.layout``)
+  and cleared, the layout mark and version, "no mission running", the stat 181 copy
+  the jobs read, and each job slot's registry number;
+- the launcher thread ``SAEJOBS`` (our own code in the stock trigger's shape), one
+  vehicle trigger per job;
+- ``SAEBKON``, our own copy of the small stock thread a job starts after it ends (wait
+  5 s, show the stats update), so a lifted block's call into the main part has a target;
+- the mission table entries and the blocks after the main part (``saearth.scm.minimal``);
+- our own text entries (``fxt_entries``), shipped as an FXT file beside the zone names.
+
+State block (byte offsets of global variables, all 32-bit unless marked; the plugin and
+later co-op code read them; ``LAYOUT_VERSION`` changes when this table does):
+
+    24000  layout mark "SAEM" (0x4D454153)
+    24004  layout version
+    24008  registry number of the running mission or job, -1 none
+    24012  registry number of the last one started, -1 none
+    24016  missions and jobs started in this game
+    24020  controller mode (written by the launcher; stock g:52 in lifted jobs)
+    24024  stat 181 copy (stock g:100 in lifted jobs)
+    24028  game-timer scratch (stock g:64 in lifted jobs)
+    24032  x, y, z scratch, 3 floats (stock g:292..300 in lifted jobs)
+    24044  game time the last job ended (stock g:736 in lifted jobs)
+    24048  help shown during this ride (launcher)
+    24052  our own missions' on-screen timer
+    24056  our own missions' on-screen counters, 4
+    24072  shared job scratch (stock g:192, 224, 276..288 in lifted jobs), 6 values
+    24096  job slots, 128 bytes each, slot = registry number - 1:
+             +0  registry number    +4  times started    +8..+15 reserved
+             +16 the job's own state, its stock globals moved here in a fixed order
+             (``saearth.scm.lift.JOBS``)
+    26144  launcher vehicle scratch (stock g:252)
+    26148  reserved to 26176
+    26176  our own missions' "passed" flags, one per registry number 64..127
+    26432  our own missions' start blip handles, one per registry number
+    26688  our own missions' start blip shown flags, one per registry number
+
+Layout version 3 added the start blips (26432 to 26944).
+    1636   the mission flag (stock offset)
+
+Layout version 2 (spike 56, second part) added the shared scratch at 24072 and the
+launcher scratch at 26144; every version 1 offset is unchanged.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from saearth.scm.layout import Reservation
+
+if TYPE_CHECKING:
+    from saearth.scm.minimal import Arg, Assembler
+
+__all__ = [
+    "G_BLOCK",
+    "G_BLOCK_END",
+    "G_CURRENT",
+    "G_LAUNCHES",
+    "JOB_NUMBERS",
+    "LAYOUT_MAGIC",
+    "LAYOUT_VERSION",
+    "MISSION_FLAG",
+    "OUR_TEXT",
+    "MissionEntry",
+    "MissionScript",
+    "VehicleTrigger",
+    "job_slot",
+]
+
+MISSION_FLAG = 1636
+"""The stock offset of the mission flag (``saearth.scm.layout``)."""
+
+G_BLOCK = 24000
+G_MAGIC = 24000
+G_VERSION = 24004
+G_CURRENT = 24008
+G_LAST = 24012
+G_LAUNCHES = 24016
+G_CONTROLLER_MODE = 24020
+G_CITIES = 24024
+G_TIMER_SCRATCH = 24028
+G_COORD_SCRATCH = 24032
+G_LAST_JOB_END = 24044
+G_HELP_SHOWN = 24048
+G_ONSCREEN_TIMER = 24052
+G_ONSCREEN_COUNTERS = 24056
+MAX_COUNTERS = 4
+G_SLOTS = 24096
+SLOT_SIZE = 128
+SLOT_STATE = 16
+"""Offset of a job's own state inside its slot."""
+MAX_SLOTS = 16
+G_SHARED_SCRATCH = 24072
+G_VEHICLE = G_SLOTS + SLOT_SIZE * MAX_SLOTS  # 26144
+G_PASSED = G_VEHICLE + 32  # 26176: our own missions' "passed" flags, one per number 64..127
+FIRST_OWN_MISSION = 64
+MAX_OWN_MISSIONS = 64
+G_OWN_BLIPS = G_PASSED + 4 * MAX_OWN_MISSIONS  # 26432
+G_OWN_BLIP_ON = G_OWN_BLIPS + 4 * MAX_OWN_MISSIONS  # 26688
+G_BLOCK_END = G_OWN_BLIP_ON + 4 * MAX_OWN_MISSIONS  # 26944
+MISSION_BLIP_SPRITE = 0
+"""The start blip of our own missions: a contact-point blip with the plain sprite. The
+radar hides contact points while any mission runs (gta-reversed ``CRadar``), as stock
+mission starts disappear on a job; the launcher takes it away once the mission is
+passed and puts it up when the missions it waits for are passed."""
+LAYOUT_MAGIC = 0x4D45_4153  # "SAEM" in memory order
+LAYOUT_VERSION = 3
+
+JOB_NUMBERS: dict[str, int] = {"firefighter": 1, "vigilante": 2, "paramedic": 3, "taxi": 4}
+"""Stable registry numbers of the side jobs (never reuse or renumber one: the plugin,
+saves and later co-op code know a job by it). Our own generated missions will take
+numbers from 64 up, by stable mission id."""
+
+THREAD_LAUNCHER = "SAEJOBS"
+THREAD_BACKON = "SAEBKON"
+LAUNCHER_WAIT_MS = 70
+"""The stock trigger thread's wait."""
+BUTTON_SUBMISSION = 19
+BUTTON_SUBMISSION_MODE3 = 14
+CONTROLLER_MODE_ALT = 3
+TITLE_MS = 6000
+TITLE_STYLE = 5
+
+# Our own text (key: text). Keys start with "SAE" and are checked against the user's
+# own GXT at build time, because an FXT entry would override a stock key of the same
+# name. FXT text carries no formatting codes.
+TEXT_FIRE_HELP = "SAEFHLP"
+TEXT_COP_HELP = "SAEVHLP"
+TEXT_MEDIC_HELP = "SAEPHLP"
+TEXT_TAXI_HELP = "SAETHLP"
+TEXT_NO_SAVE = "SAENOSV"
+TEXT_PASSED = "SAEPASS"
+TEXT_FAILED = "SAEFAIL"
+OUR_TEXT: dict[str, str] = {
+    TEXT_FIRE_HELP: "Fire truck: press the sub-mission key to start or stop firefighter jobs.",
+    TEXT_COP_HELP: "Police vehicle: press the sub-mission key to start or stop vigilante jobs.",
+    TEXT_MEDIC_HELP: "Ambulance: press the sub-mission key to start or stop paramedic jobs.",
+    TEXT_TAXI_HELP: "Taxi: press the sub-mission key to start or stop taxi fares.",
+    TEXT_NO_SAVE: "No saving in the middle of a job.",
+    TEXT_PASSED: "JOB DONE",
+    TEXT_FAILED: "JOB FAILED",
+}
+
+# Commands (Sanny Builder library names).
+OP_WAIT = 0x0001
+OP_GOTO = 0x0002
+OP_SET_VAR_INT = 0x0004
+OP_ADD_VAL_TO_INT_VAR = 0x0008
+OP_IS_INT_VAR_EQUAL_TO_NUMBER = 0x0038
+OP_GOTO_IF_FALSE = 0x004D
+OP_TERMINATE_THIS_SCRIPT = 0x004E
+OP_GOSUB = 0x0050
+OP_RETURN = 0x0051
+OP_PRINT_BIG = 0x00BA
+OP_IF = 0x00D6
+OP_MISSION_HAS_FINISHED = 0x00D8
+OP_IS_CHAR_IN_MODEL = 0x00DD
+OP_IS_CHAR_IN_ANY_CAR = 0x00DF
+OP_IS_BUTTON_PRESSED = 0x00E1
+OP_ADD_SCORE = 0x0109
+OP_CLEAR_ONSCREEN_TIMER = 0x014F
+OP_CLEAR_ONSCREEN_COUNTER = 0x0151
+OP_REMOVE_BLIP = 0x0164
+OP_DECLARE_MISSION_FLAG = 0x0180
+OP_ADD_BLIP_FOR_CAR = 0x0186
+OP_ADD_BLIP_FOR_COORD = 0x018A
+OP_CHANGE_BLIP_DISPLAY = 0x018B
+OP_IS_PLAYER_PLAYING = 0x0256
+OP_GET_CONTROLLER_MODE = 0x0293
+OP_PLAY_MISSION_PASSED_TUNE = 0x0394
+OP_SCRIPT_NAME = 0x03A4
+OP_DISPLAY_ONSCREEN_TIMER_WITH_STRING = 0x03C3
+OP_CLEAR_THIS_PRINT = 0x03D5
+OP_PRINT_HELP = 0x03E5
+OP_LOAD_AND_LAUNCH_MISSION_INTERNAL = 0x0417
+OP_DISPLAY_NTH_ONSCREEN_COUNTER_WITH_STRING = 0x04F7
+OP_GET_INT_STAT = 0x0652
+OP_SHOW_UPDATE_STATS = 0x08F8
+OP_IS_HELP_MESSAGE_BEING_DISPLAYED = 0x08FE
+OP_IS_MINIGAME_IN_PROGRESS = 0x09BE
+OP_IS_CHAR_IN_ANY_POLICE_VEHICLE = 0x056C
+OP_IS_CHAR_IN_TAXI = 0x0602
+OP_IS_PLAYER_IN_SHORTCUT_TAXI = 0x0596
+OP_STORE_CAR_CHAR_IS_IN_NO_SAVE = 0x03C0
+OP_IS_CAR_IN_WATER = 0x02BF
+OP_SET_PROGRESS_TOTAL = 0x030D
+OP_PLAYER_MADE_PROGRESS = 0x030C
+OP_LOCATE_CHAR_IN_CAR_3D = 0x0100
+OP_LOCATE_CHAR_ANY_MEANS_3D = 0x00FE
+OP_LOCATE_CHAR_ON_FOOT_3D = 0x00FF
+OP_ADD_SPRITE_BLIP_FOR_CONTACT_POINT = 0x02A7
+OP_IS_INT_VAR_GREATER_THAN_NUMBER = 0x0018
+OP_IS_NUMBER_GREATER_THAN_INT_VAR = 0x001A
+OP_SUB_VAL_FROM_INT_VAR = 0x000C
+OP_FREEZE_ONSCREEN_TIMER = 0x0396
+OP_IS_CHAR_DEAD = 0x0118
+OP_IS_CAR_DEAD = 0x0119
+NOT = 0x8000
+
+STAT_CITY_UNLOCKED = 181
+MISSION_BLOCK_LIMIT = 69_000
+"""Bytes the game reads into its mission buffer (gta-reversed ``MISSION_SCRIPT_SIZE``)."""
+MAX_MISSION_LOCALS = 1024
+"""Locals of the game's mission local storage (gta-reversed
+``LocalVariablesForCurrentMission``)."""
+BACKON_WAIT_MS = 5000
+
+
+def passed_global(number: int) -> int:
+    """Byte offset of the "passed" flag of our own mission ``number`` (64..127)."""
+    if not FIRST_OWN_MISSION <= number < FIRST_OWN_MISSION + MAX_OWN_MISSIONS:
+        raise ValueError(f"mission number {number} is not {FIRST_OWN_MISSION}..127")
+    return G_PASSED + 4 * (number - FIRST_OWN_MISSION)
+
+
+def job_slot(number: int) -> int:
+    """Byte offset of the slot of the job with registry ``number``."""
+    if not 1 <= number <= MAX_SLOTS:
+        raise ValueError(f"job registry number {number} has no slot (1..{MAX_SLOTS})")
+    return G_SLOTS + SLOT_SIZE * (number - 1)
+
+
+@dataclass(frozen=True)
+class VehicleTrigger:
+    """Start a job from the launcher: in one of its vehicles, sub-mission button.
+
+    The vehicle test is any of: a model in ``models``, any taxi (``taxi``: the game's
+    taxi test, and not the "shortcut" taxi), any police vehicle (``police``)."""
+
+    title_key: str
+    """Printed big on launch (the job's own key in the user's GXT, as stock prints it)."""
+    help_key: str
+    """Our own one-time help per ride."""
+    models: tuple[int, ...] = ()
+    taxi: bool = False
+    police: bool = False
+    started_global: int | None = None
+    """The job's "running" flag (after relocation); the launcher waits for 0."""
+    model_titles: tuple[tuple[int, str], ...] = ()
+    """A different title in some models (stock vigilante: the Hunter, the Cheetah)."""
+    on_launch: tuple[tuple[int, int], ...] = ()
+    """(global, value) set right after the launch, as the stock trigger does (taxi)."""
+
+    def vehicle_conditions(self) -> list[tuple[int, tuple[Arg, ...]]]:
+        actor = _g(12)
+        out: list[tuple[int, tuple[Arg, ...]]] = [
+            (OP_IS_CHAR_IN_MODEL, (actor, m)) for m in self.models
+        ]
+        if self.taxi:
+            out.append((OP_IS_CHAR_IN_TAXI, (actor,)))
+        if self.police:
+            out.append((OP_IS_CHAR_IN_ANY_POLICE_VEHICLE, (actor,)))
+        if not 1 <= len(out) <= 8:
+            raise ValueError("a vehicle trigger needs 1 to 8 vehicle tests")
+        return out
+
+
+@dataclass(frozen=True)
+class PlaceTrigger:
+    """Start one of our own missions on foot at a place: once the missions it waits
+    for are passed and it is not passed itself, a marker stands there; walking into it
+    prints the title and launches the mission, as stock contact points do."""
+
+    title_key: str
+    x: float
+    y: float
+    z: float
+    after: tuple[str, ...] = ()
+    """Mission ids it waits for (for the record)."""
+    after_numbers: tuple[int, ...] = ()
+    radius: float = 1.5
+
+
+@dataclass(frozen=True)
+class MissionEntry:
+    """One mission or side job in our script's mission table."""
+
+    id: str
+    """Stable id, e.g. ``job.firefighter``."""
+    number: int
+    """Stable registry number (``JOB_NUMBERS``)."""
+    block: bytes
+    """The block, relocated except for ``externals``."""
+    externals: tuple[tuple[int, int, str], ...] = ()
+    """(position of a 32-bit jump value in ``block``, the value it must hold now, the
+    main-part label to point it at): resolved when the main part is laid out."""
+    locals_used: int = 0
+    """Highest local index used plus one."""
+    trigger: VehicleTrigger | None = None
+    source: str = ""
+    """Where the block came from, for the build log (e.g. the stock script name and
+    the user's file hash)."""
+    globals_used: tuple[tuple[int, int], ...] = ()
+    """(start, end) of every global span the block touches after relocation."""
+    progress: int = 0
+    """Progress points the block can award (its ``PLAYER_MADE_PROGRESS`` calls)."""
+    text: tuple[tuple[str, str], ...] = ()
+    """Our own text entries the block needs (key, text), e.g. taxi destinations."""
+    place_trigger: PlaceTrigger | None = None
+    """For our own missions: where on foot it starts."""
+
+
+@dataclass(frozen=True)
+class MissionScript:
+    entries: tuple[MissionEntry, ...] = ()
+    extra_text: dict[str, str] = field(default_factory=dict)
+
+    def ordered(self) -> list[MissionEntry]:
+        """Entries in mission-table order (by registry number)."""
+        return sorted(self.entries, key=lambda e: e.number)
+
+    def index_of(self, entry: MissionEntry) -> int:
+        return self.ordered().index(entry)
+
+    def largest_block(self) -> int:
+        return max((len(e.block) for e in self.entries), default=0)
+
+    def progress_total(self) -> int:
+        """The map's progress total: the points the map's own missions and jobs can
+        award, counted as the stock game counts them (one per job's completion call)."""
+        return sum(e.progress for e in self.entries)
+
+    def largest_locals(self) -> int:
+        return max((e.locals_used for e in self.entries), default=0)
+
+    def reservations(self) -> list[Reservation]:
+        out = [Reservation(G_BLOCK, G_BLOCK_END, "missions: state block and job slots")]
+        return out
+
+    def validate(self) -> None:
+        ids = [e.id for e in self.entries]
+        numbers = [e.number for e in self.entries]
+        if len(set(ids)) != len(ids) or len(set(numbers)) != len(numbers):
+            raise ValueError("mission ids and registry numbers must be unique")
+        for e in self.entries:
+            if not 1 <= e.number <= MAX_SLOTS and e.trigger is not None:
+                raise ValueError(f"{e.id}: a triggered job needs a slot number 1..{MAX_SLOTS}")
+            if not 0 < len(e.block) <= MISSION_BLOCK_LIMIT:
+                raise ValueError(
+                    f"{e.id}: block is {len(e.block)} bytes; the game reads at most "
+                    f"{MISSION_BLOCK_LIMIT}"
+                )
+            if e.locals_used > MAX_MISSION_LOCALS:
+                raise ValueError(
+                    f"{e.id}: {e.locals_used} locals, the game has {MAX_MISSION_LOCALS}"
+                )
+            for pos, _, _ in e.externals:
+                if not 0 <= pos <= len(e.block) - 4:
+                    raise ValueError(f"{e.id}: external jump at {pos} is outside the block")
+            for start, end in e.globals_used:
+                if not _allowed_global(start, end):
+                    raise ValueError(
+                        f"{e.id}: uses globals {start}..{end} outside the player, the mission "
+                        "flag and the mission block"
+                    )
+        for key, text in self.text().items():
+            if not key.startswith("SAE") or not 4 <= len(key) <= 7:
+                raise ValueError(f"our text key {key!r} must be SAE plus 1..4 characters")
+            if not text:
+                raise ValueError(f"text for {key} is empty")
+
+    def text(self) -> dict[str, str]:
+        out = dict(OUR_TEXT)
+        for e in self.ordered():
+            out.update(dict(e.text))
+        out.update(self.extra_text)
+        return out
+
+    def fxt_entries(self) -> dict[str, str]:
+        return self.text()
+
+    # ---- emitted code ----------------------------------------------------------------
+
+    def startup(self, asm: Assembler) -> None:
+        """New-game set-up, emitted early in MAIN."""
+        asm.op(OP_DECLARE_MISSION_FLAG, _g(MISSION_FLAG))
+        asm.op(OP_SET_VAR_INT, _g(MISSION_FLAG), 0)
+        asm.op(OP_SET_VAR_INT, _g(G_MAGIC), LAYOUT_MAGIC)
+        asm.op(OP_SET_VAR_INT, _g(G_VERSION), LAYOUT_VERSION)
+        asm.op(OP_SET_VAR_INT, _g(G_CURRENT), -1)
+        asm.op(OP_SET_VAR_INT, _g(G_LAST), -1)
+        asm.op(OP_GET_INT_STAT, STAT_CITY_UNLOCKED, _g(G_CITIES))
+        # The progress total the stats screen divides by: what this map can award
+        # (MAIN set it to 0 just before; stock sets its own story total the same way).
+        asm.op(OP_SET_PROGRESS_TOTAL, self.progress_total())
+        for e in self.ordered():
+            if 1 <= e.number <= MAX_SLOTS:
+                asm.op(OP_SET_VAR_INT, _g(job_slot(e.number)), e.number)
+
+    def emit_threads(self, asm: Assembler) -> None:
+        """The launcher and the BACKON thread (labels ``lj_start``, ``mj_backon``)."""
+        player, actor = _g(8), _g(12)
+        flag = _g(MISSION_FLAG)
+        asm.label("mj_backon")
+        asm.op(OP_SCRIPT_NAME, THREAD_BACKON)
+        asm.op(OP_WAIT, BACKON_WAIT_MS)
+        asm.op(OP_SHOW_UPDATE_STATS, 1)
+        asm.op(OP_TERMINATE_THIS_SCRIPT)
+
+        jobs = [e for e in self.ordered() if e.trigger is not None]
+        asm.label("lj_start")
+        asm.op(OP_SCRIPT_NAME, THREAD_LAUNCHER)
+        asm.label("lj_loop")
+        asm.op(OP_WAIT, LAUNCHER_WAIT_MS)
+        asm.op(OP_GET_CONTROLLER_MODE, _g(G_CONTROLLER_MODE))
+        _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (flag, 0))], "lj_loop")
+        _if(asm, [(NOT | OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(G_CURRENT), -1))], "lj_idle")
+        asm.op(OP_SET_VAR_INT, _g(G_CURRENT), -1)
+        asm.label("lj_idle")
+        self._start_blips(asm)
+        _if(asm, [(OP_IS_PLAYER_PLAYING, (player,))], "lj_loop")
+        _if(asm, [(OP_IS_CHAR_IN_ANY_CAR, (actor,))], "lj_out")
+        _if(asm, [(NOT | OP_IS_MINIGAME_IN_PROGRESS, ())], "lj_loop")
+        # The vehicle must not be in water (stock: every job).
+        asm.op(OP_STORE_CAR_CHAR_IS_IN_NO_SAVE, actor, _g(G_VEHICLE))
+        _if(asm, [(NOT | OP_IS_CAR_IN_WATER, (_g(G_VEHICLE),))], "lj_loop")
+        for k, e in enumerate(jobs):
+            t = e.trigger
+            assert t is not None
+            nxt = f"lj_n{k}"
+            _if(asm, t.vehicle_conditions(), nxt, any_of=True)
+            extra: list[tuple[int, tuple[Arg, ...]]] = []
+            if t.started_global is not None:
+                extra.append((OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(t.started_global), 0)))
+            if t.taxi:
+                extra.append((NOT | OP_IS_PLAYER_IN_SHORTCUT_TAXI, (player,)))
+            if extra:
+                _if(asm, extra, nxt)
+            _if(
+                asm,
+                [
+                    (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(G_HELP_SHOWN), 0)),
+                    (NOT | OP_IS_HELP_MESSAGE_BEING_DISPLAYED, ()),
+                ],
+                f"lj_h{k}",
+            )
+            asm.op(OP_PRINT_HELP, t.help_key)
+            asm.op(OP_SET_VAR_INT, _g(G_HELP_SHOWN), 1)
+            asm.label(f"lj_h{k}")
+            _if(
+                asm,
+                [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(G_CONTROLLER_MODE), CONTROLLER_MODE_ALT))],
+                f"lj_b{k}_{BUTTON_SUBMISSION}",
+            )
+            self._press(asm, k, e, BUTTON_SUBMISSION_MODE3, nxt)
+            self._press(asm, k, e, BUTTON_SUBMISSION, nxt)
+            asm.label(f"lj_go{k}")
+            for j, (model, key) in enumerate(t.model_titles):
+                _if(asm, [(OP_IS_CHAR_IN_MODEL, (actor, model))], f"lj_t{k}_{j}")
+                asm.op(OP_PRINT_BIG, key, TITLE_MS, TITLE_STYLE)
+                asm.op(OP_GOTO, _l(f"lj_tt{k}"))
+                asm.label(f"lj_t{k}_{j}")
+            asm.op(OP_PRINT_BIG, t.title_key, TITLE_MS, TITLE_STYLE)
+            asm.label(f"lj_tt{k}")
+            asm.op(OP_WAIT, 0)
+            asm.op(OP_SET_VAR_INT, _g(G_CURRENT), e.number)
+            asm.op(OP_SET_VAR_INT, _g(G_LAST), e.number)
+            asm.op(OP_ADD_VAL_TO_INT_VAR, _g(G_LAUNCHES), 1)
+            asm.op(OP_ADD_VAL_TO_INT_VAR, _g(job_slot(e.number) + 4), 1)
+            asm.op(OP_LOAD_AND_LAUNCH_MISSION_INTERNAL, self.index_of(e))
+            for off, value in t.on_launch:
+                asm.op(OP_SET_VAR_INT, _g(off), value)
+            asm.op(OP_GOTO, _l("lj_loop"))
+            asm.label(nxt)
+        asm.op(OP_GOTO, _l("lj_loop"))
+        # Out of any car: our own missions start on foot at their markers.
+        asm.label("lj_out")
+        for k, e in enumerate(self.ordered()):
+            p = e.place_trigger
+            if p is None:
+                continue
+            nxt = f"lj_p{k}"
+            conds: list[tuple[int, tuple[Arg, ...]]] = [
+                (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(passed_global(e.number)), 0))
+            ]
+            conds += [
+                (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(passed_global(n)), 1)) for n in p.after_numbers
+            ]
+            for c in range(0, len(conds), 8):
+                _if(asm, conds[c : c + 8], nxt)
+            r = float(p.radius)
+            _if(asm, [(OP_LOCATE_CHAR_ON_FOOT_3D, (actor, p.x, p.y, p.z, r, r, 2.0, 1))], nxt)
+            asm.op(OP_PRINT_BIG, p.title_key, TITLE_MS, TITLE_STYLE)
+            asm.op(OP_WAIT, 0)
+            asm.op(OP_SET_VAR_INT, _g(G_CURRENT), e.number)
+            asm.op(OP_SET_VAR_INT, _g(G_LAST), e.number)
+            asm.op(OP_ADD_VAL_TO_INT_VAR, _g(G_LAUNCHES), 1)
+            asm.op(OP_LOAD_AND_LAUNCH_MISSION_INTERNAL, self.index_of(e))
+            asm.op(OP_GOTO, _l("lj_loop"))
+            asm.label(nxt)
+        # The ride is over: take the help text down as stock does.
+        _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(G_HELP_SHOWN), 1))], "lj_loop")
+        for key in sorted({e.trigger.help_key for e in jobs if e.trigger is not None}):
+            asm.op(OP_CLEAR_THIS_PRINT, key)
+        asm.op(OP_SET_VAR_INT, _g(G_HELP_SHOWN), 0)
+        asm.op(OP_GOTO, _l("lj_loop"))
+
+    def _start_blips(self, asm: Assembler) -> None:
+        """Our own missions' radar blips: up while the mission can be started (not
+        passed, the missions it waits for passed), down otherwise."""
+        for e in self.ordered():
+            p = e.place_trigger
+            if p is None:
+                continue
+            k = e.number - FIRST_OWN_MISSION
+            handle, shown = _g(G_OWN_BLIPS + 4 * k), _g(G_OWN_BLIP_ON + 4 * k)
+            conds: list[tuple[int, tuple[Arg, ...]]] = [
+                (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(passed_global(e.number)), 0))
+            ]
+            conds += [
+                (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(passed_global(n)), 1)) for n in p.after_numbers
+            ]
+            down, done = f"lj_bd{e.number}", f"lj_bx{e.number}"
+            for c in range(0, len(conds), 8):
+                _if(asm, conds[c : c + 8], down)
+            _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (shown, 0))], done)
+            asm.op(OP_ADD_SPRITE_BLIP_FOR_CONTACT_POINT, p.x, p.y, p.z, MISSION_BLIP_SPRITE, handle)
+            asm.op(OP_SET_VAR_INT, shown, 1)
+            asm.op(OP_GOTO, _l(done))
+            asm.label(down)
+            _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (shown, 1))], done)
+            asm.op(OP_REMOVE_BLIP, handle)
+            asm.op(OP_SET_VAR_INT, shown, 0)
+            asm.label(done)
+
+    @staticmethod
+    def _press(asm: Assembler, k: int, e: MissionEntry, button: int, skip: str) -> None:
+        """Wait for a press and the release of ``button``; abort to the loop if the
+        player stops being able to start the job meanwhile; jump to the launch."""
+        t = e.trigger
+        assert t is not None
+        if button == BUTTON_SUBMISSION:
+            asm.label(f"lj_b{k}_{button}")
+        _if(asm, [(OP_IS_BUTTON_PRESSED, (0, button))], skip)
+        asm.label(f"lj_w{k}_{button}")
+        asm.op(OP_WAIT, 0)
+        _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(MISSION_FLAG), 0))], "lj_loop")
+        _if(asm, [(OP_IS_PLAYER_PLAYING, (_g(8),))], "lj_loop")
+        _if(asm, t.vehicle_conditions(), "lj_loop", any_of=True)
+        _if(asm, [(NOT | OP_IS_MINIGAME_IN_PROGRESS, ())], "lj_loop")
+        _if(asm, [(OP_IS_BUTTON_PRESSED, (0, button))], f"lj_go{k}")
+        asm.op(OP_GOTO, _l(f"lj_w{k}_{button}"))
+
+
+def _g(offset: int) -> Arg:
+    from saearth.scm.minimal import Global
+
+    return Global(offset)
+
+
+def _l(name: str) -> Arg:
+    from saearth.scm.minimal import Label
+
+    return Label(name)
+
+
+def _if(
+    asm: Assembler,
+    conds: list[tuple[int, tuple[Arg, ...]]],
+    false_label: str,
+    any_of: bool = False,
+) -> None:
+    from saearth.scm.minimal import _if as if_
+
+    if_(asm, conds, false_label, any_of=any_of)
+
+
+def _allowed_global(start: int, end: int) -> bool:
+    if start >= 8 and end <= 20:
+        return True
+    if start >= MISSION_FLAG and end <= MISSION_FLAG + 4:
+        return True
+    return start >= G_BLOCK and end <= G_BLOCK_END
+
+
+# ---- helpers for our own missions (the stock shape) ----------------------------------
+
+
+def mission_shell(asm: Assembler, name: str, number: int, body: str, cleanup: str) -> None:
+    """The opening every mission block needs, in the stock shape: GOSUB ``body``, GOSUB
+    ``cleanup``, end. A death or arrest during the body lands in the cleanup. Emit the
+    body (ending in ``mission_body_end``) and the cleanup (ending in ``mission_cleanup``)
+    after it, under those labels. The opening sits at offset 0, so no jump may target
+    offset 0 (it would read as an absolute address)."""
+    asm.op(OP_GOSUB, _l(body))
+    asm.op(OP_GOSUB, _l(cleanup))
+    asm.op(OP_TERMINATE_THIS_SCRIPT)
+    asm.label(body)
+    asm.op(OP_SCRIPT_NAME, name)
+    asm.op(OP_SET_VAR_INT, _g(MISSION_FLAG), 1)
+    asm.op(OP_SET_VAR_INT, _g(G_CURRENT), number)
+
+
+def mission_body_end(asm: Assembler) -> None:
+    asm.op(OP_RETURN)
+
+
+def mission_cleanup(asm: Assembler) -> None:
+    """The end of a cleanup: timers and counters off, the flag cleared, the game told."""
+    asm.op(OP_CLEAR_ONSCREEN_TIMER, _g(G_ONSCREEN_TIMER))
+    for k in range(MAX_COUNTERS):
+        asm.op(OP_CLEAR_ONSCREEN_COUNTER, _g(G_ONSCREEN_COUNTERS + 4 * k))
+    asm.op(OP_SET_VAR_INT, _g(MISSION_FLAG), 0)
+    asm.op(OP_SET_VAR_INT, _g(G_CURRENT), -1)
+    asm.op(OP_MISSION_HAS_FINISHED)
+    asm.op(OP_RETURN)
+
+
+def mission_passed(asm: Assembler, reward: int) -> None:
+    """Big "job done", the stock passed tune, the reward (the HUD shows the gain)."""
+    asm.op(OP_PRINT_BIG, TEXT_PASSED, 5000, 1)
+    asm.op(OP_PLAY_MISSION_PASSED_TUNE, 1)
+    if reward:
+        asm.op(OP_ADD_SCORE, _g(8), int(reward))
+
+
+def mission_failed(asm: Assembler) -> None:
+    asm.op(OP_PRINT_BIG, TEXT_FAILED, 5000, 1)
+
+
+def show_timer(asm: Assembler, key: str, counting_down: bool = True) -> None:
+    """The on-screen timer on our timer global (milliseconds, set it first)."""
+    asm.op(
+        OP_DISPLAY_ONSCREEN_TIMER_WITH_STRING,
+        _g(G_ONSCREEN_TIMER),
+        1 if counting_down else 0,
+        key,
+    )
+
+
+def show_counter(asm: Assembler, index: int, key: str, bar: bool = False) -> None:
+    """On-screen counter ``index`` (0..3) on its global, on line ``index + 1``."""
+    if not 0 <= index < MAX_COUNTERS:
+        raise ValueError(f"counter {index} is not 0..{MAX_COUNTERS - 1}")
+    asm.op(
+        OP_DISPLAY_NTH_ONSCREEN_COUNTER_WITH_STRING,
+        _g(G_ONSCREEN_COUNTERS + 4 * index),
+        1 if bar else 0,
+        index + 1,
+        key,
+    )
+
+
+def blip_for_coord(asm: Assembler, x: float, y: float, z: float, handle: Arg) -> None:
+    asm.op(OP_ADD_BLIP_FOR_COORD, float(x), float(y), float(z), handle)
+
+
+def remove_blip(asm: Assembler, handle: Arg) -> None:
+    asm.op(OP_REMOVE_BLIP, handle)

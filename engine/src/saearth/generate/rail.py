@@ -53,7 +53,7 @@ HeightFn = Callable[[F64, F64], F64]
 Point = tuple[float, float]
 Point3 = tuple[float, float, float]
 RailClass = Literal[
-    "main", "branch", "line", "siding", "yard", "spur", "crossover", "tram", "inactive"
+    "main", "branch", "line", "siding", "yard", "spur", "crossover", "tram", "disused", "inactive"
 ]
 
 RAIL_LAYER = "railways"
@@ -62,6 +62,10 @@ RAIL_LAYER = "railways"
 
 TRAIN_RAILWAYS = frozenset({"rail", "narrow_gauge", "preserved", "light_rail"})
 """``railway=*`` values a train can run on."""
+DISUSED_RAILWAYS = frozenset({"disused", "abandoned"})
+"""``railway=*`` values drawn as an old line (owner, 2026-11-27): rusty rails in an
+overgrown bed laid on the ground, no trains, no crossings, never on a train route.
+``razed`` and ``dismantled`` (nothing left to see) stay undrawn."""
 SERVICE_CLASSES: Mapping[str, RailClass] = {
     "siding": "siding",
     "yard": "yard",
@@ -77,7 +81,8 @@ CLASS_RANK: Mapping[str, int] = {
     "yard": 5,
     "spur": 6,
     "tram": 7,
-    "inactive": 8,
+    "disused": 8,
+    "inactive": 9,
 }
 THROUGH_CLASSES = frozenset({"main", "branch", "line"})
 """Classes a train route may use. ``line`` is a running line with neither ``usage`` nor
@@ -91,6 +96,7 @@ BED_WIDTH_M: Mapping[str, float] = {
     "yard": 4.0,
     "spur": 4.0,
     "tram": 3.0,
+    "disused": 3.6,
 }
 """Ballast top width per track: a standard-gauge sleeper is 2.6 m long with about 1 m
 of shoulder each side on running lines (railway practice; the stock track models are
@@ -157,6 +163,17 @@ class RailOptions:
     """Ballast top above the graded ground."""
     rail_above_bed_m: float = 0.2
     """Rail top (where the game puts the wheels: node z) above the ballast top."""
+    cut_cap_m: float = 25.0
+    """Own choice: the most the train route's bed may be cut into the ground. A stretch
+    that would need more is kept as a tunnel the map data does not have (not graded, not
+    drawn; the train runs on inside the hill) and listed as a finding; the stock lines'
+    deepest cuttings are well under this."""
+    portal_cut_m: float = 8.0
+    """Such an unmapped tunnel starts where the cutting is this deep (a portal headwall's
+    height above the rails), not at ``cut_cap_m``."""
+    tunnel_cover_m: float = 5.5
+    """Ground above the rail top inside a tunnel under this shows the train through the
+    hill (a freight car is about 4.5 m tall): a finding."""
     join_max_deg: float = 35.0
     """Two pieces of line continue each other through a junction only if they turn by
     less than this."""
@@ -246,6 +263,32 @@ class TrainRoute:
     leaves: Point | None
     run_out_m: tuple[float, float]
     stations: tuple[str, ...]
+    tunnel: tuple[bool, ...] = ()
+    """Per ``centre`` point: inside a tunnel (mapped, or a cut deeper than
+    ``RailOptions.cut_cap_m``). No bed is graded or drawn there; the track nodes run on
+    through the hill (docs/spikes/54-five-map-faults.md)."""
+    bridge: tuple[bool, ...] = ()
+    """Per ``centre`` point: on a mapped bridge (not in a tunnel). Drawn as a deck on
+    piers, the ground under it not filled."""
+
+
+@dataclass(frozen=True)
+class RailPortal:
+    """Where a railway enters a tunnel: the ballast top at the bed's last point and the
+    direction into the tunnel (unit, plan). Beds are not graded past it (beyond
+    ``railbed.PORTAL_GRADE_M``) and a headwall closes the hillside there
+    (``bridges.build_structures``)."""
+
+    id: str
+    x: float
+    y: float
+    z: float
+    dx: float
+    dy: float
+    width_m: float
+    """Bed width (the opening is a little wider)."""
+    tunnel: str
+    """The tunnel's way (or ``cut:<route id>`` for a cut kept as a tunnel)."""
 
 
 @dataclass(frozen=True)
@@ -315,6 +358,7 @@ class RailPlan:
     beds: tuple[BedLine, ...]
     findings: tuple[Finding, ...]
     stats: Mapping[str, Any] = field(default_factory=dict)
+    portals: tuple[RailPortal, ...] = ()
 
 
 # --------------------------------------------------------------------------------------
@@ -403,6 +447,8 @@ def rail_edits(
 def classify(way: RailWay) -> RailClass:
     if way.railway == "tram":
         return "tram"
+    if way.railway in DISUSED_RAILWAYS:
+        return "disused"
     if way.railway not in TRAIN_RAILWAYS:
         return "inactive"
     if way.service:
@@ -419,8 +465,9 @@ def classify(way: RailWay) -> RailClass:
 def build_rail_graph(
     ways: Sequence[RailWay], edits: Mapping[str, Mapping[str, Any]] | None = None
 ) -> RailGraph:
-    """Split ways at shared nodes. Vertices are OSM node IDs. Inactive ways
-    (abandoned, disused) are left out: they carry no trains and no rails to draw.
+    """Split ways at shared nodes. Vertices are OSM node IDs. Inactive ways (razed,
+    dismantled, platforms and the like) are left out; disused and abandoned lines are
+    kept as class ``disused`` (drawn as an old line, never on a route).
     A way edited to ``role="main"`` counts as main line."""
     edits = edits or {}
     active = [w for w in sorted(ways, key=lambda w: w.id) if classify(w) != "inactive"]
@@ -761,7 +808,16 @@ class _RouteWork:
     bridge_mask: NDArray[np.bool_]
     """On a bridge or in a tunnel (heights run straight across)."""
     tunnel_mask: NDArray[np.bool_]
-    """In a tunnel: the only place the game's derail rule does not apply."""
+    """In a tunnel (mapped, or a cut kept as one): the only place the game's derail rule
+    does not apply, and where no bed is graded or drawn."""
+    deep_mask: NDArray[np.bool_]
+    """Kept as a tunnel because the cut would be deeper than ``cut_cap_m``."""
+    ground: F64
+    """The ground under each point (the plan's ground function)."""
+    derail_free: NDArray[np.bool_]
+    """In a mapped tunnel: where the derail rule is not checked."""
+    on_bridge: NDArray[np.bool_]
+    """On a mapped bridge (and not in a kept tunnel)."""
 
 
 def _extend(p: F64, run: float, half: float, limit: float) -> tuple[F64, float]:
@@ -829,7 +885,10 @@ def _route_geometry(
     ground: HeightFn,
     deck_heights: Mapping[str, tuple[float, float]],
     opts: RailOptions,
+    held: frozenset[str] = frozenset(),
 ) -> _RouteWork:
+    """``held``: tunnel edges whose hill is kept (``held_tunnels``); other tunnels are
+    open track for the bed."""
     edges = {e.id: e for e in graph.edges}
     dense = _densify(line.points, opts.dense_m)
     # Per dense point: is it on a bridge or in a tunnel, and which edge.
@@ -857,6 +916,8 @@ def _route_geometry(
     # point of the mapped line (a monotone walk), then decks run end to end.
     flags = np.zeros(len(q), dtype=bool)
     tunnel = np.zeros(len(q), dtype=bool)
+    mapped_tunnel = np.zeros(len(q), dtype=bool)
+    mapped_bridge = np.zeros(len(q), dtype=bool)
     span_edge: list[str | None] = [None] * len(q)
     j = int(np.argmin(np.hypot(dense[:, 0] - mapped[0][0], dense[:, 1] - mapped[0][1])))
     for i in range(len(q)):
@@ -869,7 +930,9 @@ def _route_geometry(
         j = best
         if bd < 3 * opts.dense_m and 0 < best <= len(seg_flags):
             flags[i], span_edge[i] = seg_flags[best - 1]
-            tunnel[i] = edges[seg_flags[best - 1][1]].tunnel
+            tunnel[i] = seg_flags[best - 1][1] in held
+            mapped_tunnel[i] = edges[seg_flags[best - 1][1]].tunnel
+            mapped_bridge[i] = edges[seg_flags[best - 1][1]].bridge
     z_ground = ground(q[:, 0].copy(), q[:, 1].copy()).astype(np.float64)
     z = z_ground.copy()
     i = 0
@@ -887,6 +950,14 @@ def _route_geometry(
         way = edges[span].way if span else None
         if way is not None and way in deck_heights:
             za, zb = deck_heights[way]
+        elif tunnel[i] and (i == 0) != (k == n - 1):
+            # A tunnel that runs on past the end of the route (out of the map) has no
+            # far portal: the hill top there is not a height for the rails. Hold the
+            # height of the portal it has.
+            if i == 0:
+                za = zb
+            else:
+                zb = za
         t = (s[a : b + 1] - s[a]) / max(s[b] - s[a], 1e-9)
         z[a : b + 1] = za + t * (zb - za)
         i = k + 1
@@ -895,6 +966,7 @@ def _route_geometry(
     zs[flags] = z[flags]
     zc = _clamp_grade(s, zs, opts.max_grade)
     clamped = float(np.sum(np.abs(zc - zs) > 0.05) * opts.dense_m)
+    deep = _deep_cuts(z_ground - zc, flags, opts.cut_cap_m, opts.portal_cut_m)
     g_after = float(_grades(s, zc, opts.grade_window_m).max()) if n > 1 else 0.0
     shift = np.hypot(*(q - mapped).T)
     ends = _box_exit(q, half)
@@ -923,8 +995,103 @@ def _route_geometry(
         grade_after=g_after,
         clamped_m=clamped,
         bridge_mask=flags,
-        tunnel_mask=tunnel,
+        tunnel_mask=tunnel | deep,
+        derail_free=mapped_tunnel,
+        on_bridge=mapped_bridge & ~(tunnel | deep),
+        deep_mask=deep,
+        ground=z_ground,
     )
+
+
+def _deep_cuts(
+    cut: F64, structure: NDArray[np.bool_], cap: float, portal: float
+) -> NDArray[np.bool_]:
+    """Points of the route kept as a tunnel the data does not have: each run of points
+    (off bridges and mapped tunnels) whose cut into the ground exceeds ``cap`` somewhere,
+    widened out to where the cut is ``portal`` or less."""
+    out = np.zeros(len(cut), dtype=bool)
+    over = (cut > cap) & ~structure
+    i, n = 0, len(cut)
+    while i < n:
+        if not over[i]:
+            i += 1
+            continue
+        a = i
+        while a > 0 and cut[a - 1] > portal and not structure[a - 1]:
+            a -= 1
+        b = i
+        while b + 1 < n and (over[b + 1] or (cut[b + 1] > portal and not structure[b + 1])):
+            b += 1
+        out[a : b + 1] = True
+        i = b + 1
+    return out
+
+
+def _runs(mask: Sequence[bool] | NDArray[np.bool_]) -> list[tuple[int, int]]:
+    """(first, last) index of each run of True."""
+    out: list[tuple[int, int]] = []
+    i, n = 0, len(mask)
+    while i < n:
+        if not mask[i]:
+            i += 1
+            continue
+        k = i
+        while k + 1 < n and mask[k + 1]:
+            k += 1
+        out.append((i, k))
+        i = k + 1
+    return out
+
+
+def _tunnel_findings(route: TrainRoute, work: _RouteWork, opts: RailOptions) -> list[Finding]:
+    """A cut kept as a tunnel (medium: the data has no tunnel there), and a tunnel whose
+    hill is too thin to hide the train (low), inside the playable box."""
+    out: list[Finding] = []
+    inside = np.array([_in_box((float(x), float(y)), opts.play_half_m) for x, y in work.xy])
+    cut = work.ground - work.z
+    for i, k in _runs(work.deep_mask & inside):
+        j = i + int(np.argmax(cut[i : k + 1]))
+        length = float(work.s[k] - work.s[i])
+        out.append(
+            make(
+                "rail_cut_too_deep",
+                "medium",
+                (float(work.xy[j][0]), float(work.xy[j][1])),
+                [route.id, f"cut:{round(float(work.s[i]))}"],
+                f"The train route would need a cutting {float(cut[j]):.0f} m deep here "
+                f"(limit {opts.cut_cap_m:.0f} m). It is not dug: {length:.0f} m of it is "
+                "kept as a tunnel through the hill, with a portal at each end. If the line "
+                "really runs in a tunnel, tag it so in the map data.",
+                (),
+                {"cut_m": round(float(cut[j]), 1), "length_m": round(length)},
+            )
+        )
+    plain = work.tunnel_mask & ~work.deep_mask & inside
+    lift = opts.bed_raise_m + opts.rail_above_bed_m
+    for i, k in _runs(plain):
+        cover = cut[i : k + 1] - lift
+        # The ends of a tunnel are at the portals, where the cover is nil by definition.
+        trim = max(1, round(15.0 / opts.dense_m))
+        if k - i + 1 <= 2 * trim:
+            continue
+        inner = cover[trim:-trim]
+        j = i + trim + int(np.argmin(inner))
+        if float(inner.min()) >= opts.tunnel_cover_m:
+            continue
+        out.append(
+            make(
+                "rail_tunnel_shallow",
+                "low",
+                (float(work.xy[j][0]), float(work.xy[j][1])),
+                [route.id, f"tunnel:{round(float(work.s[i]))}"],
+                f"Inside a tunnel the ground stands only {float(inner.min()):.1f} m over the "
+                f"rails (a train needs about {opts.tunnel_cover_m:.1f} m): a passing train "
+                "shows through the ground here.",
+                (),
+                {"cover_m": round(float(inner.min()), 1)},
+            )
+        )
+    return out
 
 
 def _place_nodes(work: _RouteWork, opts: RailOptions) -> list[int]:
@@ -971,8 +1138,9 @@ def _route(
     stations: Sequence[StationPoint],
     deck_heights: Mapping[str, tuple[float, float]],
     opts: RailOptions,
+    held: frozenset[str] = frozenset(),
 ) -> tuple[TrainRoute, _RouteWork, dict[str, Any], list[Finding]]:
-    work = _route_geometry(line, graph, ground, deck_heights, opts)
+    work = _route_geometry(line, graph, ground, deck_heights, opts, held)
     lift = opts.bed_raise_m + opts.rail_above_bed_m
     findings: list[Finding] = []
     spacing = opts
@@ -1038,7 +1206,7 @@ def _route(
     derail = [
         i
         for i, t in enumerate(turns, start=1)
-        if math.cos(math.radians(t)) < DERAIL_DOT and not work.tunnel_mask[idx[i]]
+        if math.cos(math.radians(t)) < DERAIL_DOT and not work.derail_free[idx[i]]
     ]
     centre = tuple(
         (float(x), float(y), float(z) + lift) for (x, y), z in zip(work.xy, work.z, strict=True)
@@ -1057,6 +1225,8 @@ def _route(
         leaves=work.leaves,
         run_out_m=work.run_out,
         stations=tuple(used_stations),
+        tunnel=tuple(bool(t) for t in work.tunnel_mask),
+        bridge=tuple(bool(b) for b in work.on_bridge),
     )
     spacings = [math.dist(pts[i][:2], pts[i + 1][:2]) for i in range(len(pts) - 1)]
     stats = {
@@ -1077,6 +1247,7 @@ def _route(
         "run_out_m": work.run_out,
     }
     edge_ids = sorted({graph_edge for graph_edge, _ in line.edges})
+    findings.extend(_tunnel_findings(route, work, opts))
     if work.min_radius_after < opts.min_radius_m:
         k = int(np.argmin(radius_profile(work.xy, opts.radius_chord_m, opts.dense_m)))
         findings.append(
@@ -1261,8 +1432,9 @@ def find_level_crossings(
             name=e.name,
         )
         for e in graph.edges
+        if e.cls != "disused"
     ]
-    rail = {e.id: e for e in graph.edges}
+    rail = {e.id: e for e in graph.edges if e.cls != "disused"}
     road = {e.id: e for e in roads.edges}
     hits: list[Any] = []
     separated: list[tuple[str, str, str]] = []
@@ -1385,43 +1557,247 @@ def _edge_profile(e: RailEdge, ground: HeightFn, opts: RailOptions) -> tuple[Poi
     )
 
 
+FRAGMENT_MIN_M = 300.0
+"""Own choice: a piece of track (its connected rails together) that does not join the
+train route and is shorter than this is not drawn: in the map data it is a leftover
+(a short active stretch of a line otherwise tagged disused or abandoned, a lone siding)
+and in the game a few metres of rails in a field."""
+PORTAL_MERGE_M = 3.0
+"""Portals closer than this are one."""
+
+
+def _components(graph: RailGraph) -> list[set[str]]:
+    """Edge IDs of each connected piece of the graph (tunnels included), in a fixed
+    order."""
+    by_vertex: dict[str, list[str]] = {}
+    for e in graph.edges:
+        by_vertex.setdefault(e.a, []).append(e.id)
+        by_vertex.setdefault(e.b, []).append(e.id)
+    edges = {e.id: e for e in graph.edges}
+    seen: set[str] = set()
+    out: list[set[str]] = []
+    for e in sorted(graph.edges, key=lambda e: e.id):
+        if e.id in seen:
+            continue
+        comp: set[str] = set()
+        stack = [e.id]
+        while stack:
+            cur = stack.pop()
+            if cur in comp:
+                continue
+            comp.add(cur)
+            ce = edges[cur]
+            stack.extend(x for x in by_vertex[ce.a] + by_vertex[ce.b] if x not in comp)
+        seen |= comp
+        out.append(comp)
+    return out
+
+
+def fragments(
+    graph: RailGraph, route_edges: frozenset[str], opts: RailOptions = RailOptions()
+) -> list[tuple[set[str], float]]:
+    """Pieces of track not joined to the train route and shorter than
+    ``FRAGMENT_MIN_M`` in all: (edge IDs, length inside the playable box)."""
+    out: list[tuple[set[str], float]] = []
+    edges = {e.id: e for e in graph.edges}
+    old = [e for e in graph.edges if e.cls == "disused"]
+    for comp in _components(graph):
+        if comp & route_edges or any(edges[i].cls == "disused" for i in comp):
+            continue
+        ends = [p for i in comp for p in (edges[i].points[0], edges[i].points[-1])]
+        if any(_point_polyline_distance(p, o.points) < BREAK_GAP_M for p in ends for o in old):
+            # A live stretch inside an old line: drawn with it.
+            continue
+        length = math.fsum(_length_in_box(edges[i].points, opts.play_half_m) for i in comp)
+        total = math.fsum(edges[i].length for i in comp)
+        if length <= 0.0 or total >= FRAGMENT_MIN_M:
+            continue
+        out.append((comp, length))
+    return out
+
+
+def _plan_unit(dx: float, dy: float) -> tuple[float, float]:
+    n = math.hypot(dx, dy) or 1.0
+    return dx / n, dy / n
+
+
 def build_beds(
     graph: RailGraph,
     route: TrainRoute | None,
     route_edges: frozenset[str],
     ground: HeightFn,
     opts: RailOptions,
-) -> tuple[BedLine, ...]:
-    """One bed per graph edge not on the route (mapped line, ground heights), and one
-    for the route (its smoothed centre line at ballast top)."""
+    *,
+    skip: frozenset[str] = frozenset(),
+    held: frozenset[str] | None = None,
+) -> tuple[tuple[BedLine, ...], tuple[RailPortal, ...]]:
+    """One bed per graph edge not on the route (mapped line, ground heights) and the
+    route's smoothed centre line at ballast top, with the portals where they enter a
+    tunnel. A tunnel (mapped, or the route's cut kept as one) gets no bed: the hill stays
+    over it (docs/spikes/54-five-map-faults.md). ``skip`` edges get no bed either
+    (fragments)."""
     out: list[BedLine] = []
+    portals: list[RailPortal] = []
+    half = opts.play_half_m
+    tunnel_edges = {e.id for e in graph.edges if e.tunnel} if held is None else set(held)
     if route is not None:
         drop = opts.rail_above_bed_m
-        out.append(
-            BedLine(
-                id=f"rail-bed:{route.id}",
-                edges=tuple(sorted(route_edges)),
-                points=tuple((x, y, z - drop) for x, y, z in route.centre),
-                width_m=BED_WIDTH_M["main"],
-                cls="main",
-                on_route=True,
-            )
+        c = np.asarray(route.centre, dtype=np.float64)
+        mask = (
+            np.asarray(route.tunnel, dtype=bool)
+            if len(route.tunnel) == len(c)
+            else np.zeros(len(c), dtype=bool)
         )
+        on_bridge = (
+            np.asarray(route.bridge, dtype=bool) & ~mask
+            if len(route.bridge) == len(c)
+            else np.zeros(len(c), dtype=bool)
+        )
+        bed_edges = tuple(sorted(route_edges - tunnel_edges))
+        # Bridges on the route: a deck from the ground before to the ground after.
+        for k, (i, j) in enumerate(_runs(on_bridge)):
+            a, b = max(0, i - 1), min(len(c) - 1, j + 1)
+            out.append(
+                BedLine(
+                    id=f"rail-bed:{route.id}~b{k}",
+                    edges=bed_edges,
+                    points=tuple((float(x), float(y), float(z) - drop) for x, y, z in c[a : b + 1]),
+                    width_m=BED_WIDTH_M["main"],
+                    cls="main",
+                    on_route=True,
+                    bridge=True,
+                )
+            )
+        for k, (i, j) in enumerate(_runs(~mask & ~on_bridge)):
+            if j - i < 1:
+                continue
+            out.append(
+                BedLine(
+                    id=f"rail-bed:{route.id}" if k == 0 else f"rail-bed:{route.id}~{k}",
+                    edges=bed_edges,
+                    points=tuple((float(x), float(y), float(z) - drop) for x, y, z in c[i : j + 1]),
+                    width_m=BED_WIDTH_M["main"],
+                    cls="main",
+                    on_route=True,
+                )
+            )
+            for end, nxt in ((i, i - 1), (j, j + 1)):
+                if not 0 <= nxt < len(c) or not mask[nxt]:
+                    continue
+                x, y, z = (float(v) for v in c[end])
+                if not _in_box((x, y), half):
+                    continue
+                ux, uy = _plan_unit(float(c[nxt][0]) - x, float(c[nxt][1]) - y)
+                portals.append(
+                    RailPortal(
+                        id=f"portal:{route.id}:{round(x)}:{round(y)}",
+                        x=x,
+                        y=y,
+                        z=z - drop,
+                        dx=ux,
+                        dy=uy,
+                        width_m=BED_WIDTH_M["main"],
+                        tunnel=_tunnel_way_near(graph, x, y) or f"cut:{route.id}",
+                    )
+                )
+    by_vertex: dict[str, list[RailEdge]] = {}
     for e in graph.edges:
-        if e.id in route_edges:
+        by_vertex.setdefault(e.a, []).append(e)
+        by_vertex.setdefault(e.b, []).append(e)
+    for e in graph.edges:
+        if e.id in route_edges or e.id in tunnel_edges or e.id in skip:
             continue
+        if e.cls == "disused" and (e.bridge or e.tunnel):
+            # An old line's bridges and tunnels are not drawn (no deck, no portal).
+            continue
+        pts = _edge_profile(e, ground, opts)
         out.append(
             BedLine(
                 id=f"rail-bed:{e.id}",
                 edges=(e.id,),
-                points=_edge_profile(e, ground, opts),
+                points=pts,
                 width_m=BED_WIDTH_M.get(e.cls, 4.0),
                 cls=e.cls,
                 on_route=False,
                 bridge=e.bridge,
             )
         )
-    return tuple(out)
+        for vid, p3 in ((e.a, pts[0]), (e.b, pts[-1])):
+            tun = [t for t in by_vertex.get(vid, []) if t.id in tunnel_edges and t.id != e.id]
+            if not tun or e.cls == "disused" or not _in_box((p3[0], p3[1]), half):
+                continue
+            t = sorted(tun, key=lambda t: t.id)[0]
+            q = t.points[1] if t.a == vid else t.points[-2]
+            ux, uy = _plan_unit(q[0] - p3[0], q[1] - p3[1])
+            portals.append(
+                RailPortal(
+                    id=f"portal:{e.id}:{vid}",
+                    x=float(p3[0]),
+                    y=float(p3[1]),
+                    z=float(p3[2]),
+                    dx=ux,
+                    dy=uy,
+                    width_m=BED_WIDTH_M.get(e.cls, 4.0),
+                    tunnel=t.way,
+                )
+            )
+    merged: list[RailPortal] = []
+    # Route portals first (they sit on the drawn route), then by ID.
+    for pt in sorted(portals, key=lambda q: (not q.id.startswith("portal:train-route"), q.id)):
+        if any(math.hypot(pt.x - m.x, pt.y - m.y) < PORTAL_MERGE_M for m in merged):
+            continue
+        merged.append(pt)
+    return tuple(out), tuple(sorted(merged, key=lambda q: q.id))
+
+
+def held_tunnels(
+    graph: RailGraph, ground: HeightFn, opts: RailOptions = RailOptions()
+) -> frozenset[str]:
+    """Tunnel edges whose hill is kept over them: somewhere along the edge the ground
+    stands at least ``tunnel_cover_m`` over the straight line between the ground at its
+    ends (a tunnel run of several edges is taken whole). A mapped tunnel with less cover
+    anywhere (a covered way at ground level, a mapping slip) is open track for the bed."""
+    tun = [e for e in graph.edges if e.tunnel]
+    by_vertex: dict[str, list[RailEdge]] = {}
+    for e in tun:
+        by_vertex.setdefault(e.a, []).append(e)
+        by_vertex.setdefault(e.b, []).append(e)
+    seen: set[str] = set()
+    out: set[str] = set()
+    for e in sorted(tun, key=lambda e: e.id):
+        if e.id in seen:
+            continue
+        run: list[RailEdge] = []
+        stack = [e]
+        while stack:
+            cur = stack.pop()
+            if cur.id in seen:
+                continue
+            seen.add(cur.id)
+            run.append(cur)
+            stack.extend(by_vertex[cur.a] + by_vertex[cur.b])
+        best = -math.inf
+        for r in run:
+            pts = _densify(r.points, 5.0)
+            z = ground(pts[:, 0].copy(), pts[:, 1].copy()).astype(np.float64)
+            st = _stations(pts)
+            t = st / max(float(st[-1]), 1e-9)
+            line = z[0] + t * (z[-1] - z[0])
+            best = max(best, float((z - line).max()))
+        if best >= opts.tunnel_cover_m + opts.bed_raise_m + opts.rail_above_bed_m:
+            out.update(r.id for r in run)
+    return frozenset(out)
+
+
+def _tunnel_way_near(graph: RailGraph, x: float, y: float, within: float = 30.0) -> str | None:
+    best: tuple[float, str] | None = None
+    for e in graph.edges:
+        if not e.tunnel:
+            continue
+        d = _point_polyline_distance((x, y), e.points)
+        if d <= within and (best is None or (d, e.way) < best):
+            best = (d, e.way)
+    return None if best is None else best[1]
 
 
 # --------------------------------------------------------------------------------------
@@ -1461,9 +1837,10 @@ def plan_rail(
     work = None
     route_stats: dict[str, Any] = {}
     route_edges: frozenset[str] = frozenset()
+    held = held_tunnels(graph, ground, options)
     if usable:
         route, work, route_stats, fs = _route(
-            usable[0], graph, ground, stations, deck_heights, options
+            usable[0], graph, ground, stations, deck_heights, options, held
         )
         findings.extend(fs)
         route_edges = frozenset(e for e, _ in usable[0].edges)
@@ -1517,7 +1894,31 @@ def plan_rail(
     separated: list[tuple[str, str, str]] = []
     if roads is not None:
         crossings, separated = find_level_crossings(graph, roads, route_edges, work, lift, options)
-    beds = build_beds(graph, route, route_edges, ground, options)
+    frags = fragments(graph, route_edges, options)
+    skip = frozenset(i for comp, _ in frags for i in comp)
+    by_id = {e.id: e for e in graph.edges}
+    for comp, length in frags:
+        frag_ways = sorted({by_id[i].way for i in comp})
+        e0 = by_id[min(comp)]
+        findings.append(
+            make(
+                "rail_fragment_not_drawn",
+                "low",
+                _middle_in_box(e0.points, options.play_half_m),
+                frag_ways,
+                f"A piece of track of {length:.0f} m that joins no train route (under "
+                f"{FRAGMENT_MIN_M:.0f} m in all) is not drawn: in the map data the rest of "
+                "the line is probably disused or abandoned, or a junction is missing.",
+                (
+                    Fix(
+                        "Run the trains on this line instead",
+                        tuple(EditSpec("set", RAIL_LAYER, w, {"role": "main"}) for w in frag_ways),
+                    ),
+                ),
+                {"length_m": round(length)},
+            )
+        )
+    beds, portals = build_beds(graph, route, route_edges, ground, options, skip=skip, held=held)
     stats: dict[str, Any] = {
         "ways": len(ways),
         "edges": len(graph.edges),
@@ -1537,6 +1938,17 @@ def plan_rail(
         "separated_crossings": len(separated),
         "bridges": sorted({e.way for e in graph.edges if e.bridge}),
         "tunnels": sorted({e.way for e in graph.edges if e.tunnel}),
+        "tunnels_held": sorted({e.way for e in graph.edges if e.id in held}),
+        "portals": len(portals),
+        "disused_beds": sum(1 for b in beds if b.cls == "disused"),
+        "disused_length_m": round(
+            math.fsum(
+                _length_in_box(e.points, options.play_half_m)
+                for e in graph.edges
+                if e.cls == "disused" and not (e.bridge or e.tunnel)
+            )
+        ),
+        "fragments_not_drawn": len(frags),
         **route_stats,
     }
     return RailPlan(
@@ -1549,6 +1961,7 @@ def plan_rail(
         beds=beds,
         findings=tuple(findings),
         stats=stats,
+        portals=portals,
     )
 
 

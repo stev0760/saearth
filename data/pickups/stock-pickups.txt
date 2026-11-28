@@ -1,0 +1,195 @@
+# Stock San Andreas pickups, collectibles, stunt jumps and hidden vehicles, and the
+# generated sites that suit each. Format and rules: README.md in this folder. Names and
+# tags only (rule 1); no game data.
+#
+# GTA first, not realism: this is a playground. Early weapons lie near the player start,
+# heavy ones far out; armour sits in industry, bribes on the street near the police.
+#
+# "stock" is the count on the stock map at a new game, read from the stock main.scm's
+# INITIAL script (create-pickup, collectible and stunt-jump calls counted by a script
+# decode of the user's own install; not checked in game), except the hidden vehicles
+# (estimates, see below). Sources per kind are in
+# docs/research/pickups-and-collectibles.md. Health and adrenaline have no free-roam
+# pickup in the stock game (stock=0, min=0): they get none unless you raise min.
+
+# --- scaling (README, "How many"): stock x area factor x density factor, at least min,
+# never more than stock x area factor. Density: buildings per km2 over reference_density,
+# clamped to min_density .. 1, the same measure the service spots use.
+scale stock_area_km2=36 min_factor=0.25 max_factor=1.0 reference_density=300 min_density=0.25
+
+# --- kinds, in priority order (an earlier kind takes a site first) ---------------------
+# Collectibles
+kind oyster       label="Oyster"          family=collectible stock=50 min=5 max=50 spacing=120 zone_share=0.3 start=any difficulty=2-5 mix=30/40/30 jitter=0.2 note="under water; stats 243/244"
+kind horseshoe    label="Horseshoe"       family=collectible stock=50 min=5 max=50 spacing=150 zone_share=0.2 start=any difficulty=1-5 mix=30/40/30 jitter=0.2 note="hidden in odd places; stats 241/242, luck 233"
+kind snapshot     label="Snapshot"        family=collectible stock=50 min=5 max=50 spacing=150 zone_share=0.2 start=any difficulty=1-5 mix=40/40/20 jitter=0.2 float=3 note="floats in the air, photographed with the camera; stats 231/232"
+kind spray_tag    label="Spray tag"       family=collectible stock=100 min=10 max=100 spacing=80 zone_share=0.2 start=any difficulty=1-4 mix=50/35/15 jitter=0.2 note="a tag model on a wall; at most 150 tags in the game; stat 322"
+kind stunt_jump   label="Unique stunt jump" family=stunt_jump stock=70 min=5 max=70 spacing=200 zone_share=0.25 start=any difficulty=1-5 jitter=0.1 note="IPL JUMP or script 0814; stats 144/145"
+# Pickups
+kind police_bribe label="Police bribe"    family=pickup stock=49 min=3 max=49 spacing=200 zone_share=0.2 start=any difficulty=1-3 jitter=0.15 note="on the street; minus one wanted star"
+kind body_armour  label="Body armour"     family=pickup stock=47 min=3 max=47 spacing=200 zone_share=0.2 start=mid difficulty=1-4 jitter=0.15
+kind parachute    label="Parachute"       family=pickup stock=8 min=1 max=8 spacing=600 zone_share=0.3 start=any difficulty=1-5 jitter=0.1 note="on high points"
+kind weapon_melee label="Melee weapon"    family=pickup stock=51 min=3 max=51 spacing=150 zone_share=0.2 start=near difficulty=1-3 jitter=0.15 variant=melee note="knuckles, bat, cue, nightstick, knife, shovel, katana, chainsaw, golf club"
+kind weapon_gift  label="Gift or tool"    family=pickup stock=85 min=3 max=85 spacing=120 zone_share=0.2 start=any difficulty=1-3 jitter=0.15 variant=gift note="flowers, cane, camera, spraycan, extinguisher"
+kind weapon_pistol label="Pistol"         family=pickup stock=15 min=2 max=15 spacing=300 zone_share=0.25 start=near difficulty=1-3 jitter=0.15 variant=pistol note="colt, silenced, desert eagle"
+kind weapon_shotgun label="Shotgun"       family=pickup stock=15 min=2 max=15 spacing=300 zone_share=0.25 start=mid difficulty=1-4 jitter=0.15 variant=shotgun
+kind weapon_smg   label="Machine pistol or SMG" family=pickup stock=22 min=2 max=22 spacing=300 zone_share=0.25 start=mid difficulty=1-4 jitter=0.15 variant=smg note="micro uzi, tec-9, mp5"
+kind weapon_thrown label="Thrown weapon"  family=pickup stock=25 min=2 max=25 spacing=300 zone_share=0.25 start=mid difficulty=1-4 jitter=0.15 variant=thrown note="grenade, tear gas, molotov, satchel"
+kind weapon_rifle label="Rifle"           family=pickup stock=10 min=1 max=10 spacing=500 zone_share=0.3 start=far difficulty=2-5 jitter=0.15 variant=rifle note="country rifle, sniper"
+kind weapon_assault label="Assault rifle" family=pickup stock=12 min=1 max=12 spacing=500 zone_share=0.3 start=far difficulty=2-5 jitter=0.15 variant=assault note="ak-47, m4"
+kind weapon_heavy label="Heavy weapon"    family=pickup stock=16 min=1 max=16 spacing=600 zone_share=0.3 start=far difficulty=3-5 jitter=0.15 variant=heavy note="rocket launchers, flamethrower, minigun"
+kind health       label="Health"          family=pickup stock=0 min=0 max=10 spacing=500 zone_share=0.3 start=near difficulty=1-2 jitter=0.1 note="no free-roam health in the stock game"
+kind adrenaline   label="Adrenaline"      family=pickup stock=0 min=0 max=10 spacing=500 zone_share=0.3 start=any difficulty=1-3 jitter=0.1 note="the engine supports it; the stock script places none"
+# Hidden special vehicles (car generators; the game holds 500 and a build already uses
+# most of them for parked cars: see the README). Their stock figures are OWN ESTIMATES,
+# not counted: the stock special vehicles are script car generators of many models.
+kind vehicle_land label="Hidden special vehicle" family=vehicle stock=20 min=1 max=6 spacing=1200 zone_share=0.5 start=far difficulty=1-5 jitter=0.1 note="tank, monster truck, kart, quad: space not checked"
+kind vehicle_air  label="Hidden aircraft" family=vehicle stock=12 min=0 max=3 spacing=1500 zone_share=0.5 start=far difficulty=1-5 jitter=0.1 note="Hunter, Hydra, Vortex, Leviathan: space not checked"
+kind vehicle_boat label="Hidden boat"     family=vehicle stock=4 min=0 max=2 spacing=1500 zone_share=0.5 start=far difficulty=1-5 jitter=0.1 note="Vortex hovercraft, Sea Sparrow: on the shore"
+
+# --- rules: rule <kind> <score> site=<type>[|...] [conditions...] [note=...] -----------
+# Oysters: under water, deeper is better; under bridges and by islands best.
+rule oyster 1.0 site=underwater depth>=1.5 bridge<=25
+rule oyster 0.9 site=underwater depth>=2.5
+rule oyster 0.75 site=underwater depth>=1.5
+rule oyster 0.5 site=underwater depth>=1.0
+
+# Horseshoes: hidden places, high places, odd places.
+rule horseshoe 1.0 site=under_bridge
+rule horseshoe 0.95 site=island
+rule horseshoe 0.9 site=hilltop height>=10
+rule horseshoe 0.7 site=cliff drop>=15
+rule horseshoe 0.85 site=roof access=climb|jump
+rule horseshoe 0.8 site=alley|dead_end
+rule horseshoe 0.75 site=rail_yard|cemetery
+rule horseshoe 0.7 site=wood road>=60
+rule horseshoe 0.6 site=building_back landuse!=none
+rule horseshoe 0.55 site=hilltop|shore|park|scrub
+rule horseshoe 0.4 site=roof access=air
+
+# Snapshots: landmarks and views, floating in the air.
+rule snapshot 1.0 site=landmark
+rule snapshot 0.95 site=bridge_deck length>=60
+rule snapshot 0.9 site=hilltop drop>=30
+rule snapshot 0.85 site=poi tag:tourism=viewpoint|attraction|museum|artwork
+rule snapshot 0.8 site=poi tag:historic=*
+rule snapshot 0.75 site=island
+rule snapshot 0.7 site=airfield|shore
+rule snapshot 0.6 site=roof height>=8
+rule snapshot 0.5 site=park|cemetery|sport|hilltop
+
+# Spray tags: a tag is a model on a wall, so only walls: the backs of buildings (in
+# industry and downtown first) and bridge abutments.
+rule spray_tag 1.0 site=wall landuse=industrial|commercial
+rule spray_tag 0.95 site=wall zone=industrial|downtown
+rule spray_tag 0.9 site=under_bridge
+rule spray_tag 0.8 site=wall road<=40
+rule spray_tag 0.6 site=wall
+
+# Stunt jumps: longer and higher are better; over water, roads and railways best.
+rule stunt_jump 1.0 site=jump length>=50 air>=2
+rule stunt_jump 0.9 site=jump length>=35
+rule stunt_jump 0.7 site=jump
+
+# Police bribes: on the street, near the police and in town.
+rule police_bribe 1.0 site=road near:service=police<=300
+rule police_bribe 0.95 site=road near:amenity=police<=300
+rule police_bribe 0.8 site=road zone=downtown|residential
+rule police_bribe 0.7 site=road landuse=commercial|residential|industrial
+rule police_bribe 0.5 site=road|alley
+
+# Body armour: industry, police, the yard behind big sheds.
+rule body_armour 1.0 site=building_back landuse=industrial
+rule body_armour 0.95 site=building_back building:class=industrial|warehouse
+rule body_armour 0.9 site=poi near:service=police<=80
+rule body_armour 0.85 site=airfield
+rule body_armour 0.7 site=rail_yard
+rule body_armour 0.8 site=roof access=climb|jump landuse=industrial|commercial
+rule body_armour 0.6 site=building_back|alley|dead_end|parking
+
+# Parachutes: the highest places.
+rule parachute 1.0 site=landmark height>=20
+rule parachute 0.95 site=hilltop drop>=60
+rule parachute 0.9 site=roof height>=15
+rule parachute 0.8 site=hilltop drop>=30
+rule parachute 0.6 site=cliff|hilltop
+
+# Melee: bars, sport grounds, parks, alleys.
+rule weapon_melee 1.0 site=poi tag:amenity=bar|pub|nightclub
+rule weapon_melee 0.95 site=poi tag:leisure=sports_centre|fitness_centre|golf_course
+rule weapon_melee 0.9 site=sport|alley
+rule weapon_melee 0.8 site=park|building_back|dead_end
+rule weapon_melee 0.5 site=wood|farmland|rail_side
+
+# Gifts and tools: parks, cemeteries, churches, shops.
+rule weapon_gift 1.0 site=poi tag:shop=florist|garden_centre|hardware|doityourself
+rule weapon_gift 0.95 site=cemetery|park
+rule weapon_gift 0.9 site=poi tag:amenity=place_of_worship|hospital|clinic|nursing_home
+rule weapon_gift 0.8 site=poi tag:tourism=viewpoint|attraction
+rule weapon_gift 0.7 site=building_back|sport|grass
+
+# Pistols: near the start, behind houses, alleys, dead ends.
+rule weapon_pistol 1.0 site=alley|dead_end start<=1500
+rule weapon_pistol 0.95 site=building_back start<=1200
+rule weapon_pistol 0.8 site=park|parking|building_back|alley
+rule weapon_pistol 0.6 site=dead_end|rail_side|shore
+
+# Shotguns: farms, countryside, the backs of houses outside town.
+rule weapon_shotgun 1.0 site=farmland|building_back zone=countryside
+rule weapon_shotgun 0.9 site=dead_end zone=countryside
+rule weapon_shotgun 0.85 site=farmland|grass|scrub
+rule weapon_shotgun 0.7 site=building_back|dead_end|wood
+
+# SMGs: alleys, industry, under bridges.
+rule weapon_smg 1.0 site=alley landuse=industrial|commercial
+rule weapon_smg 0.95 site=under_bridge|rail_yard
+rule weapon_smg 0.9 site=building_back landuse=industrial|commercial
+rule weapon_smg 0.75 site=alley|dead_end|parking|building_back
+
+# Thrown: industry, rail yards, construction.
+rule weapon_thrown 1.0 site=rail_yard
+rule weapon_thrown 0.95 site=building_back landuse=industrial
+rule weapon_thrown 0.9 site=poi tag:landuse=construction
+rule weapon_thrown 0.75 site=dead_end|under_bridge|parking|building_back
+
+# Rifles: hilltops and woods, far out.
+rule weapon_rifle 1.0 site=hilltop drop>=25 start>=1500
+rule weapon_rifle 0.95 site=cliff start>=1500
+rule weapon_rifle 0.9 site=wood road>=80
+rule weapon_rifle 0.8 site=hilltop|roof height>=10
+rule weapon_rifle 0.6 site=wood|scrub|farmland
+
+# Assault rifles: industry and yards, far out; roofs.
+rule weapon_assault 1.0 site=rail_yard start>=1500
+rule weapon_assault 0.95 site=building_back landuse=industrial start>=1200
+rule weapon_assault 0.9 site=roof access=jump|air landuse=industrial|commercial
+rule weapon_assault 0.8 site=airfield|under_bridge
+rule weapon_assault 0.6 site=building_back|dead_end|wood
+
+# Heavy weapons: the hardest places, far out.
+rule weapon_heavy 1.0 site=roof access=air
+rule weapon_heavy 0.95 site=island
+rule weapon_heavy 0.9 site=hilltop drop>=40 start>=2000
+rule weapon_heavy 0.85 site=airfield|rail_yard start>=1500
+rule weapon_heavy 0.7 site=cliff|wood road>=150
+rule weapon_heavy 0.5 site=roof|hilltop|dead_end
+
+# Health: near the hospital, in parks.
+rule health 1.0 site=poi near:service=hospital<=150
+rule health 0.95 site=poi tag:amenity=hospital|clinic|doctors|pharmacy
+rule health 0.7 site=park|sport
+
+# Adrenaline: sport grounds and gyms.
+rule adrenaline 1.0 site=poi tag:leisure=fitness_centre|sports_centre
+rule adrenaline 0.9 site=sport
+rule adrenaline 0.6 site=park|hilltop
+
+# Hidden vehicles: yards, the airfield, the shore.
+rule vehicle_land 1.0 site=rail_yard
+rule vehicle_land 0.9 site=dead_end zone=countryside|industrial
+rule vehicle_land 0.8 site=building_back landuse=industrial
+rule vehicle_land 0.7 site=farmland|parking
+rule vehicle_air 1.0 site=airfield
+rule vehicle_air 0.8 site=hilltop height>=10 road<=80
+rule vehicle_air 0.6 site=parking|sport area>=5000
+rule vehicle_boat 1.0 site=shore area>=20000
+rule vehicle_boat 0.6 site=shore

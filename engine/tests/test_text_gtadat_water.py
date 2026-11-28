@@ -134,3 +134,19 @@ def test_real_gtadat_round_trip(sa_install: Path, tmp_path: Path) -> None:
     write_gta_dat(first, out)
     key = lambda x: (x.kind.value, x.path)  # noqa: E731
     assert sorted(parse_gta_dat(out), key=key) == _normalized(first)
+
+
+def test_ide_goes_before_the_first_ipl_line() -> None:
+    """object.dat is read at the first IPL line: an IDE with object.dat rows must come
+    before it (docs/spikes/44-knock-over-signs.md)."""
+    from saearth.writers.gtadat import before_first_ipl
+
+    stock = ["IMG DATA/A.IMG", "IDE DATA/MAPS/X.IDE", "# zones", "IPL DATA/MAP.ZON", "IPL B.IPL"]
+    early = [GtaDatLine(Kind.IDE, "data/maps/saearth/roadsigns.ide")]
+    out = before_first_ipl(stock, early)
+    assert out[3] == early[0].to_line()
+    assert out[:3] == stock[:3] and out[4:] == stock[3:]
+    assert before_first_ipl(stock, []) == stock
+    assert before_first_ipl(["IDE A.IDE"], early)[-1].endswith("roadsigns.ide")
+    with pytest.raises(TextFormatError):
+        before_first_ipl(out, early)

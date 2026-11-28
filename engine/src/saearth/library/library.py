@@ -14,9 +14,14 @@
 from __future__ import annotations
 
 import re
+import shutil
+import stat
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from anyascii import anyascii
 
 from saearth.library.recipe import Recipe, RecipeError
 
@@ -27,6 +32,9 @@ LIBRARY_SUBDIRS = ("maps", "cache", "catalog")
 
 _MAP_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _MAX_SLUG_CHARS = 48
+_RESERVED = frozenset(
+    ["con", "prn", "aux", "nul"] + [f"{p}{n}" for p in ("com", "lpt") for n in range(1, 10)]
+)
 
 
 class MapNotFoundError(LookupError):
@@ -105,6 +113,25 @@ class Library:
             raise MapNotFoundError(f"no map with id {map_id!r}")
         return MapEntry(map_id, path, Recipe.load(path / RECIPE_FILE))
 
+    def rename_map(self, map_id: str, name: str) -> MapEntry:
+        """Give a map a new name. Only the recipe's name changes; the map id (its
+        folder) stays, so edits, caches and installed copies keep pointing at it."""
+        entry = self.open_map(map_id)
+        recipe = Recipe.from_dict(entry.recipe.to_dict() | {"name": name})
+        recipe.save(entry.recipe_path)
+        return MapEntry(entry.map_id, entry.path, recipe)
+
+    def delete_map(self, map_id: str) -> MapEntry:
+        """Remove one map's folder (``maps/<map-id>``) and nothing else: the shared
+        download cache, the catalog and anything outside the library stay."""
+        entry = self.open_map(map_id)
+        maps = self.maps_dir.resolve()
+        target = entry.path
+        if target.is_symlink() or target.resolve().parent != maps:
+            raise MapNotFoundError(f"map {map_id!r} is not a folder inside the library")
+        shutil.rmtree(target, onexc=_clear_read_only)
+        return entry
+
     def list_maps(self) -> list[MapEntry]:
         """All readable maps, sorted by ID. Folders without a valid recipe are skipped."""
         if not self.maps_dir.is_dir():
@@ -120,9 +147,29 @@ class Library:
         return entries
 
 
+def _clear_read_only(function: Any, path: str, exc: BaseException) -> None:
+    """rmtree helper: Windows refuses to delete read-only files; clear the flag once
+    and try again. Anything else is raised."""
+    if not isinstance(exc, PermissionError):
+        raise exc
+    Path(path).chmod(stat.S_IWRITE)
+    function(path)
+
+
+def _ascii_slug(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug[:_MAX_SLUG_CHARS].strip("-")
+
+
 def slugify(name: str) -> str:
-    """Lowercase ASCII slug usable as a folder name on every OS."""
-    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
-    slug = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
-    slug = slug[:_MAX_SLUG_CHARS].strip("-")
-    return slug or "map"
+    """Lowercase ASCII slug usable as a folder name on every OS.
+
+    Latin names lose their accents ("München" -> "munchen"). A name with no Latin
+    letters at all is transliterated (AnyAscii, ISC licence) so its folder is still
+    telling: "Αθήνα" -> "athina", "Кам'янець" -> "kam-yanets". Chinese characters get
+    their Mandarin reading, also in Japanese names ("白川村" -> "baichuancun"). The
+    id is fixed when the map is made; the app always shows the name itself."""
+    folded = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    slug = _ascii_slug(folded) or _ascii_slug(anyascii(name)) or "map"
+    # Windows cannot make folders with these names, in any case.
+    return f"{slug}-map" if slug in _RESERVED else slug

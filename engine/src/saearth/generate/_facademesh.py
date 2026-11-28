@@ -22,8 +22,10 @@ sun (``buildings.SUN``), the paint the building's tint (``BuildingStyle.tint``).
 Extras (all from the style, see ``saearth.generate.building_style``): eaves and gable
 overhang with soffits on pitched roofs, a chimney, a porch with a shed roof on posts or
 a concrete stoop at the door, a parapet with inner faces, a church tower with a spire,
-a loading dock. Collision gets only the tower and the dock (boxes); porches, chimneys
-and eaves are drawn only.
+a loading dock. Collision gets the tower, the dock, the porch deck and its posts and
+the stoop (boxes: a person stands on them, docs/spikes/22-junction-mouths.md) and the
+porch roof (one sloped quad: every roof is walkable, docs/spikes/30); chimneys and the
+soffits are drawn only.
 """
 
 from __future__ import annotations
@@ -37,7 +39,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from saearth.generate._buildgeom import oriented_rectangle, triangulate
-from saearth.generate.facades import FacadeLooks, band_key
+from saearth.generate.canopy import hash01
+from saearth.generate.facades import PANE_KEY, WINDOW_KEY, FacadeLooks, LookSpec, band_key
+from saearth.generate.nightlook import PANE_LIT_SHARE, window_count
 from saearth.model.buildings import Building
 
 if TYPE_CHECKING:
@@ -53,6 +57,9 @@ MIN_BAY_EDGE_M = 1.6
 PARTY_GAP_M = 0.6
 """An edge whose sample points lie this close to another building's outline is a party
 wall (the attached rule uses 0.6 m)."""
+PANE_OUT_M = 0.04
+"""Own choice: a lit pane stands this far in front of its shopfront (as a lowered door
+does, 0.03 m), drawn only."""
 CHIMNEY_M = 0.75
 CHIMNEY_ABOVE_M = 0.9
 PORCH_DECK_M = 0.35
@@ -201,6 +208,93 @@ class Painter:
         u0, u1, v0, v1 = uv
         self.face(pts, np.array([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]), key, scale=scale)
 
+    def panes(
+        self,
+        a: F64,
+        b: F64,
+        z0: float,
+        z1: float,
+        key: str,
+        seed: str,
+        *,
+        share: float = PANE_LIT_SHARE,
+        out_key: str = PANE_KEY,
+        top: float = math.inf,
+    ) -> None:
+        """Lit panes over one bay from ``a`` to ``b`` (``z0`` its floor, ``z1`` its top):
+        the bay look's ``panes``, each drawn with a seeded ``share`` (``seed`` names the
+        bay: the same panes every build) as a quad of ``out_key`` just in front of the
+        glass, none reaching above ``top``. By day it shows the glass's own dark colour;
+        at night ``saearth.generate.nightlook`` lights it. Shopfronts use ``PANE_KEY``,
+        houses and upper storeys ``WINDOW_KEY``."""
+        spec = self.looks[key]
+        if not spec.panes or spec.glass is None or out_key not in self.looks or share <= 0:
+            return
+        d = b - a
+        length = float(np.hypot(*d))
+        if length < 1e-6:
+            return
+        out = np.array([d[1], -d[0]]) / length * PANE_OUT_M
+        normal = np.array([d[1], -d[0], 0.0])
+        bay = _colour(self.wall_paint, spec.norm, self.shade.factor(normal), 1)[0, :3]
+        glass = spec.glass
+        day = [min(max(round(glass[i] * float(bay[i]) / 128.0), 0), 255) for i in range(3)]
+        for i, (u0, v0, u1, v1) in enumerate(spec.panes):
+            if float(hash01("night/pane/" + seed, i)) >= share:
+                continue
+            pa, pb = a + d * u0 + out, a + d * u1 + out
+            za, zb = z1 - v1 * (z1 - z0), z1 - v0 * (z1 - z0)
+            if zb > top + 1e-3:
+                continue
+            pts = np.array(
+                [[pa[0], pa[1], za], [pb[0], pb[1], za], [pb[0], pb[1], zb], [pa[0], pa[1], zb]]
+            )
+            col = np.tile(np.array([*day, 255], dtype=np.uint8), (4, 1))
+            uv = np.array([[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]])
+            tri = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64)
+            self.out.add(pts, tri, col, uv, out_key)
+            self.counter["panes"] = self.counter.get("panes", 0) + 2
+
+    def windows(
+        self,
+        a: F64,
+        c: F64,
+        bays: tuple[int, int],
+        z0: float,
+        z1: float,
+        storey: float,
+        key: str,
+        seed: str,
+        share: float,
+    ) -> None:
+        """Lit windows of a wall drawn with the bay look ``key`` from ``a`` to ``c``
+        (bays ``bays[0]`` to ``bays[1]`` of the edge, one texture repeat a bay) between
+        ``z0`` and ``z1`` in storeys of ``storey`` (one repeat a storey, the texture's
+        top at each storey's top): panes only, a seeded ``share`` of them, ``WINDOW_KEY``
+        (docs/spikes/47)."""
+        if share <= 0 or storey <= 0 or not self.looks[key].panes:
+            return
+        j0, j1 = bays
+        if j1 <= j0:
+            return
+        step = (c - a) / (j1 - j0)
+        s = 0
+        while z0 + s * storey < z1 - 0.5:
+            zs = z0 + s * storey
+            for j in range(j0, j1):
+                self.panes(
+                    a + step * (j - j0),
+                    a + step * (j - j0 + 1),
+                    zs,
+                    zs + storey,
+                    key,
+                    f"{seed}/{j}/{s}",
+                    share=share,
+                    out_key=WINDOW_KEY,
+                    top=z1,
+                )
+            s += 1
+
     def metric_quad(
         self, a: F64, b: F64, z0: float, z1: float, key: str, run: float, *, scale: float = 1.0
     ) -> None:
@@ -279,12 +373,72 @@ def _rect(centre: F64, u: F64, half_u: float, half_v: float) -> F64:
     )
 
 
+POST_BAY_CLEAR_M = 0.15
+"""A porch post keeps this far (beyond its own half width) from the edge of the
+stair's bay, the steps' width centred on the door."""
+
+
+def porch_posts(mid: float, width: float, door_t: float, stair_w: float) -> list[float]:
+    """Positions along the wall of a porch's posts: one inside each outer corner and,
+    on a porch wider than 5 m, one in the middle; a post that would stand in the bay
+    where the steps come down from the deck (``stair_w`` wide, centred on ``door_t``)
+    moves to the nearer side of the bay while it stays on the deck, else it goes."""
+    lo, hi = mid - width / 2 + 0.25, mid + width / 2 - 0.25
+    wanted = [lo, hi] + ([mid] if width > 5.0 else [])
+    half = stair_w / 2 + POST_M / 2 + POST_BAY_CLEAR_M
+    b0, b1 = door_t - half, door_t + half
+    out: list[float] = []
+    for t in wanted:
+        if b0 < t < b1:
+            t = b0 if t - b0 <= b1 - t else b1
+            if not lo - 1e-9 <= t <= hi + 1e-9:
+                other = b1 if t == b0 else b0
+                if not lo - 1e-9 <= other <= hi + 1e-9:
+                    continue
+                t = other
+        if all(abs(t - u) >= 2 * POST_M for u in out):
+            out.append(t)
+    return sorted(out)
+
+
 def _out_rect(a: F64, d: F64, nrm: F64, t0: float, t1: float, depth: float) -> F64:
     """Counter-clockwise rectangle standing out from a wall: from ``t0`` to ``t1``
     along the wall (start ``a``, unit direction ``d``), ``depth`` along the outward
     normal ``nrm``."""
     q0, q1 = a + d * t0, a + d * t1
     return np.array([q0, q0 + nrm * depth, q1 + nrm * depth, q1])
+
+
+LIT_FACING = 0.3
+"""Lit windows go on the walls whose outward normal faces the street at least this much
+(cosine); all walls of a building with no street front."""
+
+
+def _lit_windows(
+    bid: str, style: BuildingStyle, outer: F64, bay: float, at: Placed, spec: LookSpec
+) -> tuple[frozenset[int], float]:
+    """(edges of the outer ring that get lit windows, the share of their panes lit) for
+    about ``nightlook.window_count`` lit panes on the building's street walls."""
+    count = window_count(bid, style.cls)
+    if count <= 0 or not spec.panes or spec.metric:
+        return frozenset(), 0.0
+    f = None if style.front is None else np.asarray(style.front, dtype=np.float64)
+    storeys = max(1, math.ceil((at.eave_z - at.floor) / max(at.storey, 1e-6) - 0.25))
+    edges = []
+    panes = 0
+    for k in range(len(outer)):
+        a, c = outer[k], outer[(k + 1) % len(outer)]
+        length = float(np.hypot(*(c - a)))
+        if length < MIN_BAY_EDGE_M:
+            continue
+        normal = np.array([c[1] - a[1], -(c[0] - a[0])]) / length
+        if f is not None and float(normal @ f) < LIT_FACING:
+            continue
+        edges.append(k)
+        panes += max(1, round(length / bay)) * storeys * len(spec.panes)
+    if not panes:
+        return frozenset(), 0.0
+    return frozenset(edges), min(1.0, count / panes)
 
 
 def front_edge(ring: F64, front: tuple[float, float] | None, min_len: float = 2.0) -> int | None:
@@ -324,18 +478,139 @@ class Placed:
     """Lowest terrain under the footprint (None: no walk-out storey)."""
 
 
-def _door_slot(n: int, kind: str) -> list[str]:
-    """Bay kinds along a street-side ground band of ``n`` bays."""
+@dataclass(frozen=True)
+class DoorSpot:
+    """A drawn door (for the door walk and its steps): the door's centre on the wall,
+    the wall's outward normal, the floor, and the step in front of it (a porch deck or
+    a stoop; ``none``: the door opens at floor height)."""
+
+    building: str
+    x: float
+    y: float
+    nx: float
+    ny: float
+    floor: float
+    step_top: float
+    """Top of the porch deck or stoop (the floor when there is none)."""
+    step_depth: float
+    """How far the deck or stoop stands out from the wall."""
+    step_width: float
+    step: str
+    """``porch``, ``stoop`` or ``none``."""
+
+
+DOOR_WALK_M = 1.2
+"""Own choice: the width of the steps down from a stoop and of the walk to the street."""
+
+
+def _door_edge(
+    b: Building,
+    outer: F64,
+    fe: int | None,
+    style: BuildingStyle,
+    door_at: tuple[float, float, float, float] | None,
+    party: Callable[[str, F64, F64], bool] | None,
+) -> tuple[int | None, float | None]:
+    """(edge of the drawn outer ring holding the door, door centre along it); without
+    ``door_at``, the street front with its middle bay (None)."""
+    if style.front_kind not in ("door", "shop") or door_at is None:
+        return fe, None
+    px, py = door_at[0], door_at[1]
+    best: tuple[float, int, float] | None = None
+    for k in range(len(outer)):
+        a, c = outer[k], outer[(k + 1) % len(outer)]
+        length = float(np.hypot(*(c - a)))
+        if length < MIN_BAY_EDGE_M:
+            continue
+        if b.attached and party is not None and party(b.id, a, c):
+            continue
+        d = (c - a) / length
+        t = float(np.clip((px - a[0]) * d[0] + (py - a[1]) * d[1], 0.0, length))
+        q = a + d * t
+        dist = float(np.hypot(q[0] - px, q[1] - py))
+        if best is None or (dist, k) < best[:2]:
+            best = (dist, k, t)
+    if best is None:
+        return fe, None
+    return best[1], best[2]
+
+
+def _bay_grid(length: float, n: int, centre: float | None) -> tuple[list[float], int]:
+    """Bay boundaries along an edge of ``n`` equal bays and the door bay's index. With
+    ``centre`` the grid is shifted so that a whole bay is centred there (the part bays
+    left at the two ends are plain wall); else the plain grid and the middle bay."""
+    bw = length / n
+    plain = [length * j / n for j in range(n + 1)]
+    if centre is None:
+        return plain, n // 2
+    centre = min(max(centre, bw / 2), length - bw / 2)
+    o = (centre - bw / 2) % bw
+    if o < 0.02 * bw or o > 0.98 * bw:
+        o = 0.0
+    m = math.floor((length - o) / bw + 1e-9)
+    if m < 1:
+        return plain, n // 2
+    grid = [o + bw * j for j in range(m + 1)]
+    door_j = min(max(round((centre - bw / 2 - o) / bw), 0), m - 1)
+    return grid, door_j
+
+
+SHOP_UNIT_M = 12.0
+"""Own choice: a long shopfront is a row of shop units this wide, each with its own
+door piece (the shopping centre's 198 m blank wall, docs/spikes/36 and 38)."""
+
+
+def _shop_units(slots: list[str], door_j: int, bay_m: float) -> list[str]:
+    """A shopfront band of at least two shop units gets a shop door piece every
+    ``SHOP_UNIT_M``, counted from the real door's bay (the extra doors are drawn only;
+    the real door keeps its markers and walk)."""
+    n = len(slots)
+    unit = max(2, round(SHOP_UNIT_M / max(bay_m, 0.5)))
+    if n < 2 * unit:
+        return slots
+    out = list(slots)
+    for j in range(n):
+        if out[j] == "shop" and (j - door_j) % unit == 0:
+            out[j] = "shopdoor"
+    return out
+
+
+def _edge_slots(
+    n: int, kind: str, is_front: bool, is_door: bool, door_j: int, bay_m: float = 0.0
+) -> list[str]:
+    """Bay kinds of a ground band of ``n`` bays: the street front's band
+    (``_door_slot``) with its door at ``door_j``; the door bay alone on another wall (a
+    mapped entrance); else windows. With ``bay_m`` a long shopfront is split into shop
+    units (``_shop_units``)."""
+    if is_front and kind != "none":
+        if is_door or kind not in ("door", "shop"):
+            slots = _door_slot(n, kind, door_j)
+            return _shop_units(slots, door_j, bay_m) if kind == "shop" and bay_m > 0 else slots
+        # The door is on another wall: the front keeps its windows.
+        if kind == "shop":
+            return _shop_units(["shop"] * n, n // 2, bay_m) if bay_m > 0 else ["shop"] * n
+        return ["upper"] * n
+    if is_door and kind in ("door", "shop"):
+        slots = ["upper"] * n
+        slots[door_j] = "shopdoor" if kind == "shop" else "door"
+        return slots
+    return ["upper"] * n
+
+
+def _door_slot(n: int, kind: str, door_j: int | None = None) -> list[str]:
+    """Bay kinds along a street-side ground band of ``n`` bays (the door at ``door_j``,
+    the middle bay by default)."""
+    j = n // 2 if door_j is None else door_j
     if kind == "shop":
         slots = ["shop"] * n
-        slots[n // 2] = "shopdoor"
+        slots[j] = "shopdoor"
         return slots
     if kind == "garage":
         return ["garage"] * n
     if kind == "dock":
         return ["dock" if (k % 2 == 1 or n == 1) else "upper" for k in range(n)]
     slots = ["upper"] * n
-    slots[n // 2] = "door"
+    slots[j] = "door"
     return slots
 
 
@@ -353,8 +628,22 @@ def facade_building(
     party: Callable[[str, F64, F64], bool] | None = None,
     bay_m: float = 3.0,
     canopy_posts: F64 | None = None,
+    door_at: tuple[float, float, float, float] | None = None,
+    door_out: list[DoorSpot] | None = None,
+    door_low: float | None = None,
 ) -> list[tuple[F64, I64]]:
-    """Add one building (see the module docstring); returns extra collision boxes."""
+    """Add one building (see the module docstring); returns extra collision boxes.
+
+    ``door_at`` is the door from ``_doorpoint.door_point`` (point on the outline and the
+    way it faces): the door bay is centred on it, on the drawn wall nearest it (a mapped
+    entrance may be on another wall than the street front), so the door piece, the
+    door markers and the door walk agree. Without it the door is the middle bay of the
+    street front. ``door_out`` receives the drawn door (``DoorSpot``).
+
+    ``door_low`` moves the door down its wall to that height (the ground in front of
+    it): the door bay is drawn there, over the walk-out storey, and the bay at the
+    floor keeps a window, so a door high over a falling street needs no stair
+    (docs/spikes/30)."""
     fac = style.facade
     plain = band_key(fac, "plain")
     upper = band_key(fac, "upper")
@@ -402,10 +691,12 @@ def facade_building(
     pitched = rect_info is not None
     outer = drawn[0]
     fe = front_edge(outer, style.front) if style.front_kind != "none" or style.porch else None
+    de, d_centre = _door_edge(b, outer, fe, style, door_at, party)
     bay = bay_m
     upper_metric = looks[upper].metric
     parapet = style.parapet_m if form == "flat" else 0.0
     one_storey = at.ground_h >= at.eave_z - at.floor - 1e-6
+    lit_edges, lit = _lit_windows(b.id, style, outer, bay, at, looks[upper])
 
     # --- walls ------------------------------------------------------------------
     for r_idx, ring in enumerate(drawn):
@@ -442,10 +733,32 @@ def facade_building(
                 continue
             n = max(1, round(length / bay))
             g_top = floor + at.ground_h
-            if r_idx == 0 and k == fe and style.front_kind != "none":
-                slots = _door_slot(n, style.front_kind)
-            else:
-                slots = ["upper"] * n
+            on_door = r_idx == 0 and k == de
+            grid, door_j = _bay_grid(length, n, d_centre if on_door else None)
+            n = len(grid) - 1
+            slots = _edge_slots(
+                n, style.front_kind, r_idx == 0 and k == fe, on_door, door_j, length / n
+            )
+            d_unit = (c - a) / length
+            if door_low is not None and on_door and slots[door_j] in ("door", "shopdoor"):
+                # The door moves down the wall to the ground (docs/spikes/30).
+                low_kind = slots[door_j]
+                slots[door_j] = "shop" if low_kind == "shopdoor" else "upper"
+                out_n = np.array([d_unit[1], -d_unit[0]]) * 0.03
+                p.what = "doors"
+                p.quad(
+                    a + d_unit * grid[door_j] + out_n,
+                    a + d_unit * grid[door_j + 1] + out_n,
+                    door_low,
+                    door_low + at.ground_h,
+                    band_key(fac, low_kind, at.ground_h),
+                    (float(door_j), float(door_j + 1), 0.0, -1.0),
+                )
+                p.what = "walls"
+            for t0, t1 in ((0.0, grid[0]), (grid[-1], length)):
+                if t1 - t0 > 1e-3:
+                    # Part bays left where the door bay is centred on the door: plain.
+                    p.metric_quad(a + d_unit * t0, a + d_unit * t1, floor, top, plain, run + t0)
             # Ground band, in runs of equal bay kinds.
             j = 0
             while j < n:
@@ -453,26 +766,59 @@ def facade_building(
                 while m + 1 < n and slots[m + 1] == slots[j]:
                     m += 1
                 kind = slots[j]
-                pa = a + (c - a) * (j / n)
-                pc = a + (c - a) * ((m + 1) / n)
+                pa = a + d_unit * grid[j]
+                pc = a + d_unit * grid[m + 1]
                 if kind == "upper":
                     if upper_metric:
-                        p.metric_quad(pa, pc, floor, g_top, upper, run + length * j / n)
+                        p.metric_quad(pa, pc, floor, g_top, upper, run + grid[j])
                     else:
                         p.quad(pa, pc, floor, g_top, upper, (float(j), float(m + 1), 0.0, -1.0))
+                        p.windows(
+                            pa,
+                            pc,
+                            (j, m + 1),
+                            floor,
+                            g_top,
+                            g_top - floor,
+                            upper,
+                            f"w/{b.id}/{r_idx}/{k}/g",
+                            lit if r_idx == 0 and k in lit_edges else 0.0,
+                        )
                 else:
                     key = band_key(fac, kind, at.ground_h)
                     p.what = "doors"
                     p.quad(pa, pc, floor, g_top, key, (float(j), float(m + 1), 0.0, -1.0))
                     p.what = "walls"
+                    if kind == "shop":
+                        for jj in range(j, m + 1):
+                            p.panes(
+                                a + d_unit * grid[jj],
+                                a + d_unit * grid[jj + 1],
+                                floor,
+                                g_top,
+                                key,
+                                f"{b.id}/{r_idx}/{k}/{jj}",
+                            )
                 j = m + 1
-            # Upper storeys.
+            # Upper storeys over the whole bays (the part bays are plain wall).
+            ua, uc = a + d_unit * grid[0], a + d_unit * grid[-1]
             if not one_storey and top > g_top + 1e-3:
                 if upper_metric:
-                    p.metric_quad(a, c, g_top, top, upper, run)
+                    p.metric_quad(ua, uc, g_top, top, upper, run + grid[0])
                 else:
                     storeys = (top - g_top) / at.storey
-                    p.quad(a, c, g_top, top, upper, (0.0, float(n), 0.0, -storeys))
+                    p.quad(ua, uc, g_top, top, upper, (0.0, float(n), 0.0, -storeys))
+                    p.windows(
+                        ua,
+                        uc,
+                        (0, n),
+                        g_top,
+                        top,
+                        at.storey,
+                        upper,
+                        f"w/{b.id}/{r_idx}/{k}",
+                        lit if r_idx == 0 and k in lit_edges else 0.0,
+                    )
             if parapet > 0 and r_idx == 0:
                 p.what = "parapet"
                 p.metric_quad(a, c, top, top + parapet, plain, run)
@@ -560,15 +906,21 @@ def facade_building(
                 )
                 counter["roof"] = counter.get("roof", 0) + t.shape[0]
 
-    # --- street side extras -----------------------------------------------------
-    if fe is not None:
-        a, c = outer[fe], outer[(fe + 1) % len(outer)]
+    # --- street side extras (at the door) ---------------------------------------
+    xe = de if de is not None else fe
+    if xe is not None:
+        a, c = outer[xe], outer[(xe + 1) % len(outer)]
         length = float(np.hypot(*(c - a)))
         d = (c - a) / length
         nrm = np.array([d[1], -d[0]])
         n = max(1, round(length / bay))
-        door_t = (n // 2 + 0.5) / n * length
+        grid, door_j = _bay_grid(length, n, d_centre if xe == de else None)
+        door_t = (grid[door_j] + grid[door_j + 1]) / 2.0
+        step_kind, step_top, step_depth, step_width = "none", floor, 0.0, DOOR_WALK_M
         drop = floor - at.ground_min if at.ground_min is not None else 0.0
+        if door_low is not None:
+            step_top = door_low
+            drop = math.inf  # no porch or stoop at the floor: the door is down below
         if style.porch and pitched and length >= 3.5 and drop <= WALKOUT_M:
             p.what = "porch"
             w = min(length - 1.0, 7.5)
@@ -577,6 +929,7 @@ def facade_building(
             deck = _out_rect(a, d, nrm, mid - w / 2, mid + w / 2, depth)
             deck_top = floor + PORCH_DECK_M
             p.box(deck, base, deck_top, "x/porch", "x/porch")
+            collision.append(_box_mesh(deck, base, deck_top))
             z_hi = floor + min(at.ground_h, PORCH_ROOF_M + 0.4)
             z_lo = z_hi - 0.45
             ext = 0.25
@@ -593,18 +946,28 @@ def facade_building(
             top_pts = np.column_stack([roof_r, zs])
             p.metric_face(top_pts, roof_key)
             p.metric_face(top_pts, "x/soffit", down=True)
-            # Posts at the outer corners (and the middle of a wide porch).
-            post_ts = [mid - w / 2 + 0.25, mid + w / 2 - 0.25] + ([mid] if w > 5.0 else [])
+            # The porch roof is walkable (docs/spikes/30): one sloped quad.
+            collision.append((top_pts.copy(), np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64)))
+            # Posts at the outer corners (and the middle of a wide porch), none in the
+            # stair's bay at the door (docs/spikes/54, fault 7).
+            stair_w = min(DOOR_WALK_M + 0.4, max(w - 1.0, 0.8))
+            post_ts = porch_posts(mid, w, door_t, stair_w)
             for t_ in post_ts:
                 cpos = a + d * t_ + nrm * (depth - 0.25)
                 sq = _rect(cpos, d, POST_M / 2, POST_M / 2)
                 p.box(sq, deck_top, z_lo, "x/soffit", None)
+                collision.append(_box_mesh(sq, deck_top, z_lo))
+            # Steps come down from the deck's front edge, centred on the door.
+            step_kind, step_top, step_depth = "porch", deck_top, depth
+            step_width = stair_w
         elif style.stoop and style.front_kind in ("door", "shop") and drop <= STOOP_DROP_M:
             p.what = "stoop"
             sw, sd, sh = STOOP_M
             mid = min(max(door_t, sw / 2), length - sw / 2)
             step = _out_rect(a, d, nrm, mid - sw / 2, mid + sw / 2, sd)
             p.box(step, base, floor + sh, "x/foundation", "x/foundation")
+            collision.append(_box_mesh(step, base, floor + sh))
+            step_kind, step_top, step_depth, step_width = "stoop", floor + sh, sd, sw
         if style.dock and length >= 8.0:
             p.what = "dock"
             w = min(length * 0.6, 24.0)
@@ -612,6 +975,23 @@ def facade_building(
             dk = _out_rect(a, d, nrm, mid - w / 2, mid + w / 2, DOCK_DEPTH_M)
             p.box(dk, base, floor + DOCK_HEIGHT_M, "x/dock", "x/dock")
             collision.append(_box_mesh(dk, base, floor + DOCK_HEIGHT_M))
+
+        if door_out is not None and style.front_kind in ("door", "shop") and xe == de:
+            dp = a + d * door_t
+            door_out.append(
+                DoorSpot(
+                    b.id,
+                    float(dp[0]),
+                    float(dp[1]),
+                    float(nrm[0]),
+                    float(nrm[1]),
+                    float(floor if door_low is None else door_low),
+                    float(step_top),
+                    float(step_depth),
+                    float(step_width),
+                    step_kind,
+                )
+            )
 
     if style.steeple:
         p.what = "steeple"
@@ -672,4 +1052,8 @@ def needed_keys(
         }.get(s.front_kind, ())
         for kind in kinds:
             keys.add(band_key(s.facade, kind, h))
+        if "shop" in kinds:
+            keys.add(PANE_KEY)
+    if styles:
+        keys.add(WINDOW_KEY)
     return keys

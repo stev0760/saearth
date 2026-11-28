@@ -5,9 +5,15 @@ its format is described in that folder's README. In short:
 
     scale reference_density=300 min_density=0.25 max_density=2.0 stock_area_km2=36
     service <id> label="..." stock=N min=N max=N spacing=M entry=door|drive_in|marker|area
+            [fill=any|real]
     rule <service> real|substitute <score> <condition> [<condition> ...] [variant=x] [note="..."]
 
-Conditions test a place's tags (``key=value``, ``key=a|b``, ``key=*``, ``key!=value``),
+``fill=real`` (default ``any``): the service's substitutes are picked only when the map
+has no real match for it at all (respawn points and the gun shop: a fish and boat office
+never stands in for a police station the town has).
+
+Conditions test a place's tags (``key=value``, ``key=a|b``, ``key=*``, ``key!=value``;
+an OpenStreetMap multi-value ``a;b`` matches each of its values),
 whole words of its name (``name~word``) or the building it stands in
 (``building:class=house|terrace``, ``building:area>=80``, ``building:area<=400``). A rule
 whose conditions are all ``building:`` ones is a building rule: it is tried on every
@@ -31,6 +37,7 @@ __all__ = [
     "DEFAULT_RULES",
     "ENTRY_KINDS",
     "ENV_SERVICES_DIR",
+    "FILL_KINDS",
     "MATCH_KINDS",
     "Condition",
     "Rule",
@@ -46,6 +53,7 @@ __all__ = [
 ENV_SERVICES_DIR = "SAEARTH_SERVICES_DIR"
 DEFAULT_RULES = "stock-services"
 ENTRY_KINDS = ("door", "drive_in", "marker", "area")
+FILL_KINDS = ("any", "real")
 MATCH_KINDS = ("real", "substitute")
 _ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _KEY = re.compile(r"^[A-Za-z0-9_:\-]+$")
@@ -113,7 +121,7 @@ class Rule:
                 if not name or c.values[0] not in _words(name):
                     return False
                 continue
-            have = {v for k, v in tags if k == c.key}
+            have = {part for k, v in tags if k == c.key for part in tag_values(v)}
             if c.op == "present" and not have:
                 return False
             if c.op == "eq" and not (have & set(c.values)):
@@ -158,6 +166,9 @@ class ServiceDef:
     note: str | None
     order: int
     """Position in the file: earlier services take a building first."""
+    fill: str = "any"
+    """``any``: substitutes fill the target where real matches run short; ``real``:
+    substitutes only when the service has no real candidate at all."""
 
 
 @dataclass(frozen=True)
@@ -192,6 +203,15 @@ class ServiceRules:
 
 
 _WORD = re.compile(r"[a-z0-9]+")
+
+
+def tag_values(value: str) -> tuple[str, ...]:
+    """The values of an OpenStreetMap tag value: ``a;b`` holds ``a`` and ``b`` (trimmed,
+    empty parts dropped); a value without ``;`` is itself."""
+    if ";" not in value:
+        return (value,)
+    parts = tuple(p.strip() for p in value.split(";") if p.strip())
+    return parts or (value,)
 
 
 def _words(text: str) -> frozenset[str]:
@@ -295,7 +315,7 @@ def parse_service_rules(text: str, name: str = DEFAULT_RULES) -> ServiceRules:
             if sid in services:
                 raise ServiceRulesError(f"{where}: service {sid!r} defined twice")
             f = _fields(rest[1:], where)
-            allowed = {"label", "stock", "min", "max", "spacing", "entry", "note"}
+            allowed = {"label", "stock", "min", "max", "spacing", "entry", "note", "fill"}
             unknown = set(f) - allowed
             missing = {"label", "stock", "max", "spacing", "entry"} - set(f)
             if unknown or missing:
@@ -304,6 +324,9 @@ def parse_service_rules(text: str, name: str = DEFAULT_RULES) -> ServiceRules:
                 )
             if f["entry"] not in ENTRY_KINDS:
                 raise ServiceRulesError(f"{where}: entry must be one of {list(ENTRY_KINDS)}")
+            fill = f.get("fill", "any")
+            if fill not in FILL_KINDS:
+                raise ServiceRulesError(f"{where}: fill must be one of {list(FILL_KINDS)}")
             lo = _count(f.get("min", "1"), where, "min")
             hi = _count(f["max"], where, "max")
             if hi < max(lo, 1):
@@ -318,6 +341,7 @@ def parse_service_rules(text: str, name: str = DEFAULT_RULES) -> ServiceRules:
                 f["entry"],
                 f.get("note"),
                 len(services),
+                fill,
             )
         elif head == "rule":
             if len(rest) < 4:

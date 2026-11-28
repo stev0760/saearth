@@ -1,0 +1,194 @@
+"""Side jobs lifted from the user's own main.scm (docs/spikes/56), glue for the build.
+
+``side_job_script`` lifts the wanted jobs (``saearth.scm.lift``) and returns the
+``MissionScript`` for the map's main.scm plus notes for the build log. A job that does
+not lift is left out with a note naming the failed check; the map builds without it.
+``write_text`` writes our own text entries (``saearth.scm.missions.OUR_TEXT``) as an
+FXT file, after checking that none of our keys is a key of the user's own GXT (an FXT
+entry would override it).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+__all__ = ["FXT_PATH", "SIDE_JOBS", "side_job_script", "wanted_jobs", "write_text"]
+
+FXT_PATH = "text/saearth_script.fxt"
+SIDE_JOBS = ("firefighter", "vigilante", "paramedic", "taxi", "missions")
+"""Values the switch accepts (``--side-jobs firefighter,vigilante,paramedic,taxi``);
+``missions`` compiles the map's own mission documents (``saearth.scm.storymissions``)."""
+LIFTED = ("firefighter", "vigilante", "paramedic", "taxi")
+NO_TAXI_STOP = frozenset({"motorway", "motorway_link", "trunk", "trunk_link"})
+STREET_REACH_M = 80.0
+"""How far from a hospital or a place its street stop may be."""
+CAR_CLEARANCE_M = 1.0
+"""Height of a stopped car's centre over the road surface."""
+
+
+def wanted_jobs(value: str) -> list[str]:
+    names = [v.strip() for v in value.split(",") if v.strip()]
+    bad = [n for n in names if n not in SIDE_JOBS]
+    if bad:
+        raise ValueError(f"side jobs {bad} are not known (known: {list(SIDE_JOBS)})")
+    return sorted(set(names), key=SIDE_JOBS.index)
+
+
+def side_job_script(
+    install: str | Path,
+    value: str,
+    unlock_cities: bool = True,
+    map_data=None,
+    edits=(),
+    ground=None,
+    half: float = 2950.0,
+):
+    """(MissionScript or None, notes). ``map_data`` (``job_map_data``) feeds the jobs
+    that name stock places (paramedic, taxi). With ``missions`` in ``value`` the map's
+    own mission documents (layer ``story_missions`` of ``edits``) are compiled too; a
+    document that does not compile is left out with its problems in the notes."""
+    from saearth.scm.lift import lift_jobs_from_install
+    from saearth.scm.missions import MissionScript
+
+    names = wanted_jobs(value)
+    if not names:
+        return None, []
+    if not unlock_cities:
+        return None, ["side jobs: left out, they need every stock city open (stat 181)"]
+    lifted = [n for n in names if n in LIFTED]
+    entries, notes = lift_jobs_from_install(Path(install), lifted, map_data) if lifted else ([], [])
+    if "missions" in names:
+        own, own_notes = story_entries(edits, ground, half)
+        entries += own
+        notes += own_notes
+    if not entries:
+        return None, notes
+    script = MissionScript(tuple(entries))
+    script.validate()
+    for e in script.ordered():
+        notes.append(f"side jobs: {e.id} (registry {e.number}) {e.source}")
+    return script, notes
+
+
+def write_text(out: Path, script, install: str | Path) -> list[str]:
+    """Write our FXT; returns the files written (relative to ``out``)."""
+    from saearth.writers.gxt import gxt_key_hash, read_gxt, write_fxt
+
+    entries = script.fxt_entries()
+    gxt_path = Path(install) / "text" / "american.gxt"
+    if gxt_path.is_file():
+        stock = read_gxt(gxt_path)
+        taken: set[int] = set()
+        for table in stock.tables:
+            taken |= table.hashes()
+        clash = sorted(k for k in entries if gxt_key_hash(k) in taken)
+        if clash:
+            raise ValueError(f"our text keys {clash} are keys of the user's own GXT")
+    write_fxt(out / FXT_PATH, entries, header="sa-earth script text")
+    return [FXT_PATH]
+
+
+def _street_points(road_graph):
+    pts = []
+    for e in getattr(road_graph, "edges", ()) if road_graph is not None else ():
+        if e.for_vehicles and e.highway not in NO_TAXI_STOP and not e.bridge and not e.tunnel:
+            pts.extend((float(x), float(y)) for x, y in e.points)
+    return pts
+
+
+def _nearest(points, x: float, y: float):
+    best, dist = None, STREET_REACH_M**2
+    for px, py in points:
+        d = (px - x) ** 2 + (py - y) ** 2
+        if d < dist:
+            best, dist = (px, py), d
+    return best
+
+
+def _fxt_name(name: str) -> str | None:
+    import unicodedata
+
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    plain = " ".join(plain.replace("#", " ").replace("~", " ").split())
+    if not plain or any(not 0x20 <= ord(c) < 0x7F for c in plain):
+        return None
+    return plain[:60]
+
+
+def job_map_data(restarts, road_graph, zone_plan, garages, ground, model_table: int):
+    """The map data the place-naming jobs need, all from the build's own layers:
+    hospitals from the hospital respawn picks (not the player-start fallback), each with
+    its nearest street point as the ambulance stop; taxi destinations from the mapped
+    district names of the zone plan (largest first), each at the nearest ordinary street
+    point to the centre of its largest box; the Pay 'n' Spray garages."""
+    from saearth.model import coords
+    from saearth.scm import jobpatch as jp
+
+    streets = _street_points(road_graph)
+    hospitals = []
+    for site in getattr(restarts, "hospitals", ()) if restarts is not None else ():
+        if site.how == "start":
+            continue
+        door = (float(site.x), float(site.y), float(site.z))
+        stop = _nearest(streets, site.x, site.y) or (site.x, site.y)
+        drop = (stop[0], stop[1], float(ground(stop[0], stop[1])) + CAR_CLEARANCE_M)
+        hospitals.append(jp.Hospital(drop, door))
+    dests = []
+    if zone_plan is not None:
+        boxes: dict[str, list] = {}
+        for z in zone_plan.zones:
+            boxes.setdefault(z.district, []).append(z)
+        ranked = []
+        for d in zone_plan.districts:
+            if d.source != "mapped" or d.id not in boxes:
+                continue
+            area = sum((z.x2 - z.x1) * (z.y2 - z.y1) for z in boxes[d.id])
+            ranked.append((-area, d.id, d))
+        seen = set()
+        for _, _, d in sorted(ranked, key=lambda t: (t[0], t[1])):
+            name = _fxt_name(d.name)
+            if name is None or name.lower() in seen:
+                continue
+            big = max(boxes[d.id], key=lambda z: ((z.x2 - z.x1) * (z.y2 - z.y1), z.id))
+            stop = _nearest(streets, (big.x1 + big.x2) / 2, (big.y1 + big.y2) / 2)
+            if stop is None:
+                continue
+            seen.add(name.lower())
+            z = float(ground(stop[0], stop[1])) + CAR_CLEARANCE_M
+            dests.append(jp.Destination(name, stop[0], stop[1], z))
+    sprays = []
+    for g in garages or ():
+        if "spray" in g.service:
+            sprays.append(
+                ((g.corner[0] + g.front[0]) / 2, (g.corner[1] + g.front[1]) / 2, g.corner[2])
+            )
+    half = coords.CORE_HALF_M - 50.0
+    labels = frozenset(z.label for z in zone_plan.zones) if zone_plan is not None else frozenset()
+    return jp.JobMapData(
+        hospitals=tuple(hospitals),
+        destinations=tuple(dests),
+        sprays=tuple(sprays),
+        box=(-half, half, -half, half),
+        model_table=model_table,
+        zone_labels=labels,
+    )
+
+
+def story_entries(edits, ground, half: float = 2950.0):
+    """(entries, notes): the map's own mission documents compiled (docs/spikes/56 D3)."""
+    from saearth.edits.log import replay
+    from saearth.scm import storymissions as sm
+
+    mine = [e for e in edits if e.layer == sm.LAYER]
+    docs = replay({sm.LAYER: {}}, mine).features.get(sm.LAYER, {})
+    numbers = {k: int(v.get("number", 0)) for k, v in docs.items()}
+    entries, notes = [], []
+    for mid in sorted(docs):
+        doc = {"id": mid, **docs[mid]}
+        compiled = sm.compile_mission(doc, ground=ground, half=half, numbers=numbers)
+        if compiled.entry is None:
+            notes.append(f"missions: {mid} left out: " + " ".join(compiled.problems))
+            continue
+        entries.append(compiled.entry)
+        notes += [f"missions: {n}" for n in compiled.notes]
+    return entries, notes

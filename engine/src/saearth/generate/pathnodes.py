@@ -23,14 +23,19 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, IntEnum
 from pathlib import Path
 
 from saearth.generate import _pathformat as fmt
 from saearth.generate import signals
 from saearth.generate._pathformat import AreaFile, NaviRecord, NodeRecord
-from saearth.model.coords import PATH_CELL_COUNT, in_core_box, path_cell_index
+from saearth.model.coords import (
+    PATH_CELL_COUNT,
+    clamp_to_core,
+    in_core_box,
+    path_cell_index,
+)
 
 Point3 = tuple[float, float, float]
 
@@ -259,6 +264,7 @@ def compile_paths(graph: PathGraph, options: CompileOptions | None = None) -> Co
     (or at once when ``options.thin`` is off), and ``ValueError`` on bad input.
     """
     opts = options or CompileOptions()
+    graph, snapped = _snap_to_box(graph)
     _validate(graph)
     factors: dict[tuple[int, int], float] = {}
     while True:
@@ -267,6 +273,10 @@ def compile_paths(graph: PathGraph, options: CompileOptions | None = None) -> Co
         areas, problems = build.run()
         if not problems:
             report.thinned_edges = len(factors)
+            if snapped:
+                report.notes.append(
+                    f"{snapped} path points up to {BOX_SNAP_M:g} m past the box edge moved onto it"
+                )
             return CompiledPaths(areas, report)
         thinnable = [p for p in problems if p.limit in _THINNABLE and p.cell >= 0]
         if not (opts.thin and opts.resample) or len(thinnable) != len(problems):
@@ -286,6 +296,61 @@ _THINNABLE = {"navi nodes", "nodes", "links"}
 
 
 # --- input checks --------------------------------------------------------------
+
+BOX_SNAP_M = 5.0
+"""Graph nodes and edge points at most this far past the core box edge are moved onto
+the edge (a clipped road's end can land a little outside after resampling); a node
+must exist for its links, so it is clamped rather than dropped. Farther out is bad
+input and still raises."""
+
+
+def _snap(x: float, y: float) -> tuple[float, float] | None:
+    """The clamped point for one just past the edge, else None (inside, or too far)."""
+    if in_core_box(x, y):
+        return None
+    cx, cy = clamp_to_core(x, y)
+    if math.hypot(x - cx, y - cy) > BOX_SNAP_M:
+        return None
+    return cx, cy
+
+
+def _snap_to_box(graph: PathGraph) -> tuple[PathGraph, int]:
+    """``graph`` with points just past the box edge clamped onto it (see
+    ``BOX_SNAP_M``), and how many were moved. The same graph object when none was."""
+    moved = 0
+
+    def nodes_of(nodes: Mapping[int, GraphNode]) -> dict[int, GraphNode]:
+        nonlocal moved
+        out: dict[int, GraphNode] = {}
+        for nid, n in nodes.items():
+            to = _snap(n.x, n.y)
+            if to is not None:
+                moved += 1
+                n = replace(n, x=to[0], y=to[1])
+            out[nid] = n
+        return out
+
+    def points_of(points: tuple[Point3, ...]) -> tuple[Point3, ...]:
+        nonlocal moved
+        out: list[Point3] = []
+        for p in points:
+            to = _snap(p[0], p[1])
+            if to is not None:
+                moved += 1
+                p = (to[0], to[1], p[2])
+            out.append(p)
+        return tuple(out)
+
+    vnodes = nodes_of(graph.vehicle.nodes)
+    pnodes = nodes_of(graph.ped.nodes)
+    vedges = [replace(e, points=points_of(e.points)) for e in graph.vehicle.edges]
+    pedges = [replace(e, points=points_of(e.points)) for e in graph.ped.edges]
+    if not moved:
+        return graph, 0
+    return (
+        PathGraph(RoadGraph(vnodes, vedges), PedGraph(pnodes, pedges)),
+        moved,
+    )
 
 
 def _validate(graph: PathGraph) -> None:

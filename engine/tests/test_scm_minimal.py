@@ -182,3 +182,19 @@ def test_bad_arguments_are_rejected() -> None:
     other.op(0x0001, True)
     with pytest.raises(TypeError):
         other.assemble(0)
+
+
+def test_start_heading_turns_the_player_after_it_is_made() -> None:
+    from saearth.scm import walk
+    from saearth.scm.stock import _segments, parse_missions
+
+    plain = build_minimal_scm((1.0, 2.0, 3.0))
+    assert plain == build_minimal_scm((1.0, 2.0, 3.0), start_heading=None)
+    data = build_minimal_scm((1.0, 2.0, 3.0), start_heading=450.0)
+    table = parse_missions(data)
+    code = walk.walk(data, _segments(data)[-1][2], table.main_size)
+    ops = [i.opcode for i in code]
+    turn = ops.index(0x0173)
+    assert ops[turn - 1] == 0x01F5 and ops[turn - 2] == 0x0053  # after the player is made
+    assert code[turn].operands[0].value == 12 and code[turn].operands[1].value == 90.0
+    assert 0x0173 not in [i.opcode for i in walk.walk(plain, _segments(plain)[-1][2])]

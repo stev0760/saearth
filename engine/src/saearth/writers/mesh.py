@@ -11,7 +11,8 @@ Conventions:
   ``face_materials`` gives each triangle's index into that list (``material`` is then
   ignored). Triangle order is kept as given; writers group by material themselves.
 
-Plain tuples, no NumPy: writers walk the data once, so this is not a hot loop yet.
+``TriMesh`` is plain tuples; ``MeshArrays`` holds the same data as NumPy arrays for
+large models (``writers.dff.encode_dff`` writes either without per-vertex Python work).
 """
 
 from __future__ import annotations
@@ -19,6 +20,9 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
 
 Vec2 = tuple[float, float]
 Vec3 = tuple[float, float, float]
@@ -49,13 +53,24 @@ def _vecs(values: Sequence[Sequence[float]], n: int, what: str) -> tuple[tuple[f
 
 @dataclass(frozen=True, slots=True)
 class Material:
-    """Surface colour (RGBA 0..255) and an optional texture name (no extension)."""
+    """Surface colour (RGBA 0..255) and an optional texture name (no extension).
+
+    ``ambient`` and ``diffuse``: the material's lighting coefficients when they differ
+    from the writer's default for the model (None: the writer's value). Stock tree
+    materials use 1.0 and 1.0 while the terrain tiles are written with 0.0 (prelit
+    colours only), so a tree drawn inside a tile carries its own values."""
 
     color: Rgba = (255, 255, 255, 255)
     texture: str | None = None
+    ambient: float | None = None
+    diffuse: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "color", _rgba(self.color, "material color"))
+        for name in ("ambient", "diffuse"):
+            value = getattr(self, name)
+            if value is not None and not (math.isfinite(value) and 0.0 <= value <= 1.0):
+                raise ValueError(f"material {name} must be None or 0..1, got {value}")
         if self.texture is not None and not self.texture:
             raise ValueError("material texture must be None or a non-empty name")
 
@@ -204,4 +219,174 @@ def merge_meshes(parts: Sequence[TriMesh]) -> TriMesh:
         material=materials[0] if single else Material(),
         materials=None if single else materials,
         face_materials=None if single else faces,
+    )
+
+
+@dataclass(frozen=True, eq=False)
+class MeshArrays:
+    """A mesh as NumPy arrays, for models too large for ``TriMesh`` tuples (forest
+    stands: tens of thousands of vertices per tile). Same conventions as ``TriMesh``:
+    counter-clockwise front faces, one entry per position in each optional array,
+    ``face_materials`` indexes ``materials``. ``uvs`` and ``colors`` are both
+    present or both absent per part when joined (``join_arrays`` fills a missing one
+    with (0, 0) and white). Arrays are not copied; do not change them afterwards."""
+
+    positions: Any
+    """(n, 3) float64."""
+    triangles: Any
+    """(m, 3) int64."""
+    face_materials: Any
+    """(m,) int64."""
+    materials: tuple[Material, ...]
+    uvs: Any = None
+    """(n, 2) float64 or None."""
+    colors: Any = None
+    """(n, 4) uint8 or None."""
+    normals: Any = None
+    """(n, 3) float64 or None."""
+
+    def __post_init__(self) -> None:
+        pos = np.asarray(self.positions, dtype=np.float64).reshape(-1, 3)
+        tri = np.asarray(self.triangles, dtype=np.int64).reshape(-1, 3)
+        faces = np.asarray(self.face_materials, dtype=np.int64).reshape(-1)
+        n = len(pos)
+        if n == 0 or len(tri) == 0:
+            raise ValueError("mesh has no vertices or no triangles")
+        if not np.isfinite(pos).all():
+            raise ValueError("positions are not finite")
+        if tri.min() < 0 or tri.max() >= n:
+            raise ValueError(f"triangles index outside 0..{n - 1}")
+        if len(faces) != len(tri):
+            raise ValueError(f"face_materials has {len(faces)} entries for {len(tri)} triangles")
+        mats = tuple(self.materials)
+        if not mats or not all(isinstance(m, Material) for m in mats):
+            raise ValueError("materials must be a non-empty list of Material")
+        if faces.min() < 0 or faces.max() >= len(mats):
+            raise ValueError(f"face_materials index outside 0..{len(mats) - 1}")
+        object.__setattr__(self, "positions", pos)
+        object.__setattr__(self, "triangles", tri)
+        object.__setattr__(self, "face_materials", faces)
+        object.__setattr__(self, "materials", mats)
+        for name, size, kind in (("uvs", 2, np.float64), ("normals", 3, np.float64)):
+            value = getattr(self, name)
+            if value is not None:
+                arr = np.asarray(value, dtype=kind).reshape(-1, size)
+                if len(arr) != n or not np.isfinite(arr).all():
+                    raise ValueError(f"{name} must be finite with one entry per vertex")
+                object.__setattr__(self, name, arr)
+        if self.colors is not None:
+            raw = np.asarray(self.colors)
+            if raw.size and (raw.min() < 0 or raw.max() > 255):
+                raise ValueError("colors must be 0..255")
+            arr = raw.astype(np.uint8).reshape(-1, 4)
+            if len(arr) != n:
+                raise ValueError("colors must have one entry per vertex")
+            object.__setattr__(self, "colors", arr)
+
+    @property
+    def vertex_count(self) -> int:
+        return len(self.positions)
+
+    @property
+    def triangle_count(self) -> int:
+        return len(self.triangles)
+
+    @staticmethod
+    def from_trimesh(mesh: TriMesh) -> MeshArrays:
+        return MeshArrays(
+            positions=np.array(mesh.positions, dtype=np.float64),
+            triangles=np.array(mesh.triangles, dtype=np.int64),
+            face_materials=np.array(mesh.face_material_list(), dtype=np.int64),
+            materials=mesh.material_list(),
+            uvs=None if mesh.uvs is None else np.array(mesh.uvs, dtype=np.float64),
+            colors=None if mesh.colors is None else np.array(mesh.colors, dtype=np.uint8),
+            normals=None if mesh.normals is None else np.array(mesh.normals, dtype=np.float64),
+        )
+
+
+def join_arrays(parts: Sequence[MeshArrays]) -> MeshArrays:
+    """One mesh from several, as ``merge_meshes`` does (materials in first-seen order,
+    equal ones shared; missing UVs (0, 0), missing colours white, normals only if every
+    part has them)."""
+    if not parts:
+        raise ValueError("nothing to join")
+    want_uvs = any(p.uvs is not None for p in parts)
+    want_colors = any(p.colors is not None for p in parts)
+    want_normals = all(p.normals is not None for p in parts)
+    materials: list[Material] = []
+    pos, tri, faces, uvs, cols, nrm = [], [], [], [], [], []
+    base = 0
+    for part in parts:
+        remap = []
+        for m in part.materials:
+            if m not in materials:
+                materials.append(m)
+            remap.append(materials.index(m))
+        n = part.vertex_count
+        pos.append(part.positions)
+        tri.append(part.triangles + base)
+        faces.append(np.asarray(remap, dtype=np.int64)[part.face_materials])
+        if want_uvs:
+            uvs.append(part.uvs if part.uvs is not None else np.zeros((n, 2)))
+        if want_colors:
+            cols.append(
+                part.colors if part.colors is not None else np.full((n, 4), 255, dtype=np.uint8)
+            )
+        if want_normals:
+            nrm.append(part.normals)
+        base += n
+    return MeshArrays(
+        positions=np.concatenate(pos),
+        triangles=np.concatenate(tri),
+        face_materials=np.concatenate(faces),
+        materials=tuple(materials),
+        uvs=np.concatenate(uvs) if want_uvs else None,
+        colors=np.concatenate(cols) if want_colors else None,
+        normals=np.concatenate(nrm) if want_normals else None,
+    )
+
+
+POSITION_STEP_M = 1.0e-4
+"""Welding grid for positions: vertices closer than this are one (0.1 mm)."""
+UV_STEP = 1.0e-5
+
+
+def weld(mesh: TriMesh | MeshArrays) -> MeshArrays:
+    """The same triangles with every set of vertices that agree in position (to 0.1 mm),
+    UV (to 1e-5), colour and normal (to 1e-4) shared as one vertex. Generated pieces are
+    written as separate triangles (three vertices each); a model holds at most 65,535
+    vertices, so sharing them is the first saving and costs nothing in looks or
+    collision. Triangles that collapse (two corners on one vertex) are dropped. The
+    result does not depend on the input's vertex order beyond the triangle order,
+    which is kept: vertices are numbered in order of first use."""
+    arr = MeshArrays.from_trimesh(mesh) if isinstance(mesh, TriMesh) else mesh
+    cols = [np.rint(arr.positions / POSITION_STEP_M).astype(np.int64)]
+    if arr.uvs is not None:
+        cols.append(np.rint(arr.uvs / UV_STEP).astype(np.int64))
+    if arr.colors is not None:
+        cols.append(arr.colors.astype(np.int64))
+    if arr.normals is not None:
+        cols.append(np.rint(arr.normals * 1.0e4).astype(np.int64))
+    key = np.ascontiguousarray(np.concatenate(cols, axis=1))
+    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    tri = inverse[arr.triangles]
+    ok = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
+    tri = tri[ok]
+    faces = arr.face_materials[ok]
+    # Number the kept vertices in order of first use by the triangles.
+    flat = tri.reshape(-1)
+    used, at = np.unique(flat, return_index=True)
+    order = used[np.argsort(at, kind="stable")]
+    remap = np.full(len(first), -1, dtype=np.int64)
+    remap[order] = np.arange(len(order))
+    src = first[order]
+    return MeshArrays(
+        positions=arr.positions[src],
+        triangles=remap[tri],
+        face_materials=faces,
+        materials=arr.materials,
+        uvs=None if arr.uvs is None else arr.uvs[src],
+        colors=None if arr.colors is None else arr.colors[src],
+        normals=None if arr.normals is None else arr.normals[src],
     )

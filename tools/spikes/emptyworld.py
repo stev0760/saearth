@@ -28,6 +28,11 @@ import sys
 from pathlib import Path
 
 from rwfury import Col, ColBounds, ColModel, Img
+from saearth.build.glue.stock import (
+    EXTERIOR_FOLDERS,
+    EXTERIOR_IDE_FILES,
+    filtered_stock_lines,
+)
 from saearth.model import coords
 from saearth.scm.minimal import write_minimal_scm
 from saearth.writers.col import build_col_model
@@ -47,26 +52,6 @@ FIRST_ID = 18631
 STOCK_TXD = "lodlawnland"
 QUADS_PER_SIDE = 10
 BASE_Z = 14.0
-
-# Stock gta.dat lines to drop, matched case-insensitively against the path.
-EXTERIOR_FOLDERS = ("\\maps\\la\\", "\\maps\\sf\\", "\\maps\\vegas\\", "\\maps\\country\\")
-EXTERIOR_IPL_FILES = (
-    "levelmap.ipl",
-    "seabed.ipl",
-    "paths.ipl",
-    "paths2.ipl",
-    "paths3.ipl",
-    "paths4.ipl",
-    "paths5.ipl",
-    "cull.ipl",
-    "tunnels.ipl",
-    "occlusf.ipl",
-    "occluveg.ipl",
-    "occlula.ipl",
-    "audiozon.ipl",
-)
-# levelxre.ide stays: three kept interior placement files use models it defines.
-EXTERIOR_IDE_FILES = ("levelmap.ide", "seabed.ide")
 
 
 def height(x: float, y: float) -> float:
@@ -192,36 +177,6 @@ def shadow_stock_collision(install: Path, exterior: set[str], target: Path) -> t
             files += 1
             models += len(entries)
     return files, models
-
-
-def filtered_stock_lines(
-    install: Path, keep_ides: bool, dropped: set[str], keep_files: tuple[str, ...]
-) -> list[str]:
-    kept = []
-    for raw in (install / "data" / "gta.dat").read_text(encoding="latin-1").splitlines():
-        line = raw.strip()
-        lower = line.lower()
-        kind = lower.split(" ", 1)[0] if line else ""
-        if lower.endswith(keep_files):
-            kept.append(line)
-            continue
-        if kind == "ipl" and (
-            any(folder in lower for folder in EXTERIOR_FOLDERS)
-            or lower.endswith(EXTERIOR_IPL_FILES)
-        ):
-            dropped.add(lower.replace("/", "\\").rsplit("\\", 1)[-1].removesuffix(".ipl"))
-            continue
-        if (
-            kind == "ide"
-            and not keep_ides
-            and (
-                any(folder in lower for folder in EXTERIOR_FOLDERS)
-                or lower.endswith(EXTERIOR_IDE_FILES)
-            )
-        ):
-            continue
-        kept.append(line)
-    return kept
 
 
 def main() -> int:

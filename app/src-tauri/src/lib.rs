@@ -108,6 +108,9 @@ fn start_engine(status: Arc<Mutex<Status>>) -> Result<Child, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // Native folder and file dialogs; links open in the system browser.
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let status = Arc::new(Mutex::new(Status::Starting));
             let child = match start_engine(status.clone()) {

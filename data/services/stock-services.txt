@@ -14,8 +14,8 @@ scale reference_density=300 min_density=0.25 max_density=2.0 stock_area_km2=36
 
 # --- services, in priority order (an earlier service takes a building first) ----------
 service airport            label="Airport or airfield"     stock=4  min=1 max=2  spacing=3000 entry=area     note="hangars, flight school and the plane spawns go here"
-service hospital           label="Hospital (respawn)"      stock=7  min=1 max=3  spacing=1500 entry=marker   note="hospital restart point: where the player wakes up after being wasted"
-service police             label="Police station (respawn)" stock=7 min=1 max=3  spacing=1500 entry=marker   note="police restart point: where the player is released after being busted"
+service hospital           label="Hospital (respawn)"      stock=7  min=1 max=3  spacing=1500 entry=marker   fill=real note="hospital restart point: where the player wakes up after being wasted"
+service police             label="Police station (respawn)" stock=7 min=1 max=3  spacing=1500 entry=marker   fill=real note="police restart point: where the player is released after being busted"
 service pay_n_spray        label="Pay 'n' Spray"           stock=10 min=1 max=6  spacing=900  entry=drive_in note="a garage the player drives into"
 service mod_garage         label="Mod garage"              stock=5  min=1 max=3  spacing=1500 entry=drive_in note="stock TransFender, Loco Low Co and Wheel Arch Angels"
 service ammu_nation        label="Ammu-Nation"             stock=9  min=1 max=4  spacing=1200 entry=door
@@ -50,11 +50,15 @@ rule airport real       0.70 overture:taxonomy=flight_school
 rule airport substitute 0.40 aeroway=heliport
 rule airport substitute 0.30 overture:taxonomy=heliport
 
-# hospital (matches the parking stage: emergency=no is not a hospital)
-rule hospital real       1.00 amenity=hospital emergency!=no
+# hospital (matches the parking stage: emergency=no is not a hospital). Overture's
+# basic category "hospital" also covers a health system's offices and agencies, so on
+# its own it is only a weak substitute, below a clinic or doctors by tag; a hospital with
+# an emergency department ranks first.
+rule hospital real       1.00 amenity=hospital emergency=yes
+rule hospital real       0.98 amenity=hospital emergency!=no
 rule hospital real       0.95 healthcare=hospital emergency!=no
 rule hospital real       0.95 overture:taxonomy=emergency_department
-rule hospital real       0.90 overture:category=hospital
+rule hospital substitute 0.25 overture:category=hospital
 rule hospital substitute 0.50 overture:taxonomy=urgent_care_clinic
 rule hospital substitute 0.45 amenity=clinic
 rule hospital substitute 0.45 healthcare=clinic
@@ -64,7 +68,8 @@ rule hospital substitute 0.30 overture:taxonomy=ambulance_or_ems_service
 rule hospital substitute 0.25 amenity=fire_station
 rule hospital substitute 0.20 building:class=hospital
 
-# police
+# police (fill=real: offices and fire stations only stand in where the map has no
+# police station at all)
 rule police real       1.00 amenity=police
 rule police real       0.95 overture:taxonomy=police_station
 rule police substitute 0.45 amenity=townhall
@@ -104,7 +109,11 @@ rule mod_garage substitute 0.40 shop=car_repair
 rule mod_garage substitute 0.40 overture:taxonomy=automotive_repair
 rule mod_garage substitute 0.20 building:class=industrial building:area>=150 building:area<=3000
 
-# Ammu-Nation: a gun shop, else the nearest thing a small town has
+# Ammu-Nation: a gun shop, else a shop that reads as one in a GTA town: outdoor,
+# fishing, pawn and army-surplus shops, a hardware store as the last resort (owner,
+# 2026-11-27). Substitutes fill the count beside real gun shops and never take a real
+# one's place (hospital and police stay fill=real). Sports, dance, safety-equipment and
+# country stores read as nothing like a gun shop and are no substitute.
 rule ammu_nation real       1.00 shop=weapons
 rule ammu_nation real       1.00 overture:taxonomy=gun_and_ammo_store
 rule ammu_nation real       0.85 shop=hunting
@@ -113,16 +122,12 @@ rule ammu_nation real       0.70 overture:taxonomy=shooting_range
 rule ammu_nation real       0.70 leisure=sports_centre sport=shooting
 rule ammu_nation substitute 0.50 shop=outdoor
 rule ammu_nation substitute 0.50 overture:taxonomy=outdoor_store
-rule ammu_nation substitute 0.45 shop=sports
-rule ammu_nation substitute 0.45 overture:taxonomy=sporting_goods_store
-rule ammu_nation substitute 0.40 shop=hardware
-rule ammu_nation substitute 0.40 shop=doityourself
-rule ammu_nation substitute 0.40 overture:taxonomy=hardware_store
+rule ammu_nation substitute 0.50 shop=fishing
 rule ammu_nation substitute 0.35 overture:taxonomy=pawn_shop
 rule ammu_nation substitute 0.30 shop=pawnbroker
-rule ammu_nation substitute 0.30 shop=country_store
+rule ammu_nation substitute 0.30 shop=military_surplus
 rule ammu_nation substitute 0.30 overture:taxonomy=army_and_navy_store
-rule ammu_nation substitute 0.25 overture:taxonomy=safety_equipment_store
+rule ammu_nation substitute 0.10 shop=hardware
 
 # car showroom
 rule car_dealer real       1.00 shop=car

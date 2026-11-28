@@ -1040,8 +1040,12 @@ def build_road_meshes(
     hold: float = DRAPE_HOLD_M,
     ramp_m: float = ABUTMENT_RAMP_M,
     section: Section = "level",
+    junction_surface: bool = True,
 ) -> RoadMeshes:
     """Road surface triangles per tile from the vehicle edges and their graded profiles.
+
+    ``junction_surface``: near a junction every piece takes the through road's surface
+    (``_roadjunction``, docs/spikes/22-junction-mouths.md); ``False`` only to compare.
 
     With ``drape`` and ``section="level"`` (the default) the surface keeps its smoothed
     profile, level across every cross-section; raised outer edges get a verge sloping
@@ -1079,6 +1083,7 @@ def build_road_meshes(
         hold=hold,
         ramp_m=ramp_m,
         section=section,
+        junction_surface=junction_surface,
     )
 
 
@@ -1109,6 +1114,7 @@ def settle_ground_under_roads(
         lift=lift,
         decks=decks,
         grade_tol=MESH_GRADE_TOL if section == "level" else None,
+        junction_surface=section == "level",
     )
     road = [p for p in pieces if not p.deck]
     deck = [p for p in pieces if p.deck]

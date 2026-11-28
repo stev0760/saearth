@@ -1,0 +1,445 @@
+"""Building a library map: the readiness check, the build itself into a ``.partial``
+folder that is renamed when complete, the manifest and log, and the build status.
+
+The engine functions in ``saearth.api.build`` call these; the spike script
+``tools/spikes/realterrain.py`` calls ``saearth.build.pipeline.run`` directly.
+
+Library map layout after a build::
+
+    <map>/build/out/              the ModLoader folder (what ``install_map`` copies)
+    <map>/build/manifest.json     inputs, options and output hashes (no timestamps)
+    <map>/build/build-log.jsonl   what each stage did
+    <map>/build/findings.json, saearth-places.txt, data/script/main.scm
+                                  copies the findings tools and the world map read
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from saearth.build import cached
+from saearth.build.log import LOG_FILE, BuildLog, logging_to, read_log
+from saearth.build.manifest import (
+    MANIFEST_FILE,
+    file_digest,
+    game_fingerprints,
+    layer_digests,
+    make_manifest,
+    outdated,
+    output_files,
+    read_manifest,
+    recipe_digest,
+    text_digest,
+    write_manifest,
+)
+from saearth.build.options import BuildOptions
+from saearth.build.progress import Progress
+from saearth.edits import EditLog
+from saearth.fetch import mapdata
+from saearth.fetch.overture_buildings import DEFAULT_RELEASE
+from saearth.library import Library, MapEntry
+from saearth.model import coords
+from saearth.setup.workcopy import free_bytes
+
+OUT_DIR = "out"
+PARTIAL_SUFFIX = ".partial"
+BUILD_BYTES = 800 << 20
+"""About what a full 6 x 6 km build writes (Lock Haven: 754 MB in 1490 files)."""
+SPARE_BYTES = 256 << 20
+_RUNNING: set[str] = set()
+_RUNNING_LOCK = threading.Lock()
+"""Maps being built in this engine process (one build per map at a time)."""
+SOURCE = "saearth build {map_id}"
+"""Recorded in findings.json as the build's source."""
+
+GAME_FILES_NEEDED = (
+    ("models/gta3.img", "the game's model archive (textures and models are taken from it)"),
+    ("data/gta.dat", "the list of the game's map files"),
+    ("data/default.dat", "the list of the game's generic model files"),
+    ("data/object.dat", "the game's object settings"),
+    ("data/timecyc.dat", "the game's weather and draw-distance table"),
+    ("data/script/main.scm", "the game's main script (shops and interiors are taken from it)"),
+)
+
+
+def out_dir(entry: MapEntry) -> Path:
+    return entry.build_dir / OUT_DIR
+
+
+def partial_dir(entry: MapEntry) -> Path:
+    return entry.build_dir / (OUT_DIR + PARTIAL_SUFFIX)
+
+
+def options_for(entry: MapEntry) -> BuildOptions:
+    return BuildOptions.from_recipe(entry.recipe.ring_km, entry.recipe.settings)
+
+
+def needed_sources(opts: BuildOptions) -> list[tuple[str, bool]]:
+    """(data source id, blocking): the sources a build with these options reads. A
+    missing non-blocking source has a fallback the build notes (no stations, no
+    Overture places)."""
+    need: list[tuple[str, bool]] = [("elevation", True)]
+    if opts.ring_km > 0:
+        need.append(("ring_elevation", True))
+        if opts.far_land and opts.far_forest and opts.tree_lods:
+            need.append(("ring_land_cover", False))
+    if opts.roads:
+        need += [("roads", True), ("railways", False)]
+    if opts.water or opts.roads:
+        need.append(("water", True))
+    if opts.roads and not opts.no_banks:
+        need.append(("banks", True))
+    if opts.buildings:
+        need += [("buildings", True), ("building_tags", True)]
+        if opts.facades and not opts.no_signs:
+            need += [("pois", True), ("places", False)]
+    if opts.props or opts.zones or opts.parked or opts.facades:
+        need.append(("land_use", True))
+    if opts.airfield or opts.parked:
+        need.append(("airfields", True))
+    if opts.zones:
+        need.append(("districts", True))
+    if opts.kit and opts.props:
+        need.append(("kit", False))
+    if opts.land_cover and ((opts.stands and opts.props) or opts.farmland):
+        need.append(("land_cover", False))
+    return need
+
+
+def _item(
+    item_id: str,
+    title: str,
+    state: str,
+    summary: str,
+    explanation: str = "",
+    *,
+    action: dict[str, Any] | None = None,
+    required: bool = True,
+    detail: str = "",
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": item_id,
+        "title": title,
+        "state": state,
+        "summary": summary,
+        "explanation": explanation,
+        "required": required,
+    }
+    if action is not None:
+        out["action"] = action
+    if detail:
+        out["detail"] = detail
+    return out
+
+
+def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, Any]:
+    """Whether the map can be built now, as setup-style items with plain reasons. Reads
+    only: the cache, the map's folder and the game folder."""
+    opts = options_for(entry)
+    recipe = entry.recipe
+    items: list[dict[str, Any]] = []
+    # The game folder: textures, the stock map lists and the script come from it.
+    if install is None or not (install / "gta_sa.exe").is_file():
+        items.append(
+            _item(
+                "game_folder",
+                "Your San Andreas folder",
+                "todo",
+                "Not chosen yet." if install is None else f"No gta_sa.exe in {install}.",
+                "The map is built from your own copy of the game: its textures, its list "
+                "of map files and its script.",
+                action={"function": "set_game_folder", "label": "Choose game folder"},
+            )
+        )
+    else:
+        missing = [(rel, what) for rel, what in GAME_FILES_NEEDED if not (install / rel).is_file()]
+        items.append(
+            _item(
+                "game_files",
+                "Game files the build reads",
+                "problem" if missing else "ok",
+                "Missing: " + ", ".join(rel for rel, _ in missing)
+                if missing
+                else "All there (they are only read).",
+                "The build reads " + "; ".join(what for _, what in missing) + "."
+                if missing
+                else "",
+            )
+        )
+    # The box size the builder makes.
+    if abs(recipe.core_km - 2 * coords.CORE_HALF_M / 1000.0) > 1e-6:
+        items.append(
+            _item(
+                "map_size",
+                "Map size",
+                "problem",
+                f"This map is {recipe.core_km:g} x {recipe.core_km:g} km; the builder makes "
+                f"{2 * coords.CORE_HALF_M / 1000:g} x {2 * coords.CORE_HALF_M / 1000:g} km maps "
+                "for now.",
+                "Make a new map with the largest box size.",
+            )
+        )
+    # Map data, from the cache.
+    lat, lon = recipe.center
+    labels = {s.id: s.label for s in mapdata.SOURCES}
+    missing_blocking: list[str] = []
+    missing_optional: list[str] = []
+    for source, blocking in needed_sources(opts):
+        if not mapdata.is_cached(
+            source,
+            library.cache_dir,
+            coords.LocalFrame(lat, lon),
+            (-coords.CORE_HALF_M, coords.CORE_HALF_M),
+            DEFAULT_RELEASE,
+            ring_km=opts.ring_km,
+        ):
+            (missing_blocking if blocking else missing_optional).append(source)
+    fetch = {"function": "fetch_map_data", "label": "Download map data", "map_id": entry.map_id}
+    if missing_blocking:
+        items.append(
+            _item(
+                "map_data",
+                "Map data",
+                "todo",
+                "Not downloaded yet: " + ", ".join(labels[s] for s in missing_blocking) + ".",
+                "A build reads map data only from what was downloaded for the map, so the "
+                "same data always gives the same map.",
+                action=fetch | {"only": missing_blocking + missing_optional},
+            )
+        )
+    else:
+        items.append(_item("map_data", "Map data", "ok", "Downloaded."))
+    if missing_optional:
+        items.append(
+            _item(
+                "map_data_optional",
+                "Optional map data",
+                "warning",
+                "Not downloaded: " + ", ".join(labels[s] for s in missing_optional) + ".",
+                "The map can be built without it (no railway stations, fewer shop names); "
+                "downloading it gives a fuller map.",
+                action=fetch | {"only": missing_optional},
+                required=False,
+            )
+        )
+    # The scans of the map's shops, services and pickups.
+    scans = []
+    if opts.shop_services() or opts.garages or opts.service_restarts or not opts.no_business:
+        scans.append(("service_candidates.json", "scan_service_spots", "shops and services"))
+    if opts.pickups.strip() not in ("", "none"):
+        scans.append(("pickup_candidates.json", "scan_pickup_spots", "pickups"))
+    for name, function, what in scans:
+        done = (entry.model_dir / name).is_file()
+        items.append(
+            _item(
+                function,
+                f"Scan for {what}",
+                "ok" if done else "todo",
+                "Done." if done else "Not done yet.",
+                "" if done else f"The build places the {what} the scan found.",
+                action=None
+                if done
+                else {"function": function, "label": "Scan now", "map_id": entry.map_id},
+            )
+        )
+    # Space for the built folder.
+    free = free_bytes(entry.build_dir)
+    need = BUILD_BYTES + SPARE_BYTES
+    if free is not None and free < need:
+        items.append(
+            _item(
+                "space",
+                "Free space",
+                "problem",
+                f"About {_gb(BUILD_BYTES)} is needed for the built map; {_gb(free)} is free.",
+                "Free some space on the drive that holds the library.",
+            )
+        )
+    ready = all(i["state"] in ("ok", "warning", "info") or not i["required"] for i in items)
+    return {
+        "map_id": entry.map_id,
+        "ready": ready,
+        "items": items,
+        "space_needed_bytes": BUILD_BYTES,
+        "switches": switches(entry),
+    }
+
+
+def switches(entry: MapEntry) -> dict[str, Any]:
+    """The build switches a user sees, with their current values (recipe settings)."""
+    s = entry.recipe.settings or {}
+    return {
+        "forest": s.get("forest", "normal"),
+        "shops": s.get("shops", True),
+        "pickups": s.get("pickups", True),
+        "parked_vehicles": s.get("parked_vehicles", True),
+        "trains": s.get("trains", True),
+        "name_signs": s.get("name_signs", True),
+        "ring_km": entry.recipe.ring_km,
+    }
+
+
+def _gb(n: int) -> str:
+    return f"{n / 1e9:.1f} GB"
+
+
+def edits_digest(entry: MapEntry) -> str:
+    path = entry.edits_path
+    return file_digest(path) if path.is_file() else text_digest("")
+
+
+_TIMING = re.compile(r"\b\d+(\.\d+)? s\b")
+
+
+def _without_durations(message: str) -> str:
+    return _TIMING.sub("- s", message)
+
+
+def build(
+    library: Library,
+    entry: MapEntry,
+    install: Path,
+    *,
+    report: Callable[[float, str], None] | None = None,
+    check_stop: Callable[[], None] | None = None,
+    opts: BuildOptions | None = None,
+) -> dict[str, Any]:
+    """Build the map into ``<map>/build/out``. Writes into ``out.partial`` first and
+    renames it at the end, so a stopped or failed build never leaves a folder that
+    looks finished; the previous build stays until the new one is complete."""
+    key = str(entry.path.resolve())
+    with _RUNNING_LOCK:
+        if key in _RUNNING:
+            raise BuildBusy(f"{entry.recipe.name} is being built already")
+        _RUNNING.add(key)
+    try:
+        return _build(library, entry, install, report, check_stop, opts)
+    finally:
+        with _RUNNING_LOCK:
+            _RUNNING.discard(key)
+
+
+class BuildFailed(RuntimeError):
+    """A stage of the build failed; ``stage`` is where (a ``progress.STAGES`` id)."""
+
+    def __init__(self, stage: str, error: Exception) -> None:
+        super().__init__(f"{type(error).__name__}: {error}")
+        self.stage = stage
+        self.error = error
+
+
+class BuildBusy(RuntimeError):
+    """A build of the same map is running in this engine."""
+
+
+def _build(
+    library: Library,
+    entry: MapEntry,
+    install: Path,
+    report: Callable[[float, str], None] | None,
+    check_stop: Callable[[], None] | None,
+    opts: BuildOptions | None,
+) -> dict[str, Any]:
+    from saearth.build.pipeline import BuildInputs, publish_reports, run
+
+    opts = (opts or options_for(entry)).normalised()
+    partial = partial_dir(entry)
+    final = out_dir(entry)
+    entry.build_dir.mkdir(parents=True, exist_ok=True)
+    if partial.exists():
+        shutil.rmtree(partial)
+    edits = EditLog(entry.edits_path).effective()
+    inputs = BuildInputs(entry.recipe, library.root, install, entry, edits)
+    log = BuildLog()
+    progress = Progress(report, check_stop)
+    try:
+        with logging_to(log), cached.recording() as reads:
+            result = run(
+                opts,
+                inputs,
+                partial,
+                log=log,
+                progress=progress,
+                source=SOURCE.format(map_id=entry.map_id),
+            )
+    except (cached.MissingInput, KeyboardInterrupt, SystemExit):
+        shutil.rmtree(partial, ignore_errors=True)
+        raise
+    except Exception as exc:
+        shutil.rmtree(partial, ignore_errors=True)
+        if type(exc).__name__ == "Cancelled":
+            raise
+        raise BuildFailed(progress.current, exc) from exc
+    files = output_files(partial)
+    manifest = make_manifest(
+        map_id=entry.map_id,
+        recipe_sha256=recipe_digest(entry.recipe.to_dict()),
+        edits_sha256=edits_digest(entry),
+        layers=layer_digests(entry.model_dir),
+        options=opts.to_json(),
+        data=reads,
+        game=game_fingerprints(install),
+        files=files,
+        requires=result.requires,
+        building_preset=result.building_preset,
+    )
+    # Swap in the new folder: the old one is moved aside first and removed last.
+    old = entry.build_dir / (OUT_DIR + ".old")
+    if old.exists():
+        shutil.rmtree(old)
+    if final.exists():
+        final.rename(old)
+    partial.rename(final)
+    shutil.rmtree(old, ignore_errors=True)
+    publish_reports(final, entry)
+    write_manifest(entry.build_dir / MANIFEST_FILE, manifest)
+    for item in log.entries:
+        item["message"] = _without_durations(item["message"])
+    log.write(entry.build_dir / LOG_FILE)
+    return {
+        "map_id": entry.map_id,
+        "out": str(final),
+        "files": len(files),
+        "bytes": manifest["output_bytes"],
+        "output_sha256": manifest["output_sha256"],
+        "places": len([p for p in result.places if p and not p.startswith("#")]),
+        "timings": {k: round(v, 1) for k, v in progress.timings.items()},
+    }
+
+
+def status(entry: MapEntry) -> dict[str, Any]:
+    """The last build of the map: its manifest summary, whether it is out of date and
+    why, and its log."""
+    manifest = read_manifest(entry.build_dir / MANIFEST_FILE)
+    built = manifest is not None and out_dir(entry).is_dir()
+    out: dict[str, Any] = {"map_id": entry.map_id, "built": built}
+    if partial_dir(entry).exists():
+        out["unfinished"] = True
+    if not built or manifest is None:
+        return out
+    opts = options_for(entry)
+    why = outdated(
+        manifest,
+        recipe_sha256=recipe_digest(entry.recipe.to_dict()),
+        edits_sha256=edits_digest(entry),
+        layers=layer_digests(entry.model_dir),
+        options=opts.to_json(),
+    )
+    out.update(
+        {
+            "output_sha256": manifest.get("output_sha256"),
+            "bytes": manifest.get("output_bytes"),
+            "files": len(manifest.get("files", {})),
+            "generator_version": manifest.get("generator_version"),
+            "current": not why,
+            "outdated_because": why,
+            "requires": manifest.get("requires") or {},
+            "log": read_log(entry.build_dir / LOG_FILE),
+        }
+    )
+    return out

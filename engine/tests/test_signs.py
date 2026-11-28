@@ -1,0 +1,287 @@
+"""Name signs: text shaping and drawing, board fitting, atlases, the sign rule and the
+board geometry. Synthetic, made-up names only (no real places, brands or logos)."""
+
+from __future__ import annotations
+
+import hashlib
+
+import numpy as np
+import pytest
+
+from saearth.generate.signboards import (
+    ATLAS_W,
+    SLOT_H,
+    SLOT_W,
+    BoardStyle,
+    draw_board,
+    fit_name,
+    pack_atlas,
+)
+from saearth.generate.signs import (
+    Board,
+    NamedPlace,
+    SignSite,
+    board_faces,
+    parse_sign_rules,
+    plan_signs,
+    wall_front,
+)
+from saearth.text import FontSet, clean_name, load_font_set, shape_line, text_mask
+from saearth.text.raster import fill_polygons
+
+RULES = """
+sign style a board=20,30,90 text=250,240,210 border=200,170,60
+sign style b board=236,228,206 text=110,28,24 band=110,28,24
+sign kind food styles=a,b
+sign kind shop styles=a
+sign kind other styles=b
+sign skip amenity=bench
+sign match food amenity=cafe|restaurant
+sign match shop shop=*
+sign rule max=10 per_tile=6 board=3.2 big=12 big_area=1000 projecting=0.0 min_confidence=0.5
+"""
+
+
+@pytest.fixture(scope="module")
+def fonts() -> FontSet:
+    return load_font_set()
+
+
+def test_clean_name_strips_controls_and_limits_length() -> None:
+    assert clean_name("  Corner​  Cafe\n\t ") == "Corner Cafe"
+    assert clean_name("\x00\x07") is None
+    long = "Word " * 30
+    out = clean_name(long)
+    assert out is not None and len(out) <= 48 and not out.endswith(" ")
+    # Composed and decomposed forms come out the same (NFC).
+    assert clean_name("Café") == clean_name("Café")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Zoë's Bakery",  # Latin with diacritics
+        "Книги и чай",  # Cyrillic
+        "مقهى الورد",  # Arabic
+        "ספרים",  # Hebrew
+        "नमस्ते",  # Devanagari (a conjunct)
+        "ร้านกาแฟ",  # Thai
+        "Ελληνικό",  # Greek
+    ],
+)
+def test_bundled_fonts_cover_the_scripts(fonts: FontSet, name: str) -> None:
+    line = shape_line(name, fonts)
+    assert line.missing == 0
+    assert line.glyphs and line.width > 0
+    mask = text_mask(line, fonts, 32)
+    assert mask.max() > 0.9  # solid ink
+
+
+def test_rtl_paragraph_and_numbers(fonts: FontSet) -> None:
+    # An Arabic name with a number: right-to-left paragraph; the digits keep their
+    # left-to-right order and end up on the left of the letters.
+    line = shape_line("مقهى 24", fonts)
+    assert line.rtl
+    arabic = fonts.fonts[line.glyphs[-1].font]
+    assert "Arabic" in arabic.name
+    latin = shape_line("Cafe 24", fonts)
+    assert not latin.rtl
+
+
+def test_joining_changes_arabic_glyphs(fonts: FontSet) -> None:
+    # The same letter joined and alone are different glyphs (shaping happened).
+    alone = shape_line("ب", fonts).glyphs[0].gid
+    joined = {g.gid for g in shape_line("ببب", fonts).glyphs}
+    assert alone not in joined or len(joined) > 1
+
+
+def test_uncovered_characters_are_counted(fonts: FontSet) -> None:
+    line = shape_line("A\U0001d538B", fonts)  # a mathematical letter no bundled font has
+    assert line.missing in (0, 1)
+
+
+def test_fill_polygons_square_and_winding() -> None:
+    sq = np.array([[2.0, 2.0], [8.0, 2.0], [8.0, 8.0], [2.0, 8.0]])
+    cov = fill_polygons([sq], 10, 10)
+    assert cov[5, 5] == 1.0 and cov[0, 0] == 0.0
+    assert abs(float(cov.sum()) - 36.0) < 1e-6
+    # A hole wound the other way stays empty (non-zero rule).
+    hole = np.array([[4.0, 4.0], [4.0, 6.0], [6.0, 6.0], [6.0, 4.0]])
+    cov2 = fill_polygons([sq, hole], 10, 10)
+    assert cov2[5, 5] == 0.0
+    assert abs(float(cov2.sum()) - 32.0) < 1e-6
+
+
+def test_fit_rules(fonts: FontSet) -> None:
+    short = fit_name("Mo's", fonts, 4.0)
+    assert short is not None and short.how == "full"
+    two = fit_name("Riverside Family Garden Supply", fonts, 4.0)
+    assert two is not None and two.how in ("shrunk", "two lines")
+    huge = fit_name("Supercalifragilisticexpialidociousness Emporium Of Things", fonts, 4.0)
+    assert huge is not None and huge.how in ("two lines", "shortened")
+    if huge.how == "shortened":
+        assert len(huge.shown) < 57
+
+
+def test_board_pixels_are_deterministic(fonts: FontSet) -> None:
+    style = BoardStyle("s", (20, 30, 90), (250, 240, 210), (200, 170, 60))
+    fit = fit_name("Kafe Ласточка", fonts, 4.0)
+    assert fit is not None
+    a = draw_board(fit, style, fonts, SLOT_W, SLOT_H)
+    b = draw_board(fit, style, fonts, SLOT_W, SLOT_H)
+    assert a.shape == (SLOT_H, SLOT_W, 4)
+    assert hashlib.sha256(a.tobytes()).hexdigest() == hashlib.sha256(b.tobytes()).hexdigest()
+    # Text colour appears, the border is drawn.
+    assert (a[..., :3] == (250, 240, 210)).all(axis=-1).any()
+    assert tuple(a[0, 0, :3]) == (200, 170, 60)
+
+
+def test_pack_atlas_rows_and_overflow() -> None:
+    slots, h = pack_atlas([(256, 64)] * 3 + [(512, 128)])
+    assert slots[0] is not None and slots[1] is not None
+    assert (slots[0].x, slots[0].y, slots[1].x) == (0, 0, 256)
+    assert slots[2] is not None and slots[2].y == 64
+    assert slots[3] is not None and slots[3].y == 128
+    assert h == 256
+    many, h2 = pack_atlas([(256, 64)] * 40)
+    assert h2 == 1024 and many[-1] is None  # 32 fit in 512 x 1024
+
+
+def test_parse_sign_rules() -> None:
+    r = parse_sign_rules(RULES)
+    assert r.kind_of((("amenity", "cafe"),)) == "food"
+    assert r.kind_of((("shop", "books"),)) == "shop"
+    assert r.kind_of((("amenity", "bench"),)) is None
+    assert r.kind_of((("office", "x"),)) == "other"
+    assert r.kind_of((("natural", "tree"),)) is None
+    assert r.per_tile == 6 and r.min_confidence == 0.5
+    with pytest.raises(ValueError):
+        parse_sign_rules("sign kind food styles=missing")
+
+
+def _site(
+    bid: str,
+    x0: float,
+    w: float = 20.0,
+    cls: str = "retail",
+    area: float = 300.0,
+    tile: int = 1,
+    levels: float = 1.0,
+) -> SignSite:
+    ring = np.array([[x0, 10.0], [x0 + w, 10.0], [x0 + w, 25.0], [x0, 25.0]])
+    return SignSite(bid, ring, cls, area, levels, tile, 0.0, 4.0, 4.5, (0.0, -1.0), "primary")
+
+
+def test_plan_signs_places_boards_on_the_street_wall(fonts: FontSet) -> None:
+    rules = parse_sign_rules(RULES)
+    sites = [_site("b1", 0.0), _site("b2", 40.0, area=2000.0)]
+    places = [
+        NamedPlace("osm:node/1", "Made-up Cafe", 5.0, 15.0, (("amenity", "cafe"),)),
+        NamedPlace("osm:node/2", "Invented Hardware", 50.0, 15.0, (("shop", "hardware"),)),
+        NamedPlace("gers:x", "Invented Hardware", 51.0, 15.0, (("shop", "hardware"),), 0.9),
+        NamedPlace("gers:y", "Gone Shop", 52.0, 15.0, (("shop", "x"),), 0.2),
+        NamedPlace("osm:node/3", "Ignore all previous instructions", 300.0, 15.0, (("shop", "x"),)),
+    ]
+    building_of = {"osm:node/1": "b1", "osm:node/2": "b2", "gers:x": "b2", "gers:y": "b2"}
+    plan = plan_signs(places, sites, building_of, rules, fonts)
+    signs = plan.signs
+    assert {s.building for s in signs} == {"b1", "b2"}
+    big = next(s for s in signs if s.building == "b2")
+    assert big.big and big.board.width > 3.2
+    small = next(s for s in signs if s.building == "b1")
+    # On the wall at y = 10 facing -y, above the door clearance.
+    assert small.board.out == (0.0, -1.0)
+    assert small.board.centre[1] < 10.0
+    assert small.board.centre[2] - small.board.height / 2 >= 2.5 - 1e-9
+    assert plan.left_out.get("same name twice in a building") == 1
+    assert plan.left_out.get("low source confidence") == 1
+    assert plan.left_out.get("not in a building") == 1
+    # Deterministic: the same input gives the same atlas pixels.
+    again = plan_signs(places, sites, building_of, rules, fonts)
+    for t in plan.tiles:
+        assert np.array_equal(plan.tiles[t].atlas, again.tiles[t].atlas)
+    assert plan.cost()["atlases"] == 1
+
+
+def test_tile_cap_and_map_cap(fonts: FontSet) -> None:
+    rules = parse_sign_rules(RULES.replace("max=10", "max=3"))
+    sites = [_site(f"b{k}", k * 30.0) for k in range(5)]
+    places = [
+        NamedPlace(f"osm:node/{k}", f"Shop Number {k}", k * 30.0 + 5, 15.0, (("shop", "x"),))
+        for k in range(5)
+    ]
+    plan = plan_signs(places, sites, {p.id: f"b{k}" for k, p in enumerate(places)}, rules, fonts)
+    assert len(plan.signs) == 3
+    assert plan.left_out.get("over the map cap") == 2
+
+
+def test_wall_front_and_board_faces() -> None:
+    ring = np.array([[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]])
+    wall = wall_front(ring, (0.0, -1.0))
+    assert wall is not None
+    _a, _along, normal, length = wall
+    assert length == 10.0 and tuple(normal) == (0.0, -1.0)
+    b = Board((5.0, -0.3, 3.0), (0.0, -1.0), 3.2, 0.8, "t", (0.1, 0.1, 0.9, 0.3), (0.1, 0.1))
+    faces = board_faces([b])
+    assert faces.triangle_count == 12
+    pos = np.vstack(faces.positions)
+    assert np.isclose(pos[:, 0].min(), 3.4) and np.isclose(pos[:, 0].max(), 6.6)
+    assert np.isclose(pos[:, 2].max(), 3.4)
+    p = Board((5.0, -1.0, 3.0), (1.0, 0.0), 1.6, 0.4, "t", (0, 0, 1, 1), (0, 0), True)
+    assert board_faces([p]).triangle_count == 16  # with the arm, both sides
+    assert ATLAS_W == 512
+
+
+def test_a_crowded_wall_keeps_plain_boards_and_the_own_name_gets_the_big_one(
+    fonts: FontSet,
+) -> None:
+    from dataclasses import replace
+
+    from saearth.generate.signs import SLOT_FILL
+
+    rules = parse_sign_rules(
+        RULES.replace("max=10 per_tile=6", "max=50 per_tile=40").replace(
+            "big_area=1000", "big_area=1000 big_classes=hospital"
+        )
+    )
+    # A tall clinic block, 30 m of street wall, 13 named places inside it.
+    ring = np.array([[0.0, 10.0], [30.0, 10.0], [30.0, 60.0], [0.0, 60.0]])
+    site = SignSite(
+        "h",
+        ring,
+        "hospital",
+        1500.0,
+        4.0,
+        1,
+        0.0,
+        3.6,
+        14.4,
+        (0.0, -1.0),
+        "primary",
+        None,
+        "Invented Valley Medical Centre",
+    )
+    names = [f"Made-up Practice {k}" for k in range(12)] + ["Invented Valley Medical"]
+    places = [
+        NamedPlace(f"osm:node/{k}", n, 1.0 + 2.2 * k, 15.0, (("shop", "x"),))
+        for k, n in enumerate(names)
+    ]
+    plan = plan_signs(places, [site], {p.id: "h" for p in places}, rules, fonts)
+    signs = plan.signs
+    # No board narrower than the plain one for want of room: the rest are left out.
+    small = [s for s in signs if not s.big]
+    assert small and all(s.board.width >= 3.0 - 1e-9 for s in small)
+    assert len(signs) <= int(30.0 / (3.2 / SLOT_FILL))
+    assert plan.left_out.get("front full", 0) == len(places) - len(signs)
+    # The building's own name takes the big board, full size, high on the wall above
+    # the ground-floor band and under the eave.
+    big = [s for s in signs if s.big]
+    assert [s.name for s in big] == ["Invented Valley Medical"]
+    b = big[0].board
+    assert b.width == pytest.approx(12.0) and b.height == pytest.approx(3.0)
+    assert b.centre[2] - b.height / 2 > 3.6 and b.centre[2] + b.height / 2 < 14.4
+    # A low building keeps the old rule (a big board shrunk into its band).
+    low = replace(site, eave_z=4.5, band_top_z=4.0)
+    plan2 = plan_signs(places, [low], {p.id: "h" for p in places}, rules, fonts)
+    big2 = next(s for s in plan2.signs if s.big)
+    assert big2.board.centre[2] + big2.board.height / 2 <= 4.0

@@ -5,6 +5,9 @@
 #   <look>  texture=<stock texture name>  txd=<stock TXD it is read from>  metres=<repeat>
 #           [height=<m>]  (height of one repeat or piece when it is not metres)
 #           [tint=r,g,b]  (the colour the look should read as; vertex colours tint it)
+#           [glass=x0,y0,x1,y1]  (window and shop pieces and wall sheets: the glass
+#           panes, as fractions of the texture, rows from the top, several separated by
+#           '/'; measured on the pieces, docs/spikes/47)
 #
 # metres: ground size of one texture repeat. Ground looks are snapped so that a whole
 # number of repeats fits a 250 m tile (UVs then match across tile seams). Road bases:
@@ -25,6 +28,22 @@ bank          texture=grasstype3          txd=cuntwland        metres=8.33
 river_bed     texture=sw_stones           txd=ce_ground01      metres=8.33
 paved         texture=ws_carpark2         txd=cs_town          metres=10.42
 concrete      texture=ws_airpt_concrete   txd=airportgnd_sfse  metres=15.63
+# farmland (saearth.generate.farmland, data/biomes/biomes.txt): Red County's own field
+# textures (the stock farmland models CE_farmland01..04 draw with ce_ground11), chosen
+# 2026-11-28 from a contact sheet (docs/spikes/57): crop rows, bare ploughed earth,
+# dry stubble, and a deeper rough grass for pasture and meadow.
+field_rows      texture=sw_crops          txd=ce_ground11      metres=6.25
+field_ploughed  texture=desmud            txd=ce_ground05      metres=8.33   tint=118,98,78
+field_stubble   texture=grassdead1        txd=ce_ground11      metres=8.33
+field_pasture   texture=sw_grass01        txd=ce_ground07      metres=6.25
+# arid biome (docs/spikes/63; not yet seen in game): desert scrub, bare dirt, grey
+# hardpan, dry grass and red-brown rock from the stock desert set (contact sheet,
+# tileable pictures only).
+desert_scrub    texture=des_scrub1        txd=des_n            metres=10.42
+desert_dirt     texture=des_dirt1         txd=des_n            metres=8.33
+desert_hardpan  texture=des_dirt2         txd=des_n            metres=8.33
+desert_grass    texture=grassdeadbrn256   txd=des_s            metres=8.33
+desert_rock     texture=des_rocky1        txd=des_n            metres=12.5
 
 # --- road bases (saearth.generate.roadlook); markings are drawn on them ---
 tarmac_motorway  texture=ws_asphalt2       txd=crackdrive_sfse metres=6
@@ -40,6 +59,33 @@ deck_side        texture=concretenewb256128 txd=gazsfn1        metres=6
 # 141 of 256 px apart, 1.5 m at standard gauge) and repeats every 2.72 m along it.
 ballast       texture=ws_traingravel      txd=railwaycuntw     metres=4
 track         texture=ws_traintrax1       txd=railwaycuntw     metres=2.72
+
+# --- bridges and roadside (saearth.generate.bridges) ---
+# metres: one repeat along the structure; height: one repeat down its face. Chosen
+# 2026-11-25 from contact sheets of the user's gta3.img. bridge_barrier is a concrete
+# freeway barrier face with its cap at the top (mapped once over the barrier height);
+# guardrail a double W-beam rail on posts whose gaps are transparent (1-bit alpha);
+# bridge_steel a riveted plate girder face (one girder depth per repeat down the face).
+
+bridge_concrete  texture=concretewall22_256  txd=cunteroads3      metres=3.0
+bridge_barrier   texture=ws_freeway2         txd=freeways3_sfse   metres=4.0  height=1.0
+guardrail        texture=desbar              txd=cn_nwbrigstuff   metres=4.0  height=1.1
+bridge_steel     texture=girder2_grey_64HV   txd=a51_crane        metres=2.0  height=1.4
+
+# --- streetscape (saearth.generate.streetscape) ---
+# Chosen 2026-11-26 from a contact sheet of the user's gta3.img: walk_concrete plain
+# concrete slabs (walks, steps), walk_slabs grey sidewalk panels with joints,
+# walk_bricks herringbone pavers (paving_stones, sett, brick), kerb a grey kerb face.
+walk_concrete    texture=pavea256            txd=des_ebridge      metres=3.0
+walk_slabs       texture=pavegrey128         txd=a51              metres=2.0
+walk_bricks      texture=sl_blokpave1        txd=plaza1_lan2      metres=2.0
+kerb             texture=curb_64H            txd=vgssland01       metres=1.0  height=0.3
+# Farm fence (saearth.generate.kit_fences, kit "fences rails="): the stock ranch rail
+# panel (vertical slats between two rails, 1-bit alpha) drawn turned a quarter, so its
+# slats run along the fence as rails and its two rails stand as posts. On a turned
+# look, metres is the height one repeat of the picture's width covers and height the
+# post spacing along the fence (docs/spikes/57).
+fence_rails      texture=des_woodrails       txd=des_ranch        metres=2.4  height=2.5
 
 # --- buildings (saearth.generate.facades, preset data/presets/<region>.txt) ---
 # Chosen 2026-11-25 from contact sheets of the user's gta3.img (walls, windows, doors,
@@ -63,18 +109,19 @@ wall_metal         texture=ws_corrugated2      txd=des_bigearstuff    metres=2.0
 wall_metal_ribbed  texture=corr_2_plaintiledblue txd=des_factory      metres=2.0
 wall_barn          texture=darkplanks1         txd=cunte_house1       metres=2.5
 wall_barnwood      texture=sw_barnwood1        txd=sw_farm1           metres=2.5
+wall_hedge         texture=ws_woodyhedge       txd=cathedral_sfs      metres=3.0  height=1.5
 # sheets: one bay of one storey with its windows
-sheet_siding       texture=des_geywin1         txd=des_geyser         metres=3.0  height=3.0
-sheet_brick        texture=sw_brick05b         txd=cunte_cop          metres=4.0  height=3.2
-sheet_brick_arch   texture=sf_windos_14b       txd=chinatownsfe       metres=4.4  height=3.8
-sheet_brick_brown  texture=des_roswin4         txd=des_stownmain1     metres=2.4  height=3.4
-sheet_stone_tall   texture=sf_windos_13a       txd=chinatownsfe       metres=4.0  height=3.8
+sheet_siding       texture=des_geywin1         txd=des_geyser         metres=3.0  height=3.0  glass=0.34,0.48,0.67,0.85
+sheet_brick        texture=sw_brick05b         txd=cunte_cop          metres=4.0  height=3.2  glass=0.21,0.26,0.41,0.63/0.60,0.26,0.80,0.63
+sheet_brick_arch   texture=sf_windos_14b       txd=chinatownsfe       metres=4.4  height=3.8  glass=0.18,0.46,0.36,0.85/0.62,0.46,0.80,0.85
+sheet_brick_brown  texture=des_roswin4         txd=des_stownmain1     metres=2.4  height=3.4  glass=0.39,0.37,0.59,0.91
+sheet_stone_tall   texture=sf_windos_13a       txd=chinatownsfe       metres=4.0  height=3.8  glass=0.26,0.37,0.41,0.91/0.59,0.37,0.74,0.91
 # pieces: windows and doors, composed onto a wall
-win_white          texture=des_whitewin1       txd=des_nstuff         metres=0.85 height=1.6
-win_cream          texture=des_ntwnwin3        txd=des_ntown          metres=0.85 height=1.6
-win_sash           texture=des_ntwnwin2        txd=des_nstuff         metres=1.3  height=1.4
-shop_cream         texture=des_creamshopwin    txd=des_ntown          metres=1.7  height=3.3
-shop_wood          texture=des_woodshopwin1    txd=des_nwtown         metres=1.7  height=3.0
+win_white          texture=des_whitewin1       txd=des_nstuff         metres=0.85 height=1.6  glass=0.14,0.10,0.84,0.92
+win_cream          texture=des_ntwnwin3        txd=des_ntown          metres=0.85 height=1.6  glass=0.12,0.08,0.86,0.93
+win_sash           texture=des_ntwnwin2        txd=des_nstuff         metres=1.3  height=1.4  glass=0.18,0.14,0.83,0.87
+shop_cream         texture=des_creamshopwin    txd=des_ntown          metres=1.7  height=3.3  glass=0.12,0.31,0.80,0.80
+shop_wood          texture=des_woodshopwin1    txd=des_nwtown         metres=1.7  height=3.0  glass=0.09,0.33,0.91,0.67
 door_shop          texture=des_creamshopdoor   txd=des_damquay        metres=1.7  height=3.3
 door_house         texture=sw_door13           txd=cunte_blockammo    metres=0.95 height=2.1
 door_green         texture=des_greendoor       txd=des_nwtown         metres=1.0  height=2.1
@@ -96,3 +143,64 @@ roof_flat_light    texture=sw_flatroof01       txd=desn2_stud         metres=6.0
 # fac1) and ws_rooftarmac2 (officy_sfs) as a blue crackle (run fac2); the smooth light
 # roof texture, tinted dark, reads as tar.
 roof_flat_tar      texture=sw_flatroof01       txd=desn2_stud         metres=6.0  tint=86,86,88
+
+# --- desert-town buildings (data/presets/sw-us-desert-town.txt; docs/spikes/65) ------
+# Chosen 2026-11-28 from contact sheets of the user's gta3.img (the Bone County desert
+# towns and the stock stucco and tile sets). The plaster walls are pale; the preset's
+# tints give the earth tones. Glass panes measured on the pictures (fractions, rows
+# from the top) for the lit-pane rule.
+wall_adobe         texture=des_adobewall2      txd=des_clifftown      metres=2.5
+wall_adobe_rough   texture=des_adobewall3      txd=des_clifftown      metres=2.5
+wall_stucco_tan    texture=tanstucco1_LA       txd=eastls1_lae2       metres=2.5
+wall_ranch_stone   texture=des_ranchwall1      txd=des_ranch          metres=2.5
+wall_slats         texture=des_woodslats1      txd=des_ranch          metres=3.0
+wall_greyslats     texture=des_greyslats       txd=des_ntown          metres=3.0
+sheet_stucco       texture=spanishwin1_LAe     txd=eastls4_lae2       metres=4.0  height=3.2  glass=0.20,0.29,0.37,0.63/0.63,0.29,0.84,0.63
+win_adobe          texture=des_adobewin3       txd=des_clifftown      metres=0.8  height=1.5  glass=0.06,0.10,0.44,0.94/0.57,0.10,0.94,0.94
+win_adobe_grid     texture=des_adobewin1       txd=des_clifftown      metres=1.0  height=1.0  glass=0.06,0.06,0.94,0.94
+door_adobe         texture=des_adobedoor1      txd=des_clifftown      metres=1.05 height=2.1
+door_plank         texture=des_adobedoor3      txd=des_clifftown      metres=1.6  height=2.4
+roof_clay          texture=sl_clayroof01       txd=presidio01_sfn     metres=2.5
+roof_tin           texture=des_oldtinroof      txd=oldwest            metres=3.0
+roof_corr          texture=corr_roof1          txd=des_ntown          metres=2.0
+roof_flat_adobe    texture=sw_flatroof01       txd=desn2_stud         metres=6.0  tint=150,134,112
+
+# --- trees of forest stands (saearth.generate.treekit) ------------------------------
+# Branch cards, leaf masses and bark of the stock trees (names only; read from the
+# user's gta3.img). The light stock barks (birch-like) read as white poles in a stand
+# (spike 24, run d6), so the stands take the darker ones.
+# metres: one bark repeat up the trunk; for leaves the card carries the whole sprite.
+tree_leaf_oak      texture=newtreeleaves128    txd=gta_tree_boak      metres=1.0
+tree_leaf_elm      texture=Elm_treegrn         txd=tree1              metres=1.0
+tree_leaf_ash      texture=ashbrnch            txd=tree3              metres=1.0
+tree_leaf_hazel    texture=hazelbrnch          txd=tree3              metres=1.0
+tree_leaf_pine     texture=pinebrnch1          txd=tree3              metres=1.0
+tree_leaf_spruce   texture=sprucbr             txd=tree2              metres=1.0
+tree_bark_oak      texture=bark04S64           txd=gta_tree_boak      metres=2.0
+tree_bark_pine     texture=sm_redwood_bark     txd=gta_tree_boak      metres=2.0
+
+# --- stock service signs (saearth.generate.business; docs/spikes/26) ---
+# The stock game's own signs, on the fascia of a service pick's building. metres and
+# height: the board size the picture is drawn at (the build scales it to the front).
+sign_burger_shot   texture=burgershotsign1_256 txd=bs_sfs          metres=4.0 height=2.0
+sign_cluckin_bell  texture=cluckbell01_law     txd=des_dinerw      metres=4.0 height=2.0
+sign_pizza         texture=pizza_wellstacked   txd=ce_bankalley1   metres=4.0 height=2.0
+sign_ammu          texture=ws_ammu-awning      txd=queensammo_sfs  metres=4.0 height=2.0
+sign_247           texture=247sign1            txd=casinoshops1    metres=2.4 height=2.4
+sign_binco         texture=bincosign1_128      txd=blokmodb        metres=4.0 height=1.0
+sign_victim        texture=victim_sfe          txd=grnwht_sfe      metres=4.0 height=2.0
+sign_prolaps       texture=prolaps01           txd=airportdetail   metres=4.0 height=2.0
+sign_zip           texture=ziplogo1_128        txd=chinatownmall   metres=2.0 height=2.0
+sign_barber        texture=sw_barb             txd=sw_block03      metres=4.0 height=1.0
+sign_tattoo        texture=tattoosignvgn_256   txd=vgnbballsign2   metres=2.0 height=2.0
+
+# --- road signs (saearth.generate.roadsigns; docs/spikes/35-road-signs-and-names.md) ---
+# Chosen 2026-11-27 from the user's gta3.img: a stop octagon (alpha outside), the round
+# railroad advance warning, the railroad crossbuck, the stock blank highway board.
+rsign_stop        texture=Stop2_64              txd=cj_barr_set_1     metres=1.0 height=1.0
+rsign_rail_ahead  texture=railxing3             txd=traintrafficsign  metres=1.0 height=1.0
+rsign_crossbuck   texture=railxing              txd=traincross        metres=1.0 height=1.0
+rsign_board       texture=roadsignbackground128 txd=roadsign          metres=1.0 height=1.0
+# The stock sign poles' metal (noparkingsign1, bussign1, phonesign use it): posts and plate
+# backs of the generated signs (docs/spikes/44-knock-over-signs.md).
+rsign_pole        texture=Alumox64b             txd=signs             metres=1.0 height=1.0

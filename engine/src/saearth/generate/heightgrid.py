@@ -161,21 +161,65 @@ class _Mosaic:
                 if (lat, lon) not in needed:
                     raise ValueError(f"DEM set does not include tile at ({lat}, {lon})")
         present = [t for _, t in sorted(needed.items()) if not t.missing]
-        spacings = {_lattice(t) for t in present}
-        if len(spacings) > 1:
+        lattices = {(t.lat, t.lon): _lattice(t) for t in present}
+        spacings = set(lattices.values())
+        if len({n for n, _ in spacings}) > 1:
             raise ValueError(
-                "DEM tiles with different pixel spacings in one area (a Copernicus "
-                f"latitude band edge) are not supported yet: {sorted(spacings)}"
+                f"DEM tiles with different latitude spacings in one area: {sorted(spacings)}"
             )
-        n_lat, n_lon = spacings.pop() if spacings else (3600, 3600)
+        # Across a Copernicus latitude band edge (50, 60, 70 and 80 degrees) the tiles
+        # have fewer columns per degree further from the equator: the mosaic takes the
+        # finest lattice and resamples the coarser tiles onto it, east-west only. An
+        # area inside one band takes the single-lattice path, unchanged.
+        n_lat, n_lon = max(spacings) if spacings else (3600, 3600)
         k0 = math.floor(south * n_lat) - 1
         k1 = math.ceil(north * n_lat) + 1
         j0 = math.floor(west * n_lon) - 1
         j1 = math.ceil(east * n_lon) + 1
         data = np.zeros((k1 - k0 + 1, j1 - j0 + 1), dtype=np.float64)
         for tile in present:
-            cls._fill(data, tile, k0, j0, n_lat, n_lon)
+            if lattices[(tile.lat, tile.lon)][1] == n_lon:
+                cls._fill(data, tile, k0, j0, n_lat, n_lon)
+            else:
+                cls._fill_resampled(data, tile, k0, j0, n_lat, n_lon)
         return cls(data, k0, j0, n_lat, n_lon)
+
+    @staticmethod
+    def _fill_resampled(
+        data: NDArray[np.float64], tile: DemTile, k0: int, j0: int, n_lat: int, n_lon: int
+    ) -> None:
+        """A tile with fewer columns per degree than the mosaic: its rows go in as they
+        are, its columns are interpolated linearly onto the mosaic's longitudes (held
+        at the tile's last column towards its east edge)."""
+        assert tile.path is not None
+        with rasterio.open(tile.path) as src:
+            t = src.transform
+            tile_n_lon = round(1.0 / abs(t.a))
+            width = src.width
+            k_top = _lattice_index(t.f + 0.5 * t.e, n_lat, tile.name)
+            j_left_tile = _lattice_index(t.c + 0.5 * t.a, tile_n_lon, tile.name)
+            k_hi = min(k_top, k0 + data.shape[0] - 1)
+            k_lo = max(k_top - src.height + 1, k0)
+            # Mosaic columns whose longitude lies inside this tile.
+            west = j_left_tile / tile_n_lon
+            east = (j_left_tile + width) / tile_n_lon
+            j_lo = max(math.ceil(west * n_lon - 1e-9), j0)
+            j_hi = min(math.ceil(east * n_lon - 1e-9) - 1, j0 + data.shape[1] - 1)
+            if k_lo > k_hi or j_lo > j_hi:
+                return
+            window = Window(0, k_top - k_hi, width, k_hi - k_lo + 1)
+            block = src.read(1, window=window).astype(np.float64)
+            nodata = src.nodata
+        if nodata is not None:
+            block[block == nodata] = 0.0
+        block[~np.isfinite(block)] = 0.0
+        cols = np.arange(j_lo, j_hi + 1, dtype=np.float64) / n_lon * tile_n_lon - j_left_tile
+        cols = np.clip(cols, 0.0, width - 1.0)
+        c0 = np.floor(cols).astype(np.int64)
+        c1 = np.minimum(c0 + 1, width - 1)
+        w = cols - c0
+        resampled = block[:, c0] * (1.0 - w) + block[:, c1] * w
+        data[k_lo - k0 : k_hi - k0 + 1, j_lo - j0 : j_hi - j0 + 1] = resampled[::-1, :]
 
     @staticmethod
     def _fill(

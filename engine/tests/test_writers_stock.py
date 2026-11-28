@@ -161,9 +161,11 @@ def test_stock_col_survives_our_writer(gta3: Any, tmp_path: Path) -> None:
         kept = [f for k, f in enumerate(model.faces) if k not in zero]
         used = sorted({i for f in kept for i in (f.a, f.b, f.c)})
         remap = {old: new for new, old in enumerate(used)}
-        assert [(f.a, f.b, f.c, f.material) for f in back.faces] == [
+        # Models over 80 faces carry face groups, so their faces come out in group
+        # order (docs/spikes/28-town-draw-calls.md): the same faces, as a set.
+        assert sorted((f.a, f.b, f.c, f.material) for f in back.faces) == sorted(
             (remap[f.a], remap[f.b], remap[f.c], f.material) for f in kept
-        ]
+        )
         assert back.vertices == [model.vertices[i] for i in used]
         ours = build_col_model(mesh, model_name="sae_check", materials=materials).bounds
         for v in model.vertices:

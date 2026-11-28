@@ -14,8 +14,18 @@ From the ranked candidates of ``saearth.generate.poi_candidates``:
    service, and keeping ``spacing`` metres from its own other picks. When the target is
    not reached the spacing is halved, then halved again, never below ``MIN_SPACING_M``;
    at a relaxed spacing only real matches are taken (substitutes never crowd a town).
+   A service with ``fill=real`` (hospital and police respawns, the gun shop) takes
+   substitutes only when it has no real candidate at all: a town with a police
+   station never gets a government office as its second one, a town with a gun shop
+   never gets a building supplier as an Ammu-Nation.
 4. A service with candidates that got no pick (every one taken by earlier services)
    takes its best candidate anyway, sharing the building; the pick says so.
+
+The scan's candidates are matched against the mapping file as it was at scan time.
+``select_spots`` applies the current mapping (``rules``, by default the default
+mapping file) to them: a candidate whose winning rule (``Candidate.rule``) is now a
+substitute, or no longer exists, is treated as such without a rescan. A candidate of a
+service the current mapping does not know is taken as it is.
 
 Everything is deterministic: the order is the candidates' own (seeded) ranking.
 
@@ -34,13 +44,23 @@ so it can be re-pointed by hand; it is never dropped from the log.
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from saearth.generate.poi_candidates import Candidate
-from saearth.generate.poi_rules import Scale, ServiceDef
+from saearth.generate.poi_rules import (
+    DEFAULT_RULES,
+    Scale,
+    ServiceDef,
+    ServiceRules,
+    ServiceRulesError,
+    default_services_dir,
+    load_service_rules,
+)
 
 __all__ = [
     "ENEX_CAP",
@@ -165,6 +185,85 @@ def _num(value: object) -> float | None:
     return None
 
 
+_DEFAULT = object()
+
+
+def _default_rules() -> ServiceRules | None:
+    """The default mapping file as it is now (re-read when it changes on disk)."""
+    base = default_services_dir()
+    if base is None:
+        return None
+    path = base / f"{DEFAULT_RULES}.txt"
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return None
+    return _rules_at(str(path), stamp)
+
+
+@functools.lru_cache(maxsize=4)
+def _rules_at(path: str, stamp: int) -> ServiceRules | None:
+    del stamp  # part of the cache key only
+    try:
+        return load_service_rules(path)
+    except (OSError, ServiceRulesError):
+        return None
+
+
+def current_candidates(
+    candidates: Mapping[str, Sequence[Candidate]], rules: ServiceRules | None
+) -> dict[str, tuple[Candidate, ...]]:
+    """The scan's candidates under the current mapping (module docstring): match kind
+    and the rule's share of the score from the rule that won at scan time, as that rule
+    reads now; candidates of a rule
+    that is gone are dropped (a hand choice still finds them); reals first, then by
+    score, the scan's order kept between equals."""
+    out: dict[str, tuple[Candidate, ...]] = {}
+    known = set(rules.service_ids) if rules is not None else set()
+    for sid, items in candidates.items():
+        if sid not in known or rules is None:
+            out[sid] = tuple(items)
+            continue
+        now = {r.text(): r for r in rules.rules_for(sid)}
+        kept: list[Candidate] = []
+        for c in items:
+            rule = now.get(c.rule)
+            if rule is None:
+                continue
+            score = c.score
+            was = _scanned_rule_score(c)
+            if was is not None and abs(was - rule.score) > 1e-9:
+                # The scan's bonuses stay; the rule's own share follows the mapping.
+                score = round(c.score - was + rule.score, 3)
+            if rule.kind != c.match or score != c.score:
+                c = dataclasses.replace(c, match=rule.kind, score=score)
+            kept.append(c)
+        out[sid] = tuple(sorted(kept, key=lambda c: (0 if c.match == "real" else 1, -c.score)))
+    return out
+
+
+def _scanned_rule_score(c: Candidate) -> float | None:
+    """The winning rule's score at scan time, from the scan's own first reason
+    (``"<kind> match: <rule> (<score>)"``, engine text, not map data)."""
+    if not c.reasons:
+        return None
+    head = c.reasons[0]
+    prefix = f" match: {c.rule} ("
+    at = head.find(prefix)
+    if at < 0 or not head.endswith(")"):
+        return None
+    try:
+        return float(head[at + len(prefix) : -1])
+    except ValueError:
+        return None
+
+
+def _fill(service: ServiceDef, rules: ServiceRules | None) -> str:
+    if rules is not None and service.id in rules.service_ids:
+        return rules.service(service.id).fill
+    return service.fill
+
+
 def select_spots(
     services: Sequence[ServiceDef],
     candidates: Mapping[str, Sequence[Candidate]],
@@ -172,10 +271,19 @@ def select_spots(
     area_km2: float,
     building_count: int,
     overrides: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    rules: ServiceRules | object | None = _DEFAULT,
 ) -> Selection:
-    """The picks per service (see the module docstring)."""
+    """The picks per service (see the module docstring). ``rules``: the current
+    mapping (default: the default mapping file; None: the candidates as scanned)."""
     overrides = overrides or {}
+    current: ServiceRules | None = (
+        _default_rules() if rules is _DEFAULT else rules  # type: ignore[assignment]
+    )
+    # Hand choices find their candidate in the scan as written, even one whose rule is
+    # gone from the mapping now (rule 7: hand edits survive).
     by_id = {c.id: c for items in candidates.values() for c in items}
+    candidates = current_candidates(candidates, current)
     known = {s.id for s in services}
     orphans: list[tuple[str, str]] = []
     rejected: set[str] = set()
@@ -250,6 +358,8 @@ def select_spots(
     out: list[ServiceSelection] = []
     for s in sorted(services, key=lambda d: d.order):
         ranked = [c for c in candidates.get(s.id, ()) if c.id not in rejected]
+        if _fill(s, current) == "real" and any(c.match == "real" for c in ranked):
+            ranked = [c for c in ranked if c.match == "real"]
         target = target_count(s, scale, area_km2, building_count, len(ranked))
         picks = list(hand[s.id])
         chosen_ids = {p.id for p in picks}
@@ -260,15 +370,16 @@ def select_spots(
             levels.append(spacing)
             if len(levels) == 3:
                 break
-        for level in levels:
+        # Real matches first at every spacing level, then substitutes at the full spacing
+        # only, so a substitute never takes the place of a real one (docs/spikes/54).
+        passes = [(level, "real") for level in levels] + [(s.spacing_m, "substitute")]
+        for level, kind in passes:
             if len(picks) >= target:
                 break
             for c in ranked:
                 if len(picks) >= target:
                     break
-                if c.id in chosen_ids or c.anchor in used:
-                    continue
-                if level < s.spacing_m and c.match != "real":
+                if c.id in chosen_ids or c.anchor in used or c.match != kind:
                     continue
                 cx, cy = _spot(c)
                 if any(math.hypot(p.x - cx, p.y - cy) < level for p in picks):

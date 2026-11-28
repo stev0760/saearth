@@ -131,6 +131,27 @@ def format_gta_dat(lines: Iterable[GtaDatLine]) -> str:
     return "".join(f"{text}\n" for _, text in ordered)
 
 
+def before_first_ipl(stock_lines: Iterable[str], early: Iterable[GtaDatLine]) -> list[str]:
+    """``stock_lines`` (gta.dat lines as text) with ``early`` inserted just before the
+    first ``IPL`` line (appended when there is none).
+
+    The game reads ``object.dat`` when it meets the first ``IPL`` line (gta-reversed
+    ``CFileLoader::LoadLevel``) and skips a row whose model no IDE loaded so far defines,
+    so an IDE whose models have object.dat rows must come before that line
+    (docs/spikes/44-knock-over-signs.md)."""
+    lines = list(stock_lines)
+    extra = [item.to_line() for item in early]
+    if not extra:
+        return lines
+    known = {line.strip().lower() for line in lines}
+    if any(text.lower() in known for text in extra):
+        raise TextFormatError("duplicate gta.dat line")
+    for k, line in enumerate(lines):
+        if line.strip().upper().startswith("IPL "):
+            return lines[:k] + extra + lines[k:]
+    return lines + extra
+
+
 def write_gta_dat(lines: Iterable[GtaDatLine], path: Path) -> None:
     """Write a mod-folder gta.dat. ``path`` is the full file path (use GTA_DAT_NAME)."""
     write_source(path, format_gta_dat(lines))

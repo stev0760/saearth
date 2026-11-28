@@ -37,6 +37,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from saearth.fetch import USER_AGENT
+
 BASE_URL = "https://copernicus-dem-30m.s3.amazonaws.com"
 PRODUCT = "copernicus-glo30"
 CACHE_SUBDIR = Path("dem") / PRODUCT
@@ -45,7 +47,7 @@ MANIFEST_VERSION = 1
 
 _TIMEOUT_S = 60.0
 _CHUNK = 1 << 20
-_USER_AGENT = "saearth-engine"
+_USER_AGENT = USER_AGENT
 
 Downloader = Callable[[str, Path], bool]
 """Fetch ``url`` into ``dest``. Return True when written, False when the server says the

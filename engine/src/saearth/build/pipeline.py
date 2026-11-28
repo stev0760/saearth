@@ -1,0 +1,3355 @@
+"""The map build: every stage from the elevation to the findings, in order, into one
+ModLoader folder.
+
+This is the body of ``tools/spikes/realterrain.py`` moved into the engine with its
+behaviour unchanged (the byte-for-byte check of the move is in
+docs/research/app-first-run.md). ``run`` computes the layers (stages A1-A20 of that
+plan), then writes the folder (B1-B17); the shot list of the spike script is not part
+of it: ``run`` returns the layers and the spike script makes its shots from them.
+
+Rules this keeps:
+
+- map data comes from the library's cache only (``saearth.build.cached``);
+- the game folder is only read (textures, ``gta.dat``, ``timecyc.dat``, ``main.scm``,
+  IDE files, ``object.dat``);
+- nothing prints: notes go to the build log (``saearth.build.log``);
+- ``progress.stage`` is called between stages and inside the tile loop, which is where
+  a stop request is honoured.
+
+Untyped code under a relaxed mypy setting (see pyproject.toml), like the glue it calls
+(``saearth.build.glue``). Splitting compute from writing here is follow-up work.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from rwfury import Col
+
+from saearth.build import cached, colfit, poolguard
+from saearth.build import ids as gids
+from saearth.build import models as gmodels
+from saearth.build.glue import (
+    atlasglue,
+    bizfronts,
+    business,
+    edgeglue,
+    facades,
+    farland,
+    farmglue,
+    forest,
+    groundcover,
+    kitglue,
+    lodtex,
+    mapextras,
+    needslook,
+    pickupglue,
+    railway,
+    roadsignglue,
+    services,
+    shopnames,
+    streetglue,
+    texturing,
+)
+from saearth.build.glue import houses as housesglue
+from saearth.build.glue import stock as gstock
+from saearth.build.log import BuildLog
+from saearth.build.options import BuildOptions
+from saearth.build.progress import Progress
+from saearth.build.terrain import (
+    BRIGHTNESS,
+    CANOPY_TINT,
+    DATUM_MARGIN,
+    FIELD,
+    FIRST_ID,
+    MAP_DIR,
+    PLACES_FILE,
+    RING_INNER_KM,
+    RING_OUTER_STRIDE,
+    RING_SPACING,
+    RIVER_BED,
+    ROCK,
+    SPACING,
+    STEPS,
+    STOCK_TXD,
+    SUN,
+    TRAFFIC_CLASSES,
+    band_mesh,
+    bounds_only,
+    build_props,
+    building_part,
+    grid_mesh,
+    merge_meshes,
+    path_graph,
+    pinned_place_lines,
+    play_places,
+    shade_colours,
+    signal_report,
+    skirt_mesh,
+    whole_bounds,
+    write_props,
+    write_radar,
+)
+from saearth.catalog.index import Catalog
+from saearth.edits import Edit
+from saearth.generate import _flatten as gflatten
+from saearth.generate import airfield as gair
+from saearth.generate import analysis, nightlook, pathnodes, plantbudget
+from saearth.generate import bridges as gbridges
+from saearth.generate import buildings as gbuildings
+from saearth.generate import junctioncontrol as gjunctions
+from saearth.generate import parking as gpark
+from saearth.generate import props as gprops
+from saearth.generate import roadcap as groadcap
+from saearth.generate import surfaces as gsurfaces
+from saearth.generate import water as gwater
+from saearth.generate._roaddrape import abutment_points, ramp_weight
+from saearth.generate.building_edits import look_overrides
+from saearth.generate.building_losses import detect_building_losses as building_losses_findings
+from saearth.generate.gradesep import SeparationPlan, plan_grade_separations
+from saearth.generate.heightgrid import sample_heights
+from saearth.generate.road_edits import (
+    BUILDINGS_LAYER,
+    apply_road_edits,
+    deleted_features,
+)
+from saearth.generate.roads import (
+    ROAD_CLEARANCE_M,
+    build_road_meshes,
+    clean_graph,
+    grade_terrain,
+    ground_shallow_bridges,
+    settle_ground_under_roads,
+    terrain_height,
+    widen_for_game_lanes,
+)
+from saearth.generate.roadsigns import measure as gsigns_measure
+from saearth.generate.street_style import load_street_style
+from saearth.generate.waterdecks import WaterDeckPlan, plan_water_decks, visible_water
+from saearth.library import MapEntry, Recipe
+from saearth.model import coords
+from saearth.model.buildings import build_buildings
+from saearth.model.coords import LocalFrame
+from saearth.model.roadgraph import RoadGraph, build_graph
+from saearth.scm.minimal import write_minimal_scm
+from saearth.writers import mapsettings
+from saearth.writers.col import build_col_model
+from saearth.writers.dff import write_dff
+from saearth.writers.gtadat import GtaDatLine, Kind, before_first_ipl, format_gta_dat
+from saearth.writers.ipl import IplInst, quaternion_from_heading, write_ipl
+from saearth.writers.mesh import MeshArrays, TriMesh, join_arrays, weld
+from saearth.writers.mesh import merge_meshes as merge_textured
+from saearth.writers.water import WaterPlane, WaterVertex, write_water
+
+TILE_CHECK_EVERY = 8
+"""Tiles between stop checks in the tile loop."""
+
+
+@dataclass(frozen=True)
+class BuildInputs:
+    """What a build reads besides the options: the recipe, the library map and its
+    effective hand edits, the library (cache and catalogue) and the game folder (read
+    only)."""
+
+    recipe: Recipe
+    library: Path
+    install: Path
+    map_entry: MapEntry | None = None
+    edits: list[Edit] = field(default_factory=list)
+
+    @property
+    def cache(self) -> Path:
+        return self.library / "cache"
+
+
+@dataclass
+class BuildResult:
+    out: Path
+    places: list[str]
+    findings_note: str
+    layers: dict[str, Any]
+    """Every layer the build made, by its name in the build (the spike script's shots
+    read them)."""
+    requires: dict[str, Any] = field(default_factory=dict)
+    """What the map needs in the game copy to load (``map_requirements``); recorded in
+    the build's manifest."""
+    building_preset: dict[str, str] = field(default_factory=dict)
+    """The building preset the build used and what chose it (the manifest records it)."""
+
+
+def run(
+    opts: BuildOptions,
+    inputs: BuildInputs,
+    out: Path,
+    *,
+    log: BuildLog,
+    progress: Progress,
+    source: str,
+) -> BuildResult:
+    """Build the map folder ``out`` (created; it must not exist). ``source`` is
+    recorded in ``findings.json``. Long loops beat (``saearth.heartbeat``), so the stop
+    check also runs inside a stage."""
+    from saearth import heartbeat
+
+    with heartbeat.hooked(progress.pulse):
+        return _run(opts, inputs, out, log=log, progress=progress, source=source)
+
+
+def _run(
+    opts: BuildOptions,
+    inputs: BuildInputs,
+    out: Path,
+    *,
+    log: BuildLog,
+    progress: Progress,
+    source: str,
+) -> BuildResult:
+    opts = opts.normalised()
+    for line in opts.notes():
+        log.note(line)
+    install = str(inputs.install)
+    library = str(inputs.library)
+    recipe = inputs.recipe
+    # Module state of the glue from an earlier build in this process (generated
+    # buildings of service picks) must not leak into this one.
+    services.PICK_BUILDINGS.clear()
+    progress.stage("elevation")
+    # Per-map script settings (start money, weapon tiers) from the recipe.
+    from saearth.scm.settings import ScriptSettings
+
+    script_settings = ScriptSettings.from_recipe(recipe.settings)
+    # The plugin's streaming budget: a per-map setting (docs/spikes/26).
+    streaming_settings = mapsettings.StreamingSettings(
+        int(
+            opts.streaming_mb
+            if opts.streaming_mb is not None
+            else (recipe.settings or {}).get(
+                "streaming_memory_mb", mapsettings.DEFAULT_STREAMING_MB
+            )
+        )
+    )
+    start_money = script_settings.start_money if opts.start_money is None else opts.start_money
+    frame = LocalFrame(*recipe.center)
+    extent = (-coords.CORE_HALF_M, coords.CORE_HALF_M)
+    dem = cached.elevation(Path(library) / "cache", frame, extent)
+    real = sample_heights(frame, dem, extent, SPACING)
+    original = real.copy()
+    core_origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+    # The map's biome and its farmland (docs/spikes/57-biomes-and-farmland.md).
+    biome, biome_note = farmglue.choose_biome(recipe, opts)
+    log.note(biome_note)
+    # The building preset: the recipe's or user's choice, else the biome's (spike 65).
+    preset_name, preset_why = farmglue.preset_for(opts, biome)
+    opts = opts.model_copy(update={"building_preset": preset_name})
+    log.note(f"building preset: {preset_name} ({preset_why})")
+    farm_layout = farm_layer = farm_features = None
+    sites = None
+    air_surface = None
+    air_grade = None
+    air_keep = ()
+    air_note = "no airfield surface"
+    if opts.airfield or opts.parked:
+        sites = mapextras.fetch_vehicle_sites(frame, extent, library)
+    if opts.airfield:
+        # Levelled once on the elevation so the roads grade onto the airfield level, and
+        # again after road grading so the airfield wins inside its strips and aprons.
+        air_surface = gpark.airfield_surface(sites)
+        air_keep = gair.keep_out_edges(air_surface)
+        air_grade = gair.grade_airfield(real, SPACING, core_origin, air_surface)
+        real = air_grade.heights
+    road_graph = None
+    graded = None
+    road_meshes = None
+    structures = None
+    ride = None
+    road_note = "no roads"
+    # Hand edits of the library map named like the recipe (override log, rule 7).
+    map_entry, map_edits = inputs.map_entry, inputs.edits
+    graph_before_clean = None
+    bridge_step = None
+    sep_plan = SeparationPlan()
+    edit_orphans = ()
+    water_decks = WaterDeckPlan()
+    rails, water_lines, lines_note = (), (), "no railways (no --roads)"
+    rail_build = None
+    road_cap_findings: tuple = ()  # road grading beyond the cap (spike 54)
+    pool_findings: tuple = ()  # optional placements thinned for the game's pools (spike 59)
+    # Mapped building outlines: a river buffered from its centreline never covers one
+    # (docs/spikes/46). Same inputs as the buildings stage, so the same footprints.
+    water_dry: tuple = ()
+    if opts.water and opts.buildings:
+        gone = deleted_features(inputs.edits, BUILDINGS_LAYER)  # hand edits (rule 7)
+        water_dry = tuple(
+            b.outer
+            for b in build_buildings(
+                cached.building_data(
+                    Path(library) / "cache", frame, extent, opts.buildings_source
+                ).raw,
+                frame,
+                extent,
+            ).buildings
+            if not b.machine and b.id not in gone and (b.osm_ref is None or b.osm_ref not in gone)
+        )
+    progress.stage("roads")
+    if opts.roads:
+        cache = Path(library) / "cache"
+        raw = cached.road_data(cache, frame, extent).raw
+        edited = apply_road_edits(build_graph(raw, frame, extent).graph, map_edits)
+        edit_orphans = edited.orphans
+        graph_before_clean = edited.graph
+        road_graph = clean_graph(edited.graph).graph
+        road_extra = [f"{len(edited.applied)} hand edits applied, {len(edit_orphans)} not"]
+        if not opts.mapped_widths:
+            # Stopgap until the plugin sets the lane spacing: roads at least as wide as
+            # the game's lanes (docs/spikes/10-drivable-roads.md).
+            road_graph, widen_step = widen_for_game_lanes(road_graph)
+            road_extra.append(f"{len(widen_step.changed)} roads widened for the game's lanes")
+        # Bridges with nothing under them (no drop, nothing beneath) are road. Railways
+        # and drains count as beneath (docs/spikes/14-bridges-and-findings.md).
+        lines = None
+        if opts.water:
+            lines = gwater.build_water_bodies(
+                cached.water_data(cache, frame, extent).raw,
+                frame,
+                extent,
+                dry_rings=water_dry,
+                terrain=(original, SPACING, core_origin),
+            )
+        rails, water_lines, lines_note = needslook.beneath_lines(cache, frame, extent, lines)
+        road_graph, bridge_step = ground_shallow_bridges(
+            road_graph,
+            real,
+            SPACING,
+            (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
+            under=rails + water_lines,
+        )
+        road_extra.append(f"{len(bridge_step.notes)} bridge chains built as road ({lines_note})")
+        # Decks follow the mapped water, culverts under short crossings (docs/spikes/46).
+        road_graph, water_decks = plan_water_decks(road_graph, lines)
+        road_extra.append(water_decks.note())
+        # Grade separation: decks get headroom over what passes beneath, on ramps.
+        road_graph, sep_plan = plan_grade_separations(road_graph, rails)
+        rail_pins = []
+        if opts.rail:
+            # The railway is planned on the ground as graded so far (metres) and the beds
+            # are graded in before the roads, so road decks over the line get their
+            # headroom over the bed and level crossings are pinned to the ballast top.
+            rail_build = railway.plan(
+                frame,
+                extent,
+                library,
+                real,
+                SPACING,
+                road_graph,
+                map_edits,
+                opts.rail_height,
+            )
+            if rail_build is not None:
+                real, rail_grade_note = railway.grade(real, rail_build, SPACING)
+                rail_build.note += f"; beds graded before roads: {rail_grade_note}"
+                rail_pins = rail_build.pins
+        # Draped roads (default): graded here, the ground settled under them on the final
+        # grid below. --no-drape: the ground sunk under the road surface, skirts.
+        graded = grade_terrain(
+            real,
+            SPACING,
+            (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
+            road_graph,
+            road_clearance_m=ROAD_CLEARANCE_M if opts.no_drape else None,
+            separations=sep_plan.separations,
+            pins=rail_pins,
+        )
+        # Off the road the ground keeps its terrain beyond the cap (docs/spikes/54).
+        road_cap = groadcap.cap_grading(real, graded, road_graph)
+        graded, road_cap_findings = road_cap.grade, road_cap.findings
+        road_extra.append(road_cap.note())
+        short = sum(1 for r in graded.separations if not r.met)
+        road_extra.append(
+            f"{len(graded.separations)} grade separations ({short} short of headroom), "
+            f"{len(sep_plan.invented)} decks invented or lengthened, "
+            f"{len(sep_plan.at_grade)} unresolved at-grade crossings"
+        )
+        if air_surface is not None:
+            air_grade = gair.grade_airfield(graded.heights, SPACING, core_origin, air_surface)
+            graded = dataclasses.replace(graded, heights=air_grade.heights)
+        real = graded.heights
+    progress.stage("water")
+    water = None
+    water_bodies = None
+    water_carve = None
+    water_note = "no water"
+    if opts.water:
+        # Order: roads graded first (above), then the beds are carved into that grid and
+        # the water rectangles fitted; levels come from the elevation before grading.
+        cache = Path(library) / "cache"
+        origin_xy = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+        bodies = gwater.build_water_bodies(
+            cached.water_data(cache, frame, extent).raw,
+            frame,
+            extent,
+            dry_rings=water_dry,
+            terrain=(original, SPACING, core_origin),
+        )
+        water_bodies = bodies
+        levels = gwater.estimate_levels(bodies, original, SPACING, origin_xy)
+        if graded is None:
+            graded = grade_terrain(real, SPACING, origin_xy, RoadGraph((), ()))
+        carve = gwater.carve_water(graded, road_graph or RoadGraph((), ()), levels)
+        water_carve = carve
+        water = gwater.cover_water(carve)
+        graded = water.grade
+        real = graded.heights
+        water_note = (
+            f"water: {len(bodies.bodies)} bodies, {len(levels.regions)} levels "
+            f"({', '.join(f'{r.level_m:.1f}' for r in levels.regions[:6])}...), "
+            f"{len(water.rects)} quads (stock limit 301), {water.unique_corners} corners "
+            f"(1021), {water.block_entries} block entries (701), dropped "
+            f"{len(water.dropped_regions)} small pieces"
+        )
+    if rail_build is not None and graded is not None:
+        # Rails win over terrain: the beds again, after road grading and water carving.
+        bed_heights, rail_grade_note = railway.grade(graded.heights, rail_build, SPACING)
+        graded = dataclasses.replace(graded, heights=bed_heights)
+        real = graded.heights
+        rail_build.note += f"; beds graded again after roads and water: {rail_grade_note}"
+    progress.stage("banks")
+    bank_note = "no flood banks (--no-banks)"
+    bank_grade = None
+    if not opts.no_banks and graded is not None:
+        # Levees the elevation data cannot show (docs/spikes/23-streetscape-ground.md).
+        bank_heights, bank_note, bank_grade = streetglue.grade_banks(
+            graded.heights,
+            SPACING,
+            core_origin,
+            frame,
+            extent,
+            library,
+            road_graph,
+            water,
+            map_edits,
+            opts.building_preset,
+        )
+        graded = dataclasses.replace(graded, heights=bank_heights)
+        real = graded.heights
+    # Ways out of the water (docs/spikes/34): beaches where a swimmer would be trapped.
+    beach_plan = traps_before = traps_after = None
+    exits_note = "no water exits (--no-water-exits or no water)"
+    if opts.water_exits and water is not None and graded is not None:
+        graded, beach_plan, traps_before, exits_note = edgeglue.water_exits(
+            graded, water, water_carve, rail_build, SPACING, core_origin
+        )
+        real = graded.heights
+    if (opts.farmland and biome.farmland) or (opts.land_cover and biome.cover):
+        farm_layout, farm_layer, farm_features, farm_note = farmglue.plan_layout(
+            biome if opts.farmland else farmglue.without_fields(biome),
+            library,
+            frame,
+            extent,
+            road_graph,
+            water_bodies,
+            land_cover=opts.land_cover,
+        )
+        log.note(farm_note)
+    progress.stage("road_surface")
+    if road_graph is not None and graded is not None:
+        if not opts.no_drape:
+            graded = settle_ground_under_roads(road_graph, graded, section=opts.road_section)
+            real = graded.heights
+        if rail_build is not None:
+            bed_heights, rail_settle_note = railway.settle(graded.heights, rail_build, SPACING)
+            graded = dataclasses.replace(graded, heights=bed_heights)
+            real = graded.heights
+            rail_build.note += f"; {rail_settle_note}"
+        road_meshes = build_road_meshes(
+            farmglue.track_graph(road_graph, farm_layout, log),
+            graded,
+            drape=not opts.no_drape,
+            section=opts.road_section,
+        )
+        ride, ride_note = needslook.ride_report(road_graph, graded, road_meshes)
+        if not opts.no_structures and road_meshes.section == "level":
+            # Bridges and roadside (docs/spikes/21-bridges-and-motorways.md).
+            t_struct = time.time()
+            struct_beds = (
+                [] if rail_build is None else list(rail_build.beds or rail_build.plan.beds)
+            )
+            struct_kwargs = dict(
+                style=gbridges.load_structure_style(opts.building_preset),
+                rail_bridges=gbridges.rail_bridges_from_beds(
+                    [b for b in struct_beds if rail_build is None or b.id not in rail_build.no_deck]
+                ),
+                rail_beds=[(b.id, b.points, b.width_m) for b in struct_beds if not b.bridge],
+                rail_portals=() if rail_build is None else rail_build.plan.portals,
+                guardrails=not opts.no_guardrails,
+            )
+            struct_input = (road_graph, graded, road_meshes)
+            structures = gbridges.build_structures(*struct_input, **struct_kwargs)
+            road_extra.append(
+                f"structures: {len(structures.piers)} piers, {structures.abutments} abutments, "
+                f"{structures.parapet_m:.0f} m parapet, {structures.guardrail_m:.0f} m guardrail "
+                f"{dict(structures.guardrail_by_rule)}, {structures.rail_decks} rail decks, "
+                f"{structures.walkways} walkways ({structures.deck_crossings} footway crossings "
+                f"on a deck not drawn), {len(structures.lamps)} lamps, "
+                f"{structures.triangles} render + {structures.collision_triangles} collision "
+                f"triangles in {len(structures.tiles)} tiles, {len(structures.notes)} notes, "
+                f"{time.time() - t_struct:.1f} s"
+            )
+        road_extra.append(
+            f"{opts.road_section} sections, {road_meshes.verge_triangles} verge triangles, "
+            f"{road_meshes.verge_held} edge points whose verge could not reach the ground"
+        )
+        road_extra.append(ride_note)
+        road_note = (
+            f"roads: {len(road_graph.edges)} edges, {len(road_meshes.tiles)} tiles with road "
+            f"surface, {len(road_meshes.decks)} with bridge decks, grading moved ground by "
+            f"up to +{graded.max_raise_m:.1f} / -{graded.max_cut_m:.1f} m "
+            f"(sunk under roads by up to {graded.max_sink_m:.1f} m); "
+            f"{'draped' if road_meshes.draped else 'skirted'}: "
+            f"{road_meshes.surface_triangles} surface + {road_meshes.skirt_triangles} skirt "
+            f"triangles, {road_meshes.held_vertices} vertices held; " + "; ".join(road_extra)
+        )
+    air_meshes = None
+    if air_grade is not None:
+        final = graded.heights if graded is not None else real
+        air_meshes = gair.airfield_meshes(air_grade, final)
+        air_note = mapextras.airfield_note(air_grade, air_meshes)
+    progress.stage("buildings")
+    building_meshes = None
+    facade_plan = None
+    standin_plan = None
+    spray_set, spray_cat, spray_rule = None, None, None
+    spray_placed, spray_unplaced = (), ()
+    forecourts: list[Any] = []
+    forecourt_note = "no forecourts"
+    fuel_planned = False
+    spray_note = "no stand-in garages"
+    standin_cat = None
+    standin_floors = {}
+    standin_note = "no stand-ins"
+    building_set = None
+    garage_pre: dict[str, Any] = {}  # safe houses' real garages (docs/spikes/46)
+    biz_plan = None
+    biz_sites = []
+    sign_plan = None
+    sign_note = "no name signs"
+    biz_textures, biz_looks = [], {}
+    biz_parts, sign_parts = {}, {}
+    atlas_plan = None
+    sign_txds = {}
+    entrance_note = "no mapped entrances used"
+    built: list = []  # the footprints the build keeps (restart points stand outside them)
+    building_loss_items: list = []  # footprints not drawn as themselves (spike 54)
+    building_note = "no buildings"
+    if opts.buildings:
+        # On the final grid: after road grading and water carving.
+        # --buildings-source (docs/spikes/15-overture-buildings.md); osm is the earlier path.
+        from saearth.generate.building_clean import clean_machine_footprints
+
+        b_inputs = cached.building_data(
+            Path(library) / "cache", frame, extent, opts.buildings_source
+        )
+        building_set = build_buildings(b_inputs.raw, frame, extent)
+        if opts.buildings_source == "overture":
+            # Machine-derived footprints: squared, thinned, de-duplicated, off roads.
+            keep_off = road_graph if not air_keep else gair.keep_out_graph(air_keep, road_graph)
+            if rail_build is not None:
+                keep_off = gair.keep_out_graph(rail_build.keep, keep_off)
+            building_set = clean_machine_footprints(building_set, keep_off, water_bodies).buildings
+        # Hand edits of heights, storeys and building values (docs/spikes/60).
+        from saearth.generate.building_edits import apply_building_edits
+
+        edited_b, b_applied, b_orphans = apply_building_edits(building_set.buildings, map_edits)
+        if b_applied or b_orphans:
+            building_set = dataclasses.replace(building_set, buildings=tuple(edited_b))
+            log.note(f"building edits: {len(b_applied)} applied, orphans {b_orphans}")
+        log.note(b_inputs.describe())
+        log.note("building credits: " + " ".join(b_inputs.credits(building_set)))
+        if opts.facades and not opts.no_business:
+            # Service picks that read as businesses; empty lots get a building
+            # (docs/spikes/26-businesses-and-signs.md).
+            biz_plan, with_generated = bizfronts.plan_business(
+                map_entry, building_set.buildings, road_graph, opts.building_preset, extent
+            )
+            building_set = dataclasses.replace(building_set, buildings=tuple(with_generated))
+            log.note(biz_plan.note)
+        typing = None
+        to_decide = building_set.buildings
+        if opts.facades:
+            # Classes from land use and the regional preset (docs/spikes/18-facades.md).
+            prop_raw = cached.prop_data(Path(library) / "cache", frame, extent).raw
+            preset_obj = facades.load_building_preset(opts.building_preset)
+            areas = facades.land_use_areas(prop_raw, frame, extent, preset_obj)
+            areas += farmglue.typing_areas(farm_layout, building_set, areas, log)
+            typing = facades.type_buildings(building_set, road_graph, areas, opts.building_preset)
+            to_decide = typing.buildings
+            building_set = dataclasses.replace(building_set, buildings=tuple(to_decide))
+        decided = gbuildings.decide_heights(
+            to_decide,
+            max_storeys=facades.storey_caps(typing.preset) if typing is not None else None,
+        )
+        roof_override = facades.roof_rules(typing.preset) if typing is not None else None
+        roofed = gbuildings.decide_roofs(decided.buildings, rules=roof_override).buildings
+        removed = deleted_features(map_edits, BUILDINGS_LAYER)  # hand edits (findings fixes)
+        roofed = [
+            b
+            for b in roofed
+            if b.id not in removed and (b.osm_ref is None or b.osm_ref not in removed)
+        ]
+        if typing is not None and not opts.no_streetscape:
+            # Mapped entrances become the doors (docs/spikes/23-streetscape-ground.md).
+            roofed, entrance_note = streetglue.match_entrances(
+                roofed, typing.fronts, frame, extent, library
+            )
+        if typing is not None and biz_plan is not None:
+            from saearth.generate.business import flat_roofs
+
+            biz_sites = bizfronts.business_sites(biz_plan, roofed)
+            roofed = flat_roofs(roofed, biz_sites)
+            # Real names, matched shops without a door, sign fronts (docs/spikes/35).
+            biz_sites, shop_note = shopnames.add_front_only(
+                biz_plan,
+                map_entry,
+                roofed,
+                enabled=opts.matched_fronts,
+                real_names=opts.shop_names,
+                door_services=frozenset(v for v in opts.shops.split(",") if v),
+            )
+            log.note(shop_note)
+        sign_front_map = typing.fronts if typing is not None else None
+        if typing is not None and opts.sign_fronts:
+            sign_front_map, n_sign_fronts = shopnames.fronts_with_sign_fronts(
+                typing.fronts,
+                roofed,
+                road_graph,
+                shopnames.parking_features(prop_raw, frame, extent),
+            )
+            if biz_plan is not None:
+                shopnames.style_fronts(biz_plan, sign_front_map)
+            log.note(
+                f"sign fronts: {n_sign_fronts} buildings without a street front (docs/spikes/35)"
+            )
+        if typing is not None:
+            facade_plan = facades.plan_facades(
+                install,
+                typing,
+                roofed,
+                style_hook=bizfronts.style_hook(biz_plan, typing.preset) if biz_plan else None,
+                looks=look_overrides(map_edits or ()),
+            )
+            if opts.standins:
+                standin_plan, _, standin_cat = facades.plan_standins(
+                    library, install, typing, roofed, real, SPACING, core_origin
+                )
+                if biz_plan is not None:
+                    # Stock exteriors of the services where the lot takes them (docs/spikes/26).
+                    from saearth.generate.standins import StandinPlan
+
+                    ext = bizfronts.plan_exteriors(
+                        biz_plan,
+                        install,
+                        standin_cat,
+                        roofed,
+                        road_graph,
+                        extent,
+                        real,
+                        SPACING,
+                        core_origin,
+                    )
+                    log.note(biz_plan.exterior_note)
+                    if ext:
+                        standin_plan = StandinPlan(
+                            standin_plan.placements + tuple(ext), standin_plan.rejected
+                        )
+                # Level pads, or no stock model on steep ground (docs/spikes/54).
+                standin_floors, flat_nodes = facades.flatten_for_standins(
+                    real, standin_plan, roofed, road_graph, SPACING, core_origin, standin_cat
+                )
+                standin_note = (
+                    f"stand-ins: {len(standin_plan.placements)} "
+                    + ", ".join(
+                        f"{p.model} for {p.building_id} (size error {p.size_error:.2f})"
+                        for p in standin_plan.placements
+                    )
+                    + f"; kept the extrusion: {dict(standin_plan.rejected)}; "
+                    f"cost {standin_plan.cost()}; {flat_nodes}"
+                )
+        built = list(roofed)
+        if opts.garages:
+            # Stock Pay 'n' Spray buildings at the picks (docs/spikes/20-shop-doors.md).
+            from saearth.generate.shop_doors import load_door_table
+            from saearth.generate.spray_garages import place_garage_sets
+
+            spray_rule = next((g for g in load_door_table().garages if g.stock is not None), None)
+            if spray_rule is not None:
+                spray_set, spray_cat, set_note = services.load_spray_set(
+                    install, library, spray_rule
+                )
+                spray_note = set_note
+                if spray_set is not None:
+                    taken_ids = (
+                        {p.building_id for p in standin_plan.placements}
+                        if standin_plan is not None
+                        else set()
+                    )
+                    spray_picks, _ = services.picks(map_entry, {spray_rule.service})
+
+                    def real_ground(x, y):
+                        return float(
+                            terrain_height(
+                                real, SPACING, core_origin, np.array([x]), np.array([y])
+                            )[0]
+                        )
+
+                    spray_placed, spray_unplaced = place_garage_sets(
+                        [
+                            p
+                            for p in spray_picks
+                            if p.candidate is None or p.candidate.building not in taken_ids
+                        ],
+                        spray_set,
+                        roofed,
+                        road_graph,
+                        real_ground,
+                        services=(spray_rule.service,),
+                    )
+                    spray_flat = services.flatten_for_sprays(
+                        real, spray_placed, road_graph, SPACING, core_origin
+                    )
+                    spray_note += (
+                        f"; {len(spray_placed)} stand-in garages ("
+                        + ", ".join(f"{g.pick_id} shift {g.shift_m:g}" for g in spray_placed)
+                        + f"), {spray_flat} ground nodes levelled; not placed: "
+                        + (", ".join(f"{i} ({r})" for i, r in spray_unplaced) or "none")
+                    )
+        if road_meshes is not None and (opts.garages or biz_plan is not None):
+            # Paved forecourts and driveways of drive-in businesses, graded into the
+            # ground before the buildings stand on it (docs/spikes/30).
+            from saearth.build.glue import forecourtglue
+            from saearth.generate.business import load_front_table
+
+            fc_table = biz_plan.table if biz_plan is not None else load_front_table()
+            forecourts, forecourt_note = forecourtglue.plan_and_grade(
+                map_entry,
+                fc_table,
+                roofed,
+                road_graph,
+                road_meshes,
+                spray_placed,
+                real,
+                SPACING,
+                core_origin,
+            )
+            log.note(forecourt_note)
+            if structures is not None and forecourts and not opts.no_guardrails:
+                # Guardrails open where a forecourt pad or driveway meets the road, as
+                # at a side road (docs/spikes/47, report 106): built again with the
+                # paved rings as mouths, on the same ground as before.
+                before_m = structures.guardrail_m
+                structures = gbridges.build_structures(
+                    *struct_input,
+                    **struct_kwargs,
+                    openings=[r for f in forecourts for r in f.rings()],
+                )
+                log.note(
+                    f"guardrails opened at {len(forecourts)} forecourts: "
+                    f"{before_m:.0f} m -> {structures.guardrail_m:.0f} m"
+                )
+        spray_replaced = frozenset(g.building for g in spray_placed if g.building)
+        bm_kwargs = dict(
+            lod_stride=opts.lod_stride,
+            roads=road_graph if not air_keep else gair.keep_out_graph(air_keep, road_graph),
+            styles=facade_plan.styles if facade_plan is not None else None,
+            looks=facade_plan.looks if facade_plan is not None else None,
+            replaced=(
+                frozenset(p.building_id for p in standin_plan.placements)
+                if standin_plan is not None
+                else frozenset()
+            )
+            | spray_replaced,
+            # A foundation skirt wherever a stock model's floor stands over the ground.
+            skirts=(
+                {
+                    k: (ring, standin_floors[k])
+                    for k, ring in facades.standin_rings(standin_plan, standin_cat).items()
+                    if k in standin_floors
+                }
+                if standin_plan is not None and standin_cat is not None
+                else None
+            ),
+            # Doors far above a falling street move down their wall (docs/spikes/30).
+            door_move_rise_m=(
+                load_street_style(opts.building_preset).door_move_rise_m
+                if not (opts.no_streetscape or opts.no_long_stairs)
+                else 0.0
+            ),
+        )
+        if opts.safe_houses:
+            # Safe houses' real garages (a tagged garage or a small outbuilding beside the
+            # house) are built as drive-in garages, not solid blocks (docs/spikes/46).
+            garage_pre = housesglue.preselect_garages(
+                map_entry, roofed, road_graph, recipe.settings
+            )
+            bm_kwargs["replaced"] = frozenset(bm_kwargs["replaced"]) | {
+                str(f.footprint) for f in garage_pre.values()
+            }
+        b_origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+        building_meshes = gbuildings.build_building_meshes(
+            roofed, real, SPACING, b_origin, **bm_kwargs
+        )
+        if (
+            bm_kwargs["door_move_rise_m"]
+            and building_meshes.doors
+            and road_meshes is not None
+            and road_meshes.section == "level"
+        ):
+            # High doors for which no stair fits move down their wall to the ground
+            # instead (docs/spikes/30): a first door-walk pass finds them.
+            probe, _ = streetglue.build(
+                road_graph,
+                road_meshes,
+                real,
+                SPACING,
+                core_origin,
+                opts.building_preset,
+                typing,
+                built,
+                building_meshes.doors,
+                forecourts=forecourts,
+                shopfronts=streetglue.shopfront_buildings(bm_kwargs["styles"]),
+            )
+            refused = streetglue.refused_high_doors(probe)
+            del probe
+            if refused:
+                building_meshes = gbuildings.build_building_meshes(
+                    roofed, real, SPACING, b_origin, move_doors=refused, **bm_kwargs
+                )
+            log.note(
+                f"doors moved down their wall to the ground: {len(building_meshes.moved_doors)} "
+                f"({len(refused)} high doors with no stair that fits)"
+            )
+        overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies)
+        on_air = (
+            gbuildings.find_overlaps(roofed, gair.keep_out_graph(air_keep)).roads
+            if air_keep
+            else ()
+        )
+        if rail_build is not None:
+            on_bed = gbuildings.find_overlaps(roofed, gair.keep_out_graph(rail_build.keep)).roads
+            rail_build.buildings_on_bed = tuple(on_bed)
+        stats = building_meshes.stats()
+        if typing is not None and building_meshes.textured and facade_plan is not None:
+            from saearth.text import load_font_set
+
+            sign_fonts = load_font_set()
+            if biz_plan is not None:
+                biz_textures, biz_looks = bizfronts.front_textures(biz_plan, install, sign_fonts)
+                n_names = shopnames.name_textures(biz_plan, sign_fonts, biz_textures, biz_looks)
+                log.note(
+                    f"real-name boards: {n_names} drawn; names in a script no font draws "
+                    f"{getattr(biz_plan, 'name_stand_ins', {})}"
+                )
+                biz_parts = bizfronts.front_parts(
+                    biz_plan, roofed, building_meshes, sign_front_map, biz_looks
+                )
+                facade_plan.textures.extend(biz_textures)
+                log.note(biz_plan.texture_note)
+                log.note(biz_plan.front_note)
+                log.note(
+                    f"awnings: {bizfronts.add_awning_collision(biz_plan, building_meshes)} "
+                    "collision triangles (docs/spikes/30)"
+                )
+            if not opts.no_signs:
+                t_sign = time.time()
+                sign_places = business.load_places(library, frame, extent)
+                sign_skip, sign_skip_places, sign_reserved = (
+                    shopnames.sign_skips(biz_plan, roofed, shopnames.big_area(opts.building_preset))
+                    if biz_plan is not None
+                    else (set(), frozenset(), {})
+                )
+                sign_plan = bizfronts.plan_name_signs(
+                    sign_places,
+                    roofed,
+                    building_meshes,
+                    typing,
+                    opts.building_preset,
+                    sign_fonts,
+                    sign_skip,
+                    sign_front_map,
+                    sign_skip_places,
+                    sign_reserved,
+                    edits=map_edits or (),
+                )
+                if opts.sign_test_names:
+                    sign_places = business.with_test_names(
+                        sign_places, roofed, {x.place for x in sign_plan.signs if not x.big}
+                    )
+                    sign_plan = bizfronts.plan_name_signs(
+                        sign_places,
+                        roofed,
+                        building_meshes,
+                        typing,
+                        opts.building_preset,
+                        sign_fonts,
+                        sign_skip,
+                        sign_front_map,
+                        sign_skip_places,
+                        sign_reserved,
+                        edits=map_edits or (),
+                    )
+                sign_parts = bizfronts.sign_parts(sign_plan)
+                sign_note = (
+                    f"name signs: {len(sign_plan.signs)} boards of {sign_plan.candidates} "
+                    f"candidates in {len(sign_plan.tiles)} tiles; by kind {sign_plan.by_kind}; "
+                    f"fit {sign_plan.by_fit}; scripts {sign_plan.scripts}; names "
+                    f"standing in for a script no font draws {sign_plan.names_from}; big "
+                    f"{sum(1 for x in sign_plan.signs if x.big)}, projecting "
+                    f"{sum(1 for x in sign_plan.signs if x.projecting)}; left out "
+                    f"{sign_plan.left_out}; cost {sign_plan.cost()}; fonts "
+                    f"{sign_fonts.fingerprint}; {time.time() - t_sign:.1f} s"
+                )
+                log.note(sign_note)
+            if opts.building_atlas:
+                # Ground-floor bays and business fronts on shared pages (docs/spikes/28).
+                atlas_plan, atlas_note = atlasglue.plan(
+                    facade_plan, building_meshes, biz_textures, biz_parts
+                )
+                log.note(atlas_note)
+        building_note = (
+            f"buildings: {len(roofed)} ({len(building_set.dropped)} dropped), heights "
+            + ", ".join(f"{k} {v * 100:.0f} %" for k, v in decided.shares().items())
+            + f"; {len(overlaps.roads)} on a carriageway, {len(overlaps.water)} in water, "
+            + f"{len({o.building_id for o in on_air})} on the airfield; "
+            + "; ".join(
+                f"{k} {v['triangles']} triangles in {v['tiles']} tiles" for k, v in stats.items()
+            )
+        )
+        if typing is not None and facade_plan is not None:
+            building_note += "\n".join(
+                [
+                    "",
+                    typing.note,
+                    facade_plan.note,
+                    f"building triangles by part: {dict(building_meshes.extras)}",
+                ]
+            )
+        # Every footprint not drawn as itself is a finding, largest first
+        # (docs/spikes/54, fault 6).
+        from saearth.generate.building_losses import losses, summary_note
+
+        by_id = {b.id: b for b in roofed}
+        swaps: list = []
+        if standin_plan is not None:
+            swaps += [
+                (p.building_id, f"the stock model {p.model}") for p in standin_plan.placements
+            ]
+        swaps += [(g.building, "the stock Pay 'n' Spray") for g in spray_placed if g.building]
+        swaps += [(str(f.footprint), "a safe-house drive-in garage") for f in garage_pre.values()]
+        building_loss_items = losses(
+            building_set.dropped,
+            building_set.dropped_where,
+            [
+                (bid, by, by_id[bid].centroid, by_id[bid].area_m2, by_id[bid].machine)
+                for bid, by in swaps
+                if bid in by_id
+            ],
+        )
+        building_note += "\n" + summary_note(building_loss_items)
+    progress.stage("streetscape")
+    scape = None
+    scape_note = "no streetscape"
+    if (
+        not opts.no_streetscape
+        and road_meshes is not None
+        and road_meshes.section == "level"
+        and building_meshes is not None
+    ):
+        # Walks, steps, sidewalks, door walks (docs/spikes/23-streetscape-ground.md).
+        scape, scape_note = streetglue.build(
+            road_graph,
+            road_meshes,
+            real,
+            SPACING,
+            core_origin,
+            opts.building_preset,
+            typing,
+            built,
+            building_meshes.doors,
+            long_stairs=not opts.no_long_stairs,
+            forecourts=forecourts,
+            shopfronts=streetglue.shopfront_buildings(
+                facade_plan.styles if facade_plan is not None else None
+            ),
+        )
+    if biz_plan is not None and standin_cat is not None and road_meshes is not None and forecourts:
+        # Canopies and pumps on their pads, off the sidewalks and door walks, before the
+        # props, trees and parked cars, which keep off them (docs/spikes/30 and 38).
+        from saearth.build.glue import forecourtglue as fcglue
+
+        bizfronts.plan_fuel(
+            biz_plan,
+            roofed,
+            road_graph,
+            standin_cat,
+            standin_plan,
+            canopy_models=[
+                m for r in typing.preset.standins if r.cls == "canopy" for m in r.models
+            ],
+            forecourts=forecourts,
+            on_carriage=fcglue.on_carriage_of(road_meshes)[0],
+            keep=fcglue.walk_test(scape),
+        )
+        fuel_planned = True
+    # The map edge (docs/spikes/34): crossings, guards and the keep-outs.
+    edge_plan = None
+    edge_keep: tuple = ()
+    edge_note = "no map edge guards (--no-map-edge)"
+    if opts.map_edge:
+        edge_plan, edge_keep, edge_note = edgeglue.plan(
+            real,
+            graded.lift_m if graded is not None else None,
+            ride,
+            road_graph,
+            rail_build,
+            water,
+            gprops.build_prop_features(
+                cached.prop_data(Path(library) / "cache", frame, extent).raw, frame, extent
+            ),
+            building_set,
+            SPACING,
+            core_origin,
+            forest_fence=not forest.thicket_planned(opts),
+        )
+    progress.stage("props")
+
+    def forecourt_keep():
+        from saearth.build.glue import forecourtglue
+
+        return forecourtglue.keep_edges(forecourts, biz_plan.fuel if biz_plan else ())
+
+    def forecourt_obstacles():
+        from saearth.build.glue import forecourtglue
+
+        return forecourtglue.obstacles(forecourts, biz_plan.fuel if biz_plan else ())
+
+    prop_plan = None
+    prop_features = None
+    prop_note = "no props"
+    if opts.props:
+        # After roads, water and buildings, on the final grid (before the datum).
+        prop_plan, prop_features, prop_note = build_props(
+            frame,
+            extent,
+            library,
+            install,
+            road_graph,
+            building_set,
+            water_bodies,
+            real,
+            keep_out=tuple(air_keep)
+            + (rail_build.keep if rail_build is not None else ())
+            + services.spray_keep_edges(spray_placed)
+            + streetglue.keep_edges(scape)
+            + forecourt_keep()
+            + edge_keep,
+            rules=gprops.PropRules(forest_reach_m=forest.EDGE_REACH_M)
+            if opts.stands and opts.textures
+            else None,
+            region=gprops.REGIONS.get(biome.name, gprops.TEMPERATE),
+        )
+        # Single props removed by hand (layer props, docs/spikes/60).
+        gone_props = deleted_features(map_edits, "props")
+        if prop_plan is not None and gone_props:
+            kept = tuple(p for p in prop_plan.placements if p.id not in gone_props)
+            prop_note += f"; {len(prop_plan.placements) - len(kept)} props removed by hand"
+            prop_plan = dataclasses.replace(prop_plan, placements=kept)
+    if prop_features is None and (opts.zones or opts.parked):
+        # Zones and parking need the land use and car parks even without --props.
+        prop_features = gprops.build_prop_features(
+            cached.prop_data(Path(library) / "cache", frame, extent).raw,
+            frame,
+            extent,
+        )
+    # The core's satellite land cover, only where OSM maps no land use; one layer for
+    # every reader (forest stands here, field looks later; docs/spikes/55).
+    land_layer = None
+    land_note = "land cover off (--no-land-cover)"
+    if opts.land_cover and prop_features is not None:
+        land_layer, land_note = forest.land_cover_layer(
+            Path(library) / "cache", frame, prop_features, coords.CORE_HALF_M
+        )
+    progress.stage("zones")
+    zone_plan = None
+    zone_note = "no zones"
+    if opts.zones:
+        zone_plan, zone_note = mapextras.build_zone_plan(
+            frame, extent, library, prop_features, water_bodies
+        )
+    parking_plan = None
+    parked_note = "no parked vehicles"
+    if opts.parked:
+        parking_plan, parked_note = mapextras.build_parking(
+            install,
+            farmglue.farm_sites(sites, building_set, farm_layout, log),
+            prop_features,
+            prop_plan,
+            road_graph,
+            building_set,
+            water_bodies,
+            extra_obstacles=(railway.obstacles(rail_build) if rail_build is not None else [])
+            + services.spray_obstacles(spray_placed)
+            + streetglue.keep_obstacles(scape)
+            + forecourt_obstacles(),
+        )
+    progress.stage("kit")
+    kit_plan = kit_space = None
+    if opts.kit and prop_plan is not None and road_graph is not None:
+        # Poles, bins, yard clutter, mapped small things and fences (docs/spikes/33).
+        kit_plan, kit_space, kit_style, kit_note = kitglue.build(
+            frame,
+            extent,
+            library,
+            install,
+            opts.building_preset,
+            road_graph,
+            building_set,
+            typing.fronts if opts.buildings and typing is not None else None,
+            water_bodies,
+            real,
+            keep_out=tuple(air_keep)
+            + (rail_build.keep if rail_build is not None else ())
+            + services.spray_keep_edges(spray_placed)
+            + streetglue.keep_edges(scape)
+            + forecourt_keep()
+            + edge_keep,
+            scape=scape,
+            prop_plan=prop_plan,
+            prop_features=prop_features,
+            parking_plan=parking_plan,
+            edits=map_edits,
+            fields=farmglue.edges(farm_layout, farm_features, farm_layer, map_edits),
+        )
+        log.note(kit_note)
+        if opts.textures:
+            scape, kit_fence_note = kitglue.fences(kit_plan, kit_style, real, scape)
+            log.note(kit_fence_note)
+    road_sign_plan = road_sign_rules = None
+    road_sign_warn: dict[str, Any] = {}
+    if kit_space is not None and (opts.road_signs or opts.street_names or opts.sign_text):
+        # Road signs and street names on the kit's keep-out space (docs/spikes/35).
+        road_sign_plan, road_sign_rules, road_sign_note, road_sign_warn = roadsignglue.plan(
+            opts,
+            frame,
+            extent,
+            library,
+            install,
+            road_graph,
+            kit_space,
+            prop_features=prop_features,
+            prop_plan=prop_plan,
+            rail_build=rail_build,
+            buildings=built,
+        )
+        log.note(road_sign_note)
+    if edge_plan is not None:
+        # The edge's wall, apron and fences join the structures (docs/spikes/34).
+        structures = edgeglue.structures(
+            structures,
+            edge_plan,
+            real,
+            SPACING,
+            core_origin,
+            ride,
+            graded.lift_m if graded is not None else None,
+            fences=opts.textures,
+        )
+    progress.stage("ground")
+    ring_real = None
+    if opts.ring_km > 0:
+        ring_half = opts.ring_km * 1000.0
+        ring_extent = (-ring_half, ring_half)
+        ring_dem = cached.elevation(Path(library) / "cache", frame, ring_extent, "ring_elevation")
+        ring_real = sample_heights(frame, ring_dem, ring_extent, RING_SPACING)
+    # The datum rule from the design: lowest ring terrain minus 20 m (no coast here).
+    lowest = float(real.min()) if ring_real is None else float(min(real.min(), ring_real.min()))
+    datum = lowest - DATUM_MARGIN
+    heights = real - datum
+    colours = shade_colours(heights)
+    if prop_features is not None:
+        weight = gprops.forest_weight(
+            prop_features,
+            (-coords.CORE_HALF_M, -coords.CORE_HALF_M),
+            SPACING,
+            heights.shape,
+        )[..., None]
+        tinted = colours.astype(np.float64) * np.array(CANOPY_TINT)
+        colours = np.clip(colours * (1 - weight) + tinted * weight, 0, 255).astype(np.uint8)
+    if water is not None:
+        colours[water.bed] = (np.array(RIVER_BED) * BRIGHTNESS).astype(np.uint8)
+    rail_lines = []
+    bed_meshes = None
+    if rail_build is not None:
+        from saearth.generate import railbed
+
+        rail_beds = railbed.drape_beds(
+            railway.game_beds(rail_build, datum), heights, SPACING, core_origin
+        )
+        rail_lines = [
+            (np.asarray(b.points)[:, :2], b.width_m / 2.0) for b in rail_beds if len(b.points) > 1
+        ]
+        bed_meshes = railbed.bed_meshes(
+            rail_beds,
+            gaps=railbed.crossing_gaps(
+                rail_build.plan.crossings, {e.id: e.width_m for e in road_graph.edges}
+            ),
+        )
+        rail_build.note += (
+            f"; drawn beds: {bed_meshes.beds} beds, {bed_meshes.track_length_m:.0f} m of track, "
+            f"{bed_meshes.triangles} triangles in {len(bed_meshes.track)} tiles; "
+            f"disused lines: {bed_meshes.old_beds} beds, {bed_meshes.old_length_m:.0f} m, "
+            f"{bed_meshes.old_triangles} triangles; "
+            + railway.fit_note(heights, rail_build, datum, SPACING)
+        )
+    surface_grid = None
+    surface_note = "no surfaces (all faces DEFAULT)"
+    street_paved = tuple(gair.paved_rings(air_surface) if air_surface is not None else ()) + (
+        () if scape is None else tuple(scape.paved_rings)
+    )
+    if opts.surfaces:
+        surface_grid, surface_note = groundcover.surface_grid(
+            heights,
+            SPACING,
+            prop_features,
+            road_graph,
+            building_set,
+            water,
+            install,
+            paved_rings=street_paved,
+            yards=opts.textures,
+            rail_lines=rail_lines,
+            walk_lines=() if scape is None else scape.walk_lines,
+            fields=farmglue.cells(farm_layout, heights.shape, SPACING, farm_layer),
+            biome=biome,
+        )
+    # The 256 plant slots, slivers and clutter surfaces (docs/spikes/31).
+    plant_budget = None
+    if surface_grid is not None and opts.plant_budget:
+        plant_budget = plantbudget.apply_budget(
+            surface_grid.sa_ids(), SPACING, clutter=opts.procobj
+        )
+        surface_note += "; " + plant_budget.note()
+    tex = None
+    tex_note = "no textures (vertex colour only)"
+    if opts.textures:
+        tex = texturing.prepare(
+            install,
+            heights,
+            SPACING,
+            core_origin,
+            SUN,
+            prop_features,
+            road_graph,
+            building_set,
+            water,
+            surface_grid,
+            road_meshes,
+            paved_rings=street_paved,
+            rail_lines=rail_lines,
+            structure_looks=(() if structures is None else tuple(structures.looks.values()))
+            + (() if scape is None else tuple(scape.structures.looks.values())),
+            ground_look=biome.ground_look_table(fields=farm_layout is not None),
+            fields=farmglue.cells(farm_layout, heights.shape, SPACING, farm_layer),
+        )
+        tex_note = tex.note
+        if facade_plan is not None:
+            # Facade and roof textures join the map's one TXD.
+            tex.textures.extend(facade_plan.textures)
+            tex_note += f"; {len(facade_plan.textures)} building textures"
+        lod_full = texturing.lod_colours(tex, opts.lod_stride, BRIGHTNESS)
+        lots = None
+        if prop_features is not None and "paved" in tex.looks.names:
+            from saearth.generate.paved import paved_area_meshes
+
+            lots = paved_area_meshes(
+                [(a.id, a.rings) for a in prop_features.areas_of("parking")],
+                heights,
+                SPACING,
+                core_origin,
+                uv_m=tex.looks.periods[tex.looks.index("paved")],
+            )
+            tex_note += (
+                f"; car parks draped: {lots.areas} areas, {lots.triangles} triangles, "
+                f"{len(lots.skipped)} skipped"
+            )
+    progress.stage("forest")
+    stands = stand_kit = None
+    stand_note = "no forest stands"
+    stand_stats = {"trees": 0, "dropped": 0, "boxes": 0, "tiles": 0}
+    if opts.stands and tex is not None and prop_plan is not None and prop_features is not None:
+        # Mapped woods filled with trees inside the tiles (docs/spikes/24-forest-stands.md).
+        stand_style = forest.load_style(opts.building_preset, opts.stand_spacing, opts.stand_cards)
+        stand_style = farmglue.woods_style(stand_style, biome)
+        tree_textures, tree_names = forest.textures(install, stand_style)
+        tex.textures.extend(tree_textures)
+        bank_lines = []
+        if bank_grade is not None:
+            st_style = load_street_style(opts.building_preset)
+            reach = st_style.bank_crest_m / 2 + st_style.bank_slope * st_style.bank_height_m
+            bank_lines = [(pts, reach) for pts, _ in bank_grade.crests.values()]
+        land_areas = ()
+        if land_layer is not None:
+            land_areas, more = forest.land_cover_areas(
+                land_layer,
+                stand_style,
+                building_set.buildings if building_set is not None else (),
+                prop_features.areas_of(*stand_style.areas),
+            )
+            land_note += "; " + more
+        stands, stand_kit, stand_note = forest.plan(
+            stand_style,
+            tree_names,
+            heights,
+            SPACING,
+            prop_features,
+            roadsignglue.for_stands(
+                prop_plan if kit_plan is None else kitglue.for_stands(prop_plan, kit_plan),
+                road_sign_plan,
+            ),
+            road_graph,
+            building_set,
+            water_bodies,
+            keep_out=tuple(air_keep)
+            + (rail_build.keep if rail_build is not None else ())
+            + services.spray_keep_edges(spray_placed)
+            + streetglue.keep_edges(scape)
+            + forecourt_keep()
+            + edge_keep,
+            bank_lines=bank_lines,
+            surface_grid=surface_grid,
+            edge_plan=edge_plan if opts.edge_thicket else None,
+            extra_areas=land_areas,
+        )
+        stand_note = land_note + "; " + stand_note
+        if kit_plan is not None and kit_plan.field_trees:
+            stands, field_tree_note = farmglue.field_stands(
+                kit_plan.field_trees, biome, stand_style, stands, heights, SPACING
+            )
+            stand_note += "; " + field_tree_note
+    crowns = None
+    canopy_note = "no tree stand-ins"
+    crown_shared = crown_prelit = None
+    if opts.tree_lods and stands is not None:
+        crowns, canopy_note = forest.crowns(stands, stand_kit, prop_plan)
+        crown_shared, crown_prelit, crown_note = forest.crown_look(
+            stands, stand_kit, tree_textures, tree_names
+        )
+        canopy_note += "; " + crown_note
+    elif opts.tree_lods and prop_features is not None:
+        crowns, canopy_note = groundcover.canopy_points(
+            prop_features, prop_plan, heights, SPACING, surface_grid
+        )
+
+    lod_img = None
+    if opts.lod_look and tex is not None:
+        # Textured stand-ins: one picture of the core from the layers (docs/spikes/27).
+        lod_img = lodtex.picture(
+            tex,
+            road_graph,
+            building_set,
+            building_meshes.colours
+            if building_meshes is not None and building_meshes.textured
+            else None,
+            [a.rings for a in prop_features.areas_of("parking")]
+            if prop_features is not None
+            else [],
+            rail_lines,
+        )
+    progress.stage("tiles")
+    maps = out / MAP_DIR
+    maps.mkdir(parents=True)
+    models = out / "models"
+    models.mkdir()
+
+    ide_lines = ["objs"]
+    col = Col()
+    col.models = []
+    tile_count = coords.TILE_COUNT
+    lod_heights = heights - opts.lod_sink
+    # With --lod-count N only the N tiles nearest the map centre get a stand-in.
+    centre_tile = coords.tile_index(0.0, 0.0)
+    by_distance = sorted(
+        range(tile_count),
+        key=lambda i: (
+            abs(coords.tile_col_row(i)[0] - coords.tile_col_row(centre_tile)[0])
+            + abs(coords.tile_col_row(i)[1] - coords.tile_col_row(centre_tile)[1]),
+            i,
+        ),
+    )
+    if opts.lod_tiles:
+        by_distance = [int(value) for value in opts.lod_tiles.split(",")]
+    if opts.lod_far:
+        by_distance.reverse()
+    lod_tiles = set(by_distance[: opts.lod_count])
+    largest = {"model": (0, 0, -1), "collision": (0, 0, -1, 0), "stand-in": (0, 0, -1)}
+    zero_area_faces = 0
+    tile_records: list[dict[str, Any]] = []
+    # Night colours and lights of the map's own models (docs/spikes/31).
+    night_rules = nightlook.NightRules(
+        texture_kind=nightlook.facade_kinds(
+            facade_plan.looks if facade_plan is not None else None, biz_textures
+        ),
+        atlas=atlas_plan,
+    )
+    night_stats: dict[str, int] = {"models": 0, "night": 0, "lights": 0}
+
+    def night_extras(mesh, kind: str, lights: bool):  # type: ignore[no-untyped-def]
+        """(night colours or None, effects) of a model by the rules of
+        ``saearth.generate.nightlook``."""
+        arr = gmodels.as_arrays(mesh)
+        night_stats["models"] += 1
+        night = nightlook.night_colours(arr, night_rules, kind) if opts.night_colours else None
+        effects = nightlook.lights_for(arr, night_rules, kind) if (opts.lights and lights) else []
+        night_stats["night"] += int(night is not None)
+        night_stats["lights"] += len(effects)
+        return night, effects
+
+    model_notes: list[str] = []
+    distances = {
+        "ground": (opts.tile_distance, opts.lod_distance),
+        "street": (opts.street_distance, 0.0),
+        "forest": (opts.forest_distance, opts.forest_lod_distance),
+    }
+    lod_prefix = {"ground": "LODsae", "forest": "LODsaf"}
+
+    flat_stats = {"removed": 0, "before": 0, "after": 0, "seconds": 0.0}
+
+    def flat_ground(arr: MeshArrays) -> MeshArrays:
+        """The ground model with the flat interior vertices of its ground and road
+        surfaces removed (drawn only; ``generate._flatten``)."""
+        if not opts.flatten:
+            return arr
+        t0 = time.time()
+        names = [m.texture or "" for m in arr.materials]
+        ok = np.array([n.startswith(("sae_g_", "sae_r_")) for n in names], dtype=bool)
+        tri, mats, removed = gflatten.flatten(
+            arr.positions,
+            arr.triangles,
+            arr.face_materials,
+            arr.uvs,
+            arr.colors,
+            ok[arr.face_materials],
+        )
+        flat_stats["removed"] += removed
+        flat_stats["before"] += arr.triangle_count
+        flat_stats["after"] += len(tri)
+        flat_stats["seconds"] += time.time() - t0
+        if removed == 0:
+            return arr
+        return weld(
+            MeshArrays(
+                positions=arr.positions,
+                triangles=tri,
+                face_materials=mats,
+                materials=arr.materials,
+                uvs=arr.uvs,
+                colors=arr.colors,
+                normals=arr.normals,
+            )
+        )
+
+    def lod_textured(mesh: TriMesh, ground_tris: int, index: int) -> MeshArrays:
+        """The stand-in welded; with the stand-in picture its ground (grid, skirts,
+        decks: the first ``ground_tris`` triangles) on the tile's square of it, the rest
+        (building masses, crowns) in their own colours."""
+        arr = gmodels.as_arrays(mesh)
+        if lod_img is None:
+            return weld(arr)
+        first = np.arange(arr.triangle_count) < ground_tris
+        ground_part = gmodels.select_triangles(arr, first)
+        rest = gmodels.select_triangles(arr, ~first)
+        assert ground_part is not None
+        textured = lodtex.textured_ground(
+            TriMesh(
+                positions=[tuple(p) for p in ground_part.positions.tolist()],
+                triangles=[tuple(t) for t in ground_part.triangles.tolist()],
+            ),
+            index,
+        )
+        if rest is not None:
+            # Untextured pieces (crowns of street trees) join the building masses'
+            # material on its plain point: one material less to draw (docs/spikes/28).
+            rest = lodtex.plain_on_bays(rest)
+        return weld(textured if rest is None else join_arrays([textured, rest]))
+
+    def features_at(x: float, y: float) -> list[str]:
+        """Building footprints within 5 m of a point (for the collision guard)."""
+        out = []
+        for b in built:
+            ring = np.asarray(b.outer, dtype=np.float64)
+            if (ring[:, 0].min() - 5 <= x <= ring[:, 0].max() + 5) and (
+                ring[:, 1].min() - 5 <= y <= ring[:, 1].max() + 5
+            ):
+                out.append(str(b.id) + (f" ({b.osm_ref})" if getattr(b, "osm_ref", None) else ""))
+        return out
+
+    def write_part(part: gmodels.ModelPart) -> dict[str, Any]:
+        """Write one model of a tile (drawn mesh, collision entry, stand-in and its
+        bounds entry); the ids are given later (``saearth.build.ids``)."""
+        nonlocal zero_area_faces
+        pname = part.name + part.part
+        atlasglue.check_unatlased(part.mesh, atlas_plan, pname)
+        night, effects = night_extras(part.mesh, part.kind, part.kind == "ground")
+        write_dff(
+            part.mesh,
+            models / f"{pname}.dff",
+            model_name=pname,
+            ambient=0.0,
+            diffuse=0.0,
+            night_colors=night,
+            effects=effects,
+        )
+        cmesh = part.collision.to_trimesh()
+        if cmesh is not None:
+            colfit.check_part(cmesh.positions, part.origin, pname, features_at)
+        # The collision box covers everything the model draws (big buildings reach past
+        # the tile; docs/spikes/22-junction-mouths.md).
+        col_model = build_col_model(
+            cmesh,
+            model_name=pname,
+            materials=[int(v) for v in part.collision.materials] if cmesh is not None else None,
+            cover=forest.bounds_corners(part.mesh),
+            boxes=part.collision.boxes,
+        )
+        col.models.append(col_model)
+        if cmesh is not None:
+            # Zero-area faces are left out by the writer (each would be an invisible wall).
+            zero_area_faces += cmesh.triangle_count - len(col_model.faces)
+        lo_c, hi_c = col_model.bounds.min, col_model.bounds.max
+        record: dict[str, Any] = {
+            "name": pname,
+            "kind": part.kind,
+            "tile": part.tile,
+            "origin": part.origin,
+            "txd": part.txd,
+            "distance": distances[part.kind][0],
+            "lod": None,
+            "vertices": part.mesh.vertex_count,
+            "triangles": part.mesh.triangle_count,
+            "cells": gmodels.cells_touched(
+                (lo_c[0] + part.origin[0], lo_c[1] + part.origin[1]),
+                (hi_c[0] + part.origin[0], hi_c[1] + part.origin[1]),
+            ),
+        }
+        key = part.kind
+        largest.setdefault(f"{key} model", (0, 0, ""))
+        largest[f"{key} model"] = max(
+            largest[f"{key} model"], (part.mesh.vertex_count, part.mesh.triangle_count, pname)
+        )
+        if part.kind == "ground" and building_meshes is not None:
+            one = Col()
+            one.models = [col_model]
+            entry = (len(col_model.vertices), len(col_model.faces), part.tile, len(one.to_bytes()))
+            largest["collision"] = max(largest["collision"], entry)
+            largest["model"] = max(
+                largest["model"], (part.mesh.vertex_count, part.mesh.triangle_count, part.tile)
+            )
+        if part.lod is not None:
+            lod_name = f"{lod_prefix[part.kind]}{part.tile:03d}{part.part}"
+            reach = None
+            if opts.lod_inset > 0:
+                reach = max(
+                    coords.CORE_HALF_M
+                    - opts.lod_inset
+                    - max(abs(part.origin[0]), abs(part.origin[1])),
+                    1.0,
+                )
+            lod_night, _ = night_extras(part.lod, "standin", False)
+            write_dff(
+                part.lod,
+                models / f"{lod_name}.dff",
+                model_name=lod_name,
+                ambient=0.0,
+                diffuse=0.0,
+                max_bounding_radius=reach,
+                night_colors=lod_night,
+            )
+            if opts.lod_col:
+                col.models.append(bounds_only(lod_name, part.lod, part.origin, opts.lod_inset))
+            record["lod"] = lod_name
+            record["lod_txd"] = part.lod_txd
+            record["lod_distance"] = distances[part.kind][1]
+            record["lod_vertices"] = part.lod.vertex_count
+            largest.setdefault(f"{key} stand-in", (0, 0, ""))
+            largest[f"{key} stand-in"] = max(
+                largest[f"{key} stand-in"],
+                (part.lod.vertex_count, part.lod.triangle_count, lod_name),
+            )
+            if part.kind == "ground" and building_meshes is not None:
+                largest["stand-in"] = max(
+                    largest["stand-in"],
+                    (part.lod.vertex_count, part.lod.triangle_count, part.tile),
+                )
+        return record
+
+    # Collision that reaches past its tile model's COL3 range (a building 400 m long,
+    # a long structure) moves, cut into pieces, to the tiles it lies in (docs/spikes/59).
+    col_moved = 0
+    if building_meshes is not None and building_meshes.collision:
+        fitted_b, moved_b = colfit.refit_building_tiles(building_meshes.collision)
+        if moved_b:
+            building_meshes = dataclasses.replace(building_meshes, collision=fitted_b)
+        col_moved += moved_b
+    if structures is not None and structures.collision:
+        fitted_s, moved_s = colfit.refit_collision_tiles(structures.collision)
+        if moved_s:
+            structures = dataclasses.replace(structures, collision=fitted_s)
+        col_moved += moved_s
+    if scape is not None and scape.structures.collision:
+        fitted_w, moved_w = colfit.refit_collision_tiles(scape.structures.collision)
+        if moved_w:
+            scape = dataclasses.replace(
+                scape, structures=dataclasses.replace(scape.structures, collision=fitted_w)
+            )
+        col_moved += moved_w
+    log.note(f"collision refit: {col_moved} triangles moved to the tile they lie in")
+
+    for index in range(tile_count):
+        if index % TILE_CHECK_EVERY == 0:
+            progress.within(index, tile_count, f"tile {index} of {tile_count}")
+        tile_col, tile_row = coords.tile_col_row(index)
+        bounds = coords.tile_bounds(index)
+        row0 = tile_row * STEPS
+        col0 = tile_col * STEPS
+        patch = heights[row0 : row0 + STEPS + 1, col0 : col0 + STEPS + 1]
+        origin = (
+            (bounds.min_x + bounds.max_x) / 2,
+            (bounds.min_y + bounds.max_y) / 2,
+            float((patch.min() + patch.max()) / 2),
+        )
+        name = f"sae_t{index:03d}"
+        lod_name = f"LODsae{index:03d}"
+        mesh = grid_mesh(heights, colours, row0, col0, 1, origin)
+        visual = None
+        if tex is not None:
+            visual = [
+                texturing.ground_mesh(tex, heights, SPACING, core_origin, row0, col0, STEPS, origin)
+            ]
+        road_parts = []
+        if road_meshes is not None:
+            road_parts = [
+                part[index] for part in (road_meshes.tiles, road_meshes.decks) if index in part
+            ]
+        if air_meshes is not None and index in air_meshes.tiles:
+            # Paved airfield: drawn and collided like a road surface (grey: ROAD).
+            road_parts.append(air_meshes.tiles[index])
+        air_part = air_meshes.tiles.get(index) if air_meshes is not None else None
+        for road_part in road_parts:
+            if visual is not None:
+                visual.append(
+                    texturing.road_mesh(
+                        tex,
+                        road_part,
+                        (origin[0], origin[1], origin[2] + datum),
+                        airfield=road_part is air_part,
+                    )
+                )
+            # Road surface (with skirts) and bridge decks join the tile's own model and
+            # collision: no extra objects.
+            fields = road_part.trimesh_fields((origin[0], origin[1], origin[2] + datum))
+            road = TriMesh(
+                positions=fields["positions"],
+                triangles=fields["triangles"],
+                colors=[
+                    (int(r * BRIGHTNESS), int(g * BRIGHTNESS), int(b * BRIGHTNESS), a)
+                    for r, g, b, a in fields["colors"]
+                ],
+            )
+            mesh = merge_meshes([mesh, road])
+        if visual is not None and lots is not None and index in lots.tiles:
+            visual.append(texturing.area_mesh(tex, lots.tiles[index], origin, "paved"))
+        if visual is not None and bed_meshes is not None:
+            # Drawn only: the graded ground under the bed is the collision.
+            for bed_tiles, bed_look in (
+                (bed_meshes.ballast, "ballast"),
+                (bed_meshes.track, "track"),
+            ):
+                if index in bed_tiles:
+                    visual.append(texturing.area_mesh(tex, bed_tiles[index], origin, bed_look))
+            for bed_tiles, bed_look in (
+                (bed_meshes.old_ballast, railbed.OLD_BALLAST_LOOK),
+                (bed_meshes.old_track, "track"),
+            ):
+                if index in bed_tiles:
+                    visual.append(
+                        texturing.area_mesh(
+                            tex, bed_tiles[index], origin, bed_look, own_colours=True
+                        )
+                    )
+        lod_mesh = grid_mesh(
+            lod_heights,
+            lod_full if tex is not None else colours,
+            row0,
+            col0,
+            opts.lod_stride,
+            origin,
+        )
+        if opts.skirts > 0:
+            lod_mesh = merge_meshes(
+                [
+                    lod_mesh,
+                    skirt_mesh(
+                        lod_heights,
+                        lod_full if tex is not None else colours,
+                        row0,
+                        col0,
+                        opts.lod_stride,
+                        origin,
+                        opts.skirts,
+                    ),
+                ]
+            )
+            if visual is not None:
+                visual.append(skirt_mesh(heights, None, row0, col0, 1, origin, opts.skirts, tex))
+        lod_ground_tris = lod_mesh.triangle_count
+        if lod_img is not None and road_meshes is not None and index in road_meshes.decks:
+            # Bridge decks stand in the stand-in too (they draw as road in its picture).
+            fields = road_meshes.decks[index].trimesh_fields(
+                (origin[0], origin[1], origin[2] + datum)
+            )
+            lod_mesh = merge_meshes(
+                [
+                    lod_mesh,
+                    TriMesh(
+                        positions=fields["positions"],
+                        triangles=fields["triangles"],
+                        colors=[(128, 128, 128, 255)] * len(fields["positions"]),
+                    ),
+                ]
+            )
+            lod_ground_tris = lod_mesh.triangle_count
+        if lod_img is not None and structures is not None and index in structures.tiles:
+            # Piers, parapets and girders as they are built, on the stand-in's plain
+            # wall point (docs/spikes/28).
+            bridge_lod = texturing.stand_in_structures(
+                structures,
+                structures.tiles[index],
+                (origin[0], origin[1], origin[2] + datum),
+                BRIGHTNESS,
+            )
+            if bridge_lod is not None:
+                lod_mesh = merge_meshes([lod_mesh, lodtex.stand_in_masses(bridge_lod, plain=True)])
+        # Trees of the tile: a forest model of their own (docs/spikes/27).
+        tile_trees = None
+        if stands is not None:
+            tile_trees = stand_kit.tile(stands, index, origin, 1 << 30)
+            stand_stats["trees"] += tile_trees.trees
+            stand_stats["boxes"] += len(tile_trees.boxes)
+            stand_stats["tiles"] += int(tile_trees.trees > 0)
+        crown_mesh = None
+        tile_points = crowns
+        if (
+            crowns is not None
+            and opts.lod_look
+            and tile_trees is not None
+            and tile_trees.mesh is not None
+        ):
+            # The forest stand-in's crowns at the trees' own places (docs/spikes/27),
+            # lumpy tree tops in the trees' own colour and light (docs/spikes/28).
+            tile_points = forest.tile_crowns(stands, stand_kit, index)
+            tile_colours = (
+                forest.tile_crown_colours(stands, index, crown_prelit)
+                if crown_prelit is not None and tile_points is not None
+                else None
+            )
+        else:
+            tile_colours = None
+        if tile_points is not None:
+            crown_mesh = groundcover.lod_canopy(
+                tile_points,
+                lod_heights,
+                SPACING,
+                opts.lod_stride,
+                index,
+                origin,
+                BRIGHTNESS,
+                shape="lumpy"
+                if tile_colours is not None
+                else ("round" if opts.round_crowns else "cone"),
+                colour=forest.CROWN_COLOUR if stands is not None else None,
+                crown_colors=tile_colours,
+            )
+            if crown_mesh is not None and (tile_trees is None or tile_trees.mesh is None):
+                # No forest model here (stock trees only): the crowns stay in the tile's
+                # own stand-in.
+                lod_mesh = merge_meshes([lod_mesh, crown_mesh])
+                crown_mesh = None
+        col_mesh = mesh
+        struct_mats = []
+        shift = (origin[0], origin[1], origin[2] + datum)
+        if structures is not None:
+            # Bridge and roadside structures: drawn and collided from separate meshes
+            # (double-sided guardrails draw both faces, collide with one).
+            if index in structures.tiles:
+                part = texturing.structure_mesh(
+                    tex, structures, structures.tiles[index], shift, BRIGHTNESS
+                )
+                if visual is not None:
+                    visual.append(part)
+                else:
+                    mesh = merge_meshes([mesh, part])
+            if index in structures.collision:
+                cpart = structures.collision[index]
+                col_mesh = merge_meshes([col_mesh, texturing.structure_collision(cpart, shift)])
+                struct_mats = [gsurfaces.sa_id(gsurfaces.Surface(int(v))) for v in cpart.surfaces]
+        street_mesh = None
+        street_col = gmodels.Collision.empty()
+        if scape is not None:
+            # Walks, steps, sidewalks and kerbs (docs/spikes/23-streetscape-ground.md):
+            # a model of their own with their collision (docs/spikes/27).
+            sst = scape.structures
+            if index in sst.tiles:
+                street_mesh = texturing.structure_mesh(
+                    tex, sst, sst.tiles[index], shift, BRIGHTNESS
+                )
+            if index in sst.collision:
+                cpart = sst.collision[index]
+                street_col = gmodels.Collision.from_trimesh(
+                    texturing.structure_collision(cpart, shift),
+                    [gsurfaces.sa_id(gsurfaces.Surface(int(v))) for v in cpart.surfaces],
+                )
+            if street_mesh is None and street_col.face_count:
+                # Collision with nothing drawn stays with the ground.
+                col_mesh = merge_meshes([col_mesh, street_col.to_trimesh()])
+                struct_mats = struct_mats + [int(v) for v in street_col.materials]
+                street_col = gmodels.Collision.empty()
+        if visual is not None:
+            mesh = merge_textured(visual)
+        col_materials = None
+        if surface_grid is not None:
+            col_materials = (
+                groundcover.col_materials(
+                    plant_budget if plant_budget is not None else surface_grid,
+                    row0,
+                    col0,
+                    STEPS,
+                    road_parts,
+                    road_meshes,
+                    index,
+                    slivers=plant_budget is not None,
+                )
+                + struct_mats
+            )
+        if building_meshes is not None:
+            # Buildings join the tile's ground model, collision and stand-in.
+            if index in building_meshes.tiles:
+                if building_meshes.textured:
+                    part = facades.building_part(
+                        building_meshes.tiles[index],
+                        shift,
+                        building_meshes,
+                        facade_plan.looks,
+                    )
+                    part = atlasglue.apply(part, atlas_plan)
+                else:
+                    part = building_part(building_meshes.tiles[index], shift)
+                if tex is not None:
+                    mesh = merge_textured([mesh, part])
+                else:
+                    mesh = merge_meshes([mesh, part])
+            if tex is not None and index in biz_parts:
+                # Business fronts: fascia boards and awnings (docs/spikes/26).
+                mesh = merge_textured(
+                    [
+                        mesh,
+                        atlasglue.apply(bizfronts.faces_mesh(biz_parts[index], shift), atlas_plan),
+                    ]
+                )
+            if tex is not None and index in sign_parts:
+                # Name signs: the tile's own atlas (a TXD whose parent is the map's).
+                mesh = merge_textured([mesh, bizfronts.faces_mesh(sign_parts[index], shift)])
+            if index in building_meshes.collision:
+                col_mesh = merge_meshes(
+                    [col_mesh, building_part(building_meshes.collision[index], shift)]
+                )
+            if index in building_meshes.lod:
+                lod_part = building_part(building_meshes.lod[index], shift)
+                if lod_img is not None:
+                    # Walls with a window per bay and storey (docs/spikes/28).
+                    lod_part = lodtex.stand_in_masses(lod_part)
+                lod_mesh = merge_meshes([lod_mesh, lod_part])
+        tile_txd = texturing.TXD_NAME if tex is not None else STOCK_TXD
+        if tex is not None and index in sign_parts:
+            tile_txd = f"saes{index}"
+        want_lod = not (opts.no_lod or (opts.lod_count and index not in lod_tiles))
+        x0, y0, x1, y1 = bounds.min_x, bounds.min_y, bounds.max_x, bounds.max_y
+        planned = [
+            gmodels.ModelPart(
+                name=name,
+                kind="ground",
+                tile=index,
+                origin=origin,
+                mesh=flat_ground(weld(mesh)),
+                collision=gmodels.Collision.from_trimesh(
+                    col_mesh, groundcover.pad_building(col_materials, col_mesh)
+                ),
+                lod=(lod_textured(lod_mesh, lod_ground_tris, index) if want_lod else None),
+                bounds=(x0, y0, x1, y1),
+                txd=tile_txd,
+                lod_txd=lodtex.TXD_NAME if lod_img is not None else STOCK_TXD,
+            )
+        ]
+        if street_mesh is not None:
+            planned.append(
+                gmodels.ModelPart(
+                    name=f"sae_s{index:03d}",
+                    kind="street",
+                    tile=index,
+                    origin=origin,
+                    mesh=weld(street_mesh),
+                    collision=street_col,
+                    lod=None,
+                    bounds=(x0, y0, x1, y1),
+                    txd=texturing.TXD_NAME if tex is not None else STOCK_TXD,
+                )
+            )
+        if tile_trees is not None and tile_trees.mesh is not None:
+            planned.append(
+                gmodels.ModelPart(
+                    name=f"sae_f{index:03d}",
+                    kind="forest",
+                    tile=index,
+                    origin=origin,
+                    mesh=weld(tile_trees.mesh),
+                    collision=gmodels.Collision(
+                        np.zeros((0, 3)),
+                        np.zeros((0, 3), dtype=np.int64),
+                        np.zeros(0, dtype=np.int64),
+                        tuple(tile_trees.boxes),
+                    ),
+                    lod=(
+                        weld(
+                            lodtex.textured_crowns(crown_mesh)
+                            if lod_img is not None
+                            else crown_mesh
+                        )
+                        if (crown_mesh is not None and want_lod)
+                        else None
+                    ),
+                    bounds=(x0, y0, x1, y1),
+                    txd=texturing.TXD_NAME,
+                    lod_txd=lodtex.TXD_NAME if lod_img is not None else STOCK_TXD,
+                )
+            )
+        for whole in planned:
+            for part in gmodels.split_to_limit(whole):
+                model_notes.extend(part.notes)
+                tile_records.append(write_part(part))
+    progress.stage("ring")
+    ring_note = "no ring"
+    ring_insts: list[IplInst] = []
+    far_textures: list[Any] = []
+    if ring_real is not None and opts.far_land:
+        # The far land: no hole, rims under the finer ground, the far forest
+        # (docs/spikes/31-night-ground-ring.md).
+        ring_note, ring_insts, far_records, far_textures = farland.emit(
+            farland.build(
+                ring_heights=ring_real - datum,
+                ring_colours=(
+                    shade_colours(
+                        ring_real - datum,
+                        RING_SPACING,
+                        texturing.ring_bases(tex).get("field", FIELD),
+                        texturing.ring_bases(tex).get("rock", ROCK),
+                    )
+                    if tex is not None
+                    else shade_colours(ring_real - datum, RING_SPACING)
+                ),
+                ring_spacing=RING_SPACING,
+                ring_half=opts.ring_km * 1000.0,
+                inner_reach=min(RING_INNER_KM * 1000.0, opts.ring_km * 1000.0),
+                outer_stride=RING_OUTER_STRIDE,
+                heights=heights,
+                spacing=SPACING,
+                lod_sink=opts.lod_sink,
+                floor_colours=(
+                    lod_full
+                    if tex is not None and (4 % opts.lod_stride == 0)
+                    else shade_colours(heights, SPACING)
+                ),
+                prop_features=prop_features,
+                stands=stands,
+                kit=stand_kit,
+                crown_prelit=crown_prelit,
+                crown_shared=crown_shared,
+                textured=lod_img is not None,
+                sun=SUN,
+                forest_on=opts.far_forest and opts.tree_lods,
+                # Real land cover for the ring (docs/spikes/39-ring-land-cover.md).
+                **farland.land_cover_args(
+                    Path(library) / "cache",
+                    frame,
+                    opts,
+                    RING_SPACING,
+                    texturing.ring_bases(tex) if tex is not None else None,
+                ),
+            ),
+            models=models,
+            col=col,
+            ide_lines=ide_lines,
+            first_id=FIRST_ID + 2 * tile_count,
+            txd=lodtex.TXD_NAME if lod_img is not None else STOCK_TXD,
+            night=opts.night_colours,
+        )
+        tile_records.extend(far_records)
+        for line in ring_note[1:]:
+            log.note(line)
+        ring_note = ring_note[0]
+    elif ring_real is not None:
+        ring_heights = ring_real - datum
+        if tex is not None:
+            bases = texturing.ring_bases(tex)
+            ring_colours = shade_colours(
+                ring_heights,
+                RING_SPACING,
+                bases.get("field", FIELD),
+                bases.get("rock", ROCK),
+            )
+        else:
+            ring_colours = shade_colours(ring_heights, RING_SPACING)
+        ring_half = opts.ring_km * 1000.0
+        if opts.tree_lods:
+            ring_heights, ring_colours = groundcover.ring_canopy(
+                ring_heights, ring_colours, RING_SPACING, ring_half, coords.CORE_HALF_M
+            )
+        inner_reach = min(RING_INNER_KM * 1000.0, ring_half)
+        z_origin = float(ring_heights.mean())
+        bands = [("LODsaeringa", 1, coords.CORE_HALF_M, inner_reach, 6.0)]
+        if ring_half > inner_reach:
+            bands.append(("LODsaeringb", RING_OUTER_STRIDE, inner_reach, ring_half, 20.0))
+        ring_id = FIRST_ID + 2 * tile_count
+        for band_name, stride, hole, reach, sink in bands:
+            mesh = band_mesh(
+                ring_heights,
+                ring_colours,
+                ring_half,
+                stride,
+                hole,
+                reach,
+                sink,
+                z_origin,
+            )
+            write_dff(
+                mesh,
+                models / f"{band_name}.dff",
+                model_name=band_name,
+                ambient=0.0,
+                diffuse=0.0,
+            )
+            col.models.append(whole_bounds(band_name, mesh))
+            ide_lines.append(f"{ring_id}, {band_name}, {STOCK_TXD}, 40000, 0")
+            # Placed at the map centre: its bounds surround the box, which is what
+            # makes the game draw it (see docs/spikes/01-scenic-ring.md).
+            ring_insts.append(
+                IplInst(ring_id, band_name, 0, 0.0, 0.0, z_origin, 0.0, 0.0, 0.0, 1.0)
+            )
+            ring_id += 1
+        ring_note = (
+            f"ring to {opts.ring_km:g} km in {len(bands)} objects, "
+            f"ring Z {ring_heights.min():.0f}..{ring_heights.max():.0f}"
+        )
+    progress.stage("models")
+    standin_insts = []
+    if standin_plan is not None and standin_plan.placements:
+        extra_ide, standin_insts = facades.write_standins(
+            standin_plan,
+            standin_cat,
+            install,
+            models,
+            col,
+            FIRST_ID + 2 * tile_count + 10,
+            standin_floors,
+            datum,
+        )
+        ide_lines += extra_ide
+    fuel_insts = []
+    fuel_note = "no fuel canopies"
+    if biz_plan is not None and standin_cat is not None:
+        # Fuel canopies and pumps on the fuel picks' forecourts (docs/spikes/26); planned
+        # with the forecourts when there are any (docs/spikes/30), written here.
+        if not fuel_planned:
+            bizfronts.plan_fuel(
+                biz_plan,
+                built,
+                road_graph,
+                standin_cat,
+                standin_plan,
+                canopy_models=[
+                    m for r in typing.preset.standins if r.cls == "canopy" for m in r.models
+                ],
+            )
+        fuel_note = biz_plan.fuel_note
+
+        def fuel_ground(x, y):
+            o = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+            return float(terrain_height(heights, SPACING, o, np.array([x]), np.array([y]))[0])
+
+        fuel_ide, fuel_insts = bizfronts.write_fuel(
+            biz_plan,
+            standin_cat,
+            install,
+            models,
+            col,
+            FIRST_ID + 2 * tile_count + 60,
+            fuel_ground,
+            datum,
+        )
+        ide_lines += fuel_ide
+    spray_insts, spray_boxes = [], []
+    if spray_placed:
+        spray_ide, spray_insts, spray_boxes = services.write_spray_models(
+            spray_set,
+            spray_cat,
+            install,
+            spray_placed,
+            models,
+            col,
+            FIRST_ID + 2 * tile_count + 40,
+            datum,
+            spray_rule,
+        )
+        ide_lines += spray_ide
+    ide_lines.append("end")
+    if sign_plan is not None and sign_parts and tex is not None:
+        # Each tile with name signs has its own dictionary (the atlas) whose parent is
+        # the map's, so the tile still finds every other texture (IDE txdp).
+        sign_txds, sign_bytes = bizfronts.write_sign_txds(sign_plan, models)
+        ide_lines.append("txdp")
+        ide_lines += [f"{name}, {texturing.TXD_NAME}" for _, name in sorted(sign_txds.items())]
+        ide_lines.append("end")
+        sign_note += f"; {len(sign_txds)} sign TXDs, {sign_bytes / 1e6:.2f} MB"
+        import json
+
+        (out / "signs.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "id": f"sign:{x.building}|{x.place}",
+                        "place": x.place,
+                        "building": x.building,
+                        "shown": x.shown,
+                        "kind": x.kind,
+                        "style": x.style,
+                        "fit": x.fit,
+                        "big": x.big,
+                        "projecting": x.projecting,
+                        "tile": x.tile,
+                        "centre": [round(v, 2) for v in x.board.centre],
+                    }
+                    for x in sign_plan.signs
+                ],
+                ensure_ascii=False,
+                indent=1,
+            ),
+            encoding="utf-8",
+        )
+    # Placed props and kit items with their ids, for the markers list (docs/spikes/60).
+    _write_item_report(out / "props.json", prop_plan.placements if prop_plan else ())
+    _write_item_report(out / "kit.json", kit_plan.placements if kit_plan else ())
+    radar_note = "no radar (stock tiles)"
+    if opts.radar:
+        radar_note = write_radar(
+            models,
+            out,
+            surface_grid,
+            tex,
+            road_graph,
+            building_set,
+            prop_features,
+            air_surface,
+            heights,
+            prop_features_ok=prop_features is not None,
+            rails=railway.radar_lines(rail_build) if rail_build is not None else (),
+            building_colours=building_meshes.colours
+            if building_meshes is not None and building_meshes.textured
+            else None,
+        )
+    if lod_img is not None:
+        lod_bytes = lodtex.write(
+            lod_img,
+            sorted({r["tile"] for r in tile_records if r["lod"] is not None}),
+            models,
+            canopy=crown_shared,
+            extra=far_textures,
+        )
+        tex_note += f"; stand-in pictures {lodtex.TXD_NAME}.txd {lod_bytes / 1e6:.2f} MB"
+    if tex is not None:
+        tex_note += f"; {texturing.TXD_NAME}.txd {texturing.write(tex, models) / 1e6:.2f} MB"
+    progress.stage("files")
+    ipl_names: list[str] = []
+    (maps / "terrain.col").write_bytes(col.to_bytes())
+    edge_audit = None
+    if edge_plan is not None or (opts.water_exits and water is not None):
+        # The perimeter and the water traps on the collision as written (docs/spikes/34).
+        edge_meshes = edgeglue.collision_meshes(col.models, tile_records, datum)
+        if edge_plan is not None:
+            edge_audit = edgeglue.audit(edge_plan, edge_meshes, heights, SPACING, core_origin)
+        if water is not None:
+            traps_after = edgeglue.final_traps(
+                water, heights, datum, SPACING, core_origin, edge_meshes
+            )
+        del edge_meshes
+    if ring_insts:
+        write_ipl(ring_insts, maps / "ring.ipl")
+        ipl_names.append("ring.ipl")
+    if prop_plan is not None:
+        ipl_names += write_props(prop_plan, heights, maps)
+    fence_files: list[str] = []
+    if kit_plan is not None:
+        ipl_names += kitglue.write(kit_plan, heights, maps)
+        # Field fence pieces from a dropped stock IDE: copied, defined early (spike 65).
+        fence_files = kitglue.write_copies(kit_plan, library, install, maps, models)
+        log.note(
+            kitglue.measure_note(
+                kit_plan, kit_space, building_set.buildings if building_set else (), water_bodies
+            )
+        )
+    if standin_insts:
+        write_ipl(standin_insts, maps / "standins.ipl")
+        ipl_names.append("standins.ipl")
+    if spray_insts:
+        write_ipl(spray_insts, maps / "sprays.ipl")
+        ipl_names.append("sprays.ipl")
+    if fuel_insts:
+        write_ipl(fuel_insts, maps / "fuel.ipl")
+        ipl_names.append("fuel.ipl")
+    if structures is not None and structures.lamps:
+        # Stock lamps on long road bridges (docs/spikes/21-bridges-and-motorways.md).
+        lamp_cat = Catalog.load(Path(library) / "catalog")
+        lamp_entry = lamp_cat.get(structures.lamp_model)
+        if lamp_entry is not None:
+            lamp_insts = [
+                IplInst(
+                    int(lamp_entry["id"]),
+                    str(lamp_entry["name"]),
+                    0,
+                    lamp.x,
+                    lamp.y,
+                    lamp.z - datum,
+                    *quaternion_from_heading(lamp.heading_deg),
+                )
+                for lamp in structures.lamps
+            ]
+            write_ipl(lamp_insts, maps / "bridges.ipl")
+            ipl_names.append("bridges.ipl")
+    edge_settings = mapsettings.EdgeSettings()
+    edge_place_lines: list[str] = []
+    edge_files_note = "no map edge files"
+    if edge_plan is not None:
+        edge_ipl, edge_settings, edge_place_lines, edge_files_note = edgeglue.write(
+            edge_plan,
+            library,
+            heights,
+            SPACING,
+            core_origin,
+            datum,
+            maps,
+            ride,
+            graded.lift_m if graded is not None else None,
+        )
+        if edge_ipl:
+            ipl_names.append(edge_ipl)
+    rail_files_note = "no railway files"
+    if rail_build is not None:
+
+        def rail_ground(x, y):
+            g = float(
+                terrain_height(heights, SPACING, core_origin, np.array([x]), np.array([y]))[0]
+            )
+            if ride is None:
+                return g
+            # The road surface where there is one (level sections stand above the
+            # ground sunk under them), less the lift, as the draped road had it. The
+            # road meshes are in metres above sea level, heights above the datum.
+            top = float(ride[1].top(np.array([x]), np.array([y]))[0]) - datum
+            return max(g, top - (graded.lift_m or 0.0)) if np.isfinite(top) else g
+
+        barriers = railway.barrier_insts(rail_build, rail_ground, datum)
+        if barriers:
+            write_ipl(barriers, maps / "rail.ipl")
+            ipl_names.append("rail.ipl")
+        settings = mapsettings.MapSettings(
+            mapsettings.TrainSettings(
+                freight_only=opts.rail_freight_only,
+                boxcars=opts.rail_boxcars,
+                max_speed_mps=opts.rail_max_speed,
+            ),
+            streaming_settings,
+            edge=edge_settings,
+        )
+        rail_files_note = railway.write_files(out, rail_build, datum, settings)
+        rail_files_note += f"; {len(barriers)} barrier models in rail.ipl"
+    else:
+        # No railway: the map settings still carry the streaming budget.
+        mapsettings.write_settings(
+            out / mapsettings.FILE_NAME,
+            mapsettings.MapSettings(streaming=streaming_settings, edge=edge_settings),
+        )
+    script_generators = None
+    if parking_plan is not None:
+
+        def parked_ground(x, y):
+            return terrain_height(
+                heights,
+                SPACING,
+                core_origin,
+                np.clip(x, -coords.CORE_HALF_M, coords.CORE_HALF_M),
+                np.clip(y, -coords.CORE_HALF_M, coords.CORE_HALF_M),
+            )
+
+        level = (
+            mapextras.water_level_fn(water_carve, SPACING, datum)
+            if water_carve is not None
+            else None
+        )
+        if opts.parked_ipl:
+            parked_name, _ = mapextras.write_parked(parking_plan, parked_ground, level, maps)
+            ipl_names.append(parked_name)
+        else:
+            script_generators = mapextras.script_generators(parking_plan, parked_ground, level)
+            parked_note += f"; {len(script_generators)} generators made by the script"
+    if zone_plan is not None:
+        police_notes: list[str] = []
+        zone_files = mapextras.write_zone_files(zone_plan, out, police_notes)
+        zone_note += f"; wrote {', '.join(zone_files)}" + "".join(f"; {n}" for n in police_notes)
+    progress.stage("paths")
+    path_note = "no traffic paths"
+    if road_graph is not None and not opts.no_paths:
+        # ModLoader takes nodes*.dat only from a folder named like the archive.
+        nodes_dir = out / "gta3.img"
+        nodes_dir.mkdir()
+        phases = tuple(prop_plan.signal_phases) if prop_plan is not None else ()
+        stop_note = ""
+        if road_sign_rules is not None:
+            # All-way stops timed like a light, no light object (docs/spikes/45).
+            stop_ctl = gjunctions.for_build(
+                road_graph, road_sign_rules, extent, prop_features, prop_plan
+            )
+            timed = stop_ctl.timed()
+            phases += tuple((node, edge, None) for node, edge in timed)
+            stop_note = (
+                f"\nall-way stops: {len(stop_ctl.all_way)} junctions, {len(timed)} approaches "
+                f"timed like a light (stop_timing={'lights' if stop_ctl.timing else 'none'})"
+            )
+        rail_cuts: dict = {}
+        rail_cut_problems: list[str] = []
+        if rail_build is not None:
+            rail_cuts, rail_cut_problems = railway.approach_cuts(rail_build, road_graph, graded)
+        edge_path_notes: list[str] = []
+        compiled = pathnodes.compile_paths(
+            edgeglue.trim_paths(
+                edge_plan,
+                path_graph(
+                    road_graph,
+                    graded,
+                    real,
+                    datum,
+                    signal_phases=phases,
+                    centre_z=road_meshes.centre_z if road_meshes is not None else None,
+                    cuts=rail_cuts,
+                    walk_z=None if scape is None else scape.ped_z,
+                ),
+                edge_path_notes,
+            )
+        )
+        pathnodes.write_path_files(compiled, nodes_dir)
+        areas = compiled.areas
+        path_note = (
+            f"paths: {sum(a.vehicle_count for a in areas)} vehicle nodes, "
+            f"{sum(a.ped_count for a in areas)} ped nodes, "
+            f"most navi nodes in one file {max(len(a.navi) for a in areas)}"
+        )
+        path_note += "".join("\n" + n for n in edge_path_notes) + stop_note
+        if rail_build is not None:
+            path_note += "\n" + railway.path_check(rail_build, areas, rail_cuts, rail_cut_problems)
+        if prop_plan is not None:
+            path_note += "\n" + signal_report(prop_plan, areas)
+            path_note += "".join("\n" + n for n in compiled.report.notes if "lit at both ends" in n)
+
+    # Needs the slim base archive (tools/spikes/baseimg.py) installed in the work copy:
+    # with it the exterior IDE lines can go, which frees the static-object store, and
+    # there are no stock stream files or exterior collision archives left to shadow.
+    progress.stage("shops")
+    dropped: set[str] = set()
+    stock = gstock.filtered_stock_lines(Path(install), False, dropped, ())
+    if crowns is not None and prop_plan is not None:
+        stock, tree_note = groundcover.retune_tree_ides(stock, install, out, MAP_DIR, prop_plan)
+        canopy_note += f"; {tree_note}"
+    shop_doors, shop_garages, shop_table, shop_notes, shop_inside = (), (), None, [], {}
+    shop_services = {v for v in opts.shops.split(",") if v}
+    if shop_services or opts.garages:
+        # Doors high over the ground with a long stair (docs/spikes/26): the marker
+        # stands at the door's step, where the stair brings the player, whatever the
+        # stair's layout (a switchback too: docs/spikes/47, report 104).
+        high_served = {
+            h.building
+            for h in (scape.high_doors if scape is not None else ())
+            if h.how in streetglue.SERVED
+        }
+        high_steps = [
+            (d.x, d.y, d.step_top - datum)
+            for d in (building_meshes.doors if building_meshes is not None else ())
+            if d.building in high_served
+        ]
+
+        def shop_ground(x: float, y: float) -> float:
+            xs = np.clip(np.array([x]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
+            ys = np.clip(np.array([y]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
+            g = float(terrain_height(heights, SPACING, core_origin, xs, ys)[0])
+            for hx, hy, hz in high_steps:
+                if math.hypot(hx - x, hy - y) < 2.5 and hz > g:
+                    return hz
+            if ride is None:
+                return g
+            top = float(ride[1].top(np.array([x]), np.array([y]))[0]) - datum
+            return max(g, top - (graded.lift_m or 0.0)) if np.isfinite(top) else g
+
+        shop_doors, shop_garages, shop_table, shop_notes, shop_inside = services.plan_shops(
+            map_entry,
+            install,
+            stock,
+            built,
+            road_graph,
+            shop_ground,
+            shop_services,
+            opts.garages,
+            skip={g.pick_id for g in spray_placed},
+        )
+        # A roof on posts has no wall to hold a door: no marker in the open air under
+        # a canopy (docs/spikes/47, reports 109-111).
+        roof_ids = {b.id for b in (built or ()) if gbuildings.roof_only(b)}
+        on_roof = [d for d in shop_doors if d.building in roof_ids]
+        if on_roof:
+            shop_doors = tuple(d for d in shop_doors if d.building not in roof_ids)
+            shop_notes = [
+                *shop_notes,
+                *(f"{d.pick_id}: its building is a roof on posts, no door" for d in on_roof),
+            ]
+        shop_garages = tuple(spray_boxes) + tuple(shop_garages)
+        if shop_doors or shop_garages:
+            services.write_shop_ipl(shop_doors, shop_garages, maps / "shops.ipl")
+            ipl_names.append("shops.ipl")
+        shop_notes.append(
+            f"{len(shop_doors)} doors ("
+            + ", ".join(sorted({f"{d.service} {d.marker}" for d in shop_doors}))
+            + f"), {len(shop_garages)} garages"
+        )
+    # Safe houses from the safe_house picks (docs/spikes/32-weather-and-safe-houses.md).
+    house_plan, house_rooms, house_rules, house_note = None, {}, None, "safe houses: off"
+    garage_pads: tuple = ()
+    if opts.safe_houses:
+        house_plan, house_rooms, house_rules, house_note = housesglue.plan(
+            map_entry,
+            install,
+            stock,
+            built,
+            road_graph,
+            housesglue.door_ground(
+                heights,
+                SPACING,
+                core_origin,
+                scape,
+                building_meshes,
+                datum,
+                ride,
+                (graded.lift_m or 0.0) if graded is not None else 0.0,
+            ),
+            [(d.x, d.y) for d in shop_doors],
+            zone_plan,
+            recipe.settings,
+            reserved_enex=len(shop_doors),
+            reserved_garages=len(shop_garages),
+            drawn=housesglue.drawn_doors(building_meshes, datum),
+            garage_supports=garage_pre,
+        )
+        if house_plan is not None and house_plan.houses:
+            housesglue.write_files(house_plan, out, maps)
+            # A painted pad the size of each garage box (docs/spikes/46, task 6).
+            from saearth.generate.garagepads import plan_pads
+
+            def pad_ground(x: float, y: float) -> float:
+                xs = np.clip(np.array([x]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
+                ys = np.clip(np.array([y]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
+                return float(terrain_height(heights, SPACING, core_origin, xs, ys)[0])
+
+            garage_pads = plan_pads(house_plan, pad_ground)
+            # Pads only where the house has no real garage.
+            real_boxes = {
+                h.garage.name
+                for h in house_plan.houses
+                if h.garage is not None
+                and h.garage_support is not None
+                and h.garage_support.kind in ("tagged", "outbuilding")
+            }
+            garage_pads = tuple(pd for pd in garage_pads if pd.garage not in real_boxes)
+            ipl_names.append(housesglue.HOUSES_IPL)
+    # Pickups, collectibles, stunt jumps and hidden vehicles from the library map's
+    # pickup layer (docs/spikes/25-pickups-in-game.md).
+    pickup_world, pickup_note = None, "pickups: off (--pickups none)"
+    if opts.pickups.strip() and opts.pickups.strip() != "none":
+
+        def pickup_ground(x: float, y: float) -> float:
+            xs = np.clip(np.array([x]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
+            ys = np.clip(np.array([y]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
+            return float(terrain_height(heights, SPACING, core_origin, xs, ys)[0])
+
+        pickup_world, pickup_note = pickupglue.plan(
+            map_entry,
+            opts.pickups,
+            ground=pickup_ground,
+            road_top=pickupglue.ride_top(ride, datum, (graded.lift_m or 0.0) if graded else 0.0),
+            water_cover=water,
+            datum=datum,
+            buildings=built,
+            standing=building_meshes.standing if building_meshes is not None else (),
+            roads=road_graph,
+            extent=extent,
+            parked=len(script_generators or ()),
+        )
+        if pickup_world is not None:
+            pickup_ipl = pickupglue.write_ipl_file(pickup_world, maps)
+            if pickup_ipl is not None:
+                ipl_names.append(pickup_ipl)
+            hidden = pickupglue.car_generators(pickup_world)
+            if hidden:
+                script_generators = list(script_generators or ()) + hidden
+    progress.stage("script")
+    # The map's own models get their ids now, from what this install and this map's
+    # gta.dat leave free (docs/spikes/27-performance-and-distance.md).
+    id_note, terrain_ipls, limit_findings = write_tile_files(
+        tile_records, ide_lines, stock, Path(install), out, maps, opts
+    )
+    requires = map_requirements(tile_records)
+    ipl_names = terrain_ipls + ipl_names
+    pad_dat: list[GtaDatLine] = []
+    garage_shells: tuple = ()
+    if garage_pre:
+        from saearth.generate.garagepads import plan_shells
+
+        def shell_ground(x: float, y: float) -> float:
+            xs = np.clip(np.array([x]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
+            ys = np.clip(np.array([y]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
+            return float(terrain_height(heights, SPACING, core_origin, xs, ys)[0])
+
+        # Every replaced footprint gets its garage, used by a house or not.
+        garage_shells = plan_shells(
+            [(str(f.footprint), f.shell) for f in garage_pre.values()], shell_ground
+        )
+    if garage_pads or garage_shells:
+        # After the tiles' ids, before the road signs' (their pool skips ours).
+        from saearth.build.glue import garagepads as padglue
+
+        pad_lines, pad_note = padglue.write(
+            garage_pads,
+            install,
+            out,
+            maps,
+            models,
+            stock,
+            shells=garage_shells,
+            doors=opts.garage_doors,
+        )
+        log.note(pad_note)
+        pad_dat = [
+            GtaDatLine(Kind[k], f"{MAP_DIR}/{p}", level=0 if k == "COLFILE" else None)
+            for k, p in pad_lines
+        ]
+    sign_dat: list[GtaDatLine] = []
+    early_ide: list[GtaDatLine] = []
+    if kitglue.FIELD_FENCE_IDE in fence_files:
+        # Its object.dat row applies only when the model is defined before the first
+        # IPL line of gta.dat (docs/spikes/44), as the sign posts' IDE.
+        early_ide.append(GtaDatLine(Kind.IDE, f"{MAP_DIR}/{kitglue.FIELD_FENCE_IDE}"))
+        sign_dat.append(GtaDatLine(Kind.COLFILE, f"{MAP_DIR}/{kitglue.FIELD_FENCE_COL}", level=0))
+    knock_over_posts = 0
+    if road_sign_plan is not None and road_sign_rules is not None:
+        # Sign models take ids after the tiles' (docs/spikes/35).
+        import json
+
+        from saearth.text import load_font_set as _fonts
+
+        # Free-standing posts knock over as the stock sign poles do, as many as the
+        # game's Dummys pool has room for after the map's other dynamic objects
+        # (docs/spikes/44-knock-over-signs.md).
+        rs_room, rs_other = roadsignglue.dummy_room(Path(install), maps)
+        rs_lines, rs_note, rs_text, rs_rows, rs_counts = roadsignglue.write(
+            road_sign_plan,
+            road_sign_rules,
+            road_sign_warn,
+            install,
+            out,
+            maps,
+            models,
+            heights,
+            stock,
+            _fonts(),
+            knock_over=opts.knock_over_signs,
+            room=rs_room,
+            surface=roadsignglue.ride_surface(
+                ride, datum, graded.lift_m if graded is not None else None, scape
+            ),
+        )
+        log.note(rs_note)
+        knock_over_posts = rs_counts.get("knock_over", 0)
+        log.note(
+            f"knock-over signs: {knock_over_posts} posts dynamic, "
+            f"{rs_counts.get('fixed_by_room', 0)} kept fixed for want of Dummys room "
+            f"(room {rs_room}); the map's other dummies {rs_other}"
+        )
+        if rs_rows:
+            from saearth.writers.objectdat import read_rows, slots_used, write_object_dat
+
+            stock_od = (Path(install) / "data" / "object.dat").read_text(encoding="latin-1")
+            (out / "data").mkdir(parents=True, exist_ok=True)
+            write_object_dat(stock_od, rs_rows, out / "data" / "object.dat")
+            log.note(
+                f"object.dat: the user's file plus {len(rs_rows)} rows of ours; object-info "
+                f"slots {slots_used(read_rows(stock_od))} -> "
+                f"{slots_used(read_rows((out / 'data' / 'object.dat').read_text('latin-1')))} "
+                f"of 160"
+            )
+        log.note(
+            "road signs in a keep-out (offline measure, target none): "
+            + str(
+                gsigns_measure(
+                    road_sign_plan.posts,
+                    kit_space,
+                    built,
+                    road_sign_rules.num("place", "band", 0.55),
+                )
+            )
+        )
+        (out / "roadsigns.json").write_text(
+            json.dumps(
+                {
+                    "posts": [
+                        {
+                            "id": p.id,
+                            "kind": p.kind,
+                            "face": p.face,
+                            "source": p.source,
+                            "x": round(p.x, 1),
+                            "y": round(p.y, 1),
+                            "heading": round(p.heading, 1),
+                            "names": [n for n, _ in p.names],
+                            "wall": p.wall,
+                        }
+                        for p in road_sign_plan.posts
+                    ],
+                    "text": rs_text,
+                    "counts": road_sign_plan.counts(),
+                    "rejected": road_sign_plan.rejected,
+                    "text_refused": road_sign_plan.text_refused,
+                },
+                indent=1,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        for kind, path in rs_lines:
+            line = GtaDatLine(
+                Kind[kind], f"{MAP_DIR}/{path}", level=0 if kind == "COLFILE" else None
+            )
+            if kind == "IDE" and rs_rows:
+                # The game reads object.dat at the first IPL line of gta.dat and skips a
+                # row whose model is not defined by then: this IDE goes before that line.
+                early_ide.append(line)
+            else:
+                sign_dat.append(line)
+    # The game's placement pools: thin optional placements by rule when a budget is passed,
+    # stop with a plain error when even that does not fit (docs/spikes/59).
+    import json
+
+    od_path = out / "data" / "object.dat"
+    od_text = (od_path if od_path.is_file() else Path(install) / "data" / "object.dat").read_text(
+        encoding="latin-1"
+    )
+    rs_json = out / "roadsigns.json"
+    rs_posts = (
+        json.loads(rs_json.read_text(encoding="utf-8")).get("posts", [])
+        if rs_json.is_file()
+        else []
+    )
+    pool_report = poolguard.guard(maps, od_text, rs_posts)
+    log.note(pool_report.note())
+    if pool_report.removed:
+        pool_findings = (
+            analysis.make(
+                "placements_thinned",
+                "medium",
+                None,
+                ["placement-pools"],
+                "The map placed more objects than the game's placement pools hold with "
+                "headroom, so optional ones were left out by rule: "
+                + ", ".join(f"{v} {k}" for k, v in pool_report.removed.items())
+                + ". Buildings, roads, shops, safe houses and pickups are never thinned.",
+                (),
+                {
+                    "buildings": pool_report.buildings,
+                    "dummies": pool_report.dummies,
+                    **{k.replace(" ", "_"): v for k, v in pool_report.removed.items()},
+                },
+            ),
+        )
+    # Dummys at game start, counted from every placement file written (docs/spikes/44):
+    # past the stock pool the map records the raised pool for the plugin to check and
+    # needs the plugin.
+    dummies = roadsignglue.dummy_estimate(
+        roadsignglue.map_dummies(Path(install), maps, skip_prefix="//") + knock_over_posts
+    )
+    dummy_need = roadsignglue.record_limits(out, dummies)
+    log.note(
+        f"Dummys pool at game start: about {dummies} (stock pool "
+        f"{roadsignglue.DUMMY_POOL_STOCK}, raised by the plugin to {roadsignglue.DUMMY_POOL})"
+        + ("; needs the runtime plugin" if dummy_need else "")
+    )
+    if dummy_need:
+        need = dict(requires.get("runtime_plugin") or {})
+        need.setdefault("reason", "dummy_pool")
+        need.update(dummy_need)
+        requires = {**requires, "runtime_plugin": need}
+    ours = format_gta_dat(
+        [
+            GtaDatLine(Kind.COLFILE, f"{MAP_DIR}/terrain.col", level=0),
+            GtaDatLine(Kind.IDE, f"{MAP_DIR}/terrain.ide"),
+            *(GtaDatLine(Kind.IPL, f"{MAP_DIR}/{ipl_name}") for ipl_name in ipl_names),
+            *pad_dat,
+            *sign_dat,
+        ]
+    )
+    text = (
+        "\n".join(before_first_ipl(stock, early_ide)).rstrip()
+        + "\n\n# sa-earth real terrain spike\n"
+        + ours
+    )
+    (out / "data" / "gta.dat").write_text(text, encoding="latin-1", newline="\r\n")
+    if water is not None:
+        # The game reads data/water.dat; ModLoader takes this one in place of the stock
+        # file, so stock water (ocean pieces, inland lakes) is gone with it.
+        planes = [
+            WaterPlane(
+                tuple(
+                    WaterVertex(x, y, z, 0.0, 0.0, gwater.WAVE_AMPLITUDE, gwater.WAVE_FREQUENCY)
+                    for x, y, z in rect.corners(datum)
+                )
+            )
+            for rect in water.rects
+        ]
+        write_water(planes, out / "data" / "water.dat")
+    if opts.procobj and surface_grid is not None:
+        # Ground clutter by surface kind from the user's own file (docs/spikes/31).
+        procobj, procobj_rows = plantbudget.procobj_text(
+            (Path(install) / "data" / "procobj.dat").read_text(encoding="latin-1")
+        )
+        (out / "data").mkdir(parents=True, exist_ok=True)
+        (out / "data" / "procobj.dat").write_text(procobj, encoding="latin-1", newline="")
+        log.note(f"procobj.dat: {procobj_rows} rows (ours: {plantbudget.PROCOBJ_ROWS_NOTE})")
+    if opts.far_clip > 0:
+        gstock.patch_timecyc(
+            Path(install) / "data" / "timecyc.dat",
+            out / "data" / "timecyc.dat",
+            opts.far_clip,
+            -1,
+        )
+
+    def ground(x: float, y: float) -> float:
+        col_index = round((x + coords.CORE_HALF_M) / SPACING)
+        row_index = round((y + coords.CORE_HALF_M) / SPACING)
+        return float(heights[row_index, col_index])
+
+    def ground_bilinear(x: float, y: float) -> float:
+        x = min(max(x, -coords.CORE_HALF_M), coords.CORE_HALF_M)
+        y = min(max(y, -coords.CORE_HALF_M), coords.CORE_HALF_M)
+        origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+        return float(terrain_height(heights, SPACING, origin, np.array([x]), np.array([y]))[0])
+
+    script_dir = out / "data" / "script"
+    script_dir.mkdir(parents=True)
+
+    def standing_ground(x: float, y: float) -> float:
+        # The road surface where there is one (as rail_ground), else the terrain.
+        g = ground_bilinear(x, y)
+        if ride is None:
+            return g
+        top = float(ride[1].top(np.array([x]), np.array([y]))[0]) - datum
+        return max(g, top - (graded.lift_m or 0.0)) if np.isfinite(top) else g
+
+    # The new-game start: outside the starter house, else beside a road near the centre,
+    # never inside a footprint, water or a keep-out (docs/spikes/54, fault 4).
+    from saearth.generate.start_point import choose_start
+
+    start_pick = choose_start(
+        starter=house_plan.starter if house_plan is not None else None,
+        roads=road_graph.edges if road_graph is not None else (),
+        footprints=[b.outer for b in built],
+        water=[(q.x0, q.y0, q.x1, q.y1) for q in water.rects] if water is not None else (),
+        keep_out=tuple(air_keep)
+        + (rail_build.keep if rail_build is not None else ())
+        + tuple(edge_keep),
+        ground=standing_ground,
+        half_m=coords.CORE_HALF_M,
+    )
+    start = (start_pick.x, start_pick.y, start_pick.z + 1.0)
+    log.note(
+        f"new-game start ({start_pick.how}): {start_pick.note}, "
+        f"heading {start_pick.heading_deg % 360.0:.1f} (game degrees, 0 north, 90 west)"
+    )
+
+    # Restart points from the hospital and police picks (docs/spikes/20-shop-doors.md),
+    # else the player start.
+    restarts = None
+    restart_note = "restarts: the player start (--no-service-restarts)"
+    if opts.service_restarts:
+        restarts, restart_note = services.restart_plan(
+            map_entry, built, road_graph, standing_ground, (start[0], start[1], start_pick.z)
+        )
+    stock_tables = None
+    script_shops = None
+    houses_on = house_plan is not None and bool(house_plan.houses)
+    if houses_on and shop_table is None:
+        from saearth.generate.shop_doors import load_door_table
+
+        shop_table = load_door_table()
+    if shop_table is not None and (shop_doors or shop_garages or houses_on):
+        from saearth.scm.shops import Blip
+
+        blips = []
+        if opts.shop_blips:
+            blips = [Blip(d.x, d.y, d.z, d.sprite) for d in shop_doors if d.sprite > 0]
+            for g in shop_garages:
+                if g.sprite > 0:
+                    blips.append(Blip(g.corner[0], g.corner[1], g.corner[2] + 0.5, g.sprite))
+        stock_tables, script_shops, table_notes = services.resolve_shop_table(
+            install,
+            shop_table,
+            {d.marker for d in shop_doors} | ({"CHANGER"} if houses_on else set()),
+            stock,
+            blips,
+            script_settings.unlock_weapon_tiers if opts.shop_globals is None else opts.shop_globals,
+        )
+        shop_notes += table_notes
+    house_script = None
+    if houses_on and stock_tables is not None:
+        house_script, script_notes = housesglue.house_script(
+            house_plan,
+            install,
+            house_rules,
+            house_rooms,
+            housesglue.house_settings(recipe.settings)["saving"],
+        )
+        house_note += "; " + "; ".join(script_notes)
+    elif houses_on:
+        house_note += "; no house script: the user's main.scm is not the expected one"
+    weather_cycle, weather_note = housesglue.weather_cycle_for(
+        recipe, map_entry.map_id if map_entry is not None else recipe.name
+    )
+    # Side jobs lifted from the user's own main.scm (docs/spikes/56), off by default.
+    mission_script = None
+    if opts.side_jobs:
+        from saearth.build.glue import sidejobs
+
+        job_data = sidejobs.job_map_data(
+            restarts,
+            road_graph,
+            zone_plan,
+            shop_garages,
+            standing_ground,
+            len(stock_tables.model_names) if stock_tables is not None else 1,
+        )
+        mission_script, job_notes = sidejobs.side_job_script(
+            install,
+            opts.side_jobs,
+            map_data=job_data,
+            edits=map_edits or (),
+            ground=standing_ground,
+            half=coords.CORE_HALF_M - 50.0,
+        )
+        for line in job_notes:
+            log.note(line)
+        if mission_script is not None:
+            sidejobs.write_text(out, mission_script, install)
+    # The zone labels the script names come from the same plan as info.zon.
+    write_minimal_scm(
+        script_dir / "main.scm",
+        start,
+        hospitals=restarts.points("hospital") if restarts is not None else None,
+        police=restarts.points("police") if restarts is not None else None,
+        zone_population=zone_plan.population() if zone_plan is not None else None,
+        car_generators=script_generators,
+        stock=stock_tables,
+        shops=script_shops,
+        start_money=start_money,
+        pickups=pickup_world.script if pickup_world is not None else None,
+        houses=house_script,
+        weather=True,
+        missions=mission_script,
+        start_heading=start_pick.heading_deg,
+    )
+    # The weather sequence and the save folder of this build (saearth-map.ini).
+    build_id = housesglue.finish_settings(
+        out,
+        map_entry.map_id if map_entry is not None else recipe.name,
+        weather_cycle,
+        "saearth-generator-2",
+    )
+    house_note += f"; build fingerprint {build_id}"
+
+    if scape is not None and road_meshes is not None:
+        # Stairs, walks and rails against the roads and placed objects (docs/spikes/30).
+        log.note(
+            streetglue.measure_note(
+                scape,
+                road_meshes,
+                streetglue.placed_objects(prop_plan, stands, parking_plan),
+                forecourts,
+            )
+        )
+    # Places for the plugin's teleport keys (saearth-places.txt beside the exe).
+    progress.stage("places")
+    places = play_places(
+        heights,
+        road_graph,
+        building_set,
+        prop_features,
+        start=(start_pick.x, start_pick.y),
+        start_heading=start_pick.heading_deg,
+    )
+    places += pinned_place_lines(recipe.settings, map_edits)
+    places += mapextras.extra_places(parking_plan, air_grade)
+    if restarts is not None:
+        places += services.restart_places(restarts)
+    places += services.shop_places(shop_doors, shop_garages)
+    places += housesglue.places(house_plan)
+    if forecourts:
+        from saearth.build.glue import forecourtglue
+
+        places += forecourtglue.places(forecourts)
+    if pickup_world is not None:
+        places += list(pickup_world.places)
+    if kit_plan is not None:
+        kit_buildings = building_set.buildings if building_set else ()
+        places += kitglue.places(kit_plan, kit_space, kit_buildings)
+    if road_sign_plan is not None:
+        places += roadsignglue.places(road_sign_plan, None)
+    if rail_build is not None and rail_build.plan.route is not None:
+        places += railway.places(rail_build, graded)
+    places += edge_place_lines
+    (out / PLACES_FILE).write_text("\n".join(places) + "\n", encoding="ascii", newline="\n")
+
+    progress.stage("findings")
+    # The "needs a look" list (docs/spikes/14-bridges-and-findings.md).
+    stage_notes = [("props", n) for n in (prop_plan.notes if prop_plan is not None else ())]
+    stage_notes += [("parked", n) for n in (parking_plan.notes if parking_plan else ())]
+    stage_notes += [("models", n) for n in limit_findings]
+    stage_notes += [("shops", n) for n in shop_notes if "roof on posts" in n and "left out" in n]
+    if restarts is not None:
+        # No hospital or police station in the map data: say how the respawn was placed.
+        stage_notes += [
+            ("restarts", n)
+            for n in restarts.notes
+            if "in the map data" in n or "no usable pick" in n
+        ]
+    stage_notes += [
+        (
+            "garages",
+            f"{pid}: the stock garage does not fit ({why}); a doorless box instead",
+        )
+        for pid, why in spray_unplaced
+    ]
+    stage_notes += [("zones", n) for n in (zone_plan.notes if zone_plan is not None else ())]
+    pickup_findings = tuple(pickup_world.findings()) if pickup_world is not None else ()
+    stage_notes += [("airfield", n) for n in (air_grade.notes if air_grade is not None else ())]
+    if road_graph is not None and not opts.no_paths:
+        stage_notes += [("paths", n) for n in compiled.report.notes]
+    if water is not None and water.dropped_regions:
+        # Name the largest pieces: a quad-budget drop can be a whole reach of a town's
+        # river (docs/spikes/46). One note, so its finding ID stays stable.
+        areas = {f"{r.body_id}#{r.reach}": r.patch.area_m2 for r in water_carve.levels.regions}
+        biggest = sorted(water.dropped_regions, key=lambda d: (-areas.get(d[0], 0.0), d[0]))
+        stage_notes.append(
+            (
+                "water",
+                f"{len(water.dropped_regions)} water pieces not drawn "
+                f"({sum(areas.get(d[0], 0.0) for d in biggest):.0f} m2); largest: "
+                + "; ".join(f"{n} {areas.get(n, 0.0):.0f} m2 ({w})" for n, w in biggest[:6]),
+            )
+        )
+    stage_notes += edgeglue.findings(edge_audit, traps_after)
+    if edge_plan is not None or traps_after is not None:
+        edgeglue.write_report(
+            out, edge_plan, edge_audit, traps_before, traps_after, beach_plan, datum
+        )
+    abut = abutment_points(road_graph, graded.profiles) if road_graph is not None else None
+    if ride is not None:
+        needslook.write_ride(out, ride)
+    findings_note = needslook.write_findings(
+        out,
+        None,
+        map_edits,
+        graph_before_clean=graph_before_clean,
+        road_graph=road_graph,
+        bridge_step=bridge_step,
+        plan=sep_plan,
+        graded=graded if road_graph is not None else None,
+        road_meshes=road_meshes,
+        rails=rails,
+        water=water_lines,
+        edit_orphans=edit_orphans,
+        terrain=lambda x, y: terrain_height(real, SPACING, core_origin, x, y),
+        abutments=None if abut is None else (lambda x, y: ramp_weight(x, y, abut) < 1.0),
+        traffic_classes=TRAFFIC_CLASSES,
+        building_overlaps=overlaps.roads if building_set is not None else (),
+        building_centroids={b.id: b.centroid for b in building_set.buildings}
+        if building_set is not None
+        else None,
+        unlit=prop_plan.signal_unlit if prop_plan is not None else (),
+        zone_dropped=zone_plan.dropped if zone_plan is not None else (),
+        zone_positions=needslook.place_positions(library, frame, extent) if zone_plan else None,
+        parking_emptied=parking_plan.emptied if parking_plan is not None else (),
+        notes=stage_notes,
+        in_water=water_carve.roads_in_water if water_carve is not None else (),
+        water_visible=(
+            visible_water(water, graded) if water is not None and graded is not None else None
+        ),
+        water_decks=water_decks,
+        source=source,
+        extra=(
+            tuple(railway.findings(rail_build, building_set) if rail_build is not None else ())
+            + pickup_findings
+            + tuple(analysis.detect_open_pads(house_plan))
+            + building_losses_findings(building_loss_items)
+            + tuple(road_cap_findings)
+            + tuple(pool_findings)
+            + tuple(
+                analysis.detect_structure_notes(road_graph, structures.notes)
+                if structures is not None
+                else ()
+            )
+        ),
+        ride=ride,
+    )
+
+    steep = np.unravel_index(
+        int(np.argmax(np.hypot(*np.gradient(heights, SPACING)))), heights.shape
+    )
+    steep_x = -coords.CORE_HALF_M + steep[1] * SPACING
+    steep_y = -coords.CORE_HALF_M + steep[0] * SPACING
+    log.note(f"Wrote {out}")
+    log.note(
+        f"{recipe.name}: real elevation {real.min():.1f}..{real.max():.1f} m, datum {datum:.1f}, "
+        f"game Z {heights.min():.1f}..{heights.max():.1f}; {tile_count} tiles + {tile_count} LODs"
+    )
+    log.note(ring_note)
+    log.note(road_note)
+    log.note(water_note)
+    log.note(exits_note)
+    if traps_after is not None:
+        log.note("water exits (final collision): " + traps_after.summary())
+    log.note(edge_note)
+    log.note(edge_files_note)
+    if edge_audit is not None:
+        log.note(edgeglue.audit_note(edge_audit))
+    log.note(building_note)
+    log.note(entrance_note)
+    log.note(bank_note)
+    log.note(scape_note)
+    log.note(standin_note)
+    log.note(prop_note)
+    log.note(surface_note)
+    if stands is not None:
+        stand_note += (
+            f"; in forest models: {stand_stats['trees']} trees in {stand_stats['tiles']} "
+            f"tiles (none left out: models over the vertex limit are split), "
+            f"{stand_stats['boxes']} trunk boxes"
+        )
+    log.note(stand_note)
+    log.note(canopy_note)
+    log.note(tex_note)
+    log.note(radar_note)
+    log.note(id_note)
+    log.note(
+        f"flat ground: {flat_stats['removed']} vertices removed, ground model triangles "
+        f"{flat_stats['before']} -> {flat_stats['after']}, {flat_stats['seconds']:.1f} s"
+    )
+    log.note(model_note(tile_records, largest, model_notes))
+    log.note(
+        f"night look: {night_stats['night']} of {night_stats['models']} models with night "
+        f"colours, {night_stats['lights']} lights (docs/spikes/31)"
+    )
+    if building_meshes is not None:
+        log.note(
+            "largest tiles (vertices, faces, tile): "
+            f"model {largest['model']}, collision {largest['collision'][:3]} "
+            f"({largest['collision'][3]} bytes as a COL entry), stand-in {largest['stand-in']}; "
+            "limit 65535 vertices and faces per model"
+        )
+    log.note(
+        f"collision: {zero_area_faces} zero-area faces left out of the tiles' collision "
+        "(docs/spikes/13-invisible-walls.md)"
+    )
+    log.note(path_note)
+    if rail_build is not None:
+        log.note(rail_build.note)
+        log.note(railway.separation_note(rail_build, graded, heights, datum, SPACING))
+        log.note(rail_files_note)
+    log.note(air_note)
+    log.note(zone_note)
+    log.note(parked_note)
+    log.note(restart_note)
+    log.note(spray_note)
+    log.note(sign_note)
+    log.note(fuel_note)
+    log.note(f"script: start money {start_money}, weapon tiers {script_settings.weapon_tiers}")
+    if shop_notes:
+        log.note("shops: " + "; ".join(shop_notes))
+    log.note(pickup_note)
+    log.note(house_note)
+    log.note(weather_note)
+    log.note(findings_note)
+    log.note(
+        f"{len(stock)} stock gta.dat lines kept; "
+        f"far clip {opts.far_clip:g}; start {start[0]:.0f}, {start[1]:.0f}, {start[2]:.1f}; "
+        f"centre ground {ground(0, 0):.1f}; steepest at ({steep_x:.0f}, {steep_y:.0f})"
+    )
+    progress.stage("done")
+    layers = {
+        k: v
+        for k, v in locals().items()
+        if k not in ("opts", "inputs", "log", "progress", "source", "out")
+    }
+    return BuildResult(
+        out=out,
+        places=places,
+        findings_note=findings_note,
+        layers=layers,
+        requires=requires,
+        building_preset={"name": preset_name, "chosen_by": preset_why},
+    )
+
+
+REPORT_FILES = (
+    Path(PLACES_FILE),
+    Path("data") / "script" / "main.scm",
+    Path("findings.json"),
+    Path("signs.json"),
+    Path("props.json"),
+    Path("kit.json"),
+)
+"""Files of a built map folder that the library map keeps in its ``build/`` folder: the
+world map's place and respawn layers and the findings tools read them there
+(``saearth.api.markers``, ``saearth.api.findings``), in the mod folder's own layout."""
+
+
+def _write_item_report(path: Path, placements: Any) -> None:
+    """id, model, x, y, rule of every placed prop or kit item, in id order."""
+    import json
+
+    rows = [
+        {"id": p.id, "model": p.model, "x": round(p.x, 2), "y": round(p.y, 2), "rule": p.rule}
+        for p in sorted(placements, key=lambda q: q.id)
+    ]
+    path.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def publish_reports(out: Path, entry: MapEntry | None) -> None:
+    """Copy the report files of a finished build into the library map's build folder."""
+    if entry is None:
+        return
+    for rel in REPORT_FILES:
+        source = out / rel
+        if not source.is_file():
+            continue
+        target = entry.build_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source.read_bytes())
+
+
+IDS_MARGIN = 0.1
+"""A finding when fewer than this share of the install's free model ids is left."""
+STOCK_NODES = 70000
+RAISED_NODES = 140000
+"""The game's single-link pointer node pool, stock and as the runtime plugin raises it
+(docs/spikes/27-performance-and-distance.md): one node per 50 m world cell a placed
+building's bounds touch."""
+OTHER_NODES = 20000
+"""Nodes the rest of a map takes besides the tiles' models (stand-ins, props, kept stock
+placements): measured 72,015 at game init on Lock Haven with 52,928 from the tiles'
+models."""
+IPL_LINES = 300
+"""Most placement lines per terrain placement file (one file of about a thousand lines
+crashed the game; docs/spikes/03-real-terrain.md). A model and its stand-in always share
+a file: the model names its stand-in by its index in the file."""
+
+
+def pointer_nodes(records) -> int:  # type: ignore[no-untyped-def]
+    """The pointer nodes the map's models take at game init (estimate, see
+    ``OTHER_NODES``)."""
+    return OTHER_NODES + sum(int(r["cells"]) for r in records)
+
+
+def map_requirements(records) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    """What the game copy must have for this map to load, for the manifest and the
+    install check (docs/spikes/28-town-draw-calls.md): the runtime plugin when the map's
+    models need more pointer nodes than the stock pool holds (the plugin raises it,
+    docs/spikes/27-performance-and-distance.md). Deterministic: counts only."""
+    nodes = pointer_nodes(records)
+    if nodes <= STOCK_NODES:
+        return {}
+    return {
+        "runtime_plugin": {
+            "reason": "pointer_node_pool",
+            "pointer_nodes": nodes,
+            "stock_pool": STOCK_NODES,
+            "raised_pool": RAISED_NODES,
+        }
+    }
+
+
+def write_tile_files(records, ide_lines, stock_lines, install: Path, out: Path, maps: Path, opts):
+    """Give the tiles' models their ids and write ``terrain.ide`` and the terrain
+    placement files. Returns (note, placement file names).
+
+    The first ground model of each tile and its stand-in keep the ids the map has always
+    used (``FIRST_ID`` + tile, after them the stand-ins), which the runtime plugin's
+    sweep counters read. Every other model takes the next free id of the pool
+    (``saearth.build.ids``): ids the dropped stock exterior defines that nothing this
+    map loads defines, then the free ids above the stock ones."""
+    tile_count = coords.TILE_COUNT
+    fixed: dict[str, int] = {}
+    seen_tiles: set[int] = set()
+    for r in records:
+        if r["kind"] == "ground" and r["tile"] not in seen_tiles:
+            seen_tiles.add(r["tile"])
+            fixed[r["name"]] = FIRST_ID + r["tile"]
+            if r["lod"] is not None:
+                fixed[r["lod"]] = FIRST_ID + tile_count + r["tile"]
+    own_taken = set(fixed.values())
+    for other in sorted(maps.glob("*.ide")):
+        # The map's other IDE files written before the tiles' (copied field fence pieces).
+        if other.name != "terrain.ide":
+            own_taken |= gids.ide_ids(other.read_text(encoding="latin-1"))
+    for line in ide_lines:
+        first = line.split(",", 1)[0].strip()
+        if first.isdigit():
+            own_taken.add(int(first))
+    default_ides = gids.ide_paths((install / "data" / "default.dat").read_text(encoding="latin-1"))
+    loaded = gids.defined_ids(default_ides + gids.ide_paths("\n".join(stock_lines)), [out, install])
+    dropped = gids.defined_ids(gstock.dropped_ide_paths(install), [install])
+    pool = gids.free_pool(dropped, loaded, range(FIRST_ID, gids.MAX_ID + 1), own_taken)
+    free_before = pool.left
+    ids: dict[str, int] = dict(fixed)
+    for r in records:
+        for name in (r["name"], r["lod"]):
+            if name is not None and name not in ids:
+                ids[name] = pool.take(1)[0]
+    clash = sorted(set(ids.values()) & loaded)
+    if clash or len(set(ids.values())) != len(ids):
+        raise ValueError(f"model ids defined twice: {clash[:10]}")
+    lines = []
+    for r in records:
+        # Leaf cards have alpha: the forest draws after the solid models (IDE flag 4,
+        # draw last, as stock tree definitions have), or the sky shows round the leaves.
+        flags = 4 if r["kind"] == "forest" else 0
+        lines.append(f"{ids[r['name']]}, {r['name']}, {r['txd']}, {r['distance']:g}, {flags}")
+        if r["lod"] is not None:
+            lines.append(f"{ids[r['lod']]}, {r['lod']}, {r['lod_txd']}, {r['lod_distance']:g}, 0")
+    ide = [ide_lines[0], *lines, *ide_lines[1:]]
+    (maps / "terrain.ide").write_text("\n".join(ide) + "\n", encoding="ascii", newline="\n")
+    names = []
+    group: list[dict[str, Any]] = []
+
+    def flush() -> None:
+        if not group:
+            return
+        lods = [r for r in group if r["lod"] is not None]
+        insts = [
+            IplInst(ids[r["lod"]], r["lod"], 0, *r["origin"], 0.0, 0.0, 0.0, 1.0) for r in lods
+        ]
+        k = 0
+        for r in group:
+            inst = IplInst(ids[r["name"]], r["name"], 0, *r["origin"], 0.0, 0.0, 0.0, 1.0)
+            if r["lod"] is not None:
+                if not opts.unlinked:
+                    inst = dataclasses.replace(inst, lod_index=k)
+                k += 1
+            insts.append(inst)
+        name = f"terrain{len(names):02d}.ipl"
+        write_ipl(insts, maps / name)
+        names.append(name)
+        group.clear()
+
+    count = 0
+    for r in records:
+        n = 1 + (r["lod"] is not None)
+        if count + n > IPL_LINES:
+            flush()
+            count = 0
+        group.append(r)
+        count += n
+    flush()
+    reused = sorted(i for n, i in ids.items() if n not in fixed and i < FIRST_ID)
+    top = sorted(i for n, i in ids.items() if n not in fixed and i >= FIRST_ID)
+    note = (
+        f"model ids: {len(ids)} for the tiles' models ({len(fixed)} at the map's fixed ids, "
+        f"{len(reused)} reused from the dropped stock exterior "
+        f"({reused[0] if reused else '-'}..{reused[-1] if reused else '-'}), {len(top)} above "
+        f"the stock ids); {free_before} were free in this install, {pool.left} left; "
+        f"{len(names)} terrain placement files of at most {IPL_LINES} lines"
+    )
+    findings = []
+    if pool.left < IDS_MARGIN * max(free_before, 1):
+        findings.append(
+            f"model ids are running short: {pool.left} of {free_before} free ids left after "
+            "this map; a denser map or more kinds may not fit"
+        )
+    nodes = pointer_nodes(records)
+    note += f"; world-cell pointer nodes about {nodes} (stock pool {STOCK_NODES})"
+    if nodes > STOCK_NODES:
+        note += f", needs the runtime plugin's raised pool ({RAISED_NODES})"
+    if nodes > RAISED_NODES * 0.9:
+        findings.append(
+            f"the map files its models into about {nodes} world cells, near the runtime "
+            f"plugin's pointer-node pool of {RAISED_NODES}: the game may run out"
+        )
+    return note, names, findings
+
+
+def model_note(records, largest, notes) -> str:
+    """The models by kind: counts, sizes, the world cells they are filed into."""
+    by: dict[str, list[dict[str, Any]]] = {}
+    for r in records:
+        by.setdefault(r["kind"], []).append(r)
+    parts = []
+    for kind, rs in sorted(by.items()):
+        v = sorted(r["vertices"] for r in rs)
+        lods = [r for r in rs if r["lod"] is not None]
+        lv = sorted(r["lod_vertices"] for r in lods)
+        parts.append(
+            f"{kind}: {len(rs)} models (vertices median {v[len(v) // 2]}, max {v[-1]}), "
+            f"{len(lods)} stand-ins"
+            + (f" (vertices median {lv[len(lv) // 2]}, max {lv[-1]})" if lv else "")
+            + f", {sum(r['cells'] for r in rs)} world cells"
+        )
+    splits = sorted({n.split(":", 1)[0] for n in notes})
+    return (
+        "models by kind: "
+        + "; ".join(parts)
+        + f"; {len(splits)} split to stay within {gmodels.MODEL_VERTEX_CAP} vertices"
+        + (f" ({'; '.join(sorted(set(notes))[:12])})" if notes else "")
+        + "; largest "
+        + ", ".join(f"{k} {v}" for k, v in sorted(largest.items()) if " " in k)
+    )

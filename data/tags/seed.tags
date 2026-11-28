@@ -35,7 +35,7 @@ bollardlight        kind=street_furniture subtype=bollard tags=light note="hexag
 # --- trees
 veg_tree3           kind=tree subtype=deciduous tags=broadleaf
 sm_bevhiltree       kind=tree subtype=deciduous tags=broadleaf,round_crown
-sm_veg_tree4        kind=tree subtype=deciduous tags=broadleaf,street_tree,tree_guard
+sm_veg_tree4        kind=tree subtype=deciduous tags=broadleaf,street_tree,tree_guard,arid,park_tree,forest_tree
 Elmred_PO           kind=tree subtype=deciduous tags=sapling
 pinetree08          kind=tree subtype=conifer tags=pine
 veg_palm04          kind=tree subtype=palm note="palm flag in the IDE, palm texture archive"
@@ -91,3 +91,14 @@ wastebin            kind=street_furniture subtype=bin tags=litter_bin note="smal
 phonebooth1         kind=street_furniture subtype=phone
 bollard             kind=street_furniture subtype=bollard
 trafficcone         kind=street_furniture subtype=cone note="correction: a traffic cone, classed traffic_light by the automatic pass"
+
+# --- props for a desert town (the arid biome, saearth.generate.props.ARID; docs/spikes/65).
+# Small desert trees and palms in streets and parks, desert bushes and cacti in parks;
+# all from the generic vegetation IDE (kept by the slim base). Not yet seen in game.
+sm_bushytree        kind=tree subtype=deciduous tags=arid,street_tree,park_tree note="small bushy tree, 7.7 m (a desert willow stand-in)"
+sjmpalm             kind=tree subtype=palm tags=arid,street_tree note="small palm, 5.3 m"
+sjmpalmbig          kind=tree subtype=palm tags=arid,park_tree note="palm, 18 m; 253 stock placements"
+sm_des_bush1        kind=bush subtype=shrub tags=arid,park_bush note="desert bush, 1 m"
+sm_des_agave2       kind=bush subtype=cactus tags=arid,park_bush note="agave, 0.8 m"
+sm_des_cact_bsh     kind=bush subtype=cactus tags=arid,park_bush note="cactus bush, 1.6 m"
+sjmcacti1           kind=bush subtype=cactus tags=arid,park_bush note="saguaro-like cactus, 3.7 m"

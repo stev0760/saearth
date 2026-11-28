@@ -113,3 +113,52 @@ def test_round_crowns_closed_and_outward() -> None:
         assert np.dot(n, (a + b + c) / 3 - centre) > 0
     with pytest.raises(ValueError):
         gc.canopy_mesh(pts, ground, (0, 0, 0), (1, 1, 1), shape="square")
+
+
+def test_lumpy_crowns_irregular_and_deterministic() -> None:
+    """docs/spikes/28: lumpy crowns: 14 vertices, 24 triangles each, closed, no two alike,
+    the same on every run; per-crown colours replace the shared one."""
+    import numpy as np
+
+    from saearth.generate.canopy import CanopyPoints, canopy_mesh
+
+    n = 5
+    pts = CanopyPoints(
+        np.arange(n, dtype=np.float64) * 20.0,
+        np.arange(n, dtype=np.float64) * 7.0,
+        np.full(n, 6.0),
+        np.full(n, 16.0),
+        np.ones(n),
+        np.zeros(n),
+    )
+
+    def ground(x, y):  # type: ignore[no-untyped-def]
+        return np.zeros(np.shape(x))
+
+    a = canopy_mesh(pts, ground, (0.0, 0.0, 0.0), (100, 120, 60), shape="lumpy")
+    b = canopy_mesh(pts, ground, (0.0, 0.0, 0.0), (100, 120, 60), shape="lumpy")
+    assert a is not None and b is not None
+    assert a.positions == b.positions and a.colors == b.colors
+    assert len(a.positions) == 14 * n and len(a.triangles) == 24 * n
+    # Closed: every edge is used twice, once each way.
+    edges: dict[tuple[int, int], int] = {}
+    for t in a.triangles:
+        for i in range(3):
+            e = (t[i], t[(i + 1) % 3])
+            edges[e] = edges.get(e, 0) + 1
+    assert all(edges.get((q, p), 0) == 1 for (p, q) in edges)
+    # Irregular: the ring radii of one crown differ, and two crowns differ in shape.
+    pos = np.array(a.positions)
+    rel = [pos[14 * k + 2 : 14 * k + 8, :2] - pos[14 * k, :2] for k in range(2)]
+    r0, r1 = (np.hypot(r[:, 0], r[:, 1]) for r in rel)
+    assert np.ptp(r0) > 0.3
+    assert not np.allclose(r0, r1)
+    c = canopy_mesh(
+        pts,
+        ground,
+        (0.0, 0.0, 0.0),
+        (100, 120, 60),
+        shape="lumpy",
+        crown_colors=np.array([[10.0, 20.0, 30.0]] * n),
+    )
+    assert c is not None and c.colors is not None and max(c.colors[0][:3]) < 40

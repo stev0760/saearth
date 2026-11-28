@@ -314,3 +314,23 @@ infinity on a fixed camera and is not used.
 - The beige "mist" in aerial pictures is the stock game's weather effects at that
   height; it was there before.
 - Flicker at the hand-over distance is only inferred to be fixed.
+
+## Follow-up 2026-11-25: the dimmed pause map is explained
+
+Run: `run_unattended.py` with `pausemap pause_map` and `pausemap pause_map_revealed
+reveal` on the installed build (pictures in `local/shots/pausemap1/`). Both menus
+opened; the runner now keeps the game window in front, which is the likely reason the
+earlier runs failed to open it.
+
+Seen in game: without `reveal`, only the map area the player has been in is drawn
+clear and the rest is dimmed blue. With `reveal` (every one of the game's 10 x 10
+explored-territory flags set first) the whole map is drawn clear: streets by class,
+buildings, the river, the railway, with the zone name. So the dimming is the stock
+game's own fog over areas not yet visited, in cells of 600 m, not a fault in our
+tiles. It lifts as the player explores.
+
+Decided by the owner (2026-11-25): a generated map starts fogged, as the stock game
+does. Revealing it can be an option later (the script or the plugin can set the flags
+at new game).
+Still open: the map opens zoomed in on the player; the player arrow was not visible
+in these two pictures (it was in `tex3/pause_map`), not looked into.

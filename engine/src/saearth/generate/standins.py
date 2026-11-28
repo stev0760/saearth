@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import functools
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -98,11 +98,14 @@ def choose_standins(
     rules: Sequence[StandinRule],
     dims: Mapping[str, Mapping[str, Any]],
     fronts: Mapping[str, tuple[float, float]] | None = None,
+    ground: Callable[[str, float, float, float], str | None] | None = None,
 ) -> StandinPlan:
     """Stand-ins for the buildings whose class (``classes[id]``, the class the rules
     use) has a rule. ``dims``: model name -> ``model_dimensions`` of its catalogue
     record (models missing from it are skipped). ``fronts``: building ID -> unit
-    direction to its street."""
+    direction to its street. ``ground(model, x, y, heading)``: why the placed model
+    cannot stand on the ground there (``standin_pad.slope_reason``), or None; a building
+    it refuses keeps its extrusion (``<class>: slope``)."""
     by_cls: dict[str, list[StandinRule]] = {}
     for rule in rules:
         by_cls.setdefault(rule.cls, []).append(rule)
@@ -153,6 +156,9 @@ def choose_standins(
             options.sort(key=functools.partial(_facing, front=front))
         h = options[0]
         dx, dy = _rotate(-float(d["cx"]), -float(d["cy"]), h)
+        if ground is not None and ground(model, float(centre[0]) + dx, float(centre[1]) + dy, h):
+            reject(f"{cls}: slope")
+            continue
         placements.append(
             Standin(
                 b.id,

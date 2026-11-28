@@ -1,0 +1,123 @@
+"""Write the safe-house garage pads (``saearth.generate.garagepads``) into the map.
+
+One model per pad (``saegp_<garage>.dff``), one TXD with the pad picture composed on
+the stock car-park tarmac of the user's own install (``saegpad.txd``, build folder
+only), ``garagepads.ide``, ``garagepads.col`` (bounds only: cars stand on the ground
+under the pad) and ``garagepads.ipl``. The model ids come after the tiles' (run after
+``pipeline.write_tile_files``, before the road signs, whose pool skips them).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+from saearth.generate.garagepads import (
+    TEXTURE,
+    WALL_LOOK,
+    WALL_TEXTURE,
+    GaragePad,
+    GarageShell,
+    night_colours,
+    pad_picture,
+    pad_size,
+)
+
+TXD = "saegpad"
+IDE_FILE = "garagepads.ide"
+COL_FILE = "garagepads.col"
+IPL_FILE = "garagepads.ipl"
+TARMAC_LOOK = "tarmac_service"
+"""The stock look of car parks and service roads (``data/textures/stock-looks.txt``)."""
+DRAW_M = 150.0
+DOOR_ID = 1508
+DOOR_MODEL = "DYN_GARAGE_DOOR"
+"""The stock garage door (``data/maps/generic/dynamic2.ide``, flags 2176: a garage
+door). The game ties a door object standing at a garage's front to that garage;
+placed by data only, not tried in game yet (docs/spikes/46)."""
+
+
+def write(  # type: ignore[no-untyped-def]
+    pads: Sequence[GaragePad],
+    install,
+    out: Path,
+    maps: Path,
+    models: Path,
+    stock_lines,
+    shells: Sequence[GarageShell] = (),
+    doors: bool = True,
+) -> tuple[list[tuple[str, str]], str]:
+    """Write the pad and drive-in garage files. Returns (gta.dat lines as (kind, path
+    under the map folder), note)."""
+    if not pads and not shells:
+        return [], "garage pads: none (no safe-house garage)"
+    from saearth.build.glue.roadsignglue import _pool
+    from saearth.catalog.looks import gather_textures, load_look_table
+    from saearth.catalog.txdread import decode_rgba
+    from saearth.writers.col import Col, build_col_model
+    from saearth.writers.dff import write_dff
+    from saearth.writers.ipl import IplInst, quaternion_from_heading, write_ipl
+    from saearth.writers.txd import Texture, write_txd
+
+    table = load_look_table()
+    stock, problems = gather_textures(Path(install), table, {TARMAC_LOOK, WALL_LOOK})
+    if TARMAC_LOOK not in stock or (shells and WALL_LOOK not in stock):
+        return [], f"garage pads: none (stock textures not found: {problems})"
+    textures = []
+    width = depth = 0.0
+    if pads:
+        width, depth = pad_size(pads)
+        img = pad_picture(
+            decode_rgba(stock[TARMAC_LOOK], 0), width, depth, tarmac_m=table[TARMAC_LOOK].metres
+        )
+        textures.append(Texture(TEXTURE, img.shape[1], img.shape[0], img.tobytes()))
+    if shells:
+        wall = decode_rgba(stock[WALL_LOOK], 0)
+        textures.append(Texture(WALL_TEXTURE, wall.shape[1], wall.shape[0], wall.tobytes()))
+    write_txd(textures, models / f"{TXD}.txd")
+    pool = _pool(Path(install), out, maps, stock_lines)
+    ide = ["objs"]
+    col = Col()
+    col.models = []
+    insts = []
+    for pad in pads:
+        mid = pool.take(1)[0]
+        write_dff(
+            pad.mesh,
+            models / f"{pad.name}.dff",
+            model_name=pad.name,
+            ambient=0.0,
+            diffuse=0.0,
+            night_colors=night_colours(pad.mesh),
+        )
+        col.models.append(build_col_model(None, model_name=pad.name, cover=pad.mesh.positions))
+        ide.append(f"{mid}, {pad.name}, {TXD}, {DRAW_M:g}, 0")
+        insts.append(IplInst(mid, pad.name, 0, *pad.origin, 0.0, 0.0, 0.0, 1.0))
+    for sh in shells:
+        mid = pool.take(1)[0]
+        write_dff(
+            sh.mesh,
+            models / f"{sh.name}.dff",
+            model_name=sh.name,
+            ambient=0.0,
+            diffuse=0.0,
+            night_colors=night_colours(sh.mesh),
+        )
+        col.models.append(build_col_model(sh.mesh, model_name=sh.name))
+        ide.append(f"{mid}, {sh.name}, {TXD}, {DRAW_M:g}, 0")
+        insts.append(IplInst(mid, sh.name, 0, *sh.origin, 0.0, 0.0, 0.0, 1.0))
+        if doors and sh.door is not None:
+            x, y, z, heading = sh.door
+            q = quaternion_from_heading(heading)
+            insts.append(IplInst(DOOR_ID, DOOR_MODEL, 0, x, y, z, *q))
+    ide.append("end")
+    (maps / IDE_FILE).write_text("\n".join(ide) + "\n", encoding="ascii", newline="\n")
+    (maps / COL_FILE).write_bytes(col.to_bytes())
+    write_ipl(insts, maps / IPL_FILE)
+    note = (
+        f"garage pads: {len(pads)} pads"
+        + (f" of {width:.1f} x {depth:.1f} m with a painted edge line" if pads else "")
+        + f"; drive-in garages: {len(shells)} (walls and roof on {table[WALL_LOOK].texture}), "
+        + (f"{len(shells)} stock doors ({DOOR_MODEL})" if doors and shells else "no doors")
+    )
+    return [("COLFILE", COL_FILE), ("IDE", IDE_FILE), ("IPL", IPL_FILE)], note

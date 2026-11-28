@@ -1,0 +1,208 @@
+"""Safe-house garage pads (docs/spikes/46, task 6). Synthetic data only (no game files)."""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from saearth.build.glue import garagepads as padglue
+from saearth.build.glue import houses as glue
+from saearth.generate.garagepads import (
+    LINE_RGB,
+    PAD_LIFT_M,
+    TEXTURE,
+    garage_corners,
+    pad_picture,
+    plan_pads,
+)
+from saearth.generate.safe_houses import HouseGarage, HousePlan, plan_safe_houses
+from saearth.writers.ipl import IplGarage, IplInst, parse_ipl
+from test_restarts import flat, pick, street
+from test_safe_houses import ROOMS, RULES, _houses
+
+
+def _plan() -> HousePlan:
+    blds = _houses()
+    picks = [pick("safe_house", b.id, b.centroid[0], b.centroid[1], b.id) for b in blds]
+    return plan_safe_houses(picks, blds, street(), flat, RULES, ROOMS, [], start=(0.0, 0.0))
+
+
+def _slope(x: float, y: float) -> float:
+    return 10.0 + 0.05 * x - 0.02 * y
+
+
+def _turned_garage(deg: float) -> HouseGarage:
+    """A 5.0 x 6.5 m box turned by ``deg``."""
+    a = math.radians(deg)
+    ux, uy = math.cos(a), math.sin(a)
+    vx, vy = -uy, ux
+    sx, sy = 100.0, 200.0
+    return HouseGarage(
+        "s123456",
+        16,
+        (sx, sy, 9.5),
+        (sx + 5.0 * ux, sy + 5.0 * uy),
+        (sx + 6.5 * vx, sy + 6.5 * vy, 13.5),
+    )
+
+
+@pytest.mark.parametrize("deg", [0.0, 33.0, 90.0, 211.0])
+def test_pad_is_the_garage_box_footprint(deg: float) -> None:
+    g = _turned_garage(deg)
+    plan = HousePlan((dataclasses.replace(_plan().houses[0], garage=g),))
+    (pad,) = plan_pads(plan, _slope)
+    want = garage_corners(g)
+    assert pad.corners == want
+    # The mesh's outer corners are the box corners (within 1 cm), draped on the ground.
+    pos = np.asarray(pad.mesh.positions) + np.asarray(pad.origin)
+    for cx, cy in want:
+        d = np.hypot(pos[:, 0] - cx, pos[:, 1] - cy)
+        k = int(np.argmin(d))
+        assert d[k] < 0.01
+        assert pos[k, 2] == pytest.approx(_slope(cx, cy) + PAD_LIFT_M, abs=1e-3)
+    # Nothing outside the box: every vertex is inside the parallelogram.
+    (sx, sy), (fx, fy), _, (bx, by) = want
+    u = np.array([fx - sx, fy - sy])
+    v = np.array([bx - sx, by - sy])
+    rel = pos[:, :2] - np.array([sx, sy])
+    a = rel @ u / (u @ u)
+    b = rel @ v / (v @ v)
+    assert a.min() >= -1e-4 and a.max() <= 1 + 1e-4 and b.min() >= -1e-4 and b.max() <= 1 + 1e-4
+    # Faces point up.
+    p = np.asarray(pad.mesh.positions)
+    for t in pad.mesh.triangles[:4]:
+        n = np.cross(p[t[1]] - p[t[0]], p[t[2]] - p[t[0]])
+        assert n[2] > 0
+    assert pad.mesh.material.texture == TEXTURE
+
+
+def test_every_garage_gets_one_pad_and_garages_are_unchanged(tmp_path: Path) -> None:
+    plan = _plan()
+    before = plan.to_json()
+    pads = plan_pads(plan, flat)
+    assert plan.to_json() == before
+    with_garage = [h for h in plan.houses if h.garage is not None]
+    assert with_garage and len(pads) == len(with_garage)
+    assert len({p.name for p in pads}) == len(pads)
+    # The garage line of the IPL is what it was.
+    path = tmp_path / "safehouses.ipl"
+    glue.write_ipl(plan, path)
+    grge = [e for e in parse_ipl(path) if isinstance(e, IplGarage)]
+    for h in with_garage:
+        g = h.garage
+        assert g is not None
+        e = next(e for e in grge if e.name == g.name)
+        assert (round(e.x1, 2), round(e.y1, 2)) == (round(g.corner[0], 2), round(g.corner[1], 2))
+
+
+def test_pads_are_deterministic() -> None:
+    assert plan_pads(_plan(), _slope) == plan_pads(_plan(), _slope)
+
+
+def test_pad_picture_has_the_edge_line() -> None:
+    rng = np.random.default_rng(3)
+    tarmac = rng.integers(40, 90, size=(64, 64, 4), dtype=np.uint8)
+    img = pad_picture(tarmac, 5.0, 6.5)
+    assert img.shape == (256, 256, 4)
+    line = np.array(LINE_RGB, dtype=np.uint8)
+    for edge in (img[0], img[-1], img[:, 0], img[:, -1]):
+        assert (edge[:, :3] == line).all()
+    middle = img[100:150, 100:150, :3]
+    assert not (middle == line).all(axis=-1).any()
+    assert (img[..., 3] == 255).all()
+    assert np.array_equal(img, pad_picture(tarmac, 5.0, 6.5))
+
+
+def test_glue_writes_models_and_placements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from saearth.build.glue import roadsignglue
+    from saearth.catalog import looks, txdread
+
+    class Pool:
+        def __init__(self) -> None:
+            self.next = 18000
+
+        def take(self, n: int) -> list[int]:
+            out = list(range(self.next, self.next + n))
+            self.next += n
+            return out
+
+    monkeypatch.setattr(roadsignglue, "_pool", lambda *a: Pool())
+    monkeypatch.setattr(looks, "gather_textures", lambda *a: ({padglue.TARMAC_LOOK: object()}, []))
+    monkeypatch.setattr(txdread, "decode_rgba", lambda *a: np.full((32, 32, 4), 60, dtype=np.uint8))
+    maps, models = tmp_path / "maps", tmp_path / "models"
+    maps.mkdir()
+    models.mkdir()
+    pads = plan_pads(_plan(), flat)
+    lines, note = padglue.write(pads, tmp_path, tmp_path, maps, models, [])
+    assert [k for k, _ in lines] == ["COLFILE", "IDE", "IPL"]
+    assert (models / f"{padglue.TXD}.txd").exists()
+    for p in pads:
+        assert (models / f"{p.name}.dff").exists()
+    insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
+    assert [i.model for i in insts] == [p.name for p in pads]
+    ide = (maps / padglue.IDE_FILE).read_text(encoding="ascii").splitlines()
+    assert ide[0] == "objs" and ide[-1] == "end" and len(ide) == len(pads) + 2
+    assert "garage pads" in note
+
+
+SHELL = ((0.0, 0.0), (6.0, 0.0), (6.0, 8.0), (0.0, 8.0))  # open side along y = 0
+
+
+def test_a_drive_in_garage_has_three_walls_a_roof_and_an_open_front() -> None:
+    from saearth.generate.garagepads import SHELL_CLEAR_M, shell_mesh
+
+    mesh, origin, door = shell_mesh(SHELL, flat)
+    pos = np.asarray(mesh.positions) + np.asarray(origin)
+    # No wall stands on the open side: no vertical face along y = 0 below the roof.
+    low = pos[:, 2] < origin[2] + SHELL_CLEAR_M - 0.01
+    open_side = np.isclose(pos[:, 1], 0.0) & low
+    tris = np.asarray(mesh.triangles)
+    on_open = [t for t in tris if open_side[t].all()]
+    assert on_open == []
+    # Walls reach the roof, the roof covers the whole footprint.
+    assert pos[:, 2].max() >= origin[2] + SHELL_CLEAR_M
+    assert np.isclose(pos[:, 0].min(), 0.0) and np.isclose(pos[:, 0].max(), 6.0)
+    assert np.isclose(pos[:, 1].max(), 8.0)
+    # The door spot is the middle of the open side, facing out (south, heading 180).
+    assert door[:2] == (3.0, 0.0) and door[3] == pytest.approx(180.0)
+
+
+def test_glue_writes_drive_in_garages_and_their_doors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from saearth.build.glue import roadsignglue
+    from saearth.catalog import looks, txdread
+    from saearth.generate.garagepads import WALL_LOOK, plan_shells
+
+    class Pool:
+        def __init__(self) -> None:
+            self.next = 18000
+
+        def take(self, n: int) -> list[int]:
+            out = list(range(self.next, self.next + n))
+            self.next += n
+            return out
+
+    monkeypatch.setattr(roadsignglue, "_pool", lambda *a: Pool())
+    monkeypatch.setattr(
+        looks,
+        "gather_textures",
+        lambda *a: ({padglue.TARMAC_LOOK: object(), WALL_LOOK: object()}, []),
+    )
+    monkeypatch.setattr(txdread, "decode_rgba", lambda *a: np.full((32, 32, 4), 60, dtype=np.uint8))
+    maps, models = tmp_path / "maps", tmp_path / "models"
+    maps.mkdir()
+    models.mkdir()
+    shells = plan_shells([("osm:way/50", SHELL)], flat)
+    for doors, want in ((True, 2), (False, 1)):
+        _, note = padglue.write((), tmp_path, tmp_path, maps, models, [], shells, doors)
+        insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
+        assert len(insts) == want and insts[0].model == shells[0].name
+        if doors:
+            assert insts[1].model == padglue.DOOR_MODEL and insts[1].id == padglue.DOOR_ID
+        assert "drive-in garages: 1" in note
+    assert (models / f"{shells[0].name}.dff").exists()

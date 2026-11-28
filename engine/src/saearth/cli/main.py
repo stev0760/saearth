@@ -39,6 +39,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return int(args.handler(ctx, args))
     except (EngineError, RecipeError) as exc:
         print(f"saearth: error: {exc}", file=sys.stderr)
+        if isinstance(exc, EngineError):
+            for label, text in (("why", exc.why), ("what to do", exc.fix), ("detail", exc.detail)):
+                if text:
+                    print(f"  {label}: {text}", file=sys.stderr)
         return EXIT_ERROR
 
 
@@ -56,9 +60,50 @@ def _build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("recipe", type=Path, help="recipe file")
     analyze.set_defaults(handler=_not_implemented("analyze"))
 
-    build = commands.add_parser("build", help="build a map folder from a recipe")
-    build.add_argument("recipe", type=Path, help="recipe file")
-    build.set_defaults(handler=_not_implemented("build"))
+    build = commands.add_parser("build", help="build a library map into its build folder")
+    build.add_argument("map_id", help="map id (saearth maps list)")
+    build.set_defaults(handler=_call("build_map", ("map_id",)))
+    check = commands.add_parser("check", help="what a map still needs before it can be built")
+    check.add_argument("map_id")
+    check.set_defaults(handler=_call("check_build", ("map_id",)))
+    switches = commands.add_parser("switches", help="set a map's build switches")
+    switches.add_argument("map_id")
+    switches.add_argument("--forest", choices=("dense", "normal", "sparse", "off"))
+    switches.add_argument("--ring-km", type=float)
+    for flag in ("shops", "pickups", "parked-vehicles", "trains", "name-signs"):
+        switches.add_argument(f"--{flag}", action=argparse.BooleanOptionalAction, default=None)
+    switches.set_defaults(
+        handler=_call(
+            "set_build_switches",
+            (
+                "map_id",
+                "forest",
+                "ring_km",
+                "shops",
+                "pickups",
+                "parked_vehicles",
+                "trains",
+                "name_signs",
+            ),
+        )
+    )
+    install = commands.add_parser("install", help="install a built map into the game copy")
+    install.add_argument("map_id")
+    install.add_argument(
+        "--no-activate", dest="activate", action="store_false", help="install, keep it off"
+    )
+    install.set_defaults(handler=_call("install_map", ("map_id", "activate")))
+    installed = commands.add_parser("installed", help="maps installed in the game copy")
+    installed.set_defaults(handler=_call("list_installed_maps", ()))
+    activate = commands.add_parser("activate", help="make an installed map the one the game loads")
+    activate.add_argument("map_id")
+    activate.set_defaults(handler=_call("activate_map", ("map_id",)))
+    deactivate = commands.add_parser("deactivate", help="switch the active map off")
+    deactivate.set_defaults(handler=_call("deactivate_map", ()))
+    play = commands.add_parser("play", help="start the game from the game copy (not muted)")
+    play.set_defaults(handler=_call("launch_game", ()))
+    log = commands.add_parser("log", help="what happened in the last game run")
+    log.set_defaults(handler=_call("read_runtime_log", ()))
 
     maps = commands.add_parser("maps", help="list or create maps in the library")
     maps_commands = maps.add_subparsers(title="map commands", metavar="<action>", required=True)
@@ -67,6 +112,72 @@ def _build_parser() -> argparse.ArgumentParser:
     maps_create = maps_commands.add_parser("create", help="create a map from a recipe file")
     maps_create.add_argument("recipe", type=Path, help="recipe file")
     maps_create.set_defaults(handler=_maps_create)
+    maps_sources = maps_commands.add_parser(
+        "sources", help="what a map at a point downloads, from where, and its licences"
+    )
+    maps_sources.add_argument("lat", type=float)
+    maps_sources.add_argument("lon", type=float)
+    maps_sources.add_argument("--core-km", type=float, default=6.0)
+    maps_sources.set_defaults(handler=_call("describe_data_sources", ("lat", "lon", "core_km")))
+    maps_fetch = maps_commands.add_parser("fetch", help="download a map's data into the cache")
+    maps_fetch.add_argument("map_id")
+    maps_fetch.add_argument(
+        "--only", action="append", help="only this source id (repeatable, for a retry)"
+    )
+    maps_fetch.set_defaults(handler=_call("fetch_map_data", ("map_id", "only")))
+    maps_rename = maps_commands.add_parser("rename", help="give a map a new name (id stays)")
+    maps_rename.add_argument("map_id")
+    maps_rename.add_argument("name")
+    maps_rename.set_defaults(handler=_call("rename_map", ("map_id", "name")))
+    maps_delete = maps_commands.add_parser(
+        "delete", help="delete a map's folder from the library (cannot be undone)"
+    )
+    maps_delete.add_argument("map_id")
+    maps_delete.add_argument("--yes", action="store_true", help="really delete it")
+    maps_delete.set_defaults(handler=_maps_delete)
+
+    places = commands.add_parser("places", help="find a place by name (for a new map)")
+    pl_commands = places.add_subparsers(title="place commands", metavar="<action>", required=True)
+    pl_search = pl_commands.add_parser("search", help="one online lookup, answers cached")
+    pl_search.add_argument("query")
+    pl_search.add_argument("--language", default="", help='answer language, e.g. "de"')
+    pl_search.set_defaults(handler=_call("search_places", ("query", "language")))
+
+    setup = commands.add_parser("setup", help="first-run setup: game folder and work copy")
+    su = setup.add_subparsers(title="setup commands", metavar="<action>", required=True)
+    su.add_parser("status", help="the setup checklist").set_defaults(
+        handler=_call("get_setup_status", ())
+    )
+    su.add_parser("find-games", help="look for San Andreas installs").set_defaults(
+        handler=_call("find_game_folders", ())
+    )
+    su_game = su.add_parser("game", help="choose the game folder (only ever read)")
+    su_game.add_argument("path")
+    su_game.set_defaults(handler=_call("set_game_folder", ("path",)))
+    su_copy = su.add_parser("workcopy", help="make the work copy (copies the game folder)")
+    su_copy.add_argument("--path", default="", help="where (default: per-user data folder)")
+    su_copy.set_defaults(handler=_call("create_work_copy", ("path",)))
+    su_use = su.add_parser("use-workcopy", help="use an existing work copy")
+    su_use.add_argument("path")
+    su_use.set_defaults(handler=_call("set_work_copy", ("path",)))
+    su_ml = su.add_parser("modloader", help="install ModLoader from its downloaded .zip")
+    su_ml.add_argument("path")
+    su_ml.set_defaults(handler=_call("install_modloader", ("path",)))
+    su_asi = su.add_parser("asi-loader", help="install an ASI loader from its downloaded .zip")
+    su_asi.add_argument("path")
+    su_asi.set_defaults(handler=_call("install_asi_loader", ("path",)))
+    su_dl = su.add_parser(
+        "download",
+        help="download a pinned add-on release (checked by SHA-256) and install it",
+    )
+    su_dl.add_argument("addon", choices=("modloader", "asi_loader"))
+    su_dl.set_defaults(handler=_call("download_addon", ("addon",)))
+    su.add_parser("plugin", help="install the runtime plugin into the work copy").set_defaults(
+        handler=_call("install_runtime_plugin", ())
+    )
+    su.add_parser("base-archive", help="make the slim base archive").set_defaults(
+        handler=_call("build_base_archive", ())
+    )
 
     findings = commands.add_parser(
         "findings", help="the places in a built map that need a look, and their fixes"
@@ -149,6 +260,264 @@ def _build_parser() -> argparse.ArgumentParser:
     s_clear.add_argument("spot_id")
     s_clear.set_defaults(handler=_services_clear)
 
+    pickups = commands.add_parser(
+        "pickups", help="pickups, collectibles, stunt jumps: candidates, layout, choices"
+    )
+    p_commands = pickups.add_subparsers(title="pickups commands", metavar="<action>", required=True)
+    p_kinds = p_commands.add_parser("kinds", help="the kinds the tool places")
+    p_kinds.set_defaults(handler=_pickups_call("list_pickup_kinds"))
+    p_scan = p_commands.add_parser("scan", help="scan a map for candidate spots (cache only)")
+    p_scan.add_argument("map_id")
+    p_scan.add_argument("--no-overture", action="store_true", help="OpenStreetMap places only")
+    p_scan.set_defaults(handler=_pickups_call("scan_pickup_spots"))
+    p_list = p_commands.add_parser("candidates", help="ranked candidates, best first")
+    p_list.add_argument("map_id")
+    p_list.add_argument("--kind")
+    p_list.add_argument("--family", choices=("pickup", "collectible", "stunt_jump", "vehicle"))
+    p_list.add_argument("--limit", type=int, default=50)
+    p_list.add_argument("--offset", type=int, default=0)
+    p_list.set_defaults(handler=_pickups_call("list_pickup_candidates"))
+    p_sel = p_commands.add_parser("selection", help="the layout per kind")
+    p_sel.add_argument("map_id")
+    p_sel.add_argument("--kind")
+    p_sel.add_argument("--family", choices=("pickup", "collectible", "stunt_jump", "vehicle"))
+    p_sel.set_defaults(handler=_pickups_call("get_pickup_selection"))
+    p_choose = p_commands.add_parser("choose", help="pick a candidate (or --reject it)")
+    p_choose.add_argument("map_id")
+    p_choose.add_argument("candidate_id")
+    p_choose.add_argument("--reject", action="store_true", help="never pick this candidate")
+    p_choose.set_defaults(handler=_pickups_call("choose_pickup_spot"))
+    p_move = p_commands.add_parser("move", help="move or turn a spot (picks a candidate)")
+    p_move.add_argument("map_id")
+    p_move.add_argument("candidate_id", help="candidate id, or the id of a spot added by hand")
+    p_move.add_argument("x", type=float, nargs="?", help="omit x and y to keep the position")
+    p_move.add_argument("y", type=float, nargs="?")
+    p_move.add_argument("--heading", type=float, help="degrees, 0 north, counter-clockwise")
+    p_move.set_defaults(handler=_pickups_call("move_pickup_spot"))
+    p_add = p_commands.add_parser("add", help="add a spot for a kind by hand")
+    p_add.add_argument("map_id")
+    p_add.add_argument("kind")
+    p_add.add_argument("x", type=float)
+    p_add.add_argument("y", type=float)
+    p_add.add_argument("--heading", type=float, help="degrees, 0 north, counter-clockwise")
+    p_add.add_argument("--note", default="")
+    p_add.set_defaults(handler=_pickups_call("add_pickup_spot"))
+    p_clear = p_commands.add_parser("clear", help="take back a hand choice")
+    p_clear.add_argument("map_id")
+    p_clear.add_argument("spot_id")
+    p_clear.set_defaults(handler=_pickups_call("clear_pickup_choice"))
+
+    weather = commands.add_parser("weather", help="weather profiles and a map's weather mix")
+    we_commands = weather.add_subparsers(
+        title="weather commands", metavar="<action>", required=True
+    )
+    we_commands.add_parser("profiles", help="the named weather profiles").set_defaults(
+        handler=_call("list_weather_profiles", ())
+    )
+    we_suggest = we_commands.add_parser("suggest", help="the profile the climate rule picks")
+    we_suggest.add_argument("lat", type=float)
+    we_suggest.add_argument("lon", type=float)
+    we_suggest.add_argument("--elevation-m", type=float)
+    we_suggest.set_defaults(handler=_call("suggest_weather", ("lat", "lon", "elevation_m")))
+    we_show = we_commands.add_parser("show", help="a map's weather in effect")
+    we_show.add_argument("map_id")
+    we_show.set_defaults(handler=_call("get_map_weather", ("map_id",)))
+    we_set = we_commands.add_parser("set", help="set a map's weather (profile and/or mix)")
+    we_set.add_argument("map_id")
+    we_set.add_argument("--profile")
+    we_set.add_argument("--mix", type=_mix_arg, help="e.g. sunny=60,cloudy=25,rain=15")
+    we_set.add_argument(
+        "--default", dest="use_default", action="store_true", help="back to the rule's pick"
+    )
+    we_set.set_defaults(
+        handler=_call("set_map_weather", ("map_id", "profile", "mix", "use_default"))
+    )
+
+    pins = commands.add_parser("pins", help="a map's pinned places (own teleport spots)")
+    pn_commands = pins.add_subparsers(title="pin commands", metavar="<action>", required=True)
+    pn_list = pn_commands.add_parser("list", help="the map's pins")
+    pn_list.add_argument("map_id")
+    pn_list.set_defaults(handler=_call("list_pinned_places", ("map_id",)))
+    pn_add = pn_commands.add_parser("add", help="pin a spot (map metres from the centre)")
+    pn_add.add_argument("map_id")
+    pn_add.add_argument("name", help="a-z, 0-9 and _, up to 40")
+    pn_add.add_argument("x", type=float)
+    pn_add.add_argument("y", type=float)
+    pn_add.add_argument("--heading", dest="heading_deg", type=float, help="0 north, ccw")
+    pn_add.set_defaults(
+        handler=_call("add_pinned_place", ("map_id", "name", "x", "y", "heading_deg"))
+    )
+    pn_move = pn_commands.add_parser("move", help="move or turn a pin")
+    pn_move.add_argument("map_id")
+    pn_move.add_argument("pin_id")
+    pn_move.add_argument("x", type=float, nargs="?")
+    pn_move.add_argument("y", type=float, nargs="?")
+    pn_move.add_argument("--heading", dest="heading_deg", type=float)
+    pn_move.add_argument("--no-heading", dest="clear_heading", action="store_true")
+    pn_move.set_defaults(
+        handler=_call(
+            "move_pinned_place",
+            ("map_id", "pin_id", "x", "y", "heading_deg", "clear_heading"),
+        )
+    )
+    pn_rename = pn_commands.add_parser("rename", help="give a pin a new name")
+    pn_rename.add_argument("map_id")
+    pn_rename.add_argument("pin_id")
+    pn_rename.add_argument("name")
+    pn_rename.set_defaults(handler=_call("rename_pinned_place", ("map_id", "pin_id", "name")))
+    pn_remove = pn_commands.add_parser("remove", help="remove a pin")
+    pn_remove.add_argument("map_id")
+    pn_remove.add_argument("pin_id")
+    pn_remove.set_defaults(handler=_call("remove_pinned_place", ("map_id", "pin_id")))
+
+    fe = commands.add_parser("edit", help="hand edits of buildings and roads by feature id")
+    fe_c = fe.add_subparsers(title="edit commands", metavar="<action>", required=True)
+    fe_b = fe_c.add_parser("building", help="height, storeys or building value of a building")
+    fe_b.add_argument("map_id")
+    fe_b.add_argument("building_id")
+    fe_b.add_argument("--height-m", type=float)
+    fe_b.add_argument("--levels", type=float)
+    fe_b.add_argument("--building", help="a building value: house, retail, hospital, ...")
+    fe_b.add_argument("--restore", action="append", help="height_m, levels or building")
+    fe_b.set_defaults(
+        handler=_call(
+            "edit_building", ("map_id", "building_id", "height_m", "levels", "building", "restore")
+        )
+    )
+    fe_rb = fe_c.add_parser("remove-building", help="leave a building out")
+    fe_rb.add_argument("map_id")
+    fe_rb.add_argument("building_id")
+    fe_rb.set_defaults(handler=_call("remove_building", ("map_id", "building_id")))
+    fe_r = fe_c.add_parser("road", help="lanes, width, bridge, tunnel, layer or deck of a road")
+    fe_r.add_argument("map_id")
+    fe_r.add_argument("edge_id")
+    fe_r.add_argument("--lanes-forward", type=int)
+    fe_r.add_argument("--lanes-backward", type=int)
+    fe_r.add_argument("--width-m", type=float)
+    fe_r.add_argument("--layer", type=int)
+    fe_r.add_argument("--deck", choices=("auto", "keep", "ground"))
+    fe_r.set_defaults(
+        handler=_call(
+            "edit_road",
+            ("map_id", "edge_id", "lanes_forward", "lanes_backward", "width_m", "layer", "deck"),
+        )
+    )
+    fe_rr = fe_c.add_parser("remove-road", help="leave a road edge out")
+    fe_rr.add_argument("map_id")
+    fe_rr.add_argument("edge_id")
+    fe_rr.set_defaults(handler=_call("remove_road", ("map_id", "edge_id")))
+
+    fe_bs = fe_c.add_parser("buildings", help="the same change on many buildings (ids or polygon)")
+    fe_bs.add_argument("map_id")
+    fe_bs.add_argument("--id", action="append", dest="building_ids", help="a building id")
+    fe_bs.add_argument("--polygon", type=_json_list, help="[[x, y], ...] in map metres")
+    for flag in ("--height-m", "--levels"):
+        fe_bs.add_argument(flag, type=float)
+    for flag in ("--building", "--facade", "--roof"):
+        fe_bs.add_argument(flag)
+    fe_bs.add_argument("--shopfront", choices=("on", "off"))
+    fe_bs.set_defaults(
+        handler=_call(
+            "edit_buildings",
+            (
+                "map_id",
+                "building_ids",
+                "polygon",
+                "height_m",
+                "levels",
+                "building",
+                "facade",
+                "roof",
+                "shopfront",
+            ),
+        )
+    )
+    fe_lk = fe_c.add_parser("looks", help="the wall sets and roof looks of the map's preset")
+    fe_lk.add_argument("map_id")
+    fe_lk.set_defaults(handler=_call("list_building_looks", ("map_id",)))
+    fe_p = fe_c.add_parser("remove-prop", help="take one street prop or tree away by id")
+    fe_p.add_argument("map_id")
+    fe_p.add_argument("prop_id")
+    fe_p.set_defaults(handler=_call("remove_prop", ("map_id", "prop_id")))
+    fe_k = fe_c.add_parser("remove-kit", help="take one kit item away by id")
+    fe_k.add_argument("map_id")
+    fe_k.add_argument("kit_id")
+    fe_k.set_defaults(handler=_call("remove_kit_item", ("map_id", "kit_id")))
+
+    sg = commands.add_parser("signs", help="a map's name boards")
+    sg_c = sg.add_subparsers(title="sign commands", metavar="<action>", required=True)
+    sg_l = sg_c.add_parser("list", help="the boards of the last build and the edits since")
+    sg_l.add_argument("map_id")
+    sg_l.set_defaults(handler=_call("list_name_signs", ("map_id",)))
+    sg_e = sg_c.add_parser("edit", help="change a board's text, size or place")
+    sg_e.add_argument("map_id")
+    sg_e.add_argument("sign_id")
+    sg_e.add_argument("--text")
+    sg_e.add_argument("--size", choices=("normal", "big"))
+    sg_e.add_argument("--along-m", type=float)
+    sg_e.add_argument("--height-m", type=float)
+    sg_e.add_argument("--restore", action="append")
+    sg_e.set_defaults(
+        handler=_call(
+            "edit_name_sign",
+            ("map_id", "sign_id", "text", "size", "along_m", "height_m", "restore"),
+        )
+    )
+    sg_a = sg_c.add_parser("add", help="a board on a building that got none")
+    sg_a.add_argument("map_id")
+    sg_a.add_argument("building_id")
+    sg_a.add_argument("text")
+    sg_a.add_argument("--kind", default="shop")
+    sg_a.set_defaults(handler=_call("add_name_sign", ("map_id", "building_id", "text", "kind")))
+    sg_r = sg_c.add_parser("remove", help="take a board away")
+    sg_r.add_argument("map_id")
+    sg_r.add_argument("sign_id")
+    sg_r.set_defaults(handler=_call("remove_name_sign", ("map_id", "sign_id")))
+
+    story = commands.add_parser("story", help="a map's story places, contacts and missions")
+    st = story.add_subparsers(title="story commands", metavar="<action>", required=True)
+    st_scan = st.add_parser("scan", help="find story places by rule and make the contacts")
+    st_scan.add_argument("map_id")
+    st_scan.add_argument("--allow-network", action="store_true")
+    st_scan.set_defaults(handler=_call("scan_story_places", ("map_id", "allow_network")))
+    st_places = st.add_parser("places", help="the map's story places")
+    st_places.add_argument("map_id")
+    st_places.set_defaults(handler=_call("list_story_places", ("map_id",)))
+    st_contacts = st.add_parser("contacts", help="the map's contacts")
+    st_contacts.add_argument("map_id")
+    st_contacts.set_defaults(handler=_call("list_contacts", ("map_id",)))
+    st_contact = st.add_parser("contact", help="change a contact's name, role, model or place")
+    st_contact.add_argument("map_id")
+    st_contact.add_argument("contact_id")
+    st_contact.add_argument("--name")
+    st_contact.add_argument("--role")
+    st_contact.add_argument("--model", type=int)
+    st_contact.add_argument("--place")
+    st_contact.set_defaults(
+        handler=_call("edit_contact", ("map_id", "contact_id", "name", "role", "model", "place"))
+    )
+    st_list = st.add_parser("missions", help="the map's own missions")
+    st_list.add_argument("map_id")
+    st_list.set_defaults(handler=_call("list_missions", ("map_id",)))
+    for verb, fn, help_text in (
+        ("check", "validate_mission", "check a mission document (JSON file) without saving it"),
+        ("add", "add_mission", "add a mission document (JSON file)"),
+        ("dry-run", "compile_mission_dry_run", "compile a mission document (JSON file)"),
+    ):
+        cmd = st.add_parser(verb, help=help_text)
+        cmd.add_argument("map_id")
+        cmd.add_argument("document", type=_json_file, help="path of a JSON mission document")
+        cmd.set_defaults(handler=_call(fn, ("map_id", "document")))
+    st_edit = st.add_parser("edit", help="change fields of a mission (JSON file of fields)")
+    st_edit.add_argument("map_id")
+    st_edit.add_argument("mission_id")
+    st_edit.add_argument("changes", type=_json_file, help="path of a JSON object of fields")
+    st_edit.set_defaults(handler=_call("edit_mission", ("map_id", "mission_id", "changes")))
+    st_remove = st.add_parser("remove", help="remove a mission")
+    st_remove.add_argument("map_id")
+    st_remove.add_argument("mission_id")
+    st_remove.set_defaults(handler=_call("remove_mission", ("map_id", "mission_id")))
+
     world = commands.add_parser("worldmap", help="the map picture and what sits on it")
     w_commands = world.add_subparsers(title="worldmap commands", metavar="<action>", required=True)
     w_pic = w_commands.add_parser("picture", help="draw (or reuse) the map picture, print its path")
@@ -175,6 +544,61 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _json_list(text: str) -> list[Any]:
+    """A JSON list given inline (a polygon of [x, y] points)."""
+    try:
+        value = json.loads(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not JSON: {exc}") from None
+    if not isinstance(value, list):
+        raise argparse.ArgumentTypeError("expected a JSON list")
+    return value
+
+
+def _json_file(text: str) -> dict[str, Any]:
+    """A JSON object read from a file path (a mission document)."""
+    try:
+        value = json.loads(Path(text).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise argparse.ArgumentTypeError(f"cannot read a JSON object from {text}: {exc}") from None
+    if not isinstance(value, dict):
+        raise argparse.ArgumentTypeError(f"{text} does not hold a JSON object")
+    return value
+
+
+def _mix_arg(text: str) -> dict[str, float]:
+    """``sunny=60,cloudy=25`` as a weather mix."""
+    out: dict[str, float] = {}
+    for part in text.split(","):
+        key, sep, value = part.partition("=")
+        if not sep:
+            raise argparse.ArgumentTypeError(f"expected kind=share, found {part!r}")
+        try:
+            out[key.strip()] = float(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{value!r} is not a number") from None
+    return out
+
+
+def _call(name: str, params: tuple[str, ...]) -> Any:
+    """A handler that passes the named parsed arguments to one engine function."""
+
+    def handler(ctx: EngineContext, args: argparse.Namespace) -> int:
+        given = vars(args)
+        arguments = {p: given[p] for p in params if given.get(p) is not None}
+        _print_json(REGISTRY.call(_with_progress(ctx), name, arguments))
+        return EXIT_OK
+
+    return handler
+
+
+def _with_progress(ctx: EngineContext) -> EngineContext:
+    def show(fraction: float, message: str) -> None:
+        print(f"[{fraction * 100:5.1f}%] {message}", file=sys.stderr, flush=True)
+
+    return ctx.with_progress(show)
+
+
 def _not_implemented(name: str) -> Any:
     def handler(ctx: EngineContext, args: argparse.Namespace) -> int:
         del ctx, args
@@ -187,6 +611,19 @@ def _not_implemented(name: str) -> Any:
 def _maps_list(ctx: EngineContext, args: argparse.Namespace) -> int:
     del args
     _print_json(REGISTRY.call(ctx, "list_maps"))
+    return EXIT_OK
+
+
+def _maps_delete(ctx: EngineContext, args: argparse.Namespace) -> int:
+    if not args.yes:
+        entry = REGISTRY.call(ctx, "open_map", {"map_id": args.map_id})
+        print(
+            f"saearth: this deletes the map {entry['recipe']['name']!r} ({entry['path']}) "
+            "with its hand edits and cannot be undone; add --yes to do it",
+            file=sys.stderr,
+        )
+        return EXIT_ERROR
+    _print_json(REGISTRY.call(ctx, "delete_map", {"map_id": args.map_id}))
     return EXIT_OK
 
 
@@ -324,6 +761,41 @@ def _services_add(ctx: EngineContext, args: argparse.Namespace) -> int:
         arguments["heading_deg"] = args.heading
     _print_json(REGISTRY.call(ctx, "add_service_spot", arguments))
     return EXIT_OK
+
+
+_PICKUP_ARGS = {
+    "map_id": "map_id",
+    "kind": "kind",
+    "family": "family",
+    "limit": "limit",
+    "offset": "offset",
+    "candidate_id": "candidate_id",
+    "x": "x",
+    "y": "y",
+    "heading": "heading_deg",
+    "note": "note",
+    "spot_id": "spot_id",
+}
+
+
+def _pickups_call(name: str) -> Any:
+    """A handler that passes the parsed arguments to one pickup function by name."""
+
+    def handler(ctx: EngineContext, args: argparse.Namespace) -> int:
+        given = vars(args)
+        arguments: dict[str, Any] = {
+            target: given[source]
+            for source, target in _PICKUP_ARGS.items()
+            if given.get(source) is not None and given.get(source) != ""
+        }
+        if name == "choose_pickup_spot":
+            arguments["chosen"] = not given["reject"]
+        if name == "scan_pickup_spots":
+            arguments["overture_places"] = not given["no_overture"]
+        _print_json(REGISTRY.call(ctx, name, arguments))
+        return EXIT_OK
+
+    return handler
 
 
 def _services_clear(ctx: EngineContext, args: argparse.Namespace) -> int:

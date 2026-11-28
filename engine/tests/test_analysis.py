@@ -246,3 +246,36 @@ def test_small_detectors_and_document() -> None:
         key=analysis.SEVERITIES.index,
     )
     json.dumps(doc)  # plain JSON
+
+
+def test_long_span_finding_is_one_per_deck_with_a_stable_id() -> None:
+    from saearth.generate.bridges import StructureNote
+    from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
+
+    deck = RoadEdge(
+        id="d",
+        start="a",
+        end="b",
+        points=((0.0, 0.0), (100.0, 0.0)),
+        highway="primary",
+        mode="vehicle",
+        lanes_forward=1,
+        lanes_backward=1,
+        width_m=8.2,
+        width_source="default",
+        oneway=False,
+        speed_kmh=40.0,
+        bridge=True,
+    )
+    g = RoadGraph((RoadNode("a", 0.0, 0.0), RoadNode("b", 100.0, 0.0)), (deck,))
+    notes = [
+        StructureNote("long_span", ("d",), 30.0, 0.0, {"span_m": 50.0}),
+        StructureNote("long_span", ("d",), 70.0, 0.0, {"span_m": 60.0}),
+    ]
+    (f,) = analysis.detect_structure_notes(g, notes)
+    assert f.kind == "bridge_long_span"
+    assert f.position == (70.0, 0.0)
+    assert f.data["span_m"] == 60.0
+    # The id does not depend on where the span lies or how long it is.
+    moved = [StructureNote("long_span", ("d",), 10.0, 0.0, {"span_m": 47.0})]
+    assert analysis.detect_structure_notes(g, moved)[0].id == f.id

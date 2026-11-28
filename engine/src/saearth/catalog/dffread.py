@@ -65,6 +65,12 @@ class DffGeometryData:
     has_prelit: bool
     has_night_colours: bool
     has_2dfx: bool
+    prelit: NDArray[np.uint8] | None = None
+    """(n, 4) day colours when the geometry is prelit."""
+    night: NDArray[np.uint8] | None = None
+    """(n, 4) night colours (chunk 0x253F2F9) when present."""
+    effects_raw: bytes = b""
+    """Body of the 2dfx chunk (0x253F2F8): ``saearth.writers.twodfx.decode_effects``."""
 
 
 @dataclass(slots=True)
@@ -202,7 +208,9 @@ def _read_geometry(buf: bytes, start: int, end: int) -> DffGeometryData:
         n_uv = 2 if flags & GEO_TEXTURED2 else (1 if flags & GEO_TEXTURED else 0)
     offset = body + 16
     has_prelit = bool(flags & GEO_PRELIT)
+    prelit = None
     if has_prelit:
+        prelit = np.frombuffer(buf, dtype=np.uint8, count=4 * n_verts, offset=offset).reshape(-1, 4)
         offset += 4 * n_verts
     offset += 8 * n_uv * n_verts
     tri_raw = np.frombuffer(buf, dtype="<u2", count=4 * n_tris, offset=offset).reshape(-1, 4)
@@ -228,6 +236,8 @@ def _read_geometry(buf: bytes, start: int, end: int) -> DffGeometryData:
     materials: list[tuple[tuple[int, int, int, int], str]] = []
     night = False
     effects = False
+    night_rgba = None
+    effects_raw = b""
     for kind, s, e in parts[1:]:
         if kind == CHUNK_MATERIAL_LIST:
             materials = _read_material_list(buf, s, e)
@@ -235,8 +245,13 @@ def _read_geometry(buf: bytes, start: int, end: int) -> DffGeometryData:
             for k2, s2, e2 in _children(buf, s, e):
                 if k2 == CHUNK_NIGHT_COLOURS and e2 - s2 > 4:
                     night = struct.unpack_from("<I", buf, s2)[0] != 0
+                    if night and e2 - s2 >= 4 + 4 * n_verts:
+                        night_rgba = np.frombuffer(
+                            buf, dtype=np.uint8, count=4 * n_verts, offset=s2 + 4
+                        ).reshape(-1, 4)
                 elif k2 == CHUNK_2DFX:
                     effects = True
+                    effects_raw = bytes(buf[s2:e2])
     if n_tris and len(positions) and int(triangles.max()) >= len(positions):
         raise DffError("triangle index outside the vertex list")
     return DffGeometryData(
@@ -251,6 +266,9 @@ def _read_geometry(buf: bytes, start: int, end: int) -> DffGeometryData:
         has_prelit=has_prelit,
         has_night_colours=night,
         has_2dfx=effects,
+        prelit=prelit,
+        night=night_rgba,
+        effects_raw=effects_raw,
     )
 
 

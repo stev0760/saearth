@@ -201,3 +201,47 @@ def test_choose_models_by_role_climate_and_kept_set() -> None:
     picks = {chosen.pick("street_tree", f"k{i}").name for i in range(40)}  # type: ignore[union-attr]
     assert picks == {"elm", "maple"}
     assert chosen.pick("street_tree", "k1") == chosen.pick("street_tree", "k1")
+
+
+def test_forest_with_stands_only_along_roads_and_no_floor() -> None:
+    """With forest stands the stock forest keeps to the road band and takes no budget
+    floor: street trees are not thinned for it."""
+    from dataclasses import replace
+
+    _, g, homes = scene()
+    pts = [
+        PropPoint(f"osm:node/{k}", "tree", float(x), -40.0, ())
+        for k, x in enumerate(range(-100, 101, 25))
+    ]
+    feats = features(pts, [area("osm:way/61", "wood", square(-180, 10, 180, 190))])
+    rules = replace(only("mapped", "street_trees", "forest"), forest_reach_m=30.0)
+    plan = decide(feats, g, homes, rules=rules)
+    forest = [p for p in plan.placements if p.rule == "forest"]
+    # The road runs along y = 0 (3 m half width), the wood from y = 10 to 190.
+    assert forest and all(abs(p.y) <= 30.0 + 3.0 for p in forest)
+    street_trees = sum(p.rule == "street_trees" for p in plan.placements)
+    cap = 9 + street_trees
+    small = decide(feats, g, homes, rules=rules, budget=gp.PropBudget(total=cap, per_tile=cap))
+    assert sum(p.rule == "street_trees" for p in small.placements) == street_trees
+    assert not any(p.rule == "forest" for p in small.placements)
+
+
+def test_keep_out_test_matches_props_clearances() -> None:
+    _, g, homes = scene()
+    keep = gp.keep_out_test(
+        graph=g,
+        buildings=homes,
+        water=None,
+        extent=(-3000.0, 3000.0),
+        road_m=2.5,
+        path_m=1.5,
+        building_m=3.0,
+        water_m=2.0,
+        lines=[(np.array([[-100.0, 100.0], [100.0, 100.0]]), 1.0)],
+    )
+    x = np.array([0.0, 0.0, 0.0, 0.0, 50.0])
+    y = np.array([0.0, 5.0, 12.0, 100.0, 150.0])
+    free = keep.free(x, y)
+    assert not free[0] and not free[3]  # on the road; on the extra line
+    assert free[4]
+    assert keep.road_distance(np.array([0.0]), np.array([20.0]))[0] == pytest.approx(17.0)

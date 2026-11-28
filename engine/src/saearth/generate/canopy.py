@@ -51,6 +51,14 @@ ROUND_RINGS = ((0.38, 1.0, 0.8), (0.68, 0.88, 1.0))
 """Colour factors for the bottom, waist and top vertices."""
 TONE_SPREAD = 0.25
 """Each crown's colour is scaled by 1 +- this (a hash per crown)."""
+LUMPY_SIDES = 6
+LUMPY_RINGS = ((0.40, 1.0, 0.85), (0.70, 0.82, 1.0))
+"""Lumpy crowns: (height share, radius share, shade) of the lower and upper ring."""
+LUMPY_RADIUS = 0.22
+LUMPY_HEIGHT = 0.06
+LUMPY_TONE = 0.08
+"""Lumpy crowns: each ring vertex's radius, height (share of the crown's height) and
+colour vary by up to this, a hash of the crown's place and the vertex."""
 
 _M1 = np.uint64(0xBF58476D1CE4E5B9)
 _M2 = np.uint64(0x94D049BB133111EB)
@@ -189,15 +197,25 @@ def canopy_mesh(
     origin: tuple[float, float, float],
     color: tuple[int, int, int],
     shape: str = "cone",
+    crown_colors: NDArray[np.floating] | None = None,
+    shades: tuple[float, float, float] = SHADE,
+    lumpy_shades: tuple[float, float] = (LUMPY_RINGS[0][2], LUMPY_RINGS[1][2]),
 ) -> TriMesh | None:
     """Closed crowns standing on ``ground(x, y)``, in the frame of ``origin``, coloured
     ``color`` times the shade and the crown's tone. None when there are no points.
 
     ``shape``: "cone" is a pentagonal double pyramid (7 vertices, 10 triangles);
     "round" a broadleaf blob, two pentagonal rings between a low and a high point
-    (12 vertices, 20 triangles), whose outline reads as rounded from a distance."""
-    if shape not in ("cone", "round"):
-        raise ValueError(f"crown shape {shape!r} must be 'cone' or 'round'")
+    (12 vertices, 20 triangles), whose outline reads as rounded from a distance;
+    "lumpy" a tree top: two rings of ``LUMPY_SIDES`` vertices each a little in or out
+    and up or down (a hash per crown and vertex), the top off centre (14 vertices, 24
+    triangles), so the outline is irregular as a tree's is and no two crowns are alike.
+
+    ``crown_colors`` (k, 3): each crown's own base colour instead of ``color``.
+    ``shades``: the bottom, waist and top colour factors; ``lumpy_shades``: the lumpy
+    crown's lower and upper ring factors (softer ones for crowns seen close by)."""
+    if shape not in ("cone", "round", "lumpy"):
+        raise ValueError(f"crown shape {shape!r} must be 'cone', 'round' or 'lumpy'")
     n = len(points)
     if n == 0:
         return None
@@ -211,7 +229,20 @@ def canopy_mesh(
         r, gg, b = (int(v) for v in np.clip(np.rint(base * factor), 0, 255))
         return (r, gg, b, 255)
 
+    jit = (
+        hash01(
+            "crown/lumpy",
+            np.round(points.x * 10).astype(np.int64)[:, None],
+            np.round(points.y * 10).astype(np.int64)[:, None] * 64
+            + np.arange(2 * LUMPY_SIDES + 2)[None, :],
+        )
+        if shape == "lumpy"
+        else None
+    )
+
     for k in range(n):
+        if crown_colors is not None:
+            base = np.asarray(crown_colors[k], dtype=np.float64)
         cx = float(points.x[k]) - origin[0]
         cy = float(points.y[k]) - origin[1]
         z0 = float(g[k]) - origin[2]
@@ -220,9 +251,9 @@ def canopy_mesh(
         tone = float(points.tone[k])
         start = len(positions)
         positions.append((cx, cy, z0 + BOTTOM_SHARE * h))
-        colors.append(rgba(SHADE[0] * tone))
+        colors.append(rgba(shades[0] * tone))
         positions.append((cx, cy, z0 + h))
-        colors.append(rgba(SHADE[2] * tone))
+        colors.append(rgba(shades[2] * tone))
         bottom, top = start, start + 1
         if shape == "cone":
             for s in range(SIDES):
@@ -230,12 +261,37 @@ def canopy_mesh(
                 positions.append(
                     (cx + rad * math.cos(a), cy + rad * math.sin(a), z0 + WAIST_SHARE * h)
                 )
-                colors.append(rgba(SHADE[1] * tone))
+                colors.append(rgba(shades[1] * tone))
             for s in range(SIDES):
                 p = start + 2 + s
                 q = start + 2 + (s + 1) % SIDES
                 triangles.append((p, q, top))
                 triangles.append((q, p, bottom))
+            continue
+        if jit is not None:
+            j = jit[k]
+            # Top off centre by up to a fifth of the radius.
+            tx = cx + 0.2 * rad * (2 * j[0] - 1)
+            ty = cy + 0.2 * rad * (2 * j[1] - 1)
+            positions[start + 1] = (tx, ty, z0 + h * (0.94 + 0.06 * j[0]))
+            for ring, (share, scale, _) in enumerate(LUMPY_RINGS):
+                shade = lumpy_shades[ring]
+                for s in range(LUMPY_SIDES):
+                    q = 2 + ring * LUMPY_SIDES + s
+                    a = float(points.angle[k]) + 2.0 * math.pi * (s + 0.5 * ring) / LUMPY_SIDES
+                    r_k = scale * rad * (1.0 + LUMPY_RADIUS * (2 * j[q] - 1))
+                    z_k = z0 + h * (share + LUMPY_HEIGHT * (2 * j[(q + 5) % len(j)] - 1))
+                    positions.append((cx + r_k * math.cos(a), cy + r_k * math.sin(a), z_k))
+                    colors.append(
+                        rgba(shade * tone * (1.0 + LUMPY_TONE * (2 * j[(q + 3) % len(j)] - 1)))
+                    )
+            low, high = start + 2, start + 2 + LUMPY_SIDES
+            for s in range(LUMPY_SIDES):
+                s1 = (s + 1) % LUMPY_SIDES
+                triangles.append((low + s1, low + s, bottom))
+                triangles.append((high + s, high + s1, top))
+                triangles.append((low + s, low + s1, high + s))
+                triangles.append((low + s1, high + s1, high + s))
             continue
         # Round: a lower and an upper ring, the upper one turned half a step.
         for ring, (share, scale, shade) in enumerate(ROUND_RINGS):

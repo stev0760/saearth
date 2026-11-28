@@ -1,0 +1,910 @@
+"""Business fronts for the real-terrain spike (``realterrain.py``;
+docs/spikes/26-businesses-and-signs.md): glue for ``saearth.generate.business``.
+
+Throwaway spike code: map assembly moves into the engine later.
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+
+AWNING_TEXTURE = "svc_awning"
+LABEL_PREFIX = "svcl_"
+SIGN_PREFIX = "svc_"
+
+
+class BusinessPlan:
+    """What the business stage decided, carried through the spike build."""
+
+    def __init__(self):
+        self.resolved = []  # (pick, rule, found door)
+        self.generated = []  # GeneratedBuilding
+        self.failed = []  # (pick id, why)
+        self.sites = []  # BusinessSite
+        self.fuel = []  # FuelSite
+        self.fuel_failed = []
+        self.note = ""
+        self.texture_note = ""
+        self.front_note = ""
+        self.table = None
+        self.styles = {}
+        # docs/spikes/35: real names, matched shops without a door, sign fronts.
+        self.names = {}
+        self.site_sources = {}
+        self.extra_fronts = {}
+        self.fascia = {}
+        # docs/spikes/47: picks whose building is a roof on posts (no front).
+        self.roof_only = []  # (pick id, why or building id)
+
+
+def _preset_text(preset_name):
+    from saearth.generate.building_preset import default_presets_dir
+
+    base = default_presets_dir()
+    return (Path(base) / f"{preset_name}.txt").read_text(encoding="utf-8")
+
+
+def plan_business(map_entry, buildings, road_graph, preset_name, extent):
+    """Resolve the business picks on the build's footprints; generate buildings for
+    picks on empty lots. Returns (plan, buildings with the generated ones added)."""
+    from saearth.build.glue import services
+    from saearth.generate import business as gbiz
+    from saearth.generate.restarts import DoorFinder
+
+    plan = BusinessPlan()
+    table = gbiz.load_front_table()
+    styles = gbiz.parse_business_styles(_preset_text(preset_name))
+    plan.table, plan.styles = table, styles
+    from saearth.generate.buildings import roof_only
+
+    found, note = services.picks(map_entry)
+    # A roof on posts (a fuel canopy, a carport) has no wall for a door or a front: picks
+    # find their door on walled buildings only; a fuel pick under a mapped canopy keeps
+    # its pumps there (``mapped_canopies``, docs/spikes/47).
+    roofs = [b for b in buildings if roof_only(b)]
+    finder = DoorFinder([b for b in buildings if not roof_only(b)], road_graph)
+    kinds = {}
+    for p in found:
+        rule = table.front_for(p.service, p.variant)
+        if rule is None:
+            continue
+        door, why = finder.find(p)
+        if door is None:
+            plan.failed.append((p.id, why or "no door"))
+            continue
+        plan.resolved.append((p, rule, door))
+        kinds[p.service] = rule.kind
+    # Empty lots: a building, unless a store pick stands within 40 m (a fuel pick
+    # beside a 24/7: the shop is the 24/7, the fuel pick its forecourt).
+    stores = [(p, r) for p, r, d in plan.resolved if r.kind == "store"]
+    empty = []
+    for p, r, d in plan.resolved:
+        if d.building is not None:
+            continue
+        if r.kind == "fuel" and any(math.hypot(p2.x - p.x, p2.y - p.y) < 40.0 for p2, _ in stores):
+            continue
+        if r.kind == "fuel" and _near_canopy(p.x, p.y, roofs) is not None:
+            continue  # the mapped canopy is the station; the shop is mapped or not
+        if any(_ring_dist(p.x, p.y, b.outer) <= ROOF_ATTACH_M for b in roofs):
+            # Mapped under a roof on posts: no front there and no new building beside.
+            plan.roof_only.append((p.id, "under a roof on posts"))
+            continue
+        empty.append((p, r, d))
+    sites = [
+        (p.id, p.service, d.door.x, d.door.y, d.door.heading_deg, d.door.distance_m)
+        for p, r, d in empty
+    ]
+    made, failed = gbiz.generate_buildings(
+        sites, list(buildings), road_graph, styles, kinds, extent
+    )
+    plan.generated = made
+    plan.failed += failed
+    for g in made:
+        services.PICK_BUILDINGS[g.pick_id] = g.building.id
+    out = list(buildings) + [g.building for g in made]
+    plan.note = (
+        f"business: {note}; {len(plan.resolved)} picks with a front rule, "
+        f"{len(empty)} on empty lots, {len(made)} buildings generated ("
+        + ", ".join(
+            f"{g.service} {g.building.area_m2:.0f} m2 setback {g.setback_m:g} shift {g.shift_m:g}"
+            for g in made
+        )
+        + f"); not served: {plan.failed}; under a roof on posts (no front, no new "
+        f"building): {plan.roof_only}"
+    )
+    return plan, out
+
+
+def business_sites(plan, roofed):
+    """BusinessSite per building (the earliest service in priority order wins a
+    building two picks share). A roof on posts (a fuel canopy, a carport) has no walls
+    and gets no front: a fuel pick there keeps its pumps under it (``plan_fuel``), the
+    shop beside it keeps its own front (docs/spikes/47)."""
+    from saearth.generate.buildings import roof_only
+    from saearth.generate.business import BusinessSite
+
+    by_id = {b.id: b for b in roofed}
+    gen = {g.pick_id: g.building.id for g in plan.generated}
+    out = []
+    taken = set()
+    for p, rule, door in plan.resolved:
+        bid = door.building or gen.get(p.id)
+        if bid is None or bid not in by_id or bid in taken:
+            continue
+        if roof_only(by_id[bid]):
+            plan.roof_only.append((p.id, bid))
+            continue
+        style = plan.styles.get(rule.kind)
+        if style is None:
+            continue
+        taken.add(bid)
+        out.append(BusinessSite(p.id, p.service, bid, rule, style))
+    plan.sites = out
+    return out
+
+
+def style_hook(plan, preset):
+    """For facades.plan_facades: the business fronts over the chosen styles."""
+    from saearth.generate.business import front_styles
+
+    def hook(styles):
+        can_shop = {name: f.shop is not None for name, f in preset.facades.items()}
+        fronts = {g.building.id: g.front for g in plan.generated}
+        for bid, direction in getattr(plan, "extra_fronts", {}).items():
+            fronts.setdefault(bid, direction)
+        # The region's retail wall sets (then commercial) for shops in buildings whose
+        # own wall set has no shopfront (docs/spikes/38).
+        shop_facades = list(
+            dict.fromkeys(
+                name
+                for cls in ("retail", "commercial")
+                if cls in preset.classes
+                for name, _w in preset.classes[cls].facades
+            )
+        )
+        return front_styles(styles, plan.sites, can_shop, fronts, shop_facades)
+
+    return hook
+
+
+def _awning_rgba():
+    """White and light grey stripes; the vertex colour paints them."""
+    img = np.full((64, 64, 4), 255, dtype=np.uint8)
+    for x in range(64):
+        if (x // 8) % 2:
+            img[:, x, :3] = 205
+    return img
+
+
+def front_textures(plan, install, fonts):
+    """(textures for saeground, sign looks {key: (texture name, width / height)})."""
+    from saearth.catalog.looks import gather_textures, load_look_table
+    from saearth.generate.signboards import BoardStyle, draw_board, fit_name
+    from saearth.writers.txd import Texture
+
+    table = load_look_table()
+    wanted = sorted({s.rule.sign for s in plan.sites if s.rule.sign})
+    stock, problems = gather_textures(Path(install), table, wanted)
+    textures = []
+    looks = {}
+    for look in wanted:
+        if look in stock:
+            name = SIGN_PREFIX + look
+            textures.append(stock[look].renamed(name))
+            spec = table[look]
+            looks[look] = (name, spec.metres / spec.height_m)
+    labels = sorted({s.rule.label for s in plan.sites if s.rule.label and not s.rule.sign})
+    for k, label in enumerate(labels):
+        rule = next(s.rule for s in plan.sites if s.rule.label == label)
+        bg = rule.awning or (40, 40, 44)
+        style = BoardStyle("label", bg, (250, 248, 240), (235, 235, 230))
+        fit = fit_name(label, fonts, 4.0)
+        if fit is None:
+            continue
+        name = f"{LABEL_PREFIX}{k}"
+        img = draw_board(fit, style, fonts, 256, 64)
+        textures.append(Texture(name, 256, 64, img.tobytes()))
+        looks["label:" + label] = (name, 4.0)
+    textures.append(Texture(AWNING_TEXTURE, 64, 64, _awning_rgba().tobytes()))
+    plan.texture_note = (
+        f"business textures: {len(textures)} ({', '.join(t.name for t in textures)}); "
+        f"problems {problems}"
+    )
+    return textures, looks
+
+
+def front_parts(plan, roofed, meshes, fronts, looks):
+    """Per tile BoardFaces: the fascia board and the awning of each business site."""
+    from saearth.generate import buildings as gbuildings
+    from saearth.generate.signs import Board, BoardFaces, board_faces, wall_front
+
+    by_id = {b.id: b for b in roofed}
+    standing = {s.id: s for s in meshes.standing}
+    doors = {}
+    for d in meshes.doors:
+        doors.setdefault(d.building, d)
+    parts = {}
+    made = []
+    skipped = []
+    replaced = {e.building for e in getattr(plan, "exteriors", ())}
+    gen_front = {g.building.id: g.front for g in plan.generated}
+    awnings = {}
+    plan.awning_collision = awnings
+    for s in plan.sites:
+        if s.building in replaced:
+            continue  # the stock exterior carries its own sign
+        b = by_id.get(s.building)
+        st = standing.get(s.building)
+        f = fronts.get(s.building)
+        direction = gen_front.get(s.building) or (f.direction if f is not None else None)
+        if b is None or st is None or direction is None:
+            skipped.append((s.pick_id, "not drawn or no street front"))
+            continue
+        wall = wall_front(b.outer, direction)
+        if wall is None:
+            skipped.append((s.pick_id, "no wall faces the street"))
+            continue
+        a, along, normal, length = wall
+        d = doors.get(s.building)
+        t = float((np.array([d.x, d.y]) - a) @ along) if d is not None else length / 2
+        key = s.look or s.rule.sign or ("label:" + s.rule.label if s.rule.label else None)
+        if key is None or key not in looks:
+            skipped.append((s.pick_id, "no sign texture"))
+            continue
+        tex, aspect = looks[key]
+        width = min(s.style.sign_w, 0.8 * length)
+        height = min(width / aspect, 1.8)
+        width = min(width, height * aspect)
+        if length > width + 0.4:
+            t = min(max(t, width / 2 + 0.2), length - width / 2 - 0.2)
+        else:
+            t = length / 2
+        floor = st.floor_z
+        band_top = floor + gbuildings.ground_band_m(b)
+        top = min(band_top, st.eave_z) - 0.2
+        room = top - (floor + 2.6)
+        if height > room >= 0.6:
+            # Smaller rather than on the roof while it still reads.
+            height = room
+            width = min(width, height * aspect)
+        bottom = top - height
+        on_roof = False
+        if bottom < floor + 2.6 - 1e-6:
+            # A low wall: the board stands on the roof edge (over the parapet).
+            bottom = st.eave_z - 0.3
+            on_roof = True
+        z = bottom + height / 2
+        base = a + along * t
+        c = base + normal * 0.26
+        plan.fascia[s.building] = (float(t), float(width))
+        board = Board(
+            (float(c[0]), float(c[1]), float(z)),
+            (float(normal[0]), float(normal[1])),
+            float(width),
+            float(height),
+            tex,
+            (0.002, 0.002, 0.998, 0.998),
+            (0.01, 0.01),
+        )
+        faces = parts.setdefault(st.tile, BoardFaces())
+        board_faces([board], faces)
+        if s.style.awning and s.rule.awning is not None:
+            aw = min(max(width + 1.5, 4.0), 0.92 * length)
+            if length > aw + 0.2:
+                ta = min(max(t, aw / 2 + 0.1), length - aw / 2 - 0.1)
+            else:
+                ta = length / 2
+            z_top = (bottom - 0.15) if not on_roof else min(st.eave_z - 0.4, floor + 3.3)
+            z_top = max(z_top, floor + 2.6)
+            slope = _awning(faces, a + along * ta, along, normal, aw, z_top, s.rule.awning)
+            # Every roof is walkable (docs/spikes/30): the awning's slope collides.
+            awnings.setdefault(st.tile, []).append(slope)
+        made.append((s.pick_id, s.service, tex, round(width, 1), on_roof))
+    plan.front_note = (
+        f"business fronts: {len(made)} boards ("
+        + ", ".join(f"{p} {t} {w} m" + (" on roof" if r else "") for p, _, t, w, r in made)
+        + f"); skipped {skipped}"
+    )
+    return parts
+
+
+def _awning(faces, centre, along, normal, width, z_top, colour, depth=1.1, drop=0.5, valance=0.3):
+    """A sloped awning on the wall: the slope (both sides), a front valance and the
+    two side triangles; white and grey stripes painted by the vertex colour."""
+    c = np.asarray(centre, dtype=float)
+    hw = width / 2
+    p0 = np.r_[c - along * hw + normal * 0.05, z_top]
+    p1 = np.r_[c + along * hw + normal * 0.05, z_top]
+    p2 = np.r_[c + along * hw + normal * depth, z_top - drop]
+    p3 = np.r_[c - along * hw + normal * depth, z_top - drop]
+    v2 = p2 - np.r_[0, 0, valance]
+    v3 = p3 - np.r_[0, 0, valance]
+    k = [colour[i] / 255.0 * 128.0 * 1.6 for i in range(3)]
+    reps = max(round(width / 0.5), 1) / 8.0
+    tri = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64)
+
+    def add(pts, uv, shade):
+        faces.add(
+            np.asarray(pts, dtype=float), tri, np.asarray(uv, dtype=float), shade, AWNING_TEXTURE
+        )
+        col = faces.colours[-1]
+        for i in range(3):
+            col[:, i] = min(max(round(k[i] * shade), 0), 255)
+
+    add([p0, p1, p2, p3], [[0, 0], [reps, 0], [reps, 1], [0, 1]], 1.0)
+    slope = np.array([p0, p1, p2, p3])
+    add([p3, p2, p1, p0], [[0, 1], [reps, 1], [reps, 0], [0, 0]], 0.6)
+    add([p3, p2, v2, v3], [[0, 0], [reps, 0], [reps, 0.3], [0, 0.3]], 0.9)
+    add([v3, v2, p2, p3], [[0, 0.3], [reps, 0.3], [reps, 0], [0, 0]], 0.6)
+    add([p0, p3, v3, p0], [[0, 0], [0, 1], [0.1, 1], [0, 0]], 0.8)
+    add([p1, v2, p2, p1], [[0, 0], [0.1, 1], [0, 1], [0, 0]], 0.8)
+    return slope
+
+
+def add_awning_collision(plan, meshes):
+    """The awnings' slopes (one quad each) into the buildings' tile collision, so a
+    player who jumps onto an awning stands on it (docs/spikes/30). Returns the number of
+    collision triangles added."""
+    from saearth.generate.buildings import BuildingTileMesh
+
+    added = 0
+    for tile, quads in sorted(getattr(plan, "awning_collision", {}).items()):
+        pos = np.vstack(quads)
+        tri = np.vstack(
+            [np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64) + 4 * k for k in range(len(quads))]
+        )
+        old = meshes.collision.get(tile)
+        if old is not None:
+            tri = np.vstack([old.triangles, tri + old.positions.shape[0]])
+            pos = np.vstack([old.positions, pos])
+        meshes.collision[tile] = BuildingTileMesh(tile, pos, tri, None, None)
+        added += 2 * len(quads)
+    return added
+
+
+def faces_mesh(faces, shift):
+    """A BoardFaces as a TriMesh at the tile origin."""
+    from saearth.writers.mesh import Material, TriMesh
+
+    pos = np.vstack(faces.positions) - np.asarray(shift, dtype=float)
+    tri = np.vstack(faces.triangles)
+    uv = np.vstack(faces.uvs)
+    col = np.vstack(faces.colours)
+    ft = np.concatenate(faces.face_textures)
+    return TriMesh(
+        positions=[tuple(p) for p in pos.tolist()],
+        triangles=[tuple(t) for t in tri.tolist()],
+        uvs=[tuple(u) for u in uv.tolist()],
+        colors=[tuple(c) for c in col.tolist()],
+        materials=[Material(texture=t) for t in faces.textures],
+        face_materials=ft.tolist(),
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Name signs (saearth.generate.signs)
+# --------------------------------------------------------------------------------------
+
+SIGN_TEXTURE = "saesign"
+
+
+def plan_name_signs(
+    places,
+    roofed,
+    meshes,
+    typing,
+    preset_name,
+    fonts,
+    skip,
+    fronts=None,
+    skip_places=(),
+    reserved=None,
+    edits=(),
+):
+    """The sign plan for the named places (``business.load_places``) on the build's
+    drawn buildings. ``fronts``: street fronts to use instead of the facades' own (with
+    the sign fronts of ``shopnames``); ``skip_places`` and ``reserved``: the places a
+    business front shows and the wall it takes in a large building (docs/spikes/35)."""
+    if fronts is None:
+        fronts = typing.fronts
+    from saearth.generate import buildings as gbuildings
+    from saearth.generate.sign_edits import sign_edits
+    from saearth.generate.signs import NamedPlace, SignSite, parse_sign_rules, plan_signs
+    from saearth.model.buildings import point_in_ring
+
+    rules = parse_sign_rules(_preset_text(preset_name))
+    standing = {s.id: s for s in meshes.standing}
+    doors = {}
+    for d in meshes.doors:
+        doors.setdefault(d.building, d)
+    sites = []
+    for b in roofed:
+        st = standing.get(b.id)
+        f = fronts.get(b.id)
+        if st is None or f is None or f.setback_m > 40.0:
+            continue
+        if gbuildings.roof_only(b):
+            continue  # a roof on posts has no wall for a board (docs/spikes/47)
+        if b.eave_m is None or b.levels is None:
+            continue
+        d = doors.get(b.id)
+        sites.append(
+            SignSite(
+                b.id,
+                b.outer,
+                gbuildings.rule_class(b),
+                float(b.area_m2),
+                float(b.levels),
+                st.tile,
+                float(st.floor_z),
+                float(st.floor_z + gbuildings.ground_band_m(b)),
+                float(st.eave_z),
+                f.direction,
+                f.highway,
+                (float(d.x), float(d.y)) if d is not None else None,
+                b.name,
+            )
+        )
+    # Place -> building: inside the outline, else within 3 m of it.
+    cents = np.array([b.centroid for b in roofed])
+    building_of = {}
+    named = []
+    for p in places:
+        r = p.record
+        named.append(NamedPlace(r.id, r.name, p.x, p.y, tuple(r.tags), r.confidence))
+        near = np.nonzero(np.hypot(cents[:, 0] - p.x, cents[:, 1] - p.y) < 150.0)[0]
+        hit = None
+        for i in near:
+            if point_in_ring(p.x, p.y, roofed[i].outer):
+                hit = roofed[i].id
+                break
+        if hit is None:
+            best = None
+            for i in near:
+                ring = roofed[i].outer
+                q = np.roll(ring, -1, axis=0)
+                ab = q - ring
+                t = np.clip(
+                    ((p.x - ring[:, 0]) * ab[:, 0] + (p.y - ring[:, 1]) * ab[:, 1])
+                    / np.maximum((ab * ab).sum(axis=1), 1e-9),
+                    0,
+                    1,
+                )
+                dd = np.hypot(ring[:, 0] + ab[:, 0] * t - p.x, ring[:, 1] + ab[:, 1] * t - p.y)
+                dm = float(dd.min())
+                if dm <= 3.0 and (best is None or dm < best[0]):
+                    best = (dm, roofed[i].id)
+            if best is not None:
+                hit = best[1]
+        if hit is not None:
+            building_of[r.id] = hit
+    return plan_signs(
+        named,
+        sites,
+        building_of,
+        rules,
+        fonts,
+        skip_buildings=frozenset(skip),
+        texture=SIGN_TEXTURE,
+        skip_places=frozenset(skip_places),
+        reserved=reserved or {},
+        edits=sign_edits(edits) if edits else None,
+    )
+
+
+def sign_parts(plan):
+    """Per tile BoardFaces of the name signs."""
+    from saearth.generate.signs import BoardFaces, board_faces
+
+    out = {}
+    for tile, st in plan.tiles.items():
+        faces = BoardFaces()
+        board_faces([s.board for s in st.signs], faces)
+        out[tile] = faces
+    return out
+
+
+def write_sign_txds(plan, models):
+    """One TXD per tile with signs (``saes<tile>``, the atlas as DXT1). Returns
+    {tile: txd name} and the bytes written."""
+    from saearth.writers.txd import Texture, write_txd
+
+    names = {}
+    total = 0
+    for tile, st in sorted(plan.tiles.items()):
+        name = f"saes{tile}"
+        atlas = st.atlas
+        tex = Texture(SIGN_TEXTURE, atlas.shape[1], atlas.shape[0], atlas.tobytes())
+        path = models / f"{name}.txd"
+        write_txd([tex], path)
+        total += path.stat().st_size
+        names[tile] = name
+    return names, total
+
+
+# --------------------------------------------------------------------------------------
+# Fuel canopies and pumps (saearth.generate.business.fuel_sites)
+# --------------------------------------------------------------------------------------
+
+
+def plan_fuel(
+    plan,
+    buildings,
+    road_graph,
+    cat,
+    standin_plan,
+    canopy_models=(),
+    forecourts=(),
+    on_carriage=None,
+    keep=None,
+):
+    """Canopy and pump sites for the fuel picks; a pick with a stock canopy stand-in
+    within 40 m already has one; everything stands on the pick's paved forecourt, the
+    canopy where it fits, else the pumps alone, off every walk (``keep``, docs/spikes/30
+    and 38)."""
+    from saearth.generate.business import fuel_sites
+
+    canopy = plan.table.canopy_for("fuel_station") if plan.table is not None else None
+    if canopy is None:
+        plan.fuel_note = "fuel: no canopy rule"
+        return []
+    rec = cat.get(canopy.model.lower())
+    if rec is None or not rec.get("col"):
+        plan.fuel_note = f"fuel: canopy model {canopy.model} not in the catalogue"
+        return []
+    bbox = rec["col"]["bbox"]
+    size = (float(bbox[0]), float(bbox[3]), float(bbox[1]), float(bbox[4]))
+    # Smaller stock canopies for shallower pads (docs/spikes/38), from the catalogue.
+    smaller = []
+    for name in canopy.smaller:
+        r2 = cat.get(name.lower())
+        if r2 is None or not r2.get("col"):
+            continue
+        b2 = r2["col"]["bbox"]
+        smaller.append((name, (float(b2[0]), float(b2[3]), float(b2[1]), float(b2[4]))))
+    existing = []
+    if standin_plan is not None:
+        existing = [(q.x, q.y) for q in standin_plan.placements if q.model in set(canopy_models)]
+    picks = []
+    skipped = []
+    roofs = mapped_canopies(plan, buildings)
+    for p, r, d in plan.resolved:
+        if r.kind != "fuel":
+            continue
+        if any(math.hypot(ex - d.door.x, ey - d.door.y) < 40.0 for ex, ey in existing):
+            skipped.append((p.id, "a stock canopy stands there already"))
+            continue
+        picks.append((p.id, d.door.x, d.door.y, d.door.heading_deg, d.door.distance_m))
+    taken = [g.building.outer for g in plan.generated]
+    sites, failed = fuel_sites(
+        picks,
+        canopy,
+        size,
+        buildings,
+        road_graph,
+        taken,
+        forecourts={f.pick_id: f for f in forecourts},
+        on_carriage=on_carriage,
+        keep=keep,
+        smaller=smaller,
+        canopies=roofs,
+    )
+    plan.fuel = sites
+    plan.fuel_failed = skipped + failed
+    plan.fuel_rule = canopy
+    with_canopy = sum(1 for x in sites if x.model is not None)
+    under = sum(1 for x in sites if x.mapped is not None)
+    plan.fuel_note = (
+        f"fuel: {len(picks) + len(skipped)} picks; {under} with pumps under their mapped "
+        f"canopy ({', '.join(f'{x.pick_id} under {x.mapped}' for x in sites if x.mapped)}); "
+        f"{with_canopy} stock canopies "
+        f"({', '.join(sorted(x.model for x in sites if x.model)) or canopy.model}) "
+        f"with {canopy.pump_count} pumps ({canopy.pumps}), {len(sites) - with_canopy - under} "
+        f"with pumps alone on the forecourt; dropped {len(plan.fuel_failed)}: {plan.fuel_failed}; "
+        + fuel_measure(sites, forecourts, keep)
+    )
+    return sites
+
+
+MAPPED_CANOPY_REACH_M = 40.0
+"""A fuel pick's mapped canopy is the roof on posts its door is on, else the nearest one
+within this of the pick (the 40 m of a fuel pick beside its shop)."""
+MAPPED_CANOPY_MIN_M2 = 60.0
+"""Own choice: a roof on posts smaller than this beside a fuel pick is a carport or a
+shelter, not the pump canopy (one island with a car either side is about 8 x 8 m)."""
+
+
+def mapped_canopies(plan, buildings):
+    """Fuel pick ID -> its mapped canopy (a roof on posts, ``buildings.roof_only``):
+    the one the pick's door was found on, else the nearest one of at least
+    ``MAPPED_CANOPY_MIN_M2`` within ``MAPPED_CANOPY_REACH_M`` of the pick; each canopy
+    serves one pick (docs/spikes/47)."""
+    from saearth.generate.buildings import roof_only
+
+    roofs = [b for b in buildings if roof_only(b)]
+    by_id = {b.id: b for b in roofs}
+    out = {}
+    used = set()
+    for p, r, d in plan.resolved:
+        if r.kind != "fuel":
+            continue
+        hit = by_id.get(d.building) if d.building is not None else None
+        if hit is None:
+            hit = _near_canopy(p.x, p.y, [b for b in roofs if b.id not in used])
+        if hit is not None and hit.id not in used:
+            used.add(hit.id)
+            out[p.id] = hit
+    return out
+
+
+ROOF_ATTACH_M = 3.0
+"""A pick this near a roof on posts (the door finder's attach distance) is mapped under
+it (docs/spikes/47)."""
+
+
+def _ring_dist(x, y, outer):
+    """Distance from (x, y) to a ring, 0 inside it."""
+    from saearth.model.buildings import point_in_ring
+
+    ring = np.asarray(outer, dtype=np.float64)
+    if point_in_ring(x, y, ring):
+        return 0.0
+    q = np.roll(ring, -1, axis=0)
+    ab = q - ring
+    t = np.clip(
+        ((x - ring[:, 0]) * ab[:, 0] + (y - ring[:, 1]) * ab[:, 1])
+        / np.maximum((ab * ab).sum(axis=1), 1e-9),
+        0.0,
+        1.0,
+    )
+    return float(np.hypot(ring[:, 0] + ab[:, 0] * t - x, ring[:, 1] + ab[:, 1] * t - y).min())
+
+
+def _near_canopy(x, y, roofs):
+    """The roof on posts of at least ``MAPPED_CANOPY_MIN_M2`` nearest to (x, y) within
+    ``MAPPED_CANOPY_REACH_M`` (0 inside it; ties by ID), or None."""
+    best = None
+    for b in roofs:
+        if b.area_m2 < MAPPED_CANOPY_MIN_M2:
+            continue
+        dist = _ring_dist(x, y, b.outer)
+        if dist <= MAPPED_CANOPY_REACH_M and (best is None or (dist, b.id) < best[:2]):
+            best = (dist, b.id, b)
+    return best[2] if best is not None else None
+
+
+def fuel_measure(sites, forecourts, keep=None):
+    """The offline measure of the fuel sites (docs/spikes/38) as a note: pumps off their
+    own pad, in front of the shop door (within 1 m of the door's line straight out), on
+    a walk, sidewalk or stair (``keep``), and canopies whose outline leaves the pad by
+    more than the overhang."""
+    from saearth.generate.forecourts import CANOPY_OVERHANG_M
+
+    courts = {f.pick_id: f for f in forecourts}
+    pumps = off_pad = at_door = on_walk = 0
+    canopies = canopy_off = 0
+    for s in sites:
+        f = courts.get(s.pick_id)
+        for px, py, _h in s.pumps:
+            pumps += 1
+            if s.mapped is None and (
+                f is None or not bool(f.contains(np.array([px]), np.array([py]))[0])
+            ):
+                off_pad += 1  # under a mapped canopy the canopy is the pad
+            if f is not None and f.door and s.mapped is None:
+                u = np.asarray(f.out)
+                rel = np.array([px, py]) - np.asarray(f.origin)
+                if float(rel @ u) > 0 and abs(float(rel @ np.array([-u[1], u[0]]))) < 1.0:
+                    at_door += 1
+            if keep is not None and bool(np.asarray(keep(np.array([px]), np.array([py])))[0]):
+                on_walk += 1
+        if s.footprint and s.mapped is None:
+            canopies += 1
+            ring = np.asarray(s.footprint, dtype=np.float64)
+            if f is None or not bool(
+                np.asarray(f.contains(ring[:, 0], ring[:, 1], CANOPY_OVERHANG_M + 0.01)).all()
+            ):
+                canopy_off += 1
+    return (
+        f"fuel measure: {pumps} pumps, {off_pad} off their pad, {at_door} in front of the "
+        f"door, {on_walk} on a walk or sidewalk; {canopies} canopies, {canopy_off} off "
+        "their pad"
+    )
+
+
+def write_fuel(plan, cat, install, models, col, first_id, ground, datum):
+    """IDE lines and placements: the canopy as a stand-in model (copied from the
+    user's gta3.img into the build folder), the pumps as stock objects by their stock
+    id (their IDE is kept in the empty world)."""
+    from saearth.build.glue import services
+    from saearth.build.glue.facades import write_standins
+    from saearth.catalog.query import model_dimensions
+    from saearth.generate.standins import Standin, StandinPlan
+    from saearth.writers.ipl import IplInst, quaternion_from_heading
+
+    if not plan.fuel:
+        return [], []
+    placements = []
+    floors = {}
+    for f in plan.fuel:
+        bid = f"fuel:{f.pick_id}"
+        zs = [ground(px, py) for px, py, _ in f.pumps] + [ground(f.x, f.y)]
+        floors[bid] = max(zs) + datum
+        if f.model is None:
+            continue  # pumps alone on the forecourt (docs/spikes/30)
+        placements.append(
+            Standin(bid, f.model, f.x, f.y, f.heading_deg, 0.0, 0.0, 1.0, (f.x, f.y, 0.0))
+        )
+    ide, insts = [], []
+    if placements:
+        ide, insts = write_standins(
+            StandinPlan(tuple(placements)), cat, install, models, col, first_id, floors, datum
+        )
+    pump = plan.fuel_rule.pumps
+    if pump:
+        ids = services._stock_ids(install, [pump])
+        rec = cat.get(pump.lower())
+        dims = model_dimensions(rec) if rec is not None else None
+        gz = float(dims["ground_z"]) if dims else 0.0
+        mid = ids.get(pump.lower())
+        if mid is not None:
+            for f in plan.fuel:
+                for px, py, ph in f.pumps:
+                    z = floors[f"fuel:{f.pick_id}"] - datum - gz
+                    insts.append(
+                        IplInst(
+                            mid,
+                            rec["name"] if rec else pump,
+                            0,
+                            px,
+                            py,
+                            z,
+                            *quaternion_from_heading(ph),
+                        )
+                    )
+    return ide, insts
+
+
+# --------------------------------------------------------------------------------------
+# Stock exteriors (saearth.generate.business.place_exteriors)
+# --------------------------------------------------------------------------------------
+
+
+def _stock_enex(install):
+    """(x, y, name) of every stock door marker in the install's text IPLs."""
+    out = []
+    for path in sorted((Path(install) / "data" / "maps").rglob("*")):
+        if path.suffix.lower() != ".ipl":
+            continue
+        section = None
+        for raw in path.read_text(encoding="latin-1").splitlines():
+            line = raw.strip()
+            low = line.lower()
+            if low in ("enex", "end"):
+                section = low if low != "end" else None
+                continue
+            if section == "enex":
+                f = [v.strip() for v in line.split(",")]
+                names = [v for v in f if v.startswith('"')]
+                if len(f) >= 14 and names:
+                    out.append((float(f[0]), float(f[1]), names[0].strip('"')))
+    return out
+
+
+def load_exteriors(plan, install, cat):
+    """{service: [StockExterior]} read from the user's install (names only in the repo)."""
+    from saearth.build.glue import services
+    from saearth.catalog.placements import parse_binary_insts
+    from saearth.catalog.sources import ImgArchive
+    from saearth.generate.business import StockExterior
+    from saearth.writers.ipl import heading_from_quaternion
+
+    rules = plan.table.exteriors if plan.table is not None else ()
+    if not rules:
+        return {}, "exteriors: none listed"
+    ids = services._stock_ids(install, [r.model for r in rules])
+    by_id = {v: k for k, v in ids.items()}
+    placed = {}
+    with ImgArchive(Path(install) / "models" / "gta3.img") as img:
+        for name in sorted(img.by_name):
+            if not name.endswith(".ipl"):
+                continue
+            data = img.read(img.by_name[name])
+            if data[:4] != b"bnry":
+                continue
+            for i in parse_binary_insts(data):
+                if i.model_id in by_id and by_id[i.model_id] not in placed:
+                    placed[by_id[i.model_id]] = (
+                        i.x,
+                        i.y,
+                        heading_from_quaternion(i.qx, i.qy, i.qz, i.qw),
+                    )
+    enex = _stock_enex(install)
+    out = {}
+    notes = []
+    for r in rules:
+        key = r.model.lower()
+        rec = cat.get(key)
+        if key not in placed or rec is None or not rec.get("col"):
+            notes.append(f"{r.model}: no stock placement or collision")
+            continue
+        x, y, h = placed[key]
+        near = [
+            (math.hypot(ex - x, ey - y), ex, ey)
+            for ex, ey, n in enex
+            if n.upper() == r.marker.upper()
+        ]
+        if not near or min(near)[0] > 30.0:
+            notes.append(f"{r.model}: no {r.marker} marker within 30 m")
+            continue
+        _, ex, ey = min(near)
+        out.setdefault(r.service, []).append(
+            StockExterior.from_stock(
+                r.service, rec["name"], (x, y, h), (ex, ey), rec["col"]["bbox"]
+            )
+        )
+    return out, "exteriors: " + ", ".join(
+        f"{s}: {[e.model for e in v]}" for s, v in sorted(out.items())
+    ) + (f"; problems {notes}" if notes else "")
+
+
+def plan_exteriors(
+    plan, install, cat, roofed, road_graph, extent, heights=None, spacing=None, origin=None
+):
+    """Stand-in placements (saearth.generate.standins.Standin) for the picks whose lot
+    takes a stock exterior, and a note. With ``heights`` (grid, ``spacing``, ``origin``)
+    a lot too steep for a level pad keeps the generated front (docs/spikes/54)."""
+    from saearth.generate.business import place_exteriors
+    from saearth.generate.restarts import DoorFinder
+    from saearth.generate.standins import Standin
+
+    sets, note = load_exteriors(plan, install, cat)
+    if not sets:
+        plan.exterior_note = note
+        return []
+    finder = DoorFinder(list(roofed), road_graph)
+    picks = []
+    site_of = {s.pick_id: s for s in plan.sites}
+    for p, _rule, _ in plan.resolved:
+        s = site_of.get(p.id)
+        if s is None or p.service not in sets:
+            continue
+        found, _ = finder.find(p)
+        if found is None or found.building != s.building:
+            continue
+        d = found.door
+        picks.append((p.id, p.service, s.building, d.x, d.y, d.heading_deg))
+    ground = None
+    if heights is not None:
+        from saearth.build.glue.facades import standin_ground_check
+
+        ground = standin_ground_check(heights, spacing, origin, cat)
+    placed, failed = place_exteriors(picks, sets, roofed, road_graph, extent, ground=ground)
+    plan.exteriors = placed
+    plan.exterior_note = (
+        note
+        + f"; placed {len(placed)} ("
+        + ", ".join(f"{e.pick_id} {e.model} shift {e.shift_m:g}" for e in placed)
+        + f"); kept the generated front: {failed}"
+    )
+    by_id = {b.id: b for b in roofed}
+    out = []
+    for e in placed:
+        b = by_id[e.building]
+        out.append(
+            Standin(
+                e.building,
+                e.model,
+                e.x,
+                e.y,
+                e.heading_deg,
+                0.0,
+                0.0,
+                1.0,
+                (b.centroid[0], b.centroid[1], b.area_m2),
+            )
+        )
+    return out

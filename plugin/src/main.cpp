@@ -14,6 +14,7 @@
 #include <CGameLogic.h>
 #include <CCutsceneMgr.h>
 #include <CGame.h>
+#include <CGenericGameStorage.h>
 #include <CHud.h>
 #include <CText.h>
 #include <CTheCarGenerators.h>
@@ -34,7 +35,16 @@
 #include <CTimer.h>
 #include <CTrain.h>
 #include <CObject.h>
+#include <CPad.h>
+#include <CPickups.h>
+#include <CRenderer.h>
+#include <CStuntJumpManager.h>
+#include <CWeaponInfo.h>
 #include <CTxdStore.h>
+#include <CWeather.h>
+#include <CFireManager.h>
+#include <CRadar.h>
+#include <CWeapon.h>
 #include <extensions/ScriptCommands.h>
 
 #include <windows.h>
@@ -42,6 +52,7 @@
 #include <audiopolicy.h>
 #include <d3d9.h>
 #include <mmdeviceapi.h>
+#include <mmsystem.h>
 
 #include <cctype>
 #include <cmath>
@@ -53,6 +64,27 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <algorithm>
+#include <atomic>
+#include <map>
+
+// Per-map weather and save folder (mapgame.cpp).
+namespace saearth_map {
+std::string ApplyWeather(const std::string& iniPath);
+std::string RedirectUserFolder(const std::string& gameFolder, bool mapActive);
+std::string PrepareSaves(const std::string& iniPath, const std::string& gameFolder, bool mapActive);
+std::string KeepSaves();
+bool TellAboutOlderSaves();
+unsigned UserFolderCalls();
+std::string UserFolderCallers();
+std::string UserFolderEntryNote();
+}  // namespace saearth_map
+
+// The map edge guard (mapedge.cpp, docs/spikes/34).
+namespace saearth_edge {
+std::string Load(const std::string& iniPath, const std::string& gameFolder);
+std::string Process(bool harnessBusy);
+}  // namespace saearth_edge
 
 namespace {
 
@@ -197,6 +229,12 @@ bool SetProcessMuted(bool muted) {
 // (CGame::ShutDownForRestart, CGame::InitialiseWhenRestarting), as for a player.
 bool gMenuLikeStart = false;
 
+// The save slot the start-up menu test loads (MenuLoadStep below); -1 not read yet, 0 off.
+int gMenuLoadSlot = -1;
+// Test mode: menu key steps at the start-up menu (saearth-menukeys, MenuKeysStep below);
+// then autostart does not start a game.
+bool gMenuKeysStartup = false;
+
 void WatchGameState() {
     const bool autostart = AutostartRequested();
     Log(autostart ? "autostart requested" : "autostart off");
@@ -227,7 +265,7 @@ void WatchGameState() {
                 EnumWindows(AcceptDeviceDialog, 0);
             }
         }
-        if (autostart && state == kStateFrontEnd) {
+        if (autostart && state == kStateFrontEnd && gMenuLoadSlot <= 0 && !gMenuKeysStartup) {
             FrontEndMenuManager.m_bMenuActive = false;
             if (gMenuLikeStart) {
                 FrontEndMenuManager.m_bFirstTime = false;  // the exe's menu game state
@@ -267,6 +305,7 @@ enum : int {
     kSetCharHealth = 0x0223,
     kRequestModel = 0x0247,
     kMarkModelAsNoLongerNeeded = 0x0249,
+    kMarkCarAsNoLongerNeeded = 0x01C3,
     kSwitchWidescreen = 0x02A3,
     kRestoreCameraJumpcut = 0x02EB,
     kWarpCharFromCarToCoord = 0x0362,
@@ -283,6 +322,9 @@ enum : int {
     kCreateMissionTrain = 0x06D8,
     kSetTrainSpeed = 0x06DC,
     kSetTrainCruiseSpeed = 0x06DD,
+    kTaskGoStraightToCoord = 0x05D3,
+    kExplodeCharHead = 0x0321,
+    kWarpCharIntoCarAsPassenger = 0x0430,
 };
 
 // A place to put the player: x y, and z either as given or, with `ground`, that many
@@ -428,6 +470,56 @@ void RawPoolUse(unsigned address, unsigned& used, int& size) {
     }
 }
 
+struct AddressSpace {
+    double freeMb = 0;
+    double largestFreeMb = 0;
+    double privateMb = 0;
+};
+
+AddressSpace MeasureAddressSpace() {
+    AddressSpace a;
+    SYSTEM_INFO si = {};
+    GetSystemInfo(&si);
+    auto* p = static_cast<unsigned char*>(si.lpMinimumApplicationAddress);
+    auto* end = static_cast<unsigned char*>(si.lpMaximumApplicationAddress);
+    MEMORY_BASIC_INFORMATION mbi = {};
+    SIZE_T largest = 0, total = 0;
+    while (p < end && VirtualQuery(p, &mbi, sizeof(mbi)) == sizeof(mbi)) {
+        if (mbi.State == MEM_FREE) {
+            total += mbi.RegionSize;
+            if (mbi.RegionSize > largest) largest = mbi.RegionSize;
+        }
+        p = static_cast<unsigned char*>(mbi.BaseAddress) + mbi.RegionSize;
+    }
+    a.freeMb = total / 1048576.0;
+    a.largestFreeMb = largest / 1048576.0;
+    // K32GetProcessMemoryInfo lives in kernel32 from Windows 7 on (no psapi.lib needed);
+    // the layout is PROCESS_MEMORY_COUNTERS_EX.
+    struct Counters {
+        DWORD cb;
+        DWORD pageFaults;
+        SIZE_T peakWorkingSet, workingSet, peakPagedPool, pagedPool, peakNonPaged, nonPaged,
+            pagefile, peakPagefile, privateUsage;
+    } c = {};
+    c.cb = sizeof(c);
+    using Fn = BOOL(WINAPI*)(HANDLE, void*, DWORD);
+    static Fn fn = reinterpret_cast<Fn>(
+        GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo"));
+    if (fn != nullptr && fn(GetCurrentProcess(), &c, sizeof(c))) {
+        a.privateMb = c.privateUsage / 1048576.0;
+    }
+    return a;
+}
+
+std::string AddressSpaceText() {
+    const AddressSpace a = MeasureAddressSpace();
+    char text[160];
+    std::snprintf(text, sizeof(text),
+                  "address space free %.0f MB largest block %.0f MB private %.0f MB", a.freeMb,
+                  a.largestFreeMb, a.privateMb);
+    return text;
+}
+
 void LogPools(const char* when) {
     unsigned singleUsed, doubleUsed, entryUsed;
     int singleSize, doubleSize, entrySize;
@@ -449,10 +541,11 @@ void LogPools(const char* when) {
     Log(line);
     std::snprintf(line, sizeof(line),
                   "pools %s: txd %u/%d streaming memory %.1f/%.1f MB models requested %u "
-                  "lod multiplier %.2f",
+                  "lod multiplier %.2f %s",
                   when, CTxdStore::ms_pTxdPool->GetNoOfUsedSpaces(), CTxdStore::ms_pTxdPool->m_nSize,
                   CStreaming::ms_memoryUsed / 1048576.0f, CStreaming::ms_memoryAvailable / 1048576.0f,
-                  CStreaming::ms_numModelsRequested, TheCamera.m_fLODDistMultiplier);
+                  CStreaming::ms_numModelsRequested, TheCamera.m_fLODDistMultiplier,
+                  AddressSpaceText().c_str());
     Log(line);
 }
 
@@ -504,6 +597,367 @@ HandoverCount CountHandover(int firstId, int count) {
     }
     return out;
 }
+
+// Raised limits (RaiseLimits, below).
+constexpr unsigned kPtrSinglePool = 140000;
+// Dummys pool (placed objects with an object.dat row: lamp posts, knock-over sign
+// posts; docs/spikes/44-knock-over-signs.md). Stock 2500, CPools::Initialise.
+constexpr unsigned kDummyPoolStock = 2500;
+constexpr unsigned kDummyPool = 5000;
+// Double-link pointer nodes: each dummy, object, vehicle and ped in a world sector list
+// takes one (gta-reversed PtrNodeDoubleLink). Stock 3200; a map with 2,900 dummies left
+// fewer than 100 at game init, before any car or ped streamed in (docs/spikes/49).
+constexpr unsigned kPtrDoublePoolStock = 3200;
+constexpr unsigned kPtrDoublePool = 10000;
+constexpr unsigned kRenderListSize = 4000;
+CEntity* gVisibleLods[kRenderListSize];
+CEntity* gVisibleEntities[kRenderListSize];
+bool gLimitsRaised = false;
+
+// The renderer's lists as the last frame built them (CRenderer::ConstructRenderList):
+// visible entities and visible stand-ins hold 1,000 each, super stand-ins 50, the
+// invisible list 150 (docs/research/stock-streaming-and-standins.md, section 4.3).
+struct RenderCounts {
+    unsigned visible = 0, lods = 0, superLods = 0, invisible = 0;
+    bool sky = false;
+};
+
+RenderCounts ReadRenderCounts() {
+    RenderCounts out;
+    out.visible = CRenderer::ms_nNoOfVisibleEntities;
+    out.lods = CRenderer::ms_nNoOfVisibleLods;
+    out.superLods = CRenderer::ms_nNoOfVisibleSuperLods;
+    out.invisible = CRenderer::ms_nNoOfInVisibleEntities;
+    out.sky = CRenderer::ms_bInTheSky;
+    return out;
+}
+
+void KeepMax(RenderCounts& most, const RenderCounts& now) {
+    most.visible = now.visible > most.visible ? now.visible : most.visible;
+    most.lods = now.lods > most.lods ? now.lods : most.lods;
+    most.superLods = now.superLods > most.superLods ? now.superLods : most.superLods;
+    most.invisible = now.invisible > most.invisible ? now.invisible : most.invisible;
+    most.sky = most.sky || now.sky;
+}
+
+// Draw calls per frame (test mode only, docs/spikes/28-town-draw-calls.md): the
+// Direct3D 9 device's draw methods are counted through its method table, which every
+// draw of the game passes (RenderWare's D3D9 driver calls the device directly). Present
+// closes a frame: gDrawLast holds the last whole frame's counts.
+struct DrawCounts {
+    unsigned draws = 0, triangles = 0, textures = 0;
+};
+DrawCounts gDrawNow, gDrawLast;
+IDirect3DBaseTexture9* gLastTexture = nullptr;
+bool gDrawCounting = false;
+
+// Frame times of the bench command (test mode, docs/spikes/29-benchmark.md): while
+// gBenchRecording is set, each Present (or, without the device hook, each game frame)
+// appends the milliseconds since the one before. The buffer is reserved before the
+// timed run, so nothing is allocated while it records.
+std::vector<float> gBenchFrames;
+LARGE_INTEGER gBenchLast = {};
+LARGE_INTEGER gBenchFreq = {};
+bool gBenchRecording = false;
+
+void BenchStamp() {
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (gBenchLast.QuadPart != 0 && gBenchFrames.size() < gBenchFrames.capacity()) {
+        gBenchFrames.push_back(static_cast<float>(
+            static_cast<double>(now.QuadPart - gBenchLast.QuadPart) * 1000.0 /
+            static_cast<double>(gBenchFreq.QuadPart)));
+    }
+    gBenchLast = now;
+}
+
+using DrawPrimitiveFn = HRESULT(__stdcall*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
+using DrawIndexedFn = HRESULT(__stdcall*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT,
+                                          UINT, UINT);
+using DrawPrimitiveUpFn = HRESULT(__stdcall*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT,
+                                              const void*, UINT);
+using DrawIndexedUpFn = HRESULT(__stdcall*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT,
+                                            UINT, const void*, D3DFORMAT, const void*, UINT);
+using SetTextureFn = HRESULT(__stdcall*)(IDirect3DDevice9*, DWORD, IDirect3DBaseTexture9*);
+using PresentFn = HRESULT(__stdcall*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND,
+                                      const RGNDATA*);
+DrawPrimitiveFn gDrawPrimitive = nullptr;
+DrawIndexedFn gDrawIndexed = nullptr;
+DrawPrimitiveUpFn gDrawPrimitiveUp = nullptr;
+DrawIndexedUpFn gDrawIndexedUp = nullptr;
+SetTextureFn gSetTexture = nullptr;
+PresentFn gPresent = nullptr;
+
+unsigned TrianglesOf(D3DPRIMITIVETYPE type, UINT count) {
+    return (type == D3DPT_TRIANGLELIST || type == D3DPT_TRIANGLESTRIP ||
+            type == D3DPT_TRIANGLEFAN)
+               ? count
+               : 0u;
+}
+
+HRESULT __stdcall CountDrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT s, UINT n) {
+    ++gDrawNow.draws;
+    gDrawNow.triangles += TrianglesOf(t, n);
+    return gDrawPrimitive(d, t, s, n);
+}
+
+HRESULT __stdcall CountDrawIndexed(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi,
+                                   UINT nv, UINT si, UINT n) {
+    ++gDrawNow.draws;
+    gDrawNow.triangles += TrianglesOf(t, n);
+    return gDrawIndexed(d, t, b, mi, nv, si, n);
+}
+
+HRESULT __stdcall CountDrawPrimitiveUp(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT n,
+                                       const void* v, UINT stride) {
+    ++gDrawNow.draws;
+    gDrawNow.triangles += TrianglesOf(t, n);
+    return gDrawPrimitiveUp(d, t, n, v, stride);
+}
+
+HRESULT __stdcall CountDrawIndexedUp(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT mi, UINT nv,
+                                     UINT n, const void* i, D3DFORMAT f, const void* v,
+                                     UINT stride) {
+    ++gDrawNow.draws;
+    gDrawNow.triangles += TrianglesOf(t, n);
+    return gDrawIndexedUp(d, t, mi, nv, n, i, f, v, stride);
+}
+
+HRESULT __stdcall CountSetTexture(IDirect3DDevice9* d, DWORD stage, IDirect3DBaseTexture9* t) {
+    if (stage == 0 && t != gLastTexture) {
+        ++gDrawNow.textures;
+        gLastTexture = t;
+    }
+    return gSetTexture(d, stage, t);
+}
+
+HRESULT __stdcall CountPresent(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w,
+                               const RGNDATA* r) {
+    gDrawLast = gDrawNow;
+    gDrawNow = DrawCounts();
+    gLastTexture = nullptr;
+    if (gBenchRecording) {
+        BenchStamp();
+    }
+    return gPresent(d, a, b, w, r);
+}
+
+void HookSlot(void** table, int slot, void* hook, void** original) {
+    DWORD old = 0;
+    if (!VirtualProtect(&table[slot], sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) {
+        return;
+    }
+    *original = table[slot];
+    table[slot] = hook;
+    VirtualProtect(&table[slot], sizeof(void*), old, &old);
+}
+
+// IDirect3DDevice9 method slots: Present 17, SetTexture 65, DrawPrimitive 81,
+// DrawIndexedPrimitive 82, DrawPrimitiveUP 83, DrawIndexedPrimitiveUP 84.
+void StartDrawCounting() {
+    if (gDrawCounting) {
+        return;
+    }
+    auto* device = *reinterpret_cast<IDirect3DDevice9**>(0xC97C28);  // RwD3D9Device
+    if (device == nullptr) {
+        Log("draw counting: no device");
+        return;
+    }
+    void** table = *reinterpret_cast<void***>(device);
+    HookSlot(table, 17, reinterpret_cast<void*>(&CountPresent), reinterpret_cast<void**>(&gPresent));
+    HookSlot(table, 65, reinterpret_cast<void*>(&CountSetTexture),
+             reinterpret_cast<void**>(&gSetTexture));
+    HookSlot(table, 81, reinterpret_cast<void*>(&CountDrawPrimitive),
+             reinterpret_cast<void**>(&gDrawPrimitive));
+    HookSlot(table, 82, reinterpret_cast<void*>(&CountDrawIndexed),
+             reinterpret_cast<void**>(&gDrawIndexed));
+    HookSlot(table, 83, reinterpret_cast<void*>(&CountDrawPrimitiveUp),
+             reinterpret_cast<void**>(&gDrawPrimitiveUp));
+    HookSlot(table, 84, reinterpret_cast<void*>(&CountDrawIndexedUp),
+             reinterpret_cast<void**>(&gDrawIndexedUp));
+    gDrawCounting = gPresent != nullptr && gDrawIndexed != nullptr;
+    Log(gDrawCounting ? "draw counting: on" : "draw counting: FAILED");
+}
+
+// Sampling profiler (test mode, shot-list command "profile 1"; docs/spikes/28): while a
+// sweep runs, a thread stops the game's main thread about every millisecond, notes
+// where it is (the instruction pointer, by module and in 16-byte buckets of the exe)
+// and which exe functions are on its stack (return addresses just after a call
+// instruction, a stack scan), and lets it go on. Nothing is allocated while the main
+// thread is stopped. At the sweep's end the counts go to the log; addresses are
+// resolved to functions offline (gta-reversed's address list).
+class Profiler {
+public:
+    void Start() {
+        if (running_.load()) {
+            return;
+        }
+        HANDLE h = nullptr;
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h,
+                        THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
+                        FALSE, 0);
+        target_ = h;
+        samples_ = 0;
+        excl_.clear();
+        incl_.clear();
+        outside_.clear();
+        modules_.clear();
+        running_ = true;
+        worker_ = std::thread([this] { Loop(); });
+    }
+
+    void Stop(const std::string& name) {
+        if (!running_.load()) {
+            return;
+        }
+        running_ = false;
+        worker_.join();
+        CloseHandle(target_);
+        target_ = nullptr;
+        Report(name);
+    }
+
+private:
+    static constexpr unsigned kTextLo = 0x401000, kTextHi = 0x858000;
+    static constexpr int kStackDwords = 1024;
+
+    static bool AfterCall(unsigned a) {
+        if (a < kTextLo + 8 || a >= kTextHi) {
+            return false;
+        }
+        const unsigned char* b = reinterpret_cast<const unsigned char*>(a);
+        if (b[-5] == 0xE8) {
+            return true;  // call rel32
+        }
+        if (b[-2] == 0xFF && (b[-1] & 0x38) == 0x10) {
+            return true;  // call reg / [reg]
+        }
+        if (b[-3] == 0xFF && (b[-2] & 0x38) == 0x10) {
+            return true;  // call [reg+disp8]
+        }
+        if (b[-6] == 0xFF && (b[-5] & 0x38) == 0x10) {
+            return true;  // call [disp32] / [reg+disp32]
+        }
+        return false;
+    }
+
+    void Loop() {
+        timeBeginPeriod(1);
+        static unsigned stack[kStackDwords];
+        unsigned seen[256];
+        while (running_.load()) {
+            Sleep(1);
+            if (SuspendThread(target_) == static_cast<DWORD>(-1)) {
+                continue;
+            }
+            CONTEXT ctx = {};
+            ctx.ContextFlags = CONTEXT_CONTROL;
+            const bool ok = GetThreadContext(target_, &ctx) != 0;
+            SIZE_T got = 0;
+            if (ok) {
+                if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(ctx.Esp), stack,
+                                       sizeof(stack), &got)) {
+                    got = 0;
+                    ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(ctx.Esp), stack,
+                                      256, &got);
+                }
+            }
+            ResumeThread(target_);
+            if (!ok) {
+                continue;
+            }
+            ++samples_;
+            const unsigned eip = ctx.Eip;
+            const bool inExe = eip >= kTextLo && eip < kTextHi;
+            if (inExe) {
+                ++excl_[eip >> 4];
+                ++modules_["gta_sa.exe"];
+            } else {
+                ++modules_[ModuleOf(eip)];
+            }
+            int n_seen = 0;
+            const int dwords = static_cast<int>(got / 4);
+            for (int i = 0; i < dwords; ++i) {
+                const unsigned a = stack[i];
+                if (!AfterCall(a)) {
+                    continue;
+                }
+                const unsigned bucket = a >> 4;
+                bool dup = false;
+                for (int j = 0; j < n_seen; ++j) {
+                    if (seen[j] == bucket) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (dup) {
+                    continue;
+                }
+                if (n_seen == 0 && !inExe) {
+                    ++outside_[bucket];  // the exe function that called out of it
+                }
+                if (n_seen < 256) {
+                    seen[n_seen++] = bucket;
+                }
+                ++incl_[bucket];
+            }
+        }
+        timeEndPeriod(1);
+    }
+
+    std::string ModuleOf(unsigned address) {
+        HMODULE m = nullptr;
+        if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                    GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                reinterpret_cast<LPCSTR>(static_cast<uintptr_t>(address)), &m)) {
+            return "?";
+        }
+        char path[MAX_PATH] = {};
+        GetModuleFileNameA(m, path, MAX_PATH);
+        std::string s(path);
+        const std::size_t slash = s.find_last_of("\\/");
+        return slash == std::string::npos ? s : s.substr(slash + 1);
+    }
+
+    template <typename Map>
+    static std::string Top(const Map& counts, std::size_t limit) {
+        std::vector<std::pair<unsigned, unsigned>> v(counts.begin(), counts.end());
+        std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) {
+            return a.second != b.second ? a.second > b.second : a.first < b.first;
+        });
+        std::string out;
+        char item[32];
+        for (std::size_t i = 0; i < v.size() && i < limit; ++i) {
+            std::snprintf(item, sizeof(item), " %X:%u", v[i].first << 4, v[i].second);
+            out += item;
+        }
+        return out;
+    }
+
+    void Report(const std::string& name) {
+        std::string line = "profile " + name + ": samples " + std::to_string(samples_) + "; modules";
+        std::vector<std::pair<std::string, unsigned>> mods(modules_.begin(), modules_.end());
+        std::sort(mods.begin(), mods.end(),
+                  [](const auto& a, const auto& b) { return a.second > b.second; });
+        for (const auto& m : mods) {
+            line += " " + m.first + "=" + std::to_string(m.second);
+        }
+        Log(line.c_str());
+        Log(("profile " + name + " exclusive:" + Top(excl_, 60)).c_str());
+        Log(("profile " + name + " inclusive:" + Top(incl_, 160)).c_str());
+        Log(("profile " + name + " outside:" + Top(outside_, 40)).c_str());
+    }
+
+    std::atomic<bool> running_{false};
+    std::thread worker_;
+    HANDLE target_ = nullptr;
+    unsigned samples_ = 0;
+    std::map<unsigned, unsigned> excl_, incl_, outside_;
+    std::map<std::string, unsigned> modules_;
+};
+
+Profiler gProfiler;
+bool gProfileSweeps = false;
 
 // Which dynamic objects exist and what models they use.
 void LogObjects(const char* when) {
@@ -642,6 +1096,9 @@ std::string KeyName(int code) {
     return hex;
 }
 
+// Hour of day forced by camera shots (the clock command changes it).
+static int gShotHour = 12;
+
 // A short line of text near the bottom of the screen.
 class Overlay {
 public:
@@ -705,6 +1162,70 @@ std::string GeneratorStatus() {
 // Vehicles within `radius` of a point: the count, then per vehicle
 // model/created-by (1 traffic, 2 mission, 3 parked, 4 permanent)/distance/heading/
 // height above the given z.
+// The game's garages near a point (docs/spikes/37): name, type, door state, flags, the
+// box, every vehicle within the radius with whether the garage counts its centre as
+// inside (CGarage::IsPointInsideGarage, 0x448740), and for a hide-out the cars it holds
+// (CGarages::aCarsInSafeHouse by FindSafeHouseIndexForGarageType, 0x4489F0). Read only.
+// Layout of CGarage (0xD8 bytes) and the addresses from gta-reversed, read as docs.
+std::string GaragesNear(float x, float y, float radius) {
+    const int count = *reinterpret_cast<int*>(0x96C024);
+    unsigned char* const base = reinterpret_cast<unsigned char*>(0x96C048);
+    std::string out;
+    char line[400];
+    std::snprintf(line, sizeof(line), "%d garages;", count);
+    out += line;
+    for (int i = 0; i < count && i < 50; ++i) {
+        unsigned char* g = base + i * 0xD8;
+        const float* f = reinterpret_cast<const float*>(g);
+        const float cx = f[0] + 0.5f * (f[3] * f[8] + f[5] * f[9]);
+        const float cy = f[1] + 0.5f * (f[4] * f[8] + f[6] * f[9]);
+        const float dx = cx - x, dy = cy - y;
+        if (dx * dx + dy * dy > radius * radius) {
+            continue;
+        }
+        char name[9] = {};
+        std::memcpy(name, g + 0x44, 8);
+        const int type = g[0x4C];
+        const int index = plugin::CallAndReturn<int, 0x4489F0, int>(type);
+        std::snprintf(line, sizeof(line),
+                      " [%d %s type=%d door=%d flags=0x%02X doorpos=%.2f corner=(%.1f, %.1f, %.1f) "
+                      "a=(%.2f, %.2f) b=(%.2f, %.2f) top=%.1f w=%.1f h=%.1f centre=(%.1f, %.1f) safehouse=%d stored=",
+                      i, name, type, g[0x4D], g[0x4E], f[14], f[0], f[1], f[2], f[3], f[4], f[5],
+                      f[6], f[7], f[8], f[9], cx, cy, index);
+        out += line;
+        if (index > 0 && index < 20) {
+            const unsigned char* cars = reinterpret_cast<const unsigned char*>(0x96ABD8) + index * 4 * 0x40;
+            for (int k = 0; k < 4; ++k) {
+                unsigned short model = 0;
+                std::memcpy(&model, cars + k * 0x40 + 0x12, 2);
+                std::snprintf(line, sizeof(line), "%s%u", k ? "," : "", model);
+                out += line;
+            }
+        }
+        for (int v = 0; v < CPools::ms_pVehiclePool->m_nSize; ++v) {
+            CVehicle* veh = CPools::ms_pVehiclePool->GetAt(v);
+            if (veh == nullptr) {
+                continue;
+            }
+            const CVector p = veh->GetPosition();
+            if ((p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy) > 400.0f) {
+                continue;
+            }
+            const bool inside = plugin::CallMethodAndReturn<bool, 0x448740, void*, CVector>(g, p);
+            // CGarage::EntityHasASphereWayOutsideGarage(entity, 1.0) at 0x449050: a car the
+            // hide-out removes is only stored when this is false (gta-reversed, as docs).
+            const bool sticksOut =
+                plugin::CallMethodAndReturn<bool, 0x449050, void*, CEntity*, float>(g, veh, 1.0f);
+            std::snprintf(line, sizeof(line), " car %d/%d at (%.1f, %.1f, %.1f) inside=%d sticks_out=%d",
+                          static_cast<int>(veh->m_nModelIndex), static_cast<int>(veh->m_nCreatedBy),
+                          p.x, p.y, p.z, inside ? 1 : 0, sticksOut ? 1 : 0);
+            out += line;
+        }
+        out += "]";
+    }
+    return out;
+}
+
 std::string VehiclesNear(float x, float y, float z, float radius) {
     std::string list;
     int count = 0, parked = 0;
@@ -845,9 +1366,45 @@ int (*const kTrainSets)[16] = reinterpret_cast<int (*)[16]>(0x8D44F8);
 // layout; logged next to the last node's distance as a check.
 const float* const kTrackLength = reinterpret_cast<const float*>(0xC37FEC);
 
+// Streaming budget settings (see the streaming memory section below).
+const unsigned kDefaultStreamingMb = 384;
+const unsigned kFloorStreamingMb = 256;
+const unsigned kDefaultReserveMb = 384;
+const unsigned kMinFreeBlockMb = 96;
+unsigned gStreamingMb = kDefaultStreamingMb;
+unsigned gReserveMb = kDefaultReserveMb;
+void LoadStreamingSettings(const std::string& path);
+
+// [limits] of saearth-map.ini (saearth.writers.mapsettings): the Dummys pool the map was
+// built for and the dummies it places. Logs whether the running pool holds them; a map
+// placing more dummies than the pool holds fails while it loads.
+void CheckMapLimits(const std::string& path) {
+    const unsigned built = GetPrivateProfileIntA("limits", "dummy_pool", 0, path.c_str());
+    const unsigned dummies = GetPrivateProfileIntA("limits", "dummies", 0, path.c_str());
+    if (built == 0 && dummies == 0) {
+        return;
+    }
+    const unsigned running = gLimitsRaised ? kDummyPool : kDummyPoolStock;
+    char line[300];
+    if (dummies > running || built > running) {
+        std::snprintf(line, sizeof(line),
+                      "limits: PROBLEM: the map was built for a dummy pool of %u and places "
+                      "about %u dummies, but the running pool holds %u; the game will fail "
+                      "loading it (install the runtime plugin that comes with the app)",
+                      built, dummies, running);
+    } else {
+        std::snprintf(line, sizeof(line),
+                      "limits: the map places about %u dummies (built for a pool of %u); "
+                      "running pool %u: ok",
+                      dummies, built, running);
+    }
+    Log(line);
+}
+
 void LoadMapSettings() {
     const std::string path = GameFolder() + kMapSettingsFile;
     gMap.present = GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+    LoadStreamingSettings(path);
     if (!gMap.present) {
         Log("map settings: none (stock trains)");
         return;
@@ -879,9 +1436,13 @@ void LoadMapSettings() {
         VirtualProtect(kTrainSets, 16 * 16 * sizeof(int), old, &old);
     }
     char line[400];
-    std::snprintf(line, sizeof(line), "map settings: %s freight_only=%d boxcars=%d max_speed_mps=%.1f",
-                  path.c_str(), gMap.freightOnly ? 1 : 0, gMap.boxcars ? 1 : 0, gMap.maxSpeed);
+    std::snprintf(line, sizeof(line),
+                  "map settings: %s freight_only=%d boxcars=%d max_speed_mps=%.1f "
+                  "streaming memory_mb=%u reserve_mb=%u",
+                  path.c_str(), gMap.freightOnly ? 1 : 0, gMap.boxcars ? 1 : 0, gMap.maxSpeed,
+                  gStreamingMb, gReserveMb);
     Log(line);
+    CheckMapLimits(path);
 }
 
 std::string TrainSetText(int set) {
@@ -1297,7 +1858,7 @@ std::string PlayerStatus() {
                   "player=(%.1f, %.1f, %.1f) heading=%.0f health=%.0f pedstate=%d "
                   "playerstate=%d logic=%d vehicle=%d wanted=%u zone=%s zonekey=%s "
                   "zonename=\"%s\" hudzone=\"%s\" level=%d stat181=%.0f "
-                  "clock=%02d:%02d timer=%u",
+                  "clock=%02d:%02d timer=%u area=%d money=%d weapon=%d ammo=%u",
                   pos.x, pos.y, pos.z, ped->GetHeading() * 57.29578f, ped->m_fHealth,
                   static_cast<int>(ped->m_ePedState),
                   static_cast<int>(CWorld::Players[0].m_nPlayerState),
@@ -1308,8 +1869,503 @@ std::string PlayerStatus() {
                   PlainText(hud != nullptr ? hud : "", 40).c_str(),
                   static_cast<int>(CTheZones::GetLevelFromPosition(&pos)),
                   CStats::GetStatValue(181), CClock::ms_nGameClockHours,
-                  CClock::ms_nGameClockMinutes, CTimer::m_snTimeInMilliseconds);
+                  CClock::ms_nGameClockMinutes, CTimer::m_snTimeInMilliseconds,
+                  static_cast<int>(ped->m_nAreaCode), CWorld::Players[0].m_nMoney,
+                  static_cast<int>(ped->m_aWeapons[ped->m_nSelectedWepSlot].m_eWeaponType),
+                  ped->m_aWeapons[ped->m_nSelectedWepSlot].m_nAmmoTotal);
     return line;
+}
+
+// ---- Pad presses and script state (shop tests) ----------------------------------------
+
+// A pad button held for the shop tests: set after the game reads the pads and before
+// the scripts run (processScriptsEvent.before), so IS_BUTTON_PRESSED and the menus
+// see it. Button numbers are the script's (CControllerState order: 15 triangle,
+// 16 cross, 8 d-pad up, 9 d-pad down).
+struct PadPress {
+    int button = -1;
+    short value = 255;
+    unsigned until = 0;
+    int frames = 0;
+    int button2 = -1;     // aimfire: a second button held from `from2` until `until`
+    unsigned from2 = 0;
+};
+PadPress gPadPress;
+
+void ApplyPadPress() {
+    if (gPadPress.button < 0) {
+        return;
+    }
+    if (CTimer::m_snTimeInMilliseconds >= gPadPress.until) {
+        gPadPress.button = -1;
+        gPadPress.button2 = -1;
+        return;
+    }
+    short* state = reinterpret_cast<short*>(&CPad::GetPad(0)->NewState);
+    state[gPadPress.button] = gPadPress.value;
+    if (gPadPress.button2 >= 0 && CTimer::m_snTimeInMilliseconds >= gPadPress.from2) {
+        state[gPadPress.button2] = gPadPress.value;
+    }
+    ++gPadPress.frames;
+    if (gPadPress.frames == 1) {
+        char line[96];
+        std::snprintf(line, sizeof(line), "pad: button %d set to %d before the scripts ran",
+                      gPadPress.button, gPadPress.value);
+        Log(line);
+    }
+}
+
+// A keyboard key held for the shop tests, written into the game's own keyboard state
+// (CPad::TempKeyState at 0xB72CB0, gta-reversed Pad.h), which the game copies and
+// maps to the pad as if the key were pressed: the menus see a fresh press.
+CKeyboardState& TempKeyState = *reinterpret_cast<CKeyboardState*>(0xB72CB0);
+
+short* KeyField(const std::string& name) {
+    CKeyboardState& k = TempKeyState;
+    if (name == "space") return &k.standardKeys[' '];
+    if (name == "enter") return &k.extenter;
+    if (name == "tab") return &k.tab;  // the stock "buy property" key
+    if (name == "esc") return &k.esc;
+    if (name == "back") return &k.back;
+    if (name == "up") return &k.up;
+    if (name == "down") return &k.down;
+    if (name == "left") return &k.left;
+    if (name == "right") return &k.right;
+    if (name.size() == 1) return &k.standardKeys[static_cast<unsigned char>(name[0])];
+    return nullptr;
+}
+
+// Test mode: load a save from the start-up main menu (docs/spikes/37). With a file
+// saearth-menuload beside the exe (it holds the slot number) autostart does not start a
+// new game. At the main menu the plugin works the menu with key presses written into
+// the game's keyboard state, as a player would: Enter on Start Game, Down, Enter on
+// Load Game, Down to the slot, Enter, Down to Yes, Enter. Pictures of the slot list and the question go to saearth-shots.
+const char kMenuLoadFile[] = "saearth-menuload";
+
+int MenuLoadSlot() {
+    std::ifstream file(GameFolder() + kMenuLoadFile);
+    int slot = 0;
+    if (!(file >> slot) || slot < 1 || slot > 8) {
+        return 0;
+    }
+    return slot;
+}
+
+struct MenuLoadStepDef {
+    char action;  // 'S' open the load page, 'D' key down, 'U' key up, 'P' picture, 'W' wait
+    const char* arg;
+    int frames;   // frames to wait after the action
+};
+
+std::vector<MenuLoadStepDef> gMenuLoadSteps;
+std::size_t gMenuLoadNext = 0;
+int gMenuLoadWait = 0;
+
+void MenuLoadStep() {
+    if (gMenuLoadSlot <= 0 || gGameState != 7 || !FrontEndMenuManager.m_bMenuActive ||
+        gMenuLoadNext >= gMenuLoadSteps.size()) {
+        return;
+    }
+    if (gMenuLoadWait > 0) {
+        --gMenuLoadWait;
+        return;
+    }
+    const MenuLoadStepDef& step = gMenuLoadSteps[gMenuLoadNext++];
+    gMenuLoadWait = step.frames;
+    char line[160];
+    switch (step.action) {
+    case 'S':
+        FrontEndMenuManager.SwitchToNewScreen(9);  // SCREEN_LOAD_GAME, "Select save file to load:"
+        Log("menu load: Load Game page opened");
+        break;
+    case 'D':
+        *KeyField(step.arg) = 255;
+        break;
+    case 'U':
+        *KeyField(step.arg) = 0;
+        std::snprintf(line, sizeof(line), "menu load: key %s pressed (page %d, item %d)", step.arg,
+                      static_cast<int>(FrontEndMenuManager.m_nCurrentMenuPage),
+                      static_cast<int>(FrontEndMenuManager.m_nCurrentMenuEntry));
+        Log(line);
+        break;
+    case 'P': {
+        CreateDirectoryA((GameFolder() + kShotsFolder).c_str(), nullptr);
+        const std::string path = GameFolder() + kShotsFolder + "\\" + step.arg + ".bmp";
+        const bool ok = SaveBackBuffer(path);
+        std::snprintf(line, sizeof(line), "menu load: picture %s %s", step.arg, ok ? "saved" : "FAILED");
+        Log(line);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void PrepareMenuLoad() {
+    gMenuLoadSlot = MenuLoadSlot();
+    if (gMenuLoadSlot <= 0) {
+        return;
+    }
+    // Main menu: Enter on Start Game, Down to Load Game, Enter: the Load Game page, its
+    // slots read by the game itself on the way.
+    gMenuLoadSteps.push_back({'W', "", 240});
+    gMenuLoadSteps.push_back({'P', "menuload_main", 20});
+    gMenuLoadSteps.push_back({'D', "enter", 6});
+    gMenuLoadSteps.push_back({'U', "enter", 60});
+    gMenuLoadSteps.push_back({'P', "menuload_game", 20});
+    gMenuLoadSteps.push_back({'D', "down", 6});
+    gMenuLoadSteps.push_back({'U', "down", 40});
+    gMenuLoadSteps.push_back({'D', "enter", 6});
+    gMenuLoadSteps.push_back({'U', "enter", 90});
+    for (int i = 1; i < gMenuLoadSlot; ++i) {
+        gMenuLoadSteps.push_back({'D', "down", 6});
+        gMenuLoadSteps.push_back({'U', "down", 40});
+    }
+    gMenuLoadSteps.push_back({'P', "menuload_list", 20});
+    gMenuLoadSteps.push_back({'D', "enter", 6});
+    gMenuLoadSteps.push_back({'U', "enter", 90});
+    gMenuLoadSteps.push_back({'P', "menuload_ask", 20});
+    gMenuLoadSteps.push_back({'D', "down", 6});
+    gMenuLoadSteps.push_back({'U', "down", 40});
+    gMenuLoadSteps.push_back({'P', "menuload_yes", 20});
+    gMenuLoadSteps.push_back({'D', "enter", 6});
+    gMenuLoadSteps.push_back({'U', "enter", 60});
+    gMenuLoadSteps.push_back({'P', "menuload_after", 0});
+    char line[96];
+    std::snprintf(line, sizeof(line), "menu load: slot %d from the start-up menu, no new game", gMenuLoadSlot);
+    Log(line);
+}
+
+// Test mode: menu key steps (docs/spikes/48-redefine-controls-crash.md). A list of
+// tokens worked through in the menu drawing event, as a player would press keys: a key
+// name (up, down, left, right, enter, esc, space, back, tab or one character) is held 6
+// frames and released for 40; "pic:<label>" saves a picture; "wait:<frames>" waits;
+// "close" asks the menu to shut. The page and entry are logged after every key and on
+// every page change. From the shot command "menu <name> <tokens...>" (the pause menu,
+// opened as the pausemap command opens it) or, at the start-up menu, from the file
+// saearth-menukeys beside the exe (tokens separated by blanks; no game is started).
+const char kMenuKeysFile[] = "saearth-menukeys";
+std::vector<std::string> gMenuTokens;
+std::size_t gMenuTokenNext = 0;
+int gMenuTokenWait = 0;
+int gMenuKeyHeld = 0;  // frames the current key is still held
+std::string gMenuKeyName;
+std::string gMenuLabel = "menu";
+bool gMenuRunning = false;
+bool gMenuDone = false;
+int gMenuLastPage = -99;
+
+void MenuLogPage(const std::string& why) {
+    char line[200];
+    std::snprintf(line, sizeof(line), "menu %s: %s, page %d entry %d", gMenuLabel.c_str(),
+                  why.c_str(), static_cast<int>(FrontEndMenuManager.m_nCurrentMenuPage),
+                  static_cast<int>(FrontEndMenuManager.m_nCurrentMenuEntry));
+    Log(line);
+}
+
+void MenuKeysStep() {
+    if (!gMenuRunning || !FrontEndMenuManager.m_bMenuActive) {
+        return;
+    }
+    if (FrontEndMenuManager.m_nCurrentMenuPage != gMenuLastPage) {
+        gMenuLastPage = FrontEndMenuManager.m_nCurrentMenuPage;
+        MenuLogPage("page change");
+    }
+    if (gMenuKeyHeld > 0) {
+        if (--gMenuKeyHeld == 0) {
+            short* key = KeyField(gMenuKeyName);
+            if (key != nullptr) {
+                *key = 0;
+            }
+            MenuLogPage("key " + gMenuKeyName + " released");
+            gMenuTokenWait = 40;
+        }
+        return;
+    }
+    if (gMenuTokenWait > 0) {
+        --gMenuTokenWait;
+        return;
+    }
+    if (gMenuTokenNext >= gMenuTokens.size()) {
+        gMenuRunning = false;
+        gMenuDone = true;
+        MenuLogPage("steps done");
+        return;
+    }
+    const std::string token = gMenuTokens[gMenuTokenNext++];
+    if (token.rfind("pic:", 0) == 0) {
+        CreateDirectoryA((GameFolder() + kShotsFolder).c_str(), nullptr);
+        const std::string path = GameFolder() + kShotsFolder + "\\" + token.substr(4) + ".bmp";
+        const bool ok = SaveBackBuffer(path);
+        MenuLogPage("picture " + token.substr(4) + (ok ? " saved" : " FAILED"));
+        gMenuTokenWait = 10;
+    } else if (token.rfind("wait:", 0) == 0) {
+        gMenuTokenWait = std::atoi(token.c_str() + 5);
+    } else if (token == "close") {
+        FrontEndMenuManager.m_bShutDownFrontEndRequested = true;
+        MenuLogPage("close asked for");
+        gMenuTokenWait = 30;
+    } else {
+        short* key = KeyField(token);
+        if (key == nullptr) {
+            MenuLogPage("unknown token " + token);
+            return;
+        }
+        gMenuKeyName = token;
+        *key = 255;
+        gMenuKeyHeld = 6;
+        MenuLogPage("key " + token + " down");
+    }
+}
+
+void StartMenuKeys(const std::string& label, const std::vector<std::string>& tokens) {
+    gMenuTokens = tokens;
+    gMenuTokenNext = 0;
+    gMenuTokenWait = 60;
+    gMenuKeyHeld = 0;
+    gMenuLabel = label;
+    gMenuRunning = true;
+    gMenuDone = false;
+    gMenuLastPage = -99;
+}
+
+void PrepareMenuKeys() {
+    std::ifstream file(GameFolder() + kMenuKeysFile);
+    if (!file) {
+        return;
+    }
+    std::vector<std::string> tokens;
+    std::string token;
+    while (file >> token) {
+        tokens.push_back(token);
+    }
+    gMenuKeysStartup = true;
+    StartMenuKeys("startup", tokens);
+    gMenuTokenWait = 240;
+    char line[96];
+    std::snprintf(line, sizeof(line), "menu keys: %u steps at the start-up menu, no new game",
+                  static_cast<unsigned>(tokens.size()));
+    Log(line);
+}
+
+// Script globals the shop scripts share with the main script, the running scripts,
+// and the player's weapons: one log line each.
+std::string ScriptText(int offset, int length) {
+    std::string out;
+    for (int k = 0; k < length; ++k) {
+        const char c = CTheScripts::ScriptSpace[offset + k];
+        if (c == 0) {
+            break;
+        }
+        out += (c >= 32 && c < 127) ? c : '?';
+    }
+    return out;
+}
+
+int ScriptInt(int offset) {
+    int value = 0;
+    std::memcpy(&value, CTheScripts::ScriptSpace + offset, sizeof(value));
+    return value;
+}
+
+float ScriptFloat(int offset) {
+    float value = 0.0f;
+    std::memcpy(&value, CTheScripts::ScriptSpace + offset, sizeof(value));
+    return value;
+}
+
+
+// ---- Pickups, collectibles, stunt jumps and tags (docs/spikes/25-pickups-in-game.md) ----
+// Read only: nothing here files a report.
+
+// CTagManager statics (gta-reversed TagManager.h; plugin-sdk declares but does not
+// define them).
+struct TagDescRaw {
+    CEntity* entity;
+    unsigned char alpha;
+};
+TagDescRaw* const gTagDesc = reinterpret_cast<TagDescRaw*>(0xA9A8C0);
+int& gNumTags = *reinterpret_cast<int*>(0xA9AD70);
+int& gNumTagged = *reinterpret_cast<int*>(0xA9AD74);
+
+// Stats, money, health, armour, the selected weapon, the tag and stunt jump counters.
+std::string CollectibleStatus(const std::string& ids) {
+    std::string out;
+    std::istringstream list(ids);
+    std::string item;
+    while (std::getline(list, item, ',')) {
+        if (item.empty()) {
+            continue;
+        }
+        const int id = std::atoi(item.c_str());
+        char part[48];
+        std::snprintf(part, sizeof(part), "stat%d=%g ", id,
+                      CStats::GetStatValue(static_cast<unsigned short>(id)));
+        out += part;
+    }
+    CPlayerPed* ped = FindPlayerPed();
+    int jumps = 0;
+    if (CStuntJumpManager::mp_poolStuntJumps != nullptr) {
+        for (int i = 0; i < CStuntJumpManager::mp_poolStuntJumps->m_nSize; ++i) {
+            jumps += CStuntJumpManager::mp_poolStuntJumps->GetAt(i) != nullptr ? 1 : 0;
+        }
+    }
+    const int weapon =
+        ped != nullptr ? static_cast<int>(ped->m_aWeapons[ped->m_nSelectedWepSlot].m_eWeaponType)
+                       : -1;
+    const unsigned ammo = ped != nullptr ? ped->m_aWeapons[ped->m_nSelectedWepSlot].m_nAmmoTotal : 0u;
+    char line[400];
+    std::snprintf(line, sizeof(line),
+                  "money=%d health=%.0f armour=%.0f weapon=%d ammo=%u tags=%d tagged=%d "
+                  "jumps=%d (pool %d) jumps_done=%u jump_state=%d",
+                  CWorld::Players[0].m_nMoney, ped != nullptr ? ped->m_fHealth : -1.0f,
+                  ped != nullptr ? ped->m_fArmour : -1.0f, weapon, ammo, gNumTags, gNumTagged,
+                  CStuntJumpManager::m_iNumJumps, jumps, CStuntJumpManager::m_iNumCompleted,
+                  static_cast<int>(CStuntJumpManager::m_jumpState));
+    return out + line;
+}
+
+// Every pickup within radius of the player (and the count of live pickups).
+std::string PickupsNear(float radius) {
+    CPlayerPed* ped = FindPlayerPed();
+    const CVector p = ped != nullptr ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
+    int live = 0;
+    std::string listed;
+    const unsigned now = CTimer::m_snTimeInMilliseconds;
+    for (int i = 0; i < 620; ++i) {
+        CPickup& k = CPickups::aPickUps[i];
+        if (k.m_nPickupType == 0) {
+            continue;
+        }
+        ++live;
+        const float x = k.m_vecPos.x / 8.0f, y = k.m_vecPos.y / 8.0f, z = k.m_vecPos.z / 8.0f;
+        const float d =
+            std::sqrt((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) + (z - p.z) * (z - p.z));
+        if (d > radius) {
+            continue;
+        }
+        char part[260];
+        std::snprintf(part, sizeof(part),
+                      " [%d type=%d model=%d ammo=%u at (%.1f, %.1f, %.1f) %.1f m disabled=%d "
+                      "visible=%d object=%d regen_in=%d ms]",
+                      i, static_cast<int>(k.m_nPickupType), static_cast<int>(k.m_nModelIndex),
+                      k.m_nAmmo, x, y, z, d, k.m_nFlags.bDisabled ? 1 : 0,
+                      k.m_nFlags.bVisible ? 1 : 0, k.m_pObject != nullptr ? 1 : 0,
+                      k.m_nRegenerationTime > now ? static_cast<int>(k.m_nRegenerationTime - now)
+                                                  : 0);
+        listed += part;
+    }
+    return "live=" + std::to_string(live) + listed;
+}
+
+// Stunt jumps whose start box centre is within radius of the player.
+std::string JumpsNear(float radius) {
+    CPlayerPed* ped = FindPlayerPed();
+    const CVector p = ped != nullptr ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
+    std::string out;
+    if (CStuntJumpManager::mp_poolStuntJumps == nullptr) {
+        return "no pool";
+    }
+    for (int i = 0; i < CStuntJumpManager::mp_poolStuntJumps->m_nSize; ++i) {
+        CStuntJump* j = CStuntJumpManager::mp_poolStuntJumps->GetAt(i);
+        if (j == nullptr) {
+            continue;
+        }
+        const CVector a = j->start.m_vecMin, b = j->start.m_vecMax;
+        const float cx = (a.x + b.x) / 2.0f, cy = (a.y + b.y) / 2.0f;
+        if (std::hypot(cx - p.x, cy - p.y) > radius) {
+            continue;
+        }
+        const CVector e = j->end.m_vecMin, f = j->end.m_vecMax;
+        char part[400];
+        std::snprintf(part, sizeof(part),
+                      " [%d start (%.1f, %.1f, %.1f)-(%.1f, %.1f, %.1f) end (%.1f, %.1f, %.1f)-"
+                      "(%.1f, %.1f, %.1f) camera (%.1f, %.1f, %.1f) reward=%d found=%d done=%d]",
+                      i, a.x, a.y, a.z, b.x, b.y, b.z, e.x, e.y, e.z, f.x, f.y, f.z, j->camera.x,
+                      j->camera.y, j->camera.z, j->reward, j->found ? 1 : 0, j->done ? 1 : 0);
+        out += part;
+    }
+    return out.empty() ? std::string("none near") : out;
+}
+
+// Registered tags within radius of the player: model, position, facing, alpha.
+std::string TagsNear(float radius) {
+    CPlayerPed* ped = FindPlayerPed();
+    const CVector p = ped != nullptr ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
+    std::string out;
+    for (int i = 0; i < gNumTags && i < 150; ++i) {
+        CEntity* e = gTagDesc[i].entity;
+        if (e == nullptr) {
+            continue;
+        }
+        const CVector q = e->GetPosition();
+        const float d = std::hypot(q.x - p.x, q.y - p.y);
+        if (d > radius) {
+            continue;
+        }
+        CVector xaxis(1.0f, 0.0f, 0.0f);
+        if (e->m_matrix != nullptr) {
+            xaxis = e->m_matrix->right;
+        }
+        char part[220];
+        std::snprintf(part, sizeof(part),
+                      " [%d model=%d at (%.2f, %.2f, %.2f) %.1f m x_axis=(%.2f, %.2f) alpha=%d]",
+                      i, static_cast<int>(e->m_nModelIndex), q.x, q.y, q.z, d, xaxis.x, xaxis.y,
+                      static_cast<int>(gTagDesc[i].alpha));
+        out += part;
+    }
+    return out.empty() ? std::string("none near") : out;
+}
+
+// The spot the stock gun and food shop scripts wait for the player to stand still on
+// (script globals 2712, 2716, 2720: the counter).
+CVector ShopCounter(int base = 2712) {
+    return CVector(ScriptFloat(base), ScriptFloat(base + 4), ScriptFloat(base + 8));
+}
+
+std::string ScriptState() {
+    std::string out = "loaded_shop=\"" + ScriptText(2824, 8) + "\" door_used=\"" +
+                      ScriptText(5008, 16) + "\"";
+    char nums[300];
+    const CVector counter = ShopCounter();
+    std::snprintf(nums, sizeof(nums),
+                  " area_var=%d entered=%d running=%d closed=%d dm=%d,%d tier=%d menu=%d "
+                  "counter=(%.2f, %.2f, %.2f)",
+                  ScriptInt(5000), ScriptInt(5004), ScriptInt(5044), ScriptInt(4996),
+                  ScriptInt(5024), ScriptInt(5028), ScriptInt(2388), ScriptInt(9672),
+                  counter.x, counter.y, counter.z);
+    out += nums;
+    // The weather (docs/spikes/32): old and new type, forced type, list position.
+    std::snprintf(nums, sizeof(nums), " weather=%d>%d forced=%d list=%u",
+                  CWeather::OldWeatherType, CWeather::NewWeatherType,
+                  CWeather::ForcedWeatherType, CWeather::WeatherTypeInList);
+    out += nums;
+    char head[64];
+    std::snprintf(head, sizeof(head), " controls_disabled=%d active_head=%p scripts=",
+                  CPad::GetPad(0)->DisablePlayerControls ? 1 : 0,
+                  static_cast<void*>(CTheScripts::pActiveScripts));
+    out += head;
+    int count = 0;
+    for (CRunningScript* script = CTheScripts::pActiveScripts; script != nullptr && count < 80;
+         script = script->m_pNext, ++count) {
+        char name[9] = {};
+        std::memcpy(name, script->m_szName, 8);
+        out += (count ? "," : "") + PlainText(name, 8);
+    }
+    CPlayerPed* ped = FindPlayerPed();
+    if (ped != nullptr) {
+        out += " weapons=";
+        for (int k = 0; k < 13; ++k) {
+            const CWeapon& w = ped->m_aWeapons[k];
+            if (w.m_eWeaponType != 0) {
+                char item[32];
+                std::snprintf(item, sizeof(item), "%d:%u ", static_cast<int>(w.m_eWeaponType),
+                              w.m_nAmmoTotal);
+                out += item;
+            }
+        }
+    }
+    return out;
 }
 
 // ---- Collision probes ---------------------------------------------------------------
@@ -2068,6 +3124,10 @@ public:
             done_ = true;
             return;
         }
+        if (!scriptsParked_ && keepScripts_) {
+            Log("shots: script threads left running (keepscripts)");
+            scriptsParked_ = true;
+        }
         if (!scriptsParked_) {
             // The stock script starts the story's opening mission, which owns the camera
             // and keeps the screen black. Park every running script thread so the world
@@ -2094,7 +3154,7 @@ public:
             plugin::Command<kDisplayHud>(false);
             plugin::Command<kDisplayRadar>(false);
             plugin::Command<kSwitchWidescreen>(false);
-            plugin::Command<kSetTimeOfDay>(12, 0);
+            plugin::Command<kSetTimeOfDay>(gShotHour, 0);
             plugin::Command<kForceWeatherNow>(1);
             if (shot.probe) {
                 plugin::Command<kFreezeCharPosition>(handle, false);
@@ -2147,17 +3207,23 @@ public:
             const CPed* ped = FindPlayerPed();
             const CVector pos = ped ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
             const CWanted* wanted = FindPlayerWanted();
-            char state[300];
+            const RenderCounts rc = ReadRenderCounts();
+            char state[480];
             std::snprintf(state, sizeof(state),
                           "  %s fps=%.0f clock=%02d:%02d camera=(%.1f, %.1f, %.1f) "
-                          "player=(%.2f, %.2f, %.2f) building=%d dummy=%d object=%d wanted=%u",
+                          "player=(%.2f, %.2f, %.2f) building=%d dummy=%d object=%d wanted=%u "
+                          "render visible=%u lods=%u superlods=%u invisible=%u sky=%d "
+                          "streaming=%.1f draws=%u triangles=%u textures=%u",
                           shot.probe ? "probe" : (shot.command.empty() ? "state" : shot.command.c_str()),
                           CTimer::game_FPS,
                           CClock::ms_nGameClockHours, CClock::ms_nGameClockMinutes, cam.x, cam.y,
                           cam.z, pos.x, pos.y, pos.z, CPools::ms_pBuildingPool->GetNoOfUsedSpaces(),
                           CPools::ms_pDummyPool->GetNoOfUsedSpaces(),
                           CPools::ms_pObjectPool->GetNoOfUsedSpaces(),
-                          wanted != nullptr ? wanted->m_nWantedLevel : 0u);
+                          wanted != nullptr ? wanted->m_nWantedLevel : 0u, rc.visible, rc.lods,
+                          rc.superLods, rc.invisible, rc.sky ? 1 : 0,
+                          CStreaming::ms_memoryUsed / 1048576.0f, gDrawLast.draws,
+                          gDrawLast.triangles, gDrawLast.textures);
             Log(state);
         }
         if (!shot.probe && shot.command.empty()) {
@@ -2201,14 +3267,25 @@ public:
     //                                over -3000..3000 and log each name with a count
     // Returns false if the word is not a command.
     bool LoadCommand(const std::string& word, std::istringstream& fields) {
+        if (word == "keepscripts") {
+            // keepscripts: do not park the script threads (the map's own script runs
+            // the shops and garages under test)
+            keepScripts_ = true;
+            return true;
+        }
         static const char* const kCommands[] = {"place", "hold",  "kill",   "arrest", "vehicle",
                                                 "leave", "stat",  "wanted", "report", "wait",
-                                                "hud",   "cars",  "newgame", "zonescan", "gens",
-                                                "rays",  "near",  "vscan",  "push",
-                                                "ahead", "sweep", "pausemap", "zline",
+                                                "hud",   "clock", "cars", "profile", "limiter", "weather",  "newgame", "zonescan", "gens",
+                                                "rays",  "near",  "vscan",  "push", "walk",
+                                                "ahead", "sweep", "bench", "pausemap", "zline",
                                                 "drive",
                                                 "trainwait", "trainmake", "trainspeed",
-                                                "trainride", "traindrive", "xing"};
+                                                "trainride", "traindrive", "xing",
+                                                "money", "pad", "scripts", "counter", "control", "key",
+                                                "stats", "pickups", "jumps", "tags", "give",
+                                                "aimfire", "photo", "loadgame", "globals", "release", "garages",
+                                                "menu", "carat", "tofire", "extinguish", "blips", "toblip",
+                                                "killblip", "loadblip"};
         bool known = false;
         for (const char* command : kCommands) {
             known = known || word == command;
@@ -2253,7 +3330,99 @@ public:
         } else if (word == "kill" || word == "arrest") {
             ok = static_cast<bool>(fields >> shot.name >> shot.value);
             shot.picture = true;
+        } else if (word == "counter") {
+            // counter <name> <seconds> [global]: stand still on the spot a stock shop
+            // script waits at (three float globals from global, default 2712: the gun
+            // and food counters; the clothes shops use 40032)
+            ok = static_cast<bool>(fields >> shot.name >> shot.value);
+            if (!(fields >> shot.value2)) {
+                shot.value2 = 2712;
+            }
+            shot.picture = true;
+        } else if (word == "money" || word == "control") {
+            // money <amount>: set the player's cash
+            // control <0|1>: player control off or on (camera shots leave it off, and
+            // with it off the game shows no door markers and lets none be used)
+            ok = static_cast<bool>(fields >> shot.value);
+        } else if (word == "pad") {
+            // pad <button> <ms> [value]: hold a pad button (script numbering) for ms
+            ok = static_cast<bool>(fields >> shot.value >> shot.value2) && shot.value >= 0 &&
+                 shot.value < 20;
+            if (!(fields >> shot.a)) {
+                shot.a = 255.0f;
+            }
+        } else if (word == "stats") {
+            // stats <name> [id,id,...]: log stats and the collectible counters (read only)
+            std::string ids;
+            ok = static_cast<bool>(fields >> shot.name);
+            shot.place.name =
+                (fields >> ids) ? ids : std::string("144,145,182,231,232,233,241,242,243,244,322");
+        } else if (word == "pickups" || word == "jumps" || word == "tags" || word == "garages") {
+            // pickups|jumps|tags <name> <radius>: log those near the player (read only)
+            ok = static_cast<bool>(fields >> shot.name >> shot.radius);
+        } else if (word == "blips" || word == "toblip" || word == "killblip" || word == "loadblip") {
+            // Test only (docs/spikes/61), the game's radar blips as the targets:
+            // blips <name> <r>              log every blip within r m (type, sprite, place)
+            // toblip <name> <dist> [kind]   put the player's vehicle dist m from the nearest
+            //                               car, char or coord blip (kind any|car|char|coord),
+            //                               facing it; dist 0 puts it on the blip
+            // killblip <name> <r>           kill every blipped ped, and everyone in a
+            //                               blipped car, within r m
+            // loadblip <name> <r>           put the nearest blipped ped on foot within r m
+            //                               into the player's vehicle as a passenger
+            std::string kind;
+            ok = static_cast<bool>(fields >> shot.name >> shot.a) && shot.a >= 0.0f;
+            shot.value = 0;
+            if (word == "toblip" && (fields >> kind)) {
+                shot.value = kind == "car" ? 1 : kind == "char" ? 2 : kind == "coord" ? 4 : 0;
+            }
+            shot.picture = true;
+        } else if (word == "tofire" || word == "extinguish") {
+            // tofire <name> <dist>: test only: put the player's vehicle dist m from the
+            // nearest script fire, facing it (docs/spikes/56 step 4).
+            // extinguish <name> <r>: test only: put out every fire within r m of the
+            // player, logging each (as if the water cannon had reached them).
+            ok = static_cast<bool>(fields >> shot.name >> shot.a) && shot.a > 0.0f;
+            shot.picture = true;
+        } else if (word == "carat") {
+            // carat <name> <x> <y> <z> <heading>: test only: put the vehicle the player is
+            // in at that point, facing heading, at rest (garage tests, docs/spikes/53)
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c >> shot.d);
+            shot.picture = true;
+        } else if (word == "loadgame") {
+            // loadgame <slot 1..8>: load that save slot as the pause menu's Load Game does
+            ok = static_cast<bool>(fields >> shot.value) && shot.value >= 1 && shot.value <= 8;
+        } else if (word == "globals") {
+            // globals <name> <byte offset> <count> [stride]: log script globals (read only)
+            ok = static_cast<bool>(fields >> shot.name >> shot.value >> shot.value2) &&
+                 shot.value >= 0 && shot.value % 4 == 0 && shot.value2 > 0 && shot.value2 <= 64;
+            if (!(fields >> shot.a)) {
+                shot.a = 4.0f;
+            }
+        } else if (word == "give") {
+            // give <weapon type> <ammo>: give the player a weapon and select it
+            ok = static_cast<bool>(fields >> shot.value >> shot.value2) && shot.value > 0 &&
+                 shot.value < 47;
+        } else if (word == "aimfire") {
+            // aimfire <total_ms> <fire_after_ms>: hold aim (pad 6) for total_ms and fire
+            // (pad 17) from fire_after_ms until the end
+            ok = static_cast<bool>(fields >> shot.value2 >> shot.value) &&
+                 shot.value < shot.value2;
+        } else if (word == "photo") {
+            // photo <name>: what the exe does when a camera picture is taken
+            ok = static_cast<bool>(fields >> shot.name);
+        } else if (word == "key") {
+            // key <space|enter|up|down|left|right|letter> <ms>: hold a keyboard key
+            std::string key;
+            ok = static_cast<bool>(fields >> key >> shot.value2) && KeyField(key) != nullptr;
+            shot.name = key;
+        } else if (word == "scripts") {
+            // scripts <name> [picture]: log the shop globals, running scripts, weapons
+            std::string option;
+            ok = static_cast<bool>(fields >> shot.name);
+            shot.picture = (fields >> option) && option == "picture";
         } else if (word == "vehicle" || word == "wanted" || word == "wait" || word == "hud" ||
+                   word == "clock" || word == "profile" || word == "limiter" || word == "weather" ||
                    word == "zonescan") {
             ok = static_cast<bool>(fields >> shot.value);
         } else if (word == "cars") {
@@ -2306,11 +3475,34 @@ public:
                  ParseHeight(height, shot.place);
             shot.place.hasHeading = true;
             shot.place.name = shot.name;
+        } else if (word == "menu") {
+            // menu <name> <tokens...>: key steps in the pause menu (MenuKeysStep)
+            ok = static_cast<bool>(fields >> shot.name);
+            std::string token;
+            std::string all;
+            while (fields >> token) {
+                all += (all.empty() ? "" : " ") + token;
+            }
+            shot.place.name = all;
+            ok = ok && !all.empty();
         } else if (word == "pausemap") {
             // pausemap <name> [reveal]: reveal marks every map area explored first
             std::string option;
             ok = static_cast<bool>(fields >> shot.name);
             shot.value = (fields >> option) && option == "reveal" ? 1 : 0;
+        } else if (word == "bench") {
+            // bench <name> <m/s> <height> <pitch> <every_ms> <x0> <y0> <x1> <y1> ...: a
+            // fixed camera moved along the route at that speed, height metres above the
+            // ground, looking 60 m ahead along the route and pitch degrees down; the
+            // frame times go to <name>.frames.txt (docs/spikes/29-benchmark.md)
+            float x = 0.0f, y = 0.0f;
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c >>
+                                   shot.value);
+            while (ok && (fields >> x >> y)) {
+                shot.route.push_back(CVector2D(x, y));
+            }
+            ok = ok && shot.route.size() >= 2 && shot.a > 0.0f;
+            shot.picture = true;
         } else if (word == "sweep") {
             // sweep <name> <x0> <y0> <z0> <x1> <y1> <z1> <seconds> <every_ms> <first_id>
             //       <tile_count>: a fixed camera flown in a straight line, looking ahead
@@ -2318,6 +3510,12 @@ public:
             ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c >>
                                    shot.d >> shot.e >> shot.radius >> shot.sweepSeconds >>
                                    shot.value >> shot.value2 >> shot.sweepCount);
+        } else if (word == "walk") {
+            // walk <name> <x> <y> <z> <seconds>: the player walks (on foot, the ped's own
+            // go-straight task) towards the point; logs position and ground every 0.5 s
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c >>
+                                   shot.d);
+            shot.picture = true;
         } else if (word == "push") {
             // push <name> <heading> <metres per second> <seconds>
             ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c);
@@ -2409,6 +3607,16 @@ public:
                 routeIndex_ = 1;
                 nextLog_ = now;
                 LogCommand(shot, "start");
+            } else if (c == "menu") {
+                std::vector<std::string> tokens;
+                std::istringstream words(shot.place.name);
+                std::string token;
+                while (words >> token) {
+                    tokens.push_back(token);
+                }
+                StartMenuKeys(shot.name, tokens);
+                FrontEndMenuManager.m_bStartUpFrontEndRequested = true;
+                LogCommand(shot, "menu asked for");
             } else if (c == "pausemap") {
                 gPauseMapPath = GameFolder() + kShotsFolder + "\\" + shot.name + ".bmp";
                 if (shot.value == 1) {
@@ -2419,11 +3627,57 @@ public:
                 gPauseMapState = 1;
                 FrontEndMenuManager.m_bStartUpFrontEndRequested = true;
                 LogCommand(shot, "menu asked for");
+            } else if (c == "bench") {
+                plugin::Command<kSetPlayerControl>(0, false);
+                plugin::Command<kDisplayHud>(false);
+                plugin::Command<kDisplayRadar>(false);
+                plugin::Command<kSwitchWidescreen>(false);
+                plugin::Command<kSetTimeOfDay>(gShotHour, 0);
+                plugin::Command<kFreezeCharPosition>(handle, true);
+                // The stock opening mission fades the screen out before its thread is
+                // parked; fade back in, as camera shots do.
+                plugin::Command<kDoFade>(0, 1);
+                benchCum_.assign(1, 0.0f);
+                for (std::size_t i = 1; i < shot.route.size(); ++i) {
+                    benchCum_.push_back(benchCum_.back() +
+                                        (shot.route[i] - shot.route[i - 1]).Magnitude());
+                }
+                const CVector2D& p0 = shot.route[0];
+                plugin::Command<kSetCharCoordinates>(handle, p0.x, p0.y, 100.0f);
+                plugin::Command<kLoadScene>(p0.x, p0.y, 30.0f);
+                benchGround_ = CWorld::FindGroundZForCoord(p0.x, p0.y);
+                benchCamZ_ = benchGround_ + shot.b;
+                benchPhase_ = 0;
+                benchFrame_ = 0;
+                benchSamples_ = 0;
+                benchStreamSum_ = benchStreamMost_ = 0.0;
+                benchVisibleSum_ = benchDrawsSum_ = benchTrianglesSum_ = 0.0;
+                benchVisibleMost_ = benchDrawsMost_ = 0;
+                benchZMin_ = 1e9f;
+                benchZMax_ = -1e9f;
+                HMODULE d3d = GetModuleHandleA("d3d9.dll");
+                char d3dPath[MAX_PATH] = "none";
+                if (d3d != nullptr) {
+                    GetModuleFileNameA(d3d, d3dPath, MAX_PATH);
+                }
+                char what[600];
+                std::snprintf(what, sizeof(what),
+                              "start: route %.0f m, %.1f m/s (%.1f s), height %.1f m, pitch %.1f; "
+                              "settings: frame limiter %d, draw distance %.2f, %dx%d, d3d9 %s, "
+                              "frame times from %s, streaming %.1f MB",
+                              benchCum_.back(), shot.a, benchCum_.back() / shot.a, shot.b, shot.c,
+                              FrontEndMenuManager.m_bPrefsVsync ? 1 : 0,
+                              FrontEndMenuManager.m_fPrefsLOD, RsGlobal.maximumWidth,
+                              RsGlobal.maximumHeight, d3dPath,
+                              gDrawCounting ? "Present" : "game frames",
+                              CStreaming::ms_memoryAvailable / 1048576.0f);
+                LogCommand(shot, what);
+                nextLog_ = now;
             } else if (c == "sweep") {
                 plugin::Command<kSetPlayerControl>(0, false);
                 plugin::Command<kDisplayHud>(false);
                 plugin::Command<kDisplayRadar>(false);
-                plugin::Command<kSetTimeOfDay>(12, 0);
+                plugin::Command<kSetTimeOfDay>(gShotHour, 0);
                 plugin::Command<kForceWeatherNow>(1);
                 plugin::Command<kFreezeCharPosition>(handle, true);
                 {
@@ -2434,11 +3688,26 @@ public:
                 sweepIndex_ = 0;
                 sweepFrames_ = 0;
                 sweepFpsSum_ = 0.0f;
+                sweepMost_ = RenderCounts();
+                sweepDraws_ = sweepTriangles_ = sweepTextures_ = 0.0;
+                sweepDrawsMost_ = 0;
+                if (gProfileSweeps) {
+                    gProfiler.Start();
+                }
                 if (shot.c < 0.0f) {
                     sweepZ_ = CWorld::FindGroundZForCoord(shot.a, shot.b) - shot.c;
                 }
                 nextLog_ = now + 1500;  // first picture after the scene settles
                 LogPools(("sweep " + shot.name + " start").c_str());
+            } else if (c == "walk") {
+                plugin::Command<kFreezeCharPosition>(handle, false);
+                plugin::Command<kRestoreCameraJumpcut>();
+                plugin::Command<kSetCameraBehindPlayer>();
+                // Move state 4: walk (the script's TASK_GO_STRAIGHT_TO_COORD).
+                plugin::Command<kTaskGoStraightToCoord>(handle, shot.a, shot.b, shot.c, 4,
+                                                         static_cast<int>(shot.d * 1000.0f));
+                nextLog_ = now;
+                LogCommand(shot, "start");
             } else if (c == "push") {
                 plugin::Command<kFreezeCharPosition>(handle, false);
                 if (player->bInVehicle && player->m_pVehicle != nullptr) {
@@ -2525,12 +3794,306 @@ public:
                     plugin::Command<kMarkModelAsNoLongerNeeded>(model);
                 }
                 LogCommand(shot, loaded ? "created" : "MODEL NOT LOADED");
+            } else if (c == "release") {
+                // As a script does with a car it no longer needs (MARK_CAR_AS_NO_LONGER_NEEDED):
+                // the vehicle made by the vehicle command stops being a mission car, so the
+                // game treats it as any car (streams it out, a garage may store it).
+                if (player->bInVehicle && player->m_pVehicle != nullptr) {
+                    plugin::Command<kMarkCarAsNoLongerNeeded>(CPools::GetVehicleRef(player->m_pVehicle));
+                    char what[48];
+                    std::snprintf(what, sizeof(what), "created by %d now",
+                                  static_cast<int>(player->m_pVehicle->m_nCreatedBy));
+                    LogCommand(shot, what);
+                } else {
+                    LogCommand(shot, "NOT IN A VEHICLE");
+                }
+            } else if (c == "blips" || c == "toblip" || c == "killblip" || c == "loadblip") {
+                // Test only (docs/spikes/61): the game's radar blips stand in for a
+                // player's eyes on job targets.
+                const CVector me = player->bInVehicle && player->m_pVehicle != nullptr
+                                       ? player->m_pVehicle->GetPosition()
+                                       : player->GetPosition();
+                const int want = shot.value;  // 0 any, 1 car, 2 char, 4 coord
+                std::string list;
+                int best = -1;
+                float bestDist = 1e9f;
+                CVector bestAt;
+                int acted = 0;
+                for (unsigned i = 0; i < MAX_RADAR_TRACES; ++i) {
+                    tRadarTrace& t = CRadar::ms_RadarTrace[i];
+                    if (!t.m_bInUse) {
+                        continue;
+                    }
+                    const int type = t.m_nBlipType;
+                    CVector at = t.m_vecPos;
+                    CVehicle* car = nullptr;
+                    CPed* ped = nullptr;
+                    if (type == 1) {
+                        car = CPools::GetVehicle(static_cast<int>(t.m_nEntityHandle));
+                        if (car != nullptr) {
+                            at = car->GetPosition();
+                        }
+                    } else if (type == 2) {
+                        ped = CPools::GetPed(static_cast<int>(t.m_nEntityHandle));
+                        if (ped != nullptr) {
+                            at = ped->GetPosition();
+                        }
+                    }
+                    if ((type == 5 || type == 7) && c != "blips") {
+                        continue;  // contact points and pickups: not job targets
+                    }
+                    const float dist = (at - me).Magnitude();
+                    char one[200];
+                    std::snprintf(one, sizeof(one),
+                                  " [%u type=%d sprite=%d colour=%u at (%.1f, %.1f, %.1f) %.0f m%s%s]", i,
+                                  type, static_cast<int>(t.m_nRadarSprite), t.m_nColour, at.x, at.y, at.z,
+                                  dist, car != nullptr ? " car" : "",
+                                  ped != nullptr ? (ped->m_fHealth <= 0.0f ? " ped dead" : " ped") : "");
+                    if (c == "blips") {
+                        if (dist <= shot.a) {
+                            list += one;
+                        }
+                        continue;
+                    }
+                    list += one;
+                    const bool kind = want == 0 || want == type;
+                    // coord blips: only the plain ones a job sets (sprite 0), not map icons
+                    const bool target = type == 1 || type == 2 || (type == 4 && t.m_nRadarSprite == 0);
+                    if (c == "toblip" && kind && target && dist < bestDist) {
+                        best = static_cast<int>(i);
+                        bestDist = dist;
+                        bestAt = at;
+                    }
+                    // A pistol hit from the player (a damage event, as the game makes for
+                    // a shot), so the kill counts as the player's.
+                    if (c == "killblip" && dist <= shot.a) {
+                        if (ped != nullptr && ped->m_fHealth > 0.0f) {
+                            CWeapon::GenerateDamageEvent(ped, player, WEAPONTYPE_PISTOL, 1000, static_cast<ePedPieceTypes>(3), 0);
+                            ++acted;
+                        }
+                        if (car != nullptr) {
+                            CPed* in[9] = {car->m_pDriver};
+                            for (int k = 0; k < 8; ++k) {
+                                in[k + 1] = car->m_apPassengers[k];
+                            }
+                            for (CPed* p : in) {
+                                if (p != nullptr && p != player && p->m_fHealth > 0.0f) {
+                                    CWeapon::GenerateDamageEvent(p, player, WEAPONTYPE_PISTOL, 1000, static_cast<ePedPieceTypes>(3), 0);
+                                    ++acted;
+                                }
+                            }
+                        }
+                    }
+                    if (c == "loadblip" && ped != nullptr && ped->m_fHealth > 0.0f && !ped->bInVehicle &&
+                        dist <= shot.a && dist < bestDist && player->bInVehicle &&
+                        player->m_pVehicle != nullptr) {
+                        best = static_cast<int>(i);
+                        bestDist = dist;
+                    }
+                }
+                char what[120];
+                if (c == "blips") {
+                    std::snprintf(what, sizeof(what), "blips within %.0f m:", shot.a);
+                } else if (c == "killblip") {
+                    std::snprintf(what, sizeof(what), "%d killed within %.0f m;", acted, shot.a);
+                } else if (best < 0) {
+                    std::snprintf(what, sizeof(what), "NO TARGET;");
+                } else if (c == "loadblip") {
+                    CPed* ped = CPools::GetPed(static_cast<int>(CRadar::ms_RadarTrace[best].m_nEntityHandle));
+                    plugin::Command<kWarpCharIntoCarAsPassenger>(CPools::GetPedRef(ped),
+                                                                 CPools::GetVehicleRef(player->m_pVehicle), -1);
+                    std::snprintf(what, sizeof(what), "blip %d: ped put into the vehicle;", best);
+                } else if (!player->bInVehicle || player->m_pVehicle == nullptr) {
+                    std::snprintf(what, sizeof(what), "NOT IN A VEHICLE;");
+                } else {
+                    CVector2D dir(me.x - bestAt.x, me.y - bestAt.y);
+                    const float len = dir.Magnitude();
+                    if (len < 0.1f) {
+                        dir = CVector2D(1.0f, 0.0f);
+                    } else {
+                        dir.x /= len;
+                        dir.y /= len;
+                    }
+                    const float x = bestAt.x + dir.x * shot.a;
+                    const float y = bestAt.y + dir.y * shot.a;
+                    bool found = false;
+                    CEntity* surface = nullptr;
+                    float z = CWorld::FindGroundZFor3DCoord(x, y, bestAt.z + 3.0f, &found, &surface);
+                    if (!found) {
+                        z = bestAt.z;
+                    }
+                    const float heading = std::atan2(dir.x, -dir.y) * 57.29578f;
+                    CVehicle* car = player->m_pVehicle;
+                    const int ref = CPools::GetVehicleRef(car);
+                    plugin::Command<kSetCarCoordinates>(ref, x, y, z + 1.0f);
+                    plugin::Command<kSetCarHeading>(ref, heading);
+                    car->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+                    car->m_vecTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
+                    std::snprintf(what, sizeof(what), "blip %d: vehicle at (%.1f, %.1f, %.1f) heading %.0f;",
+                                  best, x, y, z + 1.0f, heading);
+                }
+                LogCommand(shot, (std::string(what) + list).c_str());
+            } else if (c == "tofire" || c == "extinguish") {
+                const CVector me = player->bInVehicle && player->m_pVehicle != nullptr
+                                       ? player->m_pVehicle->GetPosition()
+                                       : player->GetPosition();
+                std::string list;
+                int nearest = -1;
+                float best = 1e9f;
+                int out = 0;
+                for (int i = 0; i < MAX_NUM_FIRES; ++i) {
+                    CFire& f = gFireManager.m_aFires[i];
+                    if (!f.m_nFlags.bActive) {
+                        continue;
+                    }
+                    const CVector d = f.m_vecPosition - me;
+                    const float dist = d.Magnitude();
+                    char one[160];
+                    std::snprintf(one, sizeof(one), " [%d %s at (%.1f, %.1f, %.1f) %.0f m target=%s]", i,
+                                  f.m_nFlags.bCreatedByScript ? "script" : "other", f.m_vecPosition.x,
+                                  f.m_vecPosition.y, f.m_vecPosition.z, dist,
+                                  f.m_pEntityTarget == nullptr ? "none"
+                                  : f.m_pEntityTarget->m_nType == ENTITY_TYPE_VEHICLE ? "vehicle"
+                                  : f.m_pEntityTarget->m_nType == ENTITY_TYPE_PED   ? "ped"
+                                                                                    : "other");
+                    list += one;
+                    if (c == "tofire" && f.m_nFlags.bCreatedByScript && dist < best) {
+                        best = dist;
+                        nearest = i;
+                    }
+                    if (c == "extinguish" && dist <= shot.a) {
+                        f.Extinguish();
+                        ++out;
+                    }
+                }
+                char what[96];
+                if (c == "extinguish") {
+                    std::snprintf(what, sizeof(what), "%d fires put out within %.0f m;", out, shot.a);
+                } else if (nearest < 0) {
+                    std::snprintf(what, sizeof(what), "NO SCRIPT FIRE;");
+                } else if (!player->bInVehicle || player->m_pVehicle == nullptr) {
+                    std::snprintf(what, sizeof(what), "NOT IN A VEHICLE;");
+                } else {
+                    const CVector at = gFireManager.m_aFires[nearest].m_vecPosition;
+                    CVector2D dir(me.x - at.x, me.y - at.y);
+                    const float len = dir.Magnitude();
+                    if (len < 0.1f) {
+                        dir = CVector2D(1.0f, 0.0f);
+                    } else {
+                        dir.x /= len;
+                        dir.y /= len;
+                    }
+                    const float x = at.x + dir.x * shot.a;
+                    const float y = at.y + dir.y * shot.a;
+                    bool found = false;
+                    CEntity* surface = nullptr;
+                    float z = CWorld::FindGroundZFor3DCoord(x, y, at.z + 20.0f, &found, &surface);
+                    if (!found) {
+                        z = at.z;
+                    }
+                    // facing the fire: heading 0 is north, counter-clockwise
+                    const float heading = std::atan2(-(-dir.x), -dir.y) * 57.29578f;
+                    CVehicle* car = player->m_pVehicle;
+                    const int ref = CPools::GetVehicleRef(car);
+                    plugin::Command<kSetCarCoordinates>(ref, x, y, z + 1.0f);
+                    plugin::Command<kSetCarHeading>(ref, heading);
+                    car->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+                    car->m_vecTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
+                    std::snprintf(what, sizeof(what), "fire %d: vehicle at (%.1f, %.1f, %.1f) heading %.0f;",
+                                  nearest, x, y, z + 1.0f, heading);
+                }
+                LogCommand(shot, (std::string(what) + list).c_str());
+            } else if (c == "carat") {
+                if (player->bInVehicle && player->m_pVehicle != nullptr) {
+                    CVehicle* car = player->m_pVehicle;
+                    const int ref = CPools::GetVehicleRef(car);
+                    plugin::Command<kSetCarCoordinates>(ref, shot.a, shot.b, shot.c);
+                    plugin::Command<kSetCarHeading>(ref, shot.d);
+                    car->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+                    car->m_vecTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
+                    const CVector p = car->GetPosition();
+                    char what[96];
+                    std::snprintf(what, sizeof(what), "vehicle %d at (%.2f, %.2f, %.2f) heading %.1f",
+                                  static_cast<int>(car->m_nModelIndex), p.x, p.y, p.z, shot.d);
+                    LogCommand(shot, what);
+                } else {
+                    LogCommand(shot, "NOT IN A VEHICLE");
+                }
             } else if (c == "leave") {
                 if (player->bInVehicle && player->m_pVehicle != nullptr) {
                     const CVector p = player->GetPosition();
                     plugin::Command<kWarpCharFromCarToCoord>(handle, p.x + 5.0f, p.y, p.z);
                 }
                 LogCommand(shot, "done");
+            } else if (c == "counter") {
+                const CVector spot = ShopCounter(shot.value2);
+                if (spot.x != 0.0f || spot.y != 0.0f) {
+                    plugin::Command<kSetCharCoordinates>(handle, spot.x, spot.y, spot.z);
+                    LogCommand(shot, "on the counter spot");
+                } else {
+                    LogCommand(shot, "NO COUNTER SPOT (shop script not running)");
+                }
+            } else if (c == "control") {
+                plugin::Command<kSetPlayerControl>(0, shot.value != 0);
+                LogCommand(shot, shot.value != 0 ? "on" : "off");
+            } else if (c == "money") {
+                CWorld::Players[0].m_nMoney = shot.value;
+                CWorld::Players[0].m_nDisplayMoney = shot.value;
+                LogCommand(shot, "set");
+            } else if (c == "pad") {
+                gPadPress.button = shot.value;
+                gPadPress.frames = 0;
+                gPadPress.value = static_cast<short>(shot.a);
+                gPadPress.until = now + static_cast<unsigned>(shot.value2);
+                char what[64];
+                std::snprintf(what, sizeof(what), "button %d held %d ms", shot.value,
+                              shot.value2);
+                LogCommand(shot, what);
+            } else if (c == "key") {
+                *KeyField(shot.name) = 255;
+                LogCommand(shot, "down");
+            } else if (c == "stats") {
+                Log(("  stats " + shot.name + ": " + CollectibleStatus(shot.place.name) + " " +
+                     PlayerStatus())
+                        .c_str());
+            } else if (c == "garages") {
+                const CVector p = player->GetPosition();
+                Log(("  garages " + shot.name + ": " + GaragesNear(p.x, p.y, shot.radius)).c_str());
+            } else if (c == "pickups") {
+                Log(("  pickups " + shot.name + ": " + PickupsNear(shot.radius)).c_str());
+            } else if (c == "jumps") {
+                Log(("  jumps " + shot.name + ": " + JumpsNear(shot.radius)).c_str());
+            } else if (c == "tags") {
+                Log(("  tags " + shot.name + ": " + TagsNear(shot.radius)).c_str());
+            } else if (c == "give") {
+                CWeaponInfo* info =
+                    CWeaponInfo::GetWeaponInfo(static_cast<eWeaponType>(shot.value), 1);
+                const int model = info != nullptr ? info->m_nModelId : -1;
+                if (model > 0) {
+                    plugin::Command<kRequestModel>(model);
+                    plugin::Command<kLoadAllModelsNow>();
+                }
+                player->GiveWeapon(static_cast<eWeaponType>(shot.value), shot.value2, true);
+                player->SetCurrentWeapon(static_cast<eWeaponType>(shot.value));
+                char what[64];
+                std::snprintf(what, sizeof(what), "weapon %d ammo %d (model %d)", shot.value,
+                              shot.value2, model);
+                LogCommand(shot, what);
+            } else if (c == "aimfire") {
+                plugin::Command<kFreezeCharPosition>(handle, false);
+                gPadPress.button = 6;
+                gPadPress.button2 = 17;
+                gPadPress.frames = 0;
+                gPadPress.value = 255;
+                gPadPress.from2 = now + static_cast<unsigned>(shot.value);
+                gPadPress.until = now + static_cast<unsigned>(shot.value2);
+                LogCommand(shot, "aim held, fire later");
+            } else if (c == "photo") {
+                CPickups::PictureTaken();
+                LogCommand(shot, "picture taken (CPickups::PictureTaken)");
+            } else if (c == "scripts") {
+                Log(("  scripts " + shot.name + ": " + ScriptState() + " " + PlayerStatus())
+                        .c_str());
             } else if (c == "stat") {
                 plugin::Command<kSetIntStat>(shot.value, shot.value2);
                 char what[48];
@@ -2542,6 +4105,51 @@ public:
             } else if (c == "report") {
                 reportsBefore_ = playAids.ReportsWritten();
                 playAids.RequestReport();
+            } else if (c == "clock") {
+                // clock <hour>: the hour camera shots force from now on (default 12)
+                gShotHour = shot.value < 0 ? 0 : shot.value % 24;
+                plugin::Command<kSetTimeOfDay>(gShotHour, 0);
+                LogCommand(shot, "set");
+            } else if (c == "weather") {
+                // weather <id>: the game's weather forced from now on (-1 releases it),
+                // so pictures compared across runs share their light (docs/spikes/28)
+                if (shot.value < 0) {
+                    CWeather::ReleaseWeather();
+                } else {
+                    CWeather::ForceWeatherNow(static_cast<short>(shot.value));
+                }
+                LogCommand(shot, shot.value < 0 ? "released" : "forced");
+            } else if (c == "limiter") {
+                // limiter <ms>: test only (docs/spikes/28): the minimum frame time of the
+                // wait loop at the top of Idle (0x53E920, "cmp eax, 14"); the byte is
+                // checked before it is changed.
+                unsigned char* imm = reinterpret_cast<unsigned char*>(0x53E94C);
+                char what[96];
+                if (imm[-2] == 0x83 && imm[-1] == 0xF8) {
+                    const unsigned char before = *imm;
+                    const unsigned char value = static_cast<unsigned char>(shot.value & 0x7F);
+                    DWORD old = 0;
+                    VirtualProtect(imm, 1, PAGE_EXECUTE_READWRITE, &old);
+                    *imm = value;
+                    VirtualProtect(imm, 1, old, &old);
+                    FlushInstructionCache(GetCurrentProcess(), imm, 1);
+                    std::snprintf(what, sizeof(what), "wait loop %u -> %u ms", before, value);
+                } else {
+                    const unsigned char* at = reinterpret_cast<const unsigned char*>(0x53E920);
+                    std::string hex;
+                    char b3[4];
+                    for (int i = 0; i < 0x50; ++i) {
+                        std::snprintf(b3, sizeof(b3), "%02x", at[i]);
+                        hex += b3;
+                    }
+                    Log(("limiter: Idle bytes in memory " + hex).c_str());
+                    std::snprintf(what, sizeof(what), "wait loop not found, nothing changed");
+                }
+                LogCommand(shot, what);
+            } else if (c == "profile") {
+                // profile <0|1>: sample the main thread during the following sweeps
+                gProfileSweeps = shot.value != 0;
+                LogCommand(shot, gProfileSweeps ? "on" : "off");
             } else if (c == "hud") {
                 plugin::Command<kDisplayHud>(shot.value != 0);
                 plugin::Command<kDisplayRadar>(shot.value != 0);
@@ -2562,6 +4170,38 @@ public:
                 restarting_ = true;
                 restartFrame_ = frame_;
                 FrontEndMenuManager.m_bWantToRestart = true;
+            } else if (c == "loadgame") {
+                // The pause menu's load path (CMenuManager::ProcessFileActions, load
+                // screen, read in gta-reversed): the slot's file must pass the game's
+                // own check (CheckSlotDataValid, which reads it through the save-name
+                // buffer), then the settings for starting a game, the slot, and the
+                // load flag; the main loop then restarts and loads (GenericLoad).
+                const int slot = shot.value - 1;
+                if (CGenericGameStorage::CheckSlotDataValid(slot, false)) {
+                    FrontEndMenuManager.m_nSelectedSaveGame = static_cast<char>(slot);
+                    CGame::bMissionPackGame = 0;
+                    FrontEndMenuManager.DoSettingsBeforeStartingAGame();
+                    FrontEndMenuManager.m_bWantToLoad = true;
+                    restarting_ = true;
+                    restartFrame_ = frame_;
+                    LogCommand(shot, "slot valid, loading");
+                } else {
+                    LogCommand(shot, "SLOT NOT VALID, nothing loaded");
+                }
+            } else if (c == "globals") {
+                std::string text;
+                char one[48];
+                const int stride = shot.a >= 4.0f ? static_cast<int>(shot.a) : 4;
+                for (int i = 0; i < shot.value2; ++i) {
+                    const int offset = shot.value + i * stride;
+                    int v = 0;
+                    if (CTheScripts::ScriptSpace != nullptr && offset >= 0 && offset + 4 <= 43800) {
+                        std::memcpy(&v, CTheScripts::ScriptSpace + offset, 4);
+                    }
+                    std::snprintf(one, sizeof(one), "%s%d=%d", i ? " " : "", offset, v);
+                    text += one;
+                }
+                Log(("  globals " + shot.name + ": " + text).c_str());
             }
             return;
         }
@@ -2653,6 +4293,25 @@ public:
             if (done) {
                 aheadAsked_ = false;
             }
+        } else if (c == "menu") {
+            const unsigned long long wall = GetTickCount64();
+            if (pauseMapStart_ == 0) {
+                pauseMapStart_ = wall;
+            }
+            if (gMenuRunning && !FrontEndMenuManager.m_bMenuActive && gMenuTokenNext == 0 &&
+                (wall - pauseMapStart_) % 2000 < 20) {
+                FrontEndMenuManager.m_bStartUpFrontEndRequested = true;
+            }
+            done = gMenuDone || wall - pauseMapStart_ > 120000;
+            if (done) {
+                pauseMapStart_ = 0;
+                LogCommand(shot, gMenuDone ? "done" : "GAVE UP");
+                gMenuRunning = false;
+                gMenuDone = false;
+                if (FrontEndMenuManager.m_bMenuActive) {
+                    FrontEndMenuManager.m_bShutDownFrontEndRequested = true;
+                }
+            }
         } else if (c == "pausemap") {
             // Wall-clock limit: game time can stand still while a menu is pending. The
             // menu is asked for again every 2 s until it shows.
@@ -2673,6 +4332,8 @@ public:
                 }
                 gPauseMapState = 0;
             }
+        } else if (c == "bench") {
+            done = BenchFrame(shot, handle, now, elapsed);
         } else if (c == "sweep") {
             // 1.5 s settle at the start point, then fly to the end point.
             const float settle = 1500.0f;
@@ -2706,7 +4367,10 @@ public:
             const float len = std::sqrt(dx * dx + dy * dy) + 1e-3f;
             dx /= len;
             dy /= len;
-            plugin::Command<kSetCharCoordinates>(handle, x, y, z - 3.0f);
+            // In a vehicle the player rides 25 m under the camera, so the camera is not
+            // inside the vehicle (the aerial check of docs/spikes/27).
+            plugin::Command<kSetCharCoordinates>(handle, x, y,
+                                                 z - (FindPlayerVehicle() ? 25.0f : 3.0f));
             plugin::Command<kSetFixedCameraPosition>(x, y, z, 0.0f, 0.0f, 0.0f);
             plugin::Command<kPointCameraAtPoint>(x + dx * 200.0f, y + dy * 200.0f, z - 28.0f, 2);
             TheCamera.m_fFadeAlpha = 0.0f;
@@ -2715,37 +4379,83 @@ public:
                     sweepWallStart_ = GetTickCount64();
                 }
                 ++sweepFrames_;
+                KeepMax(sweepMost_, ReadRenderCounts());
+                sweepDraws_ += gDrawLast.draws;
+                sweepTriangles_ += gDrawLast.triangles;
+                sweepTextures_ += gDrawLast.textures;
+                sweepDrawsMost_ = gDrawLast.draws > sweepDrawsMost_ ? gDrawLast.draws
+                                                                    : sweepDrawsMost_;
             }
             if (now >= nextLog_ && sweepPicture_.empty()) {
                 const HandoverCount h = CountHandover(shot.value2, shot.sweepCount);
                 char name[96];
                 std::snprintf(name, sizeof(name), "%s_%02d", shot.name.c_str(), sweepIndex_++);
-                char what[300];
+                char what[600];
+                const AddressSpace as = MeasureAddressSpace();
+                const RenderCounts rc = ReadRenderCounts();
                 std::snprintf(what, sizeof(what),
                               "%s t=%.2f fps=%.0f cam=(%.0f, %.0f, %.0f) tiles loaded %d fading %d, "
-                              "stand-ins loaded %d fading %d, streaming %.1f/%.1f MB",
+                              "stand-ins loaded %d fading %d, streaming %.1f/%.1f MB, address space "
+                              "free %.0f largest %.0f private %.0f MB, render visible %u lods %u "
+                              "superlods %u invisible %u sky %d draws %u triangles %u textures %u",
                               name, t, CTimer::game_FPS, x, y, z, h.tilesLoaded, h.tilesFading,
                               h.lodsLoaded, h.lodsFading, CStreaming::ms_memoryUsed / 1048576.0f,
-                              CStreaming::ms_memoryAvailable / 1048576.0f);
+                              CStreaming::ms_memoryAvailable / 1048576.0f, as.freeMb,
+                              as.largestFreeMb, as.privateMb, rc.visible, rc.lods, rc.superLods,
+                              rc.invisible, rc.sky ? 1 : 0, gDrawLast.draws, gDrawLast.triangles,
+                              gDrawLast.textures);
                 LogCommand(shot, what);
                 sweepPicture_ = name;
                 nextLog_ = now + static_cast<unsigned>(shot.value);
             }
             done = t >= 1.0f && sweepPicture_.empty();
             if (done) {
-                char what[160];
+                char what[440];
                 const double wall = (GetTickCount64() - sweepWallStart_) / 1000.0;
+                const double frames = sweepFrames_ > 0 ? sweepFrames_ : 1;
                 std::snprintf(what, sizeof(what),
-                              "done, %d frames in %.1f s wall clock: %.1f fps (pictures included)",
-                              sweepFrames_, wall, wall > 0 ? sweepFrames_ / wall : 0.0);
+                              "done, %d frames in %.1f s wall clock: %.1f fps (pictures included); "
+                              "most in the render lists: visible %u of %u, lods %u of %u, "
+                              "superlods %u of 50, invisible %u of 150; in the sky %d; "
+                              "per frame: draws %.0f (most %u), triangles %.0f, texture changes %.0f",
+                              sweepFrames_, wall, wall > 0 ? sweepFrames_ / wall : 0.0,
+                              sweepMost_.visible, gLimitsRaised ? kRenderListSize : 1000u,
+                              sweepMost_.lods, gLimitsRaised ? kRenderListSize : 1000u,
+                              sweepMost_.superLods,
+                              sweepMost_.invisible, sweepMost_.sky ? 1 : 0, sweepDraws_ / frames,
+                              sweepDrawsMost_, sweepTriangles_ / frames, sweepTextures_ / frames);
                 LogCommand(shot, what);
+                gProfiler.Stop(shot.name);
                 LogPools(("sweep " + shot.name + " end").c_str());
             }
+        } else if (c == "walk") {
+            const CVector p = player->GetPosition();
+            if (now >= nextLog_) {
+                bool found = false;
+                CEntity* surface = nullptr;
+                const float ground =
+                    CWorld::FindGroundZFor3DCoord(p.x, p.y, p.z + 2.0f, &found, &surface);
+                char what[160];
+                std::snprintf(what, sizeof(what), "t=%.1f ground below %s%.2f (model %d)",
+                              elapsed / 1000.0f, found ? "at " : "NONE ", found ? ground : 0.0f,
+                              found && surface != nullptr ? surface->m_nModelIndex : -1);
+                LogCommand(shot, what);
+                nextLog_ += 500;
+            }
+            const float dx = p.x - shot.a;
+            const float dy = p.y - shot.b;
+            done = elapsed >= static_cast<unsigned>(shot.d * 1000.0f) ||
+                   (elapsed > 1000 && dx * dx + dy * dy < 0.8f * 0.8f);
         } else if (c == "push") {
             // Drive or walk the player along a heading at a set speed (map edge tests).
+            // A negative speed launches: the speed is set for the first 250 ms only, then
+            // the physics run free (barrier and parapet tests).
             CVehicle* vehicle = player->bInVehicle ? player->m_pVehicle : nullptr;
-            const CVector dir = HeadingDirection(shot.a) * (shot.b / 50.0f);
-            if (vehicle != nullptr) {
+            const bool launch = shot.b < 0.0f;
+            const CVector dir = HeadingDirection(shot.a) * (std::fabs(shot.b) / 50.0f);
+            if (launch && elapsed >= 250) {
+                // free
+            } else if (vehicle != nullptr) {
                 vehicle->m_vecMoveSpeed.x = dir.x;
                 vehicle->m_vecMoveSpeed.y = dir.y;
             } else if (CWorld::Players[0].m_nPlayerState == 0) {
@@ -2844,7 +4554,7 @@ public:
                 plugin::Command<kSetPlayerControl>(0, false);
                 plugin::Command<kDisplayHud>(false);
                 plugin::Command<kDisplayRadar>(false);
-                plugin::Command<kSetTimeOfDay>(12, 0);
+                plugin::Command<kSetTimeOfDay>(gShotHour, 0);
                 plugin::Command<kForceWeatherNow>(1);
                 const CVector p = player->GetPosition();
                 camPos_ = xing ? CVector(shot.x, shot.y, shot.z) : CVector(p.x, p.y, p.z + 2.5f);
@@ -2947,12 +4657,34 @@ public:
             done = playAids.ReportsWritten() > reportsBefore_ || elapsed > 5000;
         } else if (c == "wait") {
             done = elapsed >= static_cast<unsigned>(shot.value);
+        } else if (c == "counter") {
+            done = elapsed >= static_cast<unsigned>(shot.value) * 1000u;
+            if (done) {
+                Log(("  counter " + shot.name + ": " + ScriptState()).c_str());
+            }
+        } else if (c == "key") {
+            if (elapsed >= static_cast<unsigned>(shot.value2)) {
+                *KeyField(shot.name) = 0;
+            }
+            done = elapsed >= static_cast<unsigned>(shot.value2) + 300u;
+        } else if (c == "pad" || c == "aimfire") {
+            // The press, then 300 ms released, so the next press is a new one.
+            done = elapsed >= static_cast<unsigned>(shot.value2) + 300u;
         } else if (c == "newgame") {
             // Done some time after the restart has gone through.
             done = !FrontEndMenuManager.m_bWantToRestart && frame_ > restartFrame_ + 600;
             if (done) {
                 restarting_ = false;
                 LogCommand(shot, ("after, " + GeneratorStatus()).c_str());
+            }
+        } else if (c == "loadgame") {
+            // Done some time after the load has gone through (or at once if it was refused).
+            done = !restarting_ || (!FrontEndMenuManager.m_bWantToLoad &&
+                                    !FrontEndMenuManager.m_bWantToRestart &&
+                                    frame_ > restartFrame_ + 600);
+            if (done && restarting_) {
+                restarting_ = false;
+                LogCommand(shot, "after the load");
             }
         }
         if (!done) {
@@ -3080,16 +4812,180 @@ private:
     std::size_t routeIndex_ = 1;
     bool sawDraw_ = false;
     bool scriptsParked_ = false;
+    bool keepScripts_ = false;  // a "keepscripts" line: leave the script threads running
     // Command lines
     bool started_ = false;
     unsigned startTime_ = 0;
     unsigned nextLog_ = 0;
     unsigned long long pauseMapStart_ = 0;  // pausemap: wall clock at the start
     std::string sweepPicture_;  // sweep: save this picture at the next draw
+    RenderCounts sweepMost_;    // sweep: the largest render list counts seen
+    double sweepDraws_ = 0.0, sweepTriangles_ = 0.0, sweepTextures_ = 0.0;  // sums per frame
+    unsigned sweepDrawsMost_ = 0;
     int sweepIndex_ = 0;
     int sweepFrames_ = 0;
     float sweepFpsSum_ = 0.0f;
     float sweepZ_ = 0.0f;
+    // bench (docs/spikes/29-benchmark.md)
+    std::vector<float> benchCum_;  // route length up to each point
+    int benchPhase_ = 0;           // 0 settle, 1 start picture, 2 timed run
+    unsigned benchFrame_ = 0, benchMoveStart_ = 0, benchSamples_ = 0;
+    float benchGround_ = 0.0f, benchCamZ_ = 0.0f, benchZMin_ = 0.0f, benchZMax_ = 0.0f;
+    double benchStreamSum_ = 0.0, benchStreamMost_ = 0.0, benchVisibleSum_ = 0.0;
+    double benchDrawsSum_ = 0.0, benchTrianglesSum_ = 0.0;
+    unsigned benchVisibleMost_ = 0, benchDrawsMost_ = 0;
+    LARGE_INTEGER benchWallStart_ = {};
+
+    // The point at distance s along the route.
+    void BenchPoint(const Shot& shot, float s, float& x, float& y) const {
+        std::size_t i = 1;
+        while (i + 1 < shot.route.size() && benchCum_[i] < s) {
+            ++i;
+        }
+        const CVector2D& a = shot.route[i - 1];
+        const CVector2D& b = shot.route[i];
+        const float leg = benchCum_[i] - benchCum_[i - 1];
+        float f = leg > 1e-3f ? (s - benchCum_[i - 1]) / leg : 0.0f;
+        f = f > 1.0f ? 1.0f : f;
+        x = a.x + (b.x - a.x) * f;
+        y = a.y + (b.y - a.y) * f;
+    }
+
+    // One frame of a bench line; true when it is done.
+    bool BenchFrame(const Shot& shot, int handle, unsigned now, unsigned elapsed) {
+        const float length = benchCum_.back();
+        float s = 0.0f;
+        if (benchPhase_ == 0 && elapsed >= 3000) {
+            benchPhase_ = 1;
+            sweepPicture_ = shot.name + "_start";
+        } else if (benchPhase_ == 1 && sweepPicture_.empty()) {
+            benchPhase_ = 2;
+            benchMoveStart_ = now;
+            nextLog_ = now + 1000;
+            gBenchFrames.clear();
+            gBenchFrames.reserve(200000);
+            gBenchLast.QuadPart = 0;
+            QueryPerformanceFrequency(&gBenchFreq);
+            QueryPerformanceCounter(&benchWallStart_);
+            gBenchRecording = true;
+            LogCommand(shot, "timed run starts");
+        }
+        if (benchPhase_ == 2) {
+            s = shot.a * static_cast<float>(now - benchMoveStart_) / 1000.0f;
+            s = s > length ? length : s;
+            if (!gDrawCounting) {
+                BenchStamp();
+            }
+        }
+        float x = 0.0f, y = 0.0f, lx = 0.0f, ly = 0.0f;
+        BenchPoint(shot, s, x, y);
+        BenchPoint(shot, s + 60.0f, lx, ly);
+        if (s + 60.0f > length) {
+            // Past the end: carry the last leg on.
+            const CVector2D& a = shot.route[shot.route.size() - 2];
+            const CVector2D& b = shot.route.back();
+            const float leg = (b - a).Magnitude() + 1e-3f;
+            lx = b.x + (b.x - a.x) / leg * (s + 60.0f - length);
+            ly = b.y + (b.y - a.y) / leg * (s + 60.0f - length);
+        }
+        // The ground under the camera, from at most 30 m above the last ground found (so
+        // a bridge or a roof high above is not taken), every fourth frame once moving.
+        if (benchPhase_ < 2 || benchFrame_ % 4 == 0) {
+            bool found = false;
+            CEntity* surface = nullptr;
+            const float g =
+                CWorld::FindGroundZFor3DCoord(x, y, benchGround_ + 30.0f, &found, &surface);
+            if (found) {
+                benchGround_ = g;
+            }
+        }
+        ++benchFrame_;
+        const float want = benchGround_ + shot.b;
+        benchCamZ_ = benchPhase_ < 2 ? want : benchCamZ_ + (want - benchCamZ_) * 0.1f;
+        benchCamZ_ = benchCamZ_ < want - 2.0f ? want - 2.0f : benchCamZ_;
+        const float drop = std::tan(shot.c * 0.0174533f) * 60.0f;
+        // The player rides 4 m above the camera, out of the view and out of the traffic.
+        plugin::Command<kSetCharCoordinates>(handle, x, y, benchCamZ_ + 4.0f);
+        plugin::Command<kSetFixedCameraPosition>(x, y, benchCamZ_, 0.0f, 0.0f, 0.0f);
+        plugin::Command<kPointCameraAtPoint>(lx, ly, benchCamZ_ - drop, 2);
+        TheCamera.m_fFadeAlpha = 0.0f;
+        if (benchPhase_ != 2) {
+            return false;
+        }
+        benchZMin_ = benchCamZ_ < benchZMin_ ? benchCamZ_ : benchZMin_;
+        benchZMax_ = benchCamZ_ > benchZMax_ ? benchCamZ_ : benchZMax_;
+        if (now >= nextLog_) {
+            // Once a second of game time: streaming, render list, draws.
+            const double mb = CStreaming::ms_memoryUsed / 1048576.0;
+            const RenderCounts rc = ReadRenderCounts();
+            ++benchSamples_;
+            benchStreamSum_ += mb;
+            benchStreamMost_ = mb > benchStreamMost_ ? mb : benchStreamMost_;
+            benchVisibleSum_ += rc.visible;
+            benchVisibleMost_ = rc.visible > benchVisibleMost_ ? rc.visible : benchVisibleMost_;
+            benchDrawsSum_ += gDrawLast.draws;
+            benchDrawsMost_ =
+                gDrawLast.draws > benchDrawsMost_ ? gDrawLast.draws : benchDrawsMost_;
+            benchTrianglesSum_ += gDrawLast.triangles;
+            nextLog_ = now + 1000;
+            const unsigned every = static_cast<unsigned>((shot.value + 999) / 1000);
+            if (shot.value > 0 && (benchSamples_ - 1) % every == 0 && sweepPicture_.empty()) {
+                // Look runs only: pictures during the timed run cost frame time.
+                char name[96];
+                std::snprintf(name, sizeof(name), "%s_%02u", shot.name.c_str(), benchSamples_);
+                sweepPicture_ = name;
+                char what[200];
+                std::snprintf(what, sizeof(what), "picture %s at s=%.0f cam=(%.0f, %.0f, %.0f)",
+                              name, s, x, y, benchCamZ_);
+                LogCommand(shot, what);
+            }
+        }
+        if (s < length || !sweepPicture_.empty()) {
+            return false;
+        }
+        gBenchRecording = false;
+        LARGE_INTEGER end;
+        QueryPerformanceCounter(&end);
+        const double wall = static_cast<double>(end.QuadPart - benchWallStart_.QuadPart) /
+                            static_cast<double>(gBenchFreq.QuadPart);
+        std::vector<float> sorted = gBenchFrames;
+        std::sort(sorted.begin(), sorted.end());
+        double total = 0.0;
+        for (float ms : sorted) {
+            total += ms;
+        }
+        const std::size_t n = sorted.size();
+        auto at = [&](double q) {
+            return n == 0 ? 0.0
+                          : static_cast<double>(sorted[static_cast<std::size_t>(q * (n - 1))]);
+        };
+        const double samples = benchSamples_ > 0 ? benchSamples_ : 1;
+        char what[700];
+        std::snprintf(what, sizeof(what),
+                      "done: %u frames in %.2f s wall clock, %.1f fps; frame ms median %.2f "
+                      "p99 %.2f p99.9 %.2f worst %.2f; streaming mean %.1f most %.1f MB; "
+                      "visible mean %.0f most %u; draws mean %.0f most %u; triangles mean %.0f; "
+                      "camera z %.1f to %.1f; %u samples",
+                      static_cast<unsigned>(n), wall, total > 0 ? n * 1000.0 / total : 0.0,
+                      at(0.5), at(0.99), at(0.999), n ? static_cast<double>(sorted.back()) : 0.0,
+                      benchStreamSum_ / samples, benchStreamMost_, benchVisibleSum_ / samples,
+                      benchVisibleMost_, benchDrawsSum_ / samples, benchDrawsMost_,
+                      benchTrianglesSum_ / samples, benchZMin_, benchZMax_, benchSamples_);
+        LogCommand(shot, what);
+        CreateDirectoryA((GameFolder() + kShotsFolder).c_str(), nullptr);
+        const std::string path = GameFolder() + kShotsFolder + "\\" + shot.name + ".frames.txt";
+        std::ofstream file(path, std::ios::trunc);
+        if (file) {
+            char line[32];
+            for (float ms : gBenchFrames) {
+                std::snprintf(line, sizeof(line), "%.4f\n", ms);
+                file << line;
+            }
+        } else {
+            LogCommand(shot, "could not write the frame times");
+        }
+        return true;
+    }
     unsigned long long sweepWallStart_ = 0;
     unsigned maxWanted_ = 0;
     unsigned char lastPlayerState_ = 0;
@@ -3178,11 +5074,62 @@ void SetPlantFriendlyFlags() {
 // adjusters set it, and every long-range model (draw distance above 300) loaded once
 // and kept (GAME_REQUIRED, never removed). A file saearth-stock-streaming next to the
 // exe switches both off, for comparisons.
-const unsigned kStreamingMemoryMb = 256;
+//
+// The budget is a per-map setting (docs/spikes/26-businesses-and-signs.md):
+//   [streaming]
+//   memory_mb=<n>    the streaming budget asked for (default kDefaultStreamingMb)
+//   reserve_mb=<n>   address space kept free (default kDefaultReserveMb)
+// The exe is a 32-bit program without the large-address flag: 2 GB of address space
+// for the game, its renderer (DXVK here) and every mod. The budget is only a cap on
+// what the streamer keeps; the crash risk is an allocation failing when the address
+// space runs out (measured in spike 26: the 256 MB the streamer filled cost about 440 MB
+// of address space with DXVK). So every 300 frames the budget is the setting, lowered
+// to what is loaded (never below kFloorStreamingMb, the value proven in spikes 16 to 25)
+// while less than reserve_mb of address space is free or the largest free block is
+// under kMinFreeBlockMb, and every change is logged.
+unsigned gStreamingClampMb = 0;  // 0: not clamped
+
+void LoadStreamingSettings(const std::string& path) {
+    gStreamingMb = static_cast<unsigned>(
+        GetPrivateProfileIntA("streaming", "memory_mb", kDefaultStreamingMb, path.c_str()));
+    gReserveMb = static_cast<unsigned>(
+        GetPrivateProfileIntA("streaming", "reserve_mb", kDefaultReserveMb, path.c_str()));
+    if (gStreamingMb < 50) gStreamingMb = 50;      // the stock budget
+    if (gStreamingMb > 1536) gStreamingMb = 1536;  // more than the address space can hold
+}
 
 bool StockStreamingRequested() {
     return GetFileAttributesA((GameFolder() + "saearth-stock-streaming").c_str()) !=
            INVALID_FILE_ATTRIBUTES;
+}
+
+// The budget for now: the setting, or lower while address space is short (see above).
+void ApplyStreamingBudget(const char* when) {
+    const AddressSpace a = MeasureAddressSpace();
+    unsigned target = gStreamingMb;
+    if ((a.freeMb < gReserveMb || a.largestFreeMb < kMinFreeBlockMb) && target > kFloorStreamingMb) {
+        // Keep what is loaded, stop the growth: the streamer frees models to stay under.
+        const unsigned used = static_cast<unsigned>(CStreaming::ms_memoryUsed / 1048576u);
+        target = used > kFloorStreamingMb ? used : kFloorStreamingMb;
+        if (target > gStreamingMb) target = gStreamingMb;
+    }
+    const unsigned now = CStreaming::ms_memoryAvailable / 1048576u;
+    const bool init = std::strcmp(when, "game init") == 0;
+    if (now != target || init) {
+        CStreaming::ms_memoryAvailable = target * 1048576u;
+        const unsigned clamp = target < gStreamingMb ? target : 0;
+        // Log the switch into and out of the lowered state, not every step.
+        if ((clamp != 0) != (gStreamingClampMb != 0) || init) {
+            char line[360];
+            std::snprintf(line, sizeof(line),
+                          "streaming: memory %u -> %u MB (%s; setting %u MB, reserve %u MB%s), %s",
+                          now, target, when, gStreamingMb, gReserveMb,
+                          clamp ? ", lowered: address space short" : "",
+                          AddressSpaceText().c_str());
+            Log(line);
+        }
+        gStreamingClampMb = clamp;
+    }
 }
 
 void KeepStandIns() {
@@ -3190,14 +5137,7 @@ void KeepStandIns() {
         Log("streaming: stock (saearth-stock-streaming present)");
         return;
     }
-    const unsigned before = CStreaming::ms_memoryAvailable;
-    if (CStreaming::ms_memoryAvailable < kStreamingMemoryMb * 1048576u) {
-        CStreaming::ms_memoryAvailable = kStreamingMemoryMb * 1048576u;
-    }
-    char line[200];
-    std::snprintf(line, sizeof(line), "streaming: memory %.0f -> %.0f MB", before / 1048576.0f,
-                  CStreaming::ms_memoryAvailable / 1048576.0f);
-    Log(line);
+    ApplyStreamingBudget("game init");
 }
 
 // Once, a few frames into the game (asking for models and loading them at game init
@@ -3215,9 +5155,7 @@ void RequestStandIns() {
     if (frames < 30 || (frames - 30) % 300 != 0 || StockStreamingRequested()) {
         return;
     }
-    if (CStreaming::ms_memoryAvailable < kStreamingMemoryMb * 1048576u) {
-        CStreaming::ms_memoryAvailable = kStreamingMemoryMb * 1048576u;
-    }
+    ApplyStreamingBudget("every 300 frames");
     int kept = 0;
     int already = 0;
     int skipped = 0;
@@ -3254,29 +5192,211 @@ void RequestStandIns() {
     }
 }
 
+// Limits a generated map needs raised, patched in the executable's code as limit
+// adjusters do (decision 0006: the exe file is never changed, only its code in memory
+// at start, before the game runs CPools::Initialise). Each patch first checks that
+// the bytes are those of the 1.0 US executable and leaves everything as it is
+// otherwise (docs/spikes/27-performance-and-distance.md).
+//
+// - The single-link pointer node pool (CPools::Initialise: push 70000 at 0x550F45): every
+//   building costs one node per 50 m world cell its bounds touch; a map with its
+//   ground, streetscape and forest as separate models per tile needs more than 70,000.
+// - The renderer's visible-entity and visible-stand-in lists (1,000 entries each,
+//   CRenderer::ms_aVisibleEntityPtrs 0xB75898 and ms_aVisibleLodPtrs 0xB748F8). The
+//   game does not check their bounds; an overflowing stand-in list writes into the
+//   entity list. The lists move to arrays of kRenderListSize entries: the code reads
+//   and writes them only through absolute addresses in AddEntityToRenderList
+//   (0x5534B0), PreRender (0x553910), RenderRoads (0x553A10) and
+//   RenderEverythingBarRoads (0x553AA0): seven operands, found by scanning the code
+//   section for the two base addresses; the counters stay where they are.
+
+bool WriteCode(unsigned address, const void* bytes, std::size_t size) {
+    DWORD old = 0;
+    if (!VirtualProtect(reinterpret_cast<void*>(address), size, PAGE_EXECUTE_READWRITE, &old)) {
+        return false;
+    }
+    std::memcpy(reinterpret_cast<void*>(address), bytes, size);
+    VirtualProtect(reinterpret_cast<void*>(address), size, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(address), size);
+    return true;
+}
+
+void RaiseLimits() {
+    struct Site {
+        unsigned address;  // the 4-byte operand
+        unsigned expected;
+        unsigned value;
+    };
+    const unsigned lods = reinterpret_cast<unsigned>(&gVisibleLods[0]);
+    const unsigned ents = reinterpret_cast<unsigned>(&gVisibleEntities[0]);
+    const Site sites[] = {
+        {0x550F46, 70000u, kPtrSinglePool},
+        // push 3200 before new CPtrNodeDoubleLinkPool in CPools::Initialise (0x550F81,
+        // read from the 1.0 US exe).
+        {0x550F82, kPtrDoublePoolStock, kPtrDoublePool},
+        // push 2500 before new CDummyPool in CPools::Initialise (0x5510CE, read from the
+        // 1.0 US exe; gta-reversed Pools.cpp). The pool's arrays are allocated from it;
+        // dummy indices are stored as int16 (IplDef) and int32 (script saves).
+        {0x5510CF, kDummyPoolStock, kDummyPool},
+        {0x5534F5, 0xB748F8u, lods},
+        {0x553923, 0xB748F8u, lods},
+        {0x553CB3, 0xB748F8u, lods},
+        {0x553529, 0xB75898u, ents},
+        {0x553944, 0xB75898u, ents},
+        {0x553A53, 0xB75898u, ents},
+        {0x553B03, 0xB75898u, ents},
+    };
+    for (const Site& site : sites) {
+        unsigned now = 0;
+        std::memcpy(&now, reinterpret_cast<const void*>(site.address), 4);
+        if (now != site.expected) {
+            char line[160];
+            std::snprintf(line, sizeof(line),
+                          "limits: unexpected bytes at 0x%X (0x%X, wanted 0x%X); nothing raised",
+                          site.address, now, site.expected);
+            Log(line);
+            return;
+        }
+    }
+    for (const Site& site : sites) {
+        if (!WriteCode(site.address, &site.value, 4)) {
+            Log("limits: VirtualProtect failed; limits partly raised");
+            return;
+        }
+    }
+    gLimitsRaised = true;
+    char line[200];
+    std::snprintf(line, sizeof(line),
+                  "limits: pointer node pool %u (stock 70000), double-link nodes %u (stock "
+                  "%u), dummy pool %u (stock %u), visible entity and stand-in lists %u each "
+                  "(stock 1000)",
+                  kPtrSinglePool, kPtrDoublePool, kPtrDoublePoolStock, kDummyPool,
+                  kDummyPoolStock, kRenderListSize);
+    Log(line);
+}
+
+// A car left sticking out of a hide-out garage stays where it is (docs/spikes/46
+// follow-up E, docs/spikes/53). When a hide-out's door has closed with the player away
+// (and before a save), CGarage::StoreAndRemoveCarsForThisHideOut (0x449900; read from
+// the 1.0 US exe, gta-reversed as documentation) takes every non-mission vehicle whose
+// centre is inside the box: it stores it only when no part sticks out
+// (EntityHasASphereWayOutsideGarage(car, 1.0) at 0x449050), then removes and deletes
+// it, stored or not. So a car parked half in vanished. The plugin changes the jump
+// taken when the sphere test says "sticks out" (jne at 0x4499C1, to the store step's
+// end at 0x4499D9) to go to the loop's next vehicle (0x449A03, the same spot the
+// "not inside" and "mission car" tests jump to, the stack the same), so that car is
+// neither stored nor removed: it stays parked as any car, and the stock streaming
+// rules may still take it once the player is far away; a save does not keep it.
+// Cars fully inside are stored as before; past four stored cars the rest are still
+// deleted (stock). One byte, written after checking the function's bytes; anything
+// else there: nothing written. [garages] keep_sticking_out=0 in saearth-map.ini keeps
+// the stock rule.
+std::string KeepCarsStickingOutOfGarages(const std::string& iniPath) {
+    if (GetPrivateProfileIntA("garages", "keep_sticking_out", 1, iniPath.c_str()) == 0) {
+        return "garages: stock rule (keep_sticking_out=0): a car sticking out of a hide-out "
+               "is deleted when it closes";
+    }
+    static const unsigned char kEntry[] = {0x83, 0xEC, 0x0C, 0x8B, 0x54, 0x24, 0x10, 0x53, 0x55, 0x56};
+    // 0x449991: test al,al; je 0x449A03 (not inside); cmp [esi+4A4h],2; je 0x449A03
+    // (mission car); the slot count; push 1.0; push esi; call 0x449050; test al,al;
+    // jne 0x4499D9; mov ecx,[esp+10h]; push esi; call 0x449760 (CStoredCar::StoreCar).
+    static const unsigned char kTests[] = {
+        0x84, 0xC0, 0x74, 0x6E, 0x80, 0xBE, 0xA4, 0x04, 0x00, 0x00, 0x02, 0x74, 0x65, 0x8B, 0x44,
+        0x24, 0x24, 0x83, 0xF8, 0x04, 0x7C, 0x05, 0xB8, 0x04, 0x00, 0x00, 0x00, 0x3B, 0xD8, 0x7D,
+        0x29, 0x8B, 0x4C, 0x24, 0x14, 0x68, 0x00, 0x00, 0x80, 0x3F, 0x56, 0xE8, 0x91, 0xF6, 0xFF,
+        0xFF, 0x84, 0xC0, 0x75, 0x16, 0x8B, 0x4C, 0x24, 0x10, 0x56, 0xE8, 0x93, 0xFD, 0xFF, 0xFF};
+    static const unsigned char kNext[] = {0x8B, 0x44, 0x24, 0x18, 0x85, 0xFF};  // 0x449A03
+    const unsigned jneOperand = 0x4499C2;  // 0x16 -> 0x40: 0x4499C3 + 0x40 = 0x449A03
+    if (std::memcmp(reinterpret_cast<const void*>(0x449900), kEntry, sizeof(kEntry)) != 0 ||
+        std::memcmp(reinterpret_cast<const void*>(0x449991), kTests, sizeof(kTests)) != 0 ||
+        std::memcmp(reinterpret_cast<const void*>(0x449A03), kNext, sizeof(kNext)) != 0) {
+        return "garages: StoreAndRemoveCarsForThisHideOut (0x449900) is not the 1.0 US one; "
+               "left as it is (a car sticking out of a hide-out is deleted when it closes)";
+    }
+    const unsigned char skip = 0x40;
+    if (!WriteCode(jneOperand, &skip, 1)) {
+        return "garages: VirtualProtect failed; stock rule kept";
+    }
+    return "garages: a car sticking out of a hide-out stays parked when it closes (not stored); "
+           "cars fully inside are stored as before";
+}
+
 class Runtime {
 public:
     Runtime() {
         Log((std::string("plugin loaded, version ") + kVersion).c_str(), true);
         AddVectoredExceptionHandler(1, OnException);
+        RaiseLimits();
         std::thread(WatchGameState).detach();
         LoadMapSettings();
+        if (gMap.present) {
+            Log(KeepCarsStickingOutOfGarages(GameFolder() + kMapSettingsFile).c_str());
+        }
+        Log(saearth_map::ApplyWeather(GameFolder() + kMapSettingsFile).c_str());
+        Log(saearth_map::RedirectUserFolder(GameFolder(), gMap.present).c_str());
+        Log(saearth_map::PrepareSaves(GameFolder() + kMapSettingsFile, GameFolder(), gMap.present)
+                .c_str());
+        Log(saearth_edge::Load(GameFolder() + kMapSettingsFile, GameFolder()).c_str());
+        plugin::Events::menuDrawingEvent += [] {
+            const std::string gate = saearth_map::KeepSaves();
+            if (!gate.empty()) {
+                Log(gate.c_str());
+            }
+        };
+        plugin::Events::gameProcessEvent += [] {
+            const std::string gate = saearth_map::KeepSaves();
+            if (!gate.empty()) {
+                Log(gate.c_str());
+            }
+            if (saearth_map::TellAboutOlderSaves()) {
+                Log("saves: told that older builds have saves (once for this build)");
+            }
+            // Test mode: say when the game asked for its user folder again (a settings
+            // write, a save), and from where (docs/spikes/37).
+            static unsigned folderCalls = 0;
+            if (saearth_map::UserFolderCalls() != folderCalls && AutostartRequested()) {
+                folderCalls = saearth_map::UserFolderCalls();
+                char calls[64];
+                std::snprintf(calls, sizeof(calls), "user files: %u calls, callers ",
+                              folderCalls);
+                Log((calls + saearth_map::UserFolderCallers()).c_str());
+            }
+        };
         plugin::Events::initGameEvent += [] {
             Log("game initialised");
+            {
+                char calls[96];
+                std::snprintf(calls, sizeof(calls),
+                              "user files: the game asked for its user folder %u times so far",
+                              saearth_map::UserFolderCalls());
+                Log(calls);
+                Log(("user files: callers " + saearth_map::UserFolderCallers()).c_str());
+                Log(saearth_map::UserFolderEntryNote().c_str());
+            }
             LogPools("at game init");
             LogTracks("at game init");
             SetPlantFriendlyFlags();
             KeepStandIns();
             gStandInFrames = 0;  // ask for the stand-ins again a few frames into this game
+            if (AutostartRequested()) {
+                StartDrawCounting();
+            }
             shotRunner.OnGameInit();
         };
         // The play-testing aids are on in every launch; they do nothing until their
         // keys are pressed.
         playAids.Load();
+        plugin::Events::processScriptsEvent.before += [] { ApplyPadPress(); };
         plugin::Events::gameProcessEvent += [] { playAids.OnProcess(); };
         plugin::Events::gameProcessEvent += [] { RequestStandIns(); };
         plugin::Events::gameProcessEvent += [] { LetGeneratorsIgnoreThePopulationLimit(); };
         plugin::Events::gameProcessEvent += [] { KeepCrossingArmsFixed(); };
+        plugin::Events::gameProcessEvent += [] {
+            const std::string edge = saearth_edge::Process(teleporter.Busy());
+            if (!edge.empty()) {
+                Log(edge.c_str());
+            }
+        };
         // The speed cap in every launch; the train log in test mode only.
         static const bool trainLog = AutostartRequested();
         plugin::Events::gameProcessEvent += [] { trainMonitor.OnProcess(trainLog); };
@@ -3291,6 +5411,10 @@ public:
             plugin::Events::drawAfterFadeEvent += [] { shotRunner.OnDraw("after fade"); };
             plugin::Events::drawFontsEvent += [] { shotRunner.OnDraw("fonts"); };
             plugin::Events::menuDrawingEvent += [] { PauseMapStep(); };
+            PrepareMenuLoad();
+            plugin::Events::menuDrawingEvent += [] { MenuLoadStep(); };
+            PrepareMenuKeys();
+            plugin::Events::menuDrawingEvent += [] { MenuKeysStep(); };
         }
     }
 } runtime;

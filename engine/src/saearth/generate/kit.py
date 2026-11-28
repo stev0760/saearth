@@ -1,0 +1,1557 @@
+"""The lived-in kit, steps 1 and 2 (docs/research/lived-in-kit.md section 7,
+docs/spikes/33-lived-in-kit.md): small stock objects and fences placed by general rules
+from map data, as a world-model layer (``KitPlan``). This module writes no file: the
+caller grounds the placements (``saearth.generate.props.ground_heights``), writes them
+as placement files and builds the fence geometry (``saearth.generate.kit_fences``).
+
+Rules (each reads its numbers from the kit style, ``saearth.generate.kit_style``):
+
+- ``mapped``: mapped points the props stage does not place: ``power=pole`` (a pole),
+  ``amenity=vending_machine``, ``amenity=recycling``, ``leisure=picnic_table``,
+  ``advertising=billboard``, and the ``shelter=yes``, ``bench=yes``, ``bin=yes`` tags on
+  a ``highway=bus_stop`` (a shelter, bench or bin beside the stop's sign). A point on a
+  carriageway or walk is pushed off it, at most ``mapped snap`` metres.
+- ``poles``: roadside poles where the map has none: on one side of the streets of the
+  listed classes that at least ``min_fronts`` buildings front (the side with more
+  fronts), every ``span`` metres where the street has ``open_fronts`` or more fronts per
+  100 m, else every ``open_span``; set back from the carriageway edge, and further out
+  past a walk when the first spot is on it; none within ``mapped_clear`` of a mapped pole
+  or power line. Filled by value (fronts per 100 m) up to the pole cap.
+- ``bins``: a dumpster off the back wall (the wall facing away from the street) of
+  commercial buildings, a share of them with bags beside it.
+- ``clutter``: pallets, crates and drums beside industrial buildings (not on the street
+  side), one pile per ``per_m2`` of footprint up to ``max``; a row of containers per
+  ``containers`` m2; a pile behind a share (``back_lot``) of commercial buildings.
+- ``farm``: bales beside farm-class buildings.
+- ``fields``: fences and hedges along field sides and the field-edge and orchard tree
+  points (``saearth.generate.farmland.FieldEdges``, docs/spikes/57): cut at every
+  keep-out and ``clear`` metres from carriageways (a gate where a track or driveway
+  enters), none where something is planted already (a wood edge), a side two fields
+  share built once; capped by ``budget field_m`` metres and ``field_trees`` trees.
+- ``fences``: mapped ``barrier=fence|wall|city_wall|hedge`` ways. Chain-link (by
+  ``fence_type``, or no type inside the ``unknown_in`` land uses) becomes stock
+  chain-link pieces laid end to end; other fences, walls and hedges (a solid block of
+  the ``hedge`` look, ``hedge_height`` by ``hedge_thick``) become ``FenceRun``s
+  (generated geometry). Both are cut where they would cross a keep-out.
+
+Keep-outs: every object is tested by sample points over its turned footprint against
+``KitSpace`` (carriageway, walk, stair/landing/door walk/forecourt, building, water,
+junction sight for tall objects, placed objects). Candidates are taken in value order
+(tier, value, ID), mapped first; the budget then thins in the same order: kit objects
+per km2 of built-up ground and per tile, poles, fence pieces and generated fence metres
+each with a cap of their own, and models with an ``object.dat`` entry (Dummy pool).
+
+Determinism: inputs are sorted by stable ID; every choice comes from SHA-256 of an ID
+(``_h``), never from a random generator. IDs are ``kit/<rule>/<feature>/<n>``; a hand
+edit deleting one (layer ``kit``) removes it (rule 7).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import itertools
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+
+import numpy as np
+from numpy.typing import NDArray
+
+from saearth.fetch.kit import RawKit
+from saearth.generate._propfeatures import points_inside
+from saearth.generate.building_class import Front
+from saearth.generate.buildings import rule_class
+from saearth.generate.farmland import FieldEdges
+from saearth.generate.kit_space import KitSpace, LineLayer, footprint_points
+from saearth.generate.kit_style import KitStyle
+from saearth.generate.props import Placement
+from saearth.model.buildings import Building
+from saearth.model.coords import LocalFrame, in_core_box, tile_index, tile_index_or_none
+from saearth.model.roadgraph import RoadGraph
+
+__all__ = [
+    "KIT_LAYER",
+    "FenceRun",
+    "KitFeatures",
+    "KitLine",
+    "KitModelInfo",
+    "KitPlan",
+    "KitPoint",
+    "build_kit_features",
+    "decide_kit",
+]
+
+F64 = NDArray[np.float64]
+GroundFn = Callable[[F64, F64], F64]
+KIT_LAYER = "kit"
+TILE_KM2 = 0.0625
+
+MAPPED_KINDS = {
+    "pole": "pole",
+    "vending_machine": "vending",
+    "recycling": "recycling",
+    "picnic_table": "picnic",
+    "billboard": "billboard",
+}
+"""Point kind -> kit role for mapped points."""
+CHAINLINK_LONGEST_FIRST = True
+
+# --------------------------------------------------------------------------------------
+# Features
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class KitPoint:
+    id: str
+    kind: str
+    x: float
+    y: float
+    tags: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, eq=False)
+class KitLine:
+    id: str
+    kind: str
+    """``fence``, ``wall``, ``hedge``, ``retaining_wall``, ``guard_rail``, ``power_line``."""
+    points: F64
+    tags: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, eq=False)
+class KitFeatures:
+    points: tuple[KitPoint, ...]
+    lines: tuple[KitLine, ...]
+    counts: Mapping[str, int]
+    """``key=value`` counts of the raw data inside the extent (``n:``/``w:`` prefixes)."""
+
+
+def _point_kind(tags: Mapping[str, str]) -> str | None:
+    power = tags.get("power")
+    if power in ("pole", "tower", "portal", "transformer", "substation"):
+        return power
+    amenity = tags.get("amenity")
+    if amenity in ("vending_machine", "recycling", "bicycle_parking", "toilets", "shelter"):
+        return amenity
+    if tags.get("leisure") == "picnic_table":
+        return "picnic_table"
+    if tags.get("advertising") == "billboard":
+        return "billboard"
+    if tags.get("advertising"):
+        return "advertising"
+    if tags.get("highway") == "bus_stop":
+        return "bus_stop"
+    if tags.get("man_made"):
+        return "man_made"
+    if tags.get("tourism") == "picnic_site":
+        return "picnic_site"
+    return None
+
+
+def _line_kind(tags: Mapping[str, str]) -> str | None:
+    barrier = tags.get("barrier")
+    if barrier in ("fence", "hedge", "retaining_wall", "guard_rail"):
+        return barrier
+    if barrier in ("wall", "city_wall"):
+        return "wall"
+    if tags.get("power") in ("line", "minor_line"):
+        return "power_line"
+    return None
+
+
+def build_kit_features(raw: RawKit, frame: LocalFrame, extent: tuple[float, float]) -> KitFeatures:
+    """The raw kit data in local metres, points and lines inside the extent (a line is
+    kept when any of its points is inside), sorted by ID."""
+    lo, hi = extent
+
+    def inside(x: float, y: float) -> bool:
+        return lo <= x <= hi and lo <= y <= hi
+
+    points: list[KitPoint] = []
+    counts: dict[str, int] = {}
+    for p in raw.points:
+        x, y = frame.to_local(p.lat, p.lon)
+        if not inside(x, y):
+            continue
+        tags = p.tag_map()
+        for key in ("power", "amenity", "leisure", "tourism", "man_made", "highway", "advertising"):
+            if key in tags:
+                name = f"n:{key}={tags[key]}"
+                counts[name] = counts.get(name, 0) + 1
+        kind = _point_kind(tags)
+        if kind is not None:
+            points.append(KitPoint(p.feature_id, kind, round(x, 3), round(y, 3), p.tags))
+    lines: list[KitLine] = []
+    for w in raw.ways:
+        xy = [frame.to_local(*raw.coords[r]) for r in w.node_refs if r in raw.coords]
+        if len(xy) < 2 or not any(inside(x, y) for x, y in xy):
+            continue
+        tags = w.tag_map()
+        for key in ("barrier", "power", "man_made", "landuse", "industrial", "advertising"):
+            if key in tags:
+                name = f"w:{key}={tags[key]}"
+                counts[name] = counts.get(name, 0) + 1
+        kind = _line_kind(tags)
+        if kind is not None:
+            lines.append(KitLine(w.feature_id, kind, np.round(np.array(xy), 3), w.tags))
+    points.sort(key=lambda q: q.id)
+    lines.sort(key=lambda q: q.id)
+    return KitFeatures(tuple(points), tuple(lines), dict(sorted(counts.items())))
+
+
+# --------------------------------------------------------------------------------------
+# Models and output
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class KitModelInfo:
+    """A kit model checked against the user's install (``saearth.build.glue.kitglue``)."""
+
+    role: str
+    name: str
+    model_id: int
+    facing: str
+    box: tuple[float, float, float, float]
+    """Plan box in model space (x0, y0, x1, y1) from the model's bounds."""
+    base_z: float
+    height: float
+    dynamic: bool
+    draw_distance: float = 0.0
+    axis: str = ""
+    length_m: float = 0.0
+    copy: bool = False
+    """Defined by a stock IDE file the slim base drops: the map copies the model and
+    defines it itself (``kitglue.write_copies``)."""
+
+
+@dataclass(frozen=True, eq=False)
+class FenceRun:
+    """A fence or wall to build as geometry: its centre line (n, 2), sampled about every
+    2 m, with its look role, height and thickness (0: a single double-sided panel)."""
+
+    id: str
+    feature: str
+    kind: str
+    look: str
+    points: F64
+    height_m: float
+    thick_m: float
+
+    @property
+    def length_m(self) -> float:
+        return float(np.hypot(*np.diff(self.points, axis=0).T).sum())
+
+
+@dataclass(frozen=True, eq=False)
+class KitPlan:
+    placements: tuple[Placement, ...]
+    """Sorted by ID."""
+    runs: tuple[FenceRun, ...]
+    footprints: Mapping[str, tuple[float, float, float, float]]
+    """Placement ID -> the model's plan box (for the measure)."""
+    before: Mapping[str, int]
+    after: Mapping[str, int]
+    rejected: Mapping[str, int]
+    caps: Mapping[str, float]
+    notes: tuple[str, ...] = ()
+    data: Mapping[str, int] = field(default_factory=dict)
+    tall: frozenset[str] = frozenset()
+    """IDs of placements taller than the sight height (kept out of junction discs)."""
+    field_trees: tuple[tuple[str, str, float, float], ...] = ()
+    """(id, kind, x, y) of field-edge and orchard trees that passed the keep-outs, for
+    the forest stage to build (``farmland``; kind ``hedgerow`` or ``orchard``)."""
+
+    def counts(self, by: str = "category") -> dict[str, int]:
+        out: dict[str, int] = {}
+        for p in self.placements:
+            key = str(getattr(p, by))
+            out[key] = out.get(key, 0) + 1
+        return dict(sorted(out.items()))
+
+    @property
+    def fence_m(self) -> float:
+        return sum(r.length_m for r in self.runs)
+
+
+# --------------------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------------------
+
+
+def _h(*parts: object) -> float:
+    digest = hashlib.sha256("|".join(str(p) for p in parts).encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
+def _deg(x: float, y: float) -> float:
+    return math.degrees(math.atan2(y, x)) % 360.0
+
+
+def _heading(model: KitModelInfo, tx: float, ty: float, key: str) -> float:
+    """Heading that runs the model's ``facing`` axis along (tx, ty)."""
+    flip = 180.0 if _h("flip", key) < 0.5 else 0.0
+    if model.facing == "along_x":
+        return (_deg(tx, ty) + flip) % 360.0
+    if model.facing == "along_y":
+        return (_deg(tx, ty) - 90.0 + flip) % 360.0
+    return _h("heading", key) * 360.0
+
+
+@dataclass
+class _Cand:
+    id: str
+    role: str
+    rule: str
+    tier: int
+    value: float
+    options: list[tuple[float, float, float, float]]
+    """(x, y, tangent x, tangent y) tried in order."""
+    source: str
+    pick: str = ""
+    """Key for the model choice (defaults to the ID)."""
+
+
+def _edges(ring: F64) -> list[tuple[F64, F64, F64, float]]:
+    """(start, unit tangent, outward normal, length) per edge of a CCW ring."""
+    out = []
+    n = ring.shape[0]
+    for i in range(n):
+        a, b = ring[i], ring[(i + 1) % n]
+        d = b - a
+        length = float(np.hypot(*d))
+        if length < 1e-6:
+            continue
+        t = d / length
+        out.append((a, t, np.array([t[1], -t[0]]), length))
+    return out
+
+
+def _wall_spots(
+    b: Building,
+    away: F64 | None,
+    min_dot: float,
+    step: float,
+    gap: float,
+    depth: float,
+) -> list[tuple[float, float, float, float]]:
+    """Spots ``gap + depth`` out from the walls whose outward normal points along
+    ``away`` (dot at least ``min_dot``; None: every wall), every ``step`` metres along
+    each wall, best-facing walls first, the middle of each wall first."""
+    rows = []
+    for k, (a, t, nrm, length) in enumerate(_edges(np.asarray(b.outer, dtype=np.float64))):
+        dot = 1.0 if away is None else float(np.dot(nrm, away))
+        if dot < min_dot or length < 1.0:
+            continue
+        count = max(1, int(length // step))
+        offs = sorted(
+            ((i + 0.5) * length / count for i in range(count)), key=lambda s: abs(s - length / 2)
+        )
+        for j, s in enumerate(offs):
+            p = a + t * s + nrm * (gap + depth)
+            rows.append((-dot, k, j, (float(p[0]), float(p[1]), float(t[0]), float(t[1]))))
+    rows.sort(key=lambda r: (r[0], r[2], r[1]))
+    return [r[3] for r in rows]
+
+
+def _box_depth(models: Sequence[KitModelInfo]) -> float:
+    """Half depth across the wall of the deepest model (its non-facing axis)."""
+    out = 0.3
+    for m in models:
+        x0, y0, x1, y1 = m.box
+        out = max(out, (y1 - y0) / 2 if m.facing == "along_x" else (x1 - x0) / 2)
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# Rules
+# --------------------------------------------------------------------------------------
+
+
+def _push_options(
+    space: KitSpace, x: float, y: float, snap: float
+) -> list[tuple[float, float, float, float]]:
+    """The point, then pushed out from the nearest carriageway or walk edge in 0.5 m
+    steps up to ``snap``; the tangent is the nearest carriageway's (or +x)."""
+    near = space.carriageway.index.nearest(x, y)
+    tx, ty = (near.tx, near.ty) if near is not None else (1.0, 0.0)
+    opts = [(x, y, tx, ty)]
+    layers = [space.carriageway, space.walk]
+    if space.sidewalk is not None:
+        layers.append(space.sidewalk)
+    for layer in layers:
+        nr = layer.index.nearest(x, y)
+        if nr is None:
+            continue
+        nx, ny = x - nr.px, y - nr.py
+        norm = math.hypot(nx, ny)
+        if norm < 1e-6:
+            nx, ny, norm = nr.ty, -nr.tx, 1.0
+        nx, ny = nx / norm, ny / norm
+        for k in range(1, int(snap / 0.5) + 1):
+            opts.append((x + nx * 0.5 * k, y + ny * 0.5 * k, tx, ty))
+    return opts
+
+
+def _mapped(features: KitFeatures, space: KitSpace, snap: float) -> list[_Cand]:
+    out = []
+    for p in features.points:
+        tags = dict(p.tags)
+        if p.kind in MAPPED_KINDS:
+            role = MAPPED_KINDS[p.kind]
+            out.append(
+                _Cand(
+                    f"kit/mapped/{p.id}",
+                    role,
+                    "mapped",
+                    0,
+                    1.0,
+                    _push_options(space, p.x, p.y, snap),
+                    p.id,
+                )
+            )
+        elif p.kind == "bus_stop":
+            near = space.carriageway.index.nearest(p.x, p.y)
+            tx, ty = (near.tx, near.ty) if near is not None else (1.0, 0.0)
+            nx, ny = (p.x - near.px, p.y - near.py) if near is not None else (0.0, 1.0)
+            norm = math.hypot(nx, ny) or 1.0
+            nx, ny = nx / norm, ny / norm
+            riders = [
+                (k, role)
+                for k, role in (("shelter", "shelter"), ("bench", "bench"), ("bin", "bin"))
+                if tags.get(k) == "yes"
+            ]
+            if any(k == "shelter" for k, _ in riders):
+                riders = [r for r in riders if r[0] != "bench"]  # the shelter has a seat
+            for n, (key, role) in enumerate(riders):
+                along = (2.5, -2.5, 4.0, -4.0) if key != "shelter" else (0.0, 3.0, -3.0)
+                opts = []
+                for s in along:
+                    for back in (1.0, 1.8, 2.6):
+                        opts.append((p.x + tx * s + nx * back, p.y + ty * s + ny * back, tx, ty))
+                out.append(_Cand(f"kit/mapped/{p.id}/{n}", role, "mapped", 0, 0.95, opts, p.id))
+    return out
+
+
+def _fronts_by_edge(fronts: Mapping[str, Front]) -> dict[str, dict[int, int]]:
+    out: dict[str, dict[int, int]] = {}
+    for bid in sorted(fronts):
+        f = fronts[bid]
+        sides = out.setdefault(f.edge_id, {})
+        sides[f.side] = sides.get(f.side, 0) + 1
+    return out
+
+
+def _street_sides(
+    graph: RoadGraph, by_edge: Mapping[str, Mapping[int, int]], classes: frozenset[str]
+) -> dict[str, int]:
+    """The side (+1 left, -1 right of the edge's direction) of every pole street, the
+    same for every edge of one street (its name, else its source way), so a line does
+    not jump across the street at each junction: the side with more fronts over the
+    whole street, with the edges turned to the street's longest edge's direction."""
+    groups: dict[str, list[tuple[str, F64]]] = {}
+    for e in sorted(graph.edges, key=lambda q: q.id):
+        if not e.for_vehicles or e.highway.removesuffix("_link") not in classes:
+            continue
+        pts = np.asarray(e.points, dtype=np.float64)[:, :2]
+        key = f"name:{e.name}" if e.name else f"way:{e.source_id or e.id}"
+        groups.setdefault(key, []).append((e.id, pts[-1] - pts[0]))
+    out: dict[str, int] = {}
+    for key in sorted(groups):
+        members = groups[key]
+        ref = max(members, key=lambda m: (float(np.hypot(*m[1])), m[0]))[1]
+        turn = {eid: (1 if float(np.dot(d, ref)) >= 0 else -1) for eid, d in members}
+        score = 0
+        for eid, _ in members:
+            s = by_edge.get(eid, {})
+            score += turn[eid] * (s.get(1, 0) - s.get(-1, 0))
+        side = 1 if score > 0 else -1 if score < 0 else (1 if _h("side", key) < 0.5 else -1)
+        for eid, _ in members:
+            out[eid] = side * turn[eid]
+    return out
+
+
+def _pole_streets_skipped(
+    graph: RoadGraph,
+    fronts: Mapping[str, Front],
+    buildings: Sequence[Building],
+    style: KitStyle,
+    skip_land: Sequence[F64],
+) -> set[str]:
+    """Street edges that get no fallback poles: at least ``skip_share`` of the buildings
+    fronting the edge are of the ``skip_classes`` (a commercial or civic street), or the
+    edge's middle lies in the ``skip_land`` land use (its rings given)."""
+    skip_classes = style.words("poles", "skip_classes")
+    share = style.num("poles", "skip_share", 0.5)
+    cls = {b.id: rule_class(b) for b in buildings}
+    total: dict[str, int] = {}
+    hit: dict[str, int] = {}
+    for bid in sorted(fronts):
+        eid = fronts[bid].edge_id
+        total[eid] = total.get(eid, 0) + 1
+        if cls.get(bid) in skip_classes:
+            hit[eid] = hit.get(eid, 0) + 1
+    out = {e for e, n in total.items() if skip_classes and hit.get(e, 0) >= share * n}
+    if skip_land:
+        rings = list(skip_land)
+        for e in sorted(graph.edges, key=lambda q: q.id):
+            if e.id in out or not e.for_vehicles:
+                continue
+            pts = np.asarray(e.points, dtype=np.float64)[:, :2]
+            mid = pts[len(pts) // 2] if len(pts) > 2 else pts.mean(axis=0)
+            if bool(points_inside(rings, np.array([mid[0]]), np.array([mid[1]]))[0]):
+                out.add(e.id)
+    return out
+
+
+def _poles(
+    graph: RoadGraph,
+    fronts: Mapping[str, Front],
+    features: KitFeatures | None,
+    style: KitStyle,
+    space: KitSpace,
+    skipped: frozenset[str] = frozenset(),
+) -> list[_Cand]:
+    classes = style.words("poles", "roads")
+    min_fronts = style.num("poles", "min_fronts", 2)
+    span = style.num("poles", "span", 30.0)
+    open_span = style.num("poles", "open_span", 60.0)
+    open_fronts = style.num("poles", "open_fronts", 6.0)
+    setback = style.num("poles", "setback", 0.6)
+    behind = style.num("poles", "behind_walk", 0.5)
+    clear = style.num("poles", "mapped_clear", 25.0)
+    if span <= 0:
+        return []
+    mapped = [(p.x, p.y) for p in (features.points if features else ()) if p.kind == "pole"]
+    mapped_xy = np.array(mapped, dtype=np.float64).reshape(-1, 2)
+    lines = LineLayer(
+        "power",
+        [
+            (ln.points, 0.0)
+            for ln in (features.lines if features else ())
+            if ln.kind == "power_line"
+        ],
+    )
+    by_edge = _fronts_by_edge(fronts)
+    sides_of = _street_sides(graph, by_edge, classes)
+    out = []
+    for e in sorted(graph.edges, key=lambda q: q.id):
+        hw = e.highway.removesuffix("_link")
+        if not e.for_vehicles or e.bridge or e.tunnel or hw not in classes:
+            continue
+        sides = by_edge.get(e.id, {})
+        total = sum(sides.values())
+        if total < min_fronts:
+            continue
+        if e.id in skipped:
+            space.count("poles:street kind (commercial frontage or land use)")
+            continue
+        pts = np.asarray(e.points, dtype=np.float64)[:, :2]
+        seg = np.diff(pts, axis=0)
+        lens = np.hypot(seg[:, 0], seg[:, 1])
+        length = float(lens.sum())
+        if length < 10.0:
+            continue
+        per100 = total / max(length / 100.0, 0.5)
+        step = span if per100 >= open_fronts else open_span
+        side = sides_of.get(e.id, 1)
+        half = e.width_m / 2
+        cum = np.concatenate([[0.0], np.cumsum(lens)])
+        k = 0
+        s = step / 2
+        while s < length - 2.0:
+            i = min(int(np.searchsorted(cum, s, side="right")) - 1, len(lens) - 1)
+            if lens[i] < 1e-6:
+                s += step
+                continue
+            t = seg[i] / lens[i]
+            p = pts[i] + t * (s - cum[i])
+            # The side the fronts are on: +1 is the edge's left (the Front convention is
+            # the sign of the cross product of the tangent and the offset).
+            nrm = np.array([-t[1], t[0]]) * side
+            too_close = False
+            if mapped_xy.shape[0]:
+                too_close = bool((np.hypot(*(mapped_xy - p).T) < clear).any())
+            if not too_close and lines.segments.shape[0]:
+                too_close = bool(lines.clearance(np.array([p[0]]), np.array([p[1]]))[0] < clear)
+            if too_close:
+                space.count("poles:mapped nearby")
+            else:
+                opts = []
+                for back in (setback, setback + 0.6):
+                    q = p + nrm * (half + back)
+                    opts.append((float(q[0]), float(q[1]), float(t[0]), float(t[1])))
+                # Past a walk or a kerbed sidewalk: its outer (back) edge plus
+                # behind_walk, so the walk keeps its whole width (docs/spikes/38).
+                first = (
+                    float(p[0] + nrm[0] * (half + setback)),
+                    float(p[1] + nrm[1] * (half + setback)),
+                )
+                for layer in (space.walk, space.sidewalk):
+                    if layer is None:
+                        continue
+                    wn = layer.index.nearest(*first)
+                    if wn is None or wn.clearance >= 0.5:
+                        continue
+                    for extra in (0.0, 0.6, 1.2):
+                        q0 = np.array([wn.px, wn.py]) + nrm * (
+                            wn.distance - wn.clearance + behind + extra
+                        )
+                        opts.append((float(q0[0]), float(q0[1]), float(t[0]), float(t[1])))
+                out.append(
+                    _Cand(
+                        f"kit/poles/{e.id}/{k}",
+                        "pole",
+                        "poles",
+                        2,
+                        min(per100 / 100.0, 0.99),
+                        opts,
+                        e.id,
+                    )
+                )
+            k += 1
+            s += step
+    return out
+
+
+def _bins(
+    buildings: Sequence[Building],
+    fronts: Mapping[str, Front],
+    style: KitStyle,
+    models: Mapping[str, tuple[KitModelInfo, ...]],
+) -> list[_Cand]:
+    classes = style.words("bins", "classes")
+    min_area = style.num("bins", "min_area", 120.0)
+    gap = style.num("bins", "wall_gap", 0.6)
+    share = style.num("bins", "share", 1.0)
+    bags = style.num("bins", "bags", 0.5)
+    back_lot = style.num("clutter", "back_lot", 0.0)
+    depth = _box_depth(models.get("dumpster", ()))
+    out = []
+    for b in buildings:
+        if rule_class(b) not in classes or b.area_m2 < min_area:
+            continue
+        f = fronts.get(b.id)
+        if f is None:
+            continue
+        away = -np.asarray(f.direction, dtype=np.float64)
+        if _h("bins", b.id) < share:
+            spots = _wall_spots(b, away, 0.3, 3.0, gap, depth)
+            if spots:
+                out.append(_Cand(f"kit/bins/{b.id}/0", "dumpster", "bins", 3, 0.8, spots, b.id))
+                if _h("bags", b.id) < bags:
+                    out.append(
+                        _Cand(
+                            f"kit/bins/{b.id}/1",
+                            "bags",
+                            "bins",
+                            3,
+                            0.7,
+                            _wall_spots(b, away, 0.3, 2.0, gap, 0.5),
+                            b.id,
+                        )
+                    )
+        if back_lot > 0 and _h("backlot", b.id) < back_lot:
+            spots = _wall_spots(b, away, 0.0, 2.5, gap + 0.4, 0.9)
+            if spots:
+                role = "pallets" if _h("lotrole", b.id) < 0.5 else "crates"
+                out.append(_Cand(f"kit/clutter/{b.id}/lot", role, "clutter", 4, 0.45, spots, b.id))
+    return out
+
+
+def _clutter(
+    buildings: Sequence[Building],
+    fronts: Mapping[str, Front],
+    style: KitStyle,
+    models: Mapping[str, tuple[KitModelInfo, ...]],
+) -> list[_Cand]:
+    classes = style.words("clutter", "classes")
+    gap = style.num("clutter", "wall_gap", 1.0)
+    per = style.num("clutter", "per_m2", 400.0)
+    most = int(style.num("clutter", "max", 6))
+    per_row = style.num("clutter", "containers", 4000.0)
+    row_n = int(style.num("clutter", "row", 3))
+    roles = ("pallets", "crates", "drums")
+    out = []
+    for b in buildings:
+        if rule_class(b) not in classes or per <= 0:
+            continue
+        f = fronts.get(b.id)
+        street = np.asarray(f.direction, dtype=np.float64) if f is not None else None
+        # Spots on every wall that does not face the street, best facing away first.
+        away = -street if street is not None else None
+        spots = _wall_spots(b, away, -0.3, 5.0, gap, 0.9)
+        n = min(most, max(1, math.ceil(b.area_m2 / per)))
+        for k in range(n):
+            role = roles[int(_h("role", b.id, k) * len(roles)) % len(roles)]
+            opts = spots[k:] + spots[:k]
+            out.append(
+                _Cand(f"kit/clutter/{b.id}/{k}", role, "clutter", 4, 0.5 - 0.01 * k, opts, b.id)
+            )
+        if per_row > 0 and b.area_m2 >= per_row and models.get("container"):
+            depth = _box_depth(models["container"])
+            rows = min(2, int(b.area_m2 // per_row))
+            wall = _wall_spots(b, away, 0.3, 7.6, gap + 0.5, depth)
+            for r in range(rows):
+                for c in range(row_n):
+                    j = r * row_n + c
+                    if j >= len(wall):
+                        break
+                    out.append(
+                        _Cand(
+                            f"kit/clutter/{b.id}/c{j}",
+                            "container",
+                            "clutter",
+                            4,
+                            0.4 - 0.01 * j,
+                            [wall[j]],
+                            b.id,
+                        )
+                    )
+    return out
+
+
+def _farm(
+    buildings: Sequence[Building], fronts: Mapping[str, Front], style: KitStyle
+) -> list[_Cand]:
+    classes = style.words("farm", "classes")
+    n = int(style.num("farm", "bales", 0))
+    gap = style.num("farm", "wall_gap", 2.0)
+    out = []
+    for b in buildings:
+        if rule_class(b) not in classes or n <= 0:
+            continue
+        f = fronts.get(b.id)
+        away = -np.asarray(f.direction, dtype=np.float64) if f is not None else None
+        spots = _wall_spots(b, away, 0.0, 2.2, gap, 0.9)
+        for k in range(n):
+            out.append(
+                _Cand(
+                    f"kit/farm/{b.id}/{k}",
+                    "bale",
+                    "farm",
+                    4,
+                    0.45 - 0.01 * k,
+                    spots[k:] + spots[:k],
+                    b.id,
+                )
+            )
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# Fences
+# --------------------------------------------------------------------------------------
+
+
+def _fence_class(line: KitLine, style: KitStyle, land: Sequence[F64]) -> tuple[str, str] | None:
+    """(kind, look role) for a mapped barrier line: ("chainlink", "") or ("panel" or
+    "wall", look role); None when the kit does not build it."""
+    tags = dict(line.tags)
+    if line.kind == "fence":
+        ftype = tags.get("fence_type", "")
+        if ftype in style.words("fences", "chainlink"):
+            return ("chainlink", "")
+        if not ftype and land:
+            mid = line.points[len(line.points) // 2]
+            if bool(points_inside(list(land), np.array([mid[0]]), np.array([mid[1]]))[0]):
+                return ("chainlink", "")
+        return ("panel", "wood")
+    if line.kind == "wall":
+        material = tags.get("material", "")
+        if material in ("stone", "concrete"):
+            return ("wall", material)
+        return ("wall", "wall")
+    if line.kind == "hedge" and style.text("fences", "hedge"):
+        # A mapped hedge: a solid block of the hedge look, as the stock hedges are
+        # (docs/spikes/54); left out when the style names no hedge look.
+        return ("hedge", "hedge")
+    return None
+
+
+def _resample(points: F64, step: float) -> F64:
+    seg = np.diff(points, axis=0)
+    lens = np.hypot(seg[:, 0], seg[:, 1])
+    out = [points[0]]
+    for a, d, length in zip(points[:-1], seg, lens, strict=True):
+        n = max(1, math.ceil(length / step))
+        for i in range(1, n + 1):
+            out.append(a + d * (i / n))
+    return np.array(out, dtype=np.float64)
+
+
+def _free_samples(space: KitSpace, pts: F64, thick: float) -> NDArray[np.bool_]:
+    """Per sample point of a fence line: free of every keep-out (objects excepted)."""
+    m = space.margins
+    x, y = pts[:, 0], pts[:, 1]
+    r = thick / 2
+    lo, hi = space.extent
+    bad = (x < lo + 1) | (x > hi - 1) | (y < lo + 1) | (y > hi - 1)
+    bad |= space.carriageway.hits(x, y, m.road + r) | space.walk.hits(x, y, m.walk + r)
+    if space.sidewalk is not None:
+        bad |= space.sidewalk.hits(x, y, m.walk + r)
+    bad |= space.stair.hits(x, y, m.stair + r) | space.buildings.blocked(x, y, 0.2 + r)
+    bad |= space.water.wet(x, y)
+    for layer in space.extra:
+        bad |= layer.hits(x, y, 0.0)
+    return ~bad
+
+
+def _pieces(
+    line: KitLine,
+    models: Sequence[KitModelInfo],
+    space: KitSpace,
+    ground: GroundFn | None,
+    step_max: float,
+) -> tuple[list[tuple[str, KitModelInfo, float, float, float]], int]:
+    """Chain-link pieces laid end to end along the line: (id, model, x, y, heading); the
+    longest piece that fits the stretch, is free along its length and whose ends differ
+    in ground height by at most ``step_max``. Returns the pieces and the count of 1 m
+    steps skipped."""
+    ordered = sorted(models, key=lambda m: (-m.length_m, m.name))
+    out = []
+    skipped = 0
+    pts = np.asarray(line.points, dtype=np.float64)
+    k = 0
+    for a, b in itertools.pairwise(pts):
+        d = b - a
+        length = float(np.hypot(*d))
+        if length < 1.0:
+            continue
+        t = d / length
+        s = 0.0
+        while s < length - 1.0:
+            placed = False
+            for m in ordered:
+                if s + m.length_m > length + 0.3:
+                    continue
+                p0 = a + t * s
+                p1 = a + t * min(s + m.length_m, length)
+                samples = p0 + np.outer(
+                    np.linspace(0, 1, max(2, math.ceil(m.length_m)) + 1), p1 - p0
+                )
+                if not _free_samples(space, samples, 0.2).all():
+                    continue
+                if ground is not None:
+                    z = ground(np.array([p0[0], p1[0]]), np.array([p0[1], p1[1]]))
+                    if abs(float(z[0] - z[1])) > step_max:
+                        continue
+                c = (p0 + p1) / 2
+                heading = _deg(*t) - 90.0 if m.axis == "y" else _deg(*t)
+                out.append(
+                    (f"kit/fences/{line.id}/{k}", m, float(c[0]), float(c[1]), heading % 360.0)
+                )
+                k += 1
+                s += m.length_m
+                placed = True
+                break
+            if not placed:
+                skipped += 1
+                s += 1.0
+    return out, skipped
+
+
+def _runs(line: KitLine, kind: str, look: str, style: KitStyle, space: KitSpace) -> list[FenceRun]:
+    """The line cut into free stretches (samples every 1 m), each at least 2 m long."""
+    tags = dict(line.tags)
+    try:
+        height = float(tags.get("height", "").removesuffix("m").strip())
+    except ValueError:
+        height = 0.0
+    key = {"panel": "fence_height", "hedge": "hedge_height"}.get(kind, "wall_height")
+    default = style.num("fences", key, 1.2)
+    if not (0.3 <= height <= 4.0):
+        height = default
+    if kind == "panel":
+        thick = 0.0
+    elif kind == "hedge":
+        thick = style.num("fences", "hedge_thick", 0.9)
+    else:
+        thick = style.num("fences", "wall_thick", 0.3)
+    pts = _resample(np.asarray(line.points, dtype=np.float64), 1.0)
+    free = _free_samples(space, pts, max(thick, 0.1))
+    out = []
+    n = 0
+    start = None
+    for i in range(len(pts) + 1):
+        ok = i < len(pts) and bool(free[i])
+        if ok and start is None:
+            start = i
+        elif not ok and start is not None:
+            run = pts[start:i]
+            if len(run) >= 3:
+                keep = run[::2] if len(run) % 2 == 1 else np.vstack([run[::2], run[-1:]])
+                out.append(
+                    FenceRun(f"kit/fences/{line.id}/r{n}", line.id, kind, look, keep, height, thick)
+                )
+                n += 1
+            start = None
+    return out
+
+
+def _cut(pts: F64, free: NDArray[np.bool_], min_len: int = 3) -> list[F64]:
+    """The free stretches of 1 m samples, each kept every second sample plus its end."""
+    out = []
+    start = None
+    for i in range(len(pts) + 1):
+        ok = i < len(pts) and bool(free[i])
+        if ok and start is None:
+            start = i
+        elif not ok and start is not None:
+            run = pts[start:i]
+            if len(run) >= min_len:
+                out.append(run[::2] if len(run) % 2 == 1 else np.vstack([run[::2], run[-1:]]))
+            start = None
+    return out
+
+
+def _lot_fences(
+    buildings: Sequence[Building],
+    fronts: Mapping[str, Front],
+    style: KitStyle,
+    space: KitSpace,
+    mapped: Sequence[FenceRun],
+) -> list[FenceRun]:
+    """Silent back lots: for a seeded share of the houses of the ``lots`` classes, a
+    fence on the lot's back line (``rear`` metres behind the house, ``side`` metres past
+    its sides) and on its side lines from the house's front wall back to the back line,
+    so never across the front yard. The lot is the house's box turned to its street. A
+    stretch is cut where it meets a keep-out (roads and driveways, walks, stairs, door
+    walks, forecourts, buildings, water) or comes within ``clear`` metres of a fence
+    already planned (a neighbour's or a mapped one), so touching lots share one."""
+    from saearth.generate.kit_space import DiscLayer
+
+    classes = style.words("lots", "classes")
+    share = style.num("lots", "share", 0.0)
+    if share <= 0 or not classes:
+        return []
+    rear = style.num("lots", "rear", 8.0)
+    side = style.num("lots", "side", 2.5)
+    clear = style.num("lots", "clear", 1.5)
+    height = style.num("lots", "height", style.num("fences", "fence_height", 1.2))
+    look = style.text("lots", "look", "wood")
+    planned = DiscLayer("lots")
+    for r in mapped:
+        for q in _resample(np.asarray(r.points, dtype=np.float64), 1.0):
+            planned.add(float(q[0]), float(q[1]), 0.0)
+    out: list[FenceRun] = []
+    for b in buildings:
+        if rule_class(b) not in classes or _h("lots", b.id) >= share:
+            continue
+        f = fronts.get(b.id)
+        if f is None:
+            continue
+        fd = np.asarray(f.direction, dtype=np.float64)
+        td = np.array([-fd[1], fd[0]])
+        ring = np.asarray(b.outer, dtype=np.float64)
+        c = np.asarray(b.centroid, dtype=np.float64)
+        a = (ring - c) @ fd
+        t = (ring - c) @ td
+        back, front = float(a.min()) - rear, float(a.max())
+        left, right = float(t.min()) - side, float(t.max()) + side
+        corners = {
+            "fl": c + fd * front + td * left,
+            "fr": c + fd * front + td * right,
+            "bl": c + fd * back + td * left,
+            "br": c + fd * back + td * right,
+        }
+        lines = [
+            np.array([corners["bl"], corners["br"]]),
+            np.array([corners["fl"], corners["bl"]]),
+            np.array([corners["fr"], corners["br"]]),
+        ]
+        n = 0
+        for line in lines:
+            pts = _resample(line, 1.0)
+            free = _free_samples(space, pts, 0.1)
+            free &= ~space.buildings.blocked(pts[:, 0], pts[:, 1], 0.5)
+            free &= ~planned.hits(pts[:, 0], pts[:, 1], clear)
+            for run in _cut(pts, free):
+                out.append(FenceRun(f"kit/lots/{b.id}/{n}", b.id, "panel", look, run, height, 0.0))
+                n += 1
+                for q in _resample(run, 1.0):
+                    planned.add(float(q[0]), float(q[1]), 0.0)
+    return out
+
+
+FIELD_SHARED_M = 2.0
+"""A field side within this of a fence already planned is that fence (two fields)."""
+FIELD_TREE_CLEAR_M = 1.0
+"""Field trees keep this far from field fences and hedges."""
+
+
+def _field_runs(
+    edges: FieldEdges,
+    style: KitStyle,
+    space: KitSpace,
+    planned_runs: Sequence[FenceRun],
+    mapped_lines: Sequence[F64] = (),
+) -> list[FenceRun]:
+    """Fences and hedges along field sides (rule ``fields``), cut into free stretches.
+    A stretch within ``FIELD_SHARED_M`` of a fence already planned or of a mapped
+    barrier line (fence, wall, hedge, built or not by the ``fences`` rule) is left to
+    that line: mapped boundaries win over inferred ones."""
+    from saearth.generate.kit_space import DiscLayer
+
+    planned = DiscLayer("fields")
+    for line in [*(r.points for r in planned_runs), *mapped_lines]:
+        pts = np.asarray(line, dtype=np.float64)
+        if len(pts) < 2:
+            continue
+        for q in _resample(pts, 1.0):
+            planned.add(float(q[0]), float(q[1]), 0.0)
+    hedge_h = style.num("fences", "hedge_height", 1.6)
+    hedge_t = style.num("fences", "hedge_thick", 0.9)
+    bounds = edges.bounds or {}
+    out: list[FenceRun] = []
+    for side in sorted(edges.sides, key=lambda q: q.id):
+        if side.kind == "hedge":
+            if not style.text("fences", "hedge"):
+                continue
+            kind, look, height, thick = "hedge", "hedge", hedge_h, hedge_t
+        else:
+            look, height = bounds.get(side.use, ("rails", 1.2))
+            if not style.text("fences", look):
+                space.count(f"fields:no look for fence {look}")
+                continue
+            kind, thick = "panel", 0.0
+        pts = _resample(np.asarray(side.points, dtype=np.float64), 1.0)
+        x, y = pts[:, 0], pts[:, 1]
+        free = _free_samples(space, pts, max(thick, 0.1))
+        free &= ~space.carriageway.hits(x, y, edges.clear_m + thick / 2)
+        if edges.wooded is not None:
+            free &= ~edges.wooded(x, y)
+        free &= ~planned.hits(x, y, FIELD_SHARED_M)
+        for n, run in enumerate(_cut(pts, free, min_len=5)):
+            out.append(
+                FenceRun(f"kit/fields/{side.id}/{n}", side.id, kind, look, run, height, thick)
+            )
+            for q in _resample(run, 1.0):
+                planned.add(float(q[0]), float(q[1]), 0.0)
+    return out
+
+
+def _field_trees(
+    edges: FieldEdges,
+    space: KitSpace,
+    runs: Sequence[FenceRun],
+    mapped_lines: Sequence[F64] = (),
+) -> list[tuple[str, str, float, float]]:
+    """The field tree points that are free of the keep-outs, roads (``clear``), field
+    fences, mapped barrier lines and, for hedgerow trees, of what is planted already
+    (woods and mapped tree rows, ``FieldEdges.wooded``)."""
+    if not edges.trees:
+        return []
+    from saearth.generate.kit_space import LineLayer
+
+    pts = np.array([[t[2], t[3]] for t in edges.trees], dtype=np.float64)
+    x, y = pts[:, 0], pts[:, 1]
+    free = _free_samples(space, pts, 1.0) & ~space.carriageway.hits(x, y, edges.clear_m)
+    lines = [
+        (np.asarray(r.points, dtype=np.float64), r.thick_m / 2) for r in runs if len(r.points) >= 2
+    ]
+    lines += [
+        (np.asarray(m, dtype=np.float64), FIELD_SHARED_M) for m in mapped_lines if len(m) >= 2
+    ]
+    if lines:
+        free &= ~LineLayer("field fences", lines).hits(x, y, FIELD_TREE_CLEAR_M)
+    if edges.wooded is not None:
+        hedgerow = np.array([t[1] == "hedgerow" for t in edges.trees])
+        free &= ~(hedgerow & edges.wooded(x, y))
+    space.count("fields:tree points not free", int((~free).sum()))
+    return [t for t, ok in zip(edges.trees, free.tolist(), strict=True) if ok]
+
+
+FIELD_PIECE_STEP_M = 0.6
+"""A field fence piece is left out where its two ends differ more than this in ground
+height (stock pieces stand upright; one end would float or sink)."""
+FIELD_PIECE_BOW_M = 0.6
+"""A piece is left out where the run bends away from its chord by more than this (a
+corner: the piece would stand across the field edge)."""
+FIELD_PIECE_CHUNK = 5
+"""Pieces are ranked in chunks of this many along a run, so a kept stretch of fence is
+at least a few pieces long, not a lone panel."""
+
+
+def _field_pieces(
+    runs: Sequence[FenceRun],
+    models: Sequence[KitModelInfo],
+    space: KitSpace,
+    ground: GroundFn | None,
+    farm_points: F64,
+) -> list[tuple[str, KitModelInfo, float, float, float, float]]:
+    """Field fences as stock knock-over pieces laid end to end along the free runs
+    (docs/spikes/63): (id, model, x, y, heading, distance). ``distance`` is the
+    chunk's distance to the nearest carriageway (roads, tracks, driveways) or farm
+    building, the rank the budget keeps them by (nearest first: where a player drives
+    through them)."""
+    if not models:
+        return []
+    length = min(m.length_m for m in models if m.length_m > 0)
+    out: list[tuple[str, KitModelInfo, float, float, float, float]] = []
+    for run in sorted(runs, key=lambda r: r.id):
+        pts = np.asarray(run.points, dtype=np.float64)
+        seg = np.diff(pts, axis=0)
+        cum = np.concatenate([[0.0], np.cumsum(np.hypot(seg[:, 0], seg[:, 1]))])
+        total = float(cum[-1])
+        n = int(total // length)
+        if n < 1:
+            continue
+        s0 = np.arange(n) * length + (total - n * length) / 2
+        a = np.column_stack([np.interp(s0, cum, pts[:, 0]), np.interp(s0, cum, pts[:, 1])])
+        b = np.column_stack(
+            [np.interp(s0 + length, cum, pts[:, 0]), np.interp(s0 + length, cum, pts[:, 1])]
+        )
+        chord = np.hypot(*(b - a).T)
+        ok = chord >= 0.97 * length
+        # Straightness: the run's points between the two ends keep close to the chord.
+        for k in range(n):
+            inside = (cum > s0[k]) & (cum < s0[k] + length)
+            if inside.any() and ok[k]:
+                q = pts[inside] - a[k]
+                d = b[k] - a[k]
+                dev = np.abs(q[:, 0] * d[1] - q[:, 1] * d[0]) / max(float(chord[k]), 1e-9)
+                ok[k] = float(dev.max()) <= FIELD_PIECE_BOW_M
+        if ground is not None:
+            za = ground(a[:, 0], a[:, 1])
+            zb = ground(b[:, 0], b[:, 1])
+            ok &= np.abs(za - zb) <= FIELD_PIECE_STEP_M
+        c = (a + b) / 2
+        road = space.carriageway.clearance(c[:, 0], c[:, 1])
+        if len(farm_points):
+            d = np.min(
+                np.hypot(
+                    c[:, 0, None] - farm_points[None, :, 0], c[:, 1, None] - farm_points[None, :, 1]
+                ),
+                axis=1,
+            )
+            road = np.minimum(road, d)
+        for k0 in range(0, n, FIELD_PIECE_CHUNK):
+            sel = range(k0, min(k0 + FIELD_PIECE_CHUNK, n))
+            dist = float(min(road[k] for k in sel))
+            for k in sel:
+                if not ok[k]:
+                    space.count("fields:fence piece on a step")
+                    continue
+                pid = f"{run.id}/p{k}"
+                m = models[min(int(_h("model", "fieldfence", pid) * len(models)), len(models) - 1)]
+                heading = _deg(*(b[k] - a[k])) - (90.0 if m.axis == "y" else 0.0)
+                out.append((pid, m, float(c[k, 0]), float(c[k, 1]), heading % 360.0, dist))
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# Decide
+# --------------------------------------------------------------------------------------
+
+
+def _built_tiles(buildings: Sequence[Building], need: int) -> set[int]:
+    count: dict[int, int] = {}
+    for b in buildings:
+        t = tile_index_or_none(*b.centroid)
+        if t is None:
+            continue
+        count[t] = count.get(t, 0) + 1
+    return {t for t, c in count.items() if c >= need}
+
+
+def decide_kit(
+    style: KitStyle,
+    models: Mapping[str, tuple[KitModelInfo, ...]],
+    space: KitSpace,
+    *,
+    features: KitFeatures | None,
+    graph: RoadGraph | None,
+    buildings: Sequence[Building],
+    fronts: Mapping[str, Front],
+    land_rings: Sequence[F64] = (),
+    pole_skip_rings: Sequence[F64] = (),
+    ground: GroundFn | None = None,
+    deleted: frozenset[str] = frozenset(),
+    rules: frozenset[str] = frozenset(
+        {"mapped", "poles", "bins", "clutter", "farm", "fences", "lots", "fields"}
+    ),
+    fields: FieldEdges | None = None,
+) -> KitPlan:
+    """The kit for a map (see the module docstring). ``models``: role -> usable models
+    (checked against the install); ``space``: the keep-outs, objects placed before the
+    kit included; ``land_rings``: the land-use rings where a fence with no type is
+    chain-link; ``ground``: terrain height (for the chain-link step test)."""
+    graph = graph if graph is not None else RoadGraph((), ())
+    buildings = sorted(buildings, key=lambda b: b.id)
+    notes: list[str] = []
+    cands: list[_Cand] = []
+    if "mapped" in rules and features is not None:
+        cands += _mapped(features, space, style.num("mapped", "snap", 4.0))
+    if "poles" in rules:
+        no_poles = _pole_streets_skipped(graph, fronts, buildings, style, pole_skip_rings)
+        cands += _poles(graph, fronts, features, style, space, frozenset(no_poles))
+    if "bins" in rules:
+        cands += _bins(buildings, fronts, style, models)
+    if "clutter" in rules:
+        cands += _clutter(buildings, fronts, style, models)
+    if "farm" in rules:
+        cands += _farm(buildings, fronts, style)
+    cands = [c for c in cands if c.id not in deleted]
+    cands.sort(key=lambda c: (c.tier, -c.value, c.id))
+
+    accepted: list[tuple[Placement, tuple[float, float, float, float]]] = []
+    poles = DiscPoles(style.num("poles", "span", 30.0) / 4)
+    tall_ids: set[str] = set()
+    for c in cands:
+        variants = models.get(c.role, ())
+        if not variants:
+            space.count(f"{c.rule}:no model for {c.role}")
+            continue
+        model = variants[
+            min(int(_h("model", c.role, c.pick or c.id) * len(variants)), len(variants) - 1)
+        ]
+        tall = model.height > space.margins.sight_height
+        placed = None
+        first = None
+        for x, y, tx, ty in c.options:
+            if not in_core_box(x, y):
+                first = first or "outside the core box"
+                continue
+            heading = _heading(model, tx, ty, c.id)
+            pts = footprint_points(x, y, heading, model.box)
+            why = space.check(pts, tall)
+            if why is None and c.role == "pole" and not poles.free(x, y):
+                why = "pole spacing"
+            if why is None:
+                placed = (x, y, heading)
+                break
+            first = first or why
+        if placed is None:
+            space.count(f"{c.rule}:{first or 'no position'}")
+            continue
+        x, y, heading = placed
+        x0, y0, x1, y1 = model.box
+        radius = max(abs(x0), abs(x1), abs(y0), abs(y1))
+        space.objects.add(x, y, min(radius, 1.0) if c.role == "pole" else radius * 0.7)
+        if c.role == "pole":
+            poles.add(x, y)
+        if tall:
+            tall_ids.add(c.id)
+        accepted.append(
+            (
+                Placement(
+                    id=c.id,
+                    model=model.name,
+                    model_id=model.model_id,
+                    x=round(x, 3),
+                    y=round(y, 3),
+                    base_z=model.base_z,
+                    heading=round(heading % 360.0, 3),
+                    rule=c.rule,
+                    category=c.role,
+                    tier=c.tier,
+                    value=round(c.value, 6),
+                    source=c.source,
+                    tile=tile_index(x, y),
+                    foot_m=max(0.3, min(radius * 0.5, 2.0)),
+                    sink_m=0.03,
+                    dynamic=model.dynamic,
+                ),
+                model.box,
+            )
+        )
+
+    runs: list[FenceRun] = []
+    piece_count = 0
+    if "fences" in rules and features is not None:
+        chain = models.get("chainlink", ())
+        step_max = style.num("fences", "step", 0.25)
+        for line in features.lines:
+            if line.id in deleted:
+                continue
+            cls = _fence_class(line, style, land_rings)
+            if cls is None:
+                continue
+            kind, look = cls
+            if kind == "chainlink":
+                if not chain:
+                    space.count("fences:no chain-link model")
+                    continue
+                pieces, skipped = _pieces(line, chain, space, ground, step_max)
+                if skipped:
+                    space.count("fences:chain-link metre skipped", skipped)
+                for pid, m, x, y, heading in pieces:
+                    if pid in deleted:
+                        continue
+                    if not in_core_box(x, y):
+                        space.count("fences:chain-link piece outside the core box")
+                        continue
+                    piece_count += 1
+                    accepted.append(
+                        (
+                            Placement(
+                                id=pid,
+                                model=m.name,
+                                model_id=m.model_id,
+                                x=round(x, 3),
+                                y=round(y, 3),
+                                base_z=m.base_z,
+                                heading=round(heading, 3),
+                                rule="fences",
+                                category="chainlink",
+                                tier=5,
+                                value=0.3,
+                                source=line.id,
+                                tile=tile_index(x, y),
+                                foot_m=0.3,
+                                sink_m=0.03,
+                                dynamic=m.dynamic,
+                            ),
+                            m.box,
+                        )
+                    )
+            else:
+                runs += [r for r in _runs(line, kind, look, style, space) if r.id not in deleted]
+    if "lots" in rules:
+        runs += [
+            r
+            for r in _lot_fences(buildings, fronts, style, space, runs)
+            if r.id not in deleted and r.feature not in deleted
+        ]
+    field_runs: list[FenceRun] = []
+    field_trees: list[tuple[str, str, float, float]] = []
+    if "fields" in rules and fields is not None:
+        # Mapped barriers win: inferred field edges keep off them (docs/spikes/57).
+        mapped_lines = (
+            [
+                np.asarray(ln.points, dtype=np.float64)
+                for ln in features.lines
+                if ln.kind in ("fence", "wall", "hedge", "city_wall")
+            ]
+            if features is not None
+            else []
+        )
+        field_runs = [
+            r
+            for r in _field_runs(fields, style, space, runs, mapped_lines)
+            if r.id not in deleted and r.feature not in deleted
+        ]
+        field_trees = [
+            t for t in _field_trees(fields, space, field_runs, mapped_lines) if t[0] not in deleted
+        ]
+        # Field fences are knock-over stock pieces, never static panels (owner,
+        # 2026-11-28: "Smashable fences!"; docs/spikes/63). Hedges stay generated.
+        panels = [r for r in field_runs if r.kind == "panel"]
+        field_runs = [r for r in field_runs if r.kind != "panel"]
+        farm_xy = np.array(
+            [b.centroid for b in buildings if rule_class(b) == "farm"], dtype=np.float64
+        ).reshape(-1, 2)
+        piece_models = models.get("fieldfence", ())
+        if panels and not piece_models:
+            space.count("fields:no field fence model", len(panels))
+        for pid, m, x, y, heading, dist in _field_pieces(
+            panels, piece_models, space, ground, farm_xy
+        ):
+            if pid in deleted or not in_core_box(x, y):
+                continue
+            accepted.append(
+                (
+                    Placement(
+                        id=pid,
+                        model=m.name,
+                        model_id=m.model_id,
+                        x=round(x, 3),
+                        y=round(y, 3),
+                        base_z=m.base_z,
+                        heading=round(heading, 3),
+                        rule="fields",
+                        category="fieldfence",
+                        tier=6,
+                        value=round(-dist, 3),
+                        source=pid.rsplit("/", 2)[0],
+                        tile=tile_index(x, y),
+                        foot_m=0.3,
+                        sink_m=0.05,
+                        dynamic=m.dynamic,
+                    ),
+                    m.box,
+                )
+            )
+
+    before: dict[str, int] = {}
+    for p, _ in accepted:
+        before[p.category] = before.get(p.category, 0) + 1
+
+    # Budget.
+    built = _built_tiles(buildings, int(style.num("budget", "built_buildings", 8)))
+    built_km2 = max(len(built) * TILE_KM2, style.num("budget", "min_km2", 1.0))
+    cap_total = int(style.num("budget", "per_km2", 600) * built_km2)
+    cap_tile = int(style.num("budget", "per_tile", 60))
+    cap_poles = int(style.num("budget", "poles", 1500))
+    cap_dyn = int(style.num("budget", "dynamic", 150))
+    cap_pieces = int(style.num("budget", "fence_pieces", 600))
+    cap_fence_m = style.num("budget", "fence_m", 20000.0)
+    cap_field_pieces = int(style.num("budget", "field_pieces", 1500))
+    kept: list[tuple[Placement, tuple[float, float, float, float]]] = []
+    n_total = n_poles = n_dyn = n_pieces = n_field = 0
+    per_tile: dict[int, int] = {}
+    thinned: dict[str, int] = {}
+    for p, box in sorted(accepted, key=lambda a: (a[0].tier, -a[0].value, a[0].id)):
+        why = None
+        if p.category == "fieldfence":
+            # Nearest roads, tracks and farm buildings first (value is minus the
+            # distance); the rest of the boundary stays open.
+            if n_field >= cap_field_pieces:
+                thinned["field fence pieces"] = thinned.get("field fence pieces", 0) + 1
+                continue
+            n_field += 1
+            kept.append((p, box))
+            continue
+        if p.dynamic and n_dyn >= cap_dyn:
+            why = "dynamic"
+        elif p.category == "pole":
+            if n_poles >= cap_poles:
+                why = "poles"
+        elif p.category == "chainlink":
+            if n_pieces >= cap_pieces:
+                why = "fence pieces"
+        elif n_total >= cap_total:
+            why = "per km2"
+        elif per_tile.get(p.tile, 0) >= cap_tile:
+            why = "per tile"
+        if why is not None:
+            thinned[why] = thinned.get(why, 0) + 1
+            continue
+        n_dyn += int(p.dynamic)
+        if p.category == "pole":
+            n_poles += 1
+        elif p.category == "chainlink":
+            n_pieces += 1
+        else:
+            n_total += 1
+            per_tile[p.tile] = per_tile.get(p.tile, 0) + 1
+        kept.append((p, box))
+    for why, n in sorted(thinned.items()):
+        space.count(f"budget:{why}", n)
+    runs.sort(key=lambda r: r.id)
+    cap_lot_m = style.num("budget", "lot_m", 25000.0)
+    cap_field_m = style.num("budget", "field_m", 40000.0)
+    cap_field_trees = int(style.num("budget", "field_trees", 15000))
+    fence_runs: list[FenceRun] = []
+    total_m = lot_m = field_m = 0.0
+    for r in sorted(field_runs, key=lambda q: q.id):
+        if field_m + r.length_m > cap_field_m:
+            space.count("budget:field fence metres")
+            continue
+        field_m += r.length_m
+        fence_runs.append(r)
+    if len(field_trees) > cap_field_trees:
+        # Thinned by hash, not by position, so no corner of the map loses them all.
+        ranked = sorted(field_trees, key=lambda t: (_h("field-tree", t[0]), t[0]))
+        space.count("budget:field trees", len(field_trees) - cap_field_trees)
+        field_trees = sorted(ranked[:cap_field_trees])
+    for r in runs:
+        if r.id.startswith("kit/lots/"):
+            if lot_m + r.length_m > cap_lot_m:
+                space.count("budget:lot fence metres")
+                continue
+            lot_m += r.length_m
+        else:
+            if total_m + r.length_m > cap_fence_m:
+                space.count("budget:fence metres")
+                continue
+            total_m += r.length_m
+        fence_runs.append(r)
+    kept.sort(key=lambda a: a[0].id)
+    after: dict[str, int] = {}
+    for p, _ in kept:
+        after[p.category] = after.get(p.category, 0) + 1
+    if features is not None:
+        skipped_lines: dict[str, int] = {}
+        for line in features.lines:
+            if line.kind in ("retaining_wall", "guard_rail") or (
+                line.kind == "hedge" and not style.text("fences", "hedge")
+            ):
+                skipped_lines[line.kind] = skipped_lines.get(line.kind, 0) + 1
+        if skipped_lines:
+            notes.append(
+                "mapped lines not built yet: "
+                + ", ".join(f"{k} {v}" for k, v in sorted(skipped_lines.items()))
+            )
+        towers = sum(1 for p in features.points if p.kind == "tower")
+        if towers:
+            notes.append(f"{towers} mapped power towers: pylons wait for the wires step")
+    return KitPlan(
+        placements=tuple(p for p, _ in kept),
+        runs=tuple(sorted(fence_runs, key=lambda r: r.id)),
+        footprints={p.id: box for p, box in kept},
+        before=dict(sorted(before.items())),
+        after=dict(sorted(after.items())),
+        rejected=dict(sorted(space.rejected.items())),
+        caps={
+            "built_tiles": float(len(built)),
+            "built_km2": len(built) * TILE_KM2,
+            "total": float(cap_total),
+            "per_tile": float(cap_tile),
+            "poles": float(cap_poles),
+            "dynamic": float(cap_dyn),
+            "fence_pieces": float(cap_pieces),
+            "fence_m": cap_fence_m,
+            "lot_m": cap_lot_m,
+            "field_m": cap_field_m,
+            "field_trees": float(cap_field_trees),
+            "field_pieces": float(cap_field_pieces),
+        },
+        notes=tuple(notes),
+        data=dict(features.counts) if features is not None else {},
+        tall=frozenset(i for i in tall_ids if any(p.id == i for p, _ in kept)),
+        field_trees=tuple(field_trees),
+    )
+
+
+FENCE_KEEP_M = 0.15
+"""Half width kept clear on each side of a placed fence for the stages after the kit."""
+
+
+def fence_keep_layer(plan: KitPlan) -> LineLayer:
+    """The kit's fences as a keep-out for the stages that place after it (road signs,
+    docs/spikes/36): each chain-link piece along the long side of its plan box, each
+    generated fence or wall run along its centre line. The kit's own point objects are
+    already in the space's object layer; its fences were not."""
+    lines: list[tuple[F64, float]] = []
+    for p in plan.placements:
+        if p.category not in ("chainlink", "fieldfence"):
+            continue
+        x0, y0, x1, y1 = plan.footprints[p.id]
+        if y1 - y0 >= x1 - x0:
+            ends, half = [((x0 + x1) / 2, y0), ((x0 + x1) / 2, y1)], (x1 - x0) / 2
+        else:
+            ends, half = [(x0, (y0 + y1) / 2), (x1, (y0 + y1) / 2)], (y1 - y0) / 2
+        c, s = math.cos(math.radians(p.heading)), math.sin(math.radians(p.heading))
+        pts = np.array([(p.x + u * c - v * s, p.y + u * s + v * c) for u, v in ends])
+        lines.append((pts, half + FENCE_KEEP_M))
+    for r in plan.runs:
+        pts = np.asarray(r.points, dtype=np.float64)[:, :2]
+        if len(pts) >= 2:
+            lines.append((pts, r.thick_m / 2 + FENCE_KEEP_M))
+    return LineLayer("fence", lines)
+
+
+class DiscPoles:
+    """Poles keep ``2 * radius`` apart (two streets side by side get one line)."""
+
+    def __init__(self, radius: float) -> None:
+        self.radius = radius
+        self.cells: dict[tuple[int, int], list[tuple[float, float]]] = {}
+        self.cell = max(radius * 2, 1.0)
+
+    def free(self, x: float, y: float) -> bool:
+        cx, cy = math.floor(x / self.cell), math.floor(y / self.cell)
+        for dc in (-1, 0, 1):
+            for dr in (-1, 0, 1):
+                for px, py in self.cells.get((cx + dc, cy + dr), ()):
+                    if math.hypot(x - px, y - py) < 2 * self.radius:
+                        return False
+        return True
+
+    def add(self, x: float, y: float) -> None:
+        self.cells.setdefault((math.floor(x / self.cell), math.floor(y / self.cell)), []).append(
+            (x, y)
+        )

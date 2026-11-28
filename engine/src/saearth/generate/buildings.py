@@ -62,16 +62,21 @@ from saearth.generate._buildgeom import (
     simplify_rings,
     triangulate,
 )
+from saearth.generate._doorpoint import door_point
 from saearth.generate._facademesh import (
     PARTY_GAP_M,
+    DoorSpot,
     LookBuilder,
+    Painter,
     Placed,
     Shade,
     facade_building,
     lod_colours,
 )
-from saearth.generate._roadgrade import GridSpec
+from saearth.generate._roadgrade import GridSpec, sample_triangles
+from saearth.generate.standin_pad import skirt
 from saearth.generate.water import LATTICE_M, Lattice, WaterBuild
+from saearth.heartbeat import beat
 from saearth.model.buildings import (
     Building,
     HeightSource,
@@ -427,6 +432,14 @@ def rule_class(b: Building) -> str:
     return next(cls for limit, cls in UNKNOWN_BY_AREA if b.area_m2 < limit)
 
 
+def roof_only(b: Building) -> bool:
+    """A roof on posts with no walls (``building=roof``, canopies, carports, shelters:
+    the ``canopy`` class, drawn as a ``slab``): open beneath and drivable, so it never
+    carries a shopfront, a name board, wall kit or a business's flat roof
+    (docs/spikes/47)."""
+    return b.roof == "slab" or rule_class(b) == "canopy"
+
+
 def ground_band_m(b: Building) -> float:
     """Height of a building's ground-floor band (after ``decide_heights``): the class's
     ground floor, or the whole wall for a one-storey building."""
@@ -464,7 +477,10 @@ def _eave_from_levels(levels: float, rule: ClassRule) -> float:
 
 
 def decide_heights(
-    buildings: Sequence[Building], *, estimates: EstimatePolicy = ESTIMATE_POLICY
+    buildings: Sequence[Building],
+    *,
+    estimates: EstimatePolicy = ESTIMATE_POLICY,
+    max_storeys: Mapping[str, int] | None = None,
 ) -> HeightResult:
     """Height of every building, first match wins:
 
@@ -475,7 +491,9 @@ def decide_heights(
        replace by ``estimates`` (``estimate``; see ``ESTIMATE_POLICY``).
 
     ``height_m`` here is the wall height; ``decide_roofs`` adds a pitched roof on top
-    (or, for a mapped height, fits it under)."""
+    (or, for a mapped height, fits it under). ``max_storeys``: class -> the most storeys
+    the class rule (3.) and a machine-learning estimate give (the regional preset's
+    ``storeys=``, a low desert town); mapped heights and levels are not capped."""
     out: list[Building] = []
     by_source: dict[str, int] = {}
     by_rule: dict[str, int] = {}
@@ -516,6 +534,9 @@ def decide_heights(
             source = "rule"
             row = next(k for k, step in enumerate(rule.steps) if b.area_m2 < step[0])
             _, step_levels, fixed = rule.steps[row]
+            cap = (max_storeys or {}).get(cls)
+            if step_levels is not None and cap is not None:
+                step_levels = min(step_levels, float(cap))
             if step_levels is not None:
                 eave = _eave_from_levels(step_levels, rule)
                 lv = step_levels
@@ -529,6 +550,10 @@ def decide_heights(
                 ignored.append((b.id, f"estimated height {est:g} m outside {HEIGHT_RANGE_M}"))
                 est = None
             if est is not None and estimates != "ignore" and cls != "canopy":
+                if cap is not None:
+                    # A low town's cap holds for machine-learning estimates too (they
+                    # often count a pitched roof as a storey; docs/spikes/65).
+                    est = min(est, _eave_from_levels(float(cap), rule))
                 if estimates == "use" or est > eave + ESTIMATE_MARGIN_M:
                     source = "estimate"
                     eave = est
@@ -761,7 +786,7 @@ class BuildingMeshes:
     tiles: Mapping[int, BuildingTileMesh]
     """Detailed model per tile (colours and UVs)."""
     collision: Mapping[int, BuildingTileMesh]
-    """Walls and a flat top per tile (no colours, no UVs)."""
+    """Walls and roofs (pitched as drawn, flat as a top) per tile (no colours, no UVs)."""
     lod: Mapping[int, BuildingTileMesh]
     """Light boxes for the tile's long-range stand-in (colours, no UVs)."""
     standing: tuple[Standing, ...]
@@ -786,6 +811,12 @@ class BuildingMeshes:
     boxes and the radar use them."""
     extras: Mapping[str, int] = field(default_factory=dict)
     """Textured buildings: triangles by part (walls, doors, roof, eaves, porch, ...)."""
+    doors: tuple[DoorSpot, ...] = ()
+    """Textured buildings: every drawn door with its porch or stoop (the door walks of
+    ``saearth.generate.streetscape`` start there), by building ID."""
+    moved_doors: tuple[tuple[str, float], ...] = ()
+    """(building ID, metres moved down): doors drawn down their wall at the ground
+    (``build_building_meshes(door_move_rise_m=)``, docs/spikes/30)."""
 
     @property
     def textured(self) -> bool:
@@ -1040,6 +1071,79 @@ def _flat(
     return True
 
 
+def pitched_roof_collision(
+    rect: F64,
+    axis: F64,
+    half_l: float,
+    half_w: float,
+    form: RoofForm,
+    eave: float,
+    top: float,
+    overhang: float = 0.0,
+) -> tuple[F64, I64]:
+    """Collision of a pitched roof as drawn (``_facademesh``: the roof planes out over
+    the eaves overhang, the gable triangles in the end walls), so a player on the roof
+    stands on its slopes, not on a flat lid at the eaves (docs/spikes/30). Gabled: two
+    quads and two gables (6 triangles); hipped: two quads and two hips (6 triangles)."""
+    centre = rect.mean(axis=0)
+    ridge = top - eave
+    o = max(overhang, 0.0)
+    slope = ridge / max(half_w, 1e-6)
+    e_l, e_w = half_l + o, half_w + o
+    ez = eave - o * slope
+    inset = 0.0 if form == "gabled" else e_w
+    width_axis = np.array([-axis[1], axis[0]])
+    corners = [
+        centre - axis * e_l - width_axis * e_w,
+        centre + axis * e_l - width_axis * e_w,
+        centre + axis * e_l + width_axis * e_w,
+        centre - axis * e_l + width_axis * e_w,
+    ]
+    # The corner order of ``rectangle_ring`` (counter-clockwise from (-L, -W)).
+    pp = [np.array([*c, ez]) for c in corners]
+    r0 = centre - max(e_l - inset, 0.0) * axis
+    r1 = centre + max(e_l - inset, 0.0) * axis
+    q0, q1 = np.array([*r0, top]), np.array([*r1, top])
+    # The ridge end nearer each roof corner.
+    near = [q0 if float((c[:2] - centre) @ axis) < 0 else q1 for c in pp]
+    faces: list[list[F64]] = []
+    for k in range(4):
+        a, b = pp[k], pp[(k + 1) % 4]
+        qa, qb = near[k], near[(k + 1) % 4]
+        if qa is qb:
+            faces.append([a, b, qa])  # a hip or a gable end
+        else:
+            faces.append([a, b, qb, qa])
+    pos: list[F64] = []
+    tris: list[list[int]] = []
+    for face in faces:
+        pts = np.array(face, dtype=np.float64)
+        keep = [0] + [k for k in range(1, len(pts)) if np.linalg.norm(pts[k] - pts[k - 1]) > 1e-9]
+        pts = pts[keep]
+        if len(pts) > 3 and np.linalg.norm(pts[-1] - pts[0]) <= 1e-9:
+            pts = pts[:-1]
+        if len(pts) < 3:
+            continue
+        if form == "gabled" and len(pts) == 3:
+            # The gable end: a wall triangle from the eaves line (no overhang) to the
+            # ridge, in the end wall's plane.
+            a, b = pts[0][:2], pts[1][:2]
+            mid = (a + b) / 2.0
+            back = centre + axis * float((mid - centre) @ axis) * (half_l / max(e_l, 1e-9))
+            shrink = half_w / max(e_w, 1e-9)
+            a2 = back + (a - mid) * shrink
+            b2 = back + (b - mid) * shrink
+            apex = np.array([*back, top])
+            pts = np.array([[*a2, eave], [*b2, eave], apex])
+        base = sum(len(x) for x in pos)
+        n = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+        for j in range(1, len(pts) - 1):
+            t = [base, base + j, base + j + 1]
+            tris.append(t if n[2] >= 0 else [t[0], t[2], t[1]])
+        pos.append(pts)
+    return np.vstack(pos), np.asarray(tris, dtype=np.int64)
+
+
 def _pitched_roof(
     rect: F64,
     axis: F64,
@@ -1171,6 +1275,12 @@ def _lod_ring(outer: F64) -> F64:
     return rectangle_ring(centre, axis, half_l, half_w)
 
 
+MOVE_MIN_M = 0.5
+"""A door of ``move_doors`` moves down only when it stands this far over the ground."""
+DOOR_GROUND_PROBE_M = 1.0
+"""The ground in front of a door is read this far out from the wall."""
+
+
 def build_building_meshes(
     buildings: Sequence[Building],
     heights: NDArray[np.floating],
@@ -1184,8 +1294,17 @@ def build_building_meshes(
     styles: Mapping[str, BuildingStyle] | None = None,
     looks: FacadeLooks | None = None,
     replaced: frozenset[str] = frozenset(),
+    door_move_rise_m: float = 0.0,
+    move_doors: frozenset[str] = frozenset(),
+    skirts: Mapping[str, tuple[F64, float]] | None = None,
 ) -> BuildingMeshes:
     """Per-tile detailed, collision and stand-in meshes (after ``decide_roofs``).
+
+    ``door_move_rise_m`` (textured only; 0 never): a door whose floor stands more than
+    this over the ground just outside it is drawn down its wall at that ground
+    (``facade_building(door_low=)``), so it needs no stair (docs/spikes/30). The doors
+    of ``move_doors`` (building IDs: high doors for which no stair fits) move down too
+    whenever they stand more than ``MOVE_MIN_M`` over the ground.
 
     With ``styles`` (``saearth.generate.building_style.choose_styles``) and ``looks``
     (``saearth.generate.facades.build_facade_looks``) the detailed meshes are textured:
@@ -1196,6 +1315,10 @@ def build_building_meshes(
 
     Buildings in ``replaced`` (stock stand-ins, ``saearth.generate.standins``) get no
     detailed mesh and no collision; they keep their stand-in box and ``standing``.
+    ``skirts`` (building ID -> the stock model's footprint ring and floor height) gives
+    such a building a foundation strip, drawn and colliding, from the model's floor to
+    below the ground wherever the ground under its outline lies lower
+    (``standin_pad.skirt``, docs/spikes/54).
 
     With ``roads`` a canopy gets no post inside a vehicle carriageway (half the drawn
     width either side of the centreline plus ``CANOPY_POST_ROAD_M``): a drive-through
@@ -1236,11 +1359,14 @@ def build_building_meshes(
     registry: dict[str, int] = {}
     tdetail: dict[int, LookBuilder] = {}
     extras: dict[str, int] = {}
+    door_spots: list[DoorSpot] = []
+    moved_doors: list[tuple[str, float]] = []
     colours: dict[str, tuple[Rgb, Rgb]] = {}
     party = _party_test(buildings) if textured else None
     shade = Shade(SUN, SHADE_BASE, SHADE_GAIN)
 
     for b in sorted(buildings, key=lambda x: x.id):
+        beat()
         if b.roof is None or b.eave_m is None or b.height_m is None or b.levels is None:
             raise ValueError(f"{b.id}: decide_heights and decide_roofs must run first")
         if b.has_parts:
@@ -1303,8 +1429,46 @@ def build_building_meshes(
             elif upper_spec is not None:
                 bay = _facade_bay(style.facade, looks)
             one = LookBuilder(registry)
+            door_at = door_point(b, style.front)
+            door_low = None
+            if (
+                (door_move_rise_m > 0 or b.id in move_doors)
+                and door_at is not None
+                and form != "slab"
+            ):
+                dx, dy, ux, uy = door_at
+                g_out = float(
+                    sample_triangles(
+                        h,
+                        spec,
+                        np.array([dx + ux * DOOR_GROUND_PROBE_M]),
+                        np.array([dy + uy * DOOR_GROUND_PROBE_M]),
+                    )[0]
+                )
+                limit = MOVE_MIN_M if b.id in move_doors else door_move_rise_m
+                if floor - g_out > limit:
+                    door_low = g_out
+                    moved_doors.append((b.id, round(floor - g_out, 2)))
             if b.id in replaced:
-                pass
+                sk = (skirts or {}).get(b.id)
+                skirt_mesh = skirt(sk[0], sk[1], h, spec) if sk is not None else None
+                if skirt_mesh is not None and "x/foundation" in looks.specs:
+                    painter = Painter(
+                        one,
+                        looks,
+                        shade,
+                        wall_paint=(128, 128, 128),
+                        roof_paint=(128, 128, 128),
+                        counter=extras,
+                    )
+                    painter.what = "skirt"
+                    fspec = looks.specs["x/foundation"]
+                    for t in skirt_mesh.triangles[::2]:
+                        quad = skirt_mesh.positions[[t[0], t[1], t[2], t[0] + 3]]
+                        run = skirt_mesh.runs[[t[0], t[1], t[2], t[0] + 3]]
+                        uv = np.column_stack([run / fspec.width_m, -quad[:, 2] / fspec.height_m])
+                        painter.face(quad, uv, "x/foundation")
+                    tdetail.setdefault(tile, LookBuilder(registry)).extend(one)
             else:
                 extra_col = facade_building(
                     b,
@@ -1319,6 +1483,9 @@ def build_building_meshes(
                     party=party,
                     bay_m=bay,
                     canopy_posts=posts,
+                    door_at=door_at,
+                    door_out=door_spots,
+                    door_low=door_low,
                 )
                 tdetail.setdefault(tile, LookBuilder(registry)).extend(one)
         colours[b.id] = (wall_rgb, roof_rgb)
@@ -1366,13 +1533,31 @@ def build_building_meshes(
             _flat(drawn, eave_z, roof_rgb, dmesh, tri=tri)
             if b.min_height_m > 0:
                 _flat(drawn, bottom, roof_rgb, dmesh, down=True, tri=tri)
+        if not textured and b.id in replaced and (skirts or {}).get(b.id) is not None:
+            sk = (skirts or {})[b.id]
+            plain_skirt = skirt(sk[0], sk[1], h, spec)
+            if plain_skirt is not None:
+                n_sk = plain_skirt.positions.shape[0]
+                normals = np.zeros((n_sk, 3))
+                sk_col = np.empty((n_sk, 4), dtype=np.uint8)
+                for k in range(0, n_sk, 4):
+                    q = plain_skirt.positions[k : k + 4]
+                    normals[k] = np.cross(q[1] - q[0], q[2] - q[0])
+                    sk_col[k : k + 4] = _shade(wall_rgb, normals[k])
+                sk_uv = np.column_stack(
+                    [plain_skirt.runs / FACADE_BAY_M, plain_skirt.positions[:, 2] - sk[1]]
+                )
+                detail.setdefault(tile, _Builder(True, True)).add(
+                    plain_skirt.positions, plain_skirt.triangles, sk_col, sk_uv
+                )
         if not textured and b.id not in replaced:
             detail.setdefault(tile, _Builder(True, True))
             dfinal = dmesh.finish(tile)
             assert dfinal is not None
             detail[tile].add(dfinal.positions, dfinal.triangles, dfinal.colors, dfinal.uvs)
 
-        # Collision: walls and a flat top (canopies: the slab's top and bottom).
+        # Collision: walls and the roof as drawn (pitched roofs as their slopes and
+        # gables, flat roofs as a flat top; canopies: the slab's top and bottom).
         if tile not in origins:
             origins[tile] = tile_origin(tile, h, spacing, tile_m=tile_m, extent=extent)
         cmesh = _Builder(with_uv=False, with_colour=False)
@@ -1383,7 +1568,15 @@ def build_building_meshes(
         )
         c_tri = triangulate(col_rings[0], col_rings[1:]) or triangulate(col_rings[0])
         if b.id in replaced:
-            pass
+            sk = (skirts or {}).get(b.id)
+            skirt_col = skirt(sk[0], sk[1], h, spec) if sk is not None else None
+            if skirt_col is not None:
+                cmesh.add(skirt_col.positions, skirt_col.triangles)
+                sk_final = cmesh.finish(tile)
+                if sk_final is not None:
+                    sk_pos, sk_tri = _weld(sk_final.positions, sk_final.triangles)
+                    if _in_reach(sk_pos, origins[tile]):
+                        collision.setdefault(tile, _Builder(False, False)).add(sk_pos, sk_tri)
         elif c_tri is not None:
             if form == "slab":
                 bottom = floor + b.min_height_m
@@ -1399,7 +1592,24 @@ def build_building_meshes(
                 )
                 for ring in col_rings:
                     _walls(ring, c_bottom, np.full(len(ring), eave_z), floor, storey, None, cmesh)
-                _flat(col_rings, eave_z, None, cmesh, tri=c_tri)
+                if rect_info is not None and b.height_m > b.eave_m + 1e-3:
+                    # Every roof is walkable (docs/spikes/30): pitched roofs collide as
+                    # drawn, slopes and gables, not as a flat lid at the eaves.
+                    rr, ra, rl, rw = rect_info
+                    cmesh.add(
+                        *pitched_roof_collision(
+                            rr,
+                            ra,
+                            rl,
+                            rw,
+                            form,
+                            eave_z,
+                            top_z,
+                            style.overhang_m if (textured and style is not None) else 0.0,
+                        )
+                    )
+                else:
+                    _flat(col_rings, eave_z, None, cmesh, tri=c_tri)
             for e_pos, e_tri in extra_col:
                 cmesh.add(e_pos, e_tri)
             cfinal = cmesh.finish(tile)
@@ -1485,6 +1695,8 @@ def build_building_meshes(
         tuple(names) if textured else (),
         colours,
         dict(sorted(extras.items())),
+        tuple(door_spots),
+        tuple(moved_doors),
     )
 
 

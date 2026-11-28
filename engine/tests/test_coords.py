@@ -118,3 +118,18 @@ def test_every_tile_sits_inside_exactly_one_path_cell() -> None:
         assert coords.tile_index(*centre) == index
         counts[cell_index] += 1
     assert counts == [9] * coords.PATH_CELL_COUNT
+
+
+def test_box_helpers_skip_or_clamp_a_point_just_outside() -> None:
+    import numpy as np
+
+    from saearth.model.coords import clamp_to_core, core_mask, tile_index_or_none
+
+    assert tile_index_or_none(3001.0, 0.0) is None
+    assert tile_index_or_none(0.0, -3001.0) is None
+    assert tile_index_or_none(3000.0, 3000.0) == 575
+    assert tile_index_or_none(-3000.0, -3000.0) == 0
+    assert clamp_to_core(3001.0, -3001.0) == (3000.0, -3000.0)
+    assert clamp_to_core(12.5, -7.0) == (12.5, -7.0)
+    mask = core_mask(np.array([0.0, 3000.0, 3001.0, -3000.5]), np.array([0.0, -3000.0, 0.0, 0.0]))
+    assert mask.tolist() == [True, True, False, False]

@@ -131,6 +131,12 @@ Hard to keep track of where one is in the story, for two reasons:
   The contact icons above answer this; each mission should also open and close clearly
   (its title at the start, the stock "mission passed" and reward at the end).
 - Difficulty: a little harder, and rising along the chain. Tune by rule, not per map.
+- Control over single missions in the app (owner: more control than clearing the whole
+  list and starting over). The engine already changes and removes one mission and
+  keeps such changes when the story is made again, and the MCP tools reach that; the
+  app's story panel only has "make" and "clear". Wanted in the panel, per mission:
+  remove it, make just this one again (another place, contact or kind), move it in the
+  chain, and change its title, reward and time limit.
 
 
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)

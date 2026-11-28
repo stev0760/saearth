@@ -65,7 +65,8 @@ the app.
 
 Overture as the main data source. The reader is built (`fetch/overture.py`); the
 converters that turn its roads, buildings and places into world-model layers are not
-wired. The owner expected this done already. Goal: a new map downloads from Overture
+wired. The owner expected this done already, and says the tool is not viable for
+release while it depends on OpenStreetMap through Overpass: this blocks a release. Goal: a new map downloads from Overture
 files instead of waiting on Overpass, with OpenStreetMap through Overpass kept as the
 fallback, and the test maps looking no worse than they do now.
 

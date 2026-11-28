@@ -4,7 +4,7 @@
   "boxes": [
     {"key": "SAEOP01", "text": "You wake up in {district}. Nobody explains how you got here. Nobody seems to think it is strange. Best not to ask."},
     {"key": "SAEOP02", "text": "This house is yours now, apparently. Go inside and walk into the floppy disk to save. Saving is the only thing here that never lies."},
-    {"key": "SAEOP03", "text": "Open the map from the pause menu. The blips are where things happen: shops, your house, and people who want favours."},
+    {"key": "SAEOP03", "text": "Open the map from the pause menu. The blips are where things happen: shops, your house, and people who want favors."},
     {"key": "SAEOP04", "text": "{contact} at {place} has work for you. Follow the blip and walk into the marker. It beats sleeping in."}
   ]
 }

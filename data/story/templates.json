@@ -49,7 +49,7 @@
       "lines": {
         "collect": [
           "Grab the goods behind {place}. Someone will call the cops.",
-          "Lift the crate at {place}. The neighbours are nosy.",
+          "Lift the crate at {place}. The neighbors are nosy.",
           "Take the bag from {place}. It is not exactly yours."
         ],
         "lose_wanted": [
@@ -76,7 +76,7 @@
       "id": "defend",
       "template": "defend",
       "needs": ["a story place with open ground (a yard, a farm, an airfield, a depot) 200 m to 3 km away"],
-      "titles": ["Hold The Fort", "Neighbourhood Watch", "Stand Your Ground"],
+      "titles": ["Hold The Fort", "Neighborhood Watch", "Stand Your Ground"],
       "lines": {
         "defend": [
           "Get to {place} and keep it safe until the trouble is over.",

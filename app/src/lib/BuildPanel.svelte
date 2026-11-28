@@ -133,8 +133,8 @@
   ] as const;
   const TOGGLES: [keyof BuildSwitches, string, string][] = [
     ["shops", "Shops and garages", "Doors into the game's shops, Pay 'n' Spray garages."],
-    ["pickups", "Pickups and collectibles", "Weapons, armour, oysters, stunt jumps, hidden cars."],
-    ["parked_vehicles", "Parked vehicles", "Cars in car parks, planes on the airfield."],
+    ["pickups", "Pickups and collectibles", "Weapons, armor, oysters, stunt jumps, hidden cars."],
+    ["parked_vehicles", "Parked vehicles", "Cars in parking lots, planes on the airfield."],
     ["trains", "Trains", "Freight trains on the mapped railway."],
     ["name_signs", "Name signs", "Shop and place names on boards."],
     [
@@ -576,6 +576,15 @@
               status.bytes ?? check.install_space_needed_bytes,
             )} is copied into the game copy. Your game folder is not touched.
           </p>
+          {#if (status.older_saves ?? 0) > 0}
+            <p class="sub">
+              This map was rebuilt, so it starts with a new game. {status.older_saves} save{status.older_saves ===
+              1
+                ? ""
+                : "s"} from its older builds stay on disk in the game copy (saearth-saves) but cannot
+              be loaded into this build.
+            </p>
+          {/if}
           <div class="actions">
             <button class="primary" onclick={install}>Install</button>
             <button onclick={() => (confirm = null)}>Cancel</button>
@@ -768,7 +777,7 @@
         </label>
       {/each}
       <p class="sub">
-        The scenic ring reaches {switches.ring_km} km from the centre. Everything else uses the
+        The scenic ring reaches {switches.ring_km} km from the center. Everything else uses the
         standard settings.
       </p>
       {#if switchError}<ErrorBox error={switchError} onDismiss={() => (switchError = null)} />{/if}

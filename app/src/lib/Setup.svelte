@@ -245,7 +245,7 @@
                       >{offer.release_page}</a
                     >
                   </dd>
-                  <dt>Licence</dt>
+                  <dt>License</dt>
                   <dd>
                     <a href={offer.licence_url} target="_blank" rel="noreferrer noopener"
                       >{offer.licence}</a
@@ -447,7 +447,7 @@
       <summary><h3>Map data and credits</h3></summary>
       <p class="explain">
         A map is built from open data downloaded on this computer. These are its makers, the
-        licence of each and the credit it asks for. Built maps are for your own play; share
+        license of each and the credit it asks for. Built maps are for your own play; share
         recipes, not built maps.
       </p>
       {#if creditsError}<ErrorBox error={creditsError} />{/if}

@@ -367,6 +367,8 @@ export interface BuildStatus {
   installed?: boolean;
   active?: boolean;
   installed_current?: boolean;
+  /** Save files of this map's other builds kept in the game copy. */
+  older_saves?: number;
   /** Seconds a build of this map is expected to take, and from which earlier build. */
   estimate_s?: number;
   estimate_from?: string;

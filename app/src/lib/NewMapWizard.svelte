@@ -469,7 +469,7 @@
       {/if}
       {#if center}
         <p class="note">
-          Centre {center[0].toFixed(5)}, {center[1].toFixed(5)}. Drag the orange box to move
+          Center {center[0].toFixed(5)}, {center[1].toFixed(5)}. Drag the orange box to move
           it; the dashed blue square is the scenic ring seen in the distance.
         </p>
       {:else}
@@ -488,7 +488,7 @@
           <p class="note">Playable box: {coreKm} x {coreKm} km, the size the game's map limits allow.</p>
         {/if}
         <label>
-          Scenic ring reaches: {ringKm} km from the centre
+          Scenic ring reaches: {ringKm} km from the center
           <input type="range" min="0" max="30" step="1" bind:value={ringKm} />
         </label>
         <p class="note">
@@ -684,7 +684,7 @@
         {#if sources}
           <table>
             <thead>
-              <tr><th>What</th><th>From</th><th>Licence and credit</th><th>Size</th><th>State</th></tr>
+              <tr><th>What</th><th>From</th><th>License and credit</th><th>Size</th><th>State</th></tr>
             </thead>
             <tbody>
               {#each sources.sources as s, index (s.id)}

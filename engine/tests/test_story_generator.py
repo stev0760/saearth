@@ -208,7 +208,8 @@ def test_build_glue_fills_zones_contacts_and_the_opening(long_story: gs.StoryRes
     data = build_minimal_scm((0.0, 0.0, 10.0), missions=script)
     table = parse_missions(data)
     main = walk.walk(data, _segments(data)[-1][2], table.main_size)
-    helps = [str(i.operands[0].value) for i in main if i.opcode == 0x03E5]
+    # The opening's boxes stay up until the script takes them down (0512, 03E6).
+    helps = [str(i.operands[0].value) for i in main if i.opcode == 0x0512]
     assert [h for h in helps if h.startswith("SAEOP")] == [k for k, _ in opening]
     # The contact peds: created at the markers, one per mission while it is available.
     assert sum(1 for i in main if i.opcode == 0x009A) == len(entries)

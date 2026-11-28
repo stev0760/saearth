@@ -145,6 +145,9 @@ CONTACT_FAR_M = 160.0
 PED_TYPE_CIVMALE = 4
 OPENING_FIRST_MS = 5000
 OPENING_GAP_MS = 25000
+OPENING_SHOW_MS = 14000
+"""How long each of the opening's help boxes stays up: long enough to read 200
+characters. A plain help box goes after a few seconds whatever its length."""
 THREAD_OPENING = "SAEOPEN"
 MISSION_BLIP_SPRITE = 0
 """The start blip of our own missions: a contact-point blip with the plain sprite. The
@@ -220,6 +223,8 @@ OP_SCRIPT_NAME = 0x03A4
 OP_DISPLAY_ONSCREEN_TIMER_WITH_STRING = 0x03C3
 OP_CLEAR_THIS_PRINT = 0x03D5
 OP_PRINT_HELP = 0x03E5
+OP_CLEAR_HELP = 0x03E6
+OP_PRINT_HELP_FOREVER = 0x0512
 OP_LOAD_AND_LAUNCH_MISSION_INTERNAL = 0x0417
 OP_DISPLAY_NTH_ONSCREEN_COUNTER_WITH_STRING = 0x04F7
 OP_GET_INT_STAT = 0x0652
@@ -458,7 +463,8 @@ class MissionScript:
 
     def emit_opening(self, asm: Assembler) -> None:
         """The opening thread (label ``op_start``): each help box once, in order, when
-        no help box is up, no mission runs and the player is playing. The thread's
+        no help box is up, no mission runs and the player is playing; a box stays up
+        for ``OPENING_SHOW_MS`` and is then taken down. The thread's
         place and the stage global are kept in the save, so after a load it carries on
         and never shows a box twice; it ends after the last one."""
         if not self.opening:
@@ -481,8 +487,10 @@ class MissionScript:
                 ],
                 ready,
             )
-            asm.op(OP_PRINT_HELP, key)
+            asm.op(OP_PRINT_HELP_FOREVER, key)
             asm.op(OP_SET_VAR_INT, _g(G_OPENING), k + 1)
+            asm.op(OP_WAIT, OPENING_SHOW_MS)
+            asm.op(OP_CLEAR_HELP)
         asm.op(OP_TERMINATE_THIS_SCRIPT)
 
     def emit_threads(self, asm: Assembler) -> None:

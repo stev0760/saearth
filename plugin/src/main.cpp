@@ -74,7 +74,6 @@ std::string ApplyWeather(const std::string& iniPath);
 std::string RedirectUserFolder(const std::string& gameFolder, bool mapActive);
 std::string PrepareSaves(const std::string& iniPath, const std::string& gameFolder, bool mapActive);
 std::string KeepSaves();
-bool TellAboutOlderSaves();
 unsigned UserFolderCalls();
 std::string UserFolderCallers();
 std::string UserFolderEntryNote();
@@ -5347,9 +5346,6 @@ public:
             const std::string gate = saearth_map::KeepSaves();
             if (!gate.empty()) {
                 Log(gate.c_str());
-            }
-            if (saearth_map::TellAboutOlderSaves()) {
-                Log("saves: told that older builds have saves (once for this build)");
             }
             // Test mode: say when the game asked for its user folder again (a settings
             // write, a save), and from where (docs/spikes/37).

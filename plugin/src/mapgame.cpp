@@ -20,8 +20,7 @@
 //     saves in the Documents folder, and the load menu of our map never offers them;
 //   - a save of one build is never offered to another build of the map (the game's
 //     save holds the script's state by byte position, which a rebuild moves);
-//   - saves of older builds are kept in their folders, and a help box says so, once
-//     per build (a marker file in the build's save folder).
+//   - saves of older builds are kept in their folders; the app says so at install.
 // Our main.scm only opens the save menu after this plugin has proved, in the same
 // session, that the redirect is in place: the plugin writes a magic number into a
 // script global ([saves] gate_global=, gate_value=) every frame while the buffer holds
@@ -316,7 +315,6 @@ bool EntryOurs() {
 char* const kSaveFileBase = reinterpret_cast<char*>(0xC16F18);  // char[MAX_PATH]
 const char kSaveStem[] = "GTASAsf";
 const char kSavesFolder[] = "saearth-saves";
-const char kToldFile[] = "older-builds-told.txt";
 
 struct SaveRedirect {
     bool active = false;
@@ -324,9 +322,7 @@ struct SaveRedirect {
     unsigned gateOffset = 0;   // byte offset of the gate global, 0 = none
     int gateValue = 0;
     bool olderSaves = false;
-    std::string toldFile;  // in the build's save folder once the help box was shown
     std::string userDir;  // set by RedirectUserFolder
-    bool told = false;
     unsigned replaced = 0;
 } gSaves;
 
@@ -691,10 +687,6 @@ std::string PrepareSaves(const std::string& iniPath, const std::string& gameFold
         gSaves.gateOffset = 0;
     }
     gSaves.olderSaves = OlderBuildSaves(mapFolder, buildId);
-    // The help box about older builds' saves is shown once per build: a marker file in
-    // this build's save folder remembers it (not a save, the load menu never lists it).
-    gSaves.toldFile = folder + "\\" + kToldFile;
-    gSaves.told = GetFileAttributesA(gSaves.toldFile.c_str()) != INVALID_FILE_ATTRIBUTES;
     gSaves.active = true;
     // The buffer holds our name from now on; the per-frame check in KeepSaves stays.
     std::memcpy(kSaveFileBase, gSaves.base.c_str(), gSaves.base.size() + 1);
@@ -745,28 +737,6 @@ std::string KeepSaves() {
         return SaveGateState(3, kSaveFileBase);
     }
     return std::string();
-}
-
-// In game only: say once per build (the marker file in its save folder) that saves of
-// older builds are kept but not offered.
-bool TellAboutOlderSaves() {
-    if (!gSaves.active || !gSaves.olderSaves || gSaves.told) {
-        return false;
-    }
-    if (CTimer::m_snTimeInMilliseconds < 8000) {
-        return false;
-    }
-    gSaves.told = true;
-    std::FILE* marker = nullptr;
-    if (fopen_s(&marker, gSaves.toldFile.c_str(), "w") == 0 && marker != nullptr) {
-        std::fputs("The \"older builds have saves\" help box was shown for this build.\n", marker);
-        std::fclose(marker);
-    }
-    CHud::SetHelpMessage(
-        "This map was rebuilt. Saves of its older builds are kept in saearth-saves but "
-        "cannot be loaded into this build.",
-        false, false, false);
-    return true;
 }
 
 }  // namespace saearth_map

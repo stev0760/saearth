@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import traceback
+from pathlib import Path
 from typing import Any
 
 from saearth._platform import FileLock
@@ -35,6 +36,7 @@ from saearth.library.recipe import MAX_RING_KM
 from saearth.settings import resolve
 from saearth.setup import profiles
 from saearth.setup.workcopy import WorkCopyError, is_work_copy
+from saearth.writers.mapsettings import MapSettingsError, read_settings
 
 LOCK_FILE = "build.lock"
 """In the map's folder: held while a build of the map runs in any engine process (an
@@ -459,6 +461,7 @@ def get_build_status(ctx: EngineContext, map_id: str) -> dict[str, Any]:
         out["installed_current"] = mine is not None and mine.get("output_sha256") == out.get(
             "output_sha256"
         )
+        out["older_saves"] = _older_saves(copy, entry)
     return out
 
 
@@ -569,3 +572,22 @@ def read_runtime_log(ctx: EngineContext) -> dict[str, Any]:
         return profiles.read_runtime_log(_copy(ctx))
     except WorkCopyError as exc:
         raise _wc_error(exc) from exc
+
+
+def _older_saves(copy: Path, entry: MapEntry) -> int:
+    """How many save files of this map's other builds the game copy keeps
+    (``saearth-saves/<map>/<build>/``). A build only ever loads its own saves, so these
+    stay on disk but are not offered once the last build is installed."""
+    try:
+        text = (runner.out_dir(entry) / "saearth-map.ini").read_text(encoding="ascii")
+        mine = read_settings(text).saves.build
+    except (OSError, ValueError, MapSettingsError):
+        return 0
+    root = copy / "saearth-saves" / entry.map_id
+    if not mine or not root.is_dir():
+        return 0
+    return sum(
+        len(list(folder.glob("GTASAsf*.b")))
+        for folder in sorted(root.iterdir())
+        if folder.is_dir() and folder.name != mine
+    )

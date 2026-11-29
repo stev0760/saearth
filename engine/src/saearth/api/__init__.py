@@ -5,6 +5,7 @@ registry and must not carry logic of their own.
 """
 
 from saearth.api import areas as _areas  # registers the area functions
+from saearth.api import assistant as _assistant  # registers the assistant guide
 from saearth.api import build as _build  # registers build, install and play
 from saearth.api import catalog as _catalog  # registers the catalogue functions
 from saearth.api import findings as _findings  # registers the findings functions
@@ -34,7 +35,18 @@ from saearth.api.registry import (
 )
 
 del _areas, _build, _catalog, _findings, _mapdata, _maps, _markers, _pickups, _services, _setup
-del _gangs, _houses, _mapedits, _pins, _polish, _story, _storyplaces, _weather, _worldmap
+del (
+    _assistant,
+    _gangs,
+    _houses,
+    _mapedits,
+    _pins,
+    _polish,
+    _story,
+    _storyplaces,
+    _weather,
+    _worldmap,
+)
 del _storygen
 
 __all__ = [

@@ -21,16 +21,20 @@ from __future__ import annotations
 import copy
 import json
 import os
+import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
 
+from saearth._platform import FileLock
 from saearth.edits.migrations import CURRENT_VERSION, migrate
 
 EditOp = Literal["add", "set", "delete"]
 EDIT_OPS: tuple[str, ...] = get_args(EditOp)
 MARKER_OPS = ("undo", "redo")
+LOCK_WAIT_S = 10.0
+"""How long an append waits for another program that is writing the same log."""
 
 # layer name -> feature id -> properties
 Features = dict[str, dict[str, dict[str, Any]]]
@@ -144,6 +148,21 @@ class EditLog:
         return replay(base, self.effective())
 
     def _write(self, entry: dict[str, Any]) -> dict[str, Any]:
+        """Append under a lock between processes: the app's engine and an assistant's
+        (MCP) work on the same library, and two appends that both counted the same
+        number of entries would write the same seq and make the log unreadable."""
+        lock = FileLock(self.path.with_name(self.path.name + ".lock"))
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while not lock.acquire():
+            if time.monotonic() > deadline:
+                raise EditLogError(f"{self.path}: another program is writing this log")
+            time.sleep(0.02)
+        try:
+            return self._write_locked(entry)
+        finally:
+            lock.release()
+
+    def _write_locked(self, entry: dict[str, Any]) -> dict[str, Any]:
         existing = self.entries()
         entry = {"v": CURRENT_VERSION, "seq": len(existing), **entry}
         try:

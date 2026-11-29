@@ -39,6 +39,14 @@ def _user_data_root(env: Mapping[str, str]) -> Path:
     return Path(base) if base else Path.home() / ".local" / "share"
 
 
+def engine_command() -> list[str]:
+    """How another program starts this same engine: the bundled executable in a
+    release, else this Python with the package."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    return [sys.executable, "-m", "saearth"]
+
+
 def default_library_dir(env: Mapping[str, str]) -> Path:
     """Per-user data directory used when SAEARTH_LIBRARY is unset."""
     return _user_data_root(env) / APP_DIR_NAME / "library"

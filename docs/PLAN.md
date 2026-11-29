@@ -282,6 +282,37 @@ after the stock machines work. Lightest form: the stock game's own food-counter 
 and drinks that restore health for a price. A switch per map, off by default unless he
 says otherwise.
 
+## The assistant (MCP) connection, visible in the app (owner approved the plan, 2026-11-28)
+
+The owner found nothing in the app saying an assistant can be connected. There is no
+switch to add: an assistant program starts `saearth mcp` itself. What was missing is
+guidance.
+
+Done (engine, in the check):
+
+- `describe_assistant_access` (`api/assistant.py`): the command that starts this same
+  engine as an MCP server, the environment a fresh process needs, ready text for an
+  assistant's settings (the common JSON and a Claude Code command line), the tools
+  grouped and marked when they change things, the read-only variant, and the engine
+  functions that are not offered to assistants.
+- The safe-house tools (`list_safe_houses`, `set_house_garage`) are offered to
+  assistants now; they were missing. 89 tools.
+- Found and fixed: the app's engine and an assistant's engine write the same edit log,
+  and two appends at the same moment could give two entries the same number and make
+  the map's hand edits unreadable. Appends now take a lock between processes.
+
+Left:
+
+- The "Assistant" screen in the app (`AssistantPanel.svelte`, a third header button):
+  what this is, the two texts with copy buttons, a read-only box, example requests with
+  the selected map's name, what an assistant can and cannot do, and the app refreshing
+  when its window is used again. Not started: the owner had a long build running in a
+  dev app, and saving a page file there reloads the page and stops the build.
+- The README section.
+- Still open, found while reading: a map's settings file (the recipe) is read, changed
+  and written whole, with no lock, so a change by the app and one by an assistant at
+  the same moment could lose one of the two. Rare; fix with the same kind of lock.
+
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 
 Overture as the main data source. The reader is built (`fetch/overture.py`); the
@@ -348,8 +379,11 @@ A build must survive an interruption (owner, 2026-11-28). His dense city build h
 about an hour and a half and showed seven minutes left when he put the PC to sleep and
 woke it to cure an audio fault. The build was gone: the engine process was still
 there, idle, and the map's build folder was empty, so everything had to start over.
-Why the sleep ended the build is not known yet (a dropped connection between the app
-and the engine is the first thing to check). Wanted:
+Why, found by reading (`engine/src/saearth/rpc/server.py`, the end of the connection
+handler): when the app's connection to the engine closes, the engine asks every piece
+of work started over that connection to stop. Sleep dropped the connection, so the
+build was stopped on purpose. The same happens if the app's page reloads, which in a
+dev app is every save of a page file. Wanted:
 
 - A build keeps running through sleep and wake, and through the app losing its
   connection or being closed and opened again; the app picks the running build up.

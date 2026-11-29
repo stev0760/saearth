@@ -43,6 +43,14 @@ A C++ ASI plugin loaded into the game. It will later read a map's runtime JSON
   instead, keeping its height and speed. Not in interiors, trains, cutscenes, while
   wasted or busted, or while the test harness moves the player; a file
   `saearth-noedge` beside the exe turns it off (edge tests of the harness);
+- with a map active, keeps the stock enemy attack on a held zone from crashing the
+  game: the defending group's routine (0x4453D0, called at 0x446CA1) reads three car
+  nodes near the attack point without checking them, and the stock point is the
+  zone box's centre at height 10, which on our maps can be far above or below the
+  ground or away from roads (the fault at 0x004458C4). The call is pointed at a guard
+  (after checking it is the exe's own) that puts the point on the ground, else on
+  the nearest car node, and lets the stock routine run only once the three nodes are
+  there (`src/gangwars.cpp`, `docs/spikes/69-missions-that-cannot-break.md`);
 - runs the unattended test mode when the marker file `saearth-autostart` is present.
 
 Windows only: the game is a 32-bit Windows program, so the plugin is built with MSVC
@@ -207,6 +215,22 @@ player is not frozen):
     killblip <name> <r>             test only: a pistol hit from the player (a damage
                                     event, so the kill is the player's) on every blipped
                                     ped and everyone in a blipped car within r m
+    killblip <name> <r> red         the same, only red-blipped peds and cars (enemies)
+    setglobal <offset> <int>        test only: write a script global (byte offset)
+    peds <name> <x> <y> <r>         log every ped within r m of the point: model, ped
+                                    type, created by, health, attack-wave flag
+    killgang <name> <r>             test only: a pistol hit from the player on every gang
+                                    member (ped types 7 to 16) and attack-wave ped
+    gwstate <name> [x y]            log the gang war state, the zone (at the point or the
+                                    player) with its gang strengths, the guard's counts
+                                    and the last mission passed (the next save's name)
+    gwnodes <name> <x> <y>          the three car nodes an enemy attack's defending group
+                                    asks for there, at height 10 and on the ground
+    gwforce <name> <x> <y>          test only: an enemy attack on the zone at the point,
+                                    as the stock attack sets it up (docs/spikes/69)
+    gwattack <name>                 test only: wars on, the next enemy attack now
+    gwguard <0|1>                   test only: the gang-war guard acts or not
+    holdattack <name> <dist> <s>    as hold, dist m east of the attack point
     loadblip <name> <r>             test only: the nearest blipped ped on foot within r m
                                     gets into the player's vehicle as a passenger
     extinguish <name> <r>           test only: log the fires and put out every fire

@@ -14,6 +14,7 @@
 #include <CGameLogic.h>
 #include <CCutsceneMgr.h>
 #include <CGame.h>
+#include <CGangWars.h>
 #include <CGenericGameStorage.h>
 #include <CHud.h>
 #include <CText.h>
@@ -78,6 +79,17 @@ unsigned UserFolderCalls();
 std::string UserFolderCallers();
 std::string UserFolderEntryNote();
 }  // namespace saearth_map
+
+// The stock gang war on our maps (gangwars.cpp, docs/spikes/69).
+namespace saearth_gangwars {
+std::string Install();
+void SetOn(bool on);
+std::string Status();
+std::string State(float x, float y);
+std::string Nodes(float x, float y);
+std::string ForceAttack(float x, float y);
+std::string AttackSoon();
+}  // namespace saearth_gangwars
 
 // The map edge guard (mapedge.cpp, docs/spikes/34).
 namespace saearth_edge {
@@ -3284,7 +3296,9 @@ public:
                                                 "stats", "pickups", "jumps", "tags", "give",
                                                 "aimfire", "photo", "loadgame", "globals", "release", "garages",
                                                 "menu", "carat", "tofire", "extinguish", "blips", "toblip",
-                                                "killblip", "loadblip"};
+                                                "killblip", "loadblip", "setglobal", "peds",
+                                                "gwstate", "gwnodes", "gwforce", "gwattack",
+                                                "gwguard", "killgang", "holdattack"};
         bool known = false;
         for (const char* command : kCommands) {
             known = known || word == command;
@@ -3369,12 +3383,54 @@ public:
             //                               blipped car, within r m
             // loadblip <name> <r>           put the nearest blipped ped on foot within r m
             //                               into the player's vehicle as a passenger
+            // killblip <name> <r> red           only peds and cars with a red blip (enemies;
+            //                               a protected ped's blue blip is spared)
             std::string kind;
             ok = static_cast<bool>(fields >> shot.name >> shot.a) && shot.a >= 0.0f;
             shot.value = 0;
             if (word == "toblip" && (fields >> kind)) {
                 shot.value = kind == "car" ? 1 : kind == "char" ? 2 : kind == "coord" ? 4 : 0;
             }
+            if (word == "killblip" && (fields >> kind) && kind == "red") {
+                shot.value2 = 1;
+            }
+            shot.picture = true;
+        } else if (word == "setglobal") {
+            // setglobal <byte offset> <int>: test only: write a script global (docs/spikes/69)
+            ok = static_cast<bool>(fields >> shot.value >> shot.value2) && shot.value >= 0 &&
+                 shot.value % 4 == 0;
+        } else if (word == "peds") {
+            // peds <name> <x> <y> <r>: log every ped within r m of the point (read only)
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c);
+        } else if (word == "gwstate" || word == "gwnodes" || word == "gwforce") {
+            // Test only (docs/spikes/69), the stock gang war:
+            // gwstate <name> [x y]   log the war state, the zone there (else at the
+            //                        player) and its gang strengths, the guard counts,
+            //                        the last mission passed (the name of the next save)
+            // gwnodes <name> <x> <y> the three car nodes an enemy attack's defending group
+            //                        asks for there, at height 10 and on the ground
+            // gwforce <name> <x> <y> an enemy attack on the zone at the point, as the
+            //                        stock attack leaves it (point at the box centre, 10 m)
+            ok = static_cast<bool>(fields >> shot.name);
+            shot.value = (fields >> shot.a >> shot.b) ? 1 : 0;
+            ok = ok && (word == "gwstate" || shot.value == 1);
+        } else if (word == "gwattack") {
+            // gwattack <name>: test only: wars on and the next enemy attack now (stock path)
+            ok = static_cast<bool>(fields >> shot.name);
+        } else if (word == "gwguard") {
+            // gwguard <0|1>: test only: the gang-war guard acts or not (docs/spikes/69)
+            ok = static_cast<bool>(fields >> shot.value);
+        } else if (word == "killgang") {
+            // killgang <name> <r>: test only: a pistol hit from the player on every gang
+            // member (ped types 7 to 16) and attack-wave ped within r m of the player
+            ok = static_cast<bool>(fields >> shot.name >> shot.a) && shot.a > 0.0f;
+            shot.picture = true;
+        } else if (word == "holdattack") {
+            // holdattack <name> <dist> <seconds>: test only: as hold, dist m east of the
+            // current enemy attack point (on the ground there)
+            ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.value);
+            shot.place.name = shot.name;
+            shot.place.ground = true;
             shot.picture = true;
         } else if (word == "tofire" || word == "extinguish") {
             // tofire <name> <dist>: test only: put the player's vehicle dist m from the
@@ -3589,7 +3645,93 @@ public:
                 playAids.GoTo(shot.placeIndex, false);
             } else if (c == "hold") {
                 teleporter.Start(shot.place, shot.freeze);
-            } else if (c == "rays" || c == "near" || c == "ahead") {
+            } else if (c == "holdattack") {
+                Place place = shot.place;
+                place.x = CGangWars::PointOfAttack.x + shot.a;
+                place.y = CGangWars::PointOfAttack.y;
+                place.z = 0.3f;
+                char what[128];
+                std::snprintf(what, sizeof(what), "to (%.1f, %.1f), the attack point (%.1f, %.1f, %.1f)",
+                              place.x, place.y, CGangWars::PointOfAttack.x, CGangWars::PointOfAttack.y,
+                              CGangWars::PointOfAttack.z);
+                LogCommand(shot, what);
+                teleporter.Start(place, false);
+            } else if (c == "setglobal") {
+                char what[64];
+                if (CTheScripts::ScriptSpace != nullptr && shot.value + 4 <= 43800) {
+                    std::memcpy(CTheScripts::ScriptSpace + shot.value, &shot.value2, 4);
+                    std::snprintf(what, sizeof(what), "%d=%d", shot.value, shot.value2);
+                } else {
+                    std::snprintf(what, sizeof(what), "%d OUT OF RANGE", shot.value);
+                }
+                LogCommand(shot, what);
+            } else if (c == "peds") {
+                std::string list;
+                int count = 0;
+                for (int i = 0; i < CPools::ms_pPedPool->m_nSize; ++i) {
+                    CPed* ped = CPools::ms_pPedPool->GetAt(i);
+                    if (ped == nullptr) {
+                        continue;
+                    }
+                    const CVector at = ped->GetPosition();
+                    const float d = std::sqrt((at.x - shot.a) * (at.x - shot.a) + (at.y - shot.b) * (at.y - shot.b));
+                    if (d > shot.c) {
+                        continue;
+                    }
+                    char one[200];
+                    std::snprintf(one, sizeof(one),
+                                  " [ref=%d model=%d type=%d by=%d health=%.0f wave=%d %s at (%.1f, %.1f, %.1f) %.0f m]",
+                                  CPools::GetPedRef(ped), static_cast<int>(ped->m_nModelIndex), ped->m_nPedType,
+                                  static_cast<int>(ped->m_nCreatedBy), ped->m_fHealth,
+                                  ped->bPartOfAttackWave ? 1 : 0, ped == player ? "player" : "ped", at.x,
+                                  at.y, at.z, d);
+                    list += one;
+                    ++count;
+                }
+                Log(("  peds " + shot.name + ": " + std::to_string(count) + " within " +
+                     std::to_string(static_cast<int>(shot.c)) + " m" + list)
+                        .c_str());
+            } else if (c == "gwstate") {
+                const CVector p = player->GetPosition();
+                LogCommand(shot, saearth_gangwars::State(shot.value ? shot.a : p.x, shot.value ? shot.b : p.y)
+                                     .c_str());
+            } else if (c == "gwnodes") {
+                LogCommand(shot, saearth_gangwars::Nodes(shot.a, shot.b).c_str());
+            } else if (c == "gwforce") {
+                LogCommand(shot, saearth_gangwars::ForceAttack(shot.a, shot.b).c_str());
+            } else if (c == "gwattack") {
+                LogCommand(shot, saearth_gangwars::AttackSoon().c_str());
+            } else if (c == "gwguard") {
+                saearth_gangwars::SetOn(shot.value != 0);
+                LogCommand(shot, saearth_gangwars::Status().c_str());
+            } else if (c == "killgang") {
+                const CVector me = player->GetPosition();
+                int acted = 0;
+                std::string list;
+                for (int i = 0; i < CPools::ms_pPedPool->m_nSize; ++i) {
+                    CPed* ped = CPools::ms_pPedPool->GetAt(i);
+                    if (ped == nullptr || ped == player || ped->m_fHealth <= 0.0f) {
+                        continue;
+                    }
+                    const bool gang = ped->m_nPedType >= 7 && ped->m_nPedType <= 16;
+                    if (!gang && !ped->bPartOfAttackWave) {
+                        continue;
+                    }
+                    const CVector at = ped->GetPosition();
+                    if ((at - me).Magnitude() > shot.a) {
+                        continue;
+                    }
+                    CWeapon::GenerateDamageEvent(ped, player, WEAPONTYPE_PISTOL, 1000,
+                                                 static_cast<ePedPieceTypes>(3), 0);
+                    char one[96];
+                    std::snprintf(one, sizeof(one), " [type=%d wave=%d (%.1f, %.1f)]", ped->m_nPedType,
+                                  ped->bPartOfAttackWave ? 1 : 0, at.x, at.y);
+                    list += one;
+                    ++acted;
+                }
+                LogCommand(shot, (std::to_string(acted) + " hit within " +
+                                  std::to_string(static_cast<int>(shot.a)) + " m" + list)
+                                     .c_str());
                 teleporter.Start(shot.place, true);
             } else if (c == "vscan") {
                 VerticalScan("  vscan " + shot.name, shot.a, shot.b, shot.c, shot.d, shot.e);
@@ -3865,7 +4007,9 @@ public:
                     }
                     // A pistol hit from the player (a damage event, as the game makes for
                     // a shot), so the kill counts as the player's.
-                    if (c == "killblip" && dist <= shot.a) {
+                    if (c == "killblip" && shot.value2 == 1 && t.m_nColour != 0) {
+                        // red only: friends (blue) and other colours are spared
+                    } else if (c == "killblip" && dist <= shot.a) {
                         if (ped != nullptr && ped->m_fHealth > 0.0f) {
                             CWeapon::GenerateDamageEvent(ped, player, WEAPONTYPE_PISTOL, 1000, static_cast<ePedPieceTypes>(3), 0);
                             ++acted;
@@ -4222,7 +4366,7 @@ public:
             if (done) {
                 LogCommand(shot, "arrived");
             }
-        } else if (c == "hold" || c == "kill" || c == "arrest") {
+        } else if (c == "hold" || c == "holdattack" || c == "kill" || c == "arrest") {
             const unsigned char state = CWorld::Players[0].m_nPlayerState;
             if (state != lastPlayerState_) {
                 char what[64];
@@ -5330,6 +5474,7 @@ public:
         LoadMapSettings();
         if (gMap.present) {
             Log(KeepCarsStickingOutOfGarages(GameFolder() + kMapSettingsFile).c_str());
+            Log(saearth_gangwars::Install().c_str());
         }
         Log(saearth_map::ApplyWeather(GameFolder() + kMapSettingsFile).c_str());
         Log(saearth_map::RedirectUserFolder(GameFolder(), gMap.present).c_str());

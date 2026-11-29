@@ -315,7 +315,11 @@ read from the owner's game copy and viewed):
   CV, MC, OG, TT. So a single stock letter exists for names starting C, D, R, S, T, W
   and Z only.
 
-Proposal, by kind of mission, stock icons only, no new art:
+By kind of mission, stock icons only, no new art. Accepted by the owner (2026-11-28)
+except the pistol for "collect and lose the heat": it reads as an Ammu-Nation. For that
+row, proposed instead and waiting for his word: the teal skull-like face (the stock
+Loco Syndicate icon), which reads as shady work and is used by nothing else on our
+maps; second choice the red swirl (the stock Triads icon).
 
 | Mission kind | Stock icon |
 |---|---|
@@ -323,7 +327,7 @@ Proposal, by kind of mission, stock icons only, no new art:
 | Dealing run | dollar sign |
 | Street race | checkered flag |
 | Chase | car |
-| Collect and lose the heat | pistol |
+| Collect and lose the heat | open: not a gun (see below) |
 | Defend | red flag |
 | Take over a district | the little man in the color of the gang that holds it |
 | Anything else, hand-written missions | question mark |

@@ -103,6 +103,13 @@ Left for the alpha, in the order proposed to the owner (he decides):
 5. Economy proper: rewards that follow the map's house prices, income from held
    districts and owned property, the endless paid jobs.
    With it: the betting shop and the casino (section below).
+   Done 2026-11-29 (docs/spikes/72): rewards scaled to each map's house prices (the
+   fixed times 4 is gone); a cash pickup at every house bought and one at the starter
+   house for held districts, as the stock game pays its assets and territory; a job
+   board with 12 repeatable jobs drawn at random; the betting shop. Seen in game on a
+   copy of Lock Haven: house income collected, the board starting jobs, a bet placed
+   and won. Switches `income`, `work`, `betting` and a money panel in the app. The
+   casino not started.
 6. Safe houses: their own layer on the map, adding one's own, city rooms in a city,
    more real garages. Done 2026-11-29 (docs/spikes/74): built, tested offline and
    clicked through in the app; the game proof is in the spike.
@@ -146,6 +153,10 @@ To do, in this order:
    way to earn, not a money tap; any change to that is the owner's call.
 
 Proven only when a person has placed a bet and walked out with the money in the game.
+2026-11-29 (docs/spikes/72): steps 1, 2 and 4 done for the betting shop; seen in an
+unattended run: the stock betting screen from our door and machine, a $5 bet won ($15).
+The stock limits are the chips ($5 to $10,000) and the cash in hand; the betting block
+reads no gambling skill (that limit is the casino's). The casino (step 3) not started.
 
 Already on record for step 1 (docs/spikes/20-shop-doors.md, from reading the stock
 script): the stock interior manager starts sets of scripts for the casino, the bar and

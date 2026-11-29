@@ -662,6 +662,7 @@ def compile_mission(
     notes_extra: list[str] = []
     labels: dict[int, str] = {}
     zone_boxes: dict[int, tuple[float, float, float, float] | None] = {}
+    provokers: dict[int, list[list[float]]] = {}
     box_at = getattr(zone_at, "box", None)
     for k, ob in enumerate(doc["objectives"], start=1):
         if ob["type"] != "take_over_zone":
@@ -674,17 +675,25 @@ def compile_mission(
             label = zone_at(ax, ay)
             if label is None:
                 return Compiled(None, {}, (f"objective {k}: the map has no zone at {ob['at']}.",))
-            for j, q in enumerate(ob.get("provokers_at") or (), start=1):
-                if zone_at(float(q[0]), float(q[1])) != label:
-                    return Compiled(
-                        None,
-                        {},
-                        (
-                            f"objective {k} provokers_at {j}: the point is not in the zone "
-                            f"box at {ob['at']} ({label}); a takeover keeps its gang inside "
-                            "the one box it is fought over.",
-                        ),
-                    )
+            # The zones are made again at every build and can differ from those the
+            # story was generated with: a gang member whose point is no longer in the
+            # box of the start of the fight stands beside that start instead, so the
+            # gang stays in the one box and the mission is never left out for it.
+            kept, moved = [], 0
+            for j, q in enumerate(ob.get("provokers_at") or ()):
+                if zone_at(float(q[0]), float(q[1])) == label:
+                    kept.append([float(q[0]), float(q[1])])
+                    continue
+                a = 2.0 * math.pi * j / 6.0
+                near = [round(ax + 3.0 * math.cos(a), 2), round(ay + 3.0 * math.sin(a), 2)]
+                kept.append(near if zone_at(near[0], near[1]) == label else [ax, ay])
+                moved += 1
+            if moved:
+                provokers[k] = kept
+                notes_extra.append(
+                    f"objective {k}: {moved} gang member(s) outside the zone box {label} "
+                    "moved beside the start of the fight"
+                )
         if label is None:
             label = PLACEHOLDER_ZONE
             notes_extra.append(f"objective {k}: zone label left to the build")
@@ -989,7 +998,7 @@ def compile_mission(
         load([*models, pistol], f"o{k}_ld")
         held_models.extend([*models, pistol])
         asm.label(f"o{k}_group")
-        points = ob.get("provokers_at")
+        points = provokers.get(k) or ob.get("provokers_at")
         if points:
             peds = peds_at(points, ped_type, models, "pistol", actor)
         else:

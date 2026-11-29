@@ -171,11 +171,15 @@ def test_the_war_starts_only_inside_the_box_and_the_gang_stands_in_it() -> None:
         (20.0, 10.0),
         (10.0, 20.0),
     ]
-    # A gang member outside the box is a problem.
+    # A gang member outside the box (the zones changed since the story was made) stands
+    # beside the start of the fight instead; the mission is not left out for it.
     out = copy.deepcopy(d)
     out["objectives"][0]["provokers_at"][1] = [300, 10]
-    bad = sm.compile_mission(out, zone_at=sm.zone_finder([box]))
-    assert bad.entry is None and "provokers_at 2" in bad.problems[0]
+    moved = sm.compile_mission(out, ground=lambda x, y: 0.0, zone_at=sm.zone_finder([box]))
+    assert moved.entry is not None and any("moved beside" in n for n in moved.notes)
+    code = walk.walk(moved.entry.block)
+    spots = [(c.operands[2].value, c.operands[3].value) for c in code if c.opcode == 0x009A]
+    assert spots[1] != (300.0, 10.0) and all(0 <= x <= 100 and 0 <= y <= 50 for x, y in spots)
 
 
 def test_markers_go_when_their_enemy_dies_and_at_the_end() -> None:

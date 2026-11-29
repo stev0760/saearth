@@ -845,6 +845,21 @@ docs/spikes/74):
    course manually set this and override it." Larger houses: "swap the interior to a
    nicer home interior, rather than defaulting to the crappy home", so price, size and
    room rise together. The room-by-place rule stays; the tier is added to it.
+5. Driveways (owner, the same day): in the starting neighbourhood of the rural test map
+   "the houses don't have driveways and have a lot of extra space that could be used
+   for this, which would also make it look more lived in." The safe-house garage's
+   driveway first; then, if it is a clean extension of the same code, driveways for
+   other detached houses of a neighbourhood too (with a place for the parked-car
+   rule), within the map's object and pool budgets; never for row homes, apartments or
+   commercial buildings.
+
+Done 2026-11-29 (docs/spikes/74, sections 8 to 13): a garage built onto (or beside) a
+detached house with a driveway, before the pad; the garage kind per house in the app
+and through MCP; the starter of the lowest tier near the start and nicer rooms for big
+houses; Pay n Spray bays built onto businesses and a finding when a service has
+nothing drawn. Seen in game: a car stored in a built-on garage and back on return.
+Not done: the built garage in the house's own siding and roof (it is tinted concrete),
+driveways for every house (a budget question), a plugin change for the pad case.
 
 ## Next build job (owner, 2026-11-28: with the Overture work, 2026-11-29)
 

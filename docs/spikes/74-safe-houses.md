@@ -8,8 +8,9 @@ library was not changed.
 ## Where this stands (running note)
 
 - Engine committed (43f3ffd), app committed (1bf639f).
-- Done: engine, app, both full builds (section 6), the game proof on Lock Haven
-  (section 7); the game copy is back as it was. Left: see "Not done" at the end.
+- Job 1 done (sections 1 to 7). Job 2 done (sections 8 to 13): built garages, the
+  garage kind per house, tiers, Pay 'n' Spray bays; Lock Haven and York built, the
+  built-on garage and a bay seen in game; the game copy is back as it was.
 
 ## Findings before any change (read from the last builds in the owner's library)
 
@@ -243,3 +244,133 @@ open pad, removing a house.
   country room, removing a house. The second car with no position in the garage log.
 - The app's house table and the Build panel's new-game sentence were type-checked, not
   looked at in the browser.
+
+# Job 2 (same day): garages built onto houses, the pad, tiers, Pay 'n' Spray bays
+
+The owner's direction is in `docs/PLAN.md` (the safe-house job, points 1 to 5, and the
+Pay 'n' Spray entry).
+
+## 8. Garages built onto houses (built; seen in game)
+
+- Order per house (`build/glue/houses.choose_garages`): a mapped garage, an outbuilding
+  beside the house, then a garage built for it (`house_garages.built_garage`), then
+  the open pad (the house planner), then none.
+- Built garage, by rule from what the generator knows:
+  - only a detached house: class `house`, `detached` or `farm` (`rule_class`), not
+    flagged attached, 60 to 450 m2, no other building within 2 m of its walls (row
+    houses fail here); never a hotel or motel pick, an apartment or a business;
+  - onto the side of the house that faces its road (`built_on`), else 1.5 m beside it
+    (`built_beside`); its front 0.5 m behind the house front, open to the road;
+  - the garage's ground and 1 m round it free of every other building, 1 m clear of
+    the carriageway, the ground falling at most 1.5 m across it;
+  - a straight driveway (3.2 m wide) from its open side to the road's edge with no
+    building on it, at most 40 m.
+- Built as the outbuilding garages are (three walls, a flat roof, the stock garage
+  door), tinted with the house's wall and roof colours, with the driveway as a draped
+  paved strip (`garagepads.plan_driveways`, texture `sae_gdrv`). The garage is added
+  to the build's building list, so streetscape, props and kit keep off its ground.
+- Seen in game (`local/shots/m74-lh4`, private Lock Haven build, the hand-added
+  starter house): the garage stands against the side of the house with its driveway to
+  the footway (`house_and_garage.png`). A car set inside with the player out of it
+  was stored when the player stood 12 m away (`stored=494`), stayed stored with the
+  player 95 m away for 25 s, and was back in the garage when the player walked up to
+  its door (`garages back`: door open, `494 ... inside=1`; `garage_view.png`). This
+  is the first time a stored car was seen coming back in these runs.
+- Not as wished: it does not look like part of the house. The walls are the stock
+  concrete wall picture tinted with the house's colour and the roof is a flat slab; the
+  house's own siding and pitched roof are not used (`garage_view.png`). Matching the
+  facade texture means drawing the garage through the facade code; not done.
+- Over every house the safe-house building rule takes (offline, `pool3.py`, every
+  fifth house): Lock Haven 495 of 748 could have a garage built onto them, 1 beside, 23
+  have a mapped garage or outbuilding, 229 none (joined to neighbours, no free ground,
+  no way to the road); York 909 of 1922 built on, 2 beside, 182 mapped or
+  outbuilding, 829 none.
+
+Counts by garage kind (full builds of the private copies):
+
+| Map, build | houses | mapped | outbuilding | built on | built beside | pad | none (hotels) |
+|---|---|---|---|---|---|---|---|
+| Lock Haven, library build before job 1 | 11 | 0 | 1 | 0 | 0 | 4 | 6 (4) |
+| Lock Haven, job 1 | 9 | 0 | 7 | 0 | 0 | 1 | 1 (1) |
+| Lock Haven, job 2 | 9 | 0 | 7 | 1 | 0 | 0 | 1 (1) |
+| York, library build before job 1 | 11 | 0 | 0 | 0 | 0 | 2 | 9 (6) |
+| York, job 1 | 12 | 0 | 8 | 0 | 0 | 0 | 4 (4) |
+| York, job 2 | 12 | 0 | 8 | 0 | 0 | 0 | 4 (4) |
+
+On both maps the scan's garage bonus (job 1) already picks houses with an outbuilding,
+so the built garage is the fallback: on Lock Haven it replaced the one pad (the
+hand-added starter, whose outbuilding is too small); on York no house needed it. No
+pad is left on either map; the houses without a garage are all hotels. York job 2
+was built before the side bays were added (section 12); its houses are not affected.
+
+## 9. The garage kind per house, in the app and through MCP (built)
+
+`set_house_garage(map_id, house, kind=...)`: `auto` (the order above, the default),
+`mapped`, `built`, `pad` or `none`; kept in the recipe (`garage_choice`), at the next
+full build. In the world map a selected house has a Garage list with these five.
+Moving a house: drag its marker in the world map, or `move_service_spot` through MCP.
+
+## 10. Why a car on a pad can disappear (read; one case seen in game earlier)
+
+A pad is a stock hide-out garage box with nothing round it. The stock garage code
+(`CGarage::Update`, gta-reversed read as documentation; spike 53 section 4 measured
+the 1.0 exe) closes a hide-out whenever the player is over 70 m away, which a chase
+does at once. On closing:
+
+- a car whose centre is outside the box but which reaches into it is removed by
+  `RemoveCarsBlockingDoorNotInside` (0x449690): seen in game in spike 53, run r8;
+- a car whose centre is inside but which sticks out is left parked by our plugin
+  (`keep_sticking_out`), not stored: an ordinary parked car, which the streaming
+  removes once the player is far away and it is out of view;
+- only cars wholly inside are stored, at most four per garage; a fifth is deleted.
+
+On a pad nothing guides the car in, so after a hurried park the first two cases are
+likely. It is the stock garage rule meeting a garage with no walls; the fix taken is
+to avoid the pad (a built garage's walls and door guide the car in). Skipping the
+`RemoveCarsBlockingDoorNotInside` call for hide-outs in the plugin would keep such a
+car parked (not stored) but is untested (spike 53); not done.
+
+## 11. Tiers (built)
+
+There were already tiers by size; now the room and the starter follow them too.
+
+| Tier | Footprint | Base price | Room: town | Room: city | Room: country |
+|---|---|---|---|---|---|
+| small | up to 110 m2 | 12,000 | SVLASM, SVSFSM | (medium's) SVSFMD | SVLASM |
+| medium | 110 to 200 m2 | 30,000 | SVLAMD, SVVGMD, SVSFMD | SVSFMD | SVCUNT |
+| large | over 200 m2 | 70,000 | SVSFBG | SVSFBG, SVVGHO1, SVVGHO2 | SVSFBG (was SVCUNT) |
+| suite | hotel or motel | 25,000 | SVHOT1 | SVHOT1 | SVHOT1 |
+
+Price = base x the footprint against the tier's reference area (0.75 to 1.5) x the
+zone's factor (0.5 poor to 1.8 rich secluded), rounded to 1,000, 5,000 to 150,000.
+The starter is free. A starter the tool picks is now the small, else medium, house
+nearest the start within 1,000 m (`starter tiers=small,medium reach=1000`), else the
+nearest house; the user's choice always wins. The starter's room is the cheap one of
+its place (town SVLASM or SVSFSM, city SVHOT1, country SVCUNT).
+
+## 12. Pay 'n' Spray: never invisible (built; seen in game)
+
+- A garage-service pick whose stock building does not fit used to get an invisible
+  "doorless box". Now (`build/glue/houses.garage_bays`, pipeline): when the business
+  has a forecourt deep enough, a drive-in bay (three walls, a roof, no door) is built
+  round the box in front of it (`garagepads.bay_shell`); when it has none, a bay is
+  built onto the side of the business, open to its road, with a driveway and the
+  service's own garage box inside (kind `bay`).
+- A garage service that still ends with nothing drawn is a finding ("nothing is drawn
+  for this service").
+- Lock Haven: the Pay 'n' Spray at a 1,172 m2 building (2.3 m forecourt) got a bay on
+  its side; seen in game (`local/shots/m74-lh4/bay_saeb000.png`: the bay against the
+  building, its driveway to the road). A respray in it was not tried.
+- York: two Pay 'n' Spray picks at 707 and 908 m2 buildings with a deep enough
+  forecourt got a bay in front (10 drive-in garages, 8 of them with a door).
+- The rural test map's report 145 and Cochem were not built here (not in the private
+  copies); the rule is the same for every map.
+
+## 13. Driveways for other houses (not done)
+
+Stopped at the safe houses. A driveway for every detached house is the same
+`_driveway` piece, but each is a model and an object of its own, and giving them
+parked cars means joining the parked-vehicle rule and its budget; with about 3,000
+houses on Lock Haven that is a budget question for the owner (docs/PLAN.md, "Dense
+city test"), not a clean extension. Cost of what was built, Lock Haven: two driveways
+and eleven drive-in garages (models in `garagepads.*`).

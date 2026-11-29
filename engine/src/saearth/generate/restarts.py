@@ -292,6 +292,14 @@ class DoorFinder:
             s += 0.5
         return door
 
+    def clear(self, x: float, y: float) -> bool:
+        """True when the point is outside every footprint, by the clearance ``step_out``
+        keeps. ``step_out`` falls back to the door point itself when no step is clear,
+        and that point can be inside a building: where the wall the door was put on
+        faces a notch or a yard of the building's own outline, or a neighbor built
+        against it."""
+        return building_at(x, y, self.buildings, self.grid, _CLEAR_M) is None
+
     def step_out(self, found: FoundDoor, out_m: float) -> tuple[float, float, float]:
         """(x, y, distance) of the point ``out_m`` from the outline (from the spot for a
         free-standing place) along the door heading, held ``KERB_M`` short of the

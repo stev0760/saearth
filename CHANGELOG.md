@@ -18,6 +18,9 @@ Patches from the owner's first run of the packaged application.
   barber): the game ran out of room for the interior's own props. The runtime plugin
   now keeps 3,000 slots free for interiors. Setup offers "Update it" for the plugin
   in your game copy; maps need building again.
+- Fixed: a shop could show its radar icon and a door on the wall with no way in. Its
+  entrance marker had been placed inside a building. Such a shop now gets no door and
+  no icon, and the build log says why.
 - Setup has "Where your maps are kept": choose the folder of maps made before, or an
   empty folder on a drive with more room. The change takes effect at once and moves
   nothing.

@@ -392,6 +392,12 @@ def plan_shop_doors(
             # Leaving would put the player back on the marker: no room in front.
             notes.append(f"{p.id}: {used:.1f} m in front of the door, too little room, no door")
             continue
+        if not finder.clear(mx, my) or not finder.clear(ex, ey):
+            # A marker inside a building is not drawn and cannot be walked into: the
+            # shop would show its radar icon and a door on the wall, and no way in
+            # (owner, 2026-11-29, a clothes shop in an old town center).
+            notes.append(f"{p.id}: the door's marker would stand inside a building, no door")
+            continue
         out.append(
             ShopDoor(
                 p.id,

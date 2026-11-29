@@ -265,13 +265,21 @@ the source at once; the next zip is 0.7.1, cut when he says he is done or asks f
   game yet: needs the new plugin in the game copy, the map built again, and the same
   walk into the barber. Barbers and clothes shops stay ordinary shops unless that
   retest fails.
-- A Pro-Laps that could not be entered (owner, same map; he wondered about mission
-  gating). Not gated. The build made doors for the picked clothes shops (two kinds on
-  that map) and gave 8 more clothes shops a front and a sign with no door, which is
-  what every matched shop that is not a pick gets; two picks also lost their door for
-  lack of room in front of it (narrow old-town streets). A front with no door looks
-  like a shop one can enter. To decide later: make door-less fronts read as closed, or
-  give more of them doors. The radar icon marks the ones with a door.
+- A Pro-Laps that could not be entered (owner, same map): it had the clothes icon on
+  the radar and a door on its wall, and no yellow arrow. My first answer (a front that
+  is not a pick) was wrong: he pointed out the icon, and only a shop with a door gets
+  one. Checked against the built map: its one Pro-Laps entrance marker stood 0.5 m
+  INSIDE a building footprint, where every other shop's marker stood 1 m outside its
+  wall. Cause: when no spot in front of the chosen wall is clear, the door finder falls
+  back to the door point without checking it (`DoorFinder.step_out`), and on an
+  old-town outline that point can be inside a building. Fix: a shop door whose marker
+  or exit point is not outside every footprint is not made, with a line in the build
+  log; no door also means no icon. A test covers it. Not rebuilt or seen in game.
+  Still open, the same fallback is used for the hospital and police restart points
+  and should get the same check; and the wider question stays: a matched shop that is
+  not a pick gets a front with a door drawn on it and no way in (8 clothes shops on
+  that map). To decide later: make such fronts read as closed, or give more of them
+  real entrances.
 
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 

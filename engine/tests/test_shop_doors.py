@@ -131,6 +131,23 @@ def test_door_without_room_in_front_is_left_out() -> None:
     assert doors == () and any("too little room" in n for n in notes)
 
 
+def test_door_whose_marker_would_stand_inside_a_building_is_left_out() -> None:
+    """A thin footprint against the shop's street front (an overlapping neighbor, a part
+    of the building's own outline): there is room further out for the exit point, but the
+    marker itself would be inside it, unseen and unreachable. No door, and so no icon."""
+    b = make("b", -10, 20, 20, 15)
+    sliver = make("n", -10, 19.2, 20, 1.0)
+    doors, notes = plan_shop_doors(
+        [pick("guns", "b", 0, 27, "b")], [b, sliver], street(), flat, TABLE, {"AMMUN1"}
+    )
+    assert doors == () and any("inside a building" in n for n in notes)
+    # Without the sliver the same shop gets its door.
+    doors, notes = plan_shop_doors(
+        [pick("guns", "b", 0, 27, "b")], [b], street(), flat, TABLE, {"AMMUN1"}
+    )
+    assert len(doors) == 1 and notes == ()
+
+
 def test_garage_box_sits_on_the_forecourt() -> None:
     # Front wall at y = 20, street centre at y = 0: 16 m of forecourt to the kerb.
     b = make("g", -10, 20, 20, 15)

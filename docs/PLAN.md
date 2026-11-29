@@ -128,7 +128,11 @@ To do:
   saved and restarted. Cause unknown: the stock game, the mod, or the build running at
   the same time. Looked at while it happened: the machine had 15.6 of 32 GB free, the
   build used one of 24 cores and 3.4 GB, the game about 780 MB; the runtime log shows
-  no fault and no limit reached. After it happened the owner updated DXVK (the graphics
+  no fault and no limit reached. Around the same time his sound crackled, which he puts
+  down to Windows and his sound card's driver; a driver fault of that kind can stall
+  the whole machine for moments at a time, so the hitching may not be the game or the
+  mod at all. Do not spend work on it unless it comes back with the sound healthy.
+  After it happened the owner updated DXVK (the graphics
   layer in his game copy) to see whether that helps; the earlier frame-rate figures
   were measured on the older one. To find out: does it still happen on the new DXVK;
   does it happen with no build running;

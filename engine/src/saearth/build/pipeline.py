@@ -3009,7 +3009,8 @@ def _finish(  # type: ignore[no-untyped-def]
     dummy_need = roadsignglue.record_limits(out, dummies)
     log.note(
         f"Dummys pool at game start: about {dummies} (stock pool "
-        f"{roadsignglue.DUMMY_POOL_STOCK}, raised by the plugin to {roadsignglue.DUMMY_POOL})"
+        f"{roadsignglue.DUMMY_POOL_STOCK}, raised by the plugin to {roadsignglue.DUMMY_POOL}, "
+        f"of which the map may fill {roadsignglue.DUMMY_MAP_SHARE})"
         + ("; needs the runtime plugin" if dummy_need else "")
     )
     if dummy_need:

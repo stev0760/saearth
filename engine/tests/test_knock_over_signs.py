@@ -127,7 +127,7 @@ def test_map_dummies_counts_rows_by_name(tmp_path: Path) -> None:
     assert rsg.map_dummies(install, maps) == 1
     room, used = rsg.dummy_room(install, maps)
     assert used == 1
-    assert room == rsg.DUMMY_POOL - rsg.DUMMY_OUTSIDE_MAP - rsg.DUMMY_MARGIN - 1
+    assert room == rsg.DUMMY_MAP_SHARE - rsg.DUMMY_OUTSIDE_MAP - rsg.DUMMY_MARGIN - 1
 
 
 def test_utility_poles_stay_solid_and_signs_are_ours() -> None:
@@ -182,7 +182,7 @@ def test_record_limits_writes_the_pool_the_map_needs(tmp_path: Path) -> None:
     assert back.limits == mapsettings.LimitSettings(rsg.DUMMY_POOL, 2900)
     assert back.trains.freight_only
     with pytest.raises(ValueError):
-        rsg.record_limits(tmp_path, rsg.DUMMY_POOL + 1)
+        rsg.record_limits(tmp_path, rsg.DUMMY_MAP_SHARE + 1)
 
 
 def test_limits_section_round_trip() -> None:

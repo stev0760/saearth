@@ -14,6 +14,10 @@ Patches from the owner's first run of the packaged application.
 - Fixed the wording of a skipped errand in the story panel ("has no a barber").
 - Maps found in the game copy that are not kept in the library show at the top of the
   Library with a Play button, and say how to carry on working on them.
+- Fixed a crash on walking into a shop on a map with many street objects (seen at a
+  barber): the game ran out of room for the interior's own props. The runtime plugin
+  now keeps 3,000 slots free for interiors. Setup offers "Update it" for the plugin
+  in your game copy; maps need building again.
 - Setup has "Where your maps are kept": choose the folder of maps made before, or an
   empty folder on a drive with more room. The change takes effect at once and moves
   nothing.

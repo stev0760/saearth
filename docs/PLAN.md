@@ -250,6 +250,28 @@ the source at once; the next zip is 0.7.1, cut when he says he is done or asks f
   test engine: the found list, the Setup item, choosing a folder, the maps appearing.
   Not done: bringing a found map into the library without its original folder (an
   installed map carries its name and files, not its recipe).
+- "I lied. barber crashes" (owner, a new map of an Estonian island town, built by the
+  packaged exe). Read from the runtime log and the loader's dump: access violation at
+  0x00538103 in the game's own `CFileLoader::LoadObjectInstance`, reached from the
+  streaming of a placement file while walking through the door, with a null new object
+  for model 2681 (a stock interior prop that has an object.dat row, so a dummy). The
+  same log's first lines say why: `pools at game init: dummy 4785/5000`. The map's own
+  street objects had filled the pool the plugin raises to 5,000, and the interior's
+  props (a whole file of interiors streams in at once) had no slots left. Not a fault
+  of the barber: any interior on any map near its budget could do it (the Lock Haven
+  test map starts at 3,249, which is why its barber worked). Fix: the plugin's pool
+  is 8,000 and the map's own share stays 5,000 (`DUMMY_MAP_SHARE`), so 3,000 slots are
+  always free; the stock game never has more than 2,500 dummies loaded. NOT proven in
+  game yet: needs the new plugin in the game copy, the map built again, and the same
+  walk into the barber. Barbers and clothes shops stay ordinary shops unless that
+  retest fails.
+- A Pro-Laps that could not be entered (owner, same map; he wondered about mission
+  gating). Not gated. The build made doors for the picked clothes shops (two kinds on
+  that map) and gave 8 more clothes shops a front and a sign with no door, which is
+  what every matched shop that is not a pick gets; two picks also lost their door for
+  lack of room in front of it (narrow old-town streets). A front with no door looks
+  like a shop one can enter. To decide later: make door-less fronts read as closed, or
+  give more of them doors. The radar icon marks the ones with a door.
 
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 

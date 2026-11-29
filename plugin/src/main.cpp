@@ -613,8 +613,14 @@ HandoverCount CountHandover(int firstId, int count) {
 constexpr unsigned kPtrSinglePool = 140000;
 // Dummys pool (placed objects with an object.dat row: lamp posts, knock-over sign
 // posts; docs/spikes/44-knock-over-signs.md). Stock 2500, CPools::Initialise.
+// The map's own placements may fill 5,000 of it (roadsignglue.DUMMY_MAP_SHARE in the
+// engine); the rest is for the stock interiors, whose props are dummies too and arrive
+// a whole file of interiors at a time. With 4,785 of 5,000 used at game start, walking
+// into a barber left no slot for them and the game faulted in
+// CFileLoader::LoadObjectInstance (0x538103, a null new CDummyObject). The pool's
+// indices are stored as int16 in places, so it must stay below 32,768.
 constexpr unsigned kDummyPoolStock = 2500;
-constexpr unsigned kDummyPool = 5000;
+constexpr unsigned kDummyPool = 8000;
 // Double-link pointer nodes: each dummy, object, vehicle and ped in a world sector list
 // takes one (gta-reversed PtrNodeDoubleLink). Stock 3200; a map with 2,900 dummies left
 // fewer than 100 at game init, before any car or ped streamed in (docs/spikes/49).

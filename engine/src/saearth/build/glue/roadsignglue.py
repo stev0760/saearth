@@ -55,10 +55,17 @@ KNOCK_ORDER = ("control", "name", "speed", "oneway", "dead_end", "crossing", "ra
 """Kinds of free-standing posts that knock over, in the order they take the Dummys room."""
 DUMMY_POOL_STOCK = 2500
 """The game's own Dummys pool (gta-reversed ``CPools::Initialise``)."""
-DUMMY_POOL = 5000
+DUMMY_POOL = 8000
 """The Dummys pool as the runtime plugin raises it (``kDummyPool`` in plugin/src/main.cpp).
 A map whose dummies pass the stock pool records this in ``saearth-map.ini`` [limits] and
 needs the plugin."""
+DUMMY_MAP_SHARE = 5000
+"""The part of the pool the map's own placements may fill. The rest is left free for
+the stock interiors: their props are dummies too, and a whole file of interiors streams
+in when the player walks through one door. A map that started with 4,785 of 5,000
+slots used crashed the game in ``CFileLoader::LoadObjectInstance`` on entering a barber
+(owner, 2026-11-29: no slot for the interior's props). The stock pool of 2,500 holds
+everything the stock game ever has loaded at once, so 3,000 free slots are enough."""
 DUMMY_OUTSIDE_MAP = 53
 """Dummys the slim base's kept stock files and the game use besides the map's IPLs:
 1,912 logged at game init on build c36f, 1,859 of them the map's (docs/spikes/41)."""
@@ -823,7 +830,7 @@ def dummy_room(install: Path, maps: Path) -> tuple[int, int]:
     fence pieces are not counted: they are optional and the pool guard thins them first
     when the signs need their room (docs/spikes/63)."""
     used = map_dummies(install, maps, skip_prefix=("roadsigns", "fieldfence"))
-    return max(0, DUMMY_POOL - DUMMY_OUTSIDE_MAP - DUMMY_MARGIN - used), used
+    return max(0, DUMMY_MAP_SHARE - DUMMY_OUTSIDE_MAP - DUMMY_MARGIN - used), used
 
 
 def dummy_estimate(map_dummies_total: int) -> int:
@@ -843,8 +850,11 @@ def record_limits(out: Path, estimate: int) -> dict[str, Any]:
 
     if estimate <= DUMMY_POOL_STOCK:
         return {}
-    if estimate > DUMMY_POOL:
-        raise ValueError(f"the map places about {estimate} dummies; the pool holds {DUMMY_POOL}")
+    if estimate > DUMMY_MAP_SHARE:
+        raise ValueError(
+            f"the map places about {estimate} dummies; its share of the pool is "
+            f"{DUMMY_MAP_SHARE} of {DUMMY_POOL}"
+        )
     path = Path(out) / mapsettings.FILE_NAME
     current = (
         mapsettings.read_settings(path.read_text(encoding="ascii"))

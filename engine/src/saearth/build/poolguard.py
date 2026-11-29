@@ -41,7 +41,9 @@ BUILDING_OUTSIDE_MAP = 279
 """Static placements of the kept stock files and the game itself (logged in d41c,
 docs/spikes/41)."""
 DUMMY_BUDGET = 4850
-"""Own choice: below the plugin's 5,000 (``roadsignglue.DUMMY_POOL``), less its margin."""
+"""Own choice: below the map's 5,000 of the plugin's pool of 8,000
+(``roadsignglue.DUMMY_MAP_SHARE``), less its margin. The other 3,000 slots are for the
+stock interiors' props, which stream in when the player enters a shop."""
 DUMMY_OUTSIDE_MAP = 53
 
 SECTIONS = ("inst", "end", "cull", "pick", "path", "grge", "enex", "jump", "occl")

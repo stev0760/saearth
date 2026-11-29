@@ -161,15 +161,18 @@ clean git worktree; the shared tree held another agent's half-done kit change th
 stopped the first attempt). Installed in the work copy, then two unattended runs with
 the baseline cameras plus two cameras per pole sign (`local/spikes/m75/after3.shots.txt`):
 `local/shots/m75-after3` (named signs), then the same build with the four sign models
-swapped for the stock look (`local/spikes/m75/stock_swap.py`, which writes what the
-build writes with `fuel_sign_names` off), `local/shots/m75-after3-stock`. The switch-off
-path itself was not built. Afterwards the owner's build (`dee81d94...`) was installed
+swapped for the stock look (`local/spikes/m75/stock_swap.py`: the merged stock model
+and a copy of the stock textures under each sign's own name, the trimmed collision
+kept), `local/shots/m75-after3-stock`. So both looks were seen in game, but a build with
+`fuel_sign_names` off was not made; that path points its one model at the stock texture
+dictionary `vgegassign`, which the slim base archive does hold (checked in the work
+copy's `saearth-base/gta3.img`). Afterwards the owner's build (`dee81d94...`) was installed
 and activated again.
 
 | # | Station | Before (section 1) | After, seen in game | Findings |
 |---|---|---|---|---|
 | 0 | `gers:08be0bc6` | garage canopy, 2 pumps, house | garage canopy with 4 pumps at its corners, named pole sign by the road beside the pad | none |
-| 1 | `osm:way/1391250848` + `gers:3f1ba9f5` | mapped roof, 2 pumps, grass | 6 pumps in a row under the mapped roof, named pole sign by the road | none |
+| 1 | `osm:way/1391250848` + `gers:3f1ba9f5` | mapped roof, 2 pumps, grass | 6 pumps in a row under the mapped roof, named pole sign on the lot beside the end of the row, about 60 m back from the main road (it faces the forecourt's own front, a mapped service lane): from the main road it is seen small and from the side | none (a weak spot of the rule: the forecourt's front is not always the main road) |
 | 2 | `gers:731a6aaf` | truck-stop canopy, 2 pumps | the same canopy, 2 pumps on its island; no sign | built without a pole sign (no free spot by the road: pad and driveway take the frontage) |
 | 3 | `osm:node/1769087785` | two mapped roofs, no pumps | 5 pumps under the larger roof (the other roof stays empty); no sign | built without a pole sign (no forecourt) |
 | 4 | `osm:way/637896324` | nothing | nothing (unchanged) | not built (no paved forecourt to stand on) |
@@ -183,8 +186,9 @@ Seen in game: the named sign reads at road distance: the station's name from the
 data in red on white at the top, "Self serve / Cash or credit", then Regular, Plus and
 Premium with three-figure prices and a small tenth. The stock look shows the stock
 fictional brand with the big X logo board on top, which faces along the road (as in the
-stock game), so from across the street it is seen edge-on. No floating board, no sign
-in a carriageway, sidewalk or forecourt in any picture. The pumps stand on the islands
+stock game), so from across the street it is seen edge-on. No floating board; none of
+the four signs stands in a carriageway, sidewalk, pad or driveway (all eight sign
+pictures of the named run looked at). The pumps stand on the islands
 of the stock truck-stop canopies.
 
 Comparison pictures for the owner (the same station, the same camera):
@@ -200,8 +204,10 @@ none, it uses the stock one).
 
 Still short (findings, not fixed here): station 3's second mapped roof stands empty;
 station 4 gets nothing because a building stands between its front and the street;
-station 2 has no room for a sign. The shops of stations 0 and 3 still read as houses
+station 2 has no room for a sign; station 1's sign faces a service lane, not the main
+road. The shops of stations 0 and 3 still read as houses
 with a shop window.
 
-The owner decides: the default sign look. Both work in game; the build switch is
-`fuel_sign_names` (on: the station's name and invented prices; off: the stock sign).
+The owner decides: the default sign look. Both were seen in game (the stock look by a
+file swap, see above); the build switch is `fuel_sign_names` (on, the default: the
+station's name and invented prices; off: the stock sign).

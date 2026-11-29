@@ -626,6 +626,33 @@ longer a release blocker. Still open for him: whether to keep the second public 
 commercial source has. Still to do: finish one build from the converted data and look
 at it in the game, the scenic ring from land cover included.
 
+Comparison the owner asked for (2026-11-29): BeamNG.Earth, the only similar tool he
+knows, a streamed whole-Earth map for another driving game (MIT, on GitHub). Read from
+its README and its list of sources on that day; nothing of its code was read or used.
+
+- It does not use Overpass for map data at all (only for a search feature).
+- Roads, rail, buildings, water, land use and place names: Overture Maps, read in small
+  ranges out of Overture's large data files on cloud storage, with a second copy as
+  fallback; for a place not visited before, Overture's own map tiles, one small read
+  per area, with the files as the stand-in. This is what our Overture work does too,
+  from the files.
+- OpenStreetMap's own road tags that Overture lacks (lanes, widths, sidewalks, surface,
+  speed limits): a ready-made copy of OpenStreetMap as data files, "Layercake", hosted
+  by OpenStreetMap US, matched to the Overture roads. Marked optional: without it roads
+  keep estimates.
+- Things neither carries (railway details and the like): its own small data files,
+  rebuilt weekly from the whole OpenStreetMap planet by an automated job in a second
+  repository, and served from the project's own host.
+- Elevation and imagery from open tile archives, some repacked on its own host.
+
+What this suggests for us, to check before doing anything: the one Overpass request we
+have left (building details, shops, car parks, road and rail extras) might be answered
+from the Layercake files instead, with no queue. To find out: what Layercake covers
+(which layers, which tags, the whole world or not), how fresh it is, its terms, and
+whether it can be read by area without downloading large files. Running our own weekly
+data builds and host, as that project does, is a bigger step and a running cost; not
+proposed now.
+
 ## Next app job (owner, 2026-11-28: with the Overture work, 2026-11-29)
 
 Safe houses by hand, in the app. Today the starter house and a hand-added safe house

@@ -26,6 +26,7 @@ class BusinessPlan:
         self.sites = []  # BusinessSite
         self.fuel = []  # FuelSite
         self.fuel_failed = []
+        self.fuel_findings = []  # docs/spikes/75: stations not fully built, with why
         self.note = ""
         self.texture_note = ""
         self.front_note = ""
@@ -61,6 +62,12 @@ def plan_business(map_entry, buildings, road_graph, preset_name, extent):
     from saearth.generate.buildings import roof_only
 
     found, note = services.picks(map_entry)
+    # Every mapped fuel station, picked or not, is built as one (docs/spikes/75).
+    from saearth.build.glue import fuelglue
+
+    found = fuelglue.with_stations(found, map_entry)
+    plan.map_key = getattr(map_entry, "map_id", "")
+    note += "; " + fuelglue.stations(map_entry)[2]
     # A roof on posts (a fuel canopy, a carport) has no wall for a door or a front: picks
     # find their door on walled buildings only; a fuel pick under a mapped canopy keeps
     # its pumps there (``mapped_canopies``, docs/spikes/47).
@@ -540,6 +547,7 @@ def plan_fuel(
     forecourts=(),
     on_carriage=None,
     keep=None,
+    layouts=None,
 ):
     """Canopy and pump sites for the fuel picks; a pick with a stock canopy stand-in
     within 40 m already has one; everything stands on the pick's paved forecourt, the
@@ -565,17 +573,21 @@ def plan_fuel(
             continue
         b2 = r2["col"]["bbox"]
         smaller.append((name, (float(b2[0]), float(b2[3]), float(b2[1]), float(b2[4]))))
-    existing = []
+    # A stock canopy standing in for a mapped one (the stand-in stage) is that
+    # station's canopy: its pumps stand under it as the stock game places them
+    # (docs/spikes/75; before, such a station was dropped with no pumps).
+    standins = {}
     if standin_plan is not None:
-        existing = [(q.x, q.y) for q in standin_plan.placements if q.model in set(canopy_models)]
+        wanted = {m.lower() for m in canopy_models}
+        standins = {
+            q.building_id: (q.model, q.x, q.y, q.heading_deg)
+            for q in standin_plan.placements
+            if q.model.lower() in wanted
+        }
     picks = []
-    skipped = []
     roofs = mapped_canopies(plan, buildings)
     for p, r, d in plan.resolved:
         if r.kind != "fuel":
-            continue
-        if any(math.hypot(ex - d.door.x, ey - d.door.y) < 40.0 for ex, ey in existing):
-            skipped.append((p.id, "a stock canopy stands there already"))
             continue
         picks.append((p.id, d.door.x, d.door.y, d.door.heading_deg, d.door.distance_m))
     taken = [g.building.outer for g in plan.generated]
@@ -591,22 +603,77 @@ def plan_fuel(
         keep=keep,
         smaller=smaller,
         canopies=roofs,
+        standins=standins,
+        layouts=layouts,
     )
-    plan.fuel = sites
-    plan.fuel_failed = skipped + failed
     plan.fuel_rule = canopy
-    with_canopy = sum(1 for x in sites if x.model is not None)
-    under = sum(1 for x in sites if x.mapped is not None)
+    sign_note = "signs: no forecourts"
+    if forecourts and on_carriage is not None:
+        from saearth.build.glue import fuelglue
+
+        # The pole sign by the road edge of each forecourt (docs/spikes/75).
+        sites, sign_note = fuelglue.plan_signs(
+            plan, sites, forecourts, buildings, cat, on_carriage, keep
+        )
+    plan.fuel = sites
+    plan.fuel_standins = standins
+    plan.fuel_failed = list(failed)
+    plan.fuel_rule = canopy
     plan.fuel_note = (
-        f"fuel: {len(picks) + len(skipped)} picks; {under} with pumps under their mapped "
-        f"canopy ({', '.join(f'{x.pick_id} under {x.mapped}' for x in sites if x.mapped)}); "
-        f"{with_canopy} stock canopies "
-        f"({', '.join(sorted(x.model for x in sites if x.model)) or canopy.model}) "
-        f"with {canopy.pump_count} pumps ({canopy.pumps}), {len(sites) - with_canopy - under} "
-        f"with pumps alone on the forecourt; dropped {len(plan.fuel_failed)}: {plan.fuel_failed}; "
+        fuel_summary(plan, sites, picks, standins, canopy)
+        + "; "
+        + sign_note
+        + "; "
         + fuel_measure(sites, forecourts, keep)
     )
     return sites
+
+
+def fuel_summary(plan, sites, picks, standins, canopy):
+    """The fuel note, and ``plan.fuel_findings``: one line per station that is not
+    built with a canopy and pumps (pumps alone, or nothing), naming why
+    (docs/spikes/75: nothing is dropped silently)."""
+    from saearth.build.glue import fuelglue
+
+    picked = {p.id for p, _r, _d in plan.resolved if getattr(p, "origin", "") != "mapped"}
+    kinds = {"mapped roof": 0, "stand-in": 0, "stock canopy": 0, "pumps alone": 0}
+    for x in sites:
+        if x.standin is not None:
+            kinds["stand-in"] += 1
+        elif x.mapped is not None:
+            kinds["mapped roof"] += 1
+        elif x.model is not None:
+            kinds["stock canopy"] += 1
+        else:
+            kinds["pumps alone"] += 1
+    done = {x.pick_id for x in sites}
+    used = {x.standin for x in sites if x.standin}
+    idle = sorted(b for b in standins if b not in used)
+    findings = []
+    for x in sites:
+        if x.model is None and x.mapped is None:
+            findings.append(
+                f"fuel station {x.pick_id}: no room for a canopy on its forecourt; "
+                "pumps alone on the pad"
+            )
+    for pid, why in plan.fuel_failed:
+        findings.append(f"fuel station {pid}: not built ({why})")
+    # Stations the business stage could not place at all (no door, no building).
+    in_plan = {p.id for p, _r, _d in plan.resolved}
+    for pid, why in plan.failed:
+        if pid.startswith(fuelglue.FUEL_SERVICE + "/") and pid not in in_plan:
+            findings.append(f"fuel station {pid}: not built ({why})")
+    plan.fuel_findings = findings
+    pumps = sum(len(x.pumps) for x in sites)
+    return (
+        f"fuel: {len(picks)} stations ({sum(1 for p in picks if p[0] in picked)} picks); "
+        f"built {len(done)}: under their mapped roof {kinds['mapped roof']}, under the stock "
+        f"canopy standing in for their mapped one {kinds['stand-in']}, a stock canopy on the "
+        f"forecourt {kinds['stock canopy']} "
+        f"({', '.join(sorted(x.model for x in sites if x.model)) or canopy.model}), pumps alone "
+        f"{kinds['pumps alone']}; {pumps} pumps ({canopy.pumps}); stand-in canopies with no "
+        f"station {idle}; not built {len(plan.fuel_failed)}: {plan.fuel_failed}"
+    )
 
 
 MAPPED_CANOPY_REACH_M = 40.0
@@ -715,10 +782,15 @@ def fuel_measure(sites, forecourts, keep=None):
     )
 
 
-def write_fuel(plan, cat, install, models, col, first_id, ground, datum):
+def write_fuel(
+    plan, cat, install, models, col, first_id, ground, datum, standin_floors=None, named_signs=True
+):
     """IDE lines and placements: the canopy as a stand-in model (copied from the
     user's gta3.img into the build folder), the pumps as stock objects by their stock
-    id (their IDE is kept in the empty world)."""
+    id (their IDE is kept in the empty world). Pumps with a stock layout height
+    (``FuelSite.pump_dz``) stand that high above their canopy's origin, on its islands
+    (docs/spikes/75); ``standin_floors``: the floor of each stand-in building, for the
+    pumps under a stock canopy the stand-in stage placed."""
     from saearth.build.glue import services
     from saearth.build.glue.facades import write_standins
     from saearth.catalog.query import model_dimensions
@@ -744,27 +816,43 @@ def write_fuel(plan, cat, install, models, col, first_id, ground, datum):
             StandinPlan(tuple(placements)), cat, install, models, col, first_id, floors, datum
         )
     pump = plan.fuel_rule.pumps
-    if pump:
-        ids = services._stock_ids(install, [pump])
-        rec = cat.get(pump.lower())
-        dims = model_dimensions(rec) if rec is not None else None
-        gz = float(dims["ground_z"]) if dims else 0.0
-        mid = ids.get(pump.lower())
-        if mid is not None:
-            for f in plan.fuel:
-                for px, py, ph in f.pumps:
-                    z = floors[f"fuel:{f.pick_id}"] - datum - gz
-                    insts.append(
-                        IplInst(
-                            mid,
-                            rec["name"] if rec else pump,
-                            0,
-                            px,
-                            py,
-                            z,
-                            *quaternion_from_heading(ph),
-                        )
-                    )
+    names = sorted(
+        {m.lower() for f in plan.fuel for m in f.pump_models} | ({pump.lower()} if pump else set())
+    )
+    ids = services._stock_ids(install, names)
+    for f in plan.fuel:
+        floor = floors[f"fuel:{f.pick_id}"]
+        if f.standin is not None:
+            floor = (standin_floors or {}).get(f.standin, floor)
+        for k, (px, py, ph) in enumerate(f.pumps):
+            name = (f.pump_models[k] if k < len(f.pump_models) else pump) or ""
+            rec = cat.get(name.lower())
+            mid = ids.get(name.lower())
+            if rec is None or mid is None:
+                continue
+            gz = float(model_dimensions(rec)["ground_z"])
+            # On the canopy's own islands (the stock layout's height above its floor,
+            # docs/spikes/75), else on the ground.
+            dz = f.pump_dz[k] if k < len(f.pump_dz) else 0.0
+            z = floor - datum + dz - gz
+            insts.append(IplInst(mid, rec["name"], 0, px, py, z, *quaternion_from_heading(ph)))
+    # The pole signs by the road (docs/spikes/75), after the canopy models' ids.
+    from saearth.build.glue import fuelglue
+
+    sign_ide, sign_insts, plan.sign_write_note = fuelglue.write_signs(
+        plan,
+        cat,
+        install,
+        models,
+        col,
+        first_id + len(ide),
+        lambda x, y: ground(x, y) + datum,
+        datum,
+        getattr(plan, "map_key", ""),
+        named=named_signs,
+    )
+    ide = list(ide) + sign_ide
+    insts = list(insts) + sign_insts
     return ide, insts
 
 

@@ -446,7 +446,9 @@ def test_fuel_pumps_go_under_the_mapped_canopy() -> None:
     assert not failed and len(sites) == 1
     s = sites[0]
     # No stock canopy: the pumps stand under the mapped one, along its long side.
-    assert s.model is None and s.mapped == "r" and len(s.pumps) == 2
+    # A 20 m roof holds three pumps at the stock spacing with a car lane at each end
+    # (docs/spikes/75).
+    assert s.model is None and s.mapped == "r" and len(s.pumps) == 3
     for x, y, h in s.pumps:
         assert point_in_ring(x, y, roof.outer)
         assert abs(y - 16.5) < 1e-6

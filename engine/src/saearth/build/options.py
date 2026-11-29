@@ -168,6 +168,9 @@ class BuildOptions(BaseModel):
     """Generic local businesses show the place's own name from the map data."""
     matched_fronts: bool = True
     """Matched shops that are not picks keep a front and sign (no door)."""
+    fuel_sign_names: bool = True
+    """Fuel stations' pole signs show the station's own name and invented prices; off:
+    the stock sign as it is (docs/spikes/75)."""
     sign_fronts: bool = True
     """Buildings set back from their street face their car park or drive for signs."""
     road_signs: bool = True
@@ -382,6 +385,7 @@ TUNING = (
     "water_exits",
     "shop_names",
     "matched_fronts",
+    "fuel_sign_names",
     "sign_fronts",
     "road_signs",
     "street_names",

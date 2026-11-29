@@ -41,6 +41,7 @@ import shlex
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -75,7 +76,7 @@ __all__ = [
 F64 = NDArray[np.float64]
 Rgb = tuple[int, int, int]
 
-SHOPFRONT_KINDS = frozenset({"food", "store", "row"})
+SHOPFRONT_KINDS = frozenset({"food", "store", "row", "fuel"})
 """Front kinds that are shops: they always get a shopfront (``front_styles``)."""
 CLEAR_M = 0.5
 KERB_M = 1.0
@@ -139,6 +140,13 @@ class CanopyRule:
     smaller: tuple[str, ...] = ()
     """Smaller stock canopies tried in order where ``model`` does not fit the pad
     (``small=a,b``; docs/spikes/38)."""
+    stock_pumps: tuple[str, ...] = ()
+    """Stock pump models whose stock placements under the stock canopies give each
+    canopy model's pump layout (``stock_pumps=a,b``; docs/spikes/75). The pumps placed
+    are always ``pumps``."""
+    signs: tuple[str, ...] = ()
+    """Stock roadside pole signs of fuel stations, tried in order (``signs=a,b``;
+    docs/spikes/75)."""
 
 
 @dataclass(frozen=True)
@@ -230,6 +238,8 @@ def parse_front_table(text: str, where: str = "stock-fronts") -> FrontTable:
                     kv.get("pumps"),
                     int(kv.get("pump_count", "2")),
                     tuple(v for v in kv.get("small", "").split(",") if v),
+                    tuple(v for v in kv.get("stock_pumps", "").split(",") if v),
+                    tuple(v for v in kv.get("signs", "").split(",") if v),
                 )
             )
         elif words[0] == "forecourt":
@@ -249,6 +259,8 @@ def parse_front_table(text: str, where: str = "stock-fronts") -> FrontTable:
                 raise FrontTableError(f"{at}: exterior needs model= and marker=")
             exteriors.append(ExteriorRule(words[1], kv["model"], kv["marker"]))
         else:
+            if words[0] == "fuelsign":
+                continue  # read by saearth.generate.fuel_signs.parse_sign_rule
             raise FrontTableError(f"{at}: unknown line kind {words[0]!r}")
     return FrontTable(tuple(fronts), tuple(canopies), tuple(exteriors), tuple(forecourts))
 
@@ -607,6 +619,17 @@ class FuelSite:
     mapped: str | None = None
     """The building ID of the mapped canopy (a roof on posts) the pumps stand under;
     no stock canopy is placed then (``model`` is None, docs/spikes/47)."""
+    pump_dz: tuple[float, ...] = ()
+    """Per pump, the height of its base above its stock canopy's floor, from the stock
+    layout (docs/spikes/75): the pumps stand on the canopy's own islands. Empty: the
+    pumps stand on the ground."""
+    standin: str | None = None
+    """The building ID of the stock canopy that stands in for the mapped one (the
+    stand-in stage places it); the pumps follow that model's stock layout."""
+    pump_models: tuple[str, ...] = ()
+    """Per pump, the stock pump model of the stock layout; empty: the rule's pump."""
+    sign: tuple[str, float, float, float] | None = None
+    """The roadside pole sign: (stock model, x, y, heading), docs/spikes/75."""
 
 
 def fuel_sites(
@@ -621,6 +644,8 @@ def fuel_sites(
     keep: Callable[[F64, F64], NDArray[np.bool_]] | None = None,
     smaller: Sequence[tuple[str, tuple[float, float, float, float]]] = (),
     canopies: Mapping[str, Building] | None = None,
+    standins: Mapping[str, tuple[str, float, float, float]] | None = None,
+    layouts: Mapping[str, Any] | None = None,
 ) -> tuple[list[FuelSite], list[tuple[str, str]]]:
     """Canopies and pumps on fuel forecourts (docs/spikes/30 and 38). ``picks``: (pick
     ID, door x, y, heading, distance to the street's centre line); ``size``: the canopy
@@ -638,7 +663,14 @@ def fuel_sites(
     ``canopies``: pick ID -> the mapped canopy (a roof on posts) of that station. Its
     pumps stand under it (``forecourts.pumps_under_canopy``) and no stock canopy is
     added; when they do not fit there the pick is planned as without one
-    (docs/spikes/47)."""
+    (docs/spikes/47). The row takes as many pumps as the roof's length holds at the
+    stock spacing (``fuel_stations.pumps_for_length``), at least ``pump_count``.
+
+    ``standins``: building ID -> (stock model, x, y, heading) of the stock canopy that
+    stands in for a mapped one; ``layouts``: stock model (lower case) -> its stock pump
+    layout (``fuel_stations.PumpLayout``). Under a stand-in, and under a stock canopy
+    this stage places, the pumps stand where the stock game puts them under that
+    model (docs/spikes/75)."""
     out: list[FuelSite] = []
     failed: list[tuple[str, str]] = []
     rings = list(taken)
@@ -665,13 +697,44 @@ def fuel_sites(
     for name, box_ in ((canopy.model, size), *smaller):
         bx0, bx1, by0, by1 = box_
         choices.append((name, box_, (bx1 - bx0) >= (by1 - by0)))
+    from saearth.generate.forecourts import PUMP_HALF_M, PUMP_LANE_M
+    from saearth.generate.fuel_stations import place_layout, pumps_for_length
+
+    lays = {k.lower(): v for k, v in (layouts or {}).items()}
     for pick_id, _dx, _dy, heading, _dist in picks:
         roof = (canopies or {}).get(pick_id)
-        under = (
-            pumps_under_canopy(roof, canopy.pump_count, on_carriage, buildings, keep)
-            if roof is not None
-            else None
-        )
+        stand = (standins or {}).get(roof.id) if roof is not None else None
+        lay = lays.get(stand[0].lower()) if stand is not None else None
+        if roof is not None and stand is not None and lay is not None:
+            # The stock canopy standing in for the mapped one carries its stock pumps.
+            model, sx, sy, sh = stand
+            ring = np.asarray(roof.outer, dtype=np.float64)
+            out.append(
+                FuelSite(
+                    pick_id,
+                    None,
+                    sx,
+                    sy,
+                    sh % 360.0,
+                    place_layout(lay, sx, sy, sh),
+                    tuple((float(q[0]), float(q[1])) for q in ring),
+                    roof.id,
+                    tuple(p[2] for p in lay.pumps),
+                    roof.id,
+                    lay.models,
+                )
+            )
+            continue
+        under = None
+        if roof is not None:
+            from saearth.generate._buildgeom import oriented_rectangle
+
+            _c, _ax, half_l, _hw = oriented_rectangle(np.asarray(roof.outer, dtype=np.float64))
+            most = pumps_for_length(2.0 * half_l, PUMP_LANE_M + PUMP_HALF_M, canopy.pump_count)
+            for count in range(most, canopy.pump_count - 1, -1):
+                under = pumps_under_canopy(roof, count, on_carriage, buildings, keep)
+                if under is not None:
+                    break
         if roof is not None and under is not None:
             spots, row_deg = under
             ring = np.asarray(roof.outer, dtype=np.float64)
@@ -738,6 +801,15 @@ def fuel_sites(
         r = math.radians(ang)
         mx = float(c[0]) - (ox * math.cos(r) - oy * math.sin(r))
         my = float(c[1]) - (ox * math.sin(r) + oy * math.cos(r))
+        lay = lays.get(model.lower())
+        pumps = tuple((x, y, (heading + 90.0) % 360.0) for x, y in spots)
+        dz: tuple[float, ...] = ()
+        kinds: tuple[str, ...] = ()
+        if lay is not None:
+            # Where the stock game puts the pumps under this canopy (docs/spikes/75).
+            pumps = place_layout(lay, mx, my, ang % 360.0)
+            dz = tuple(p[2] for p in lay.pumps)
+            kinds = lay.models
         out.append(
             FuelSite(
                 pick_id,
@@ -745,8 +817,12 @@ def fuel_sites(
                 mx,
                 my,
                 ang % 360.0,
-                tuple((x, y, (heading + 90.0) % 360.0) for x, y in spots),
+                pumps,
                 tuple((float(q[0]), float(q[1])) for q in ring),
+                None,
+                dz,
+                None,
+                kinds,
             )
         )
         rings.append(ring)

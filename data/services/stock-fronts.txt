@@ -20,9 +20,15 @@
 #   match of the scan that is not a pick keeps its front and sign (no door, no interior).
 #
 # canopy <service> model=<stock model> [small=<stock model>,...] [pumps=<stock model>] [pump_count=<n>]
-#   A fuel pick gets the stock canopy (a stand-in) and pumps (stock objects that the
-#   game can blow up) on its forecourt where they fit; the small= models are tried in
-#   order where the canopy does not fit the pad (docs/spikes/38).
+#        [stock_pumps=<stock model>,...] [signs=<stock model>,...]
+#   Every mapped fuel station, picked or not (docs/spikes/75), gets a canopy: its mapped
+#   roof on posts, else the stock canopy that stands in for it, else this stock canopy
+#   (or a small= one, tried in order) on its forecourt where it fits (docs/spikes/38),
+#   else pump_count pumps alone on the pad. Pumps are stock objects the game can blow
+#   up. Under a stock canopy they stand as the stock game places them under that model:
+#   the layout is read at build time from the stock placements of the stock_pumps
+#   models around each canopy in the user's own install. signs: the stock roadside pole
+#   signs of fuel stations, tried in order, one by the road at each station.
 
 front burger_shot        kind=food  sign=sign_burger_shot  wall=226,214,186 awning=176,40,34
 front cluckin_bell       kind=food  sign=sign_cluckin_bell wall=232,222,196 awning=214,150,40
@@ -43,7 +49,19 @@ front car_dealer         kind=store label="Cars"           wall=220,222,224 awni
 front bar_club           kind=row   label="Bar"            awning=90,30,30 name=real
 front fuel_station       kind=fuel  sign=sign_247          wall=232,232,226 awning=36,132,64
 
-canopy fuel_station model=cw2_garagecanopy small=cw_tscanopy01 pumps=petrolpumpnew pump_count=2
+canopy fuel_station model=cw2_garagecanopy small=cw_tscanopy01 pumps=petrolpumpnew pump_count=2 stock_pumps=petrolpumpnew,washgaspump signs=vgegassgn01_lvs,vgegassgn03_lvs
+
+# fuelsign <service> [unit=gallon|litre] [word=<text>] [regular=<price>] [spread=<price>]
+#          [step=<price>] [grades=<A>|<B>|<C>] [name_face=<texture>] [board_face=<texture>]
+#          [prices_face=<texture>]
+#   The pole sign by the road at every fuel station (docs/spikes/75): the stock sign
+#   (canopy line signs=) with the station's own name from the map data (word= where the
+#   data has none) and invented prices: regular= plus up to spread=/2 either way, a hash
+#   of the map and the station, each higher grade step= more, shown as the stock panel
+#   shows them (whole units, hundredths and a tenth, no currency sign). Own choices.
+#   The faces are the stock sign's textures (by name, read from the user's install):
+#   the brand face and the top board get the name, the price panel the prices.
+fuelsign fuel_station unit=gallon word=Gas regular=3.19 spread=0.30 step=0.20 grades=REGULAR|PLUS|PREMIUM name_face=ws_xenon_1 board_face=ws_xenon_2 prices_face=ws_xenon_3
 
 # forecourt <service> [depth=<m>] [width=<m>] [drive=<m>]
 #   A drive-in business (the service's spot is reached by car): a paved pad in front of

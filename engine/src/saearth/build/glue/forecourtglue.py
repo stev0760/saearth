@@ -43,6 +43,10 @@ def sites(map_entry, table, buildings, road_graph, spray_placed):
     if not wanted:
         return [], []
     found, _ = services.picks(map_entry, wanted)
+    # Every mapped fuel station, picked or not, gets its forecourt (docs/spikes/75).
+    from saearth.build.glue import fuelglue
+
+    found = fuelglue.with_stations(found, map_entry, wanted)
     garages = {g.pick_id: g for g in spray_placed}
     finder = DoorFinder(list(buildings), road_graph)
     out = []
@@ -162,6 +166,17 @@ def keep_edges(courts, fuel=(), margin=0.5):
                 )
             )
     for s in fuel:
+        sign = getattr(s, "sign", None)
+        if sign is not None:
+            # The pole sign by the road (docs/spikes/75): its two legs and the board.
+            _m, sx, sy, sh = sign
+            r = math.radians(sh)
+            dx, dy = 4.0 * math.cos(r), 4.0 * math.sin(r)
+            out.append(
+                gair._keep_edge(
+                    f"sign:{s.pick_id}", "forecourt", ((sx - dx, sy - dy), (sx + dx, sy + dy)), 3.0
+                )
+            )
         for k, (px, py, _h) in enumerate(s.pumps):
             out.append(
                 gair._keep_edge(
@@ -214,6 +229,9 @@ def obstacles(courts, fuel=(), step_m=2.5):
     for s in fuel:
         for px, py, _h in s.pumps:
             out.append((float(px), float(py), 2.0))
+        sign = getattr(s, "sign", None)
+        if sign is not None:
+            out.append((float(sign[1]), float(sign[2]), 4.5))
     return out
 
 

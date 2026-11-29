@@ -50,6 +50,11 @@ def add_front_only(  # type: ignore[no-untyped-def]
     added: tuple[Any, ...] = ()
     if enabled:
         picked = {p.id for sel in state.selection.services for p in sel.picks}
+        # Mapped fuel stations that are not picks are built as stations by the business
+        # stage, with every candidate of the station (docs/spikes/75).
+        from saearth.build.glue import fuelglue
+
+        picked |= {m for s in fuelglue.stations(map_entry)[0] for m in s.members}
         res = front_only_sites(
             list(state.labels),
             state.candidates,

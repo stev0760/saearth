@@ -47,6 +47,7 @@ from saearth.build.glue import (
     farland,
     farmglue,
     forest,
+    fuelglue,
     groundcover,
     kitglue,
     lodtex,
@@ -1111,6 +1112,12 @@ def _world(
             forecourts=forecourts,
             on_carriage=fcglue.on_carriage_of(road_meshes)[0],
             keep=fcglue.walk_test(scape),
+            layouts=fuelglue.layouts(
+                biz_plan,
+                install,
+                standin_cat,
+                [m for r in typing.preset.standins if r.cls == "canopy" for m in r.models],
+            ),
         )
         fuel_planned = True
     # The map edge (docs/spikes/34): crossings, guards and the keep-outs.
@@ -2193,6 +2200,7 @@ def _world(
         ide_lines += extra_ide
     fuel_insts = []
     fuel_note = "no fuel canopies"
+    fuel_findings: tuple[str, ...] = ()
     if biz_plan is not None and standin_cat is not None:
         # Fuel canopies and pumps on the fuel picks' forecourts (docs/spikes/26); planned
         # with the forecourts when there are any (docs/spikes/30), written here.
@@ -2206,8 +2214,15 @@ def _world(
                 canopy_models=[
                     m for r in typing.preset.standins if r.cls == "canopy" for m in r.models
                 ],
+                layouts=fuelglue.layouts(
+                    biz_plan,
+                    install,
+                    standin_cat,
+                    [m for r in typing.preset.standins if r.cls == "canopy" for m in r.models],
+                ),
             )
         fuel_note = biz_plan.fuel_note
+        fuel_findings = tuple(biz_plan.fuel_findings)
 
         def fuel_ground(x, y):
             o = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
@@ -2222,8 +2237,11 @@ def _world(
             FIRST_ID + 2 * tile_count + 60,
             fuel_ground,
             datum,
+            standin_floors=standin_floors,
+            named_signs=opts.fuel_sign_names,
         )
         ide_lines += fuel_ide
+        fuel_note += "; " + getattr(biz_plan, "sign_write_note", "")
     spray_insts, spray_boxes = [], []
     if spray_placed:
         spray_ide, spray_insts, spray_boxes = services.write_spray_models(
@@ -2543,6 +2561,7 @@ def _finish(  # type: ignore[no-untyped-def]
     forecourts=None,
     frame=None,
     fuel_note=None,
+    fuel_findings=None,
     garage_pre=None,
     graded=None,
     graph_before_clean=None,
@@ -3249,6 +3268,8 @@ def _finish(  # type: ignore[no-untyped-def]
     stage_notes += [("parked", n) for n in (parking_plan.notes if parking_plan else ())]
     stage_notes += [("models", n) for n in limit_findings]
     stage_notes += [("shops", n) for n in shop_notes if "roof on posts" in n and "left out" in n]
+    # Every mapped fuel station not built with a canopy and pumps (docs/spikes/75).
+    stage_notes += [("fuel", n) for n in (fuel_findings or ())]
     if restarts is not None:
         # No hospital or police station in the map data: say how the respawn was placed.
         stage_notes += [

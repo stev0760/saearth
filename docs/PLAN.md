@@ -128,7 +128,10 @@ To do:
   saved and restarted. Cause unknown: the stock game, the mod, or the build running at
   the same time. Looked at while it happened: the machine had 15.6 of 32 GB free, the
   build used one of 24 cores and 3.4 GB, the game about 780 MB; the runtime log shows
-  no fault and no limit reached. To find out: does it happen with no build running;
+  no fault and no limit reached. The owner had also just updated DXVK (the graphics
+  layer in his game copy), so that is a suspect too; the earlier frame-rate figures
+  were measured on the older one. To find out: does it happen with no build running;
+  does it happen with the previous DXVK;
   and make the runtime log write, every few minutes and in each F8 report, the game's
   streaming memory in use, the pool counts and the free address space, so a slow leak
   or a filling pool shows in the numbers.

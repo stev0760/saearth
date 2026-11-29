@@ -219,6 +219,10 @@ class StoryInputs:
     blockers: Any = None
     """Building footprints (``saearth.generate.story_reach.Blockers``) every point the
     player must reach is kept out of, or None (no check)."""
+    # ECONOMY (docs/spikes/72; owned by the economy work, saearth.generate.economy):
+    house_prices: tuple[int, ...] = ()
+    """The map's buyable safe-house prices; rewards are scaled to them
+    (``economy.fit_rewards``). Empty: the house rules' base prices stand in."""
     shops: tuple[Mapping[str, Any], ...] = ()
     """Shops an errand may use: ``service``, ``pick`` (the spot's id), ``x``, ``y``;
     only kinds the build makes doors for (docs/spikes/73)."""
@@ -1281,6 +1285,13 @@ def generate_story(
     names = {t["id"] for t in order}
     for name in sorted(names - set(used_templates)):
         result.notes.append(f"template {name}: not used on this map")
+    # ECONOMY (docs/spikes/72; owned by the economy work, saearth.generate.economy):
+    # one factor per story scales every reward to the map's house prices.
+    from saearth.generate import economy
+
+    prices = inputs.house_prices or economy.rule_prices()
+    scale = economy.fit_rewards(result.missions, [c["id"] for c in result.chain], size, prices)
+    result.notes.append(f"rewards times {scale:.2f}, from {len(prices)} house prices")
     return result
 
 

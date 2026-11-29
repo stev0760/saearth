@@ -310,6 +310,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_clear.add_argument("spot_id")
     p_clear.set_defaults(handler=_pickups_call("clear_pickup_choice"))
 
+    money = commands.add_parser("economy", help="a map's money: rewards, income, paid work")
+    mo_commands = money.add_subparsers(title="economy commands", metavar="<action>", required=True)
+    mo_show = mo_commands.add_parser("show", help="what the map pays, by rule from its houses")
+    mo_show.add_argument("map_id")
+    mo_show.set_defaults(handler=_call("get_economy", ("map_id",)))
+    mo_work = mo_commands.add_parser("work", help="make the job board's repeatable paid jobs")
+    mo_work.add_argument("map_id")
+    mo_work.add_argument("--count", type=int, help="work variants (1 to 32)")
+    mo_work.set_defaults(handler=_call("generate_work", ("map_id", "count")))
     weather = commands.add_parser("weather", help="weather profiles and a map's weather mix")
     we_commands = weather.add_subparsers(
         title="weather commands", metavar="<action>", required=True

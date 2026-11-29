@@ -29,6 +29,7 @@ service barber             label="Barber"                  stock=6  min=1 max=3 
 service tattoo             label="Tattoo parlour"          stock=4  min=1 max=2  spacing=1000 entry=door
 service bar_club           label="Bar or club"             stock=8  min=1 max=4  spacing=500  entry=door     note="pool, arcade machines, dancing"
 service casino             label="Casino"                  stock=5  min=0 max=2  spacing=1500 entry=door     note="substitutes are gambling places only: a town without one gets no casino"
+service betting_shop       label="Betting shop (horse races)" stock=4 min=1 max=2 spacing=1500 entry=door fill=real note="the stock horse-race betting; a bookmaker where the map has one, else a bar or a casino"
 service twenty_four_seven  label="24/7 store"              stock=12 min=1 max=6  spacing=600  entry=door
 service fuel_station       label="Fuel station"            stock=20 min=1 max=8  spacing=600  entry=area     note="scenery in the stock game: pumps that can explode"
 service driving_school     label="Driving school"          stock=1  min=1 max=1  spacing=0    entry=door
@@ -259,6 +260,23 @@ rule casino real       0.90 overture:taxonomy=casino
 rule casino real       0.70 amenity=gambling
 rule casino substitute 0.45 leisure=adult_gaming_centre
 rule casino substitute 0.40 overture:taxonomy=bingo_hall
+
+# betting shop (docs/spikes/72): a bookmaker or betting office first, then gambling
+# places, then a bar or pub (a sports bar first), as the stock game puts its betting
+# shops on ordinary shopping streets
+rule betting_shop real       1.00 shop=bookmaker
+rule betting_shop real       0.90 overture:taxonomy=betting_center
+rule betting_shop real       0.85 overture:taxonomy=off_track_betting
+rule betting_shop real       0.75 shop=lottery
+rule betting_shop real       0.70 amenity=gambling
+rule betting_shop substitute 0.55 leisure=adult_gaming_centre
+rule betting_shop substitute 0.50 amenity=casino
+rule betting_shop substitute 0.50 overture:taxonomy=casino
+rule betting_shop substitute 0.45 overture:taxonomy=sports_bar
+rule betting_shop substitute 0.40 amenity=pub
+rule betting_shop substitute 0.40 amenity=bar
+rule betting_shop substitute 0.35 overture:taxonomy=pub
+rule betting_shop substitute 0.35 overture:taxonomy=bar
 
 # 24/7
 rule twenty_four_seven real       1.00 shop=convenience

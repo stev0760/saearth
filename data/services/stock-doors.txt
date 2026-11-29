@@ -49,11 +49,15 @@ door barber             BARBERS sprite=7
 door tattoo             TATTOO  sprite=39
 door gym                GYM1    sprite=54
 door twenty_four_seven  X7_11S
+# The stock betting shop (Inside Track): one interior, GENOTB, with two betting machines
+# placed by the user's own interior files (docs/spikes/72). No stock radar icon exists
+# for it; 25 is the stock casino icon.
+door betting_shop       GENOTB  sprite=25
 
 garage pay_n_spray 5 sprite=63 stock=CEspray models=sw_SHED02,ce_spray,CE_spraydoor1 door=CE_spraydoor1
 
 # The unmodified 1.0 script: stock streamed scripts start these by number.
-expect streamed=79 models=389 globals=43800 scripts=29:FOODBRAINS,36:SHOPKEEPER,37:CUSTOMER_PANIC,38:BAR_STAFF,39:BOUNCER,60:AMMU,65:JUNKFUD
+expect streamed=79 models=389 globals=43800 scripts=6:OTB_SCRIPT,29:FOODBRAINS,30:OTB_AMBIENCE,36:SHOPKEEPER,37:CUSTOMER_PANIC,38:BAR_STAFF,39:BOUNCER,40:OTB_STAFF,43:OTBWTCH,44:OTBSLP,45:OTBTILL,60:AMMU,65:JUNKFUD
 
 shop AMMUN1,AMMUN2,AMMUN3,AMMUN4,AMMUN5 stream=AMMU start=AMMU
 shop FDBURG  stream=JUNKFUD,FOODBRAINS,SHOPKEEPER,CUSTOMER_PANIC start=JUNKFUD,FOODBRAINS(2) anims=FOOD,INT_SHOP models=WFYBURG,BURGERHIGH,CJ_BURG_1,CJ_BURG_2
@@ -65,6 +69,11 @@ shop TATTOO,TATTO2,TATTO3 stream=TATTOO start=TATTOO
 # The wardrobe: every stock house room has a closet door named CHANGER into the shared
 # changing room (area 14); the way back is named CHANGER too, hence area=14.
 shop CHANGER stream=WARDROBE start=WARDROBE area=14 load=0
+# The betting shop, as the stock interior manager runs it: the staff, the customers'
+# panic and the room's ambience streamed, the ambience started (it starts the staff),
+# the two stock customer peds loaded. The machines' own script and the betting screen
+# come from our script (saearth.scm.economy). Not a shop section.
+shop GENOTB stream=OTB_STAFF,CUSTOMER_PANIC,OTB_AMBIENCE start=OTB_AMBIENCE anims=OTB,INT_SHOP models=VBFYCRP,VWFYCRP load=0
 
 # Ammu-Nation weapon tiers: the stock gun shop offers more weapons as the story
 # advances, read from story-progress variables. With all of them at 0 (a new game) it

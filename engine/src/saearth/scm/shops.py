@@ -42,6 +42,7 @@ __all__ = [
     "G_LOADED_SHOP",
     "G_SHOP_CLOSED",
     "G_SHOP_RUNNING",
+    "G_WANTED_AT_ENTRY",
     "Blip",
     "ShopEntry",
     "ShopTable",
@@ -62,6 +63,9 @@ G_DOOR_NAME = 5008
 G_DECISION_CUSTOMERS = 5024
 G_DECISION_STAFF = 5028
 """Decision makers the customer and staff scripts give their peds."""
+G_WANTED_AT_ENTRY = 5036
+"""The wanted level the player came in with (stock: the interior manager stores it on
+arrival); the betting shop's staff panic when it rises (docs/spikes/72)."""
 G_SHOP_RUNNING = 5044
 """1 while the watcher has scripts running for the current interior."""
 DECISION_MAKER_TEMPLATE = 65543

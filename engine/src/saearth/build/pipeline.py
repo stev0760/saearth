@@ -3077,6 +3077,7 @@ def _finish(  # type: ignore[no-untyped-def]
     )
     # Side jobs lifted from the user's own main.scm (docs/spikes/56), off by default.
     mission_script = None
+    economy_script = None
     if opts.side_jobs:
         from saearth.build.glue import sidejobs
 
@@ -3098,6 +3099,22 @@ def _finish(  # type: ignore[no-untyped-def]
             story=sidejobs.story_context(map_entry, zone_plan, start, map_edits or (), shop_doors),
         )
         for line in job_notes:
+            log.note(line)
+        # Money without cheats (docs/spikes/72): income, the job board, betting.
+        from saearth.build.glue import economy as econglue
+
+        mission_script, economy_script, econ_notes = econglue.economy_parts(
+            opts.side_jobs,
+            mission_script,
+            house_script,
+            start,
+            work_doc=econglue.work_doc(map_entry),
+            ground=standing_ground,
+            half=coords.CORE_HALF_M - 50.0,
+            zone_plan=zone_plan,
+            betting_doors=sum(1 for d in shop_doors if d.marker == econglue.BETTING_MARKER),
+        )
+        for line in econ_notes:
             log.note(line)
         if mission_script is not None:
             sidejobs.write_text(out, mission_script, install)
@@ -3131,6 +3148,7 @@ def _finish(  # type: ignore[no-untyped-def]
         missions=mission_script,
         start_heading=start_pick.heading_deg,
         gang_zones=gang_zones,
+        economy=economy_script,
     )
     # The weather sequence and the save folder of this build (saearth-map.ini).
     build_id = housesglue.finish_settings(

@@ -108,15 +108,14 @@ def test_untried_shops_are_off_unless_the_map_asks() -> None:
 
 
 def test_story_rewards_are_scaled() -> None:
+    # The fixed money_scale is gone: a story's rewards follow the map's house prices
+    # (saearth.generate.economy, tests/test_economy.py); the base rule is scale 1.
     from saearth.generate import story as gs
 
     rules = gs._rules()
-    scale = rules["money_scale"]
-    assert scale >= 1
+    assert "money_scale" not in rules
     base = rules["money_base"] + rules["money_per_km"] * 2 + rules["money_per_mission_in_chain"]
-    assert gs._money(2000.0, 1) == int(
-        -(-base * scale // rules["money_step"]) * rules["money_step"]
-    )
+    assert gs._money(2000.0, 1) == int(-(-base // rules["money_step"]) * rules["money_step"])
 
 
 def test_starter_house_choice_is_kept_in_the_recipe(tmp_path: Path) -> None:

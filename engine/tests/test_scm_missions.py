@@ -542,7 +542,7 @@ def test_every_job_lifts_from_the_users_script(sa_install: Path) -> None:
     entries = [lift.lift_job(data, spec, map_data=MAP_DATA) for spec in lift.JOBS.values()]
     script = missions.MissionScript(tuple(entries))
     script.validate()
-    assert script.progress_total() == len(lift.JOBS)
+    assert script.progress_total() == sum(s.progress for s in lift.JOBS.values())
     built = build_minimal_scm(START, missions=script)
     table = parse_missions(built)
     assert len(table.offsets) == len(lift.JOBS)

@@ -28,6 +28,7 @@ _GROUPS = (
     ("Buildings, roads, signs and props", ("mapedits", "polish")),
     ("Story, contacts and missions", ("story", "storygen", "storyplaces")),
     ("Gang districts", ("gangs",)),
+    ("Money: rewards, income and paid work", ("economy",)),
     ("Weather", ("weather",)),
     ("Places the build flagged", ("findings",)),
     ("Build, install and switch maps", ("build",)),

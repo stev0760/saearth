@@ -158,7 +158,13 @@ passed and puts it up when the missions it waits for are passed."""
 LAYOUT_MAGIC = 0x4D45_4153  # "SAEM" in memory order
 LAYOUT_VERSION = 4
 
-JOB_NUMBERS: dict[str, int] = {"firefighter": 1, "vigilante": 2, "paramedic": 3, "taxi": 4}
+JOB_NUMBERS: dict[str, int] = {
+    "firefighter": 1,
+    "vigilante": 2,
+    "paramedic": 3,
+    "taxi": 4,
+    "betting": 5,  # the stock horse-race betting (docs/spikes/72, saearth.scm.economy)
+}
 """Stable registry numbers of the side jobs (never reuse or renumber one: the plugin,
 saves and later co-op code know a job by it). Our own generated missions will take
 numbers from 64 up, by stable mission id."""

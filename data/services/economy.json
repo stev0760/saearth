@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "about": "Money without cheats (docs/spikes/72-economy-and-betting.md): what a story pays, what the player's holdings pay, and the repeatable paid jobs, all by rule from the map's own safe-house prices. Prices are the last build's houses (safehouses.json), the free starter left out; before a first build, the base prices of the house rules (safe-houses.txt) stand in. A quantile picks a price from the sorted list: 0 the cheapest, 0.5 the middle one, 1 the dearest.",
+  "rewards": {
+    "about": "Mission rewards keep their shape from the story rule (distance, place in the chain, the template's extra) and are multiplied by one factor per story: the smallest that meets every target of the story's size. A target says: once this share of the story's missions is passed, the rewards so far buy the houses at these quantiles, one each. Medium: the cheapest house about a third of the way in, then a mid-priced one as well by the end. The factor stays between min_scale and max_scale; rewards round up to money_step.",
+    "targets": {
+      "short": [
+        {
+          "at": 1.0,
+          "buys": [
+            0.0
+          ]
+        }
+      ],
+      "medium": [
+        {
+          "at": 0.34,
+          "buys": [
+            0.0
+          ]
+        },
+        {
+          "at": 1.0,
+          "buys": [
+            0.0,
+            0.5
+          ]
+        }
+      ],
+      "long": [
+        {
+          "at": 0.25,
+          "buys": [
+            0.0
+          ]
+        },
+        {
+          "at": 0.6,
+          "buys": [
+            0.0,
+            0.5
+          ]
+        },
+        {
+          "at": 1.0,
+          "buys": [
+            0.0,
+            0.5,
+            0.75
+          ]
+        }
+      ]
+    },
+    "min_scale": 1.0,
+    "max_scale": 25.0,
+    "money_step": 50
+  },
+  "income": {
+    "about": "Payouts as the stock game pays its assets: a cash pickup that fills while the player is away (CREATE_PROTECTION_PICKUP; a game day is 24 real minutes) up to a limit, taken by walking into it. Each owned safe house but the free starter gets one beside its door when it is bought, paying house_share of its price per game day, its limit house_limit_days of that. The held districts pay into one pickup at the starter house, as the stock game pays for its territory at the player's home: the rate follows the share of gang territory the player's gang holds (stock: GET_TERRITORY_UNDER_CONTROL_PERCENTAGE, checked every 20 s), district_full_share of the cheapest house per game day at all of it, the limit district_limit_days of that. Money per day is a 16-bit number in the game: at most 65,535.",
+    "house_share": 0.04,
+    "house_limit_days": 1.0,
+    "district_full_share": 0.25,
+    "district_limit_days": 2.0,
+    "round": 10
+  },
+  "work": {
+    "about": "Repeatable paid jobs at the job board (saearth.generate.work): count variants drawn from these story templates (no takeover: it would change the territory), each starting at the board, one chosen at random by the game each time. Pay: the variants keep the story rule's proportions and pay on average pay_share of the cheapest house. The board's radar icon is the stock sprite number given; radius is its marker's size in metres.",
+    "count": 12,
+    "templates": [
+      "delivery",
+      "heat",
+      "chase",
+      "race",
+      "dealing",
+      "defend"
+    ],
+    "pay_share": 0.05,
+    "sprite": 52,
+    "radius": 1.5
+  }
+}

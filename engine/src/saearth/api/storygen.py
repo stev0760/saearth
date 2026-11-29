@@ -123,6 +123,15 @@ def _blockers(library: Library, entry: MapEntry, edits: list[Any]) -> tuple[Any,
     return write_blockers(entry, inputs.buildings), None
 
 
+def _house_prices(entry: MapEntry) -> tuple[int, ...]:
+    """ECONOMY (docs/spikes/72): the buyable prices of the last build's safe houses
+    (empty before a first build: the house rules then stand in)."""
+    from saearth.build import runner
+    from saearth.generate import economy
+
+    return economy.prices_from_file(runner.out_dir(entry) / "safehouses.json")
+
+
 STORY_SETTING = "story"
 """The recipe setting that keeps the story number: ``{"number": n}``."""
 
@@ -220,6 +229,8 @@ def _inputs(
         start=origin,
         half=_half(entry),
         blockers=blockers,
+        # ECONOMY (docs/spikes/72): rewards follow the last build's house prices.
+        house_prices=_house_prices(entry),
         shops=shops,
         city=entry.recipe.name,
         number=number,

@@ -128,6 +128,10 @@ class JobSpec:
     """Model-table entries the block names (taxi: entry 135); the map must carry them."""
     patch: str | None = None
     """Name of the map-data patch (``saearth.scm.jobpatch.PATCHES``)."""
+    launch: str = "vehicle"
+    """How the job starts: ``vehicle`` (the launcher's vehicle trigger) or ``request``
+    (a stock object script asks for it through a global, which our own watcher answers:
+    the betting machine, ``saearth.scm.economy``)."""
 
     def global_map(self) -> dict[int, int]:
         out = {k: SHARED_GLOBALS[k] for k in self.shared}
@@ -145,7 +149,9 @@ class JobSpec:
         (the kept ones, the player and the mission flag, may or may not appear)."""
         return {(k, 4) for k in self.shared} | set(self.private)
 
-    def trigger(self) -> _m.VehicleTrigger:
+    def trigger(self) -> _m.VehicleTrigger | None:
+        if self.launch != "vehicle":
+            return None
         gmap = self.global_map()
         return _m.VehicleTrigger(
             title_key=self.title_key,
@@ -236,6 +242,24 @@ JOBS: dict[str, JobSpec] = {
         model_table=136,
         patch="destinations",
     ),
+    # The stock horse-race betting screen (Inside Track). The betting machine's own
+    # streamed script (OTB_SCRIPT, on model-table entry 6) asks for it by setting
+    # global 2832 to 4; our watcher launches this block (docs/spikes/72). Its only
+    # state of the stock script's is the current language (616), read for the text
+    # scale; our watcher writes it into the slot before each launch.
+    "betting": JobSpec(
+        name="betting",
+        script_name="OTB",
+        stock_index=7,
+        size=14_474,
+        fingerprint="9bd61782e2897247",
+        title_key="",
+        help_key="",
+        private=_words(616),
+        shared=frozenset({64, 276, 280, 284}),
+        progress=0,
+        launch="request",
+    ),
 }
 
 
@@ -318,7 +342,10 @@ def _find_block(data: bytes, spec: JobSpec) -> tuple[int, int]:
         raise LiftError(f"header check: {header.global_space} bytes of globals, not {GLOBAL_SPACE}")
     if table.exclusive != 0:
         raise LiftError("header check: the script has exclusive missions")
-    needle = struct.pack("<H", OP_SCRIPT_NAME) + b"\x09" + spec.script_name.encode().ljust(8, b"\0")
+    # The name up to its first NUL: the stock compiler left other bytes after a short
+    # name (the betting block's "OTB"); the game reads only up to the NUL.
+    name = spec.script_name.encode()
+    needle = struct.pack("<H", OP_SCRIPT_NAME) + b"\x09" + name + (b"\0" if len(name) < 8 else b"")
     hits = []
     for k in range(len(table.offsets)):
         start, end = table.block(k)

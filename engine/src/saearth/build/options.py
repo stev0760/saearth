@@ -48,6 +48,8 @@ TESTED_SHOPS = (
 """The stock shops whose doors were tried in game (docs/spikes/20-shop-doors.md)."""
 
 UNTRIED_SHOPS = ("barber", "clothes_shop")
+BETTING_SHOP = "betting_shop"
+"""The betting shop's door, made when the ``betting`` side job is on (docs/spikes/72)."""
 """Stock shops whose doors, scripts and radar icons are ready but which the unattended
 test could not prove: their menus opened, the injected keys did not work them, and the
 player's controls stayed off (docs/spikes/20-shop-doors.md). Off unless the map's
@@ -282,6 +284,9 @@ class BuildOptions(BaseModel):
         shop_list = base.shops
         if _flag(s, "untried_shops", False):
             shop_list = ",".join([*base.shops.split(","), *UNTRIED_SHOPS])
+        if "betting" in _side_jobs(s).split(","):
+            # The stock horse-race betting needs its shop's door (docs/spikes/72).
+            shop_list = ",".join([*shop_list.split(","), BETTING_SHOP])
         update: dict[str, Any] = {
             "ring_km": float(ring_km),
             "far_clip": float(far),

@@ -24,12 +24,24 @@ __all__ = [
 ]
 
 FXT_PATH = "text/saearth_script.fxt"
-SIDE_JOBS = ("firefighter", "vigilante", "paramedic", "taxi", "missions", "gangs")
+SIDE_JOBS = (
+    "firefighter",
+    "vigilante",
+    "paramedic",
+    "taxi",
+    "missions",
+    "gangs",
+    "income",
+    "work",
+    "betting",
+)
 """Values the switch accepts (``--side-jobs firefighter,vigilante,paramedic,taxi``);
 ``missions`` compiles the map's own mission documents (``saearth.scm.storymissions``)
 and implies ``gangs``: gang territory by rule and hand edits (``saearth.generate.gangs``)
-set in the zone info at a new game."""
-LIFTED = ("firefighter", "vigilante", "paramedic", "taxi")
+set in the zone info at a new game. ``income``, ``work`` and ``betting`` are the money
+parts (``saearth.build.glue.economy``, docs/spikes/72): cash pickups at owned houses and
+for held districts, the job board's repeatable paid jobs, the stock horse-race betting."""
+LIFTED = ("firefighter", "vigilante", "paramedic", "taxi", "betting")
 NO_TAXI_STOP = frozenset({"motorway", "motorway_link", "trunk", "trunk_link"})
 STREET_REACH_M = 80.0
 """How far from a hospital or a place its street stop may be."""

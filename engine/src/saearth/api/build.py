@@ -368,6 +368,9 @@ def _build_locked(ctx: EngineContext, entry: MapEntry, full: bool = False) -> di
             detail=json.dumps([i["id"] for i in open_items]),
         )
     story_note = _story_for_build(ctx, entry)
+    work_note = _work_for_build(ctx, entry)  # paid work (docs/spikes/72)
+    if work_note:
+        story_note = f"{story_note} {work_note}".strip()
     expect, source = buildtrack.expected(ctx.library.root, entry.map_id)
     tracker = buildtrack.Tracker(entry.map_id, ctx.progress, expect, source)
 
@@ -504,6 +507,24 @@ def _story_for_build(ctx: EngineContext, entry: MapEntry) -> str:
         f"Missions were switched on and this map had none, so a medium story of {count} "
         "missions was made for this build."
     )
+
+
+def _work_for_build(ctx: EngineContext, entry: MapEntry) -> str:
+    """Paid work is switched on and the map has no work variants: make them first
+    (``generate_work``, docs/spikes/72). Returns what was done, in words, or ""."""
+    jobs = {v for v in str(entry.recipe.settings.get("side_jobs", "")).split(",") if v}
+    if "work" not in jobs:
+        return ""
+    from saearth.api import economy
+
+    if economy.load_work(entry) is not None:
+        return ""
+    try:
+        made = economy.generate_work(ctx, entry.map_id)
+    except EngineError as exc:
+        return f"Paid work is switched on, but no work could be made: {exc}"
+    count = len(made.get("jobs", []))
+    return f"Paid work was switched on, so {count} jobs were made for the job board."
 
 
 STAGE_SWITCHES = {

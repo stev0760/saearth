@@ -28,6 +28,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from saearth.scm import economy as _economy
 from saearth.scm import houses as _houses
 from saearth.scm import layout as _layout
 from saearth.scm import missions as _missions
@@ -56,6 +57,7 @@ OP_DO_FADE = 0x016A
 OP_ADD_HOSPITAL_RESTART = 0x016C
 OP_ADD_POLICE_RESTART = 0x016D
 OP_SET_PLAYER_CONTROL = 0x01B4
+OP_STORE_WANTED_LEVEL = 0x01C0
 OP_FORCE_WEATHER_NOW = 0x01B6
 OP_RELEASE_WEATHER = 0x01B7
 OP_SET_WEATHER_TO_APPROPRIATE_TYPE_NOW = 0x0915
@@ -443,6 +445,7 @@ def _emit_shop_watcher(asm: Assembler, table: _shops.ShopTable) -> None:
     asm.op(OP_GET_NAME_OF_ENTRY_EXIT_CHAR_USED, Global(PLAYER_ACTOR), door)
     _if(asm, [(NOT | OP_IS_VAR_TEXT_LABEL16_EMPTY, (door,))], "sw_loop")
     asm.op(OP_SET_VAR_INT_TO_VAR_INT, entered, area)
+    asm.op(OP_STORE_WANTED_LEVEL, Global(PLAYER_CHAR), Global(s.G_WANTED_AT_ENTRY))
     asm.op(OP_GET_LOADED_SHOP, loaded_shop)
     asm.op(OP_SET_VAR_INT, Global(s.G_SHOP_CLOSED), 0)
     asm.op(OP_SET_VAR_INT, Global(s.G_SHOP_RUNNING), 0)
@@ -775,6 +778,7 @@ def main_code(
     missions: _missions.MissionScript | None = None,
     start_heading: float | None = None,
     gang_zones: Sequence[tuple[str, int, int]] | None = None,
+    economy: _economy.EconomyScript | None = None,
 ) -> Assembler:
     x, y, z = (float(value) for value in start)
     hospital_points = _restart_points(hospitals, start, "hospital")
@@ -847,6 +851,11 @@ def main_code(
         # Safe houses for sale, the starter house owned (saearth.scm.houses).
         for opcode, hargs in houses.startup_ops():
             asm.op(opcode, *(_house_arg(a) for a in hargs))
+    if economy is not None:
+        # Income pickups, the job board's icon, the betting machine's script
+        # (saearth.scm.economy, docs/spikes/72).
+        for opcode, eargs in economy.startup_ops():
+            asm.op(opcode, *(_house_arg(a) for a in eargs))
     # asm.op(OP_REQUEST_COLLISION, x, y)
     # asm.op(OP_LOAD_SCENE, x, y, z)
     asm.op(OP_CREATE_PLAYER, 0, x, y, z, Global(PLAYER_CHAR))
@@ -880,6 +889,8 @@ def main_code(
         asm.op(OP_START_NEW_SCRIPT, Label("lj_start"), End())
         if missions.opening:
             asm.op(OP_START_NEW_SCRIPT, Label("op_start"), End())
+    if economy is not None and economy.needs_thread:
+        asm.op(OP_START_NEW_SCRIPT, Label("ec_start"), End())
     asm.label("idle")
     asm.op(OP_WAIT, 250)
     asm.op(OP_GOTO, Label("idle"))
@@ -889,6 +900,10 @@ def main_code(
         _emit_house_thread(asm, houses, on_mission_guard=missions is not None)
     if missions is not None and missions.entries:
         missions.emit_threads(asm)
+    if economy is not None and economy.needs_thread:
+        table = missions.ordered() if missions is not None else []
+        index = {e.number: k for k, e in enumerate(table)}
+        economy.emit_thread(asm, index.__getitem__)
     return asm
 
 
@@ -908,6 +923,7 @@ def build_minimal_scm(
     missions: _missions.MissionScript | None = None,
     start_heading: float | None = None,
     gang_zones: Sequence[tuple[str, int, int]] | None = None,
+    economy: _economy.EconomyScript | None = None,
 ) -> bytes:
     """The bytes of a main.scm that starts the player at `start` and does nothing else.
 
@@ -947,6 +963,16 @@ def build_minimal_scm(
         pickups.validate()
     if houses is not None:
         houses.validate()
+    if economy is not None:
+        economy.validate()
+        if (economy.work is not None or economy.betting_number is not None) and missions is None:
+            raise ValueError("the job board and betting need the mission groundwork")
+        numbers = {e.number for e in missions.entries} if missions is not None else set()
+        wanted = [j.number for j in (economy.work.jobs if economy.work else ())]
+        wanted += [economy.betting_number] if economy.betting_number is not None else []
+        if not set(wanted) <= numbers:
+            missing = sorted(set(wanted) - numbers)
+            raise ValueError(f"economy: missions {missing} are not in the table")
     if missions is not None:
         if not unlock_cities:
             # The jobs read stat 181; below 2 they keep to the stock city outlines.
@@ -956,6 +982,8 @@ def build_minimal_scm(
         for off in sorted({o for o, _ in (shops.global_ints if shops else ())}):
             if _layout.owner_of(off, reserved) is None:
                 reserved.append(_layout.Reservation(off, off + 4, "shops: stock setting"))
+        if economy is not None:
+            reserved += economy.reservations()
         _layout.check(reserved, GLOBAL_SPACE_SIZE)
     out = bytearray()
     out += _segment(0, ord("s"), bytes(GLOBAL_SPACE_SIZE))
@@ -980,6 +1008,7 @@ def build_minimal_scm(
         missions,
         start_heading,
         gang_zones,
+        economy,
     )
     blocks = missions.ordered() if missions is not None else []
     # The mission segment needs the size of the main part, which depends on what
@@ -1069,6 +1098,7 @@ def write_minimal_scm(
     missions: _missions.MissionScript | None = None,
     start_heading: float | None = None,
     gang_zones: Sequence[tuple[str, int, int]] | None = None,
+    economy: _economy.EconomyScript | None = None,
 ) -> None:
     Path(path).write_bytes(
         build_minimal_scm(
@@ -1087,6 +1117,7 @@ def write_minimal_scm(
             missions,
             start_heading,
             gang_zones,
+            economy,
         )
     )
 

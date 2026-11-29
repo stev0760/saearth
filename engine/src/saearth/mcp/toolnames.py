@@ -102,6 +102,8 @@ TOOL_NAMES = (
     "set_starter_house",
     "add_safe_house",
     "remove_safe_house",
+    "get_economy",
+    "generate_work",
 )
 """Left out on purpose, because they need the user's own say:
 

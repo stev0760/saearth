@@ -7,6 +7,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,12 @@ def test_lock_is_exclusive_between_processes_and_freed_when_one_dies(tmp_path: P
         proc.wait()
     assert path.exists()  # the file stays behind ...
     mine = FileLock(path)
+    # The OS drops the lock when the holder is gone, which is a moment after kill()
+    # returns: on Windows the environment's python.exe is a launcher, and the
+    # interpreter that held the lock is its child and dies just after it.
+    deadline = time.monotonic() + 15.0
+    while mine.held_elsewhere() and time.monotonic() < deadline:
+        time.sleep(0.05)
     assert not mine.held_elsewhere()
     assert mine.acquire()  # ... and does not block anyone
     mine.release()

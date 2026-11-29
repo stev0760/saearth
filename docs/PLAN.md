@@ -106,7 +106,8 @@ Left for the alpha, in the order proposed to the owner (he decides):
 6. Safe houses: their own layer on the map, adding one's own, city rooms in a city,
    more real garages.
 7. Story structure: contacts with letter icons and chains, the save named after the
-   last mission, the premise said in the opening.
+   last mission, the premise said in the opening. Built 2026-11-29 (docs/spikes/73):
+   see the end of "Story structure" below.
 8. Trees that are solid everywhere; the stock machines and food stands.
 
 ## Money without cheats: casinos and horse-race betting (owner, 2026-11-28; plan approved)
@@ -400,6 +401,36 @@ Hard to keep track of where one is in the story, for two reasons:
   remove it, make just this one again (another place, contact or kind), move it in the
   chain, and change its title, reward and time limit.
 
+Built 2026-11-29 (docs/spikes/73). Seen in game on a copy of Lock Haven: the first two
+opening boxes, a contact's icon and a Z for the second contact with its help box, the
+title and briefing, an errand at the map's Cluckin' Bell passed with the stock
+"MISSION PASSED!" and the reward set in the app. Not seen: "MISSION FAILED!" (the
+Wasted screen covered it), the last two opening boxes, the other mission kinds again.
+
+- Chains per contact: short 3 contacts x 2 missions, medium 4 x 3, long 6 x 4. A
+  contact's chain opens the next contact's when it has one mission left (a data
+  setting; "when it is done" and "after its first" are the other choices), so at most
+  two contacts have work at once. Every mission of a contact shows the contact's icon
+  (the table below); each later contact is introduced by a help box when their first
+  mission appears, and each contact's first mission opens with a few lines from them.
+- The premise: two of the opening's five help boxes and the first mission's lines,
+  with the map's own name ("Gangs have taken over Lock Haven. The Ballas hold most of
+  it. You and Grove Street are here to bring the place back to order.").
+- Each mission opens with its title in the stock story-mission style (bottom right)
+  and ends with the stock "MISSION PASSED!" and the reward, or "MISSION FAILED!".
+- Errands in the first contact's chain (short 1, medium 2, long 3): eat, a haircut,
+  clothes, a tattoo, at the map's own shops, only kinds the build makes doors for. By
+  default that is eating and a tattoo: barbers and clothes shops stay off until the
+  owner has tried them by hand.
+- Difficulty rises along the story by six rows of rules (timers, attackers and their
+  weapons, wanted stars, chase speed, drops), the same on every map; the first row is
+  already a little harder than before.
+- Control: a story number kept in the recipe and "Make a different story"; per
+  mission in the app and as engine functions (MCP and CLI): change the title, reward
+  and time limit, make it again (other place, kind or contact), move it earlier or
+  later, remove it. Changing missions no longer forces a full rebuild. The build panel
+  shows the note when a build made a story by itself.
+
 
 Icons for missions and contacts. The owner first chose letter icons drawn by the tool,
 then (same night) preferred generic stock icons for now, with letters only where there
@@ -438,6 +469,8 @@ turned it down because it reads as an Ammu-Nation and chose the red swirl.
 Contacts, when chains per contact are built: the stock letter where the contact's name
 starts with one of C, D, R, S, T, W, Z; otherwise the icon of the contact's first
 mission kind. Drawing new letters stays the later option if this is not enough.
+Built 2026-11-29 (docs/spikes/73): C 12 (pink), D 24, R 34, S 38 (white), T 42 (tan),
+W 46, Z 47; an errand without a contact shows its shop's stock icon.
 
 To check before building: the pause map's legend names each icon with the stock game's
 word for it, which may read oddly for a new use (the text can be replaced per map);

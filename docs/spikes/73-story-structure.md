@@ -2,9 +2,9 @@
 
 Running note (where the work is; newest first):
 
-- 2026-11-29: engine, data and app done and checked offline (first commit). Next: one
-  full build of the private Lock Haven copy from a frozen snapshot, then the unattended
-  proof run when `local/game-ok` exists (it did not at the start).
+- 2026-11-29: finished. Commits 578b97b, 2caaed4, b168692 and this write-up. Two
+  unattended game runs on a build of the private copy; the game copy put back (Lock
+  Haven installed and active, no spike folder, the files beside the exe as before).
 - 2026-11-29: started. Private library copy at `local/spikes/m73/library` (Lock Haven
   without its build folder; the cache and catalogue copied).
 
@@ -146,3 +146,85 @@ one icon per contact, introductions on later contacts' first missions only, the 
 passed text, the title style); the engine functions (number kept in the recipe, a
 different story, two remakes giving two missions and kept over a regeneration, a move).
 `test_story_generator.py` updated for the new chain rule and opening.
+
+## The Lock Haven chain (private copy, medium, story number 0)
+
+As built for the game runs (after two changes made in the app, marked). Contact, then
+the missions in order (number, kind, title), and the contact's icon:
+
+- **Vince Mendoza** at Castanea Fire Hall, icon 43 (no stock V: the red swirl of his
+  first mission, a heat job): 64 heat "Hot Property"; 65 errand, eat at the Cluckin'
+  Bell (retitled "Lunch Run", reward $750 in the app); 66 timed delivery "No Questions
+  Asked"; 67 errand, a tattoo "Ink"; 68 street race "Speed Trap".
+- **Zeke Ellery** at Club Hypnotica, icon 47 (Z), opens when Vince has one left: 69
+  chase "Tail Lights"; 70 takeover "Under New Management" (zone SZ00194); 71 dealing.
+- **Otis Vance** at Clinton Lanes, opens after 70: 72 defend (made again as a chase in
+  the app, so his icon is now 55, the car), 73 dealing "Door To Door", 74 heat "Five
+  Finger Discount".
+- **Quinn Dutton** at Rogers Gym, icon 53 (his first is a race), opens after 73: 75
+  race "Rush Hour", 76 chase "Unpaid Tab", 77 defend "Hold The Fort".
+
+No haircut or clothes errand: barbers and clothes shops are off by default (the skip
+list in the app says why). Rewards before the economy work's house-price factor: $3,500
+to $10,600 (the economy work's factor now scales them; its spike 72).
+
+## Builds
+
+- Full build of the private copy with the engine CLI from a frozen worktree of the
+  first commit (none of the other agents' uncommitted changes): 1,083 s, exit 0; all
+  14 missions compiled (both errands found their doors), the opening with 5 boxes
+  (`local/spikes/m73/build-a.*`).
+- In the app (browser mode, on the private copy): the story panel listed the chain by
+  contact; "Change" on mission 65 (title "Lunch Run", reward 750) and "Make again: other
+  kind" on mission 72 were each recorded as one edit. `check_build` then answered
+  `scripts`: the stored world stays valid after mission edits (before this work they
+  forced a full build). The script-only build took **44 s**.
+- Found and fixed in the app check: a remade first mission's introduction said "a
+  friend" instead of the contact before (b168692, with a test).
+
+## In game (seen, `tools/spikes/run_unattended.py`, muted)
+
+Runs `local/spikes/m73/story.shots.txt` (label m73-story) and `story2.shots.txt`
+(m73-story2), new game on the build above. No fault in either.
+
+- **Opening**: box 1 "You wake up in Castanea Township, Lock Haven. A minute ago this
+  was Los Santos. ..." and box 2 "Gangs have taken over Lock Haven. The Ballas hold most
+  of it. You and Grove Street are here to bring the place back to order." (`op_02`,
+  `op_07`); a stock "Respect - Lost" help came first and our box waited for it. Boxes
+  4 and 5 were not seen: after about two minutes without input the game's idle camera
+  took over and hid the HUD (a harness matter).
+- **Icons**: at the start one story contact point, sprite 43, at Vince's place; after
+  64 and 65 passed and 66, 67 set as passed, two: 43 (Vince, his last mission) and 47
+  (Zeke, a stock Z) at Club Hypnotica. The pause-map legend was not looked at.
+- **New contact**: the help box "New contact: Zeke Ellery at Club Hypnotica has work for
+  you. Look for their icon on the map." the moment his icon appeared (`new_contact`).
+- **Start**: walking into 64's marker: the title "hot property" at the bottom right in
+  the stock mission-title look, the contact standing beside the marker, and the briefing
+  lines one after another ("Vince Mendoza: So you are the guy who fell out of Los
+  Santos. This is Lock Haven. Do not ask how.", "... The Ballas and their friends run
+  the streets here now.").
+- **Failure**: the player killed during 64: the stock "MISSION FAILED!" was **not** seen; the Wasted screen and its
+  fade were up in both pictures. Not proven.
+- **Errand 65** (the app's title and reward): title "lunch run", the line "Vince Mendoza:
+  You look starved. Grab a bite at the Cluckin' Bell, my treat. Not really.", a blip at
+  (901.0, 218.2), the outside of the build's door (marker at 898.0, 218.6). Walked into
+  the door: area 9 (the stock Cluckin' Bell); the money set from 900 to 700 by the test
+  (the purchase itself not made: the unattended test cannot work the menus, spike 20);
+  left through the interior's own door: area 0, "MISSION PASSED! $750" in the stock look,
+  money 1,450, the passed flag set, the save name key `SAE1T00` (mission 65's title).
+  In the first run the test held the player 3 m above the marker and he never went in:
+  that run proves nothing about the errand.
+
+Not run in game this time: the other mission kinds with the new difficulty rows,
+moving a mission, a different story number, an errand left out for want of a door
+(tested offline only), the long and short sizes.
+
+## Left open
+
+- "MISSION FAILED!" in game (above).
+- The pause-map legend still names the icons with the stock words (Ryder, Sweet,
+  Zero...; the owner's call, unchanged).
+- Rewards are now set by the economy work's factor; an errand pays a full mission's
+  reward. The owner may want errands to pay less.
+- When the next contact opens (one mission left, when the contact before is done, or
+  after their first) is one line of data; the default is the agent's choice.

@@ -134,6 +134,9 @@ To do, in this order:
    shop or, where it has none, at a bar or a casino; its own radar icon.
 3. Then the casino: a door at the picked casino into a stock casino room, with the
    games that carried over cleanly. Games that do not are left out and said so.
+   The owner (2026-11-28): the betting shop first, and all of it controllable in the
+   app: where the betting shop and the casino are, switching each on or off for a map,
+   moving or removing them, the same way as the other services.
 4. Keep the stock limits (the largest bet grows with the gambling skill), so it is a
    way to earn, not a money tap; any change to that is the owner's call.
 

@@ -278,10 +278,13 @@ def set_build_switches(
     scenic ring's reach, 0 to 30), land_cover (woods from satellite land cover where the
     map data has none), farmland (fields, fences and hedges by rule), side_jobs (comma
     separated: firefighter, vigilante, paramedic, taxi, and missions for the map's own
-    mission documents; "" turns them off), untried_shops (barbers and clothes shops get
-    doors, their stock scripts and radar icons; ready but not proven in game: in the
-    unattended test their menus opened and could not be worked, so a person should try
-    one and say whether it can be left). Leave a switch out to keep it."""
+    mission documents, gangs for gang districts, income for cash pickups at owned houses
+    and for held districts, work for the job board's repeatable paid jobs, betting for
+    the stock horse-race betting shop; "" turns them off), untried_shops (barbers and
+    clothes shops get doors, their stock scripts and radar icons; ready but not proven
+    in game: in the unattended test their menus opened and could not be worked, so a
+    person should try one and say whether it can be left). Leave a switch out to keep
+    it."""
     entry = ctx.library.open_map(map_id)
     if forest is not None and forest not in FOREST_CHOICES:
         raise EngineError(INVALID_INPUT, f"forest must be one of {list(FOREST_CHOICES)}")

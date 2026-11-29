@@ -7,6 +7,7 @@
   import ErrorBox from "$lib/ErrorBox.svelte";
   import AssistantPanel from "$lib/AssistantPanel.svelte";
   import GangEditor from "$lib/GangEditor.svelte";
+  import MoneyPanel from "$lib/MoneyPanel.svelte";
   import StoryPanel from "$lib/StoryPanel.svelte";
   import NewMapWizard from "$lib/NewMapWizard.svelte";
   import Setup from "$lib/Setup.svelte";
@@ -511,6 +512,7 @@
             {/key}
             <GangEditor {engine} mapId={selected.map_id} />
             <StoryPanel {engine} mapId={selected.map_id} />
+            <MoneyPanel {engine} mapId={selected.map_id} />
             <p class="mcp-hint">
               An AI assistant can make these changes too, through MCP.
               <button class="linkish" onclick={() => (view = "assistant")}>How to connect one</button>

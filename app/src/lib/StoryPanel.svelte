@@ -128,10 +128,22 @@
     }
   }
 
+  // The money parts (income, work, betting) are switched in the money panel and kept
+  // as they are here (docs/spikes/72).
+  const MONEY = ["income", "work", "betting"];
+  async function withMoney(value: string): Promise<string> {
+    const now = await engine.call<{ side_jobs: string }>("set_build_switches", { map_id: mapId });
+    const kept = now.side_jobs.split(",").filter((v) => MONEY.includes(v));
+    return [value, ...kept].filter((v) => v).join(",");
+  }
+
   async function putInBuild() {
     // A story that was just made is meant to be played: put it in the next build.
     if (!inBuild) {
-      await engine.call("set_build_switches", { map_id: mapId, side_jobs: EVERYTHING });
+      await engine.call("set_build_switches", {
+        map_id: mapId,
+        side_jobs: await withMoney(EVERYTHING),
+      });
     }
   }
 
@@ -160,7 +172,7 @@
     try {
       const out = await engine.call<{ side_jobs: string }>("set_build_switches", {
         map_id: mapId,
-        side_jobs: on ? EVERYTHING : "",
+        side_jobs: await withMoney(on ? EVERYTHING : ""),
       });
       inBuild = out.side_jobs.split(",").includes("missions");
     } catch (e) {

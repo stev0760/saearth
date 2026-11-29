@@ -46,17 +46,30 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
                  road network (the game's own wandering driver); pass when the car is
                  wrecked or the driver is dead; fail when it gets escape_m away
     take_over_zone {"at": [x, y], "gang": "ballas" | "vagos", "strength": 5..100,
-                  "provokers": 3..6, "zone": <zone label, optional>}
-                 the stock gang war on the zone box at "at" (the label is filled in at
-                 build time from the map's zones): wars on, the war allowed in that zone
-                 only, a few of the gang's members there to provoke it; pass when the
+                  "provokers": 3..6, "provokers_at": [[x, y], ...] (optional, 3..6),
+                  "zone": <zone label, optional>}
+                 the stock gang war on ONE zone box: the box the map's zones show at
+                 "at" (the smallest box holding it; its label is filled in at build
+                 time). A blip leads the player there; only once the player is inside
+                 that box are wars switched on, the war held to that box, and a few of
+                 the gang's members put inside it to provoke the war (at "provokers_at",
+                 points inside the same box, else on road points around "at"); if they
+                 are all down and no war started, another group comes. Pass when the
                  zone is the player's as the game counts it; fail when the war ends
                  without that
 
 Weapons (stock weapon ids and models): fists, bat, knife, pistol, uzi, shotgun.
 
+Every person or car the script marks red (attackers, provokers, a driver's car) loses
+its marker when it dies, as the stock missions do, and every marker the mission made
+is taken off when it ends, passed or not. A passed mission names the save (the stock
+"last mission passed", shown in the load menu). The start blip's icon follows the
+template (``ICONS``).
+
 Positions are map metres (x east, y north, from the centre); a missing z is filled with
-the ground at build time (``ground``). ``compile_mission`` returns the block, our text
+the ground at build time (``ground``). ``validate_mission`` with ``blockers`` (the map's
+building footprints, ``saearth.generate.story_reach``) names every point the player must
+reach that lies inside a building. ``compile_mission`` returns the block, our text
 entries and plain-word problems; a dry run is the same call without writing anything.
 """
 
@@ -73,13 +86,18 @@ from saearth.scm import missions as m
 __all__ = [
     "COMPILED_OBJECTIVES",
     "FAIL_KINDS",
+    "ICONS",
     "LAYER",
     "MAX_OBJECTIVES",
     "OBJECTIVES",
     "Compiled",
+    "ZoneFinder",
     "compile_mission",
+    "contact_spot",
     "effective_missions",
     "first_number",
+    "icon_for",
+    "reach_points",
     "text_key",
     "validate_mission",
     "zone_finder",
@@ -114,6 +132,19 @@ WEAPONS: dict[str, tuple[int, int | None]] = {
 WAR_GANGS = {"ballas": (0, 7, (102, 103, 104)), "vagos": (2, 9, (108, 109, 110))}
 """The gangs a stock gang war can be fought against: (gang slot, ped type, ped models).
 Only kills of these two ped types provoke a war (gta-reversed AddKillToProvocation)."""
+ICONS: dict[str, int] = {
+    "delivery": 51,  # truck
+    "dealing": 52,  # dollar sign
+    "race": 53,  # checkered flag
+    "chase": 55,  # car (the impound icon)
+    "heat": 43,  # red swirl (the Triads icon)
+    "defend": 19,  # red flag (enemy attack)
+}
+"""The start blip's stock radar icon by template (decided by the owner, docs/PLAN.md
+"Icons for missions and contacts"); a takeover shows the gang man in the colour of the
+gang it is fought against (``TAKEOVER_ICONS``); anything else the question mark."""
+TAKEOVER_ICONS = {"ballas": 59, "vagos": 60}
+ICON_OTHER = 37
 ZONE_LABEL = re.compile(r"[A-Z0-9_]{1,7}")
 PLACEHOLDER_ZONE = "SAEZONE"
 PED_TYPE_MISSION1 = 24
@@ -196,11 +227,14 @@ OP_SET_GANG_WARS_TRAINING_MISSION = 0x08AC
 OP_SET_ZONE_FOR_GANG_WARS_TRAINING = 0x08B3
 OP_SET_SPECIFIC_ZONE_TO_TRIGGER_GANG_WAR = 0x090C
 OP_CLEAR_SPECIFIC_ZONES_TO_TRIGGER_GANG_WAR = 0x090D
+OP_REGISTER_MISSION_PASSED = 0x0318
 DRIVING_AVOID_CARS = 2
 BLIP_FRIEND = 2  # BLIP_COLOUR_BLUE, the stock friend colour (gta-reversed eBlipColour)
 NOT = 0x8000
 PICKUP_ONCE = 3
 WAIT_MS = 0
+REGROUP_MS = 8000
+"""A takeover's provokers all down and no war: another group after this long."""
 PRINT_MS = 6000
 
 
@@ -268,8 +302,11 @@ def validate_mission(
     contacts: frozenset[str] = frozenset(),
     missions_known: frozenset[str] = frozenset(),
     check_refs: bool = True,
+    blockers: Any = None,
 ) -> list[str]:
-    """Problems with a mission document, in plain words (empty: valid)."""
+    """Problems with a mission document, in plain words (empty: valid). ``blockers``
+    (``saearth.generate.story_reach.Blockers``, or anything with ``inside(x, y)``) adds a
+    problem for every point the player must reach that is inside a building."""
     problems: list[str] = []
     if not isinstance(doc, Mapping):
         return ["A mission is a JSON object."]
@@ -416,9 +453,57 @@ def validate_mission(
             z = ob.get("zone")
             if z is not None and (not isinstance(z, str) or not ZONE_LABEL.fullmatch(z)):
                 problems.append(f"{w} zone: a zone label of 1 to 7 of A-Z, 0-9 and _.")
+            pa = ob.get("provokers_at")
+            if pa is not None:
+                if not isinstance(pa, list) or not 3 <= len(pa) <= 6:
+                    problems.append(f"{w} provokers_at: a list of 3 to 6 points (or leave it out).")
+                else:
+                    for j, q in enumerate(pa, start=1):
+                        _point(q, f"{w} provokers_at {j}", half, problems)
     if isinstance(fail, list) and "vehicle_destroyed" in fail and not has_vehicle:
         problems.append("fail: vehicle_destroyed needs a destroy or chase objective's vehicle.")
+    if blockers is not None and not problems:
+        for where, (x, y) in reach_points(doc):
+            if blockers.inside(x, y) is not None:
+                problems.append(
+                    f"{where}: the point ({x:.1f}, {y:.1f}) is inside a building, where the "
+                    "player cannot reach it; move it outside, for example to the side of "
+                    "the building that faces the street."
+                )
     return problems
+
+
+def contact_spot(x: float, y: float, heading: float) -> tuple[float, float]:
+    """Where a mission's contact stands: ``CONTACT_STEP_M`` to the left of the way the
+    start faces."""
+    a = math.radians(float(heading) + 90.0)
+    return x - CONTACT_STEP_M * math.sin(a), y + CONTACT_STEP_M * math.cos(a)
+
+
+def reach_points(doc: Mapping[str, Any]) -> list[tuple[str, tuple[float, float]]]:
+    """Every point of a (valid) mission the player must reach or that the script puts a
+    person or car on: (where, (x, y)), in document order."""
+    out: list[tuple[str, tuple[float, float]]] = []
+
+    def xy(v: Sequence[Any]) -> tuple[float, float]:
+        return float(v[0]), float(v[1])
+
+    start = doc["start"]
+    sx, sy = xy(start["at"])
+    out.append(("start.at", (sx, sy)))
+    if doc.get("contact"):
+        out.append(
+            ("the contact beside the start", contact_spot(sx, sy, start.get("heading", 0) or 0))
+        )
+    for k, ob in enumerate(doc["objectives"], start=1):
+        w = f"objective {k}"
+        if "at" in ob:
+            out.append((f"{w} at", xy(ob["at"])))
+        if isinstance(ob.get("vehicle"), Mapping) and "at" in ob["vehicle"]:
+            out.append((f"{w} vehicle at", xy(ob["vehicle"]["at"])))
+        for j, q in enumerate(ob.get("provokers_at") or (), start=1):
+            out.append((f"{w} provokers_at {j}", xy(q)))
+    return out
 
 
 # ---- compiling ----------------------------------------------------------------------
@@ -456,16 +541,31 @@ def _start_trigger(
     x, y, z = _xyz(doc["start"]["at"], ground)
     after = tuple(sorted(doc.get("unlocks_after", ())))
     model = (contacts or {}).get(str(doc.get("contact") or ""))
+    sprite = icon_for(doc)
     if model is None:
-        return m.PlaceTrigger(title_key=title, x=x, y=y, z=z, after=after)
+        return m.PlaceTrigger(title_key=title, x=x, y=y, z=z, after=after, sprite=sprite)
     heading = float(doc["start"].get("heading", 0.0) or 0.0)
-    a = math.radians(heading + 90.0)
-    px, py = x - CONTACT_STEP_M * math.sin(a), y + CONTACT_STEP_M * math.cos(a)
+    px, py = contact_spot(x, y, heading)
     pz = float(ground(px, py)) if ground is not None and len(doc["start"]["at"]) < 3 else z
     ped = (round(px, 2), round(py, 2), round(pz, 2), (heading + 270.0) % 360.0)
     return m.PlaceTrigger(
-        title_key=title, x=x, y=y, z=z, after=after, ped_model=int(model), ped=ped
+        title_key=title, x=x, y=y, z=z, after=after, ped_model=int(model), ped=ped, sprite=sprite
     )
+
+
+def icon_for(doc: Mapping[str, Any]) -> int:
+    """The stock radar icon of a mission's start blip (``ICONS``)."""
+    template = str(doc.get("template", "custom"))
+    if template == "takeover":
+        gangs = [
+            str(ob.get("gang", "ballas"))
+            for ob in doc.get("objectives", ())
+            if isinstance(ob, Mapping) and ob.get("type") == "take_over_zone"
+        ]
+        if gangs and gangs[0] in TAKEOVER_ICONS:
+            return TAKEOVER_ICONS[gangs[0]]
+        return ICON_OTHER
+    return ICONS.get(template, ICON_OTHER)
 
 
 def effective_missions(
@@ -499,20 +599,30 @@ def effective_missions(
     return out
 
 
-def zone_finder(zones: Sequence[Any]) -> Callable[[float, float], str | None]:
+class ZoneFinder:
     """The zone label at a point: the smallest zone box holding it (then by id), or
-    None. ``zones`` are zone-plan boxes (``x1``, ``y1``, ``x2``, ``y2``, ``label``)."""
-    boxes = sorted(
-        zones, key=lambda z: ((z.x2 - z.x1) * (z.y2 - z.y1), str(getattr(z, "id", z.label)))
-    )
+    None, as the game shows zones. ``zones`` are zone-plan boxes (``x1``, ``y1``,
+    ``x2``, ``y2``, ``label``). ``box`` gives the label with that box's corners."""
 
-    def at(x: float, y: float) -> str | None:
-        for z in boxes:
+    def __init__(self, zones: Sequence[Any]) -> None:
+        self.boxes = sorted(
+            zones, key=lambda z: ((z.x2 - z.x1) * (z.y2 - z.y1), str(getattr(z, "id", z.label)))
+        )
+
+    def box(self, x: float, y: float) -> tuple[str, tuple[float, float, float, float]] | None:
+        for z in self.boxes:
             if z.x1 <= x <= z.x2 and z.y1 <= y <= z.y2:
-                return str(z.label)
+                return str(z.label), (float(z.x1), float(z.y1), float(z.x2), float(z.y2))
         return None
 
-    return at
+    def __call__(self, x: float, y: float) -> str | None:
+        found = self.box(x, y)
+        return found[0] if found else None
+
+
+def zone_finder(zones: Sequence[Any]) -> ZoneFinder:
+    """``ZoneFinder`` over the map's zone-plan boxes."""
+    return ZoneFinder(zones)
 
 
 def compile_mission(
@@ -551,14 +661,30 @@ def compile_mission(
         return Compiled(None, {}, tuple(problems))
     notes_extra: list[str] = []
     labels: dict[int, str] = {}
+    zone_boxes: dict[int, tuple[float, float, float, float] | None] = {}
+    box_at = getattr(zone_at, "box", None)
     for k, ob in enumerate(doc["objectives"], start=1):
         if ob["type"] != "take_over_zone":
             continue
         label = ob.get("zone")
+        ax, ay = float(ob["at"][0]), float(ob["at"][1])
+        found = box_at(ax, ay) if box_at is not None else None
+        zone_boxes[k] = found[1] if found is not None and label in (None, found[0]) else None
         if label is None and zone_at is not None:
-            label = zone_at(float(ob["at"][0]), float(ob["at"][1]))
+            label = zone_at(ax, ay)
             if label is None:
                 return Compiled(None, {}, (f"objective {k}: the map has no zone at {ob['at']}.",))
+            for j, q in enumerate(ob.get("provokers_at") or (), start=1):
+                if zone_at(float(q[0]), float(q[1])) != label:
+                    return Compiled(
+                        None,
+                        {},
+                        (
+                            f"objective {k} provokers_at {j}: the point is not in the zone "
+                            f"box at {ob['at']} ({label}); a takeover keeps its gang inside "
+                            "the one box it is fought over.",
+                        ),
+                    )
         if label is None:
             label = PLACEHOLDER_ZONE
             notes_extra.append(f"objective {k}: zone label left to the build")
@@ -579,9 +705,17 @@ def compile_mission(
     # Handles and scratch of the defend, chase and takeover objectives: locals from 40
     # (0..2+ blip, pickup and destroy cars; 28..30 the clock; 32/33 the timers).
     free = [40]
+    ticks = [0]
     chars: list[Any] = []
     made_cars: list[Any] = []
     guards: list[tuple[int, tuple[Any, ...]]] = []
+    marks: list[tuple[Any, Any]] = []
+    """(ped, blip) of every red-marked ped: the blip goes when the ped dies (checked in
+    every wait) and every one is taken off in the cleanup."""
+    every_blip: list[Any] = []
+    held_models: list[int] = []
+    """Models kept loaded for the whole objective (a group may come again)."""
+    """Every blip handle made for a ped or car, taken off in the cleanup."""
     is_war = bool(labels)
 
     def new_local() -> Any:
@@ -630,6 +764,41 @@ def compile_mission(
             asm.op(OP_TASK_KILL_CHAR_ON_FOOT, ped, target)
             chars.append(ped)
             out.append((ped, hb))
+            marks.append((ped, hb))
+            every_blip.append(hb)
+        return out
+
+    def unmark(peds: Sequence[tuple[Any, Any]]) -> None:
+        """Take the markers of these peds off now (an objective is over)."""
+        for ped, hb in peds:
+            asm.op(OP_REMOVE_BLIP, hb)
+            if (ped, hb) in marks:
+                marks.remove((ped, hb))
+
+    def peds_at(
+        points: Sequence[Sequence[float]],
+        ped_type: int,
+        models: Sequence[int],
+        weapon: str,
+        target: Any,
+    ) -> list[tuple[Any, Any]]:
+        """Peds at the given points (on the ground), armed, blipped and sent at
+        ``target`` with the game's own kill task."""
+        out = []
+        wtype, _ = WEAPONS[weapon]
+        for j, q in enumerate(points):
+            px, py, pz = _xyz(q, ground)
+            ped = new_local()
+            asm.op(OP_CREATE_CHAR, ped_type, int(models[j % len(models)]), px, py, pz, ped)
+            if wtype:
+                asm.op(OP_GIVE_WEAPON_TO_CHAR, ped, wtype, 9999)
+            hb = new_local()
+            asm.op(OP_ADD_BLIP_FOR_CHAR, ped, hb)
+            asm.op(OP_TASK_KILL_CHAR_ON_FOOT, ped, target)
+            chars.append(ped)
+            out.append((ped, hb))
+            marks.append((ped, hb))
+            every_blip.append(hb)
         return out
 
     if limit:
@@ -652,8 +821,16 @@ def compile_mission(
         m._if(asm, [(OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (left_ms, 0))], "timed_out")
 
     def tick(k: int) -> None:
-        """One wait of the objective loops, with the mission-wide fail checks."""
+        """One wait of the objective loops, with the mission-wide fail checks; a dead
+        marked ped loses its marker (a stale blip handle is ignored by the game:
+        handles carry a reuse counter, gta-reversed ``CRadar::GetActualBlipArrayIndex``)."""
         asm.op(OP_WAIT, WAIT_MS)
+        ticks[0] += 1
+        for j, (ped, hb) in enumerate(marks):
+            alive = f"o{k}_m{ticks[0]}_{j}"
+            m._if(asm, [(OP_IS_CHAR_DEAD, (ped,))], alive)
+            asm.op(OP_REMOVE_BLIP, hb)
+            asm.label(alive)
         if limit:
             time_check()
         if "vehicle_destroyed" in fails:
@@ -693,6 +870,7 @@ def compile_mission(
             hb = new_local()
             asm.op(OP_ADD_BLIP_FOR_CHAR, ped, hb)
             asm.op(OP_CHANGE_BLIP_COLOUR, hb, BLIP_FRIEND)
+            every_blip.append(hb)
             own.append((NOT | OP_IS_CHAR_DEAD, (ped,)))
             target = ped
         if car_model is not None:
@@ -730,8 +908,7 @@ def compile_mission(
             m._if(asm, [(OP_IS_CHAR_DEAD, (p,)) for p, _ in peds[c : c + 8]], loop)
         for g in own:
             guards.remove(g)
-        for _, hb in peds:
-            asm.op(OP_REMOVE_BLIP, hb)
+        unmark(peds)
         if not limit:
             asm.op(OP_CLEAR_ONSCREEN_TIMER, timer)
 
@@ -748,6 +925,7 @@ def compile_mission(
         chars.append(driver)
         unload([model, driver_model])
         asm.op(OP_ADD_BLIP_FOR_CAR, car, hb)
+        every_blip.append(hb)
         asm.op(OP_PRINT_NOW, key, PRINT_MS, 1)
         # Parked until the player is close, then off along the roads: the game's own
         # wandering driver keeps to the path nodes.
@@ -769,11 +947,32 @@ def compile_mission(
         asm.label(f"o{k}_got")
         asm.op(OP_REMOVE_BLIP, hb)
 
-    def _take_over(k: int, ob: Mapping[str, Any], label: str, loop: str) -> None:
+    def _take_over(
+        k: int,
+        ob: Mapping[str, Any],
+        label: str,
+        box: tuple[float, float, float, float] | None,
+        loop: str,
+    ) -> None:
         x, y, z = _xyz(ob["at"], ground)
         slot, ped_type, models = WAR_GANGS[str(ob.get("gang", "ballas"))]
         pistol = WEAPONS["pistol"][1] or 346
         have, g, b, v = new_local(), new_local(), new_local(), new_local()
+        quiet, now, since = new_local(), new_local(), new_local()
+        # One zone box: the blip leads there, and nothing of the war starts until the
+        # player is inside that box (the stock game only ever starts a war in the zone
+        # the player stands in; started from afar its waves had nothing to stand on).
+        m.blip_for_coord(asm, x, y, z, blip)
+        asm.label(f"o{k}_go")
+        tick(k)
+        if box is not None:
+            x1, y1, x2, y2 = box
+            cx, cy = round((x1 + x2) / 2.0, 2), round((y1 + y2) / 2.0, 2)
+            hx, hy = round((x2 - x1) / 2.0, 2), round((y2 - y1) / 2.0, 2)
+            m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, cx, cy, hx, hy, 0))], f"o{k}_go")
+        else:
+            m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, x, y, 40.0, 40.0, 0))], f"o{k}_go")
+        m.remove_blip(asm, blip)
         # The gang holds the zone (the map's territory; else from now on: they moved in).
         asm.op(OP_GET_ZONE_GANG_STRENGTH, label, slot, have)
         m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (have, 0))], f"o{k}_held")
@@ -787,12 +986,19 @@ def compile_mission(
         asm.op(OP_CAN_TRIGGER_GANG_WAR_WHEN_ON_A_MISSION, 1)
         asm.op(OP_SET_SPECIFIC_ZONE_TO_TRIGGER_GANG_WAR, label)
         asm.op(OP_SET_GANG_WARS_ACTIVE, 1)
-        m.blip_for_coord(asm, x, y, z, blip)
         load([*models, pistol], f"o{k}_ld")
-        peds = ring_peds(x, y, z, int(ob.get("provokers", 4)), ped_type, models, "pistol", actor)
-        unload([*models, pistol])
+        held_models.extend([*models, pistol])
+        asm.label(f"o{k}_group")
+        points = ob.get("provokers_at")
+        if points:
+            peds = peds_at(points, ped_type, models, "pistol", actor)
+        else:
+            peds = ring_peds(
+                x, y, z, int(ob.get("provokers", 4)), ped_type, models, "pistol", actor
+            )
         started = new_local()
         asm.op(OP_SET_LVAR_INT, started, 0)
+        asm.op(OP_SET_LVAR_INT, quiet, 0)
         asm.label(loop)
         tick(k)
         m._if(asm, [(OP_IS_GANG_WAR_GOING_ON, ())], f"o{k}_quiet")
@@ -814,13 +1020,32 @@ def compile_mission(
         )
         asm.op(OP_GOTO, Label(f"o{k}_won"))
         asm.label(f"o{k}_not_yet")
-        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (started, 1))], loop)
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (started, 1))], f"o{k}_no_war")
         m._if(asm, [(NOT | OP_IS_GANG_WAR_GOING_ON, ())], loop)
         asm.op(OP_GOTO, Label("failed"))
+        # No war yet: when the whole group is down (killed outside the box, say, so
+        # the provocation went nowhere), another group comes after a pause, inside
+        # the box, while the player is there.
+        asm.label(f"o{k}_no_war")
+        for c in range(0, len(peds), 8):
+            m._if(asm, [(OP_IS_CHAR_DEAD, (p_,)) for p_, _ in peds[c : c + 8]], loop)
+        asm.op(OP_GET_GAME_TIMER, now)
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (quiet, 0))], f"o{k}_waiting")
+        asm.op(OP_SET_LVAR_INT, quiet, 1)
+        asm.op(OP_SET_LVAR_INT, since, 0)
+        asm.op(OP_ADD_INT_LVAR_TO_INT_LVAR, since, now)
+        asm.op(OP_GOTO, Label(loop))
+        asm.label(f"o{k}_waiting")
+        asm.op(OP_SUB_INT_LVAR_FROM_INT_LVAR, now, since)
+        m._if(asm, [(OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (now, REGROUP_MS))], loop)
+        if box is not None:
+            m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, cx, cy, hx, hy, 0))], loop)
+        for p_, _ in peds:
+            asm.op(OP_MARK_CHAR_AS_NO_LONGER_NEEDED, p_)
+        asm.op(OP_GOTO, Label(f"o{k}_group"))
         asm.label(f"o{k}_won")
-        m.remove_blip(asm, blip)
-        for _, hb in peds:
-            asm.op(OP_REMOVE_BLIP, hb)
+        unmark(peds)
+        unload(held_models)
 
     for k, ob in enumerate(doc["objectives"], start=1):
         key = text_key(number, k)
@@ -859,7 +1084,7 @@ def compile_mission(
         elif kind == "chase":
             _chase(k, ob, key, loop)
         elif kind == "take_over_zone":
-            _take_over(k, ob, labels[k], loop)
+            _take_over(k, ob, labels[k], zone_boxes.get(k), loop)
         elif kind == "destroy":
             v = ob["vehicle"]
             x, y, z = _xyz(v["at"], ground)
@@ -899,6 +1124,9 @@ def compile_mission(
         asm.label(done)
     money = int(doc.get("reward", {}).get("money", 0) or 0)
     m.mission_passed(asm, money)
+    # The save is named after the last mission passed, as stock (the load menu shows
+    # the title; gta-reversed CSimpleVariablesSaveStructure::Construct).
+    asm.op(OP_REGISTER_MISSION_PASSED, title_key)
     asm.op(OP_PLAYER_MADE_PROGRESS, 1)
     asm.op(OP_SET_VAR_INT, Global(m.passed_global(number)), 1)
     asm.op(OP_GOTO, Label("body_end"))
@@ -915,8 +1143,11 @@ def compile_mission(
         asm.op(OP_MARK_CAR_AS_NO_LONGER_NEEDED, Local(k))
     for car in made_cars:
         asm.op(OP_MARK_CAR_AS_NO_LONGER_NEEDED, car)
+    for hb in every_blip:
+        asm.op(OP_REMOVE_BLIP, hb)
     for ped in chars:
         asm.op(OP_MARK_CHAR_AS_NO_LONGER_NEEDED, ped)
+    unload(held_models)
     if is_war:
         asm.op(OP_SET_GANG_WARS_TRAINING_MISSION, 0)
         asm.op(OP_CAN_TRIGGER_GANG_WAR_WHEN_ON_A_MISSION, 0)

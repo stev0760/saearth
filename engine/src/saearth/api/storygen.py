@@ -14,7 +14,14 @@ from typing import Any
 
 from saearth.api.registry import INVALID_INPUT, EngineContext, EngineError, engine_function
 from saearth.api.services import _write_atomic
-from saearth.api.story import _half, generated_path, generated_story, map_missions
+from saearth.api.story import (
+    _half,
+    generated_path,
+    generated_story,
+    map_blockers,
+    map_missions,
+    write_blockers,
+)
 from saearth.edits import EditLog
 from saearth.generate import gangs as gg
 from saearth.generate import story as gs
@@ -78,7 +85,31 @@ def _refs(entry: MapEntry, known: set[str]) -> dict[str, Any]:
         "places": frozenset(p["id"] for p in storyplaces.places_json(entry)),
         "contacts": frozenset(c["id"] for c in storyplaces.contacts_json(entry)),
         "missions_known": frozenset(known),
+        "blockers": map_blockers(entry),
     }
+
+
+def _blockers(library: Library, entry: MapEntry, edits: list[Any]) -> tuple[Any, str | None]:
+    """The map's building footprints: kept ones, else read from cached map data (offline)
+    and kept; (None, why) when the data is missing."""
+    found = map_blockers(entry)
+    if found is not None:
+        return found, None
+    from saearth.generate.poi_inputs import ScanInputError, load_scan_inputs
+    from saearth.model.coords import LocalFrame
+
+    half = entry.recipe.core_km * 500.0
+    try:
+        inputs = load_scan_inputs(
+            library.cache_dir,
+            LocalFrame(*entry.recipe.center),
+            (-half, half),
+            edits,
+            overture_places=False,
+        )
+    except (ScanInputError, OSError, ValueError) as exc:
+        return None, f"no building data ({exc}): mission points not checked against buildings"
+    return write_blockers(entry, inputs.buildings), None
 
 
 @engine_function()
@@ -120,6 +151,9 @@ def generate_story(
     if why:
         notes.append(why)
     hand = sm.effective_missions({}, edits)
+    blockers, why = _blockers(ctx.library, entry, edits)
+    if why:
+        notes.append(why)
     inputs = gs.StoryInputs(
         map_id=entry.map_id,
         places=places,
@@ -129,6 +163,7 @@ def generate_story(
         graph=graph,
         start=origin,
         half=_half(entry),
+        blockers=blockers,
     )
     result = gs.generate_story(inputs, size, [int(d.get("number", 0)) for d in hand.values()])
     refs = _refs(entry, set(result.missions) | set(hand))
@@ -144,7 +179,24 @@ def generate_story(
             notes.append(f"{mid} left out: " + " ".join(problems))
             continue
         kept[mid] = {k: v for k, v in doc.items() if k != "id"}
-    chain = [c for c in result.chain if c["id"] in kept]
+
+    # A mission left out passes its own wait on, so the chain after it stays whole
+    # (else everything waiting for it would never unlock).
+    def waits(mid: str, seen: frozenset[str] = frozenset()) -> list[str]:
+        if mid in kept or mid not in result.missions or mid in seen:
+            return [mid] if mid in kept or mid not in result.missions else []
+        after = result.missions[mid].get("unlocks_after", ())
+        return [w for a in after for w in waits(str(a), seen | {mid})]
+
+    for doc in kept.values():
+        after = doc.get("unlocks_after", [])
+        if any(a not in kept and a in result.missions for a in after):
+            doc["unlocks_after"] = sorted({w for a in after for w in waits(str(a))})
+    chain = [
+        {**c, "unlocks_after": kept[c["id"]]["unlocks_after"]}
+        for c in result.chain
+        if c["id"] in kept
+    ]
     _write_atomic(
         generated_path(entry),
         {
@@ -185,8 +237,10 @@ def _origin(mid: str, base: dict[str, Any], edits: list[Any]) -> str:
 def list_story(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     """The map's story as it will be built: every mission (generated, generated and
     edited by hand, or added by hand) in chain order, with its contact and place
-    names, what it waits for, its reward and time limit, and whether it compiles now;
-    generated missions removed by hand; templates the generator skipped and why."""
+    names, what it waits for, its reward and time limit, and whether it compiles now
+    (a point the player must reach inside a building is a problem; buildings_checked
+    says whether the map's footprints were there to check against); generated missions
+    removed by hand; templates the generator skipped and why."""
     from saearth.api import storyplaces
 
     entry = ctx.library.open_map(map_id)
@@ -206,10 +260,13 @@ def list_story(ctx: EngineContext, map_id: str) -> dict[str, Any]:
         zone_at = None
     numbers = {k: int(d.get("number", 0)) for k, d in docs.items()}
     order = {c["id"]: k for k, c in enumerate(story.get("chain", ()))}
+    blockers = map_blockers(entry)
     out = []
     for mid in sorted(docs, key=lambda k: (order.get(k, len(order)), numbers[k], k)):
         doc = docs[mid]
-        compiled = sm.compile_mission(doc, half=_half(entry), numbers=numbers, zone_at=zone_at)
+        compiled = sm.compile_mission(
+            doc, half=_half(entry), numbers=numbers, zone_at=zone_at, blockers=blockers
+        )
         contact = contacts.get(str(doc.get("contact") or ""), {})
         place = places.get(str((doc.get("start") or {}).get("place") or ""), {})
         out.append(
@@ -241,6 +298,7 @@ def list_story(ctx: EngineContext, map_id: str) -> dict[str, Any]:
         "missions": out,
         "removed": sorted(set(base) - set(docs)),
         "skipped": list(story.get("skipped", ())),
+        "buildings_checked": blockers is not None,
     }
 
 

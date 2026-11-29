@@ -53,7 +53,8 @@ __all__ = [
     "templates",
 ]
 
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2
+"""2: points kept out of buildings, a takeover held to one zone box (docs/spikes/69)."""
 SIZES = ("short", "medium", "long")
 MAX_LINE = 100
 MAX_HELP = 200
@@ -189,6 +190,9 @@ class StoryInputs:
     """The road graph (``saearth.model.roadgraph.RoadGraph``) for race courses, or None."""
     start: tuple[float, float] = (0.0, 0.0)
     half: float = 2950.0
+    blockers: Any = None
+    """Building footprints (``saearth.generate.story_reach.Blockers``) every point the
+    player must reach is kept out of, or None (no check)."""
 
 
 @dataclass
@@ -303,6 +307,91 @@ def _spot(place: Mapping[str, Any], grid: _Grid) -> _Spot | None:
         math.degrees(math.atan2(-(px - s.x), py - s.y)) % 360.0 if (px, py) != (s.x, s.y) else 0.0
     )
     return _Spot(place, s.x, s.y, round(face, 1))
+
+
+def _street_fn(grid: _Grid) -> Any:
+    from saearth.generate.story_reach import STREET_SEARCH_M
+
+    def street(x: float, y: float) -> tuple[float, float] | None:
+        s = grid.near(x, y, STREET_SEARCH_M)
+        return (s.x, s.y) if s is not None else None
+
+    return street
+
+
+def _reachable_spot(s: _Spot, blockers: Any, grid: _Grid) -> _Spot | None:
+    """The spot moved out of any building (towards its nearest street), turned so the
+    contact standing beside the marker is clear of walls too; None: no clear spot."""
+    if blockers is None:
+        return s
+    from saearth.generate.story_reach import PERSON_CLEAR_M
+    from saearth.scm.storymissions import contact_spot
+
+    def heading_at(x: float, y: float) -> float | None:
+        for turn in (0.0, 180.0, 90.0, 270.0):
+            h = (s.heading + turn) % 360.0
+            px, py = contact_spot(x, y, h)
+            if blockers.clear(px, py, 1.0):
+                return h
+        return None
+
+    pt = blockers.reach(
+        s.x, s.y, _street_fn(grid), PERSON_CLEAR_M, also=lambda x, y: heading_at(x, y) is not None
+    )
+    if pt is None:
+        return None
+    h = heading_at(pt[0], pt[1])
+    if pt == (s.x, s.y) and h == s.heading:
+        return s
+    return _Spot(s.place, pt[0], pt[1], round(float(h or 0.0), 1))
+
+
+def _reach_objectives(ctx: _Ctx, built: dict[str, Any]) -> dict[str, Any] | str:
+    """Every objective point moved out of buildings (people and markers 1.5 m clear
+    of walls, a car or van made at a point 3.5 m), and inside the playable map; a
+    reason when one cannot be (the template is then skipped, so the chain stays whole)."""
+    b = ctx.inputs.blockers
+    if b is not None:
+        from saearth.generate.story_reach import PERSON_CLEAR_M, VEHICLE_CLEAR_M
+
+        street = _street_fn(ctx.grid)
+
+        def fix(at: list[float], clearance: float, what: str) -> list[float] | str:
+            pt = b.reach(float(at[0]), float(at[1]), street, clearance)
+            if pt is None:
+                return f"no spot clear of buildings near the {what} at ({at[0]:g}, {at[1]:g})"
+            return [pt[0], pt[1]]
+
+        for ob in built.get("objectives", ()):
+            if "at" in ob:
+                van = ob.get("type") == "defend" and "vehicle" in (ob.get("protect") or {})
+                got = fix(ob["at"], VEHICLE_CLEAR_M if van else PERSON_CLEAR_M, ob["type"])
+                if isinstance(got, str):
+                    return got
+                ob["at"] = got
+            if isinstance(ob.get("vehicle"), dict) and "at" in ob["vehicle"]:
+                got = fix(ob["vehicle"]["at"], 2.0, "car")
+                if isinstance(got, str):
+                    return got
+                ob["vehicle"]["at"] = got
+            if ob.get("provokers_at"):
+                pts = []
+                for q in ob["provokers_at"]:
+                    got = fix(q, PERSON_CLEAR_M, "gang member")
+                    if isinstance(got, str):
+                        return got
+                    pts.append(got)
+                ob["provokers_at"] = pts
+    half = ctx.inputs.half
+    for ob in built.get("objectives", ()):
+        pts = [ob["at"]] if "at" in ob else []
+        if isinstance(ob.get("vehicle"), dict) and "at" in ob["vehicle"]:
+            pts.append(ob["vehicle"]["at"])
+        pts += list(ob.get("provokers_at") or ())
+        for q in pts:
+            if max(abs(float(q[0])), abs(float(q[1]))) > half:
+                return f"a {ob['type']} point at ({q[0]:g}, {q[1]:g}) is outside the playable map"
+    return built
 
 
 def _dist(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -428,6 +517,13 @@ class _Ctx:
     used_places: set[str] = field(default_factory=set)
     used_zones: set[str] = field(default_factory=set)
     thugs: tuple[int, ...] = ()
+
+    def clear(self, x: float, y: float, clearance: float | None = None) -> bool:
+        """No building at or near (x, y) (always, with no footprints given)."""
+        from saearth.generate.story_reach import PERSON_CLEAR_M
+
+        b = self.inputs.blockers
+        return b is None or bool(b.clear(x, y, PERSON_CLEAR_M if clearance is None else clearance))
 
     def district(self, x: float, y: float) -> tuple[str | None, str]:
         for z in sorted(self.inputs.zones, key=lambda z: (_area(z.box), z.id)):
@@ -583,9 +679,19 @@ def _defend(
     }
 
 
+def _visible(ctx: _Ctx, z: Zone, x: float, y: float) -> bool:
+    """The zone the game shows at (x, y) is ``z``: the smallest box holding the point
+    (then by id), as ``storymissions.zone_finder`` and the game pick it."""
+    holding = [w for w in ctx.inputs.zones if w.holds(x, y)]
+    return bool(holding) and min(holding, key=lambda w: (_area(w.box), w.id)).id == z.id
+
+
 def _takeover(
     ctx: _Ctx, t: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
 ) -> dict[str, Any] | str:
+    """One zone box: the start of the fight and the gang members who provoke it are
+    street points where the map shows that box (not a box nested inside it), so the
+    mission, its enemies and the stock war are all about the same box."""
     held = [
         z
         for z in ctx.inputs.zones
@@ -597,21 +703,54 @@ def _takeover(
     if not held:
         return "no zone held by Ballas or Vagos within 1.5 km"
     held.sort(key=lambda z: (_dist(z.centre, (home.x, home.y)), z.id))
-    z = _pick(held[:3], key, "zone")
-    cx, cy = z.centre
-    s = ctx.grid.near(cx, cy, 400.0)
-    at = (s.x, s.y) if s is not None and z.holds(s.x, s.y) else (round(cx, 1), round(cy, 1))
+    usable = []
+    for z in held:
+        x1, y1, x2, y2 = z.box
+        cx, cy = z.centre
+        reach = math.hypot(x2 - x1, y2 - y1) / 2.0
+        pts = [
+            s
+            for s in ctx.grid.ring(cx, cy, 0.0, reach)
+            if z.holds(s.x, s.y) and _visible(ctx, z, s.x, s.y) and ctx.clear(s.x, s.y)
+        ]
+        if len(pts) < 3 and not ctx.inputs.streets:
+            # A map with no streets known (no road data): points across the box.
+            pts = [
+                Street(round(x1 + i * 25.0, 1), round(y1 + j * 25.0, 1), 0.0, "box")
+                for i in range(1, int((x2 - x1) // 25.0))
+                for j in range(1, int((y2 - y1) // 25.0))
+                if _visible(ctx, z, x1 + i * 25.0, y1 + j * 25.0)
+                and ctx.clear(x1 + i * 25.0, y1 + j * 25.0)
+            ]
+        if len(pts) < 3:
+            continue
+        pts.sort(key=lambda s: (_dist((s.x, s.y), (cx, cy)), s.x, s.y))
+        at = pts[0]
+        group: list[Street] = []
+        for s in sorted(pts[1:], key=lambda s: (_dist((s.x, s.y), (at.x, at.y)), s.x, s.y)):
+            if all(_dist((s.x, s.y), (q.x, q.y)) >= 8.0 for q in group):
+                group.append(s)
+            if len(group) == 4:
+                break
+        if len(group) >= 3:
+            usable.append((z, at, group))
+        if len(usable) == 3:
+            break
+    if not usable:
+        return "no zone held by Ballas or Vagos within 1.5 km with three street points inside it"
+    z, at, group = _pick(usable, key, "zone")
     ctx.used_zones.add(z.id)
-    fills = {**blanks, "district": (plain_name(z.name), "the neighbourhood")}
+    fills = {**blanks, "district": (plain_name(z.name), "the neighborhood")}
     return {
-        "reward": {"money": _money(_dist((home.x, home.y), at), step, 500)},
+        "reward": {"money": _money(_dist((home.x, home.y), (at.x, at.y)), step, 500)},
         "objectives": [
             {
                 "type": "take_over_zone",
-                "at": [at[0], at[1]],
+                "at": [at.x, at.y],
                 "gang": z.gang,
                 "strength": max(5, min(100, z.strength)),
-                "provokers": 4,
+                "provokers": len(group),
+                "provokers_at": [[q.x, q.y] for q in group],
                 "text": fill(_lines(t, "take_over_zone", key), fills),
             },
         ],
@@ -702,7 +841,7 @@ def _dealing(
     name = next(
         (plain_name(z.name) for z in sorted(boxes, key=lambda z: z.id) if plain_name(z.name)), None
     )
-    fills = {**blanks, "place": home.blank(), "district": (name, "the neighbourhood")}
+    fills = {**blanks, "place": home.blank(), "district": (name, "the neighborhood")}
     obs: list[dict[str, Any]] = [
         {
             "type": "collect",
@@ -784,6 +923,8 @@ def generate_story(
     spots: dict[str, _Spot] = {}
     for p in sorted(inputs.places, key=lambda p: str(p["id"])):
         s = _spot(p, grid)
+        if s is not None:
+            s = _reachable_spot(s, inputs.blockers, grid)
         if s is not None and max(abs(s.x), abs(s.y)) <= inputs.half:
             spots[s.id] = s
     from saearth.generate import gangs as gg
@@ -838,6 +979,8 @@ def generate_story(
             key = f"{inputs.map_id}|{contact['id']}|{t['id']}"
             step = len(result.missions)
             built = _BUILDERS[t["id"]](ctx, t, home, blanks, key, step)
+            if not isinstance(built, str):
+                built = _reach_objectives(ctx, built)
             if isinstance(built, str):
                 result.skipped.append(
                     {"template": t["id"], "contact": str(contact["id"]), "reason": built}

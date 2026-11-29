@@ -115,6 +115,9 @@ def scan_story_places(
         seed=map_seed(entry),
         airfields=inputs.airfields,
     )
+    from saearth.api.story import write_blockers
+
+    write_blockers(entry, inputs.buildings)
     places = sp.pick_story_places(scan)
     contacts = sp.make_contacts(places, entry.map_id)
     doc = {

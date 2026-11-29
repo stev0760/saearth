@@ -23,7 +23,14 @@ from saearth.edits import EditLog
 from saearth.library import MapEntry
 from saearth.scm import storymissions as sm
 
-__all__ = ["generated_base", "generated_path", "generated_story", "map_missions"]
+__all__ = [
+    "generated_base",
+    "generated_path",
+    "generated_story",
+    "map_blockers",
+    "map_missions",
+    "write_blockers",
+]
 
 
 def _half(entry: MapEntry) -> float:
@@ -37,6 +44,42 @@ the override log's mission edits are replayed over."""
 
 def generated_path(entry: MapEntry) -> Path:
     return entry.model_dir / GENERATED_FILE
+
+
+BLOCKERS_FILE = "story_blockers.json"
+"""The map's building footprints for the mission check (``saearth.generate.story_reach``),
+kept in its model folder by the story-place scan and the story generator."""
+_blockers_cache: dict[str, tuple[int, Any]] = {}
+
+
+def write_blockers(entry: MapEntry, buildings: Any) -> Any:
+    """Keep the map's building footprints for the mission check; returns them."""
+    from saearth.api.services import _write_atomic
+    from saearth.generate.story_reach import Blockers
+
+    found = Blockers.of_buildings(buildings)
+    _write_atomic(entry.model_dir / BLOCKERS_FILE, found.to_json())
+    return found
+
+
+def map_blockers(entry: MapEntry) -> Any:
+    """The map's building footprints (``Blockers``), or None when none are kept yet."""
+    from saearth.generate.story_reach import Blockers
+
+    path = entry.model_dir / BLOCKERS_FILE
+    if not path.is_file():
+        return None
+    stamp = path.stat().st_mtime_ns
+    hit = _blockers_cache.get(str(path))
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    try:
+        found = Blockers.from_json(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return None
+    _blockers_cache.clear()
+    _blockers_cache[str(path)] = (stamp, found)
+    return found
 
 
 def generated_story(entry: MapEntry) -> dict[str, Any] | None:
@@ -69,6 +112,7 @@ def _refs(entry: MapEntry, docs: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "places": frozenset(p["id"] for p in storyplaces.places_json(entry)),
         "contacts": frozenset(c["id"] for c in storyplaces.contacts_json(entry)),
         "missions_known": frozenset(docs),
+        "blockers": map_blockers(entry),
     }
 
 
@@ -77,7 +121,7 @@ def _problems(entry: MapEntry, doc: dict[str, Any], docs: dict[str, dict[str, An
         refs = _refs(entry, docs)
         check = True
     except (EngineError, ImportError):
-        refs, check = {}, False  # the map has no story-place scan yet: refs unchecked
+        refs, check = {"blockers": map_blockers(entry)}, False  # no scan yet: refs unchecked
     problems = sm.validate_mission(doc, half=_half(entry), check_refs=check, **refs)
     if not check:
         for key in ("contact",):
@@ -110,10 +154,11 @@ def list_missions(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     stable id, registry number, title, objectives and whether it compiles now."""
     entry = ctx.library.open_map(map_id)
     docs = map_missions(entry)
+    blockers = map_blockers(entry)
     out = []
     for doc in docs.values():
         numbers = {k: int(d.get("number", 0)) for k, d in docs.items()}
-        compiled = sm.compile_mission(doc, half=_half(entry), numbers=numbers)
+        compiled = sm.compile_mission(doc, half=_half(entry), numbers=numbers, blockers=blockers)
         out.append(
             {**doc, "compiles": compiled.entry is not None, "problems": list(compiled.problems)}
         )

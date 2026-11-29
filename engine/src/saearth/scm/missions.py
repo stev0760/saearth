@@ -150,7 +150,8 @@ OPENING_SHOW_MS = 14000
 characters. A plain help box goes after a few seconds whatever its length."""
 THREAD_OPENING = "SAEOPEN"
 MISSION_BLIP_SPRITE = 0
-"""The start blip of our own missions: a contact-point blip with the plain sprite. The
+"""The start blip of our own missions: a contact-point blip, by default with the plain
+sprite (each mission gives its own icon, ``PlaceTrigger.sprite``). The
 radar hides contact points while any mission runs (gta-reversed ``CRadar``), as stock
 mission starts disappear on a job; the launcher takes it away once the mission is
 passed and puts it up when the missions it waits for are passed."""
@@ -337,6 +338,9 @@ class PlaceTrigger:
     ped id), or None for no one."""
     ped: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
     """Where the contact stands: x, y, z and heading (game degrees)."""
+    sprite: int = 0
+    """The start blip's stock radar icon (0: the plain contact-point blip,
+    ``MISSION_BLIP_SPRITE``)."""
 
 
 @dataclass(frozen=True)
@@ -621,7 +625,7 @@ class MissionScript:
             for c in range(0, len(conds), 8):
                 _if(asm, conds[c : c + 8], down)
             _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (shown, 0))], done)
-            asm.op(OP_ADD_SPRITE_BLIP_FOR_CONTACT_POINT, p.x, p.y, p.z, MISSION_BLIP_SPRITE, handle)
+            asm.op(OP_ADD_SPRITE_BLIP_FOR_CONTACT_POINT, p.x, p.y, p.z, int(p.sprite), handle)
             asm.op(OP_SET_VAR_INT, shown, 1)
             asm.op(OP_GOTO, _l(done))
             asm.label(down)

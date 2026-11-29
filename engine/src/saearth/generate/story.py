@@ -1382,9 +1382,17 @@ def remake_mission(
         kinds = [current]
     reasons: list[str] = []
     titles = {str(d.get("title")) for k, d in docs.items() if k != mission_id}
+    # The contact before, for an introduction: the one whose mission this one waits for.
+    before = [
+        str(docs[str(a)].get("contact") or "")
+        for a in doc.get("unlocks_after", ())
+        if str(a) in docs
+    ]
+    known = {str(c["id"]): c for c in inputs.contacts}
     for cid in contacts:
         contact, home = by_id[cid]
-        blanks = _blanks(ctx, contact, home, None)
+        prev = next((known[b] for b in before if b in known and b != cid), None)
+        blanks = _blanks(ctx, contact, home, prev)
         for k in kinds:
             for v in range(REMAKE_TRIES):
                 key = _mission_key(inputs, cid, k) + f"|v{variant + v}"

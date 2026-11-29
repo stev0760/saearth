@@ -157,6 +157,11 @@ def test_remake_gives_another_place_kind_or_contact() -> None:
     for fields in (kind, place, other):
         assert sm.validate_mission({**doc, **fields}, check_refs=False) == []
     assert isinstance(gs.remake_mission(inputs(), docs, order, mid, "colour", 1), str)
+    # A later contact's first mission made again still names the contact before.
+    second = list(by_contact(story).values())[1][0]
+    again = gs.remake_mission(inputs(shops=SHOPS), docs, order, second, "kind", 1)
+    assert isinstance(again, dict) and again["briefing"]
+    assert not any("a friend" in line for line in again["briefing"])
 
 
 def _glue(result: gs.StoryResult, doors: Any) -> Any:

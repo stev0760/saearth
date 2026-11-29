@@ -234,8 +234,9 @@ then build, install and play; the GitHub workflow (it cannot run before a push).
 
 ## Patches from the owner's run of the packaged 0.7.0 (2026-11-29, evening)
 
-He is trying the standalone exe on a place never built before. Each patch goes into
-the source at once; the next zip is 0.7.1, cut when he says he is done or asks for it.
+He tried the standalone exe on a place never built before. Each patch went into the
+source at once; version 0.7.1 was cut the same evening for his retest. He saw the
+new power lines on that map and they look good.
 
 - Barbers and clothes shops: "these items work fine" (owner, by hand in the game). They
   are ordinary shops now (`TESTED_SHOPS`), the switch is gone from the app, and the
@@ -1050,6 +1051,15 @@ Where this stands after the night of 2026-11-29 (docs/spikes/70-fast-and-durable
 - Before any in-game work: the owner is not at the machine, or has said go.
 - Usage: the week's remaining budget on 2026-11-28 goes to A and B only.
 - Nothing ties a place to the owner in any tracked file.
+
+A rule for the game itself (owner, 2026-11-29): an icon on the radar means a place the
+player can use, there and then. "Icons are only something we should place for usable
+locations. Not every usable location gets an icon, but all icons refer to usable
+locations." "If the shop isn't usable then it's not a shop." In the code a shop's icon
+comes only from its entrance and a garage's only from its drive-in box, so the rule
+holds by construction; the one case that broke it was an entrance placed inside a
+building (fixed in 0.7.1: no usable entrance, no icon). Anything new that puts an icon
+on the radar follows the same rule.
 
 ## Parked (not in work; no order implied)
 

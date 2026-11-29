@@ -3,7 +3,7 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
-## 0.7.1 (not released yet)
+## 0.7.1 (2026-11-29)
 
 Patches from the owner's first run of the packaged application.
 

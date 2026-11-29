@@ -111,7 +111,9 @@ To do:
 - Red markers stay on dead enemies (owner, in his first gang war and in the defend
   mission). Every script that marks an enemy must take the marker off when that enemy
   dies, as the stock missions do. Check all templates that mark people or cars, not
-  only these two. Also to confirm from his play: whether a gang war comes in waves as
+  only these two. Only the red markers are wrong: the purple gang-member markers of the
+  stock gang war behave as they should, so the fault is in the markers our own scripts
+  add. Also to confirm from his play: whether a gang war comes in waves as
   the stock ones do.
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.

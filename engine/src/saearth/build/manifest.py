@@ -20,7 +20,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import threading
 from collections.abc import Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +46,11 @@ GAME_FILES = (
 """Files of the game folder a build reads directly (it reads more through these: the
 IDE files that gta.dat names, the textures inside gta3.img)."""
 _CHUNK = 8 << 20
+HASH_THREADS = max(1, min(8, (os.cpu_count() or 1)))
+"""Files are hashed on this many threads (hashlib and file reads let go of the
+interpreter lock); the results are put in the same sorted order as before."""
+_MEMO: dict[tuple[str, int, int], str] = {}
+_MEMO_LOCK = threading.Lock()
 
 
 def file_digest(path: Path) -> str:
@@ -53,15 +61,39 @@ def file_digest(path: Path) -> str:
     return h.hexdigest()
 
 
+def digests(paths: Iterable[Path]) -> list[str]:
+    """``file_digest`` of each path, in the order given, on ``HASH_THREADS`` threads."""
+    items = list(paths)
+    if len(items) < 2 or HASH_THREADS == 1:
+        return [file_digest(p) for p in items]
+    with ThreadPoolExecutor(HASH_THREADS) as pool:
+        return list(pool.map(file_digest, items))
+
+
+def remembered_digest(path: Path) -> str:
+    """``file_digest`` of a file this process has hashed before unless its size or
+    modification time changed since (the game's own files, read by every build)."""
+    st = path.stat()
+    key = (str(path.resolve()), st.st_size, st.st_mtime_ns)
+    with _MEMO_LOCK:
+        known = _MEMO.get(key)
+    if known is None:
+        known = file_digest(path)
+        with _MEMO_LOCK:
+            _MEMO[key] = known
+    return known
+
+
 def text_digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def output_files(folder: Path) -> dict[str, list[Any]]:
     """Relative POSIX path -> [size, SHA-256] of every file under ``folder``, sorted."""
+    paths = sorted(p for p in folder.rglob("*") if p.is_file())
     out: dict[str, list[Any]] = {}
-    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-        out[path.relative_to(folder).as_posix()] = [path.stat().st_size, file_digest(path)]
+    for path, digest in zip(paths, digests(paths), strict=True):
+        out[path.relative_to(folder).as_posix()] = [path.stat().st_size, digest]
     return out
 
 
@@ -75,7 +107,7 @@ def game_fingerprints(install: Path, names: Iterable[str] = GAME_FILES) -> dict[
     out: dict[str, Any] = {}
     for rel in names:
         path = install / rel
-        out[rel] = [path.stat().st_size, file_digest(path)] if path.is_file() else None
+        out[rel] = [path.stat().st_size, remembered_digest(path)] if path.is_file() else None
     return out
 
 

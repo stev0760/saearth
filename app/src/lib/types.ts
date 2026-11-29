@@ -304,6 +304,17 @@ export interface BuildCheck {
   requires: { runtime_plugin?: { reason: string; pointer_nodes: number; stock_pool: number } };
   /** Plain words for `requires` ("" when nothing). */
   requires_note: string;
+  /** How much the next build makes again: "scripts" when the world of the last build
+   *  is stored and unchanged (only the script and the small files are made again),
+   *  else "full"; why, in plain words, and the seconds to expect. */
+  rebuild?: RebuildPlan;
+}
+
+export interface RebuildPlan {
+  mode: "scripts" | "full";
+  why: string[];
+  estimate_s: number;
+  stored_bytes?: number;
 }
 
 export interface FindingGroup {
@@ -351,6 +362,8 @@ export interface BuildResult {
   places: number;
   timings: Record<string, number>;
   findings: FindingCounts;
+  /** "scripts": the stored world of the last build was used. */
+  rebuilt?: "scripts" | "full";
 }
 
 export interface LastRun {

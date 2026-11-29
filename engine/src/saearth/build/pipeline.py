@@ -23,6 +23,8 @@ Untyped code under a relaxed mypy setting (see pyproject.toml), like the glue it
 from __future__ import annotations
 
 import dataclasses
+import inspect
+import logging
 import math
 import time
 from dataclasses import dataclass, field
@@ -35,6 +37,7 @@ from rwfury import Col
 from saearth.build import cached, colfit, poolguard
 from saearth.build import ids as gids
 from saearth.build import models as gmodels
+from saearth.build import stages as gstages
 from saearth.build.glue import (
     atlasglue,
     bizfronts,
@@ -147,6 +150,8 @@ from saearth.writers.mesh import MeshArrays, TriMesh, join_arrays, weld
 from saearth.writers.mesh import merge_meshes as merge_textured
 from saearth.writers.water import WaterPlane, WaterVertex, write_water
 
+_log = logging.getLogger(__name__)
+
 TILE_CHECK_EVERY = 8
 """Tiles between stop checks in the tile loop."""
 
@@ -181,6 +186,9 @@ class BuildResult:
     the build's manifest."""
     building_preset: dict[str, str] = field(default_factory=dict)
     """The building preset the build used and what chose it (the manifest records it)."""
+    resumed: bool = False
+    """The world came from the map's stored stage results; only the stages from the
+    shops on ran."""
 
 
 def run(
@@ -191,14 +199,23 @@ def run(
     log: BuildLog,
     progress: Progress,
     source: str,
+    stages: gstages.StageStore | None = None,
+    reads: dict[str, list[str]] | None = None,
 ) -> BuildResult:
     """Build the map folder ``out`` (created; it must not exist). ``source`` is
     recorded in ``findings.json``. Long loops beat (``saearth.heartbeat``), so the stop
-    check also runs inside a stage."""
+    check also runs inside a stage.
+
+    With ``stages`` (the map's stored stage results) the world is taken from the store
+    when nothing it was built from has changed, and stored for the next build when it
+    is built (``saearth.build.stages``); ``reads`` is the build's record of the map data
+    read (``cached.recording``), which then gets the stored world's reads."""
     from saearth import heartbeat
 
     with heartbeat.hooked(progress.pulse):
-        return _run(opts, inputs, out, log=log, progress=progress, source=source)
+        return _run(
+            opts, inputs, out, log=log, progress=progress, source=source, stages=stages, reads=reads
+        )
 
 
 def _run(
@@ -209,10 +226,88 @@ def _run(
     log: BuildLog,
     progress: Progress,
     source: str,
+    stages: gstages.StageStore | None = None,
+    reads: dict[str, list[str]] | None = None,
 ) -> BuildResult:
     opts = opts.normalised()
     for line in opts.notes():
         log.note(line)
+    # Per-map script settings (start money, weapon tiers) from the recipe: checked
+    # before the long stages, used by the script.
+    from saearth.scm.settings import ScriptSettings
+
+    script_settings = ScriptSettings.from_recipe(inputs.recipe.settings)
+    start_money = script_settings.start_money if opts.start_money is None else opts.start_money
+    # The world (every stage before the shops) sees only what it uses, so a change to
+    # the script's inputs never makes stored world work wrong.
+    world_opts, world_inputs = gstages.world_view(opts, inputs)
+    key = gstages.world_key(world_opts, world_inputs) if stages is not None else None
+    restored = None
+    if stages is not None and stages.check(gstages.WORLD, key).usable:
+        restored = stages.load(gstages.WORLD, out)
+    head_layers = None
+    if restored is not None:
+        state = restored.state
+        log.entries.extend(restored.log_entries)
+        if reads is not None:
+            for source_id, digests in restored.reads.items():
+                reads.setdefault(source_id, []).extend(digests)
+        services.PICK_BUILDINGS.clear()
+        services.PICK_BUILDINGS.update(restored.extra.get("pick_buildings") or {})
+    else:
+        mark = len(log.entries)
+        with gstages.watching_opens() as opened:
+            head = _world(world_opts, world_inputs, out, log=log, progress=progress, source=source)
+        state = {name: head[name] for name in _STATE if name in head}
+        if stages is None:
+            head_layers = head
+        else:
+            del head
+            try:
+                stages.save(
+                    gstages.WORLD,
+                    key,
+                    state=state,
+                    out=out,
+                    opened=opened,
+                    log_entries=log.entries[mark:],
+                    reads={k: sorted(set(v)) for k, v in (reads or {}).items()},
+                    extra={"pick_buildings": dict(services.PICK_BUILDINGS)},
+                )
+                # The later stages run on the stored state, as a build that takes the
+                # world from the store does: both give the same bytes.
+                state = stages.load_state(gstages.WORLD)
+            except Exception:
+                _log.warning("the world of this build could not be stored", exc_info=True)
+    result = _finish(
+        opts,
+        inputs,
+        out,
+        log=log,
+        progress=progress,
+        source=source,
+        script_settings=script_settings,
+        start_money=start_money,
+        head_layers=head_layers,
+        **state,
+    )
+    result.resumed = restored is not None
+    return result
+
+
+def _world(
+    opts: BuildOptions,
+    inputs: BuildInputs,
+    out: Path,
+    *,
+    log: BuildLog,
+    progress: Progress,
+    source: str,
+) -> dict[str, Any]:
+    """Every stage before the shops: the ground, roads, water, buildings, streets,
+    props, the terrain tiles and models and their placement files. Returns its locals;
+    ``_finish`` takes the ones it uses (``_STATE``)."""
+    opts = opts.normalised()
     install = str(inputs.install)
     library = str(inputs.library)
     recipe = inputs.recipe
@@ -220,10 +315,6 @@ def _run(
     # buildings of service picks) must not leak into this one.
     services.PICK_BUILDINGS.clear()
     progress.stage("elevation")
-    # Per-map script settings (start money, weapon tiers) from the recipe.
-    from saearth.scm.settings import ScriptSettings
-
-    script_settings = ScriptSettings.from_recipe(recipe.settings)
     # The plugin's streaming budget: a per-map setting (docs/spikes/26).
     streaming_settings = mapsettings.StreamingSettings(
         int(
@@ -234,7 +325,6 @@ def _run(
             )
         )
     )
-    start_money = script_settings.start_money if opts.start_money is None else opts.start_money
     frame = LocalFrame(*recipe.center)
     extent = (-coords.CORE_HALF_M, coords.CORE_HALF_M)
     dem = cached.elevation(Path(library) / "cache", frame, extent)
@@ -2390,6 +2480,127 @@ def _run(
     # Needs the slim base archive (tools/spikes/baseimg.py) installed in the work copy:
     # with it the exterior IDE lines can go, which frees the static-object store, and
     # there are no stock stream files or exterior collision archives left to shadow.
+    return locals()
+
+
+def _finish(  # type: ignore[no-untyped-def]
+    opts: BuildOptions,
+    inputs: BuildInputs,
+    out: Path,
+    *,
+    log: BuildLog,
+    progress: Progress,
+    source: str,
+    script_settings,
+    start_money,
+    head_layers=None,
+    air_grade=None,
+    air_keep=None,
+    air_note=None,
+    bank_note=None,
+    beach_plan=None,
+    bridge_step=None,
+    building_loss_items=None,
+    building_meshes=None,
+    building_note=None,
+    building_set=None,
+    built=None,
+    canopy_note=None,
+    compiled=None,
+    core_origin=None,
+    crowns=None,
+    datum=None,
+    edge_audit=None,
+    edge_files_note=None,
+    edge_keep=None,
+    edge_note=None,
+    edge_place_lines=None,
+    edge_plan=None,
+    edit_orphans=None,
+    entrance_note=None,
+    exits_note=None,
+    extent=None,
+    fence_files=None,
+    flat_stats=None,
+    forecourts=None,
+    frame=None,
+    fuel_note=None,
+    garage_pre=None,
+    graded=None,
+    graph_before_clean=None,
+    heights=None,
+    ide_lines=None,
+    ipl_names=None,
+    kit_plan=None,
+    kit_space=None,
+    largest=None,
+    maps=None,
+    model_notes=None,
+    models=None,
+    night_stats=None,
+    overlaps=None,
+    parked_note=None,
+    parking_plan=None,
+    path_note=None,
+    pool_findings=None,
+    preset_name=None,
+    preset_why=None,
+    prop_features=None,
+    prop_note=None,
+    prop_plan=None,
+    radar_note=None,
+    rail_build=None,
+    rail_files_note=None,
+    rails=None,
+    real=None,
+    ride=None,
+    ring_note=None,
+    road_cap_findings=None,
+    road_graph=None,
+    road_meshes=None,
+    road_note=None,
+    road_sign_plan=None,
+    road_sign_rules=None,
+    road_sign_warn=None,
+    scape=None,
+    scape_note=None,
+    script_generators=None,
+    sep_plan=None,
+    sign_note=None,
+    spray_boxes=None,
+    spray_note=None,
+    spray_placed=None,
+    spray_unplaced=None,
+    stand_note=None,
+    stand_stats=None,
+    standin_note=None,
+    stands=None,
+    structures=None,
+    surface_grid=None,
+    surface_note=None,
+    tex_note=None,
+    tile_count=None,
+    tile_records=None,
+    traps_after=None,
+    traps_before=None,
+    water=None,
+    water_carve=None,
+    water_decks=None,
+    water_lines=None,
+    water_note=None,
+    zero_area_faces=None,
+    zone_note=None,
+    zone_plan=None,
+) -> BuildResult:
+    """The stages from the shops on: shops, safe houses, pickups, the script, the
+    teleport places and the findings, from the world's state (the keyword arguments
+    after ``head_layers``, all of ``_STATE``) and the build's own inputs, which carry
+    what the script reads (missions, gangs, pins, weather, the starter house)."""
+    install = str(inputs.install)
+    library = str(inputs.library)
+    recipe = inputs.recipe
+    map_entry, map_edits = inputs.map_entry, inputs.edits
+    opts = opts.model_copy(update={"building_preset": preset_name})
     progress.stage("shops")
     dropped: set[str] = set()
     stock = gstock.filtered_stock_lines(Path(install), False, dropped, ())
@@ -3148,11 +3359,12 @@ def _run(
         f"centre ground {ground(0, 0):.1f}; steepest at ({steep_x:.0f}, {steep_y:.0f})"
     )
     progress.stage("done")
-    layers = {
-        k: v
+    layers = dict(head_layers or {})
+    layers.update(
+        (k, v)
         for k, v in locals().items()
-        if k not in ("opts", "inputs", "log", "progress", "source", "out")
-    }
+        if k not in ("opts", "inputs", "log", "progress", "source", "out", "head_layers", "layers")
+    )
     return BuildResult(
         out=out,
         places=places,
@@ -3161,6 +3373,25 @@ def _run(
         requires=requires,
         building_preset={"name": preset_name, "chosen_by": preset_why},
     )
+
+
+_STATE = tuple(
+    name
+    for name in inspect.signature(_finish).parameters
+    if name
+    not in (
+        "opts",
+        "inputs",
+        "out",
+        "log",
+        "progress",
+        "source",
+        "script_settings",
+        "start_money",
+        "head_layers",
+    )
+)
+"""The world's locals the stages from the shops on use: what a stored world keeps."""
 
 
 REPORT_FILES = (

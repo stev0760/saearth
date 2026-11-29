@@ -11,6 +11,9 @@ Library map layout after a build::
     <map>/build/build-log.jsonl   what each stage did
     <map>/build/findings.json, saearth-places.txt, data/script/main.scm
                                   copies the findings tools and the world map read
+    <map>/build/stages/           stored stage results: the world of the last build,
+                                  so a change to the script alone rebuilds in seconds
+                                  (``saearth.build.stages``)
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from saearth.build import cached
+from saearth.build import stages as gstages
 from saearth.build.log import LOG_FILE, BuildLog, logging_to, read_log
 from saearth.build.manifest import (
     MANIFEST_FILE,
@@ -300,6 +304,52 @@ def _without_durations(message: str) -> str:
     return _TIMING.sub("- s", message)
 
 
+def stage_store(library: Library, entry: MapEntry, install: Path) -> gstages.StageStore:
+    """The map's stored stage results. Inputs are the files of the library and of the
+    game folder; the map's recipe and hand edits are in the key as the world sees them."""
+    return gstages.StageStore(
+        entry.build_dir,
+        {
+            # The cache and catalogue first: either may be a link to another folder.
+            "cache": library.cache_dir,
+            "catalog": library.catalog_dir,
+            "library": library.root,
+            "install": install,
+        },
+        keyed=(entry.recipe_path, entry.edits_path),
+    )
+
+
+def plan(library: Library, entry: MapEntry, install: Path | None) -> dict[str, Any]:
+    """How much the next build redoes, before it starts: "scripts" (the world of the
+    last build is stored and nothing it was built from has changed: only the shops,
+    safe houses, pickups, script, places and findings are made again) or "full", with
+    the reasons in plain words. Reads the map, the stored work and, to compare them,
+    the files the stored world was built from."""
+    if install is None:
+        return {"mode": "full", "why": ["The game folder is not chosen yet."]}
+    from saearth.build.pipeline import BuildInputs
+
+    opts = options_for(entry).normalised()
+    edits = EditLog(entry.edits_path).effective()
+    inputs = BuildInputs(entry.recipe, library.root, install, entry, edits)
+    world_opts, world_inputs = gstages.world_view(opts, inputs)
+    verdict = stage_store(library, entry, install).check(
+        gstages.WORLD, gstages.world_key(world_opts, world_inputs)
+    )
+    if verdict.usable:
+        return {
+            "mode": "scripts",
+            "why": [
+                "The world of the last build is stored and nothing it was built from has "
+                "changed: only the shops, safe houses, pickups, the game script, the "
+                "teleport places and the findings are made again."
+            ],
+            "stored_bytes": verdict.stored_bytes,
+        }
+    return {"mode": "full", "why": verdict.why}
+
+
 def build(
     library: Library,
     entry: MapEntry,
@@ -308,17 +358,23 @@ def build(
     report: Callable[[float, str], None] | None = None,
     check_stop: Callable[[], None] | None = None,
     opts: BuildOptions | None = None,
+    full: bool = False,
 ) -> dict[str, Any]:
     """Build the map into ``<map>/build/out``. Writes into ``out.partial`` first and
     renames it at the end, so a stopped or failed build never leaves a folder that
-    looks finished; the previous build stays until the new one is complete."""
+    looks finished; the previous build stays until the new one is complete.
+
+    The world of the build is stored (``plan``, ``saearth.build.stages``) and the next
+    build takes it from there when nothing it was built from has changed; a build
+    stopped after the world was stored keeps it. ``full``: build everything again.
+    ``opts`` given (a spike's own options): nothing is stored or taken from the store."""
     key = str(entry.path.resolve())
     with _RUNNING_LOCK:
         if key in _RUNNING:
             raise BuildBusy(f"{entry.recipe.name} is being built already")
         _RUNNING.add(key)
     try:
-        return _build(library, entry, install, report, check_stop, opts)
+        return _build(library, entry, install, report, check_stop, opts, full)
     finally:
         with _RUNNING_LOCK:
             _RUNNING.discard(key)
@@ -344,9 +400,13 @@ def _build(
     report: Callable[[float, str], None] | None,
     check_stop: Callable[[], None] | None,
     opts: BuildOptions | None,
+    full: bool = False,
 ) -> dict[str, Any]:
     from saearth.build.pipeline import BuildInputs, publish_reports, run
 
+    stages = None if opts is not None else stage_store(library, entry, install)
+    if stages is not None and full:
+        stages.clear()
     opts = (opts or options_for(entry)).normalised()
     partial = partial_dir(entry)
     final = out_dir(entry)
@@ -366,6 +426,8 @@ def _build(
                 log=log,
                 progress=progress,
                 source=SOURCE.format(map_id=entry.map_id),
+                stages=stages,
+                reads=reads,
             )
     except (cached.MissingInput, KeyboardInterrupt, SystemExit):
         shutil.rmtree(partial, ignore_errors=True)
@@ -409,6 +471,7 @@ def _build(
         "output_sha256": manifest["output_sha256"],
         "places": len([p for p in result.places if p and not p.startswith("#")]),
         "timings": {k: round(v, 1) for k, v in progress.timings.items()},
+        "rebuilt": "scripts" if result.resumed else "full",
     }
 
 

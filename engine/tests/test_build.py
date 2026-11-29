@@ -338,7 +338,9 @@ def _map(library: Library, **recipe: Any) -> Any:
 def _fake_run(stop_at: str | None) -> Any:
     from saearth.build.pipeline import BuildResult
 
-    def run(opts: Any, inputs: Any, out: Path, *, log: Any, progress: Any, source: str) -> Any:
+    def run(
+        opts: Any, inputs: Any, out: Path, *, log: Any, progress: Any, source: str, **_: Any
+    ) -> Any:
         out.mkdir(parents=True)
         (out / "saearth-places.txt").write_text("spawn 0 0 ground\n", encoding="ascii")
         progress.stage("elevation")

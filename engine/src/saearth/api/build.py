@@ -203,7 +203,9 @@ def check_build(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     the user can set (set_build_switches), the space a build and an install need, and
     what the last build needs in the game copy (requires, requires_note: the runtime
     plugin, up to date, when the map has more objects than the game's stock pools hold;
-    install refuses without it)."""
+    install refuses without it). rebuild: how much the next build redoes, "scripts"
+    (the stored world of the last build is used: seconds) or "full", why, and the
+    seconds to expect."""
     entry = ctx.library.open_map(map_id)
     out = _plain_size(runner.check(ctx.library, entry, _game(ctx)))
     requires = runner.status(entry).get("requires") or {}
@@ -214,7 +216,28 @@ def check_build(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     out["requires_note"] = _plugin_need(requires) if requires.get("runtime_plugin") else ""
     out["install_space_needed_bytes"] = runner.BUILD_BYTES
     out["switches"] = _switches(entry)
+    out["rebuild"] = _rebuild_plan(ctx, entry)
     return out
+
+
+def _rebuild_plan(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
+    """How much the next build redoes (``runner.plan``), with the time to expect."""
+    try:
+        plan = runner.plan(ctx.library, entry, _game(ctx))
+    except Exception as exc:  # the plan is advice: it must never stop the checklist
+        log.warning("rebuild plan of %s failed", entry.map_id, exc_info=True)
+        plan = {"mode": "full", "why": [f"The stored work could not be read ({exc})."]}
+    expect, _ = buildtrack.expected(ctx.library.root, entry.map_id)
+    if plan["mode"] == "scripts":
+        plan["estimate_s"] = round(SCRIPTS_ONLY_S)
+    else:
+        plan["estimate_s"] = round(sum(expect.values()))
+    return plan
+
+
+SCRIPTS_ONLY_S = 60.0
+"""About how long a build takes that only makes the script and the small files again:
+measured well under a minute on the test maps (docs/spikes/70)."""
 
 
 GROUND_SWITCHES = ("land_cover", "farmland")
@@ -303,11 +326,15 @@ def set_build_switches(
 
 
 @engine_function(idempotent=True, keeps_running=True)
-def build_map(ctx: EngineContext, map_id: str) -> dict[str, Any]:
+def build_map(ctx: EngineContext, map_id: str, full: bool = False) -> dict[str, Any]:
     """Build the map into its library folder (build/out), from the downloaded data, the
-    hand edits and scans, and the game folder (only read). Takes several minutes; reports
-    progress by stage and can be stopped (what was built before stays). Never downloads
-    and never touches the game copy. Returns the size, the output hash and how many
+    hand edits and scans, and the game folder (only read). Reports progress by stage
+    and can be stopped (what was built before stays). A full build takes minutes; when
+    only what the game script uses changed since the last build (missions, gangs, side
+    jobs, contacts, pins, weather, the starter house), the stored world of the last
+    build is used and the build takes seconds (check_build says which before it
+    starts; full: build everything again). Never downloads and never touches the game
+    copy. Returns the size, the output hash, rebuilt ("scripts" or "full") and how many
     places need a look (list_findings). Refuses while the same map is being built by
     another engine process on this computer (a lock file in the map's folder)."""
     entry = ctx.library.open_map(map_id)
@@ -321,12 +348,12 @@ def build_map(ctx: EngineContext, map_id: str) -> dict[str, Any]:
             fix="Wait for that build to finish, or stop it there.",
         )
     try:
-        return _build_locked(ctx, entry)
+        return _build_locked(ctx, entry, full)
     finally:
         lock.release()
 
 
-def _build_locked(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
+def _build_locked(ctx: EngineContext, entry: MapEntry, full: bool = False) -> dict[str, Any]:
     install = _game(ctx)
     check = _plain_size(runner.check(ctx.library, entry, install))
     if not check["ready"]:
@@ -359,8 +386,12 @@ def _build_locked(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
                     install,
                     report=tracker,
                     check_stop=check_stop,
+                    full=full,
                 )
-                buildtrack.record_times(ctx.library.root, entry.map_id, tracker.finished())
+                if summary.get("rebuilt") == "full":
+                    # A build that took the stored world is not a guide to the next
+                    # full one.
+                    buildtrack.record_times(ctx.library.root, entry.map_id, tracker.finished())
         except BaseException as exc:
             _record_end(entry, tracker, exc)
             raise
@@ -544,6 +575,12 @@ def get_build_status(ctx: EngineContext, map_id: str) -> dict[str, Any]:
         out["building"] = True
     last = buildtrack.last_run(entry.build_dir, bool(out.get("building")))
     if last is not None:
+        if last["state"] in ("stopped", "failed", "cut_off") and _world_stored(entry):
+            last["summary"] += (
+                " Stored ground, roads and buildings are kept: the next build uses them "
+                "where nothing they were made from has changed, and says before it starts "
+                "how much it makes again."
+            )
         out["last_run"] = last
     if out.get("built"):
         out["findings"] = _findings(entry)
@@ -558,6 +595,13 @@ def get_build_status(ctx: EngineContext, map_id: str) -> dict[str, Any]:
         )
         out["older_saves"] = _older_saves(copy, entry)
     return out
+
+
+def _world_stored(entry: MapEntry) -> bool:
+    """A complete stored world is in the map's build folder (``saearth.build.stages``)."""
+    from saearth.build import stages
+
+    return (entry.build_dir / stages.STORE_DIR / stages.WORLD / "complete").is_file()
 
 
 @engine_function()

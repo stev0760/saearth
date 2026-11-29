@@ -179,6 +179,15 @@
     }
   }
 
+  // How much the next build makes again changes with every setting: ask again.
+  async function refreshPlan() {
+    try {
+      check = await engine.call<BuildCheck>("check_build", { map_id: mapId });
+    } catch {
+      // The checklist stays as it was; the next load tells.
+    }
+  }
+
   // The weather is kept in the map's recipe; it takes effect at the next build.
   async function setWeather(choice: WeatherChoice | null) {
     weatherError = null;
@@ -191,6 +200,7 @@
           : { map_id: mapId, use_default: true },
       );
       status = await engine.call<BuildStatus>("get_build_status", { map_id: mapId });
+      await refreshPlan();
     } catch (e) {
       weatherError = e;
     } finally {
@@ -209,6 +219,7 @@
       });
       switches = { ...out.switches };
       status = await engine.call<BuildStatus>("get_build_status", { map_id: mapId });
+      await refreshPlan();
     } catch (e) {
       switchError = e;
       await load();
@@ -344,6 +355,7 @@
         house: pick,
       });
       status = await engine.call<BuildStatus>("get_build_status", { map_id: mapId });
+      await refreshPlan();
     } catch (e) {
       housesError = e;
     } finally {
@@ -360,6 +372,7 @@
         garage,
       });
       status = await engine.call<BuildStatus>("get_build_status", { map_id: mapId });
+      await refreshPlan();
     } catch (e) {
       housesError = e;
     } finally {
@@ -550,6 +563,19 @@
             {/if}
           {/if}
         </p>
+        {#if hasBuild && check.rebuild && !status.current}
+          <p class="sub">
+            {#if check.rebuild.mode === "scripts"}
+              The next build makes only the game script and the small files again (missions,
+              gangs, pins, weather, the starter house): about {minutes(check.rebuild.estimate_s)}.
+              The rest of the map is taken from the last build.
+            {:else}
+              The next build makes the whole map again: about {minutes(
+                check.rebuild.estimate_s,
+              )}. {check.rebuild.why.join(" ")}
+            {/if}
+          </p>
+        {/if}
         {#if hasBuild && !status.current && status.outdated_because?.length}
           <details class="fold">
             <summary>Why out of date?</summary>
@@ -560,7 +586,11 @@
           </details>
         {/if}
         {#if stopped}
-          <p class="note">Stopped. Nothing was changed; the previous build, if any, is kept.</p>
+          <p class="note">
+            Stopped. Nothing was changed; the previous build, if any, is kept. If the ground,
+            roads and buildings were done before you stopped, the next build carries on from
+            there.
+          </p>
         {:else if unfinishedRun && !actionError}
           <p class="note">{unfinishedRun.summary}</p>
           {#if unfinishedRun.state === "failed" && (unfinishedRun.message || unfinishedRun.fix)}
@@ -575,7 +605,11 @@
           {/if}
         {/if}
         {#if built}
-          <p class="ok">Built: {built.files} files, {gb(built.bytes)}.</p>
+          <p class="ok">
+            Built: {built.files} files, {gb(built.bytes)}.{built.rebuilt === "scripts"
+              ? " Only the script and the small files were made again."
+              : ""}
+          </p>
         {/if}
         <div class="actions">
           <button class="primary" disabled={next.disabled} onclick={doNext}>{next.label}</button>

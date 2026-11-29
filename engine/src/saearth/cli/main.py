@@ -62,7 +62,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     build = commands.add_parser("build", help="build a library map into its build folder")
     build.add_argument("map_id", help="map id (saearth maps list)")
-    build.set_defaults(handler=_call("build_map", ("map_id",)))
+    build.add_argument(
+        "--full", action="store_true", help="build everything again, not using the stored world"
+    )
+    build.set_defaults(handler=_call("build_map", ("map_id", "full")))
     check = commands.add_parser("check", help="what a map still needs before it can be built")
     check.add_argument("map_id")
     check.set_defaults(handler=_call("check_build", ("map_id",)))

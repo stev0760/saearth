@@ -219,9 +219,15 @@ story structure.
 Open after 0.7.0, small: which fuel sign is the default (the station's name with
 invented prices today; the stock sign is the other option); whether street wires skip
 a span beside a single tree; a distant stand-in for the transmission towers; a look at
-substations in game; and the stock help box "Respect - Lost" seen at the start of
-test runs with gangs on, which would cover the opening boxes if it shows in a real new
-game.
+substations in game.
+
+Known and left for now (owner, 2026-11-29): the stock help box "Respect - Lost. You
+can now only run a six man gang!" shows at the start of every new game on a map with
+gangs on. He always sees it and has not asked for a fix: "It's a side effect of how
+we build the scripts most likely"; he has not tried recruiting yet. When it is taken
+up: find what lowers the respect value at start-up (the gang territory being set by
+the script is the first suspect) and set it the way the stock start does, so the box
+does not show and does not cover the opening boxes.
 
 Not proven for 0.7.0: first-run Setup clicked through in the packaged app by a person,
 then build, install and play; the GitHub workflow (it cannot run before a push).

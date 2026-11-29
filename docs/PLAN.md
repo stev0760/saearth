@@ -968,7 +968,9 @@ World generation
   far trees on the desert map.
 - Narrow streets, quays and road tunnels.
 - Region by country for road signs and building styles; more building styles.
-- Cables between utility poles; yard objects for the desert style.
+- Yard objects for the desert style. (Cables between the poles: done, spike 76.)
+- Power lines (spike 76): a stand-in for the stock pylon (it pops in at 299 m);
+  substations seen in game.
 - Build speed: stage caching and parallel stages.
 
 Gameplay, next after the MCP test (owner, 2026-11-28)

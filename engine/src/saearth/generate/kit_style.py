@@ -52,6 +52,7 @@ RULE_KEYS: Mapping[str, frozenset[str]] = {
             "field_m",
             "field_trees",
             "field_pieces",
+            "pylons",
         }
     ),
     "mapped": frozenset({"snap"}),
@@ -72,6 +73,28 @@ RULE_KEYS: Mapping[str, frozenset[str]] = {
         }
     ),
     "bins": frozenset({"classes", "min_area", "wall_gap", "share", "bags"}),
+    "power": frozenset({"span", "max_span", "minor_span", "minor_max_span", "bend", "snap"}),
+    "substation": frozenset({"spacing", "edge", "max", "fence_clear"}),
+    "wires": frozenset(
+        {
+            "look",
+            "pole",
+            "pole_width",
+            "pole_u",
+            "pylon",
+            "pylon_width",
+            "pylon_u",
+            "max_span",
+            "line_span",
+            "turn",
+            "sag",
+            "line_sag",
+            "clear",
+            "tree_reach",
+            "tree_top",
+            "trees",
+        }
+    ),
     "clutter": frozenset({"classes", "wall_gap", "per_m2", "max", "containers", "row", "back_lot"}),
     "farm": frozenset({"classes", "bales", "wall_gap"}),
     "lots": frozenset({"classes", "share", "rear", "side", "clear", "height", "look"}),

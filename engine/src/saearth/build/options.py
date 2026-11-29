@@ -148,6 +148,10 @@ class BuildOptions(BaseModel):
     farmland: bool = True
     """Farmland by rule: field ground, fences, hedges, tree lines, orchards, farm tracks
     (docs/spikes/57-biomes-and-farmland.md), where the biome has a field table."""
+    power_lines: bool = True
+    """Power lines (docs/spikes/76-power-lines.md): the stock pylon at mapped towers and
+    wires between the kit's poles and along the mapped lines (needs ``kit`` and
+    ``textures``)."""
     biome: str = ""
     """The biome by name (``data/biomes/biomes.txt``); empty: from the climate class."""
     edge_thicket: bool = True
@@ -268,6 +272,7 @@ class BuildOptions(BaseModel):
             "untried_shops": true | false    barbers and clothes shops (not proven)
             "land_cover": true | false       unmapped woods from satellite land cover
             "farmland": true | false         fields, fences, hedges by rule (spike 57)
+            "power_lines": true | false      pylons and wires (spike 76)
             "biome": name                    the biome (data/biomes); default by climate
             "building_preset": name          the building preset; default: the biome's
             "far_clip_m": number
@@ -304,6 +309,7 @@ class BuildOptions(BaseModel):
             "no_signs": not _flag(s, "name_signs", True),
             "land_cover": _flag(s, "land_cover", True),
             "farmland": _flag(s, "farmland", True),
+            "power_lines": _flag(s, "power_lines", True),
             "side_jobs": _side_jobs(s),
             "building_preset": str(s.get("building_preset", "") or ""),
         }
@@ -375,6 +381,7 @@ TUNING = (
     "ring_land_cover",
     "land_cover",
     "farmland",
+    "power_lines",
     "biome",
     "edge_thicket",
     "night_colours",

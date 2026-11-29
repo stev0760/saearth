@@ -28,6 +28,15 @@ Rules (each reads its numbers from the kit style, ``saearth.generate.kit_style``
   keep-out and ``clear`` metres from carriageways (a gate where a track or driveway
   enters), none where something is planted already (a wood edge), a side two fields
   share built once; capped by ``budget field_m`` metres and ``field_trees`` trees.
+- ``power``: mapped ``power=line|minor_line`` ways (``saearth.generate.power``): the
+  stock lattice pylon at each mapped tower and the kit's pole at each mapped pole, filled
+  along the line where the mapped supports are far apart; tier 0, a pylon moved along its
+  line off a keep-out (``power snap``). A mapped ``power=substation`` outline becomes a
+  compound: the stock chain-link pieces along it (none where a mapped fence or wall runs
+  within ``substation fence_clear`` metres of it), and the stock substation pieces on a
+  grid inside it, ``substation spacing`` metres apart and ``edge`` metres in from the
+  outline, the middle first, at most ``max`` per compound. Pylons and substation pieces
+  have a cap of their own (``budget pylons``).
 - ``fences``: mapped ``barrier=fence|wall|city_wall|hedge`` ways. Chain-link (by
   ``fence_type``, or no type inside the ``unknown_in`` land uses) becomes stock
   chain-link pieces laid end to end; other fences, walls and hedges (a solid block of
@@ -64,6 +73,7 @@ from saearth.generate.buildings import rule_class
 from saearth.generate.farmland import FieldEdges
 from saearth.generate.kit_space import KitSpace, LineLayer, footprint_points
 from saearth.generate.kit_style import KitStyle
+from saearth.generate.power import PowerLine, line_supports
 from saearth.generate.props import Placement
 from saearth.model.buildings import Building
 from saearth.model.coords import LocalFrame, in_core_box, tile_index, tile_index_or_none
@@ -95,6 +105,8 @@ MAPPED_KINDS = {
 }
 """Point kind -> kit role for mapped points."""
 CHAINLINK_LONGEST_FIRST = True
+POWER_POINTS = ("tower", "pole", "portal")
+POWER_ROLES = ("pylon", "substation")
 
 # --------------------------------------------------------------------------------------
 # Features
@@ -114,7 +126,8 @@ class KitPoint:
 class KitLine:
     id: str
     kind: str
-    """``fence``, ``wall``, ``hedge``, ``retaining_wall``, ``guard_rail``, ``power_line``."""
+    """``fence``, ``wall``, ``hedge``, ``retaining_wall``, ``guard_rail``, ``power_line``,
+    ``substation`` (its outline)."""
     points: F64
     tags: tuple[tuple[str, str], ...]
 
@@ -157,6 +170,8 @@ def _line_kind(tags: Mapping[str, str]) -> str | None:
         return "wall"
     if tags.get("power") in ("line", "minor_line"):
         return "power_line"
+    if tags.get("power") == "substation":
+        return "substation"
     return None
 
 
@@ -262,6 +277,10 @@ class KitPlan:
     field_trees: tuple[tuple[str, str, float, float], ...] = ()
     """(id, kind, x, y) of field-edge and orchard trees that passed the keep-outs, for
     the forest stage to build (``farmland``; kind ``hedgerow`` or ``orchard``)."""
+    power_lines: tuple[PowerLine, ...] = ()
+    """The mapped power lines through the core, their support IDs in line order."""
+    keep: frozenset[str] = frozenset()
+    """Placements the pool guard must never thin (supports that carry a wire)."""
 
     def counts(self, by: str = "category") -> dict[str, int]:
         out: dict[str, int] = {}
@@ -1170,7 +1189,7 @@ def decide_kit(
     ground: GroundFn | None = None,
     deleted: frozenset[str] = frozenset(),
     rules: frozenset[str] = frozenset(
-        {"mapped", "poles", "bins", "clutter", "farm", "fences", "lots", "fields"}
+        {"mapped", "poles", "bins", "clutter", "farm", "fences", "lots", "fields", "power"}
     ),
     fields: FieldEdges | None = None,
 ) -> KitPlan:
@@ -1184,6 +1203,11 @@ def decide_kit(
     cands: list[_Cand] = []
     if "mapped" in rules and features is not None:
         cands += _mapped(features, space, style.num("mapped", "snap", 4.0))
+    power_lines: list[PowerLine] = []
+    if "power" in rules and features is not None:
+        power_cands, power_lines = _power(features, style)
+        cands += power_cands
+        cands += _substations(features, style)
     if "poles" in rules:
         no_poles = _pole_streets_skipped(graph, fronts, buildings, style, pole_skip_rings)
         cands += _poles(graph, fronts, features, style, space, frozenset(no_poles))
@@ -1250,7 +1274,8 @@ def decide_kit(
                     value=round(c.value, 6),
                     source=c.source,
                     tile=tile_index(x, y),
-                    foot_m=max(0.3, min(radius * 0.5, 2.0)),
+                    # A pylon stands on its lowest leg (the others go into the slope).
+                    foot_m=radius if c.role == "pylon" else max(0.3, min(radius * 0.5, 2.0)),
                     sink_m=0.03,
                     dynamic=model.dynamic,
                 ),
@@ -1267,6 +1292,8 @@ def decide_kit(
             if line.id in deleted:
                 continue
             cls = _fence_class(line, style, land_rings)
+            if line.kind == "substation" and "power" in rules:
+                cls = ("chainlink", "") if not _fenced(line, features, style) else None
             if cls is None:
                 continue
             kind, look = cls
@@ -1389,8 +1416,9 @@ def decide_kit(
     cap_pieces = int(style.num("budget", "fence_pieces", 600))
     cap_fence_m = style.num("budget", "fence_m", 20000.0)
     cap_field_pieces = int(style.num("budget", "field_pieces", 1500))
+    cap_pylons = int(style.num("budget", "pylons", 400))
     kept: list[tuple[Placement, tuple[float, float, float, float]]] = []
-    n_total = n_poles = n_dyn = n_pieces = n_field = 0
+    n_total = n_poles = n_dyn = n_pieces = n_field = n_pylons = 0
     per_tile: dict[int, int] = {}
     thinned: dict[str, int] = {}
     for p, box in sorted(accepted, key=lambda a: (a[0].tier, -a[0].value, a[0].id)):
@@ -1402,6 +1430,15 @@ def decide_kit(
                 thinned["field fence pieces"] = thinned.get("field fence pieces", 0) + 1
                 continue
             n_field += 1
+            kept.append((p, box))
+            continue
+        if p.category in POWER_ROLES:
+            # Mapped line supports and substation pieces: a cap of their own, never the
+            # per-tile caps.
+            if n_pylons >= cap_pylons:
+                thinned["pylons"] = thinned.get("pylons", 0) + 1
+                continue
+            n_pylons += 1
             kept.append((p, box))
             continue
         if p.dynamic and n_dyn >= cap_dyn:
@@ -1476,8 +1513,14 @@ def decide_kit(
                 + ", ".join(f"{k} {v}" for k, v in sorted(skipped_lines.items()))
             )
         towers = sum(1 for p in features.points if p.kind == "tower")
-        if towers:
-            notes.append(f"{towers} mapped power towers: pylons wait for the wires step")
+        if towers and "power" not in rules:
+            notes.append(f"{towers} mapped power towers: power lines are off")
+        if power_lines:
+            filled = sum(1 for p, _ in kept if p.rule == "power")
+            notes.append(
+                f"power: {len(power_lines)} mapped lines through the core, {towers} mapped "
+                f"towers, {filled} pylons and line poles placed"
+            )
     return KitPlan(
         placements=tuple(p for p, _ in kept),
         runs=tuple(sorted(fence_runs, key=lambda r: r.id)),
@@ -1503,7 +1546,118 @@ def decide_kit(
         data=dict(features.counts) if features is not None else {},
         tall=frozenset(i for i in tall_ids if any(p.id == i for p, _ in kept)),
         field_trees=tuple(field_trees),
+        power_lines=tuple(power_lines),
     )
+
+
+def _fenced(line: KitLine, features: KitFeatures, style: KitStyle) -> bool:
+    """A mapped fence or wall runs within ``substation fence_clear`` metres of the
+    substation's outline (it is fenced already)."""
+    clear = style.num("substation", "fence_clear", 3.0)
+    ring = np.asarray(line.points, dtype=np.float64)
+    a, b = ring[:-1], ring[1:]
+    for other in features.lines:
+        if other.kind not in ("fence", "wall") or other.id == line.id:
+            continue
+        pts = np.asarray(other.points, dtype=np.float64)
+        d = b - a
+        ll = np.maximum((d**2).sum(axis=1), 1e-12)
+        for q in pts:
+            t = np.clip(((q - a) * d).sum(axis=1) / ll, 0.0, 1.0)
+            dist = np.hypot(*(a + d * t[:, None] - q).T)
+            if float(dist.min()) <= clear:
+                return True
+    return False
+
+
+def _substations(features: KitFeatures, style: KitStyle) -> list[_Cand]:
+    """Stock substation pieces on a grid inside each mapped substation outline."""
+    spacing = style.num("substation", "spacing", 12.0)
+    edge = style.num("substation", "edge", 4.0)
+    most = int(style.num("substation", "max", 6))
+    if spacing <= 0 or most <= 0:
+        return []
+    out = []
+    for line in features.lines:
+        if line.kind != "substation":
+            continue
+        ring = np.asarray(line.points, dtype=np.float64)
+        if ring.shape[0] < 4:
+            continue
+        # The grid runs along the outline's longest side.
+        seg = np.diff(ring, axis=0)
+        lens = np.hypot(seg[:, 0], seg[:, 1])
+        k = int(np.argmax(lens))
+        tx, ty = seg[k] / max(float(lens[k]), 1e-9)
+        nx, ny = -ty, tx
+        c = ring[:-1].mean(axis=0)
+        along = (ring - c) @ np.array([tx, ty])
+        across = (ring - c) @ np.array([nx, ny])
+        spots = []
+        for i in range(math.floor(along.min() / spacing), math.ceil(along.max() / spacing) + 1):
+            for j in range(
+                math.floor(across.min() / spacing), math.ceil(across.max() / spacing) + 1
+            ):
+                x = float(c[0] + tx * i * spacing + nx * j * spacing)
+                y = float(c[1] + ty * i * spacing + ny * j * spacing)
+                spots.append((math.hypot(x - c[0], y - c[1]), i, j, x, y))
+        if not spots:
+            continue
+        xy = np.array([(q[3], q[4]) for q in spots])
+        inside = points_inside([ring], xy[:, 0], xy[:, 1])
+        a, b = ring[:-1], ring[1:]
+        d = b - a
+        ll = np.maximum((d**2).sum(axis=1), 1e-12)
+        n = 0
+        for (_, i, j, x, y), ok in sorted(zip(spots, inside, strict=True)):
+            if not ok or n >= most:
+                continue
+            q = np.array([x, y])
+            t = np.clip(((q - a) * d).sum(axis=1) / ll, 0.0, 1.0)
+            if float(np.hypot(*(a + d * t[:, None] - q).T).min()) < edge:
+                continue
+            out.append(
+                _Cand(
+                    f"kit/substation/{line.id}/{i}_{j}",
+                    "substation",
+                    "power",
+                    1,
+                    0.9,
+                    [(x, y, float(tx), float(ty))],
+                    line.id,
+                )
+            )
+            n += 1
+    return out
+
+
+def _power(features: KitFeatures, style: KitStyle) -> tuple[list[_Cand], list[PowerLine]]:
+    """The ``power`` rule: supports of the mapped lines (``power.line_supports``)."""
+    points = [(p.id, p.kind, p.x, p.y) for p in features.points if p.kind in POWER_POINTS]
+    lines = []
+    for ln in features.lines:
+        if ln.kind != "power_line":
+            continue
+        kind = dict(ln.tags).get("power", "line")
+        lines.append((ln.id, "minor_line" if kind == "minor_line" else "line", ln.points))
+    if not lines:
+        return [], []
+    sups, plines = line_supports(
+        points,
+        lines,
+        span={
+            "line": style.num("power", "span", 300.0),
+            "minor_line": style.num("power", "minor_span", 45.0),
+        },
+        max_span={
+            "line": style.num("power", "max_span", 450.0),
+            "minor_line": style.num("power", "minor_max_span", 70.0),
+        },
+        bend=style.num("power", "bend", 15.0),
+        snap=style.num("power", "snap", 30.0),
+    )
+    cands = [_Cand(c.id, c.role, "power", 0, 1.0, list(c.options), c.source) for c in sups]
+    return cands, plines
 
 
 FENCE_KEEP_M = 0.15

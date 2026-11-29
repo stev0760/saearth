@@ -86,6 +86,11 @@ kerb             texture=curb_64H            txd=vgssland01       metres=1.0  he
 # look, metres is the height one repeat of the picture's width covers and height the
 # post spacing along the fence (docs/spikes/57).
 fence_rails      texture=des_woodrails       txd=des_ranch        metres=2.4  height=2.5
+# Power wires (saearth.generate.power, docs/spikes/76): the stock street wire texture
+# (three wires across it, 1-bit alpha, as the stock wire models draw it); metres=1: the
+# wire ribbons carry texture u directly (the kit's "wires" lines give each ribbon's u
+# range), height: one repeat along the span.
+power_wire       texture=telewires_law       txd=vegasneon        metres=1.0  height=8.0
 
 # --- buildings (saearth.generate.facades, preset data/presets/<region>.txt) ---
 # Chosen 2026-11-25 from contact sheets of the user's gta3.img (walls, windows, doors,

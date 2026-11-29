@@ -21,6 +21,16 @@
 # Wooden distribution pole; crossarm along the model's y (read from its DFF), so x runs
 # along the line and the street. Static (no object.dat entry).
 kit model pole       telgrphpole02      id=1308 facing=along_x base=0.25
+# Lattice pylon for the mapped high-voltage lines (rule power, docs/spikes/76): the stock
+# Red County tower, solid (girder boxes and mesh faces in its collision). Its two arms
+# run along the model's x, so its y runs along the line. Its IDE is dropped by the slim
+# base, so the build copies it from the user's gta3.img, as the field fence; no stand-in
+# (the stock one is not copied): it pops in at its stock 299 m.
+kit model pylon      pylon_big1_        id=3244 facing=along_y base=4.5
+# Substation pieces (rule power): the stock Red County transformer and gantry, solid,
+# copied the same way. Long side along the model's y.
+kit model substation substa_transf1_    id=3272 facing=along_y
+kit model substation substa_grid_       id=3274 facing=along_y
 kit model dumpster   CJ_Dumpster        id=1345 facing=along_x
 kit model dumpster   DYN_DUMPSTER_1     id=1439 facing=along_x
 kit model bags       BlackBag1          id=1264
@@ -68,6 +78,8 @@ kit budget per_km2=600 per_tile=60 poles=1500 dynamic=150 fence_pieces=600 fence
 # roads, tracks and farm buildings first; field-edge and orchard trees are built into the
 # forest models (no object slot) and have a count cap.
 kit budget field_m=40000 field_trees=15000 field_pieces=1500
+# Pylons of the mapped power lines have a cap of their own (static models).
+kit budget pylons=400
 # Mapped points are pushed off a carriageway or walk up to snap metres.
 kit mapped snap=4
 # Roadside poles where the map has none: on one side of these road classes, set back
@@ -100,3 +112,29 @@ kit fences hedge=wall_hedge hedge_height=1.6 hedge_thick=0.9
 # Farm fences along fields (rule fields): the stock ranch rail panel, drawn turned a
 # quarter (turned=: look roles whose picture is turned, see stock-looks.txt).
 kit fences rails=fence_rails turned=rails
+# Power lines (docs/spikes/76). Mapped power=line and power=minor_line ways: a pylon at
+# each mapped tower, the kit's pole at each mapped pole; where mapped supports are more
+# than max_span (minor_max_span) metres apart, supports are filled at every bend of more
+# than bend degrees and then evenly every span (minor_span) metres. A pylon on a
+# keep-out moves along its line up to snap metres each way, else it is left out.
+kit power span=300 max_span=450 minor_span=45 minor_max_span=70 bend=15 snap=30
+# Mapped substations: a compound of stock chain-link pieces along the outline (none
+# where a mapped fence or wall runs within fence_clear metres of it) and stock
+# substation pieces on a grid inside, spacing metres apart, edge metres in from the
+# outline, the middle first, at most max per compound (capped with the pylons).
+kit substation spacing=12 edge=4 max=6 fence_clear=3
+# Wires, drawn only (the stock wire models have no collision), as ribbons carrying the
+# stock wire texture (look; three wires across it, 1-bit alpha). Attach points in model
+# space (x:y:z, the middle of each ribbon's end): the pole's upper crossarm (its four
+# insulators run along y, so the wires run along x) carries one upright ribbon as tall
+# as the stock street wires (1.27 m, the three wires stacked, the top one at the
+# insulators); the pylon's eight insulators each carry one wire (the u range of one of
+# the texture's three wires). Street poles: mutual nearest neighbours along their wire
+# axis within turn degrees and max_span metres; mapped lines: consecutive supports up
+# to line_span metres. Sag as a share of the span. A span is left out where any point
+# of it is lower than clear metres above the ground or a bridge deck (a box truck is
+# about 4 m), where it crosses a building, or where it runs lower than tree_top above
+# the ground through a mapped wood or past "trees" or more trees within tree_reach metres.
+kit wires look=power_wire pole=-0.19:0.04:11.52 pole_width=1.27 pole_u=0:1
+kit wires pylon=-5.0:0:29.6,-2.58:0:29.6,2.6:0:29.6,5.02:0:29.6,-5.0:0:34.65,-2.58:0:34.65,2.6:0:34.65,5.02:0:34.65 pylon_width=0.24 pylon_u=0.0625:0.25
+kit wires max_span=75 line_span=450 turn=30 sag=0.015 line_sag=0.03 clear=5.5 tree_reach=2.5 tree_top=15 trees=2

@@ -144,6 +144,11 @@
     ],
     ["farmland", "Farmland", "Fields with fences and hedges where the land is farmed."],
     [
+      "power_lines",
+      "Power lines",
+      "Wires between the utility poles, towers and wires along mapped high-voltage lines.",
+    ],
+    [
       "untried_shops",
       "Barbers and clothes shops (not proven yet)",
       "Doors and radar icons for barbers and clothes shops. Their menus have not been proven in the game: save before you try one.",

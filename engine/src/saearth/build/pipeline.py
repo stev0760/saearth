@@ -1248,11 +1248,27 @@ def _world(
             parking_plan=parking_plan,
             edits=map_edits,
             fields=farmglue.edges(farm_layout, farm_features, farm_layer, map_edits),
+            power=opts.power_lines,
         )
         log.note(kit_note)
         if opts.textures:
             scape, kit_fence_note = kitglue.fences(kit_plan, kit_style, real, scape)
             log.note(kit_fence_note)
+            if opts.power_lines:
+                # Wires between the poles and along the mapped lines (docs/spikes/76).
+                kit_plan, scape, structures, wire_note = kitglue.wires(
+                    kit_plan,
+                    kit_style,
+                    real,
+                    scape,
+                    structures,
+                    buildings=building_set.buildings if building_set is not None else (),
+                    prop_plan=prop_plan,
+                    prop_features=prop_features,
+                    road_graph=road_graph,
+                    edits=map_edits,
+                )
+                log.note(wire_note)
     road_sign_plan = road_sign_rules = None
     road_sign_warn: dict[str, Any] = {}
     if kit_space is not None and (opts.road_signs or opts.street_names or opts.sign_text):

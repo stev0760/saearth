@@ -293,6 +293,8 @@ export interface BuildSwitches {
   land_cover?: boolean;
   /** Fields, fences and hedges by rule on farmland. */
   farmland?: boolean;
+  /** Pylons on the mapped power lines and wires between the poles. */
+  power_lines?: boolean;
   /** Barbers and clothes shops: ready, not proven in game yet. */
   untried_shops?: boolean;
 }

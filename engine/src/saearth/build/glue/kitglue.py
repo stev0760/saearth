@@ -22,6 +22,7 @@ from saearth.catalog.build import ensure_index
 from saearth.catalog.index import Catalog
 from saearth.generate import kit as gkit
 from saearth.generate import kit_space as gspace
+from saearth.generate import power as gpower
 from saearth.generate import props as gprops
 from saearth.generate.kit_fences import fence_structures, merge_structures
 from saearth.generate.kit_style import KitStyle, load_kit_style
@@ -30,11 +31,12 @@ from saearth.generate.roads import terrain_height
 from saearth.model import coords
 from saearth.writers.ipl import IplInst, quaternion_from_heading, write_ipl
 
-COPY_ROLES = frozenset({"fieldfence"})
+COPY_ROLES = frozenset({"fieldfence", "pylon", "substation"})
 """Roles whose stock model may come from an IDE file the slim base drops: the map copies
 the model, defines it in an IDE file of its own read before the first IPL line (so its
 object.dat row applies). The user's own stock row is kept unchanged, so the piece
-behaves as the stock Red County ranch fence (docs/spikes/67)."""
+behaves as the stock Red County ranch fence (docs/spikes/67); the lattice pylon and the
+substation pieces of the power lines likewise (docs/spikes/76)."""
 FIELD_FENCE_IDE = "fieldfence.ide"
 FIELD_FENCE_COL = "fieldfence.col"
 FIELD_FENCE_DISTANCE = 150.0
@@ -42,6 +44,9 @@ FIELD_FENCE_DISTANCE = 150.0
 KIT_PER_IPL = 1000
 """As the props files: well under the 4096 limit (spike 03)."""
 SPACING = 12.5
+KIT_RULES = frozenset(
+    {"mapped", "poles", "bins", "clutter", "farm", "fences", "lots", "fields", "power"}
+)
 LAND_KINDS = ("industrial", "commercial", "retail")
 
 
@@ -126,10 +131,12 @@ def build(  # type: ignore[no-untyped-def]
     parking_plan=None,
     edits=(),
     fields=None,
+    power=True,
 ):
     """(plan, space, style, note). The kit's data source is optional: without it only
     the fallback rules run, and the note says so. ``fields``: the farmland's field
-    edges (``farmland.FieldEdges``, docs/spikes/57), or None."""
+    edges (``farmland.FieldEdges``, docs/spikes/57), or None. ``power``: the mapped
+    power lines' supports (rule ``power``, docs/spikes/76)."""
     t0 = time.perf_counter()
     style = load_kit_style(preset)
     cache = Path(library) / "cache"
@@ -191,6 +198,7 @@ def build(  # type: ignore[no-untyped-def]
         ground=_ground(real),
         deleted=deleted_features(edits, gkit.KIT_LAYER),
         fields=fields,
+        rules=KIT_RULES if power else KIT_RULES - {"power"},
     )
     # Later stages (road signs) keep off the kit's fences as well as its objects.
     space.extra = (*space.extra, gkit.fence_keep_layer(plan))
@@ -238,10 +246,12 @@ def _field_note(plan) -> str:  # type: ignore[no-untyped-def]
 
 
 def write_copies(plan, library, install, maps: Path, models: Path) -> list[str]:  # type: ignore[no-untyped-def]
-    """For field fence models the slim base drops (``KitModelInfo.copy``): the model file
-    copied loose into the build folder and its collision into ``fieldfence.col``, both
-    from the user's own gta3.img (rule 1), unchanged, and ``fieldfence.ide`` defining it
-    at its stock id. Returns the files written (empty when nothing is copied)."""
+    """For the copy roles' models the slim base drops (``KitModelInfo.copy``: the field
+    fence, the pylon): the model file copied loose into the build folder and its
+    collision into ``fieldfence.col``, both from the user's own gta3.img (rule 1),
+    unchanged, and ``fieldfence.ide`` defining it at its stock id (the field fence at
+    ``FIELD_FENCE_DISTANCE``, the others at their stock draw distance). Returns the
+    files written (empty when nothing is copied)."""
     from rwfury import Col
 
     from saearth.catalog.sources import ImgArchive
@@ -249,9 +259,9 @@ def write_copies(plan, library, install, maps: Path, models: Path) -> list[str]:
     kept = stock.kept_model_names(Path(install))
     wanted = sorted(
         {
-            (p.model, p.model_id)
+            (p.model, p.model_id, p.category)
             for p in plan.placements
-            if p.category == "fieldfence" and p.model.lower() not in kept
+            if p.category in COPY_ROLES and p.model.lower() not in kept
         }
     )
     if not wanted:
@@ -261,7 +271,7 @@ def write_copies(plan, library, install, maps: Path, models: Path) -> list[str]:
     col.models = []
     lines = ["objs"]
     with ImgArchive(Path(install) / "models" / "gta3.img") as img:
-        for name, model_id in wanted:
+        for name, model_id, role in wanted:
             rec = catalog.get(name)
             (models / f"{rec['name']}.dff").write_bytes(
                 img.read(img.by_name[rec["dff"]["entry"].lower()])
@@ -270,8 +280,13 @@ def write_copies(plan, library, install, maps: Path, models: Path) -> list[str]:
             entry = next(m for m in archive.models if m.name.lower() == name.lower())
             entry.model_id = 0
             col.models.append(entry)
+            distance = (
+                FIELD_FENCE_DISTANCE
+                if role == "fieldfence"
+                else float(rec.get("draw_distance") or FIELD_FENCE_DISTANCE)
+            )
             lines.append(
-                f"{model_id}, {rec['name']}, {rec['txd']}, {FIELD_FENCE_DISTANCE:g}, "
+                f"{model_id}, {rec['name']}, {rec['txd']}, {distance:g}, "
                 f"{int(rec.get('flags') or 0)}"
             )
     lines.append("end")
@@ -317,16 +332,23 @@ def write(plan, heights, maps: Path) -> list[str]:
     """``kit00.ipl`` ...: the kit's stock-model placements on the final ground. Field
     fence pieces go to ``fieldfence00.ipl`` ... of their own, nearest roads, tracks and
     farm buildings first, so the pool guard (``build.poolguard``) thins them from the far
-    end of the files (docs/spikes/63)."""
+    end of the files (docs/spikes/63). Pylons and the supports that carry a wire go to
+    ``power00.ipl`` ..., which the pool guard never thins (the wires are drawn into the
+    tiles: a thinned pole would leave them hanging, docs/spikes/76)."""
     zs = gprops.ground_heights(plan.placements, _ground(heights))
     rows = list(zip(plan.placements, zs, strict=True))
     fence = sorted(
         ((p, z) for p, z in rows if p.category == "fieldfence"),
         key=lambda pz: (-pz[0].value, pz[0].id),
     )
-    other = [(p, z) for p, z in rows if p.category != "fieldfence"]
+    power = [(p, z) for p, z in rows if p.category == "pylon" or p.id in plan.keep]
+    other = [
+        (p, z)
+        for p, z in rows
+        if p.category not in ("fieldfence", "pylon") and p.id not in plan.keep
+    ]
     names = []
-    for prefix, part in (("kit", other), ("fieldfence", fence)):
+    for prefix, part in (("kit", other), ("fieldfence", fence), ("power", power)):
         insts = [
             IplInst(p.model_id, p.model, 0, p.x, p.y, float(z), *quaternion_from_heading(p.heading))
             for p, z in part
@@ -358,6 +380,7 @@ def measure_note(plan, space, buildings, water) -> str:  # type: ignore[no-untyp
 
 PLACE_KINDS = (
     ("kit_poles", ("pole",)),
+    ("kit_pylons", ("pylon",)),
     ("kit_industrial_yard", ("pallets", "crates", "drums", "container")),
     ("kit_commercial_back", ("dumpster", "bags")),
     ("kit_farmyard", ("bale",)),
@@ -368,17 +391,19 @@ PLACE_KINDS = (
 def places(plan, space, buildings) -> list[str]:  # type: ignore[no-untyped-def]
     """Teleport places for the in-game check (``name x y ground heading``): for each kind,
     the object with the most of its kind within 60 m, seen from 9 m off towards the
-    nearest carriageway; ``kit_fence`` at the longest generated run's middle; and
+    nearest carriageway (a pylon from 45 m); ``kit_wires`` on the carriageway beside a
+    wired pole, looking along its wires; ``kit_fence`` at the longest generated run's
+    middle; and
     ``kit_campus`` at the kit object nearest the middle of the campus-class buildings."""
     from saearth.generate.buildings import rule_class
 
     out = []
 
-    def view(x: float, y: float, name: str) -> str:
+    def view(x: float, y: float, name: str, off: float = 9.0) -> str:
         near = space.carriageway.index.nearest(x, y)
         dx, dy = (near.px - x, near.py - y) if near is not None else (0.0, -1.0)
         n = float(np.hypot(dx, dy)) or 1.0
-        sx, sy = x + dx / n * 9.0, y + dy / n * 9.0
+        sx, sy = x + dx / n * off, y + dy / n * off
         lo, hi = space.extent
         sx, sy = min(max(sx, lo + 5), hi - 5), min(max(sy, lo + 5), hi - 5)
         heading = float(np.degrees(np.arctan2(-(x - sx), (y - sy))) % 360.0)
@@ -391,7 +416,19 @@ def places(plan, space, buildings) -> list[str]:  # type: ignore[no-untyped-def]
         xy = np.array([(p.x, p.y) for p in sel])
         counts = [int((np.hypot(*(xy - q).T) < 60.0).sum()) for q in xy]
         best = sel[max(range(len(sel)), key=lambda i: (counts[i], -i))]
-        out.append(view(best.x, best.y, name))
+        # A pylon is 40 m tall: seen from further off.
+        out.append(view(best.x, best.y, name, 45.0 if name == "kit_pylons" else 9.0))
+    wired = [p for p in plan.placements if p.category == "pole" and p.id in plan.keep]
+    if wired:
+        # Street wires: on the carriageway beside the wired pole with the most wired poles
+        # within 60 m, looking along its wires (docs/spikes/76).
+        xy = np.array([(p.x, p.y) for p in wired])
+        counts = [int((np.hypot(*(xy - q).T) < 60.0).sum()) for q in xy]
+        best = wired[max(range(len(wired)), key=lambda i: (counts[i], -i))]
+        near = space.carriageway.index.nearest(best.x, best.y)
+        sx, sy = (near.px, near.py) if near is not None else (best.x, best.y)
+        heading = (best.heading - 90.0) % 360.0
+        out.append(f"kit_wires {sx:.1f} {sy:.1f} ground {heading:.0f}")
     lots = [r for r in plan.runs if r.id.startswith("kit/lots/")]
     if lots:
         mid = lots[len(lots) // 2].points[0]
@@ -407,3 +444,136 @@ def places(plan, space, buildings) -> list[str]:  # type: ignore[no-untyped-def]
         best = min(plan.placements, key=lambda p: (float(np.hypot(p.x - c[0], p.y - c[1])), p.id))
         out.append(view(best.x, best.y, "kit_campus"))
     return out
+
+
+# --------------------------------------------------------------------------------------
+# Power lines: wires (docs/spikes/76)
+# --------------------------------------------------------------------------------------
+
+
+def wire_style(style: KitStyle) -> gpower.WireStyle:
+    """The kit style's ``wires`` lines as a ``WireStyle``."""
+    look = style.text("wires", "look", "power_wire")
+    attach = {}
+    for role in ("pole", "pylon"):
+        text = style.text("wires", role)
+        if not text:
+            continue
+        u0, u1 = (float(v) for v in (style.text("wires", f"{role}_u") or "0:1").split(":"))
+        attach[role] = gpower.parse_attach(
+            text, style.num("wires", f"{role}_width", 1.0), look, u0=u0, u1=u1
+        )
+    base = gpower.WireStyle(attach={})
+    return gpower.WireStyle(
+        attach=attach,
+        max_span=style.num("wires", "max_span", base.max_span),
+        line_span=style.num("wires", "line_span", base.line_span),
+        turn=style.num("wires", "turn", base.turn),
+        sag=style.num("wires", "sag", base.sag),
+        line_sag=style.num("wires", "line_sag", base.line_sag),
+        clear=style.num("wires", "clear", base.clear),
+        tree_reach=style.num("wires", "tree_reach", base.tree_reach),
+        tree_top=style.num("wires", "tree_top", base.tree_top),
+        trees=int(style.num("wires", "trees", base.trees)),
+    )
+
+
+WOOD_KINDS = ("wood",)
+
+
+def wires(  # type: ignore[no-untyped-def]
+    plan,
+    style,
+    real,
+    scape,
+    structures,
+    *,
+    buildings=(),
+    prop_plan=None,
+    prop_features=None,
+    road_graph=None,
+    edits=(),
+):
+    """(plan with the wire-carrying supports kept, scape, structures, note). Street
+    spans join the streetscape models (drawn as far as the walks), mapped line spans the
+    tile's structures (drawn as far as the tile: the pylons are 40 m tall); without
+    structures the line spans join the streetscape too, without either they are left
+    out (noted). Supports stand at ``gprops.ground_heights`` on ``real``, as
+    ``write`` puts them (``heights`` is ``real`` less the datum)."""
+    t0 = time.perf_counter()
+    wstyle = wire_style(style)
+    roles = set(wstyle.attach)
+    sel = [p for p in plan.placements if p.category in roles]
+    if not sel:
+        return plan, scape, structures, "power wires: no poles or pylons"
+    ground = _ground(real)
+    zs = gprops.ground_heights(sel, ground)
+    sups = [
+        gpower.Support(p.id, p.category, p.x, p.y, float(z), p.heading)
+        for p, z in zip(sel, zs, strict=True)
+    ]
+    lines = [(ln.id, ln.kind, ln.supports) for ln in plan.power_lines]
+    rings = [(b.outer,) for b in buildings]
+    blocked = gpower.RingIndex(rings).inside if rings else None
+    woods = None
+    trees = None
+    if prop_features is not None:
+        wood_rings = [a.rings for a in prop_features.areas_of(*WOOD_KINDS)]
+        if wood_rings:
+            woods = gpower.RingIndex(wood_rings).inside
+    if prop_plan is not None:
+        xy = [(p.x, p.y) for p in prop_plan.placements if p.category == "tree"]
+        if xy:
+            trees = np.array(xy, dtype=np.float64)
+    bridges = []
+    if road_graph is not None:
+        for e in sorted(road_graph.edges, key=lambda q: q.id):
+            if not e.bridge:
+                continue
+            pts = np.asarray(e.points, dtype=np.float64)
+            if pts.shape[0] < 2:
+                continue
+            if pts.shape[1] >= 3:
+                z0, z1 = float(pts[0, 2]), float(pts[-1, 2])
+            else:
+                g = ground(pts[[0, -1], 0], pts[[0, -1], 1])
+                z0, z1 = float(g[0]), float(g[1])
+            bridges.append((pts[:, :2], z0, z1))
+    wplan = gpower.plan_wires(
+        sups,
+        lines,
+        wstyle,
+        ground=ground,
+        blocked=blocked,
+        woods=woods,
+        bridges=bridges,
+        trees=trees,
+        deleted=deleted_features(edits, gkit.KIT_LAYER),
+    )
+    street, s_counts = gpower.wire_structures(wplan, wstyle, frozenset({"street"}))
+    line, l_counts = gpower.wire_structures(wplan, wstyle, frozenset({"line"}))
+    where = []
+    if scape is not None:
+        scape = dataclasses.replace(scape, structures=merge_structures(scape.structures, street))
+        where.append(f"street spans in {s_counts['tiles']} streetscape tiles")
+    elif street.tiles:
+        where.append("street spans left out (no streetscape models)")
+    if structures is not None:
+        structures = merge_structures(structures, line)
+        where.append(f"line spans in {l_counts['tiles']} tiles")
+    elif scape is not None:
+        scape = dataclasses.replace(scape, structures=merge_structures(scape.structures, line))
+        where.append(f"line spans in {l_counts['tiles']} streetscape tiles (no structures)")
+    elif line.tiles:
+        where.append("line spans left out (no structures)")
+    plan = dataclasses.replace(plan, keep=plan.keep | wplan.carried)
+    tris = {**s_counts, **l_counts}
+    tris.pop("tiles", None)
+    note = (
+        f"power wires: spans {wplan.counts()}, {len(wplan.carried)} supports carry a wire, "
+        f"render triangles {dict(sorted(tris.items()))} (no collision); "
+        f"not strung {dict(wplan.skipped)}; "
+        + ", ".join(where)
+        + f"; {time.perf_counter() - t0:.1f} s"
+    )
+    return plan, scape, structures, note

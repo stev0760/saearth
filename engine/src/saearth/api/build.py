@@ -240,7 +240,7 @@ SCRIPTS_ONLY_S = 60.0
 measured well under a minute on the test maps (docs/spikes/70)."""
 
 
-GROUND_SWITCHES = ("land_cover", "farmland")
+GROUND_SWITCHES = ("land_cover", "farmland", "power_lines")
 """Settings the app shows besides runner.switches (both on unless set off): woods from
 satellite land cover where the map data has none, and fields, fences and hedges by
 rule. Side jobs and missions are kept out of the app until they are proven in game."""
@@ -268,6 +268,7 @@ def set_build_switches(
     ring_km: float | None = None,
     land_cover: bool | None = None,
     farmland: bool | None = None,
+    power_lines: bool | None = None,
     side_jobs: str | None = None,
     untried_shops: bool | None = None,
 ) -> dict[str, Any]:
@@ -276,7 +277,8 @@ def set_build_switches(
     doors and garages), pickups (pickups, collectibles, stunt jumps, hidden vehicles),
     parked_vehicles, trains, name_signs (name boards from the map data), ring_km (the
     scenic ring's reach, 0 to 30), land_cover (woods from satellite land cover where the
-    map data has none), farmland (fields, fences and hedges by rule), side_jobs (comma
+    map data has none), farmland (fields, fences and hedges by rule), power_lines
+    (pylons on the mapped power lines and wires between the poles), side_jobs (comma
     separated: firefighter, vigilante, paramedic, taxi, and missions for the map's own
     mission documents, gangs for gang districts, income for cash pickups at owned houses
     and for held districts, work for the job board's repeatable paid jobs, betting for
@@ -299,6 +301,7 @@ def set_build_switches(
         "name_signs": name_signs,
         "land_cover": land_cover,
         "farmland": farmland,
+        "power_lines": power_lines,
     }
     doc = entry.recipe.to_dict()
     settings = dict(doc.get("settings") or {})

@@ -1261,7 +1261,14 @@ def _run(
             paved_rings=street_paved,
             rail_lines=rail_lines,
             structure_looks=(() if structures is None else tuple(structures.looks.values()))
-            + (() if scape is None else tuple(scape.structures.looks.values())),
+            + (() if scape is None else tuple(scape.structures.looks.values()))
+            # An old rail bed is drawn with a ground look of its own; a map with no
+            # ground of that look still needs its texture.
+            + (
+                (railbed.OLD_BALLAST_LOOK,)
+                if bed_meshes is not None and bed_meshes.old_beds
+                else ()
+            ),
             ground_look=biome.ground_look_table(fields=farm_layout is not None),
             fields=farmglue.cells(farm_layout, heights.shape, SPACING, farm_layer),
         )

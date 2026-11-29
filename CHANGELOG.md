@@ -3,6 +3,32 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.6.2 (2026-11-29)
+
+From a day of the owner using the app and playing five maps by hand. Maps built by
+0.6.1 show as out of date; build them again.
+
+- Fixed: a map with a disused railway and no scrub ground stopped the build at
+  "Terrain tiles".
+- Fixed: the app offered "Play" for a build that was out of date; it now offers "Build
+  again" first.
+- Making a story switches it on for the next build, and a build with missions switched
+  on and no story makes one. The story panel says whether the missions are in the
+  next build.
+- The new-map wizard has the story in its build step and returns to the same step
+  after the world map.
+- The opening's help boxes stay up long enough to read. The game no longer shows "This
+  map was rebuilt"; the app says it when a map is installed.
+- Mission rewards are four times higher, so a story pays for a first house.
+- The starter house can be chosen in the house table and by an assistant.
+- An "Assistant (MCP)" screen: how to connect an AI assistant, with the text to paste.
+  Assistants can list safe houses, switch their garages and choose the starter.
+- A build switch for barbers and clothes shops, off by default: ready, not yet proven
+  in the game.
+- Fixed: the app and an assistant writing a map's hand edits at the same moment could
+  damage the edit log.
+- American spelling in the story text and the app's labels.
+
 ## 0.6.1 (2026-11-28)
 
 First version prepared for others to try. Run from source; no installer.

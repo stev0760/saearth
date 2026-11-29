@@ -106,7 +106,7 @@ Left for the alpha, in the order proposed to the owner (he decides):
    last mission, the premise said in the opening.
 8. Trees that are solid everywhere; the stock machines and food stands.
 
-## Money without cheats: casinos and horse-race betting (owner, 2026-11-28)
+## Money without cheats: casinos and horse-race betting (owner, 2026-11-28; plan approved)
 
 The owner: another easy way to get money is the casino and the horse races; plan to
 add them. Both are stock behavior, so they fit the default (nothing invented), and they
@@ -138,6 +138,16 @@ To do, in this order:
    way to earn, not a money tap; any change to that is the owner's call.
 
 Proven only when a person has placed a bet and walked out with the money in the game.
+
+Already on record for step 1 (docs/spikes/20-shop-doors.md, from reading the stock
+script): the stock interior manager starts sets of scripts for the casino, the bar and
+the betting shop by the name of the door used, as it does for the shops we already
+have. But the casino game scripts (blackjack, slots, the wheel) call routines inside
+the stock main script by fixed address, so they cannot run beside our script as they
+are; the shop scripts do not have that tie. The betting shop is not on that list of
+tied scripts, which is one more reason to do it first; check it. For the casino
+games, the routines they call would have to be carried over with them, the way the
+side jobs' code was (`scm/lift.py`): more work, and the reason the casino is second.
 
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 
@@ -349,11 +359,9 @@ read from the owner's game copy and viewed):
   CV, MC, OG, TT. So a single stock letter exists for names starting C, D, R, S, T, W
   and Z only.
 
-By kind of mission, stock icons only, no new art. Accepted by the owner (2026-11-28)
-except the pistol for "collect and lose the heat": it reads as an Ammu-Nation. For that
-row, proposed instead and waiting for his word: the teal skull-like face (the stock
-Loco Syndicate icon), which reads as shady work and is used by nothing else on our
-maps; second choice the red swirl (the stock Triads icon).
+By kind of mission, stock icons only, no new art. Decided by the owner (2026-11-28):
+the table below. A pistol was first proposed for "collect and lose the heat"; he
+turned it down because it reads as an Ammu-Nation and chose the red swirl.
 
 | Mission kind | Stock icon |
 |---|---|
@@ -361,7 +369,7 @@ maps; second choice the red swirl (the stock Triads icon).
 | Dealing run | dollar sign |
 | Street race | checkered flag |
 | Chase | car |
-| Collect and lose the heat | open: not a gun (see below) |
+| Collect and lose the heat | red swirl (the stock Triads icon) |
 | Defend | red flag |
 | Take over a district | the little man in the color of the gang that holds it |
 | Anything else, hand-written missions | question mark |

@@ -259,6 +259,11 @@ To do:
   Cochem test map earlier, so check the rule for every map, and make the build report
   any service that ends up with nothing drawn. The spot is report 145 in the game copy
   (rural test map, map position 1039, 2610).
+  Owner, 2026-11-29: "We can probably use our garage combined building technique to
+  integrate pay n spray garages into businesses where a standalone one won't fit as
+  well." So: a Pay n Spray whose pick is a business building that a standalone stock
+  spray garage does not fit beside gets the built-on garage of the safe houses
+  (docs/spikes/74), and the build reports any service with nothing drawn.
 - Severe hitching after a long time in the game (owner, rural test map, about 50
   minutes into a session, while another map was building): nearly unplayable until he
   saved and restarted. Cause unknown: the stock game, the mod, or the build running at
@@ -781,6 +786,29 @@ Done 2026-11-29 (docs/spikes/74): the Safe houses layer and section on the world
 clicking a building, make the starter, switch the garage, remove or bring back, from
 the map; `add_safe_house` and `remove_safe_house` as engine functions and MCP tools;
 a hand-added house can be the starter before the next build.
+
+Owner's direction, 2026-11-29, after reading the garage counts (second safe-house job,
+docs/spikes/74):
+
+1. Garages on houses. Both allowed: a small garage building beside the house, or
+   "adding a garage to the building plus a driveway, if space allows. In neighborhoods
+   we can do this" (the large detached houses of the test maps). Not for "more densely
+   packed houses, row homes, apartments", nor "hotels and motels": "these should not get
+   forced garages". By rule from what the generator knows (class, detached or not, lot
+   and street, free ground beside the house facing a road, slope); the built-on garage
+   looks like part of the house (same walls and roof), with a driveway to its road.
+2. "We need to not use the pad if we can avoid it - I already had a car disappear
+   parking in one during a chaotic police chase." The pad is the last resort, after a
+   mapped garage, an outbuilding and a built garage; find out why a car on a pad can
+   disappear and fix it if it is ours, or say plainly what the stock game does.
+3. "If we can't easily handle this algorithmically, then we can just do a best effort,
+   still fall back to the pad, and if the user wants they can move the house or use the
+   mcp to fix it." A modest rule; moving a house and switching or forcing its garage
+   kind possible in the app and through MCP.
+4. Tiers: "the starting house should be a lower tier when generated. The user can of
+   course manually set this and override it." Larger houses: "swap the interior to a
+   nicer home interior, rather than defaulting to the crappy home", so price, size and
+   room rise together. The room-by-place rule stays; the tier is added to it.
 
 ## Next build job (owner, 2026-11-28: with the Overture work, 2026-11-29)
 

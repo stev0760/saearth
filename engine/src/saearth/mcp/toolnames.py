@@ -100,6 +100,8 @@ TOOL_NAMES = (
     "list_safe_houses",
     "set_house_garage",
     "set_starter_house",
+    "add_safe_house",
+    "remove_safe_house",
 )
 """Left out on purpose, because they need the user's own say:
 

@@ -53,7 +53,7 @@ def load_catalog(ctx: EngineContext) -> Catalog:
     return catalog
 
 
-@engine_function(idempotent=True)
+@engine_function(idempotent=True, keeps_running=True)
 def build_catalog(ctx: EngineContext, force: bool = False) -> dict[str, Any]:
     """Build the index of stock models from the SA install into the library.
 

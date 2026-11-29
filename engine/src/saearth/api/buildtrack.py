@@ -12,6 +12,13 @@ The engine's build reports ``(fraction, message)``; this wraps that report so th
 Stage times are kept in the library (``stats/build-times.json``), never in a map's
 build output or manifest, so they cannot change what a build writes (rule 8). Times
 here are measured with a monotonic clock and are only shown to the user.
+
+How the last build of a map ended is kept beside its build (``build/last-run.json``,
+not part of the output either): running, finished, stopped or failed, with the stage
+it reached. A build can end while no window watches it (the app's connection dropped
+while the computer slept), so this is how the app learns what happened. A record that
+still says running while no build of the map runs means the engine itself stopped
+during the build (the app was closed, the computer restarted).
 """
 
 from __future__ import annotations
@@ -35,6 +42,7 @@ FINISH = "finish"
 """The stretch after the last stage: checking the files and putting the build in place."""
 
 _LABEL_TO_STAGE = {text: sid for sid, text, _ in STAGES}
+_STAGE_TEXT = {sid: text for sid, text, _ in STAGES}
 _ORDER = [sid for sid, _, _ in STAGES if sid != "done"]
 _TYPICAL = {sid: weight for sid, _, weight in STAGES if sid != "done"} | {FINISH: 45.0}
 """Seconds per stage of the builder's own reference build, used before any build has
@@ -47,6 +55,9 @@ for _sid, _, _w in STAGES:
     _START[_sid] = _acc / _total
     _WEIGHT[_sid] = _w / _total
     _acc += _w
+
+RUN_FILE = "last-run.json"
+RUN_STATES = ("running", "finished", "stopped", "failed")
 
 _LIVE: dict[str, dict[str, Any]] = {}
 _STOPS: dict[str, threading.Event] = {}
@@ -98,6 +109,60 @@ def expected(library_root: Path, map_id: str) -> tuple[dict[str, float], str]:
         return dict(_TYPICAL), source
     seconds = {k: float(v) for k, v in pick["seconds"].items() if isinstance(v, (int, float))}
     return {k: seconds.get(k, 0.0) for k in (*_ORDER, FINISH)}, source
+
+
+def record_run(build_dir: Path, state: str, **fields: Any) -> None:
+    """Keep how the map's build is going or how it ended (``RUN_STATES``); fields:
+    stage (the stage label it reached), elapsed_s, message, why, fix, detail. Never
+    raises: this record must not be what fails a build."""
+    if state not in RUN_STATES:
+        raise ValueError(state)
+    doc = {"version": 1, "state": state} | {k: v for k, v in fields.items() if v is not None}
+    try:
+        build_dir.mkdir(parents=True, exist_ok=True)
+        path = build_dir / RUN_FILE
+        fd, tmp = tempfile.mkstemp(prefix=RUN_FILE, dir=build_dir)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(doc, indent=1))
+        Path(tmp).replace(path)
+    except OSError:
+        pass
+
+
+def last_run(build_dir: Path, running_now: bool) -> dict[str, Any] | None:
+    """How the map's last build went, with a plain ``summary``, or None when no build
+    was recorded. ``running_now``: a build of the map runs at the moment; without one a
+    record that says "running" becomes "cut_off" (the engine stopped mid-build)."""
+    try:
+        doc = json.loads((build_dir / RUN_FILE).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict) or doc.get("state") not in RUN_STATES:
+        return None
+    out = {k: v for k, v in doc.items() if k != "version"}
+    stage = out.get("stage")
+    at = f" during: {stage}" if stage else ""
+    if out["state"] == "running":
+        if running_now:
+            out["summary"] = "Building now."
+        else:
+            out["state"] = "cut_off"
+            out["summary"] = (
+                f"The last build did not finish: SAndbox Earth was closed or the computer "
+                f"restarted while it ran{at}. The map as it was built before is kept."
+            )
+    elif out["state"] == "stopped":
+        out["summary"] = (
+            f"The last build was stopped before it finished{at}. The map as it was built "
+            "before is kept."
+        )
+    elif out["state"] == "failed":
+        out["summary"] = (
+            f"The last build ended with an error{at}. The map as it was built before is kept."
+        )
+    else:
+        out["summary"] = "The last build finished."
+    return out
 
 
 def request_stop(map_id: str) -> bool:
@@ -153,6 +218,19 @@ class Tracker:
         with _LIVE_LOCK:
             _LIVE.pop(self.map_id, None)
             _STOPS.pop(self.map_id, None)
+
+    @property
+    def stage_label(self) -> str:
+        """The stage the build is in, as a user reads it (empty before the first)."""
+        if not self._stage:
+            return ""
+        if self._stage == FINISH:
+            return "Finishing"
+        return _STAGE_TEXT[self._stage].split(":")[0]
+
+    def elapsed(self) -> float:
+        """Seconds since the build started (monotonic clock, shown only)."""
+        return self._clock() - self._started
 
     def stop_requested(self) -> bool:
         """Whether another window asked this build to stop (``request_stop``)."""

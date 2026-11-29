@@ -132,6 +132,10 @@ class EngineFunction:
     idempotent: bool
     open_world: bool
     """It talks to services on the internet (MCP's open-world hint)."""
+    keeps_running: bool
+    """Long work (a build, a download, a scan, an install) that carries on when the
+    connection that started it closes: a sleeping computer or a reloaded app page must
+    not throw it away. Only an explicit stop, or the engine shutting down, stops it."""
     # Parameter name -> validator, in declaration order, without the context.
     params: Mapping[str, TypeAdapter[Any]]
     signature: inspect.Signature
@@ -222,6 +226,7 @@ def engine_function(
     destructive: bool = False,
     idempotent: bool = False,
     open_world: bool = False,
+    keeps_running: bool = False,
     registry: Registry = REGISTRY,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register a function. Its docstring becomes the description shown to callers."""
@@ -249,6 +254,7 @@ def engine_function(
                 destructive=destructive,
                 idempotent=idempotent or read_only,
                 open_world=open_world,
+                keeps_running=keeps_running,
                 params={p.name: TypeAdapter(p.annotation) for p in parameters},
                 signature=inspect.Signature(parameters, return_annotation=return_hint),
                 annotations=annotations,

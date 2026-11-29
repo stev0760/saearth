@@ -722,7 +722,7 @@ def suggest_work_copy(game: Path, size: int) -> Path:
     return home
 
 
-@engine_function()
+@engine_function(keeps_running=True)
 def create_work_copy(ctx: EngineContext, path: str = "") -> dict[str, Any]:
     """Copy the game folder to a new work copy (default: the per-user data folder) and
     use it. Reads the game folder only. Takes minutes (several GB); reports progress.
@@ -846,7 +846,7 @@ ADDON_DOWNLOAD: list[addons.Downloader] = [addons.http_download]
 """The network function download_addon uses; tests replace it."""
 
 
-@engine_function(idempotent=True, open_world=True)
+@engine_function(idempotent=True, open_world=True, keeps_running=True)
 def download_addon(ctx: EngineContext, addon: str) -> dict[str, Any]:
     """Download a pinned add-on release ("modloader", "asi_loader" for Ultimate ASI
     Loader, or "silentpatch") from its project's own release page, check its size and SHA-256, and
@@ -922,7 +922,7 @@ def install_runtime_plugin(ctx: EngineContext) -> dict[str, Any]:
     return wc.install_plugin(copy, plugin)
 
 
-@engine_function(idempotent=True)
+@engine_function(idempotent=True, keeps_running=True)
 def build_base_archive(ctx: EngineContext) -> dict[str, Any]:
     """Make the slim base archive (the game's models/gta3.img without the stock city)
     in the work copy, from the user's own game files. About a minute; reports

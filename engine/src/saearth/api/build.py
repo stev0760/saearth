@@ -302,7 +302,7 @@ def set_build_switches(
     }
 
 
-@engine_function(idempotent=True)
+@engine_function(idempotent=True, keeps_running=True)
 def build_map(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     """Build the map into its library folder (build/out), from the downloaded data, the
     hand edits and scans, and the game folder (only read). Takes several minutes; reports
@@ -349,16 +349,21 @@ def _build_locked(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
         if tracker.stop_requested():
             raise Cancelled()
 
+    buildtrack.record_run(entry.build_dir, "running")
     try:
-        with tracker:
-            summary = runner.build(
-                ctx.library,
-                entry,
-                install,
-                report=tracker,
-                check_stop=check_stop,
-            )
-            buildtrack.record_times(ctx.library.root, entry.map_id, tracker.finished())
+        try:
+            with tracker:
+                summary = runner.build(
+                    ctx.library,
+                    entry,
+                    install,
+                    report=tracker,
+                    check_stop=check_stop,
+                )
+                buildtrack.record_times(ctx.library.root, entry.map_id, tracker.finished())
+        except BaseException as exc:
+            _record_end(entry, tracker, exc)
+            raise
     except runner.BuildBusy as exc:
         raise EngineError(
             INVALID_INPUT,
@@ -388,7 +393,64 @@ def _build_locked(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
             fix="Download the map data again (fetch_map_data), then build.",
             detail=exc.detail,
         ) from exc
+    buildtrack.record_run(entry.build_dir, "finished", elapsed_s=round(tracker.elapsed()))
     return summary | {"findings": _findings(entry), "story_note": story_note}
+
+
+def _record_end(entry: MapEntry, tracker: buildtrack.Tracker, exc: BaseException) -> None:
+    """Keep how a build that did not finish ended (``buildtrack.record_run``)."""
+    from saearth.build.progress import label
+
+    stage = None
+    if isinstance(exc, runner.BuildFailed) and exc.stage:
+        stage = label(exc.stage)
+    elif tracker.stage_label:
+        stage = tracker.stage_label
+    elapsed = round(tracker.elapsed())
+    if isinstance(exc, Cancelled):
+        buildtrack.record_run(entry.build_dir, "stopped", stage=stage, elapsed_s=elapsed)
+    elif isinstance(exc, runner.BuildBusy):
+        return
+    elif isinstance(exc, runner.BuildFailed):
+        buildtrack.record_run(
+            entry.build_dir,
+            "failed",
+            stage=stage,
+            elapsed_s=elapsed,
+            message=f"The build stopped with an error at: {stage or 'setup'}",
+            fix=failure_fix(exc.stage),
+            detail=failure_detail(exc),
+        )
+    elif isinstance(exc, MissingInput):
+        buildtrack.record_run(
+            entry.build_dir,
+            "failed",
+            stage=stage,
+            elapsed_s=elapsed,
+            message=f"{exc.what} is missing from the downloaded data",
+            fix="Download the map data again, then build.",
+        )
+    elif isinstance(exc, EngineError):
+        buildtrack.record_run(
+            entry.build_dir,
+            "failed",
+            stage=stage,
+            elapsed_s=elapsed,
+            message=exc.message,
+            fix=exc.fix or None,
+        )
+    elif isinstance(exc, Exception):
+        buildtrack.record_run(
+            entry.build_dir,
+            "failed",
+            stage=stage,
+            elapsed_s=elapsed,
+            message="Something unexpected went wrong inside the engine.",
+            detail=f"{type(exc).__name__}: {exc}",
+        )
+    else:
+        # KeyboardInterrupt, SystemExit: the engine itself is stopping.
+        buildtrack.record_run(entry.build_dir, "stopped", stage=stage, elapsed_s=elapsed)
 
 
 def _story_for_build(ctx: EngineContext, entry: MapEntry) -> str:
@@ -480,6 +542,9 @@ def get_build_status(ctx: EngineContext, map_id: str) -> dict[str, Any]:
         out["live"] = running
     elif FileLock(entry.path / LOCK_FILE).held_elsewhere():
         out["building"] = True
+    last = buildtrack.last_run(entry.build_dir, bool(out.get("building")))
+    if last is not None:
+        out["last_run"] = last
     if out.get("built"):
         out["findings"] = _findings(entry)
     copy = resolve(ctx.config).work_copy
@@ -505,7 +570,7 @@ def stop_build(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     return {"map_id": entry.map_id, "stopping": buildtrack.request_stop(entry.map_id)}
 
 
-@engine_function()
+@engine_function(keeps_running=True)
 def install_map(ctx: EngineContext, map_id: str, activate: bool = True) -> dict[str, Any]:
     """Copy the map's last build into the game copy (never the game folder) and, unless
     activate is false, make it the map the game loads; the map active before stays

@@ -261,7 +261,7 @@ def list_pickup_kinds(ctx: EngineContext) -> dict[str, Any]:
     }
 
 
-@engine_function(idempotent=True)
+@engine_function(idempotent=True, keeps_running=True)
 def scan_pickup_spots(
     ctx: EngineContext, map_id: str, overture_places: bool = True
 ) -> dict[str, Any]:

@@ -366,6 +366,12 @@
       houseBusy = null;
     }
   }
+  // A build that ended without finishing while nobody watched it (or before a reload).
+  let unfinishedRun = $derived(
+    status?.last_run && ["stopped", "failed", "cut_off"].includes(status.last_run.state)
+      ? status.last_run
+      : null,
+  );
   let anyPad = $derived(houses?.houses.some((h) => h.garage.pad_warning) ?? false);
   let building = $derived(
     progress?.what === "Building" || (progress === null && status?.building === true),
@@ -503,7 +509,8 @@
           <p class="sub">
             {#if live}The estimate comes from {live.estimate_from}.{/if}
             Keep SAndbox Earth open until it finishes; you can look at other maps meanwhile and come
-            back here. The bar moves by how long each step took last time.
+            back here. If the computer sleeps or the connection drops, the build carries on and
+            this page picks it up again. The bar moves by how long each step took last time.
             {#if !stopper && !live}
               This map is being built by another SAndbox Earth window or program on this
               computer; this page updates when it ends.
@@ -554,6 +561,18 @@
         {/if}
         {#if stopped}
           <p class="note">Stopped. Nothing was changed; the previous build, if any, is kept.</p>
+        {:else if unfinishedRun && !actionError}
+          <p class="note">{unfinishedRun.summary}</p>
+          {#if unfinishedRun.state === "failed" && (unfinishedRun.message || unfinishedRun.fix)}
+            <details class="fold">
+              <summary>What went wrong</summary>
+              <p class="sub">
+                {unfinishedRun.message ?? ""}
+                {unfinishedRun.fix ?? ""}
+              </p>
+              {#if unfinishedRun.detail}<pre class="detail">{unfinishedRun.detail}</pre>{/if}
+            </details>
+          {/if}
         {/if}
         {#if built}
           <p class="ok">Built: {built.files} files, {gb(built.bytes)}.</p>
@@ -1131,6 +1150,7 @@
     align-self: flex-start;
   }
   .log,
+  .detail,
   .runlog pre {
     max-height: 220px;
     overflow: auto;

@@ -5,6 +5,7 @@ the last stretch."""
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -100,3 +101,29 @@ def test_status_shows_a_running_build(tmp_path: Path) -> None:
         state = buildtrack.live("x")
         assert state is not None and state["recent"][-1]["message"] == LABEL["water"]
         assert state["left_s"] is not None and state["left_s"] > 0
+
+
+def test_the_last_run_says_how_a_build_ended(tmp_path: Path) -> None:
+    from saearth.api import buildtrack as bt
+
+    build = tmp_path / "build"
+
+    def last(folder: Path, running: bool) -> dict[str, Any]:
+        out = bt.last_run(folder, running_now=running)
+        assert out is not None
+        return out
+
+    assert bt.last_run(build, running_now=False) is None
+    bt.record_run(build, "running")
+    assert last(build, True)["state"] == "running"
+    # Still "running" with no build going: the engine stopped while it ran.
+    cut = last(build, False)
+    assert cut["state"] == "cut_off" and "did not finish" in cut["summary"]
+    bt.record_run(build, "stopped", stage="Buildings", elapsed_s=12)
+    stopped = last(build, False)
+    assert stopped["state"] == "stopped" and "Buildings" in stopped["summary"]
+    bt.record_run(build, "failed", stage="Roads", message="boom", fix="report it")
+    failed = last(build, False)
+    assert failed["state"] == "failed" and failed["fix"] == "report it"
+    bt.record_run(build, "finished", elapsed_s=3)
+    assert last(build, False)["summary"] == "The last build finished."

@@ -162,7 +162,7 @@ async def test_a_running_call_can_be_cancelled(ctx: EngineContext) -> None:
     assert finished == []
 
 
-async def test_closing_the_connection_stops_running_calls(ctx: EngineContext) -> None:
+async def test_closing_the_connection_stops_short_calls(ctx: EngineContext) -> None:
     registry = Registry()
     started = threading.Event()
     stopped = threading.Event()
@@ -185,3 +185,107 @@ async def test_closing_the_connection_stops_running_calls(ctx: EngineContext) ->
             await ws.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "endless"}))
             await asyncio.to_thread(started.wait, 5)
         assert await asyncio.to_thread(stopped.wait, 5)
+
+
+async def test_long_work_carries_on_when_the_connection_closes(ctx: EngineContext) -> None:
+    """A sleeping computer or a reloaded page drops the connection: a build must not
+    stop for that. A connection opened later joins the same work, follows its
+    progress, gets its answer and can stop it."""
+    registry = Registry()
+    started = threading.Event()
+    release = threading.Event()
+    runs: list[str] = []
+
+    @register(registry=registry, keeps_running=True)
+    def long_build(ctx: EngineContext, map_id: str) -> str:
+        """Report progress until released or stopped."""
+        runs.append(map_id)
+        started.set()
+        for _ in range(4000):
+            ctx.progress(0.5, "working")
+            if release.is_set():
+                return f"built {map_id}"
+            time.sleep(0.005)
+        return "timed out"
+
+    async with RpcServer(ctx, registry=registry) as server:
+        url = f"ws://127.0.0.1:{server.port}"
+        async with connect(url) as ws:
+            await ws.send(
+                json.dumps(
+                    {"jsonrpc": "2.0", "id": 1, "method": "long_build", "params": {"map_id": "a"}}
+                )
+            )
+            await asyncio.to_thread(started.wait, 5)
+        # The first connection is gone; the work still runs. A new connection asks for
+        # the same work and joins it instead of starting it twice.
+        async with connect(url) as ws:
+            await ws.send(
+                json.dumps(
+                    {"jsonrpc": "2.0", "id": 5, "method": "long_build", "params": {"map_id": "a"}}
+                )
+            )
+            note = json.loads(await ws.recv())
+            assert note["method"] == "progress" and note["params"]["id"] == 5
+            release.set()
+            while True:
+                message = json.loads(await ws.recv())
+                if message.get("id") == 5:
+                    break
+        assert message["result"] == "built a"
+        assert runs == ["a"]
+
+        # An explicit stop from a connection that joined stops the work.
+        release.clear()
+        started.clear()
+        async with connect(url) as ws:
+            await ws.send(
+                json.dumps(
+                    {"jsonrpc": "2.0", "id": 1, "method": "long_build", "params": {"map_id": "b"}}
+                )
+            )
+            await asyncio.to_thread(started.wait, 5)
+        async with connect(url) as ws:
+            await ws.send(
+                json.dumps(
+                    {"jsonrpc": "2.0", "id": 2, "method": "long_build", "params": {"map_id": "b"}}
+                )
+            )
+            json.loads(await ws.recv())  # its first progress report: it has joined
+            reply = await call(ws, "cancel", {"id": 2}, request_id=3)
+            while reply.get("id") != 3:
+                reply = json.loads(await ws.recv())
+            assert reply["result"] == {"cancelled": True}
+            while True:
+                message = json.loads(await ws.recv())
+                if message.get("id") == 2:
+                    break
+        assert message["error"]["code"] == CANCELLED
+        assert runs == ["a", "b"]
+
+
+async def test_shutting_down_stops_long_work(ctx: EngineContext) -> None:
+    registry = Registry()
+    started = threading.Event()
+    stopped = threading.Event()
+
+    @register(registry=registry, keeps_running=True)
+    def long_build(ctx: EngineContext) -> str:
+        """Report progress until stopped."""
+        started.set()
+        try:
+            for _ in range(4000):
+                ctx.progress(0.0, "working")
+                time.sleep(0.005)
+        except EngineError:
+            stopped.set()
+            raise
+        return "done"
+
+    async with RpcServer(ctx, registry=registry) as server:
+        async with connect(f"ws://127.0.0.1:{server.port}") as ws:
+            await ws.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "long_build"}))
+            await asyncio.to_thread(started.wait, 5)
+        await asyncio.sleep(0.1)
+        assert not stopped.is_set()
+    assert await asyncio.to_thread(stopped.wait, 5)

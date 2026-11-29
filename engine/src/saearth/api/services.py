@@ -232,7 +232,7 @@ def list_services(ctx: EngineContext) -> dict[str, Any]:
     }
 
 
-@engine_function(idempotent=True)
+@engine_function(idempotent=True, keeps_running=True)
 def scan_service_spots(
     ctx: EngineContext, map_id: str, overture_places: bool = True, allow_network: bool = False
 ) -> dict[str, Any]:

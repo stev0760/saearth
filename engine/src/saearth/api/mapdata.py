@@ -215,7 +215,7 @@ def data_credits(ctx: EngineContext) -> dict[str, Any]:
     return {"credits": entries}
 
 
-@engine_function(idempotent=True, open_world=True)
+@engine_function(idempotent=True, open_world=True, keeps_running=True)
 def fetch_map_data(
     ctx: EngineContext, map_id: str, only: list[str] | None = None
 ) -> dict[str, Any]:

@@ -353,6 +353,16 @@ export interface BuildResult {
   findings: FindingCounts;
 }
 
+export interface LastRun {
+  state: "running" | "finished" | "stopped" | "failed" | "cut_off";
+  summary: string;
+  stage?: string;
+  elapsed_s?: number;
+  message?: string;
+  fix?: string;
+  detail?: string;
+}
+
 /** get_build_status */
 export interface BuildStatus {
   map_id: string;
@@ -375,6 +385,10 @@ export interface BuildStatus {
   estimate_s?: number;
   estimate_from?: string;
   live?: LiveBuild;
+  /** How the last build of the map went or ended, kept by the engine even when no
+   *  window watched it (the connection dropped while the computer slept). cut_off: the
+   *  engine itself stopped while it ran. */
+  last_run?: LastRun;
   /** The last build's notes, one entry per stage message. */
   log?: { message: string; stage?: string }[];
 }

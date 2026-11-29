@@ -27,6 +27,11 @@
 
   let status = $state<Status>("connecting");
   let statusError = $state<unknown>(null);
+  // The connection dropped (the computer slept, the page reloaded its engine link) and
+  // the app is connecting again; the engine and a build in it keep running meanwhile.
+  let reconnecting = $state(false);
+  const RECONNECT_TRIES = 20;
+  const RECONNECT_MS = 1500;
   let engine = $state<EngineClient | null>(null);
   let info = $state<Ping | null>(null);
   let view = $state<View>("library");
@@ -130,19 +135,51 @@
     return () => window.removeEventListener("focus", onFocus);
   });
 
+  let leaving = false;
+
+  async function openEngine(): Promise<EngineClient> {
+    const client = await EngineClient.connect(await resolveEngineUrl());
+    client.onClose = () => {
+      if (!leaving) void reconnect();
+    };
+    return client;
+  }
+
+  // The connection can drop while the engine keeps running (a computer that slept).
+  // Connect again: a build that was running carries on, and its panel picks it up.
+  async function reconnect() {
+    engine = null;
+    status = "connecting";
+    reconnecting = true;
+    for (let attempt = 0; attempt < RECONNECT_TRIES && !leaving; attempt++) {
+      await new Promise((done) => setTimeout(done, RECONNECT_MS));
+      try {
+        const client = await openEngine();
+        if (leaving) return client.close();
+        info = await client.call<Ping>("ping");
+        engine = client;
+        status = "ready";
+        reconnecting = false;
+        await refresh();
+        await refreshInstalled();
+        return;
+      } catch {
+        // The engine may still be waking up: try again.
+      }
+    }
+    reconnecting = false;
+    status = "failed";
+    statusError = new Error(
+      "The connection to the engine was lost and could not be made again. Close and restart SAndbox Earth; your maps are kept.",
+    );
+  }
+
   onMount(() => {
     let closed = false;
     (async () => {
       try {
-        const client = await EngineClient.connect(await resolveEngineUrl());
+        const client = await openEngine();
         if (closed) return client.close();
-        client.onClose = () => {
-          status = "failed";
-          statusError = new Error(
-            "The engine stopped. Close and restart SAndbox Earth; your maps are kept.",
-          );
-          engine = null;
-        };
         info = await client.call<Ping>("ping");
         engine = client;
         status = "ready";
@@ -159,6 +196,7 @@
     })();
     return () => {
       closed = true;
+      leaving = true;
       engine?.close();
     };
   });
@@ -331,6 +369,8 @@
             title="SAndbox Earth {info.version}, map builder {info.generator_version}: a map built by an older builder shows as out of date in the Library"
             >Version {info.version}</span
           >
+        {:else if status === "connecting" && reconnecting}
+          Connection lost; connecting again...
         {:else if status === "connecting"}
           Starting engine...
         {:else}

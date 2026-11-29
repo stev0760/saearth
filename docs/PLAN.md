@@ -163,8 +163,20 @@ To do:
   been run in game before today. To do: reproduce on a test map with the unattended
   runner, find which lookup fails (a zone with no road or walk nodes inside or near
   it is the first thing to try), and either give the war what it needs or keep wars
-  out of zones that cannot host one. With it: what "didn't work" in the war itself
-  (ask the owner), and the markers left on dead enemies (above).
+  out of zones that cannot host one. With it: the markers left on dead enemies (above).
+  What happened before the crash (owner): a takeover mission told him to take back a
+  large district. It sent him to fight a group far in the north of it; he killed them
+  and the red markers stayed. The purple territory of the war, and the purple icon
+  for the incoming attackers, were far to the south, about a town away. He went to
+  find the attackers, and the game crashed the moment he reached them.
+  What that points to, to check and not proven: the mission and the game's own gang
+  war were about two different zone boxes of the same named district. A district on a
+  rural map is many boxes spread over kilometres; the mission places its enemies at
+  one and starts the stock war in another. The stock game only ever starts a war in
+  the zone the player is standing in, so its wave code may assume the player is there;
+  started from afar, it had nothing loaded to place the wave on until he arrived, and
+  failed then. Rule to try: a takeover names one zone box, puts its enemies inside
+  that same box, and starts the war only once the player is inside it.
 - Safe house interiors in a city (owner, dense city test: "safehouse spawn interior is
   wrong for a city"). The room a safe house gets comes from its size by one table for
   every map. A city start should be a city room (an apartment or a hotel-style room),

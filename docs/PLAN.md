@@ -617,6 +617,15 @@ For the owner to decide:
    sea as water; not yet seen in game.
 4. TomTom-only roads in Overture are left out (no OSM id, class unknown); include them?
 
+Owner, 2026-11-29, on the result (docs/spikes/71): waiting a few minutes for a download
+is not bad, so the one Overpass request that is left is acceptable and a map does not
+need to be buildable before it arrives. Shipping with OpenStreetMap through Overpass as
+the fallback and as the source of the details Overture lacks is fine. This job is no
+longer a release blocker. Still open for him: whether to keep the second public server
+(slow, and its data was months old), and whether to include roads that only Overture's
+commercial source has. Still to do: finish one build from the converted data and look
+at it in the game, the scenic ring from land cover included.
+
 ## Next app job (owner, 2026-11-28: with the Overture work, 2026-11-29)
 
 Safe houses by hand, in the app. Today the starter house and a hand-added safe house

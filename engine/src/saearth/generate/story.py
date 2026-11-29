@@ -325,7 +325,8 @@ def _money(metres: float, step: int, extra: int = 0) -> int:
         + r["money_per_mission_in_chain"] * step
     )
     q = int(r["money_step"])
-    return int(math.ceil((raw + extra) / q) * q)
+    scale = float(r.get("money_scale", 1))
+    return int(math.ceil((raw + extra) * scale / q) * q)
 
 
 def _time(metres: float, speed: float | None = None) -> int:

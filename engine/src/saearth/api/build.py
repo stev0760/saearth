@@ -245,6 +245,7 @@ def set_build_switches(
     land_cover: bool | None = None,
     farmland: bool | None = None,
     side_jobs: str | None = None,
+    untried_shops: bool | None = None,
 ) -> dict[str, Any]:
     """Set the map's build switches (kept in its recipe; they take effect at the next
     build): forest (dense, normal, sparse or off: trees in mapped woods), shops (shop
@@ -253,8 +254,10 @@ def set_build_switches(
     scenic ring's reach, 0 to 30), land_cover (woods from satellite land cover where the
     map data has none), farmland (fields, fences and hedges by rule), side_jobs (comma
     separated: firefighter, vigilante, paramedic, taxi, and missions for the map's own
-    mission documents; "" turns them off; the firefighter is proven in game, the rest
-    not yet). Leave a switch out to keep it."""
+    mission documents; "" turns them off), untried_shops (barbers and clothes shops get
+    doors, their stock scripts and radar icons; ready but not proven in game: in the
+    unattended test their menus opened and could not be worked, so a person should try
+    one and say whether it can be left). Leave a switch out to keep it."""
     entry = ctx.library.open_map(map_id)
     if forest is not None and forest not in FOREST_CHOICES:
         raise EngineError(INVALID_INPUT, f"forest must be one of {list(FOREST_CHOICES)}")
@@ -275,6 +278,8 @@ def set_build_switches(
     for key in (*APP_SWITCHES, *GROUND_SWITCHES):
         if values[key] is not None:
             settings[key] = values[key]
+    if untried_shops is not None:
+        settings["untried_shops"] = bool(untried_shops)
     if side_jobs is not None:
         from saearth.build.glue.sidejobs import wanted_jobs
 
@@ -292,6 +297,7 @@ def set_build_switches(
         "switches": _switches(ctx.library.open_map(map_id)),
         # Not an app switch (kept out of the app until proven in game): MCP and CLI only.
         "side_jobs": str(settings.get("side_jobs", "")),
+        "untried_shops": bool(settings.get("untried_shops", False)),
     }
 
 
@@ -333,6 +339,7 @@ def _build_locked(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
             fix="Do the open steps (check_build lists them), then build again.",
             detail=json.dumps([i["id"] for i in open_items]),
         )
+    story_note = _story_for_build(ctx, entry)
     expect, source = buildtrack.expected(ctx.library.root, entry.map_id)
     tracker = buildtrack.Tracker(entry.map_id, ctx.progress, expect, source)
 
@@ -380,7 +387,29 @@ def _build_locked(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
             fix="Download the map data again (fetch_map_data), then build.",
             detail=exc.detail,
         ) from exc
-    return summary | {"findings": _findings(entry)}
+    return summary | {"findings": _findings(entry), "story_note": story_note}
+
+
+def _story_for_build(ctx: EngineContext, entry: MapEntry) -> str:
+    """Missions are switched on and the map has none: make a story first, so a long
+    build does not come out without the missions it was asked for. Returns what was
+    done, in words, or "" when nothing was needed."""
+    jobs = {v for v in str(entry.recipe.settings.get("side_jobs", "")).split(",") if v}
+    if "missions" not in jobs:
+        return ""
+    from saearth.api import story, storygen
+
+    if story.map_missions(entry):
+        return ""
+    try:
+        made = storygen.generate_story(ctx, entry.map_id, "medium")
+    except EngineError as exc:
+        return f"Missions are switched on, but no story could be made: {exc}"
+    count = len(made.get("chain", []))
+    return (
+        f"Missions were switched on and this map had none, so a medium story of {count} "
+        "missions was made for this build."
+    )
 
 
 STAGE_SWITCHES = {

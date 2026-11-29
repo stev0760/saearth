@@ -7,7 +7,7 @@
     "long": {"contacts": 8, "per_contact": 3}
   },
   "rules": {
-    "about": "Rewards and time limits by rule from distances. Road metres are straight-line metres times road_factor. time = road metres / speed + margin, rounded up to 10 s; a race adds car_margin_s to find a car.",
+    "about": "Rewards and time limits by rule from distances. Road metres are straight-line metres times road_factor. time = road metres / speed + margin, rounded up to 10 s; a race adds car_margin_s to find a car. money = (base + per km + per mission in the chain + the template's extra) times money_scale, rounded up to money_step. money_scale 4 is an interim, fixed setting so that a medium story pays for a first house and most of a second (houses cost 20,000 to 70,000 by the house rules); rewards that follow each map's own house prices are still to do (docs/PLAN.md).",
     "road_factor": 1.4,
     "drive_speed_mps": 11.0,
     "race_speed_mps": 17.0,
@@ -16,6 +16,7 @@
     "money_base": 300,
     "money_per_km": 250,
     "money_step": 50,
+    "money_scale": 4,
     "money_per_mission_in_chain": 100,
     "near_m": 1500,
     "far_m": 3000

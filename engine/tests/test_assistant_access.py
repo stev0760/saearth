@@ -94,3 +94,26 @@ def test_two_writers_on_one_edit_log_keep_it_readable(tmp_path: Path) -> None:
     assert not errors
     entries = EditLog(path).entries()
     assert [e["seq"] for e in entries] == list(range(80))
+
+
+def test_untried_shops_are_off_unless_the_map_asks() -> None:
+    from saearth.build.options import TESTED_SHOPS, UNTRIED_SHOPS, BuildOptions
+
+    plain = BuildOptions.from_recipe(25.0, {})
+    assert plain.shop_services() == set(TESTED_SHOPS)
+    asked = BuildOptions.from_recipe(25.0, {"untried_shops": True})
+    assert asked.shop_services() == set(TESTED_SHOPS) | set(UNTRIED_SHOPS)
+    # Shops switched off wins.
+    assert BuildOptions.from_recipe(25.0, {"untried_shops": True, "shops": False}).shops == ""
+
+
+def test_story_rewards_are_scaled() -> None:
+    from saearth.generate import story as gs
+
+    rules = gs._rules()
+    scale = rules["money_scale"]
+    assert scale >= 1
+    base = rules["money_base"] + rules["money_per_km"] * 2 + rules["money_per_mission_in_chain"]
+    assert gs._money(2000.0, 1) == int(
+        -(-base * scale // rules["money_step"]) * rules["money_step"]
+    )

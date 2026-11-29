@@ -47,6 +47,12 @@ TESTED_SHOPS = (
 )
 """The stock shops whose doors were tried in game (docs/spikes/20-shop-doors.md)."""
 
+UNTRIED_SHOPS = ("barber", "clothes_shop")
+"""Stock shops whose doors, scripts and radar icons are ready but which the unattended
+test could not prove: their menus opened, the injected keys did not work them, and the
+player's controls stayed off (docs/spikes/20-shop-doors.md). Off unless the map's
+``untried_shops`` setting asks for them, so a person can try them by hand."""
+
 FOREST_SPACING_M: dict[str, float | None] = {"dense": 4.5, "normal": None, "sparse": 9.0}
 """Mean tree spacing in mapped woods by the plain "forest" setting (None: the regional
 preset's own spacing)."""
@@ -254,6 +260,7 @@ class BuildOptions(BaseModel):
             "parked_vehicles": true | false
             "trains": true | false
             "name_signs": true | false       name boards from the map data
+            "untried_shops": true | false    barbers and clothes shops (not proven)
             "land_cover": true | false       unmapped woods from satellite land cover
             "farmland": true | false         fields, fences, hedges by rule (spike 57)
             "biome": name                    the biome (data/biomes); default by climate
@@ -272,12 +279,15 @@ class BuildOptions(BaseModel):
         if forest not in FOREST_CHOICES:
             raise ValueError(f"forest must be one of {FOREST_CHOICES}, got {forest!r}")
         shops = _flag(s, "shops", True)
+        shop_list = base.shops
+        if _flag(s, "untried_shops", False):
+            shop_list = ",".join([*base.shops.split(","), *UNTRIED_SHOPS])
         update: dict[str, Any] = {
             "ring_km": float(ring_km),
             "far_clip": float(far),
             "stands": forest != "off",
             "stand_spacing": FOREST_SPACING_M.get(forest),
-            "shops": base.shops if shops else "",
+            "shops": shop_list if shops else "",
             "garages": shops,
             "safe_houses": shops,
             "pickups": "all" if _flag(s, "pickups", True) else "none",

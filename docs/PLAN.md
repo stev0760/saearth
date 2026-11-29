@@ -318,6 +318,19 @@ machine has 24. Order to try, measuring after each, output byte-identical every 
 
 Bring the owner the measured gain after step 1 and step 2 before going further.
 
+A build must survive an interruption (owner, 2026-11-28). His dense city build had run
+about an hour and a half and showed seven minutes left when he put the PC to sleep and
+woke it to cure an audio fault. The build was gone: the engine process was still
+there, idle, and the map's build folder was empty, so everything had to start over.
+Why the sleep ended the build is not known yet (a dropped connection between the app
+and the engine is the first thing to check). Wanted:
+
+- A build keeps running through sleep and wake, and through the app losing its
+  connection or being closed and opened again; the app picks the running build up.
+- A build that does stop keeps the stages it finished, and the next build carries on
+  from there. This is the same stored work the fast rebuild needs.
+- The app says plainly what happened to a build that ended without finishing.
+
 ## Rules that keep this on track
 
 - One agent per goal, with a written end condition. No side investigations: a finding

@@ -123,6 +123,15 @@ To do:
   Cochem test map earlier, so check the rule for every map, and make the build report
   any service that ends up with nothing drawn. The spot is report 145 in the game copy
   (rural test map, map position 1039, 2610).
+- Severe hitching after a long time in the game (owner, rural test map, about 50
+  minutes into a session, while another map was building): nearly unplayable until he
+  saved and restarted. Cause unknown: the stock game, the mod, or the build running at
+  the same time. Looked at while it happened: the machine had 15.6 of 32 GB free, the
+  build used one of 24 cores and 3.4 GB, the game about 780 MB; the runtime log shows
+  no fault and no limit reached. To find out: does it happen with no build running;
+  and make the runtime log write, every few minutes and in each F8 report, the game's
+  streaming memory in use, the pool counts and the free address space, so a slow leak
+  or a filling pool shows in the numbers.
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;

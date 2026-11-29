@@ -232,6 +232,15 @@ does not show and does not cover the opening boxes.
 Not proven for 0.7.0: first-run Setup clicked through in the packaged app by a person,
 then build, install and play; the GitHub workflow (it cannot run before a push).
 
+## Patches from the owner's run of the packaged 0.7.0 (2026-11-29, evening)
+
+He is trying the standalone exe on a place never built before. Each patch goes into
+the source at once; the next zip is 0.7.1, cut when he says he is done or asks for it.
+
+- Barbers and clothes shops: "these items work fine" (owner, by hand in the game). They
+  are ordinary shops now (`TESTED_SHOPS`), the switch is gone from the app, and the
+  errand message that read "has no a barber" is fixed. Generator version 11.
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

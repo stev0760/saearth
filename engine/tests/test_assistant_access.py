@@ -96,8 +96,10 @@ def test_two_writers_on_one_edit_log_keep_it_readable(tmp_path: Path) -> None:
     assert [e["seq"] for e in entries] == list(range(80))
 
 
-def test_untried_shops_are_off_unless_the_map_asks() -> None:
+def test_barbers_and_clothes_shops_are_ordinary_shops() -> None:
     from saearth.build.options import TESTED_SHOPS, UNTRIED_SHOPS, BuildOptions
+
+    assert {"barber", "clothes_shop"} <= set(TESTED_SHOPS) and not UNTRIED_SHOPS
 
     plain = BuildOptions.from_recipe(25.0, {})
     assert plain.shop_services() == set(TESTED_SHOPS)

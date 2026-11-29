@@ -148,11 +148,6 @@
       "Power lines",
       "Wires between the utility poles, towers and wires along mapped high-voltage lines.",
     ],
-    [
-      "untried_shops",
-      "Barbers and clothes shops (not proven yet)",
-      "Doors and radar icons for barbers and clothes shops. Their menus have not been proven in the game: save before you try one.",
-    ],
   ];
   const SEVERITY_WORD: Record<string, string> = {
     high: "important",

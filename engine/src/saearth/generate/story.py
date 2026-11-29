@@ -1175,7 +1175,10 @@ def generate_story(
                 {
                     "template": "errand",
                     "contact": "",
-                    "reason": f"{k['id']}: the next build has no {k.get('needs', 'such shop')}",
+                    "reason": (
+                        f"{k['id']}: the next build has no shop for it "
+                        f"(it needs {k.get('needs', 'a shop of its kind')})"
+                    ),
                 }
             )
     errands = errands[: int(shape.get("errands", 0))]

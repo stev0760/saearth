@@ -282,11 +282,10 @@ def set_build_switches(
     separated: firefighter, vigilante, paramedic, taxi, and missions for the map's own
     mission documents, gangs for gang districts, income for cash pickups at owned houses
     and for held districts, work for the job board's repeatable paid jobs, betting for
-    the stock horse-race betting shop; "" turns them off), untried_shops (barbers and
-    clothes shops get doors, their stock scripts and radar icons; ready but not proven
-    in game: in the unattended test their menus opened and could not be worked, so a
-    person should try one and say whether it can be left). Leave a switch out to keep
-    it."""
+    the stock horse-race betting shop; "" turns them off), untried_shops (kept for older
+    maps: shops that are ready but not proven by a person; there are none now, barbers
+    and clothes shops are built like every other shop, so it changes nothing). Leave a
+    switch out to keep it."""
     entry = ctx.library.open_map(map_id)
     if forest is not None and forest not in FOREST_CHOICES:
         raise EngineError(INVALID_INPUT, f"forest must be one of {list(FOREST_CHOICES)}")

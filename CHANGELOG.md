@@ -3,6 +3,16 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.7.1 (not released yet)
+
+Patches from the owner's first run of the packaged application.
+
+- Barbers and clothes shops are ordinary shops now: built on every map, with their
+  doors, scripts and radar icons. The owner used them by hand in the game and they
+  work; the "not proven yet" switch is gone. Stories can use the haircut and clothes
+  errands. Maps built before show as out of date.
+- Fixed the wording of a skipped errand in the story panel ("has no a barber").
+
 ## 0.7.0 (2026-11-29)
 
 The first version released as a Windows application: unzip the folder and double-click

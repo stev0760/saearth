@@ -44,16 +44,20 @@ TESTED_SHOPS = (
     "tattoo",
     "gym",
     "twenty_four_seven",
+    "barber",
+    "clothes_shop",
 )
-"""The stock shops whose doors were tried in game (docs/spikes/20-shop-doors.md)."""
+"""The stock shops whose doors were tried in game (docs/spikes/20-shop-doors.md). The
+barber and the clothes shops were the last to join: the unattended test could not work
+their menus with injected keys, so they stayed behind a switch until the owner used
+them by hand in the game on 2026-11-29 and found them to work."""
 
-UNTRIED_SHOPS = ("barber", "clothes_shop")
+UNTRIED_SHOPS: tuple[str, ...] = ()
+"""Stock shops that are ready but not proven by a person, built only when the map's
+``untried_shops`` setting asks for them. None at the moment."""
+
 BETTING_SHOP = "betting_shop"
 """The betting shop's door, made when the ``betting`` side job is on (docs/spikes/72)."""
-"""Stock shops whose doors, scripts and radar icons are ready but which the unattended
-test could not prove: their menus opened, the injected keys did not work them, and the
-player's controls stayed off (docs/spikes/20-shop-doors.md). Off unless the map's
-``untried_shops`` setting asks for them, so a person can try them by hand."""
 
 FOREST_SPACING_M: dict[str, float | None] = {"dense": 4.5, "normal": None, "sparse": 9.0}
 """Mean tree spacing in mapped woods by the plain "forest" setting (None: the regional
@@ -269,7 +273,7 @@ class BuildOptions(BaseModel):
             "parked_vehicles": true | false
             "trains": true | false
             "name_signs": true | false       name boards from the map data
-            "untried_shops": true | false    barbers and clothes shops (not proven)
+            "untried_shops": true | false    shops in ``UNTRIED_SHOPS`` (none now)
             "land_cover": true | false       unmapped woods from satellite land cover
             "farmland": true | false         fields, fences, hedges by rule (spike 57)
             "power_lines": true | false      pylons and wires (spike 76)

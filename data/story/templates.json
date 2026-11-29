@@ -138,7 +138,7 @@
       },
       {
         "id": "haircut",
-        "needs": "a barber (barbers are off unless \"Barbers and clothes shops\" is switched on for the map)",
+        "needs": "a barber",
         "services": [
           "barber"
         ],
@@ -153,7 +153,7 @@
       },
       {
         "id": "clothes",
-        "needs": "a clothes shop (off unless \"Barbers and clothes shops\" is switched on for the map)",
+        "needs": "a clothes shop",
         "services": [
           "clothes_shop"
         ],

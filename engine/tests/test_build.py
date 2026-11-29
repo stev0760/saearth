@@ -58,7 +58,8 @@ FULL_FLAGS = [
     "--rail-max-speed",
     "12",
     "--shops",
-    "ammu_nation,burger_shot,cluckin_bell,well_stacked_pizza,tattoo,gym,twenty_four_seven",
+    "ammu_nation,burger_shot,cluckin_bell,well_stacked_pizza,tattoo,gym,twenty_four_seven,"
+    "barber,clothes_shop",
     "--garages",
     "--safe-houses",
 ]

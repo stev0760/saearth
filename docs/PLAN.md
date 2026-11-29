@@ -99,11 +99,45 @@ Left for the alpha, in the order proposed to the owner (he decides):
 4. Overture for roads and the rest, so a new map downloads in seconds.
 5. Economy proper: rewards that follow the map's house prices, income from held
    districts and owned property, the endless paid jobs.
+   With it: the betting shop and the casino (section below).
 6. Safe houses: their own layer on the map, adding one's own, city rooms in a city,
    more real garages.
 7. Story structure: contacts with letter icons and chains, the save named after the
    last mission, the premise said in the opening.
 8. Trees that are solid everywhere; the stock machines and food stands.
+
+## Money without cheats: casinos and horse-race betting (owner, 2026-11-28)
+
+The owner: another easy way to get money is the casino and the horse races; plan to
+add them. Both are stock behavior, so they fit the default (nothing invented), and they
+belong with the economy work: missions pay a first house, gambling and side jobs are
+the open-ended ways to earn.
+
+What is known today, by reading, nothing tried:
+
+- The service scan already picks a casino on a map where the data has one, and bars
+  and clubs; none of them has a door yet. There is no betting shop among the services.
+- The stock game runs its casino tables, slot machines, the wheel and the betting
+  shop's horse races from scripts of their own, attached to the objects and rooms. Our
+  script carries none of them. This is the same family as the drinks machines, arcade
+  games and food stands (queue below): carry the stock scripts over at build time from
+  the user's own files, never shipped.
+
+To do, in this order:
+
+1. Find out which of the user's stock scripts run the betting shop and each casino
+   game, what they need (rooms, objects, models, text, saved values such as the
+   gambling skill that sets the largest bet), and whether they can be carried over
+   whole the way the side jobs were.
+2. The betting shop first: one room, one script, the quickest way to money in the
+   stock game. A new service kind, placed by rule where the map data has a betting
+   shop or, where it has none, at a bar or a casino; its own radar icon.
+3. Then the casino: a door at the picked casino into a stock casino room, with the
+   games that carried over cleanly. Games that do not are left out and said so.
+4. Keep the stock limits (the largest bet grows with the gambling skill), so it is a
+   way to earn, not a money tap; any change to that is the owner's call.
+
+Proven only when a person has placed a bet and walked out with the money in the game.
 
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 

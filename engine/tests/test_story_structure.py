@@ -284,3 +284,21 @@ def test_engine_functions_number_remake_and_move(ctx: EngineContext, library: Li
         call(ctx, "move_mission", map_id=entry.map_id, mission_id=ids[1], direction="earlier")
     log = [e for e in EditLog(entry.edits_path).effective() if e.layer == sm.LAYER]
     assert len(log) >= 4
+
+
+def test_a_death_or_arrest_prints_the_stock_mission_failed() -> None:
+    """Wasted or busted unwinds the body's GOSUB (stock death handling), so the failure
+    text is printed between the shell's two GOSUBs, after a death-arrest check, as the
+    stock missions do; the body's own fail path prints it too."""
+    story = story_with_shops("short")
+    doc = next(iter(story.missions.values()))
+    numbers = {k: int(d["number"]) for k, d in story.missions.items()}
+    compiled = sm.compile_mission(doc, ground=lambda x, y: 0.0, numbers=numbers)
+    assert compiled.entry is not None
+    code = walk.walk(compiled.entry.block)
+    ops = [i.opcode & 0x7FFF for i in code]
+    first_gosubs = [k for k, o in enumerate(ops) if o == 0x0050][:3]
+    check = ops.index(0x0112)
+    assert first_gosubs[0] < check < first_gosubs[1]
+    fails = [i for i in code if i.opcode == 0x00BA and str(i.operands[0].value) == "M_FAIL"]
+    assert len(fails) == 2

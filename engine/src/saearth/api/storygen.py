@@ -410,6 +410,7 @@ def list_story(ctx: EngineContext, map_id: str) -> dict[str, Any]:
         "number": story_number(entry),
         "generated_number": story.get("number", 0) if story else None,
         "generator": story.get("generator"),
+        "generator_now": gs.GENERATOR_VERSION,
         "start": story.get("start"),
         "start_from": story.get("start_from"),
         "missions": out,

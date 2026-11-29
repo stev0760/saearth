@@ -27,6 +27,8 @@
     map_id: string;
     generated: boolean;
     size: string | null;
+    generator: number | null;
+    generator_now: number;
     number: number;
     generated_number: number | null;
     missions: Mission[];
@@ -298,6 +300,13 @@
         <button disabled={busy} onclick={() => (confirmClear = true)}>Clear</button>
       {/if}
     </div>
+    {#if story.generated && (story.generator ?? 0) < story.generator_now}
+      <p class="warn">
+        This story was made by an older version of the tool. Press "Make the story again"
+        to get contacts with their own chains of missions, errands at the map's shops and
+        the opening that explains the story. Changes you made to its missions are kept.
+      </p>
+    {/if}
     {#if story.generated}
       <p class="sub">
         Story number {story.number}. The same number always gives the same story;

@@ -274,6 +274,7 @@ OP_SET_ZONE_FOR_GANG_WARS_TRAINING = 0x08B3
 OP_SET_SPECIFIC_ZONE_TO_TRIGGER_GANG_WAR = 0x090C
 OP_CLEAR_SPECIFIC_ZONES_TO_TRIGGER_GANG_WAR = 0x090D
 OP_REGISTER_MISSION_PASSED = 0x0318
+OP_RETURN = 0x0051
 OP_GET_AREA_VISIBLE = 0x077E
 OP_STORE_SCORE = 0x010B
 OP_IS_INT_LVAR_GREATER_THAN_INT_LVAR = 0x001D
@@ -910,7 +911,7 @@ def compile_mission(
     if intro:
         text[text_key(number, INTRO_LINE)] = str(intro)
     asm = Assembler()
-    m.mission_shell(asm, f"SAEM{number:03d}"[:7], number, "body", "cleanup")
+    m.mission_shell(asm, f"SAEM{number:03d}"[:7], number, "body", "cleanup", "dead")
     asm.op(OP_REGISTER_MISSION_GIVEN)
     player, actor = Global(8), Global(12)
     # The contact's lines first, one after the other, as a stock mission opens with
@@ -1388,6 +1389,10 @@ def compile_mission(
     m.story_failed(asm)
     asm.label("body_end")
     m.mission_body_end(asm)
+    # Wasted or busted: the stock red "MISSION FAILED!" too (``mission_shell``).
+    asm.label("dead")
+    m.story_failed(asm)
+    asm.op(OP_RETURN)
     asm.label("cleanup")
     asm.op(OP_REMOVE_BLIP, blip)
     asm.op(OP_REMOVE_PICKUP, thing)

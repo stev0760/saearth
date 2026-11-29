@@ -116,7 +116,8 @@ def test_compiled_mission_walks_and_has_the_stock_shape() -> None:
     block = compiled.entry.block
     code = walk.walk(block)
     assert walk.check_targets(code, 0) == []
-    assert [i.opcode for i in code[:3]] == [0x0050, 0x0050, 0x004E]
+    # GOSUB body; after a death or arrest the failure text (GOSUB); GOSUB cleanup; end.
+    assert [i.opcode for i in code[:7]] == [0x0050, 0x00D6, 0x0112, 0x004D, 0x0050, 0x0050, 0x004E]
     ops = {i.opcode for i in code}
     assert {0x0213, 0x00A5, 0x0100, 0x010F, 0x010E, 0x030C, 0x00D8} <= ops
     script = missions.MissionScript((compiled.entry,))

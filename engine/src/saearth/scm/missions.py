@@ -223,6 +223,7 @@ OP_TERMINATE_THIS_SCRIPT = 0x004E
 OP_GOSUB = 0x0050
 OP_RETURN = 0x0051
 OP_PRINT_BIG = 0x00BA
+OP_HAS_DEATHARREST_BEEN_EXECUTED = 0x0112
 OP_PRINT_WITH_NUMBER_BIG = 0x01E3
 OP_IF = 0x00D6
 OP_MISSION_HAS_FINISHED = 0x00D8
@@ -758,13 +759,21 @@ def _allowed_global(start: int, end: int) -> bool:
 # ---- helpers for our own missions (the stock shape) ----------------------------------
 
 
-def mission_shell(asm: Assembler, name: str, number: int, body: str, cleanup: str) -> None:
+def mission_shell(
+    asm: Assembler, name: str, number: int, body: str, cleanup: str, dead: str | None = None
+) -> None:
     """The opening every mission block needs, in the stock shape: GOSUB ``body``, GOSUB
     ``cleanup``, end. A death or arrest during the body lands in the cleanup. Emit the
     body (ending in ``mission_body_end``) and the cleanup (ending in ``mission_cleanup``)
     after it, under those labels. The opening sits at offset 0, so no jump may target
     offset 0 (it would read as an absolute address)."""
     asm.op(OP_GOSUB, _l(body))
+    if dead is not None:
+        # Wasted or busted lands here with the body's GOSUB unwound, as in the stock
+        # missions, which print their failure text here (``dead``: a subroutine).
+        _if(asm, [(OP_HAS_DEATHARREST_BEEN_EXECUTED, ())], "shell_alive")
+        asm.op(OP_GOSUB, _l(dead))
+        asm.label("shell_alive")
     asm.op(OP_GOSUB, _l(cleanup))
     asm.op(OP_TERMINATE_THIS_SCRIPT)
     asm.label(body)

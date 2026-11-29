@@ -1040,6 +1040,21 @@ Where this stands after the night of 2026-11-29 (docs/spikes/70-fast-and-durable
   cores) not started: the tile loop must first become a function of each tile's own
   inputs.
 
+## Known issues, for users (owner, 2026-11-29)
+
+`KNOWN_ISSUES.md` at the top of the repository is the list a user reads: what is known
+to be wrong or missing, in plain words, and how to report something new (a GitHub
+issue, with the version, the runtime log and an F8 report). It goes into the zip. Keep
+it current: an item leaves when it is fixed and released, and a new known fault goes in
+the same day. This plan stays the working record with the detail. The owner expects
+users to file issues on GitHub or to tell him directly.
+
+Added to that list on his word instead of fixing now: a picked shop that cannot get an
+entrance (no room in front, or the entrance would be inside a building) is not
+replaced by the next-best shop of its kind, so the map has one working shop fewer.
+The fix when it is taken up: at build time the next-ranked candidate that can get an
+entrance takes its place; a shop picked by hand is kept and reported instead.
+
 ## Rules that keep this on track
 
 - One agent per goal, with a written end condition. No side investigations: a finding

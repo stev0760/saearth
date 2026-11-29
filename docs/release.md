@@ -12,7 +12,7 @@ folder to unpack and an exe to double-click. There is no installer.
       engine/saearth.asi           the runtime plugin the app puts into the game copy
       data/                        the tool's rules, presets and fonts
       README.txt                   how to start, for the player
-      LICENSE.txt, NOTICE.md, CHANGELOG.md, THIRD-PARTY-LICENSES.txt
+      KNOWN_ISSUES.md, CHANGELOG.md, LICENSE.txt, NOTICE.md, THIRD-PARTY-LICENSES.txt
 
 About 300 MB unpacked, 110 MB zipped. It contains no game files and nothing from
 `local/`. The player's maps go to `%LOCALAPPDATA%\saearth`, the settings to

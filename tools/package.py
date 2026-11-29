@@ -14,7 +14,8 @@ The result is dist/SAndbox-Earth-<version>-windows-x64/ and the same folder zipp
     engine/saearth.exe           the engine, frozen with PyInstaller (engine/_internal)
     data/                        the tool's rules, presets and fonts (no game assets)
     engine/saearth.asi           the runtime plugin the app puts into the game copy
-    README.txt, LICENSE.txt, NOTICE.md, CHANGELOG.md, THIRD-PARTY-LICENSES.txt
+    README.txt, KNOWN_ISSUES.md, CHANGELOG.md, LICENSE.txt, NOTICE.md,
+    THIRD-PARTY-LICENSES.txt
 
 The engine looks for `data` in the folder two levels above its own package, which is
 the repository root in a source checkout (engine/src/saearth) and the application
@@ -260,6 +261,7 @@ def assemble(frozen: Path, app_exe: Path, plugin_asi: Path, ver: str) -> Path:
     shutil.copy2(ROOT / "LICENSE", out / "LICENSE.txt")
     shutil.copy2(ROOT / "NOTICE.md", out / "NOTICE.md")
     shutil.copy2(ROOT / "CHANGELOG.md", out / "CHANGELOG.md")
+    shutil.copy2(ROOT / "KNOWN_ISSUES.md", out / "KNOWN_ISSUES.md")
     readme = (ROOT / "tools" / "package-readme.txt").read_text(encoding="utf-8")
     (out / "README.txt").write_text(
         readme.replace("{version}", ver), encoding="utf-8", newline="\r\n"

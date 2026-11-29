@@ -4,8 +4,9 @@ SAndbox Earth {version}
 Turns a real place, up to 6 x 6 km, into a sandbox map for the original San Andreas
 on PC, built on your own computer from your own copy of the game.
 
-This is an early alpha. Things will be rough. CHANGELOG.md says what is in this
-version.
+This is an early alpha. Things will be rough. KNOWN_ISSUES.md lists what is known to
+be wrong and how to report something new (https://github.com/stev0760/saearth/issues).
+CHANGELOG.md says what is in this version.
 
 
 What you need

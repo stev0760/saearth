@@ -3,8 +3,8 @@
 Turn a real-world area, up to 6 x 6 km, into a playable sandbox map for the original
 San Andreas on PC (v1.0 US), built on your own computer from your own copy of the game.
 
-Status: early alpha. See `CHANGELOG.md` for what each version brings and
-`docs/STATUS.md` for what works and what does not.
+Status: early alpha. `KNOWN_ISSUES.md` lists what is known to be wrong or missing and
+how to report something new; `CHANGELOG.md` says what each version brings.
 
 This project contains code only. It ships no game files and never modifies your game
 install: maps are built into a separate copy of the game (the "work copy").

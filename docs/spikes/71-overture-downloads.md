@@ -167,3 +167,85 @@ In the one remaining request:
 - The ring from WorldCover changes how the far land looks where OSM maps little (the
   new area: from 72 % unknown to fully known); read only.
 - TomTom-only roads in Overture are left out (Lock Haven 30 segments, class unknown).
+
+## Layercake: could it answer the Overpass request that is left? (2026-11-29, afternoon)
+
+Read-only research for the owner. Read from: openstreetmap.us/our-work/layercake,
+layercake.openstreetmap.us (home, layers, the highways, POIs and buildings layer pages;
+the docs page says "Coming soon"), the README of github.com/osmus/layercake, and
+BeamNG.Earth's SOURCES.md (documentation only; no code read). Measured: HTTP headers of
+five layer files, and footer and range reads of the highways file
+(`local/spikes/m71/lcmeta.py`, generic client name, nothing else in the requests).
+
+**What it is.** "Thematic extracts of OpenStreetMap data in cloud-native file formats",
+a project of OpenStreetMap US (creator and maintainer Jake Low), code CC0, data
+© OpenStreetMap contributors under the ODbL (the same licence we credit today). Marked
+"still experimental, and may change as it evolves"; "does not apply any quality
+assurance checks". No terms of use, rate limits or update schedule are written down.
+Hosting (measured): `data.openstreetmap.us`, behind Cloudflare, byte ranges allowed, no
+key. Every file is replaced in place under the same name; all five checked carry
+Last-Modified Sunday 2026-11-22 (one observation: probably a weekly rebuild, not
+stated). There are no dated releases to pin, so a map's data would be frozen only by
+our own cache, as with Overpass.
+
+**Coverage: the whole planet** (the layers page: each layer is a single GeoParquet file
+covering the whole planet). So it would work for any place a user picks.
+
+**Layers** (from the layers page; sizes measured): addresses 5.0 GiB, boundaries 1.9,
+buildings 43.1, highways 27.1 (29.1 GB), parks 0.7, POIs 4.4, settlements 0.2,
+waterways 7.5, wetlands 2.4. There is **no** railway, land-use, aeroway, barrier,
+power, man_made or public-transport layer.
+
+**Ids.** Every layer has `type` and `id` columns (int64) plus `version` and
+`timestamp`: OSM element ids are kept, so tags could be put onto our rebuilt ways by
+the same id, as the details request does now. (The highways layer is ways and some
+points; it has no node lists, so it gives tags, not junctions. Our geometry and
+junction node ids would still come from Overture.)
+
+**Against what still comes from Overpass** (our list, spike 71):
+
+| what | Layercake |
+|---|---|
+| road extras: lanes, sidewalk, access, layer, surface, maxspeed, width, oneway, bridge, tunnel, service, footway | **yes** (highways columns) |
+| road extras: `lanes:forward/backward`, `sidewalk:left/right/both`, `junction`, `step_count`, `handrail*` | **no** (not in the highways schema) |
+| pedestrian ways | probably (highway values are not listed); geometry yes, node ids no |
+| rail extras: siding, spur, yard, usage; old rail lines | **no** (no railway layer) |
+| small things: masts, flagpoles, towers, picnic tables, vending machines, advertising | **no** (none of `man_made`, `advertising`; picnic and vending only if they fall in POIs) |
+| place nodes | **yes** (settlements layer) |
+| municipal boundary tags | probably (boundaries layer; columns not read) |
+| named schools, hospitals, colleges | **yes** (POIs: `amenity`, `education`, `healthcare`) |
+| building details: levels, height, roof shape, levels and height | **yes** (buildings) |
+| building details: amenity, shop on the building | **partly** (not in buildings; a building tagged as a shop or church is in POIs with `building`, joinable by id) |
+| building details: addresses | **partly** (addresses layer, points; joining them to footprints is new work) |
+| shops and services | **mostly** (POIs: amenity, shop, craft, healthcare, leisure, office, tourism). Not `aeroway`, `railway`, `man_made`, `emergency` as selectors |
+| car parks and airfields (aeroway, hangars, parking spaces, slipways, piers) | **no** (no such layer; fire stations and police would be in POIs) |
+| flood banks (`man_made=dyke/embankment`) | **no** |
+| railway stations | **no** (not a POI selector) |
+
+**Reading by area (measured).** GeoParquet with a `bbox` column; the highways file is
+sorted by place: 2,482 row groups of about 123,000 rows (42 MB each); the footer is
+9.3 MB (one 2-request read, 2.2 s). Its row-group statistics put Lock Haven's box (the
+core plus 500 m) in **2 row groups** and Astoria's in 3. Reading the 16 tag columns we
+would need, without geometry, for Lock Haven: **13.2 MB in 41 requests, 19.4 s**
+(9.3 MB of it the footer), 245,760 rows read, 2,820 of them in the box. With geometry
+the same two groups are 28 MB. Most of the cost is the footer, read again each time the
+file changes (weekly); per map it is small. The other layers were not range-read; the
+POI and buildings files are larger (4.4 and 43 GiB) and their footers would cost
+similar or more. The "detail ring" (the scenic ring) needs none of these layers.
+
+**Recommendation.** Worth doing only for part of the request, and not enough to retire
+it. Layercake can replace the road-tag part of the details (lanes, sidewalk, access,
+layer, surface, maxspeed, width) with no queue, for the whole world, and probably the
+place nodes and named campuses; with more work, most of shops and services (POIs) and
+the roof and level tags of buildings. It cannot replace: rail details and old lines,
+car parks and airfields, flood banks, stations, the small things, the shop and address
+tags on buildings as one source (two joins instead), and the road tags it lacks
+(`lanes:forward/backward`, `sidewalk:*` sides, `junction`, steps). So an Overpass
+request would remain for those, smaller but still in the same queue: the wait the owner
+sees would not go away, it would only shrink. Rough size if wanted: a Layercake reader
+on the existing Overture reader (the same range and row-group code; a day), tag overlay
+from highways and settlements (half a day, the overlay exists), POIs into the shops
+stage (one to two days, its tag set differs from our query), building roof tags (a
+day), plus comparison runs; and the risks of an experimental, unversioned source.
+Since the owner accepts the remaining wait, I would not start this now; if Overpass
+gets worse, the road-tag part is the first piece to move.

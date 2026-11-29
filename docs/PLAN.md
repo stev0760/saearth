@@ -653,6 +653,15 @@ whether it can be read by area without downloading large files. Running our own 
 data builds and host, as that project does, is a bigger step and a running cost; not
 proposed now.
 
+Layercake, looked at (2026-11-29, `docs/spikes/71-overture-downloads.md`, last section):
+whole planet, OSM ids kept, ODbL, readable by area (measured: Lock Haven's road tags in
+2 row groups, 13 MB and 19 s, most of it the file's index); experimental, no written
+terms or update schedule, files replaced weekly in place. It has road tags (lanes,
+sidewalk, access, layer, surface, speed, width), place names, shops and services, and
+building roofs and levels, but no railway, airfield, flood-bank, power or small-things
+layer, and not the per-side lane and sidewalk tags, junctions or steps. So it could
+shrink the remaining Overpass request but not remove it; not proposed now.
+
 ## Next app job (owner, 2026-11-28: with the Overture work, 2026-11-29)
 
 Safe houses by hand, in the app. Today the starter house and a hand-added safe house

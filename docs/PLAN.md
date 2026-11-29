@@ -189,6 +189,29 @@ keeps the stock words for the reused mission icons.
 Started next, 2026-11-29, three jobs: the economy with the betting shop; safe houses;
 story structure.
 
+## Economy and difficulty: the owner's word after the first results (2026-11-29)
+
+- The aim, in his words: "I'm just trying to make it so the economy works and is fun.
+  It doesn't have to make a lot of sense, it just needs to be balanced enough to be
+  fun." Tune rates for play, not for realism.
+- Icons: the dice (the stock casino icon) for the betting shop, and for the larger
+  casino once that exists.
+- The casino is not for every map by rule. Leave it to the user: a choice per map to
+  have a full casino or only the smaller betting shops, and the user can place one by
+  hand on the map. The betting shop stays the default way to gamble.
+- Difficulty, to tune later, not now (he has not played the reworked missions yet and
+  does not want to overcomplicate): the missions he played were very easy. The defend
+  waves ended soon, and he finished races with minutes to spare even in slow cars. He
+  may not have got far along a chain. Easy at the start is fine while things are
+  being tuned. When it is taken up: start from the six difficulty rows the story work
+  added (docs/spikes/73) and from his play of the new chains; time limits for races
+  and the number and strength of defend waves first.
+- Open from the economy and story reports, for when he has played with the money: the
+  income rates (every house owned pays about 26,000 an hour on the test map, which may
+  be generous); whether the starter house pays; the dollar icon for the job board,
+  shared with dealing missions; errands paying a full mission's reward; when the next
+  contact opens; the stock words in the pause map's legend.
+
 ## Decisions waiting on the owner (2026-11-28)
 
 - The order of the work in "Toward an alpha to show" above.

@@ -92,8 +92,11 @@ Done that night (all in the check; none of it seen in game or clicked through ye
 Left for the alpha, in the order proposed to the owner (he decides):
 
 1. Mission points never inside buildings (a broken first mission stops a story).
+   Done 2026-11-29 (docs/spikes/69): checked offline, not seen in game.
 2. Takeover missions: one zone box for the mission and the war; the crash that follows
-   from the mismatch; red markers off dead enemies.
+   from the mismatch; red markers off dead enemies. Done 2026-11-29 (docs/spikes/69);
+   the crash reproduced and the plugin guard proven in game; a takeover and a defend
+   played through in game with their markers going as each enemy died.
 3. Only rebuild what changed, and builds that survive an interruption: every other
    item is tested through builds.
 4. Overture for roads and the rest, so a new map downloads in seconds.
@@ -208,6 +211,12 @@ To do:
   side of the building that faces its nearest road. The mission check must also name
   any point that sits inside a building as a problem, for hand-written missions too.
   First in the mission work: a broken first mission stops the whole chain.
+  Done 2026-11-29 (docs/spikes/69, part 1): the stadium drop's marker was 2.5 m out
+  from a door that is itself inside the stadium's footprint. Every point is now moved
+  out of building footprints towards its nearest street, the contact beside a start
+  too; the mission check names any point inside a building, for hand-written missions
+  too. Checked offline on the dense city map and Lock Haven (no point inside); not
+  seen in game. Not covered: solid things that are not buildings (props, walls).
 - Red markers stay on dead enemies (owner, in his first gang war and in the defend
   mission). Every script that marks an enemy must take the marker off when that enemy
   dies, as the stock missions do. Check all templates that mark people or cars, not
@@ -215,6 +224,10 @@ To do:
   stock gang war behave as they should, so the fault is in the markers our own scripts
   add. Also to confirm from his play: whether a gang war comes in waves as
   the stock ones do.
+  Done 2026-11-29 (docs/spikes/69, part 3): every marked enemy loses its marker when it
+  dies, and the cleanup takes off every marker a mission made, passed or not.
+  Seen in game (Lock Haven, build m69b): takeover and defend markers went the moment
+  each enemy died; no marker left after a failed defend (m69a).
 - A Pay n Spray that is not drawn (owner, rural test map, in the shopping centre): the
   service is there but nothing shows it, where an earlier build removed the whole
   building instead. Neither is right. A Pay n Spray picked at a large building needs a
@@ -277,6 +290,18 @@ To do:
   started from afar, it had nothing loaded to place the wave on until he arrived, and
   failed then. Rule to try: a takeover names one zone box, puts its enemies inside
   that same box, and starts the war only once the player is inside it.
+  Found 2026-11-29 (docs/spikes/69, part 2): the crash is in the stock enemy attack on a
+  zone the player holds (the purple icon), not in the takeover's own war. Its point is
+  the zone box's centre at height 10 and its defending group reads three car nodes
+  near it without checking them; on high ground or away from roads there are none.
+  Reproduced in game on Lock Haven (same address, same stack). Fixed in the plugin: a
+  guard puts the point on the ground or the nearest car node first and lets the stock
+  code run only when the nodes are there (seen in game: no fault, the attack comes).
+  The takeover rule is built as written: one box, its gang on street points inside
+  it, nothing of the war before the player is inside. Seen in game: wars off until
+  the player was inside the box, then the war held to it, its waves, the zone taken,
+  the mission passed. A takeover is never left out of a build when the zones change
+  (its gang stands beside the start instead).
 - Safe house interiors in a city (owner, dense city test: "safehouse spawn interior is
   wrong for a city"). The room a safe house gets comes from its size by one table for
   every map. A city start should be a city room (an apartment or a hotel-style room),
@@ -330,6 +355,8 @@ Hard to keep track of where one is in the story, for two reasons:
 
 - The save always reads "In the Beginning". A passed mission should give the save its
   name, as the stock game does (the last mission passed names the save slot).
+  Done 2026-11-29 (docs/spikes/69, part 5): seen in game that a passed mission sets
+  the stock last-mission-passed key to its title; a save and the load menu not looked at.
 - Every mission start is the same yellow marker, so it feels like one long mission.
   The contact icons above answer this; each mission should also open and close clearly
   (its title at the start, the stock "mission passed" and reward at the end).
@@ -356,8 +383,9 @@ Hard to keep track of where one is in the story, for two reasons:
 Icons for missions and contacts. The owner first chose letter icons drawn by the tool,
 then (same night) preferred generic stock icons for now, with letters only where there
 is no other option, and asked for a look at what the game has before settling. Not
-settled; the proposal below is for him to accept or change. Today every mission start
-is the same plain marker (`MISSION_BLIP_SPRITE = 0` in `scm/missions.py`).
+settled; the proposal below is for him to accept or change. Built 2026-11-29 as the
+table below (docs/spikes/69, part 4; `ICONS` in `scm/storymissions.py`). Seen in game:
+every icon of the table except the yellow man and the question mark.
 
 What the game has (looked at, 2026-11-28: the 62 radar icons of the stock icon file,
 read from the owner's game copy and viewed):
@@ -393,6 +421,12 @@ mission kind. Drawing new letters stays the later option if this is not enough.
 To check before building: the pause map's legend names each icon with the stock game's
 word for it, which may read oddly for a new use (the text can be replaced per map);
 and that none of the chosen icons has behavior of its own in the game.
+Checked (read, docs/spikes/69 part 4): the legend says Trucking, Robbery, Race
+Tournament, Car impound, Triads, Enemy Attack, Ballas, Los Santos Vagos and Mystery.
+Left as stock: replacing them means overriding stock text keys, which the build
+refuses on purpose; the owner decides. No icon has behavior of its own; they sit in
+three of the pause map's filter groups, the dollar also shows indoors, and the purple
+man is also the stock icon of a Ballas attack on a held zone.
 
 ## Dense city test: what a real city does to the engine (owner, 2026-11-28)
 

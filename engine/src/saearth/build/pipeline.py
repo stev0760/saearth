@@ -117,6 +117,7 @@ from saearth.generate.building_edits import look_overrides
 from saearth.generate.building_losses import detect_building_losses as building_losses_findings
 from saearth.generate.gradesep import SeparationPlan, plan_grade_separations
 from saearth.generate.heightgrid import sample_heights
+from saearth.generate.house_garages import REAL_KINDS as REAL_GARAGE_KINDS
 from saearth.generate.road_edits import (
     BUILDINGS_LAYER,
     apply_road_edits,
@@ -881,10 +882,18 @@ def _world(
         )
         if opts.safe_houses:
             # Safe houses' real garages (a tagged garage or a small outbuilding beside the
-            # house) are built as drive-in garages, not solid blocks (docs/spikes/46).
+            # house) are built as drive-in garages, not solid blocks (docs/spikes/46); a
+            # detached house with none gets one built onto or beside it (docs/spikes/74),
+            # kept in the building list so later stages leave its ground free.
+            def pre_ground(x: float, y: float) -> float:
+                return float(
+                    terrain_height(real, SPACING, core_origin, np.array([x]), np.array([y]))[0]
+                )
+
             garage_pre = housesglue.preselect_garages(
-                map_entry, roofed, road_graph, recipe.settings
+                map_entry, roofed, road_graph, recipe.settings, ground=pre_ground
             )
+            built.extend(housesglue.built_buildings(garage_pre))
             bm_kwargs["replaced"] = frozenset(bm_kwargs["replaced"]) | {
                 str(f.footprint) for f in garage_pre.values()
             }
@@ -2608,6 +2617,7 @@ def _finish(  # type: ignore[no-untyped-def]
         stock, tree_note = groundcover.retune_tree_ides(stock, install, out, MAP_DIR, prop_plan)
         canopy_note += f"; {tree_note}"
     shop_doors, shop_garages, shop_table, shop_notes, shop_inside = (), (), None, [], {}
+    bay_garages: tuple = ()
     shop_services = {v for v in opts.shops.split(",") if v}
     if shop_services or opts.garages:
         # Doors high over the ground with a long stair (docs/spikes/26): the marker
@@ -2657,6 +2667,7 @@ def _finish(  # type: ignore[no-untyped-def]
                 *shop_notes,
                 *(f"{d.pick_id}: its building is a roof on posts, no door" for d in on_roof),
             ]
+        bay_garages = tuple(shop_garages)  # boxes with no stock building: built bays
         shop_garages = tuple(spray_boxes) + tuple(shop_garages)
         if shop_doors or shop_garages:
             services.write_shop_ipl(shop_doors, shop_garages, maps / "shops.ipl")
@@ -2711,7 +2722,7 @@ def _finish(  # type: ignore[no-untyped-def]
                 for h in house_plan.houses
                 if h.garage is not None
                 and h.garage_support is not None
-                and h.garage_support.kind in ("tagged", "outbuilding")
+                and h.garage_support.kind in REAL_GARAGE_KINDS
             }
             garage_pads = tuple(pd for pd in garage_pads if pd.garage not in real_boxes)
             ipl_names.append(housesglue.HOUSES_IPL)
@@ -2755,17 +2766,36 @@ def _finish(  # type: ignore[no-untyped-def]
     ipl_names = terrain_ipls + ipl_names
     pad_dat: list[GtaDatLine] = []
     garage_shells: tuple = ()
-    if garage_pre:
-        from saearth.generate.garagepads import plan_shells
+    garage_drives: tuple = ()
+    if garage_pre or bay_garages:
+        from saearth.generate.garagepads import bay_shell, plan_driveways, plan_shells
+        from saearth.generate.house_garages import BUILT_KINDS
 
         def shell_ground(x: float, y: float) -> float:
             xs = np.clip(np.array([x]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
             ys = np.clip(np.array([y]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
             return float(terrain_height(heights, SPACING, core_origin, xs, ys)[0])
 
-        # Every replaced footprint gets its garage, used by a house or not.
+        # Every replaced footprint gets its garage, used by a house or not; a garage
+        # built onto a house takes the house's wall and roof colours (docs/spikes/74).
+        colours = building_meshes.colours if building_meshes is not None else {}
+        tints = {
+            str(f.footprint): colours[hid]
+            for hid, f in (garage_pre or {}).items()
+            if f.kind in BUILT_KINDS and hid in colours
+        }
+        # A garage service whose stock building does not fit gets a drive-in bay built
+        # onto its business, round its garage box (docs/spikes/74): never invisible.
+        bays = [(f"bay:{g.pick_id}", bay_shell(g)) for g in bay_garages]
         garage_shells = plan_shells(
-            [(str(f.footprint), f.shell) for f in garage_pre.values()], shell_ground
+            [(str(f.footprint), f.shell) for f in (garage_pre or {}).values()] + bays,
+            shell_ground,
+            tints,
+            doorless=frozenset(fid for fid, _ in bays),
+        )
+        garage_drives = plan_driveways(
+            [(str(f.footprint), f.driveway) for f in (garage_pre or {}).values() if f.driveway],
+            shell_ground,
         )
     if garage_pads or garage_shells:
         # After the tiles' ids, before the road signs' (their pool skips ours).
@@ -2780,6 +2810,7 @@ def _finish(  # type: ignore[no-untyped-def]
             stock,
             shells=garage_shells,
             doors=opts.garage_doors,
+            driveways=garage_drives,
         )
         log.note(pad_note)
         pad_dat = [
@@ -3217,9 +3248,16 @@ def _finish(  # type: ignore[no-untyped-def]
     stage_notes += [
         (
             "garages",
-            f"{pid}: the stock garage does not fit ({why}); a doorless box instead",
+            f"{pid}: the stock garage does not fit ({why}); a drive-in bay is built onto "
+            "its building instead",
         )
         for pid, why in spray_unplaced
+    ]
+    # A garage service with nothing drawn at its spot (docs/spikes/74).
+    stage_notes += [
+        ("garages", f"{n}: nothing is drawn for this service")
+        for n in shop_notes
+        if n.endswith("no garage")
     ]
     stage_notes += [("zones", n) for n in (zone_plan.notes if zone_plan is not None else ())]
     pickup_findings = tuple(pickup_world.findings()) if pickup_world is not None else ()

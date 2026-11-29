@@ -48,6 +48,10 @@
 #   The game's hide-out garage types (each stores its own four cars, so one type per
 #   house; the list is how many houses can have a garage) and the drive-in box beside
 #   the front door, where the lot in front of the house has room for it.
+# starter tiers=<size>,... reach=<m>
+#   A starter the tool chooses (the user's choice always wins) is the house of the
+#   lowest of these sizes within reach of the new-game start, the nearest of that size;
+#   none within reach: the nearest house.
 # starter rooms=<MARKER>,... [place=<place>]
 #   The free starter house takes one of these rooms whatever its size: the cheapest
 #   stock rooms that still have a wardrobe (every savehous.ipl room has a closet). With
@@ -69,7 +73,7 @@ room SVLAMD  size=medium places=town
 room SVVGMD  size=medium places=town
 room SVSFMD  size=medium places=city,town
 room SVCUNT  size=medium places=country
-room SVSFBG  size=large  places=city,town
+room SVSFBG  size=large  places=city,town,country
 room SVVGHO1 size=large  places=city
 room SVVGHO2 size=large  places=city
 room SVHOT1  size=suite  places=city,town,country
@@ -102,6 +106,7 @@ district SHOPPING_POSH             factor=1.4
 price round=1000 min=5000 max=150000
 garage types=16,17,18,24,25,26,27,28,29,30,31,32,39,40,41,42 width=5.0 depth=6.5 height=4.0 gap=1.0
 door radius_max=3.0 radius_min=1.0 sale_out=2.5
+starter tiers=small,medium reach=1000
 starter rooms=SVLASM,SVSFSM
 starter rooms=SVHOT1 place=city
 starter rooms=SVCUNT place=country

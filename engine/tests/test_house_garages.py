@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 
 import numpy as np
+import pytest
 
 from saearth.generate.house_garages import WALL_M, find_garage
 from saearth.generate.poi_doors import StreetIndex, building_at, buildings_index
@@ -119,3 +120,50 @@ def test_a_garage_belongs_to_the_house_whose_wall_is_nearest() -> None:
         small, blds, width=5.0, depth=6.5, road_near=streets.nearest, building_at=at
     )
     assert not other.supported and other.reason == "the garage building is nearer another house"
+
+
+def _built_for(house: Building, others: list[Building]):  # type: ignore[no-untyped-def]
+    from saearth.generate.house_garages import built_garage
+
+    blds = [house, *others]
+    grid = buildings_index(blds)
+
+    def at(x: float, y: float) -> str | None:
+        hit = building_at(x, y, blds, grid, 0.0)
+        return None if hit is None else blds[hit[0]].id
+
+    streets = StreetIndex(street())
+    return built_garage(
+        house, blds, width=5.0, depth=6.5, road_near=streets.nearest, building_at=at
+    )
+
+
+def test_a_detached_house_gets_a_garage_built_onto_it_with_a_driveway() -> None:
+    house = make("osm:way/1", -6, 15, 12, 10, "house", "house")  # front wall 15 m from the road
+    fact, garage = _built_for(house, [])
+    assert fact.supported and fact.kind == "built_on" and garage is not None
+    assert garage.id == "built-on:osm:way/1" and garage.type_class == "garage"
+    # The box is inside the garage, its open side to the road (y = 0) ...
+    for x, y in fact.box:
+        assert point_in_ring(x, y, garage.outer)
+    assert fact.box[0][1] < fact.box[3][1]
+    # ... the garage touches the house's side, and the driveway runs to the road's edge.
+    xs = [p[0] for p in fact.shell]
+    assert min(xs) == pytest.approx(6.0, abs=0.01) or max(xs) == pytest.approx(-6.0, abs=0.01)
+    ys = sorted(p[1] for p in fact.driveway)
+    assert ys[0] == pytest.approx(4.0, abs=0.6)  # the edge of the 8 m road
+
+
+def test_row_houses_and_a_crowded_lot_get_no_built_garage() -> None:
+    house = make("osm:way/1", -6, 15, 12, 10, "house", "house")
+    row = [make("osm:way/2", 6.5, 15, 12, 10, "house", "house")]  # 0.5 m away
+    fact, garage = _built_for(house, row)
+    assert not fact.supported and garage is None and "joined" in (fact.reason or "")
+    flats = dataclasses.replace(house, type_class="apartments")
+    assert not _built_for(flats, [])[0].supported
+    crowded = [
+        make("osm:way/3", 9, 12, 6, 12, "house", "house"),
+        make("osm:way/4", -21, 12, 12, 12, "house", "house"),
+    ]
+    fact, _ = _built_for(house, crowded)
+    assert not fact.supported and "free ground" in (fact.reason or "")

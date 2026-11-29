@@ -17,8 +17,9 @@ ground under it), and the garage itself is not changed.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -155,10 +156,11 @@ def pad_picture(
     tarmac_m: float = 8.0,
     size: int = PICTURE_PX,
     line_m: float = LINE_M,
+    line: bool = True,
 ) -> NDArray[np.uint8]:
     """The pad picture: ``tarmac`` (h, w, 4 RGBA, one repeat of ``tarmac_m`` metres)
-    resampled to the pad's size in metres, with the painted line along the edge. U is
-    across ``width_m``, V across ``depth_m``."""
+    resampled to the pad's size in metres, with the painted line along the edge (none
+    with ``line`` false: a driveway). U is across ``width_m``, V across ``depth_m``."""
     src = np.asarray(tarmac, dtype=np.uint8)
     th, tw = src.shape[0], src.shape[1]
     cols = (np.arange(size) + 0.5) / size * width_m / tarmac_m * tw
@@ -167,6 +169,8 @@ def pad_picture(
     ri = np.floor(rows).astype(np.int64) % th
     img: NDArray[np.uint8] = np.asarray(src[ri][:, ci], dtype=np.uint8).copy()
     img[..., 3] = 255
+    if not line:
+        return img
     lu = max(1, round(line_m / width_m * size))
     lv = max(1, round(line_m / depth_m * size))
     paint = np.array([*LINE_RGB, 255], dtype=np.uint8)
@@ -224,12 +228,15 @@ class GarageShell:
 
 
 def shell_mesh(
-    shell: Sequence[tuple[float, float]], ground: Callable[[float, float], float]
+    shell: Sequence[tuple[float, float]],
+    ground: Callable[[float, float], float],
+    tint: tuple[tuple[int, int, int], tuple[int, int, int]] | None = None,
 ) -> tuple[TriMesh, tuple[float, float, float], tuple[float, float, float, float]]:
     """Walls on the three closed sides of ``shell`` (open side first: left, right, then
     back right, back left) and a flat roof, as one mesh with its own collision; UV in
-    metres over ``WALL_LOOK``'s tile. Returns the mesh (relative to its origin), the
-    origin and the door spot."""
+    metres over ``WALL_LOOK``'s tile. ``tint``: the (wall, roof) colours of the house a
+    garage is built onto, so it reads as part of it (else the plain wall look). Returns
+    the mesh (relative to its origin), the origin and the door spot."""
     (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
     zs = [float(ground(x, y)) for x, y in shell]
     floor = min(zs)
@@ -240,6 +247,10 @@ def shell_mesh(
     positions: list[tuple[float, float, float]] = []
     uvs: list[tuple[float, float]] = []
     tris: list[tuple[int, int, int]] = []
+    colours: list[tuple[int, int, int, int]] = []
+    wall_c = (*WALL_RGB, 255) if tint is None else (*_shade(tint[0]), 255)
+    roof_c = (*WALL_RGB, 255) if tint is None else (*_shade(tint[1]), 255)
+    paint = [wall_c]
 
     def quad(
         a: tuple[float, float, float],
@@ -259,6 +270,7 @@ def shell_mesh(
         ):
             positions.append((round(p[0] - cx, 4), round(p[1] - cy, 4), round(p[2] - floor, 4)))
             uvs.append(uv)
+            colours.append(paint[0])
         tris.extend([(base, base + 1, base + 2), (base, base + 2, base + 3)])
         tris.extend([(base, base + 2, base + 1), (base, base + 3, base + 2)])
 
@@ -271,14 +283,14 @@ def shell_mesh(
     ):
         quad((ax, ay, z0), (bx, by, z0), (bx, by, z1), (ax, ay, z1))
     # The roof: a slab whose top and underside are both solid (walkable on top).
+    paint[0] = roof_c
     for z in (z1, z1 + SHELL_ROOF_M):
         quad((lx, ly, z), (rx, ry, z), (brx, bry, z), (blx, bly, z))
-    colour = (*WALL_RGB, 255)
     mesh = TriMesh(
         positions=positions,
         triangles=tris,
         uvs=uvs,
-        colors=[colour] * len(positions),
+        colors=colours,
         material=Material(texture=WALL_TEXTURE),
     )
     mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0
@@ -291,13 +303,69 @@ def shell_mesh(
 def plan_shells(
     supports: Sequence[tuple[str, Sequence[tuple[float, float]]]],
     ground: Callable[[float, float], float],
+    tints: Mapping[str, tuple[tuple[int, int, int], tuple[int, int, int]]] | None = None,
+    doorless: frozenset[str] = frozenset(),
 ) -> tuple[GarageShell, ...]:
-    """One drive-in garage per (footprint id, shell rectangle), in footprint-id order."""
+    """One drive-in garage per (footprint id, shell rectangle), in footprint-id order;
+    ``tints``: footprint id -> (wall, roof) colours of the house it is built onto;
+    ``doorless``: footprint ids that get no stock door (a Pay 'n' Spray bay)."""
     out: list[GarageShell] = []
     for fid, shell in sorted(supports, key=lambda t: t[0]):
-        mesh, origin, door = shell_mesh(shell, ground)
+        mesh, origin, door = shell_mesh(shell, ground, (tints or {}).get(fid))
         name = (SHELL_PREFIX + _short(fid))[:23]
-        out.append(GarageShell(name, fid, origin, mesh, door))
+        out.append(GarageShell(name, fid, origin, mesh, None if fid in doorless else door))
+    return tuple(out)
+
+
+def _shade(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
+    """A full-brightness building colour as the prelight of the wall picture (the plain
+    wall look is lit at ``WALL_RGB``)."""
+    return (
+        min(255, round(rgb[0] * WALL_RGB[0] / 255)),
+        min(255, round(rgb[1] * WALL_RGB[1] / 255)),
+        min(255, round(rgb[2] * WALL_RGB[2] / 255)),
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Driveways: from a built garage's open side to its road (docs/spikes/74)
+# --------------------------------------------------------------------------------------
+
+DRIVE_TEXTURE = "sae_gdrv"
+DRIVE_PREFIX = "saegd_"
+DRIVE_TILE_M = 4.0
+"""The driveway picture spans this many metres each way (it repeats)."""
+
+
+@dataclass(frozen=True)
+class Driveway:
+    name: str
+    origin: tuple[float, float, float]
+    mesh: TriMesh
+
+
+def plan_driveways(
+    drives: Sequence[tuple[str, Sequence[tuple[float, float]]]],
+    ground: Callable[[float, float], float],
+) -> tuple[Driveway, ...]:
+    """One draped paved strip per (id, four corners: open side left, right, then road
+    side right, left), in id order; the picture is the pad's tarmac without a line."""
+    out: list[Driveway] = []
+    for fid, c in sorted(drives, key=lambda t: t[0]):
+        (ax, ay), (bx, by), _, (dx, dy) = c
+        g = HouseGarage("d", 0, (ax, ay, 0.0), (bx, by), (dx, dy, 0.0))
+        mesh, origin = pad_mesh(g, ground)
+        w = math.hypot(bx - ax, by - ay) / DRIVE_TILE_M
+        ln = math.hypot(dx - ax, dy - ay) / DRIVE_TILE_M
+        mesh = TriMesh(
+            positions=mesh.positions,
+            triangles=mesh.triangles,
+            normals=mesh.normals,
+            uvs=[(u * w, v * ln) for u, v in (mesh.uvs or ())],
+            colors=mesh.colors,
+            material=Material(texture=DRIVE_TEXTURE),
+        )
+        out.append(Driveway((DRIVE_PREFIX + _short(fid))[:23], origin, mesh))
     return tuple(out)
 
 
@@ -305,3 +373,25 @@ def _short(fid: str) -> str:
     import hashlib
 
     return hashlib.sha256(fid.encode("utf-8")).hexdigest()[:10]
+
+
+BAY_SIDE_M = 0.3
+"""A drive-in bay's walls stand this far out from its garage box on each side."""
+
+
+def bay_shell(g: Any) -> tuple[tuple[float, float], ...]:
+    """The walls of a drive-in bay built onto a business round a garage service's box
+    (``shop_doors.GaragePlan``: ``corner`` and ``front`` on the street side, ``back``
+    beside ``corner`` against the building): open side on the street, in the order
+    ``shell_mesh`` takes (open left, open right, back right, back left)."""
+    sx, sy = g.corner[0], g.corner[1]
+    fx, fy = g.front
+    bx, by = g.back[0], g.back[1]
+    ax, ay = fx - sx, fy - sy
+    n = max(math.hypot(ax, ay), 1e-9)
+    ox, oy = ax / n * BAY_SIDE_M, ay / n * BAY_SIDE_M
+    left = (sx - ox, sy - oy)
+    right = (fx + ox, fy + oy)
+    back_right = (bx + ax + ox, by + ay + oy)
+    back_left = (bx - ox, by - oy)
+    return tuple((round(x, 3), round(y, 3)) for x, y in (left, right, back_right, back_left))

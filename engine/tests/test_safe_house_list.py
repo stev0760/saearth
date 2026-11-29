@@ -224,3 +224,32 @@ def test_safe_houses_have_their_own_marker_layer(
     others = [m for m in houses["markers"] if m["id"] != mine["id"]]
     assert others and all(m["kind"] == "safe_house" for m in others)
     assert all("Safe house" in m["label"] for m in others)
+
+
+def test_the_garage_kind_can_be_forced_per_house(
+    ctx: EngineContext, built: str, library: Library
+) -> None:
+    out = call(ctx, "set_house_garage", map_id=built, house="safe_house/b0002", kind="built")
+    pad = next(h for h in out["houses"] if h["pick_id"] == "safe_house/b0002")["garage"]
+    assert pad["choice"] == "built" and pad["changes_next_build"]
+    settings = library.open_map(built).recipe.settings
+    assert house_settings(settings)["garage_choice"] == {"safe_house/b0002": "built"}
+    call(ctx, "set_house_garage", map_id=built, house="safe_house/b0002", kind="auto")
+    assert "safe_houses" not in (library.open_map(built).recipe.settings or {})
+    with pytest.raises(EngineError, match="Unknown garage kind"):
+        call(ctx, "set_house_garage", map_id=built, house="safe_house/b0002", kind="castle")
+
+
+def test_a_pad_choice_skips_every_built_garage() -> None:
+    from saearth.build.glue.houses import choose_garages
+    from saearth.generate.safe_houses import load_house_rules
+    from test_house_garages import make as gmake
+    from test_restarts import pick, street
+
+    house = gmake("osm:way/1", -6, 15, 12, 10, "house", "house")
+    p = pick("safe_house", "osm:way/1", 0.0, 20.0, "osm:way/1")
+    rules = load_house_rules()
+    auto = choose_garages([p], [house], street(), {}, rules)
+    assert auto["osm:way/1"].kind == "built_on" and auto["osm:way/1"].driveway
+    assert choose_garages([p], [house], street(), {p.id: "pad"}, rules) == {}
+    assert choose_garages([p], [house], street(), {p.id: "mapped"}, rules) == {}

@@ -206,3 +206,31 @@ def test_glue_writes_drive_in_garages_and_their_doors(
             assert insts[1].model == padglue.DOOR_MODEL and insts[1].id == padglue.DOOR_ID
         assert "drive-in garages: 1" in note
     assert (models / f"{shells[0].name}.dff").exists()
+
+
+def test_a_garage_built_onto_a_house_takes_its_colours_and_a_driveway() -> None:
+    from saearth.generate.garagepads import plan_driveways, plan_shells
+
+    shell = ((0.0, 0.0), (6.0, 0.0), (6.0, 7.5), (0.0, 7.5))
+    tint = ((200, 100, 50), (40, 40, 40))
+    (plain,) = plan_shells([("a", shell)], flat)
+    (tinted,) = plan_shells([("a", shell)], flat, {"a": tint})
+    assert set(plain.mesh.colors or ()) != set(tinted.mesh.colors or ())
+    assert len(set(tinted.mesh.colors or ())) == 2  # walls and roof
+    (bay,) = plan_shells([("bay:x", shell)], flat, doorless=frozenset({"bay:x"}))
+    assert bay.door is None
+    (drive,) = plan_driveways([("a", ((1.4, 0.0), (4.6, 0.0), (4.6, -9.0), (1.4, -9.0)))], flat)
+    assert drive.mesh.material.texture == "sae_gdrv"
+    us = [uv[0] for uv in drive.mesh.uvs or ()]
+    vs = [uv[1] for uv in drive.mesh.uvs or ()]
+    assert max(us) == pytest.approx(3.2 / 4.0) and max(vs) == pytest.approx(9.0 / 4.0)
+
+
+def test_a_garage_service_bay_stands_round_its_box() -> None:
+    from saearth.generate.garagepads import bay_shell
+    from saearth.generate.shop_doors import GaragePlan
+
+    g = GaragePlan("p", "pay_n_spray", 8, (0.0, 0.0, 1.0), (6.0, 0.0), (0.0, 8.0, 5.0), "saeg000")
+    shell = bay_shell(g)
+    assert shell[0] == (-0.3, 0.0) and shell[1] == (6.3, 0.0)
+    assert shell[2] == (6.3, 8.0) and shell[3] == (-0.3, 8.0)

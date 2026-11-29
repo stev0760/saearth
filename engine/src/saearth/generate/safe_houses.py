@@ -139,6 +139,11 @@ class HouseRules:
     wins); none holds: ``town``."""
     starter_by_place: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
     """Kind of place -> the starter's rooms there (else ``starter_rooms``)."""
+    starter_tiers: tuple[str, ...] = ()
+    """The sizes a generated starter is taken from, lowest tier first (owner: "the
+    starting house should be a lower tier"); empty: the nearest house of any size."""
+    starter_reach: float = 0.0
+    """How far from the new-game start a lower-tier starter may be (m)."""
 
     def size(self, name: str) -> SizeRule:
         return next(s for s in self.sizes if s.name == name)
@@ -311,7 +316,13 @@ def parse_house_rules(text: str, source: str = "<text>") -> HouseRules:
         elif word == "starter":
             kv = _kv(rest, where)
             picked = tuple(v.upper() for v in kv.pop("rooms", "").split(",") if v)
-            if "place" in kv:
+            if "tiers" in kv:
+                tiers = tuple(v for v in kv.pop("tiers").split(",") if v)
+                if not tiers or any(t not in _SIZES for t in tiers):
+                    raise HouseRulesError(f"{where}: tiers must be some of {_SIZES}")
+                extra["starter_tiers"] = tiers
+                extra["starter_reach"] = _num(kv, "reach", where)
+            elif "place" in kv:
                 kind = kv.pop("place")
                 if kind not in PLACES:
                     raise HouseRulesError(f"{where}: place must be one of {PLACES}")
@@ -734,7 +745,7 @@ def plan_safe_houses(
     reserved_garages: int = 0,
     garages: bool = True,
     drawn_doors: Sequence[DrawnDoor] = (),
-    garage_choice: Mapping[str, bool] | None = None,
+    garage_choice: Mapping[str, bool | str] | None = None,
     garage_supports: Mapping[str, GarageSupport] | None = None,
 ) -> HousePlan:
     """One house per safe-house pick (``picks`` may hold other services; they are
@@ -838,15 +849,19 @@ def plan_safe_houses(
         if starter is None:
             notes.append(f"starter {starter_id} is not one of the houses; nearest used")
     if starter is None and kept:
-        # A house rather than a hotel suite where there is one.
+        # A house rather than a hotel suite where there is one; of the lowest tier
+        # within reach of the start where there is one (``starter tiers=``).
         homes = [h for h in kept if h["size"] != "suite"] or kept
-        starter = min(
-            homes,
-            key=lambda h: (
-                math.hypot(h["door"][0] - start[0], h["door"][1] - start[1]),
-                h["pick"].id,
-            ),
-        )
+
+        def from_start(h: dict[str, Any]) -> float:
+            return math.hypot(h["door"][0] - start[0], h["door"][1] - start[1])
+
+        tiers = rules.starter_tiers
+        low = [h for h in homes if h["size"] in tiers and from_start(h) <= rules.starter_reach]
+        if low:
+            starter = min(low, key=lambda h: (tiers.index(h["size"]), from_start(h), h["pick"].id))
+        else:
+            starter = min(homes, key=lambda h: (from_start(h), h["pick"].id))
     # The free starter house takes a cheap room with a wardrobe that suits its place,
     # whatever its size; a hotel starter keeps its suite.
     if starter is not None and starter["size"] != "suite":
@@ -888,7 +903,7 @@ def plan_safe_houses(
                 taken=frozenset(taken),
             )
         choice = (garage_choice or {}).get(p.id, (garage_choice or {}).get(hid, True))
-        if choice is False:
+        if choice in (False, "none"):
             gnote = "garage switched off by the user"
         elif not types:
             gnote = "garages off" if not garages else "every hide-out garage type is taken"
@@ -943,7 +958,7 @@ def plan_safe_houses(
                 garage,
                 gnote,
                 support,
-                choice is not False,
+                choice not in (False, "none"),
                 h["place"],
                 h["place_reason"],
             )

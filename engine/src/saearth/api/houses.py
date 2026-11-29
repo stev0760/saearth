@@ -56,6 +56,8 @@ PLACE_WORDS = {"city": "City room", "town": "Town house", "country": "Country ho
 GARAGE_WORDS = {
     "tagged": "In a mapped garage",
     "outbuilding": "In a shed or outbuilding beside the house",
+    "built_on": "In a garage built onto the house",
+    "built_beside": "In a garage built beside the house",
     "pad": "Open pad",
     "none": "No garage",
 }
@@ -67,7 +69,25 @@ PAD_WARNING = (
 )
 
 
-def _garage(house: Mapping[str, Any], choice: bool | None) -> dict[str, Any]:
+CHOICE_WORDS = {
+    "auto": "Best the lot allows",
+    "mapped": "Only a mapped garage or outbuilding",
+    "built": "A garage built onto or beside the house",
+    "pad": "The open pad",
+    "none": "No garage",
+}
+"""The garage a user can ask for per house (``set_house_garage`` kind)."""
+
+
+def _kind_of(choice: bool | str | None) -> str:
+    if choice is None or choice is True:
+        return "auto"
+    if choice is False:
+        return "none"
+    return str(choice)
+
+
+def _garage(house: Mapping[str, Any], choice: bool | str | None) -> dict[str, Any]:
     support = house.get("garage_support") or {}
     has_garage = house.get("garage") is not None
     kind = support.get("kind")
@@ -78,7 +98,7 @@ def _garage(house: Mapping[str, Any], choice: bool | None) -> dict[str, Any]:
     else:
         recorded = True
     built_on = bool(house.get("garage_chosen", True))
-    wanted = built_on if choice is None else choice
+    wanted = built_on if choice is None else _kind_of(choice) != "none"
     if not built_on:
         words = "Switched off"
     elif not has_garage:
@@ -93,14 +113,15 @@ def _garage(house: Mapping[str, Any], choice: bool | None) -> dict[str, Any]:
         "built": has_garage,
         "built_on": built_on,
         "wanted": wanted,
-        "changes_next_build": wanted != built_on,
+        "changes_next_build": wanted != built_on or _kind_of(choice) not in ("auto", "none"),
         "pad_warning": PAD_WARNING if has_garage and kind == "pad" and wanted else "",
+        "choice": _kind_of(choice) if choice is not None else ("auto" if built_on else "none"),
     }
 
 
-def _pending_garage(choice: bool | None) -> dict[str, Any]:
+def _pending_garage(choice: bool | str | None) -> dict[str, Any]:
     """The garage of a house the last build did not make: decided at the next build."""
-    off = choice is False
+    off = _kind_of(choice) == "none"
     return {
         "kind": "unknown",
         "kind_recorded": False,
@@ -111,6 +132,7 @@ def _pending_garage(choice: bool | None) -> dict[str, Any]:
         "wanted": not off,
         "changes_next_build": off,
         "pad_warning": "",
+        "choice": _kind_of(choice),
     }
 
 
@@ -185,7 +207,7 @@ def house_rows(entry: MapEntry) -> dict[str, Any]:
                 "in_next_build": found is None or p is not None,
                 "user_added": p is not None and p.origin == "added",
                 "hand": bool(h.get("hand")) or (p is not None and p.origin in HAND_ORIGINS),
-                "garage": _garage(h, choice if isinstance(choice, bool) else None),
+                "garage": _garage(h, choice),
             }
         )
     for pid in sorted(set(picks) - seen):
@@ -211,7 +233,7 @@ def house_rows(entry: MapEntry) -> dict[str, Any]:
                 "in_next_build": True,
                 "user_added": p.origin == "added",
                 "hand": p.origin in HAND_ORIGINS,
-                "garage": _pending_garage(choice if isinstance(choice, bool) else None),
+                "garage": _pending_garage(choice),
             }
         )
     # A house placed or moved by hand is shown where it was put.
@@ -227,6 +249,7 @@ def house_rows(entry: MapEntry) -> dict[str, Any]:
         "pad_warning": PAD_WARNING,
         "starter_choice": starter_choice,
         "next_build": NEXT_BUILD,
+        "garage_choices": CHOICE_WORDS,
     }
 
 
@@ -290,19 +313,33 @@ def _save_house_setting(entry: MapEntry, update: Mapping[str, Any]) -> None:
 
 
 @engine_function(idempotent=True)
-def set_house_garage(ctx: EngineContext, map_id: str, house: str, garage: bool) -> dict[str, Any]:
-    """Switch the garage of one safe house off (garage false) or back on, by the house's
-    pick id from list_safe_houses. Kept in the map's recipe; it takes effect at the next
-    build, which builds the whole map again (a garage changes a building) and starts
-    from a new game."""
+def set_house_garage(
+    ctx: EngineContext, map_id: str, house: str, garage: bool = True, kind: str = ""
+) -> dict[str, Any]:
+    """Set the garage of one safe house, by the house's pick id from list_safe_houses:
+    garage false switches it off; kind chooses what it is: "auto" (the default: a mapped
+    garage or outbuilding, else a garage built onto or beside a detached house, else
+    the open pad), "mapped" (only a mapped garage or outbuilding), "built" (a garage
+    built onto or beside the house), "pad" (the open pad) or "none". Kept in the map's
+    recipe; it takes effect at the next build, which builds the whole map again (a
+    garage changes a building) and starts from a new game."""
     entry = ctx.library.open_map(map_id)
     pick = _resolve(entry, house)
+    if kind and kind not in CHOICE_WORDS:
+        raise EngineError(
+            INVALID_INPUT,
+            f"Unknown garage kind {kind!r}",
+            fix=f"Use one of: {', '.join(CHOICE_WORDS)}.",
+        )
     choice = dict(house_settings(entry.recipe.settings)["garage_choice"])
     choice.pop(house_id(pick), None)
-    if garage:
-        choice.pop(pick, None)  # on is the default
-    else:
+    wanted = kind or ("auto" if garage else "none")
+    if wanted == "auto":
+        choice.pop(pick, None)  # the default
+    elif wanted == "none":
         choice[pick] = False
+    else:
+        choice[pick] = wanted
     _save_house_setting(entry, {"garage_choice": dict(sorted(choice.items())) or None})
     return house_rows(ctx.library.open_map(map_id))
 

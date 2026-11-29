@@ -13,9 +13,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from saearth.generate.garagepads import (
+    DRIVE_TEXTURE,
+    DRIVE_TILE_M,
     TEXTURE,
     WALL_LOOK,
     WALL_TEXTURE,
+    Driveway,
     GaragePad,
     GarageShell,
     night_colours,
@@ -46,10 +49,11 @@ def write(  # type: ignore[no-untyped-def]
     stock_lines,
     shells: Sequence[GarageShell] = (),
     doors: bool = True,
+    driveways: Sequence[Driveway] = (),
 ) -> tuple[list[tuple[str, str]], str]:
-    """Write the pad and drive-in garage files. Returns (gta.dat lines as (kind, path
-    under the map folder), note)."""
-    if not pads and not shells:
+    """Write the pad, drive-in garage and driveway files. Returns (gta.dat lines as
+    (kind, path under the map folder), note)."""
+    if not pads and not shells and not driveways:
         return [], "garage pads: none (no safe-house garage)"
     from saearth.build.glue.roadsignglue import _pool
     from saearth.catalog.looks import gather_textures, load_look_table
@@ -71,6 +75,15 @@ def write(  # type: ignore[no-untyped-def]
             decode_rgba(stock[TARMAC_LOOK], 0), width, depth, tarmac_m=table[TARMAC_LOOK].metres
         )
         textures.append(Texture(TEXTURE, img.shape[1], img.shape[0], img.tobytes()))
+    if driveways:
+        drive = pad_picture(
+            decode_rgba(stock[TARMAC_LOOK], 0),
+            DRIVE_TILE_M,
+            DRIVE_TILE_M,
+            tarmac_m=table[TARMAC_LOOK].metres,
+            line=False,
+        )
+        textures.append(Texture(DRIVE_TEXTURE, drive.shape[1], drive.shape[0], drive.tobytes()))
     if shells:
         wall = decode_rgba(stock[WALL_LOOK], 0)
         textures.append(Texture(WALL_TEXTURE, wall.shape[1], wall.shape[0], wall.tobytes()))
@@ -93,6 +106,19 @@ def write(  # type: ignore[no-untyped-def]
         col.models.append(build_col_model(None, model_name=pad.name, cover=pad.mesh.positions))
         ide.append(f"{mid}, {pad.name}, {TXD}, {DRAW_M:g}, 0")
         insts.append(IplInst(mid, pad.name, 0, *pad.origin, 0.0, 0.0, 0.0, 1.0))
+    for dw in driveways:
+        mid = pool.take(1)[0]
+        write_dff(
+            dw.mesh,
+            models / f"{dw.name}.dff",
+            model_name=dw.name,
+            ambient=0.0,
+            diffuse=0.0,
+            night_colors=night_colours(dw.mesh),
+        )
+        col.models.append(build_col_model(None, model_name=dw.name, cover=dw.mesh.positions))
+        ide.append(f"{mid}, {dw.name}, {TXD}, {DRAW_M:g}, 0")
+        insts.append(IplInst(mid, dw.name, 0, *dw.origin, 0.0, 0.0, 0.0, 1.0))
     for sh in shells:
         mid = pool.take(1)[0]
         write_dff(
@@ -106,7 +132,7 @@ def write(  # type: ignore[no-untyped-def]
         col.models.append(build_col_model(sh.mesh, model_name=sh.name))
         ide.append(f"{mid}, {sh.name}, {TXD}, {DRAW_M:g}, 0")
         insts.append(IplInst(mid, sh.name, 0, *sh.origin, 0.0, 0.0, 0.0, 1.0))
-        if doors and sh.door is not None:
+        if doors and sh.door is not None:  # a Pay 'n' Spray bay has none
             x, y, z, heading = sh.door
             q = quaternion_from_heading(heading)
             insts.append(IplInst(DOOR_ID, DOOR_MODEL, 0, x, y, z, *q))
@@ -118,6 +144,11 @@ def write(  # type: ignore[no-untyped-def]
         f"garage pads: {len(pads)} pads"
         + (f" of {width:.1f} x {depth:.1f} m with a painted edge line" if pads else "")
         + f"; drive-in garages: {len(shells)} (walls and roof on {table[WALL_LOOK].texture}), "
-        + (f"{len(shells)} stock doors ({DOOR_MODEL})" if doors and shells else "no doors")
+        + (
+            f"{sum(sh.door is not None for sh in shells)} stock doors ({DOOR_MODEL})"
+            if doors and shells
+            else "no doors"
+        )
+        + f"; driveways: {len(driveways)}"
     )
     return [("COLFILE", COL_FILE), ("IDE", IDE_FILE), ("IPL", IPL_FILE)], note

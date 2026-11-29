@@ -684,8 +684,16 @@
   const removeHouse = (m: MapMarker) => houseCall(m.edit?.remove, { house: m.edit?.target });
   const restoreHouse = (m: MapMarker) =>
     houseCall(m.edit?.restore, { spot_id: m.edit?.target });
-  const setGarage = (m: MapMarker, on: boolean) =>
-    houseCall(m.edit?.garage, { house: m.edit?.target, garage: on });
+  const setGarage = (m: MapMarker, kind: string) =>
+    houseCall(m.edit?.garage, { house: m.edit?.target, kind });
+  /** What the user can ask for as a house's garage (set_house_garage kind). */
+  const GARAGE_CHOICES: Array<[string, string]> = [
+    ["auto", "Best the lot allows"],
+    ["mapped", "Only a mapped garage or shed"],
+    ["built", "A garage built onto or beside the house"],
+    ["pad", "The open pad"],
+    ["none", "No garage"],
+  ];
 
   const isHouse = (marker: MapMarker) => marker.layer === HOUSE_LAYER;
   type HouseData = {
@@ -708,6 +716,7 @@
       wanted?: boolean;
       changes_next_build?: boolean;
       pad_warning?: string;
+      choice?: string;
     };
   };
   const houseOf = (marker: MapMarker) => marker.data as HouseData;
@@ -729,8 +738,8 @@
       ? "no garage"
       : g.kind === "pad"
         ? "open pad"
-        : g.kind === "tagged" || g.kind === "outbuilding"
-          ? "garage"
+        : g.kind === "built_on" || g.kind === "built_beside"
+          ? "built garage"
           : "garage";
     return `${price}, ${garage}`;
   }
@@ -1185,11 +1194,19 @@
                   Let the tool choose the starter
                 </button>
               {/if}
-              {#if h.garage?.built || h.garage?.built_on === false}
-                <button disabled={busy} onclick={() => setGarage(house, !h.garage?.wanted)}>
-                  {h.garage?.wanted ? "No garage here" : "Garage back on"}
-                </button>
-              {/if}
+              <label class="garage-choice">
+                Garage
+                <select
+                  value={h.garage?.choice ?? "auto"}
+                  disabled={busy}
+                  aria-label="Garage of this house"
+                  onchange={(e) => setGarage(house, (e.currentTarget as HTMLSelectElement).value)}
+                >
+                  {#each GARAGE_CHOICES as [value, words] (value)}
+                    <option {value}>{words}</option>
+                  {/each}
+                </select>
+              </label>
               <button disabled={busy} onclick={() => removeHouse(house)}>
                 {h.user_added ? "Remove this house" : "Not a safe house"}
               </button>
@@ -1199,7 +1216,9 @@
           </div>
           <p class="hint small">
             The starter is the house you own and wake up at in a new game. Drag the marker
-            onto another building to move the house. {NEXT_BUILD}
+            onto another building to move the house. "Best the lot allows" means a mapped
+            garage or shed, else a garage built onto or beside a detached house, else the
+            open pad. {NEXT_BUILD}
           </p>
         {:else if editable(selected)}
           <div class="actions">
@@ -1687,6 +1706,14 @@
   }
   .house-tag.starter {
     color: #8ff0b4;
+  }
+  .garage-choice {
+    display: flex;
+    flex: 1 1 100%;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    color: var(--muted);
   }
   .marker.pinned_places {
     z-index: 1;

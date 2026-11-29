@@ -667,3 +667,20 @@ def test_a_house_with_a_built_garage_uses_it_and_the_rest_get_a_pad() -> None:
     found = analysis.detect_open_pads(plan)
     assert [f.features for f in found] == [tuple(sorted((other.id, other.pick_id)))]
     assert "removed when you walk away" in found[0].statement
+
+
+def test_a_generated_starter_is_of_the_lowest_tier_near_the_start() -> None:
+    """The tool's starter is a small or medium house within reach of the start, not the
+    big house next to it; the user's choice still wins."""
+    big = make("osm:way/1", -10, 20, 18, 16)  # 288 m2, large, nearest
+    small = make("osm:way/2", 200, 20, 10, 9)  # 90 m2, small
+    town = dataclasses.replace(RULES, places=())
+    picks = [pick("safe_house", b.id, b.centroid[0], b.centroid[1], b.id) for b in (big, small)]
+    plan = plan_safe_houses(picks, [big, small], street(), flat, town, ROOMS, [], start=(0.0, 0.0))
+    assert plan.starter is not None and plan.starter.building == "osm:way/2"
+    big_house = next(h for h in plan.houses if h.building == "osm:way/1")
+    assert big_house.size == "large" and big_house.room == "SVSFBG"  # a nicer room
+    mine = plan_safe_houses(
+        picks, [big, small], street(), flat, town, ROOMS, [], starter_id=picks[0].id
+    )
+    assert mine.starter is not None and mine.starter.building == "osm:way/1"

@@ -16,8 +16,11 @@ Recipe settings (all optional), ``settings.safe_houses``:
     {"enabled": true, "starter": "<pick id>", "garages": true, "saving": false,
      "garage_choice": {"<pick id or house id>": false}}
 
-``garage_choice`` switches the garage of one house off (or back on); keyed by the
-house's stable pick id or house id, so it survives rebuilds.
+``garage_choice`` sets the garage of one house; keyed by the house's stable pick id
+or house id, so it survives rebuilds: ``false`` or ``"none"`` (no garage), ``true`` or
+``"auto"`` (the default: a mapped garage or outbuilding, else one built onto or beside
+a detached house, else the pad), ``"mapped"`` (only a mapped garage or outbuilding),
+``"built"`` (only a garage built onto or beside the house), ``"pad"`` (the open pad).
 
 ``saving`` defaults to ``SAVING_DEFAULT`` (on since spike 37 proved it in game): save points only
 appear when it is on and, in game, only while the runtime plugin keeps the save folder
@@ -30,6 +33,7 @@ import hashlib
 import re
 import struct
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +52,8 @@ from saearth.scm import houses as script_houses
 from saearth.writers import mapsettings
 
 HOUSES_IPL = "safehouses.ipl"
+GARAGE_KINDS = ("auto", "mapped", "built", "pad", "none")
+"""The garage kinds a user can ask for per house (``garage_choice``)."""
 SETTING = "safe_houses"
 SAVING_DEFAULT = True
 """Save points on unless the recipe says otherwise. The owner wants this True once the
@@ -70,7 +76,7 @@ def house_settings(settings: Mapping[str, Any] | None) -> dict[str, Any]:
         "garage_choice": {
             str(k): v
             for k, v in sorted((raw.get("garage_choice") or {}).items())
-            if isinstance(v, bool)
+            if isinstance(v, bool) or v in GARAGE_KINDS
         }
         if isinstance(raw.get("garage_choice"), Mapping)
         else {},
@@ -122,7 +128,7 @@ def district_lookup(zone_plan):
     return find
 
 
-def preselect_garages(map_entry, built, road_graph, settings) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+def preselect_garages(map_entry, built, road_graph, settings, ground=None) -> dict[str, Any]:  # type: ignore[no-untyped-def]
     """The real garages of the safe houses, chosen before the buildings are built (their
     footprints become drive-in garages): house building id -> ``GarageSupport``, for the
     houses whose tagged garage or outbuilding takes the stock box and whose garage the
@@ -131,12 +137,48 @@ def preselect_garages(map_entry, built, road_graph, settings) -> dict[str, Any]:
     if not opts["enabled"] or not opts["garages"] or not built:
         return {}
     found, _ = services.picks(map_entry, {SAFE_HOUSE_SERVICE})
-    return choose_garages(found, built, road_graph, opts["garage_choice"], load_house_rules())
+    return choose_garages(
+        found, built, road_graph, opts["garage_choice"], load_house_rules(), ground=ground
+    )
 
 
-def choose_garages(found, built, road_graph, garage_choice, rules) -> dict[str, Any]:  # type: ignore[no-untyped-def]
-    """``preselect_garages`` for given picks: house building id -> ``GarageSupport``."""
-    from saearth.generate.house_garages import find_garage
+def built_buildings(supports: Mapping[str, Any]) -> list[Any]:
+    """The garages built for houses (``built_on``, ``built_beside``) as buildings, so
+    the later stages keep their ground free (they are drawn as drive-in garages)."""
+    import numpy as np
+
+    from saearth.generate.house_garages import BUILT_KINDS, built_id
+    from saearth.model.buildings import Building, ring_centroid, signed_area
+
+    out = []
+    for hid, f in sorted(supports.items()):
+        if f.kind not in BUILT_KINDS or not f.shell:
+            continue
+        ring = np.array(f.shell, dtype=np.float64)
+        if signed_area(ring) < 0:
+            ring = ring[::-1].copy()
+        out.append(
+            Building(
+                id=built_id(hid, f.kind),
+                kind="building",
+                outer=ring,
+                holes=(),
+                type_class="garage",
+                building_tag="garage",
+                area_m2=abs(signed_area(ring)),
+                centroid=ring_centroid(ring),
+                attached=f.kind == "built_on",
+            )
+        )
+    return out
+
+
+def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    """``preselect_garages`` for given picks: house building id -> ``GarageSupport``.
+    Preference per house: a mapped garage, an outbuilding beside it, a garage built
+    onto or beside a detached house (not for a hotel), else nothing here (the house
+    planner then tries the pad); a user's ``garage_choice`` narrows it."""
+    from saearth.generate.house_garages import built_garage, find_garage
     from saearth.generate.poi_doors import building_at, buildings_index
     from saearth.generate.restarts import DoorFinder
     from saearth.generate.safe_houses import house_id
@@ -151,24 +193,57 @@ def choose_garages(found, built, road_graph, garage_choice, rules) -> dict[str, 
 
     out: dict[str, Any] = {}
     taken: set[str] = set()
+    made: list[Any] = []  # garages built so far: later houses keep off their ground
+
+    def at_or_made(x: float, y: float) -> str | None:
+        from saearth.model.buildings import point_in_ring
+
+        for g in made:
+            if point_in_ring(x, y, g.outer):
+                return str(g.id)
+        return at(x, y)
+
     for p in sorted((q for q in found if q.service == SAFE_HOUSE_SERVICE), key=lambda q: q.id):
         choice = garage_choice.get(p.id, garage_choice.get(house_id(p.id), True))
-        if choice is False:
+        if choice in (False, "none", "pad"):
             continue
         door, _ = finder.find(p)
         house = by_id.get(door.building) if door is not None and door.building else None
         if house is None or house.id in out:
             continue
-        fact = find_garage(
-            house,
-            built,
-            width=rules.garage_width,
-            depth=rules.garage_depth,
-            road_near=finder.streets.nearest,
-            building_at=at,
-            taken=frozenset(taken),
-        )
-        if fact.supported and fact.footprint is not None:
+        fact = None
+        if choice != "built":
+            fact = find_garage(
+                house,
+                built,
+                width=rules.garage_width,
+                depth=rules.garage_depth,
+                road_near=finder.streets.nearest,
+                building_at=at,
+                taken=frozenset(taken),
+            )
+        rule = (p.candidate.rule if p.candidate is not None else "") or ""
+        hotel = any(w in rule for w in rules.suite_when)
+        if (fact is None or not fact.supported) and choice != "mapped" and not hotel:
+            hx, hy = house.centroid
+            near = [
+                b
+                for b in built
+                if abs(b.centroid[0] - hx) < 90.0 and abs(b.centroid[1] - hy) < 90.0
+            ]
+            built_fact, garage = built_garage(
+                house,
+                near,
+                width=rules.garage_width,
+                depth=rules.garage_depth,
+                road_near=finder.streets.nearest,
+                building_at=at_or_made,
+                ground=ground,
+            )
+            if built_fact.supported and garage is not None:
+                fact = replace(built_fact, footprint=garage.id)
+                made.append(garage)
+        if fact is not None and fact.supported and fact.footprint is not None:
             out[house.id] = fact
             taken.add(fact.footprint)
     return out
@@ -249,8 +324,12 @@ def plan(
 def _kinds(houses) -> dict[str, int]:  # type: ignore[no-untyped-def]
     from collections import Counter
 
-    c = Counter(h.garage_support.kind if h.garage_support else "none" for h in houses)
-    return {k: c[k] for k in ("tagged", "outbuilding", "pad", "none") if c[k]}
+    c = Counter(
+        (h.garage_support.kind if h.garage_support else "none") if h.garage else "none"
+        for h in houses
+    )
+    kinds = ("tagged", "outbuilding", "built_on", "built_beside", "pad", "none")
+    return {k: c[k] for k in kinds if c[k]}
 
 
 def _places(houses) -> str:  # type: ignore[no-untyped-def]

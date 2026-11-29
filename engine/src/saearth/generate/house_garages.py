@@ -88,10 +88,15 @@ class GarageSupport:
     """The footprint's inside (along the open side, deep)."""
     kind: str = "none"
     """``tagged`` (a mapped garage), ``outbuilding`` (a small detached building beside
-    the house, by size), ``pad`` (a marked pad, set by the house planner) or ``none``."""
+    the house, by size), ``built_on`` (a garage built onto the side of the house),
+    ``built_beside`` (a small garage built beside it), ``pad`` (a marked pad, set by
+    the house planner) or ``none``."""
     shell: tuple[tuple[float, float], ...] = ()
     """The garage building's walls: the footprint's enclosing rectangle, open side first
     (left, right as seen from outside), then the back (right, left)."""
+    driveway: tuple[tuple[float, float], ...] = ()
+    """A built garage's driveway: four corners from the open side to the road's edge
+    (open side left, right, then road side right, left); empty for other kinds."""
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -101,6 +106,7 @@ class GarageSupport:
             "reason": self.reason,
             "box": [list(p) for p in self.box],
             "inside_m": None if self.inside_m is None else list(self.inside_m),
+            "driveway": [list(p) for p in self.driveway],
         }
 
 
@@ -300,3 +306,206 @@ def _fit(
         for p in (o_l, o_r, o_r + inward * far, o_l + inward * far)
     )
     return GarageSupport(True, g.id, None, box, inside, shell=shell)
+
+
+# --------------------------------------------------------------------------------------
+# A garage built for a detached house that has none (docs/spikes/74)
+# --------------------------------------------------------------------------------------
+
+BUILT_KINDS = ("built_on", "built_beside")
+REAL_KINDS = ("tagged", "outbuilding", *BUILT_KINDS)
+"""Garage kinds that are a closing building (a car inside is safe from the street)."""
+BUILT_CLASSES = frozenset({"house", "detached", "farm"})
+"""Own choice: the classes of house that get a garage built on or beside them: a
+detached house, by rule (``generate.buildings.rule_class``). Row houses, apartments,
+commercial buildings, hotels and motels never do (owner, 2026-11-29)."""
+BUILT_AREA_M2 = (60.0, 450.0)
+"""Own choice: the floor area of a house that gets a built garage."""
+BUILT_MARGIN_M = 0.4
+"""Free room inside the walls round the stock box (each side and the back)."""
+BUILT_CLEAR_M = 1.0
+"""Own choice: open ground kept round a built garage, from every other building."""
+BUILT_BESIDE_GAP_M = 1.5
+"""Own choice: the gap between the house and a garage built beside it."""
+BUILT_SLOPE_M = 1.5
+"""Own choice: the most the ground may fall across a built garage."""
+DRIVEWAY_W_M = 3.2
+DRIVEWAY_MAX_M = 40.0
+"""A built garage needs a road this close to its open side, with no building between."""
+ROW_GAP_M = 2.0
+"""A house with another building within this of its walls is not detached."""
+
+
+def built_id(house_id: str, kind: str) -> str:
+    """Stable id of the garage built for a house (not a map feature)."""
+    return f"built-{'on' if kind == 'built_on' else 'beside'}:{house_id}"
+
+
+def _cls(b: Building) -> str:
+    from saearth.generate.buildings import rule_class
+
+    return rule_class(b)
+
+
+def built_garage(
+    house: Building,
+    near: Sequence[Building],
+    *,
+    width: float,
+    depth: float,
+    road_near: Any,
+    building_at: Any,
+    ground: Any = None,
+    kinds: Sequence[str] = BUILT_KINDS,
+) -> tuple[GarageSupport, Building | None]:
+    """A garage built for a detached house with none: onto the side of the house first
+    (``built_on``), else a small one beside it (``built_beside``); open side to the road
+    the house faces, with a driveway to it. ``near``: the buildings round the house;
+    ``ground(x, y)``: the terrain (no slope test without it). Returns the fact and the
+    garage as a building (to keep other things off its ground), or a fact saying why
+    not and None."""
+    cls = _cls(house)
+    if cls not in BUILT_CLASSES or house.attached:
+        return GarageSupport(False, None, f"not a detached house ({cls})"), None
+    if not BUILT_AREA_M2[0] <= house.area_m2 <= BUILT_AREA_M2[1]:
+        return GarageSupport(False, None, f"house of {house.area_m2:.0f} m2"), None
+    others = [o for o in near if o.id != house.id]
+    if any(_ring_gap(house, o) < ROW_GAP_M for o in others):
+        return GarageSupport(False, None, "a house joined to its neighbours"), None
+    centre, u, lu, lv = _rect(house.outer)
+    v = np.array([-u[1], u[0]])
+    hit = road_near(float(centre[0]), float(centre[1]), 60.0)
+    if hit is None:
+        return GarageSupport(False, None, "no road near the house"), None
+    to_road = np.array([hit[1], hit[2]]) - centre
+    # The side of the house that faces its road: the garage opens the same way.
+    sides = [(v, lv / 2, u, lu / 2), (-v, lv / 2, u, lu / 2), (u, lu / 2, v, lv / 2)]
+    sides.append((-u, lu / 2, v, lv / 2))
+    n, half_n, t, half_t = max(sides, key=lambda q: float(q[0] @ to_road))
+    gw = width + 2 * (WALL_M + BUILT_MARGIN_M)
+    gd = depth + 2 * WALL_M + BUILT_MARGIN_M
+    last = "no free ground beside the house facing its road"
+    for kind in kinds:
+        gap = 0.0 if kind == "built_on" else BUILT_BESIDE_GAP_M
+        for s_ in (1.0, -1.0):
+            gc = centre + n * (half_n - 0.5 - gd / 2) + t * s_ * (half_t + gap + gw / 2)
+            corners = [
+                gc + n * gd / 2 - t * gw / 2,
+                gc + n * gd / 2 + t * gw / 2,
+                gc - n * gd / 2 + t * gw / 2,
+                gc - n * gd / 2 - t * gw / 2,
+            ]
+            why = _ground_free(corners, n, t, gw, gd, house.id, building_at, road_near, kind)
+            if why:
+                last = why
+                continue
+            if ground is not None:
+                zs = [float(ground(float(c[0]), float(c[1]))) for c in corners]
+                if max(zs) - min(zs) > BUILT_SLOPE_M:
+                    last = f"the ground falls {max(zs) - min(zs):.1f} m across the garage"
+                    continue
+            ring = np.array([(float(c[0]), float(c[1])) for c in corners], dtype=np.float64)
+            from saearth.model.buildings import ring_centroid, signed_area
+
+            if signed_area(ring) < 0:
+                ring = ring[::-1].copy()
+            gb = Building(
+                id=built_id(house.id, kind),
+                kind="building",
+                outer=ring,
+                holes=(),
+                type_class="garage",
+                building_tag="garage",
+                area_m2=abs(signed_area(ring)),
+                centroid=ring_centroid(ring),
+                attached=kind == "built_on",
+            )
+            fact = _fit(gb, house, width, depth, road_near, building_at)
+            if not fact.supported:
+                last = fact.reason or last
+                continue
+            drive = _driveway(fact, road_near, building_at, house.id)
+            if drive is None:
+                last = "no straight way from the garage to the road"
+                continue
+            return replace(fact, kind=kind, driveway=drive), gb
+    return GarageSupport(False, None, last), None
+
+
+def _ring_gap(a: Building, b: Building) -> float:
+    """Smallest distance between two outlines (0 when they touch or overlap)."""
+    if abs(a.centroid[0] - b.centroid[0]) > 80 or abs(a.centroid[1] - b.centroid[1]) > 80:
+        return math.inf
+    best = math.inf
+    for x, y in np.asarray(b.outer):
+        best = min(best, outline_distance(a, float(x), float(y)))
+    for x, y in np.asarray(a.outer):
+        best = min(best, outline_distance(b, float(x), float(y)))
+    return best
+
+
+def _ground_free(
+    corners: Sequence[Any],
+    n: Any,
+    t: Any,
+    gw: float,
+    gd: float,
+    house_id: str,
+    building_at: Any,
+    road_near: Any,
+    kind: str,
+) -> str:
+    """Why the garage's ground (with ``BUILT_CLEAR_M`` round it) is not free, or ""."""
+    c = (corners[0] + corners[2]) / 2
+    step = 0.75
+    k_t = math.ceil((gw / 2 + BUILT_CLEAR_M) / step)
+    k_n = math.ceil((gd / 2 + BUILT_CLEAR_M) / step)
+    for i in range(-k_t, k_t + 1):
+        for j in range(-k_n, k_n + 1):
+            q = c + t * (i * step) + n * (j * step)
+            inside = abs(i * step) <= gw / 2 and abs(j * step) <= gd / 2
+            hit = building_at(float(q[0]), float(q[1]))
+            if hit is not None and not (hit == house_id and not inside):
+                return "another building on the free ground beside the house"
+            if inside:
+                near = road_near(float(q[0]), float(q[1]), 30.0)
+                if near is not None and near[3] < near[0].width_m / 2.0 + 1.5:
+                    return "the garage would stand on the road"
+    del kind
+    return ""
+
+
+def _driveway(
+    fact: GarageSupport, road_near: Any, building_at: Any, house_id: str
+) -> tuple[tuple[float, float], ...] | None:
+    """The driveway from the garage's open side straight out to its road's edge."""
+    left, right, _, back_l = (np.array(p) for p in fact.shell)
+    mid = (left + right) / 2
+    inward = back_l - left
+    inward = inward / max(float(np.linalg.norm(inward)), 1e-9)
+    out = -inward
+    along = right - left
+    along = along / max(float(np.linalg.norm(along)), 1e-9)
+    # Walk out until the carriageway's edge.
+    length = None
+    k = 0.5
+    while k <= DRIVEWAY_MAX_M:
+        q = mid + out * k
+        hit = building_at(float(q[0]), float(q[1]))
+        if hit is not None and hit != house_id:
+            return None
+        near = road_near(float(q[0]), float(q[1]), 30.0)
+        if near is not None and near[3] <= near[0].width_m / 2.0:
+            length = k
+            break
+        k += 0.5
+    if length is None or length < 1.0:
+        return None
+    w = DRIVEWAY_W_M / 2
+    pts = (
+        mid - along * w,
+        mid + along * w,
+        mid + along * w + out * length,
+        mid - along * w + out * length,
+    )
+    return tuple((round(float(p[0]), 3), round(float(p[1]), 3)) for p in pts)

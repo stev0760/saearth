@@ -4007,8 +4007,9 @@ public:
                     }
                     // A pistol hit from the player (a damage event, as the game makes for
                     // a shot), so the kill counts as the player's.
-                    if (c == "killblip" && shot.value2 == 1 && t.m_nColour != 0) {
-                        // red only: friends (blue) and other colours are spared
+                    if (c == "killblip" && shot.value2 == 1 && t.m_nColour != 0 && t.m_nColour != 7) {
+                        // red only (red 0, or threat 7 for a ped not marked friendly): friends (blue)
+                        // and other colours are spared
                     } else if (c == "killblip" && dist <= shot.a) {
                         if (ped != nullptr && ped->m_fHealth > 0.0f) {
                             CWeapon::GenerateDamageEvent(ped, player, WEAPONTYPE_PISTOL, 1000, static_cast<ePedPieceTypes>(3), 0);

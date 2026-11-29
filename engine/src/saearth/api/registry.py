@@ -96,7 +96,10 @@ class EngineContext:
 
     @property
     def library(self) -> Library:
-        return Library(self.config.library)
+        # The folder chosen in the app's Setup wins over the default; see library_dir.
+        from saearth.settings import library_dir
+
+        return Library(library_dir(self.config)[0])
 
     def with_progress(
         self, progress: ProgressCallback, stop: threading.Event | None = None

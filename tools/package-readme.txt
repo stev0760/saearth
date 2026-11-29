@@ -47,9 +47,12 @@ Good to know
   money panels, before you build.
 - You can let an AI assistant work on your maps. The "Assistant (MCP)" screen in the app
   says how.
-- Your maps are kept in %LOCALAPPDATA%\saearth and your settings in %APPDATA%\saearth.
-  The game copy is the folder you chose in Setup. Deleting this application folder
-  removes none of them.
+- Your maps are kept in %LOCALAPPDATA%\saearth unless you choose another folder in Setup
+  ("Where your maps are kept": pick a drive with room, or the folder of maps you made
+  before). Your settings are in %APPDATA%\saearth. The game copy is the folder you chose
+  in Setup. Deleting this application folder removes none of them.
+- Maps that are installed in your game copy but not kept in your library show at the
+  top of the Library as "Found in your game copy", with a Play button.
 - To remove everything: delete this folder, the game copy folder, and the two folders
   named above.
 

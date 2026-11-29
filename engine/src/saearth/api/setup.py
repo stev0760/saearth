@@ -21,14 +21,18 @@ from saearth.api.registry import (
     EngineError,
     engine_function,
 )
-from saearth.settings import Resolved, SettingsError, resolve, update
+from saearth.settings import Resolved, SettingsError, library_dir, resolve, update
 from saearth.setup import addons, baseimg, gameinfo
 from saearth.setup import workcopy as wc
 
 MODLOADER_RELEASES = "https://github.com/thelink2012/modloader/releases"
 ASI_LOADER_RELEASES = "https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases"
 
-_ENV_NAMES = {"game_folder": "SAEARTH_SA_INSTALL", "work_copy": "SAEARTH_WORK_COPY"}
+_ENV_NAMES = {
+    "game_folder": "SAEARTH_SA_INSTALL",
+    "work_copy": "SAEARTH_WORK_COPY",
+    "library": "SAEARTH_LIBRARY",
+}
 
 
 def _paths(ctx: EngineContext) -> Resolved:
@@ -314,13 +318,14 @@ def get_setup_status(ctx: EngineContext) -> dict[str, Any]:
         )
 
     items += _work_copy_items(ctx, game if game_ok else None, copy if copy_ok else None)
+    items.append(_library_item(ctx))
 
     required = [i for i in items if i["required"]]
     ready = all(i["state"] in ("ok", "warning", "info") for i in required)
     return {
         "items": items,
         "ready_to_build": ready,
-        "library": str(ctx.config.library),
+        "library": str(ctx.library.root),
         "settings_file": str(ctx.config.settings_path) if ctx.config.settings_path else None,
         "game_runs_here": _platform.game_can_run_natively(),
         "place_search_online": paths.place_search_online,
@@ -602,6 +607,40 @@ def _settings_error(exc: SettingsError) -> EngineError:
         why="The settings file could not be written.",
         fix="Check that your user folder is writable, then try again.",
         detail=str(exc),
+    )
+
+
+def _library_item(ctx: EngineContext) -> dict[str, Any]:
+    """Where the maps are kept, with a way to choose another folder: a library made
+    before (its maps show at once) or an empty folder on a drive with more room."""
+    folder, source = library_dir(ctx.config)
+    count = len(ctx.library.list_maps())
+    maps = "no maps yet" if count == 0 else f"{count} map{'' if count == 1 else 's'}"
+    explanation = (
+        "Each map you make is kept here: what you chose, your hand edits, its story, the "
+        "downloaded map data and the built game files. It grows by 1 to 3 GB a map, so "
+        "pick a drive with room. To carry on with maps made before, choose the folder "
+        "they are in. Changing the folder moves nothing."
+    )
+    if source == "environment":
+        return _item(
+            "library",
+            "Where your maps are kept",
+            "info",
+            f"{maps}.",
+            explanation + " " + _source_note(source, "library"),
+            path=str(folder),
+            required=False,
+        )
+    return _item(
+        "library",
+        "Where your maps are kept",
+        "info",
+        f"{maps}.",
+        explanation,
+        path=str(folder),
+        action=_action("set_library_folder", "Choose another folder", needs="folder"),
+        required=False,
     )
 
 
@@ -997,3 +1036,65 @@ def browse_folders(ctx: EngineContext, path: str = "", file_suffix: str = "") ->
         "files": files,
         "is_game_folder": gameinfo.looks_like_game_folder(folder),
     }
+
+
+@engine_function(idempotent=True)
+def set_library_folder(ctx: EngineContext, path: str = "") -> dict[str, Any]:
+    """Choose the folder the maps are kept in: each map's recipe, hand edits, story,
+    downloaded data and builds. A folder that already holds a library shows its maps at
+    once; an empty or new folder starts a new library. "" goes back to the default
+    folder. Nothing is moved or deleted. Kept in the user's settings; not available
+    while ``SAEARTH_LIBRARY`` or ``--library`` names the folder."""
+    _, source = library_dir(ctx.config)
+    if source == "environment":
+        raise EngineError(
+            INVALID_INPUT,
+            "This path is set outside the app",
+            why=f"The environment variable {_ENV_NAMES['library']} (or the --library option) "
+            "names the folder, and it wins over the app's settings.",
+            fix=f"Remove {_ENV_NAMES['library']} from the environment to choose the folder here.",
+        )
+    if not path.strip():
+        try:
+            update(ctx.config.settings_path, library=None)
+        except SettingsError as exc:
+            raise _settings_error(exc) from exc
+        return {"path": str(ctx.library.root), "maps": len(ctx.library.list_maps())}
+    folder = _folder(path)
+    paths = _paths(ctx)
+    for other, what in ((paths.game_folder, "the game folder"), (paths.work_copy, "the game copy")):
+        if other is not None and (folder == other or _platform.inside(folder, other)):
+            raise EngineError(
+                INVALID_INPUT,
+                f"Your maps cannot be kept inside {what}",
+                why="The game folder is never written to, and the game copy holds only what "
+                "the game loads.",
+                fix="Choose a folder somewhere else.",
+                detail=str(folder),
+            )
+    if folder.exists() and not folder.is_dir():
+        raise EngineError(INVALID_INPUT, "That is a file, not a folder", fix="Choose a folder.")
+    looks_like_library = (folder / "maps").is_dir()
+    if folder.is_dir() and not looks_like_library and any(folder.iterdir()):
+        raise EngineError(
+            INVALID_INPUT,
+            "That folder has other things in it",
+            why="The tool keeps many files of its own in this folder, so it wants either a "
+            "folder that already holds a SAndbox Earth library (it has a 'maps' folder inside) "
+            "or an empty one.",
+            fix="Choose the folder of a library made before, or make a new empty folder.",
+            detail=str(folder),
+        )
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        update(ctx.config.settings_path, library=str(folder))
+    except OSError as exc:
+        raise EngineError(
+            INVALID_INPUT,
+            "That folder cannot be made or written to",
+            fix="Choose a folder you can write to.",
+            detail=str(exc),
+        ) from exc
+    except SettingsError as exc:
+        raise _settings_error(exc) from exc
+    return {"path": str(ctx.library.root), "maps": len(ctx.library.list_maps())}

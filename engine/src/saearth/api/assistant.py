@@ -57,7 +57,8 @@ def _env(ctx: EngineContext) -> dict[str, str]:
     from its environment instead of the per-user defaults and the settings file."""
     env: dict[str, str] = {}
     config = ctx.config
-    if config.library != _platform.default_library_dir(os.environ):
+    # A folder chosen in the app is in the settings file, which a fresh engine reads.
+    if config.library_fixed and config.library != _platform.default_library_dir(os.environ):
         env[ENV_LIBRARY] = str(config.library.resolve())
     default_settings = _platform.default_settings_path(os.environ)
     if config.settings_path is not None and config.settings_path != default_settings:

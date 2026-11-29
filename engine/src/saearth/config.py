@@ -38,6 +38,10 @@ class Config:
     """The per-user settings file; None: no settings file (tests, one-off CLI calls)."""
     plugin_asi: Path | None = None
     """A built runtime plugin to install into the work copy, if set."""
+    library_fixed: bool = True
+    """The library folder was given from outside (``SAEARTH_LIBRARY``, ``--library``, a
+    test): the user's settings file is not asked. False: ``library`` is the per-user
+    default and the settings file may name another (``saearth.settings.library_dir``)."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Config:
@@ -50,6 +54,7 @@ class Config:
             work_copy=_optional_path(env.get(ENV_WORK_COPY)),
             settings_path=Path(settings) if settings else _platform.default_settings_path(env),
             plugin_asi=_optional_path(env.get(ENV_PLUGIN)),
+            library_fixed=bool(library),
         )
 
 

@@ -23,7 +23,7 @@ def ping(ctx: EngineContext) -> dict[str, Any]:
         "pong": True,
         "version": __version__,
         "generator_version": GENERATOR_VERSION,
-        "library": str(ctx.config.library),
+        "library": str(ctx.library.root),
     }
 
 

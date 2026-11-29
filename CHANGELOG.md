@@ -12,6 +12,11 @@ Patches from the owner's first run of the packaged application.
   work; the "not proven yet" switch is gone. Stories can use the haircut and clothes
   errands. Maps built before show as out of date.
 - Fixed the wording of a skipped errand in the story panel ("has no a barber").
+- Maps found in the game copy that are not kept in the library show at the top of the
+  Library with a Play button, and say how to carry on working on them.
+- Setup has "Where your maps are kept": choose the folder of maps made before, or an
+  empty folder on a drive with more room. The change takes effect at once and moves
+  nothing.
 
 ## 0.7.0 (2026-11-29)
 

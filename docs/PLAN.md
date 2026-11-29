@@ -240,6 +240,16 @@ the source at once; the next zip is 0.7.1, cut when he says he is done or asks f
 - Barbers and clothes shops: "these items work fine" (owner, by hand in the game). They
   are ordinary shops now (`TESTED_SHOPS`), the switch is gone from the app, and the
   errand message that read "has no a barber" is fixed. Generator version 11.
+- He pointed the fresh exe at his existing game copy and "couldn't immediately see how
+  to resume found maps". Two changes: maps installed in the game copy but not kept in
+  the library show at the top of the Library ("Found in your game copy") with Play,
+  where they were a small note at the bottom with no way to play; and Setup has "Where
+  your maps are kept" (`set_library_folder`, app only, not offered to assistants), so
+  the app can be pointed at a library made before, or at a drive with more room. The
+  folder is read at call time, so no restart. Clicked through in a browser against a
+  test engine: the found list, the Setup item, choosing a folder, the maps appearing.
+  Not done: bringing a found map into the library without its original folder (an
+  installed map carries its name and files, not its recipe).
 
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 

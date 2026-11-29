@@ -24,7 +24,7 @@ SETTINGS_VERSION = 1
 
 Source = Literal["environment", "settings", "unset"]
 
-_KEYS = {"game_folder": str, "work_copy": str, "place_search_online": bool}
+_KEYS = {"game_folder": str, "work_copy": str, "place_search_online": bool, "library": str}
 
 
 class SettingsError(RuntimeError):
@@ -86,6 +86,19 @@ def resolve(config: Config) -> Resolved:
     game, game_source = _pick(config.sa_install, stored.get("game_folder"))
     copy, copy_source = _pick(config.work_copy, stored.get("work_copy"))
     return Resolved(game, game_source, copy, copy_source, stored.get("place_search_online", True))
+
+
+def library_dir(config: Config) -> tuple[Path, Source]:
+    """Where the maps are kept now, and who said so: a folder given from outside
+    ("environment": ``SAEARTH_LIBRARY`` or ``--library``), the folder chosen in the app
+    ("settings"), or the per-user default ("unset"). Read at call time, like the game
+    folder: the app can change it while the engine runs."""
+    if config.library_fixed:
+        return config.library, "environment"
+    stored = load(config.settings_path).get("library")
+    if stored:
+        return Path(stored), "settings"
+    return config.library, "unset"
 
 
 def _pick(from_env: Path | None, stored: str | None) -> tuple[Path | None, Source]:

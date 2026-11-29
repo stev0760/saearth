@@ -33,7 +33,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
     config = Config.from_env()
     if args.library is not None:
-        config = replace(config, library=args.library)
+        config = replace(config, library=args.library, library_fixed=True)
     ctx = EngineContext(config, client="cli")
     try:
         return int(args.handler(ctx, args))

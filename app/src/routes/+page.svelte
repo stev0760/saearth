@@ -269,6 +269,22 @@
     }
   }
 
+  async function playInstalled(mapId: string) {
+    if (!engine) return;
+    switchBusy = true;
+    installedError = null;
+    try {
+      if (installedMaps?.active !== mapId) await engine.call("activate_map", { map_id: mapId });
+      await engine.call("launch_game");
+      await refreshInstalled();
+      panelKey += 1;
+    } catch (e) {
+      installedError = e;
+    } finally {
+      switchBusy = false;
+    }
+  }
+
   async function removeInstalled(mapId: string) {
     if (!engine) return;
     switchBusy = true;
@@ -285,9 +301,13 @@
     }
   }
 
-  // Back in the Library (an install may have happened in the wizard): refresh the list.
+  // Back in the Library: an install may have happened in the wizard, and Setup may have
+  // pointed the app at another folder of maps. Read both lists again.
   $effect(() => {
-    if (view === "library" && engine) void refreshInstalled();
+    if (view === "library" && engine) {
+      void refresh();
+      void refreshInstalled();
+    }
   });
 
   const gb = (bytes: number | null) => (bytes ? `${(bytes / 1e9).toFixed(1)} GB` : "");
@@ -434,6 +454,49 @@
             </button>
           </div>
 
+          {#if installedError}
+            <ErrorBox error={installedError} onDismiss={() => (installedError = null)} />
+          {/if}
+          {#if installedMaps && status === "ready" && strays.length > 0}
+            <section class="ingame found" aria-label="Maps found in your game copy">
+              <h3>Found in your game copy</h3>
+              <p class="small">
+                {strays.length === 1 ? "This map is" : "These maps are"} installed in the game copy
+                but not kept in this library. You can play {strays.length === 1 ? "it" : "them"} as
+                {strays.length === 1 ? "it is" : "they are"}. To change or build
+                {strays.length === 1 ? "it" : "them"} again, point the app at the folder
+                {strays.length === 1 ? "it was" : "they were"} made in:
+                <button class="linkish" onclick={() => (view = "setup")}
+                  >Setup, "Where your maps are kept"</button
+                >.
+              </p>
+              <ul>
+                {#each strays as m (m.map_id)}
+                  <li class:active={m.active}>
+                    <span>
+                      <strong>{m.name}</strong>
+                      <span class="small"
+                        >{m.active ? "the game loads this map" : "switched off"}, {gb(m.bytes)}</span
+                      >
+                    </span>
+                    <span class="row-actions">
+                      <button class="primary" disabled={switchBusy} onclick={() => playInstalled(m.map_id)}>
+                        Play
+                      </button>
+                      {#if m.active}
+                        <button disabled={switchBusy} onclick={() => switchTo(null)}>Switch off</button>
+                      {:else}
+                        <button disabled={switchBusy} onclick={() => switchTo(m.map_id)}>Switch on</button>
+                      {/if}
+                      <button class="danger" disabled={switchBusy} onclick={() => removeInstalled(m.map_id)}>
+                        Remove
+                      </button>
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
           {#if status === "connecting"}
             <p class="notice">Waiting for the engine.</p>
           {:else if listError}
@@ -607,37 +670,9 @@
               <ErrorBox error={editError} onDismiss={() => (editError = null)} />
             {/if}
           {/if}
-          {#if installedError}
-            <ErrorBox error={installedError} onDismiss={() => (installedError = null)} />
-          {/if}
-          {#if installedMaps && status === "ready" && (strays.length > 0 || installedMaps.spikes.length > 0)}
+          {#if installedMaps && status === "ready" && installedMaps.spikes.length > 0}
             <section class="ingame" aria-label="Also in the game copy">
               <h3>Also in the game copy</h3>
-              {#if strays.length > 0}
-                <p class="small">Installed maps that are not in this library:</p>
-                <ul>
-                  {#each strays as m (m.map_id)}
-                    <li class:active={m.active}>
-                      <span>
-                        <strong>{m.name}</strong>
-                        <span class="small"
-                          >{m.active ? "the game loads this map" : "switched off"}, {gb(m.bytes)}</span
-                        >
-                      </span>
-                      <span class="row-actions">
-                        {#if m.active}
-                          <button disabled={switchBusy} onclick={() => switchTo(null)}>Switch off</button>
-                        {:else}
-                          <button disabled={switchBusy} onclick={() => switchTo(m.map_id)}>Switch on</button>
-                        {/if}
-                        <button class="danger" disabled={switchBusy} onclick={() => removeInstalled(m.map_id)}>
-                          Remove
-                        </button>
-                      </span>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
               {#if installedMaps.spikes.length > 0}
                 <p class="small">
                   Development test folders: {installedMaps.spikes.join(", ")} (switching a map on
@@ -715,6 +750,12 @@
     gap: 6px;
     padding: 10px;
     border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .ingame.found {
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--accent);
     border-radius: 6px;
   }
   .ingame h3 {

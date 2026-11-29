@@ -104,7 +104,8 @@ Left for the alpha, in the order proposed to the owner (he decides):
    districts and owned property, the endless paid jobs.
    With it: the betting shop and the casino (section below).
 6. Safe houses: their own layer on the map, adding one's own, city rooms in a city,
-   more real garages.
+   more real garages. Done 2026-11-29 (docs/spikes/74): built, tested offline and
+   clicked through in the app; the game proof is in the spike.
 7. Story structure: contacts with letter icons and chains, the save named after the
    last mission, the premise said in the opening. Built 2026-11-29 (docs/spikes/73):
    see the end of "Story structure" below.
@@ -329,6 +330,11 @@ To do:
   every map. A city start should be a city room (an apartment or a hotel-style room),
   not a country house. Choose the room set by the kind of place the house stands in
   (the building class and street kind the generator already has), in every preset.
+  Done 2026-11-29 (docs/spikes/74): city, town or country by rule from the building's
+  height and class, the ground built on around it and its zone; the starter follows the
+  place too (a city starter wakes up in the hotel suite). Garages: the scan now puts
+  houses with their own garage or outbuilding first (offline: Lock Haven 1 to 7 real
+  garages, York 0 to 8).
 - A map built with missions switched on but no story made (owner, dense city test: a
   114-minute build came out with side jobs and gang districts and no missions, because
   the box was ticked and "Make a story" was never pressed; the app said nothing). The
@@ -346,6 +352,9 @@ To do:
   says before the build that the map will start from a new game and current saves will
   not carry over. Question for the owner with it: should small changes that do not move
   the script (a shop pick, a building look) keep the saves? Today any change drops them.
+  Done 2026-11-29 (docs/spikes/74): the Build panel says it beside the rebuild estimate
+  whenever the map is out of date, and the world map and the house table with every
+  house change. The question to the owner stays open.
 - The story says plainly what is going on (owner): the opening states that gangs have
   taken over the city, by name, with the name of the place the player chose (a new
   {city} blank in `data/story/opening.json`, filled from the map's own name, never a
@@ -766,6 +775,12 @@ house was put in by an agent. Wanted in the app:
 
 Done when: all three work from the app with no command line, take effect at the next
 build, and survive making the map again.
+
+Done 2026-11-29 (docs/spikes/74): the Safe houses layer and section on the world map
+(starter in green, a price and garage tag on each house), "Add a safe house" by
+clicking a building, make the starter, switch the garage, remove or bring back, from
+the map; `add_safe_house` and `remove_safe_house` as engine functions and MCP tools;
+a hand-added house can be the starter before the next build.
 
 ## Next build job (owner, 2026-11-28: with the Overture work, 2026-11-29)
 

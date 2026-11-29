@@ -8,8 +8,8 @@ library was not changed.
 ## Where this stands (running note)
 
 - Engine committed (43f3ffd), app committed (1bf639f).
-- Lock Haven built in full on the private copy; York building; the game proof waits
-  for the game copy (another agent holds `local/game.lock`).
+- Done: engine, app, both full builds (section 6), the game proof on Lock Haven
+  (section 7); the game copy is back as it was. Left: see "Not done" at the end.
 
 ## Findings before any change (read from the last builds in the owner's library)
 
@@ -175,3 +175,71 @@ made no house: two with no reachable door, one whose building the build did not 
 The last build in the owner's library had 11 houses, 1 outbuilding and 4 pads: the
 houses now are fewer (fewer hotels among the picks, and three picks without a door) but
 nearly all have a closing garage.
+
+York (2135 s): 12 picks, 12 houses. 8 with a real garage (all outbuildings), no open
+pad, 4 without (the 4 hotels). Rooms: town SVSFMD x2, SVSFBG x2, SVVGMD, SVLASM, the
+starter SVLASM (free); country SVCUNT (a countryside zone); hotels SVHOT1, two of them
+city (12 m and 15 m tall). The last build in the owner's library had 11 houses, 2 pads
+and no real garage.
+
+| Full builds | houses | real garage | open pad | none (of which hotels) |
+|---|---|---|---|---|
+| Lock Haven, last library build (older code) | 11 | 1 | 4 | 6 (4) |
+| Lock Haven, private build, after | 9 | 7 | 1 | 1 (1) |
+| York, last library build (older code) | 11 | 0 | 2 | 9 (6) |
+| York, private build, after | 12 | 8 | 0 | 4 (4) |
+
+Build output changes for unchanged inputs: yes, on purpose. A map scanned again picks
+other safe houses (the garage bonus), and every build gives rooms by place (large
+houses no longer go to the Vegas hotel room; the starter's room follows its place).
+The houses' global block in the script is unchanged in layout (`scm/houses.py` not
+touched); only which houses and rooms fill it differ. A map not scanned again keeps its
+picks; its rooms still follow the new rules at the next build.
+
+## 7. In game (Lock Haven, private build, three unattended runs)
+
+The private Lock Haven build was installed in the work copy under the game lock, run
+muted through `tools/spikes/run_unattended.py`, and the owner's Lock Haven build was
+installed and switched on again afterwards (its output hash `dee81d94...` as before);
+the harness picture folder was removed. Shot lists: `local/spikes/m74/lh.shots.txt`,
+`lh2.shots.txt`, `lh3.shots.txt` (made by `local/spikes/m74/make_shots.py` from the
+build's `safehouses.json`); pictures and logs in `local/shots/m74-lh1`, `-lh2`, `-lh3`.
+
+Seen in game:
+- The new game starts at the hand-added starter house: the player stands at its exit
+  (-30.4, 124.6) at the start (`at_start`), the house drawn with its porch and the
+  marked pad beside it (`starter_front.png`).
+- Walking from the exit to the door (run 3, `walk`): the player enters SVLASM (area 11,
+  `door_used="SVLASM"`). The teleport straight onto the door in runs 1 and 2 landed on
+  the porch roof instead (the harness looks for ground from above); a harness matter,
+  the walk-in shows the door works.
+- Buying a house with an outbuilding garage (sh5f767ed117, $14,000, town): the cash
+  went from 200,000 to 186,000 at the sign; its door led into SVSFSM (area 6). SVSFSM
+  is the same wood-panelled room as SVLASM (`bought_inside.png`): both small town rooms
+  look alike.
+- Its garage (the outbuilding built as a drive-in garage, `s5f767e`, type 25): a car
+  set inside with the player out of it was stored when the player stood 12 m in front
+  (`garages left`: door shut, `stored=494,...`), and stayed stored with the player 95 m
+  away for 25 s. Coming back to 12 m for 10 s the door did not open and the car was not
+  seen again; whether it comes out on a closer approach was not tried.
+- Run 1 is not a garage proof: the player was still in the car when the next teleport
+  ran and drove it out (fixed in run 2 by waiting after leaving).
+- Odd, not followed up: in run 2 the garage log listed a second car, model 540 with no
+  position (`nan`), inside the box, and stored it too. It may be a harness reading of a
+  free vehicle slot; worth a look before relying on stored-car counts.
+
+Not tried in game: a city room (no city house on these maps' builds apart from the
+hotel suites, already seen in earlier spikes), the SVCUNT country room, SVSFBG, the
+open pad, removing a house.
+
+## Not done
+
+- A garage built on an empty lot beside a house that has no garage building (the
+  owner's call: it adds a building the map data does not have). Houses without one
+  keep the open pad, flagged as before.
+- The rooms other than SVLASM, SVSFSM and SVHOT1 were not looked at in game; their
+  classes (city, town, country) come from where the stock game uses them.
+- In game: the stored car coming back out of the garage, a city room, the SVCUNT
+  country room, removing a house. The second car with no position in the garage log.
+- The app's house table and the Build panel's new-game sentence were type-checked, not
+  looked at in the browser.

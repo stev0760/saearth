@@ -115,6 +115,13 @@ To do:
   stock gang war behave as they should, so the fault is in the markers our own scripts
   add. Also to confirm from his play: whether a gang war comes in waves as
   the stock ones do.
+- A Pay n Spray that is not drawn (owner, rural test map, in the shopping centre): the
+  service is there but nothing shows it, where an earlier build removed the whole
+  building instead. Neither is right. A Pay n Spray picked at a large building needs a
+  visible garage: a stock garage front set against the wall that faces the lot, or the
+  pick moved to a spot where one fits. An invisible Pay n Spray was also seen on the
+  Cochem test map earlier, so check the rule for every map, and make the build report
+  any service that ends up with nothing drawn.
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;

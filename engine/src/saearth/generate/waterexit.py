@@ -275,25 +275,6 @@ def _shift(a: NDArray[Any], dr: int, dc: int, fill: object) -> NDArray[Any]:
 _STEPS8 = (*_STEPS, (1, 1), (1, -1), (-1, 1), (-1, -1))
 
 
-def _swim_distance(exits: B, wet: B, m: float) -> F64:
-    """Distance from the nearest exit through wet cells, one cell (``m``) per 4-step;
-    inf where no exit is reached. A breadth-first search one ring at a time: every
-    cell of ring k gets the same value, ring k-1's plus ``m``, as a search cell by cell
-    gives it (the same numbers; docs/spikes/70)."""
-    dist = np.full(wet.shape, np.inf)
-    dist[exits] = 0.0
-    ring = exits.copy()
-    value = 0.0
-    while ring.any():
-        value = value + m
-        reach = np.zeros_like(ring)
-        for dr, dc in _STEPS:
-            reach |= _shift(ring, dr, dc, False)
-        ring = reach & wet & (dist > value)
-        dist[ring] = value
-    return dist
-
-
 def _label(mask: B, diagonal: bool = False) -> tuple[NDArray[np.int64], int]:
     """4- (or 8-) connected components (row-major first-seen order), -1 outside."""
     steps = _STEPS8 if diagonal else _STEPS
@@ -391,7 +372,20 @@ def trap_report(
         exits &= ~at_edge
     # Multi-source breadth-first distance from the exits through the water (swum or
     # waded).
-    dist = np.where(swim, _swim_distance(exits, wet, m), np.nan)
+    dist = np.full((rows, cols), np.inf)
+    queue: deque[tuple[int, int]] = deque()
+    for r0, c0 in zip(*np.nonzero(exits), strict=True):
+        dist[r0, c0] = 0.0
+        queue.append((int(r0), int(c0)))
+    while queue:
+        r, c = queue.popleft()
+        d = dist[r, c] + m
+        for dr, dc in _STEPS:
+            rr, cc = r + dr, c + dc
+            if 0 <= rr < rows and 0 <= cc < cols and wet[rr, cc] and dist[rr, cc] > d:
+                dist[rr, cc] = d
+                queue.append((rr, cc))
+    dist = np.where(swim, dist, np.nan)
     # Shore: swimming cells beside anything else inside the lattice (the core edge and
     # the lattice's own border are not shore). Trapped: shore further than the reach
     # from a way out, measured through the water. Open water far from both banks of a

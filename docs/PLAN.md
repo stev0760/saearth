@@ -763,6 +763,29 @@ dev app is every save of a page file. Wanted:
   from there. This is the same stored work the fast rebuild needs.
 - The app says plainly what happened to a build that ended without finishing.
 
+Where this stands after the night of 2026-11-29 (docs/spikes/70-fast-and-durable-builds.md):
+
+- Interruption: done in the engine and app (f75ce3b). Builds, downloads, scans and
+  installs keep running when the app's connection drops or its page reloads; the app
+  connects again and picks the running build up; Stop still stops; the panel says how
+  a build that did not finish ended (`last_run`). Not tested with a real sleep and
+  wake. Open, owner to decide: closing the app window still stops the engine and a
+  running build with it.
+- Script-only rebuild: done for Lock Haven (73c9464). The world (everything before
+  the shops stage) is stored per map (about 1.5 GB) and reused when nothing it read
+  has changed; weather, pins, missions, gangs, contacts, side jobs, the starter house
+  and start money then rebuild in 47 s, output equal to a full build (see the spike
+  for the hashes); York 82 s against 40 minutes. The app says before the build which
+  it will be. Still to do: York and the dense city take longer than a minute on that path (their shops, script and
+  findings stages); safe-house picks and garages rebuild in full; more cut points so
+  a stopped build keeps more; per-tile rebuilds.
+- Full-build speed, step A: profiled; two fixes kept with byte-identical output
+  (910813e: door spacing in the streets stage, cross products). York's buildings and
+  streets stages went from 1264 s to 770 s (measured with other work on the machine).
+  A third fix (water-exit search) was slower and was taken back out. Step B (several
+  cores) not started: the tile loop must first become a function of each tile's own
+  inputs.
+
 ## Rules that keep this on track
 
 - One agent per goal, with a written end condition. No side investigations: a finding

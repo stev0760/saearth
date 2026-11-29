@@ -50,37 +50,6 @@ def test_cross3_is_np_cross_to_the_bit() -> None:
     assert cross3(ints, ints).dtype == np.cross(ints, ints).dtype
 
 
-def test_swim_distance_is_the_cell_by_cell_search() -> None:
-    from collections import deque
-
-    from saearth.generate.waterexit import _STEPS, _swim_distance
-
-    def by_cell(exits: np.ndarray, wet: np.ndarray, m: float) -> np.ndarray:
-        rows, cols = wet.shape
-        dist = np.full((rows, cols), np.inf)
-        queue: deque[tuple[int, int]] = deque()
-        for r0, c0 in zip(*np.nonzero(exits), strict=True):
-            dist[r0, c0] = 0.0
-            queue.append((int(r0), int(c0)))
-        while queue:
-            r, c = queue.popleft()
-            d = dist[r, c] + m
-            for dr, dc in _STEPS:
-                rr, cc = r + dr, c + dc
-                if 0 <= rr < rows and 0 <= cc < cols and wet[rr, cc] and dist[rr, cc] > d:
-                    dist[rr, cc] = d
-                    queue.append((rr, cc))
-        return dist
-
-    rng = np.random.default_rng(11)
-    for _ in range(60):
-        rows, cols = int(rng.integers(1, 40)), int(rng.integers(1, 40))
-        wet = rng.random((rows, cols)) < float(rng.uniform(0.3, 0.95))
-        exits = wet & (rng.random((rows, cols)) < 0.03)
-        m = float(rng.choice([1.0, 2.0, 2.5, 0.7]))
-        assert _swim_distance(exits, wet, m).tobytes() == by_cell(exits, wet, m).tobytes()
-
-
 def test_near_any_handles_a_whole_town_at_once() -> None:
     """The streetscape measure asks for every walk point against every stair point."""
     import time

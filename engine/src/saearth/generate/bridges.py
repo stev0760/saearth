@@ -56,6 +56,7 @@ from numpy.typing import NDArray
 
 from saearth.generate._roadgrade import GradeResult, GridSpec, sample_triangles
 from saearth.generate._roadmesh import DECK_DEPTH_M, RoadMeshes
+from saearth.generate._vec import cross3
 from saearth.generate.roadride import SurfaceSampler
 from saearth.generate.surfaces import Surface
 from saearth.model.coords import CORE_HALF_M, TILE_M
@@ -429,7 +430,7 @@ class _Builder:
         face it when needed); ``uv`` (4, 2) in metres."""
         tris = np.array([corners[[0, 1, 2]], corners[[0, 2, 3]]])
         tuv = np.array([uv[[0, 1, 2]], uv[[0, 2, 3]]])
-        nrm = np.cross(corners[1] - corners[0], corners[2] - corners[0])
+        nrm = cross3(corners[1] - corners[0], corners[2] - corners[0])
         if float(np.dot(nrm, normal)) < 0:
             tris = tris[:, [0, 2, 1]]
             tuv = tuv[:, [0, 2, 1]]
@@ -446,7 +447,7 @@ class _Builder:
         both_sides: bool,
         collide: Surface | None,
     ) -> None:
-        area = np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1)
+        area = np.linalg.norm(cross3(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1)
         keep = area > 1e-6
         tris, tuv = tris[keep], tuv[keep]
         if tris.shape[0] == 0:

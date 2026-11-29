@@ -2148,28 +2148,45 @@ MEASURE_ON_STAIR_M = 0.6
 
 
 def _near_any(points: F64, centres: F64, radius: float) -> NDArray[np.bool_]:
-    """Which ``points`` lie within ``radius`` of any of ``centres`` (cell hash)."""
+    """Which ``points`` lie within ``radius`` of any of ``centres`` (cell hash: the
+    centres in the 3 x 3 cells round a point's cell, ``hypot(dx, dy) <= radius``).
+    The hash is built once and the points are measured a cell at a time (it was built
+    again for every call and every point measured alone; the same answer,
+    docs/spikes/70)."""
     out = np.zeros(points.shape[0], dtype=bool)
     if points.shape[0] == 0 or centres.shape[0] == 0:
         return out
     cell = max(radius, 1.0)
-    keys: dict[tuple[int, int], list[int]] = {}
     cc = np.floor(centres / cell).astype(np.int64)
-    for i, (a, b) in enumerate(cc):
-        keys.setdefault((int(a), int(b)), []).append(i)
-    pc = np.floor(points / cell).astype(np.int64)
-    for i, (a, b) in enumerate(pc):
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                idx = keys.get((int(a) + dx, int(b) + dy))
-                if idx is None:
-                    continue
-                d = np.hypot(*(centres[idx] - points[i]).T)
-                if float(d.min()) <= radius:
-                    out[i] = True
-                    break
-            if out[i]:
-                break
+    order = np.lexsort((cc[:, 1], cc[:, 0]))
+    sc = cc[order]
+    first = np.flatnonzero(np.r_[True, (sc[1:] != sc[:-1]).any(axis=1)])
+    last = np.r_[first[1:], len(order)]
+    keys: dict[tuple[int, int], NDArray[np.int64]] = {
+        (int(sc[a, 0]), int(sc[a, 1])): order[a:b] for a, b in zip(first, last, strict=True)
+    }
+    finite = np.flatnonzero(np.isfinite(points).all(axis=1))
+    if finite.size == 0:
+        return out
+    pc = np.floor(points[finite] / cell).astype(np.int64)
+    cells, inverse = np.unique(pc, axis=0, return_inverse=True)
+    inverse = inverse.ravel()
+    groups = np.argsort(inverse, kind="stable")
+    bounds = np.searchsorted(inverse[groups], np.arange(len(cells) + 1))
+    for g, (a, b) in enumerate(cells.tolist()):
+        found = [
+            keys[(a + dx, b + dy)]
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            if (a + dx, b + dy) in keys
+        ]
+        if not found:
+            continue
+        near = centres[np.concatenate(found)]
+        idx = finite[groups[bounds[g] : bounds[g + 1]]]
+        pts = points[idx]
+        d = np.hypot(near[None, :, 0] - pts[:, None, 0], near[None, :, 1] - pts[:, None, 1])
+        out[idx] = (d <= radius).any(axis=1)
     return out
 
 

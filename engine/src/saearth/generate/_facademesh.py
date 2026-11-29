@@ -39,6 +39,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from saearth.generate._buildgeom import oriented_rectangle, triangulate
+from saearth.generate._vec import cross3
 from saearth.generate.canopy import hash01
 from saearth.generate.facades import PANE_KEY, WINDOW_KEY, FacadeLooks, LookSpec, band_key
 from saearth.generate.nightlook import PANE_LIT_SHARE, window_count
@@ -167,7 +168,7 @@ class Painter:
         """A planar convex polygon (counter-clockwise seen from its front)."""
         if pts.shape[0] < 3:
             return
-        normal = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+        normal = cross3(pts[1] - pts[0], pts[2] - pts[0])
         if float(np.linalg.norm(normal)) < 1e-9:
             # Degenerate first corner: use the polygon's Newell normal.
             normal = np.zeros(3)
@@ -322,7 +323,7 @@ class Painter:
         if down:
             pts = pts[::-1]
         e = pts[1] - pts[0]
-        normal = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+        normal = cross3(pts[1] - pts[0], pts[2] - pts[0])
         if abs(normal[2]) > 0.999 * float(np.linalg.norm(normal)):
             uv = pts[:, :2] / np.array([spec.width_m, spec.height_m])
         else:

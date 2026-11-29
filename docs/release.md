@@ -29,6 +29,9 @@ when it is missing, which is what happens when the exe is started from inside th
 
 ## Build it on your own computer
 
+`BUILDING.md` at the top of the repository is the step-by-step page, from what to
+install to what to do when a step fails. In short:
+
     python tools/dev.py setup --app
     python tools/dev.py package
 

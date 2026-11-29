@@ -5,6 +5,8 @@ original San Andreas (PC, v1.0 US exe), built from the user's own install.
 Name: SAndbox Earth. Short name, package and CLI: `saearth`.
 
 Read `docs/STATUS.md` first: it says what works today and where the details are.
+To build from a fresh clone, follow `BUILDING.md`; how a release is made is in
+`docs/release.md`.
 Original plan: `docs/HANDOFF.md`. Decisions: `docs/decisions/`. Experiment results:
 `docs/spikes/`. Research: `docs/research/`.
 
@@ -73,6 +75,7 @@ everything else inside `.venv` (Python 3.12).
     python tools/dev.py py <script>      run a Python script inside .venv
     python tools/dev.py workcopy status  game work copy and spike harness (Windows)
     python tools/dev.py plugin --install build the ASI plugin into the work copy (Windows)
+    python tools/dev.py package          build the Windows application folder and zip (dist/)
 
 Maps through the engine CLI (`python tools/dev.py engine <args>`, or `saearth` in `.venv`):
 

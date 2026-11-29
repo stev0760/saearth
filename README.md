@@ -48,7 +48,9 @@ narrow old-town streets and big cities are weaker today; `docs/STATUS.md` says w
 
 ## Build from source
 
-For developers. Players do not need any of this.
+For developers. Players do not need any of this. **`BUILDING.md` is the step-by-step
+page**: what to install, the two commands that produce the application folder, and
+what to do when a step fails. In short:
 
 | For | You need |
 |---|---|

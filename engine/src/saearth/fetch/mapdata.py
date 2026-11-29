@@ -747,6 +747,17 @@ def explain_failure(source: Source, exc: BaseException) -> Outcome:
     text = str(exc)
     lower = text.lower()
     public_osm = source.provider == OVERPASS
+    if lower.startswith("old copy"):
+        return Outcome(
+            source.id,
+            "failed",
+            f"{source.label}: the service answered from an old copy",
+            "The second public OpenStreetMap server answered with data months out of date; "
+            "it is not used. The roads use the Overture attributes until the details come.",
+            "Press Try again later, when the main server has a free slot.",
+            text,
+            True,
+        )
     if "http 429" in lower or "rate limited" in lower:
         why = "The public map service asked us to slow down: too many requests right now."
         fix = "Wait a minute or two, then press Try again. What already arrived is kept."
@@ -1174,11 +1185,11 @@ def fetch(
     results: list[Outcome] = []
     for k, source in enumerate(chosen):
         base = k / len(chosen)
-        if cached[source.id]:
-            results.append(Outcome(source.id, "cached", f"{source.label}: already downloaded"))
-            continue
         if source.id in batched.failed:
             results.append(explain_failure(source, batched.failed[source.id]))
+            continue
+        if cached[source.id]:
+            results.append(Outcome(source.id, "cached", f"{source.label}: already downloaded"))
             continue
         if source.id in early:
             results.append(explain_failure(source, early[source.id]))
@@ -1263,7 +1274,13 @@ def _convert(
             f"the OpenStreetMap service answered from an old copy ({found.osm_base}); the "
             "road and rail details were left out (try again later)"
         )
-        _drop_entry(cache_dir, osm_details.overpass_details_query(*roads.roads_bbox(frame, extent)))
+        details_query = osm_details.overpass_details_query(*roads.roads_bbox(frame, extent))
+        _drop_entry(cache_dir, details_query)
+        batched.answers.pop(details_query, None)
+        batched.failed["details"] = OSError(
+            f"old copy: the server's data is of {found.osm_base}, months older than the "
+            "Overture files"
+        )
         found = None
     if found is not None:
         tagged, added = overture_osm.overlay_tags(plan.store, found.data)

@@ -299,8 +299,9 @@ def test_ring_areas_cover_every_known_cell() -> None:
 class Net:
     """Overpass answers every combined request with empty parts; Overture is faked."""
 
-    def __init__(self) -> None:
+    def __init__(self, base: str = "2026-11-29T00:00:00Z") -> None:
         self.posts: list[str] = []
+        self.base = base
 
     def post(self, url: str, body: bytes) -> bytes:
         query = overpass_batch.query_of(body) or ""
@@ -310,7 +311,7 @@ class Net:
             {"type": "saearth_part", "id": 1, "tags": {"index": str(k)}} for k in range(parts)
         ]
         return json.dumps(
-            {"osm3s": {"timestamp_osm_base": "2026-11-29T00:00:00Z"}, "elements": elements}
+            {"osm3s": {"timestamp_osm_base": self.base}, "elements": elements}
         ).encode()
 
     def get(self, url: str, byte_range: tuple[int, int] | None = None) -> bytes:
@@ -468,3 +469,20 @@ def test_new_maps_are_pinned_to_overture_and_old_maps_to_overpass(
     )
     assert pinned["data_source"] == "overpass"
     assert not any(s["id"] == "details" for s in pinned["sources"])
+
+
+def test_a_stale_mirror_answer_is_reported_and_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    segments, connectors = segment_rows()
+    rows: dict[str, tuple[dict[str, Any], ...]] = {k: () for k in overture_osm.STORE_TYPES}
+    rows["transportation/segment"] = tuple(segments)
+    rows["transportation/connector"] = tuple(connectors)
+    monkeypatch.setattr(mapdata, "overture_rows", lambda *a, **k: rows)
+    states = run_overture(tmp_path, Net("2026-06-01T08:52:28Z"))
+    assert states["details"].state == "failed" and states["details"].retryable
+    assert "old copy" in states["details"].message
+    assert states["roads"].state == "fetched"
+    query = mapdata.capture_queries("roads", FRAME, EXT, "2026-11-18.0")[0]
+    assert mapdata.entry_source(tmp_path, query) == "overture:2026-11-18.0"
+    assert not mapdata.is_cached("details", tmp_path, FRAME, EXT, "2026-11-18.0")

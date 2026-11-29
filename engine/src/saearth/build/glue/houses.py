@@ -30,6 +30,7 @@ on the map's own build folder.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import struct
 from collections.abc import Mapping, Sequence
@@ -147,19 +148,19 @@ def built_buildings(supports: Mapping[str, Any]) -> list[Any]:
     the later stages keep their ground free (they are drawn as drive-in garages)."""
     import numpy as np
 
-    from saearth.generate.house_garages import BUILT_KINDS, built_id
+    from saearth.generate.house_garages import BAY_KIND, BUILT_KINDS, built_id
     from saearth.model.buildings import Building, ring_centroid, signed_area
 
     out = []
     for hid, f in sorted(supports.items()):
-        if f.kind not in BUILT_KINDS or not f.shell:
+        if f.kind not in (*BUILT_KINDS, BAY_KIND) or not f.shell:
             continue
         ring = np.array(f.shell, dtype=np.float64)
         if signed_area(ring) < 0:
             ring = ring[::-1].copy()
         out.append(
             Building(
-                id=built_id(hid, f.kind),
+                id=str(f.footprint) if f.kind == BAY_KIND else built_id(hid, f.kind),
                 kind="building",
                 outer=ring,
                 holes=(),
@@ -168,6 +169,88 @@ def built_buildings(supports: Mapping[str, Any]) -> list[Any]:
                 area_m2=abs(signed_area(ring)),
                 centroid=ring_centroid(ring),
                 attached=f.kind == "built_on",
+            )
+        )
+    return out
+
+
+BAY_PREFIX = "bay:"
+"""``preselect`` keys of garage-service bays: ``bay:<pick id>``."""
+
+
+def garage_bays(picks, unplaced, built, road_graph, ground) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    """Drive-in bays built onto the side of the business of each garage-service pick
+    whose stock garage building does not fit (``unplaced``: (pick id, why)), open to
+    its road, with a driveway: ``bay:<pick id>`` -> ``GarageSupport`` (kind ``bay``).
+    The box is the stock service garage's (``shop_doors.GARAGE_WIDTH_M`` x
+    ``GARAGE_DEPTH_M``)."""
+    from saearth.generate.house_garages import built_garage
+    from saearth.generate.poi_doors import building_at, buildings_index
+    from saearth.generate.restarts import DoorFinder
+    from saearth.generate.shop_doors import GARAGE_DEPTH_M, GARAGE_WIDTH_M
+
+    wanted = {pid for pid, _ in unplaced}
+    if not wanted or not built:
+        return {}
+    finder = DoorFinder(built, road_graph)
+    grid = buildings_index(built)
+    by_id = {b.id: b for b in built}
+
+    def at(x: float, y: float) -> str | None:
+        hit = building_at(x, y, built, grid, 0.0)
+        return None if hit is None else built[hit[0]].id
+
+    out: dict[str, Any] = {}
+    for p in sorted((q for q in picks if q.id in wanted), key=lambda q: q.id):
+        door, _ = finder.find(p)
+        b = by_id.get(door.building) if door is not None and door.building else None
+        if b is None:
+            continue
+        bx, by = b.centroid
+        reach = 90.0 + math.sqrt(b.area_m2)
+        near = [
+            o for o in built if abs(o.centroid[0] - bx) < reach and abs(o.centroid[1] - by) < reach
+        ]
+        fact, garage = built_garage(
+            b,
+            near,
+            width=GARAGE_WIDTH_M,
+            depth=GARAGE_DEPTH_M,
+            road_near=finder.streets.nearest,
+            building_at=at,
+            ground=ground,
+            kinds=("built_on",),
+            business=True,
+        )
+        if fact.supported and garage is not None:
+            out[BAY_PREFIX + p.id] = replace(fact, footprint=f"built-bay:{p.id}")
+    return out
+
+
+def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ignore[no-untyped-def]
+    """The service garage boxes of the bays in ``pre`` (``shop_doors.GaragePlan``)."""
+    from saearth.generate.shop_doors import GARAGE_HEIGHT_M, GaragePlan
+
+    out = []
+    for key, f in sorted((pre or {}).items()):
+        if not key.startswith(BAY_PREFIX) or not f.box:
+            continue
+        pid = key[len(BAY_PREFIX) :]
+        rule = table.garage_for(pid.split("/", 1)[0])
+        if rule is None:
+            continue
+        (lx, ly), (rx, ry), _, (bx, by) = f.box
+        z = min(float(z_of(x, y)) for x, y in f.box) - 0.5
+        out.append(
+            GaragePlan(
+                pid,
+                rule.service,
+                rule.garage_type,
+                (lx, ly, round(z, 3)),
+                (rx, ry),
+                (bx, by, round(z + GARAGE_HEIGHT_M, 3)),
+                f"saeb{start + len(out):03d}",
+                rule.sprite,
             )
         )
     return out

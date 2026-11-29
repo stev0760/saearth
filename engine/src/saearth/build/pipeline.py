@@ -809,6 +809,14 @@ def _world(
                         real_ground,
                         services=(spray_rule.service,),
                     )
+                    # A Pay 'n' Spray whose stock building does not fit gets a drive-in
+                    # bay built onto the side of its business (docs/spikes/74).
+                    garage_pre.update(
+                        housesglue.garage_bays(
+                            spray_picks, spray_unplaced, roofed, road_graph, real_ground
+                        )
+                    )
+                    built.extend(housesglue.built_buildings(garage_pre))
                     spray_flat = services.flatten_for_sprays(
                         real, spray_placed, road_graph, SPACING, core_origin
                     )
@@ -890,10 +898,11 @@ def _world(
                     terrain_height(real, SPACING, core_origin, np.array([x]), np.array([y]))[0]
                 )
 
-            garage_pre = housesglue.preselect_garages(
+            house_pre = housesglue.preselect_garages(
                 map_entry, roofed, road_graph, recipe.settings, ground=pre_ground
             )
-            built.extend(housesglue.built_buildings(garage_pre))
+            built.extend(housesglue.built_buildings(house_pre))
+            garage_pre = {**garage_pre, **house_pre}
             bm_kwargs["replaced"] = frozenset(bm_kwargs["replaced"]) | {
                 str(f.footprint) for f in garage_pre.values()
             }
@@ -2668,7 +2677,8 @@ def _finish(  # type: ignore[no-untyped-def]
                 *(f"{d.pick_id}: its building is a roof on posts, no door" for d in on_roof),
             ]
         bay_garages = tuple(shop_garages)  # boxes with no stock building: built bays
-        shop_garages = tuple(spray_boxes) + tuple(shop_garages)
+        side_bays = housesglue.bay_garage_plans(garage_pre, shop_table, shop_ground)
+        shop_garages = tuple(spray_boxes) + tuple(shop_garages) + tuple(side_bays)
         if shop_doors or shop_garages:
             services.write_shop_ipl(shop_doors, shop_garages, maps / "shops.ipl")
             ipl_names.append("shops.ipl")
@@ -2791,7 +2801,8 @@ def _finish(  # type: ignore[no-untyped-def]
             [(str(f.footprint), f.shell) for f in (garage_pre or {}).values()] + bays,
             shell_ground,
             tints,
-            doorless=frozenset(fid for fid, _ in bays),
+            doorless=frozenset(fid for fid, _ in bays)
+            | {str(f.footprint) for f in (garage_pre or {}).values() if f.kind == "bay"},
         )
         garage_drives = plan_driveways(
             [(str(f.footprint), f.driveway) for f in (garage_pre or {}).values() if f.driveway],
@@ -3258,6 +3269,11 @@ def _finish(  # type: ignore[no-untyped-def]
         ("garages", f"{n}: nothing is drawn for this service")
         for n in shop_notes
         if n.endswith("no garage")
+        and not any(
+            n.startswith(k[len(housesglue.BAY_PREFIX) :] + ":")
+            for k in (garage_pre or {})
+            if k.startswith(housesglue.BAY_PREFIX)
+        )
     ]
     stage_notes += [("zones", n) for n in (zone_plan.notes if zone_plan is not None else ())]
     pickup_findings = tuple(pickup_world.findings()) if pickup_world is not None else ()

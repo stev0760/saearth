@@ -314,6 +314,8 @@ def _fit(
 
 BUILT_KINDS = ("built_on", "built_beside")
 REAL_KINDS = ("tagged", "outbuilding", *BUILT_KINDS)
+BAY_KIND = "bay"
+"""A garage service's drive-in bay built onto the side of its business."""
 """Garage kinds that are a closing building (a car inside is safe from the street)."""
 BUILT_CLASSES = frozenset({"house", "detached", "farm"})
 """Own choice: the classes of house that get a garage built on or beside them: a
@@ -333,11 +335,15 @@ DRIVEWAY_W_M = 3.2
 DRIVEWAY_MAX_M = 40.0
 """A built garage needs a road this close to its open side, with no building between."""
 ROW_GAP_M = 2.0
+ROAD_CLEAR_M = 1.0
+"""A built garage stays this far from the carriageway's edge (the kerb and a footway)."""
 """A house with another building within this of its walls is not detached."""
 
 
 def built_id(house_id: str, kind: str) -> str:
-    """Stable id of the garage built for a house (not a map feature)."""
+    """Stable id of the garage built for a house or a business (not a map feature)."""
+    if kind == BAY_KIND:
+        return f"built-bay:{house_id}"
     return f"built-{'on' if kind == 'built_on' else 'beside'}:{house_id}"
 
 
@@ -357,6 +363,7 @@ def built_garage(
     building_at: Any,
     ground: Any = None,
     kinds: Sequence[str] = BUILT_KINDS,
+    business: bool = False,
 ) -> tuple[GarageSupport, Building | None]:
     """A garage built for a detached house with none: onto the side of the house first
     (``built_on``), else a small one beside it (``built_beside``); open side to the road
@@ -364,14 +371,15 @@ def built_garage(
     ``ground(x, y)``: the terrain (no slope test without it). Returns the fact and the
     garage as a building (to keep other things off its ground), or a fact saying why
     not and None."""
-    cls = _cls(house)
-    if cls not in BUILT_CLASSES or house.attached:
-        return GarageSupport(False, None, f"not a detached house ({cls})"), None
-    if not BUILT_AREA_M2[0] <= house.area_m2 <= BUILT_AREA_M2[1]:
-        return GarageSupport(False, None, f"house of {house.area_m2:.0f} m2"), None
-    others = [o for o in near if o.id != house.id]
-    if any(_ring_gap(house, o) < ROW_GAP_M for o in others):
-        return GarageSupport(False, None, "a house joined to its neighbours"), None
+    if not business:
+        cls = _cls(house)
+        if cls not in BUILT_CLASSES or house.attached:
+            return GarageSupport(False, None, f"not a detached house ({cls})"), None
+        if not BUILT_AREA_M2[0] <= house.area_m2 <= BUILT_AREA_M2[1]:
+            return GarageSupport(False, None, f"house of {house.area_m2:.0f} m2"), None
+        others = [o for o in near if o.id != house.id]
+        if any(_ring_gap(house, o) < ROW_GAP_M for o in others):
+            return GarageSupport(False, None, "a house joined to its neighbours"), None
     centre, u, lu, lv = _rect(house.outer)
     v = np.array([-u[1], u[0]])
     hit = road_near(float(centre[0]), float(centre[1]), 60.0)
@@ -428,7 +436,7 @@ def built_garage(
             if drive is None:
                 last = "no straight way from the garage to the road"
                 continue
-            return replace(fact, kind=kind, driveway=drive), gb
+            return replace(fact, kind=BAY_KIND if business else kind, driveway=drive), gb
     return GarageSupport(False, None, last), None
 
 
@@ -469,7 +477,7 @@ def _ground_free(
                 return "another building on the free ground beside the house"
             if inside:
                 near = road_near(float(q[0]), float(q[1]), 30.0)
-                if near is not None and near[3] < near[0].width_m / 2.0 + 1.5:
+                if near is not None and near[3] < near[0].width_m / 2.0 + ROAD_CLEAR_M:
                     return "the garage would stand on the road"
     del kind
     return ""

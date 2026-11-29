@@ -234,3 +234,26 @@ def test_a_garage_service_bay_stands_round_its_box() -> None:
     shell = bay_shell(g)
     assert shell[0] == (-0.3, 0.0) and shell[1] == (6.3, 0.0)
     assert shell[2] == (6.3, 8.0) and shell[3] == (-0.3, 8.0)
+
+
+def test_a_pay_n_spray_too_big_for_its_stock_garage_gets_a_bay_on_its_side() -> None:
+    """The business stays; a drive-in bay is built onto its side, open to the road,
+    with the service's own garage box inside (docs/spikes/74)."""
+    from saearth.generate.shop_doors import load_door_table
+    from saearth.model.buildings import point_in_ring
+    from test_house_garages import make as gmake
+    from test_restarts import pick
+
+    shop = gmake("osm:way/5", -20, 6.0, 40, 30, "retail", "retail")  # 2 m forecourt
+    rule = next(g for g in load_door_table().garages if g.stock is not None)
+    p = pick(rule.service, "osm:way/5", 0.0, 20.0, "osm:way/5")
+    pre = glue.garage_bays([p], [(p.id, "too big")], [shop], street(), flat)
+    (key,) = pre
+    fact = pre[key]
+    assert key == "bay:" + p.id and fact.kind == "bay" and fact.driveway
+    (bay,) = glue.built_buildings(pre)
+    assert bay.id == f"built-bay:{p.id}"
+    (plan,) = glue.bay_garage_plans(pre, load_door_table(), flat)
+    assert plan.pick_id == p.id and plan.garage_type == rule.garage_type
+    for x, y in (plan.corner[:2], plan.front, plan.back[:2]):
+        assert point_in_ring(x, y, bay.outer)

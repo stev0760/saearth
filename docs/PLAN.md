@@ -165,6 +165,11 @@ To do:
   it is the first thing to try), and either give the war what it needs or keep wars
   out of zones that cannot host one. With it: what "didn't work" in the war itself
   (ask the owner), and the markers left on dead enemies (above).
+- Safe house interiors in a city (owner, dense city test: "safehouse spawn interior is
+  wrong for a city"). The room a safe house gets comes from its size by one table for
+  every map. A city start should be a city room (an apartment or a hotel-style room),
+  not a country house. Choose the room set by the kind of place the house stands in
+  (the building class and street kind the generator already has), in every preset.
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;
@@ -365,14 +370,18 @@ Done (engine, in the check):
   and two appends at the same moment could give two entries the same number and make
   the map's hand edits unreadable. Appends now take a lock between processes.
 
+Done in the app (type check only; the owner has not clicked through it yet):
+
+- The "Assistant (MCP)" screen (`AssistantPanel.svelte`, a third header button, labeled
+  MCP by name as the owner asked): what it is, the two texts with copy buttons, a
+  read-only box, example requests with the selected map's name, what an assistant can
+  and cannot do, the tool list. A line under the story fold points to it. The library
+  list refreshes when the window is used again. README section written.
+
 Left:
 
-- The "Assistant" screen in the app (`AssistantPanel.svelte`, a third header button):
-  what this is, the two texts with copy buttons, a read-only box, example requests with
-  the selected map's name, what an assistant can and cannot do, and the app refreshing
-  when its window is used again. Not started: the owner had a long build running in a
-  dev app, and saving a page file there reloads the page and stops the build.
-- The README section.
+- The open folds of a map (story, gangs, build panel) do not reload by themselves after
+  an assistant's change; select the map again to see it.
 - Still open, found while reading: a map's settings file (the recipe) is read, changed
   and written whole, with no lock, so a change by the app and one by an assistant at
   the same moment could lose one of the two. Rare; fix with the same kind of lock.

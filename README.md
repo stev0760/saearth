@@ -59,6 +59,17 @@ agree). Then make a map in the Library.
 
 After `setup`, the `saearth` command is also available directly inside `.venv`.
 
+
+## Use an AI assistant (MCP)
+
+The engine has a built-in MCP server (Model Context Protocol), so any AI assistant that
+supports MCP can read and change your maps with the same functions the app uses. There is
+nothing to switch on: the assistant starts the server itself. The app's **Assistant (MCP)**
+screen gives the exact text to paste into Claude Code or into another assistant's MCP
+settings, a read-only variant, and the list of tools. From a source checkout the server is
+`python tools/dev.py engine mcp` (add `--read-only` to offer only tools that change
+nothing). An assistant cannot start the game, delete a map or download add-ons.
+
 ## Configuration
 
 | Variable | Meaning |

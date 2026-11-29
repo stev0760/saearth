@@ -5,6 +5,7 @@
   import AreaMap from "$lib/AreaMap.svelte";
   import BuildPanel from "$lib/BuildPanel.svelte";
   import ErrorBox from "$lib/ErrorBox.svelte";
+  import AssistantPanel from "$lib/AssistantPanel.svelte";
   import GangEditor from "$lib/GangEditor.svelte";
   import StoryPanel from "$lib/StoryPanel.svelte";
   import NewMapWizard from "$lib/NewMapWizard.svelte";
@@ -22,7 +23,7 @@
   } from "$lib/types";
 
   type Status = "connecting" | "ready" | "failed";
-  type View = "library" | "setup" | "wizard";
+  type View = "library" | "setup" | "wizard" | "assistant";
 
   let status = $state<Status>("connecting");
   let statusError = $state<unknown>(null);
@@ -116,6 +117,18 @@
   });
 
   onMount(() => openLinksInBrowser());
+
+  // Changes made outside this window (an assistant through MCP, the command line)
+  // show when the window is used again.
+  onMount(() => {
+    const onFocus = () => {
+      if (!engine || status !== "ready" || view !== "library") return;
+      void refresh();
+      void refreshInstalled();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  });
 
   onMount(() => {
     let closed = false;
@@ -289,6 +302,14 @@
         >
           Setup{#if setupLeft > 0}<span class="count">{setupLeft}</span>{/if}
         </button>
+        <button
+          class:active={view === "assistant"}
+          disabled={status !== "ready"}
+          title="Connect an AI assistant to your maps through the built-in MCP server"
+          onclick={() => (view = "assistant")}
+        >
+          Assistant (MCP)
+        </button>
       </nav>
       {#if status === "ready" && installedMaps}
         <button
@@ -325,6 +346,10 @@
     {:else if engine && view === "setup"}
       <div class="scroll">
         <Setup {engine} onChange={(s) => (setup = s)} />
+      </div>
+    {:else if engine && view === "assistant"}
+      <div class="scroll">
+        <AssistantPanel {engine} mapName={selected?.recipe.name ?? null} />
       </div>
     {:else if engine && view === "wizard"}
       <div class="body">
@@ -446,6 +471,10 @@
             {/key}
             <GangEditor {engine} mapId={selected.map_id} />
             <StoryPanel {engine} mapId={selected.map_id} />
+            <p class="mcp-hint">
+              An AI assistant can make these changes too, through MCP.
+              <button class="linkish" onclick={() => (view = "assistant")}>How to connect one</button>
+            </p>
             <div class="row-actions">
               <button onclick={() => (worldMapId = selected.map_id)}>Open world map</button>
               <button onclick={() => (moreOpen = !moreOpen)} aria-expanded={moreOpen}>
@@ -916,5 +945,10 @@
     .body {
       overflow: visible;
     }
+  }
+  .mcp-hint {
+    margin: 6px 0;
+    font-size: 12px;
+    color: var(--muted);
   }
 </style>

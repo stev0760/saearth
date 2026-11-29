@@ -139,6 +139,16 @@ To do:
   and make the runtime log write, every few minutes and in each F8 report, the game's
   streaming memory in use, the pool counts and the free address space, so a slow leak
   or a filling pool shows in the numbers.
+- Things in the world that do nothing (owner): the drinks machine inside the 24/7 does
+  not work, nor do the arcade machines; and there are no drinks machines outdoors at
+  all. His guess, which fits how our script is made: the stock game runs these from
+  small scripts of their own attached to the objects, and our script carries none of
+  them. To do: find which stock object scripts exist in the user's own script files
+  (drinks and snack machines, arcade games, and whatever else is attached to objects
+  the maps use, such as pool tables and gym kit), and carry them over at build time
+  the way the side jobs are, from the user's own files, never shipped. Then place
+  outdoor drinks and snack machines by rule (at shops, fuel stations, stations).
+  Stock behaviour, nothing invented.
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;

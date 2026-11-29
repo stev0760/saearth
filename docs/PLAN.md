@@ -189,6 +189,43 @@ keeps the stock words for the reused mission icons.
 Started next, 2026-11-29, three jobs: the economy with the betting shop; safe houses;
 story structure.
 
+## Release 0.7.0 and the owner's decisions of 2026-11-29 (afternoon)
+
+- What a release is (owner): "Target audience is users who don't write code and don't
+  compile applications. Windows gamers." A Windows application, an exe to double-click;
+  he never asked for an installer and does not want one. Built by
+  `python tools/dev.py package` (`BUILDING.md`, `docs/release.md`); a GitHub workflow
+  builds the same zip and drafts a release for a version tag.
+- He is happy with an alpha release once fuel stations and power lines are in (they
+  are, 0.7.0), and will make the repository public himself, then push.
+- Privacy, clarified: his developer name (GitHub name, the license line, commit author)
+  is fine. What stays out is where he lives or has lived.
+- Dense cities of the Pittsburgh class are experimental: beyond what the engine was
+  designed for, with hundreds or thousands of small problems no script will get fully
+  right. Look at this class again only after the generator runs on several cores, a
+  full rewrite in Rust, or both. "DO NOT DO ANY TESTS ON PITTSBURGH" until then. No
+  warning in the app about dense areas: the map preview shows the density.
+- New kinds of place (desert, jungle, Africa, Brazil, Japan): he will experiment
+  himself. Not a directive to run jobs.
+- Built garages: tinted concrete is good for now; an attached garage takes the
+  building's color so it blends (it does).
+- Driveways for other houses: deferred. "This gets too complicated for not a lot of
+  gain." They only matter for pull-in garages or a later overhaul of neighborhood
+  houses.
+- The stock mansion room as a top tier of safe house: deferred; gameplay first; a user
+  can customize a map.
+- Power lines: committed on his word after the agent's own commit was blocked.
+
+Open after 0.7.0, small: which fuel sign is the default (the station's name with
+invented prices today; the stock sign is the other option); whether street wires skip
+a span beside a single tree; a distant stand-in for the transmission towers; a look at
+substations in game; and the stock help box "Respect - Lost" seen at the start of
+test runs with gangs on, which would cover the opening boxes if it shows in a real new
+game.
+
+Not proven for 0.7.0: first-run Setup clicked through in the packaged app by a person,
+then build, install and play; the GitHub workflow (it cannot run before a push).
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

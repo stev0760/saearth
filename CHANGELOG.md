@@ -3,6 +3,56 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.7.0 (2026-11-29)
+
+The first version released as a Windows application: unzip the folder and double-click
+`SAndbox Earth.exe`. No installer, nothing to compile. Maps built by earlier versions
+show as out of date; build them again. A story made by an earlier version keeps its old
+shape until you press "Make the story again".
+
+Getting it and building it:
+
+- The Windows application folder and zip, built by `python tools/dev.py package` and by
+  a GitHub workflow for a version tag. `BUILDING.md` takes a developer from an empty
+  folder to the application; `docs/release.md` says what is in it.
+- New maps download roads, railways, water, land use and place names from Overture
+  Maps files. One request to the public map server is left, for details Overture does
+  not carry. Maps made before keep their source and their hand edits.
+- Builds and downloads keep running when the app's connection drops or its page
+  reloads. Closing the app still stops them.
+- A change to the story, missions, gangs, money, weather, pins or the starter house
+  rebuilds only the script: under a minute on a town that is already built. The build
+  panel says before you start whether a build is "scripts" or "full".
+- Full builds of dense maps are somewhat faster.
+
+The game:
+
+- Stories in chains per contact, each contact with a map icon; a stated premise; a few
+  errands at the map's own shops; difficulty that rises along a chain. "Make a
+  different story", and per mission: remove, make again, move, change the title, the
+  reward and the time limit.
+- Missions that cannot break: nothing a mission needs is placed inside a building; a
+  takeover and its gang war share one zone; markers leave dead enemies; mission icons
+  by kind; the save is named after the last mission passed.
+- Money without cheats: rewards sized by the map's house prices, income from owned
+  houses and held districts, a job board with repeatable paid jobs, and a betting shop
+  with the stock horse-race betting. Switched per map in a money panel.
+- Safe houses: their own layer on the world map; add or remove your own; choose the
+  starter and each garage's kind; rooms that fit the place; real closing garages on
+  most houses (mapped, outbuilding, or built onto a detached house), the open pad only
+  as a last resort; a lower-tier starter.
+- Pay n Spray built onto the side of a business where a standalone garage does not fit.
+- Fuel stations look like fuel stations: every mapped station gets a canopy, pumps and
+  a roadside sign with its name and invented prices, where the lot allows.
+- Power lines: wires between the street poles, the stock transmission towers along
+  mapped high-voltage lines, and fenced substations. A build switch, on by default.
+- Fixed: the stock game crashed when it attacked a held gang zone with no roads near
+  the zone's center; the runtime plugin guards that case.
+
+Known rough edges: dense cities are experimental (long builds, broken interchanges);
+barbers and clothes shops are behind a switch until proven; the casino is not in yet;
+mission difficulty is untuned. `docs/PLAN.md` has the list.
+
 ## 0.6.2 (2026-11-29)
 
 From a day of the owner using the app and playing five maps by hand. Maps built by

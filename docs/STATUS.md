@@ -1,13 +1,15 @@
 # Project status
 
-**Start here (2026-11-28, version 0.6.1).** What is in work, in what order, and what is
-parked: `docs/PLAN.md`. This page is the record of what works and of every decision,
+**Start here (2026-11-29, version 0.7.0).** What is in work, in what order, and what is
+parked: `docs/PLAN.md`. To build from a fresh clone: `BUILDING.md`. How a release is
+made: `docs/release.md`. This page is the record of what works and of every decision,
 oldest first below; the newest decisions are at the end. Write-ups of what was run and
-seen: `docs/spikes/` (29 to 68 cover version 0.5.0 to now). State on 2026-11-28: seven
-maps build and run; side jobs, gang districts and generated missions are built, with
-side jobs and two hand-written missions proven in game and the generated chain not yet
-run in game; the owner is testing hand edits through assistants himself. Nothing since
-the last push is pushed; the tag `v0.6.1` is local.
+seen: `docs/spikes/` (69 to 76 cover 0.7.0: missions that cannot break, fast and
+durable builds, Overture downloads, the economy and betting, story structure, safe
+houses, fuel stations, power lines). State on 2026-11-29: the tool is packaged as a
+Windows application and the packaged engine has built a whole test map; the owner has
+played six maps by hand; every job of the day was seen in game by an agent on the Lock
+Haven test map, not yet by the owner. Version 0.7.0 is tagged locally and not pushed.
 
 Last updated: 2026-11-26 (spike 28, the town's frame time, collision face groups,
 crowns and stand-ins; before it spike 27, performance and distance; spike 26 and

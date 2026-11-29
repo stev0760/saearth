@@ -1,13 +1,30 @@
 {
   "format": 1,
-  "about": "Story templates for any map (saearth.generate.story, docs/spikes/68). Every line is our own writing. Blanks in braces are filled from the map: {contact} the contact's name, {place} and {place2} story place names, {district} a district name; a name that does not fit (too long, or letters the game text cannot show) becomes the kind word instead. The story's first mission is an opener (a template marked opener) when the map allows one. One wording per line list is chosen by a stable hash of the map and the mission, so maps differ. Each template says what it needs; a map that lacks it does not get the template.",
+  "about": "Story templates for any map (saearth.generate.story, docs/spikes/68 and 73). Every line is our own writing. Blanks in braces are filled from the map: {contact} the contact's name, {place} and {place2} story place names, {district} a district name, {city} the map's own name, {prev} the contact before; a name that does not fit (too long, or letters the game text cannot show) becomes the kind word instead. The story's first mission is an opener (a template marked opener) when the map allows one. One wording per line list is chosen by a stable hash of the map, the story number and the mission, so maps and story numbers differ. Each template says what it needs; a map that lacks it does not get the template.",
   "sizes": {
-    "short": {"contacts": 3, "per_contact": 1},
-    "medium": {"contacts": 5, "per_contact": 2},
-    "long": {"contacts": 8, "per_contact": 3}
+    "about": "contacts: how many characters give work; per_contact: missions in each contact's chain; errands: everyday missions (eat, a haircut, clothes, a tattoo) in the first contact's chain, only at shops the build has.",
+    "short": {
+      "contacts": 3,
+      "per_contact": 2,
+      "errands": 1
+    },
+    "medium": {
+      "contacts": 4,
+      "per_contact": 3,
+      "errands": 2
+    },
+    "long": {
+      "contacts": 6,
+      "per_contact": 4,
+      "errands": 3
+    }
+  },
+  "chain": {
+    "about": "A contact's missions are a line: do one, go back to the same contact for the next. next_contact_opens says when the next contact's chain opens: one_left (when the contact before has one mission left, so two contacts can have work at once), after_last (when the contact before is done) or after_first (after the first mission of the contact before).",
+    "next_contact_opens": "one_left"
   },
   "rules": {
-    "about": "Rewards and time limits by rule from distances. Road metres are straight-line metres times road_factor. time = road metres / speed + margin, rounded up to 10 s; a race adds car_margin_s to find a car. money = (base + per km + per mission in the chain + the template's extra) times money_scale, rounded up to money_step. money_scale 4 is an interim, fixed setting so that a medium story pays for a first house and most of a second (houses cost 20,000 to 70,000 by the house rules); rewards that follow each map's own house prices are still to do (docs/PLAN.md).",
+    "about": "Rewards and time limits by rule from distances. Road metres are straight-line metres times road_factor. time = road metres / speed times the difficulty row's time_factor + its margin_s, rounded up to 10 s; a race adds car_margin_s to find a car. money = (base + per km + per mission in the chain + the template's extra) times money_scale, rounded up to money_step. money_scale 4 is an interim, fixed setting so that a medium story pays for a first house and most of a second (houses cost 20,000 to 70,000 by the house rules); rewards that follow each map's own house prices are still to do (docs/PLAN.md).",
     "road_factor": 1.4,
     "drive_speed_mps": 11.0,
     "race_speed_mps": 17.0,
@@ -21,13 +38,192 @@
     "near_m": 1500,
     "far_m": 3000
   },
+  "difficulty": {
+    "about": "Difficulty rises along the story by rule, the same on every map: the n-th mission that is not an errand, out of the size's planned count (contacts times per_contact), takes row n * rows / planned. Each row: time_factor and margin_s for timed missions, wanted stars when the goods are taken (collect and lose the heat), chase_speed (m/s) and escape_m for a chase, attackers, weapon and defend_s for a defend, drops for a dealing run (3 or 4), provokers for a takeover.",
+    "rows": [
+      {
+        "time_factor": 1.0,
+        "margin_s": 40,
+        "wanted": 2,
+        "chase_speed": 22,
+        "escape_m": 350,
+        "attackers": 3,
+        "weapon": "pistol",
+        "defend_s": 60,
+        "drops": 3,
+        "provokers": 3
+      },
+      {
+        "time_factor": 0.95,
+        "margin_s": 35,
+        "wanted": 2,
+        "chase_speed": 24,
+        "escape_m": 330,
+        "attackers": 4,
+        "weapon": "pistol",
+        "defend_s": 75,
+        "drops": 3,
+        "provokers": 4
+      },
+      {
+        "time_factor": 0.9,
+        "margin_s": 30,
+        "wanted": 3,
+        "chase_speed": 26,
+        "escape_m": 310,
+        "attackers": 5,
+        "weapon": "uzi",
+        "defend_s": 90,
+        "drops": 4,
+        "provokers": 4
+      },
+      {
+        "time_factor": 0.85,
+        "margin_s": 25,
+        "wanted": 3,
+        "chase_speed": 28,
+        "escape_m": 290,
+        "attackers": 6,
+        "weapon": "uzi",
+        "defend_s": 90,
+        "drops": 4,
+        "provokers": 4
+      },
+      {
+        "time_factor": 0.8,
+        "margin_s": 20,
+        "wanted": 4,
+        "chase_speed": 30,
+        "escape_m": 270,
+        "attackers": 7,
+        "weapon": "shotgun",
+        "defend_s": 105,
+        "drops": 4,
+        "provokers": 5
+      },
+      {
+        "time_factor": 0.75,
+        "margin_s": 20,
+        "wanted": 4,
+        "chase_speed": 32,
+        "escape_m": 250,
+        "attackers": 8,
+        "weapon": "shotgun",
+        "defend_s": 120,
+        "drops": 4,
+        "provokers": 5
+      }
+    ]
+  },
+  "errands": {
+    "about": "Everyday missions, as the base game starts with: the player goes into one of the map's own shops and buys something there (the money going down inside counts), then comes back out. Only shop kinds the build makes doors for are used (saearth.build.options TESTED_SHOPS, plus barbers and clothes shops when the map's untried_shops setting is on); a build that has no door of that shop leaves the mission out and the chain carries on without it.",
+    "kinds": [
+      {
+        "id": "eat",
+        "needs": "a fast-food place (Burger Shot, Cluckin' Bell or the pizza place)",
+        "services": [
+          "burger_shot",
+          "cluckin_bell",
+          "well_stacked_pizza"
+        ],
+        "titles": [
+          "Lunch Break",
+          "Fuel Up",
+          "Empty Stomach"
+        ],
+        "lines": [
+          "{contact}: Nobody fights on an empty stomach. Get something to eat at {place}.",
+          "{contact}: You look starved. Grab a bite at {place}, my treat. Not really.",
+          "{contact}: First things first. Food. {place} is close."
+        ]
+      },
+      {
+        "id": "haircut",
+        "needs": "a barber (barbers are off unless \"Barbers and clothes shops\" is switched on for the map)",
+        "services": [
+          "barber"
+        ],
+        "titles": [
+          "Fresh Cut",
+          "Clean Up"
+        ],
+        "lines": [
+          "{contact}: You cannot walk around {city} looking like that. Get a haircut at {place}.",
+          "{contact}: That hair is from another city. Fix it at {place}."
+        ]
+      },
+      {
+        "id": "clothes",
+        "needs": "a clothes shop (off unless \"Barbers and clothes shops\" is switched on for the map)",
+        "services": [
+          "clothes_shop"
+        ],
+        "titles": [
+          "Dress Code",
+          "New Threads"
+        ],
+        "lines": [
+          "{contact}: Those clothes stand out. Buy something new at {place}.",
+          "{contact}: Blend in. Pick up some clothes at {place}."
+        ]
+      },
+      {
+        "id": "tattoo",
+        "needs": "a tattoo parlor",
+        "services": [
+          "tattoo"
+        ],
+        "titles": [
+          "Ink",
+          "Make It Official"
+        ],
+        "lines": [
+          "{contact}: If you are with us, show it. Get some ink at {place}.",
+          "{contact}: Everybody here has a tattoo. Go to {place} and get one."
+        ]
+      }
+    ]
+  },
+  "briefings": {
+    "about": "Lines the contact says at the start of their first mission, each at most 100 characters after filling: first for the story's very first mission (the premise, said lightly), contact for every later contact's first mission. One set is chosen per mission by hash.",
+    "first": [
+      [
+        "{contact}: CJ? Grove Street said you would turn up. Welcome to {city}.",
+        "{contact}: Gangs took this town over. The Ballas hold most of it now.",
+        "{contact}: You and Grove Street are going to put {city} back in order. Starting today."
+      ],
+      [
+        "{contact}: So you are the guy who fell out of Los Santos. This is {city}. Do not ask how.",
+        "{contact}: The Ballas and their friends run the streets here now.",
+        "{contact}: Grove Street wants it back. That means you. Let us get to work."
+      ]
+    ],
+    "contact": [
+      [
+        "{contact}: You are the one from Grove Street. {prev} says you get things done.",
+        "{contact}: {city} used to be quiet. Help me out and we take it back together."
+      ],
+      [
+        "{contact}: {prev} sent you? Good. I could use someone who does not ask questions.",
+        "{contact}: The gangs think {city} is theirs. Let us prove them wrong."
+      ]
+    ],
+    "contact_help": "New contact: {contact} at {place} has work for you. Look for their icon on the map."
+  },
   "templates": [
     {
       "id": "delivery",
       "template": "delivery",
       "opener": true,
-      "needs": ["two other story places 300 m to 3 km apart, both near a street"],
-      "titles": ["Signed For", "Handle With Care", "Express Lane", "No Questions Asked"],
+      "needs": [
+        "two other story places 300 m to 3 km apart, both near a street"
+      ],
+      "titles": [
+        "Signed For",
+        "Handle With Care",
+        "Express Lane",
+        "No Questions Asked"
+      ],
       "lines": {
         "collect": [
           "{contact} has a parcel waiting at {place}. Go and get it.",
@@ -45,8 +241,14 @@
       "id": "heat",
       "template": "heat",
       "opener": true,
-      "needs": ["one other story place 300 m to 3 km away"],
-      "titles": ["Hot Property", "Sticky Fingers", "Five Finger Discount"],
+      "needs": [
+        "one other story place 300 m to 3 km away"
+      ],
+      "titles": [
+        "Hot Property",
+        "Sticky Fingers",
+        "Five Finger Discount"
+      ],
       "lines": {
         "collect": [
           "Grab the goods behind {place}. Someone will call the cops.",
@@ -63,8 +265,15 @@
     {
       "id": "chase",
       "template": "chase",
-      "needs": ["a street 150 to 600 m from the contact"],
-      "titles": ["Catch Me Later", "Tail Lights", "Debt Collector", "Unpaid Tab"],
+      "needs": [
+        "a street 150 to 600 m from the contact"
+      ],
+      "titles": [
+        "Catch Me Later",
+        "Tail Lights",
+        "Debt Collector",
+        "Unpaid Tab"
+      ],
       "lines": {
         "chase": [
           "That car owes {contact} money. Stop it, by any means.",
@@ -76,8 +285,14 @@
     {
       "id": "defend",
       "template": "defend",
-      "needs": ["a story place with open ground (a yard, a farm, an airfield, a depot) 200 m to 3 km away"],
-      "titles": ["Hold The Fort", "Neighborhood Watch", "Stand Your Ground"],
+      "needs": [
+        "a story place with open ground (a yard, a farm, an airfield, a depot) 200 m to 3 km away"
+      ],
+      "titles": [
+        "Hold The Fort",
+        "Neighborhood Watch",
+        "Stand Your Ground"
+      ],
       "lines": {
         "defend": [
           "Get to {place} and keep it safe until the trouble is over.",
@@ -85,13 +300,24 @@
           "Guard {place}. Anyone who shows up armed is not a customer."
         ]
       },
-      "variants": ["hold", "ped", "vehicle"]
+      "variants": [
+        "hold",
+        "ped",
+        "vehicle"
+      ]
     },
     {
       "id": "takeover",
       "template": "takeover",
-      "needs": ["a zone box held by Ballas or Vagos within 1.5 km of the contact, not the player's"],
-      "titles": ["Turf Talk", "Under New Management", "House Rules", "Hostile Takeover"],
+      "needs": [
+        "a zone box held by Ballas or Vagos within 1.5 km of the contact, not the player's"
+      ],
+      "titles": [
+        "Turf Talk",
+        "Under New Management",
+        "House Rules",
+        "Hostile Takeover"
+      ],
       "lines": {
         "take_over_zone": [
           "{district} belongs to the wrong people. Start a war and take it.",
@@ -103,8 +329,15 @@
     {
       "id": "race",
       "template": "race",
-      "needs": ["a road course of 1.2 to 4 km for cars from near the contact"],
-      "titles": ["Street Legal-ish", "Rush Hour", "Red Lights", "Speed Trap"],
+      "needs": [
+        "a road course of 1.2 to 4 km for cars from near the contact"
+      ],
+      "titles": [
+        "Street Legal-ish",
+        "Rush Hour",
+        "Red Lights",
+        "Speed Trap"
+      ],
       "lines": {
         "start": [
           "Get a car and roll up to the start line. The clock is already running.",
@@ -124,8 +357,15 @@
     {
       "id": "dealing",
       "template": "dealing",
-      "needs": ["three street points at least 150 m apart in a district within 2 km of the contact"],
-      "titles": ["Door To Door", "Repeat Customers", "Home Delivery", "Small Business"],
+      "needs": [
+        "three street points at least 150 m apart in a district within 2 km of the contact"
+      ],
+      "titles": [
+        "Door To Door",
+        "Repeat Customers",
+        "Home Delivery",
+        "Small Business"
+      ],
       "lines": {
         "collect": [
           "Pick up the merchandise behind {place}. Do not ask what it is.",

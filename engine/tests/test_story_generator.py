@@ -128,16 +128,18 @@ def test_every_template_is_used_and_compiles(long_story: gs.StoryResult) -> None
 
 
 def test_chain_shape_one_available_per_contact(long_story: gs.StoryResult) -> None:
+    """Chains per contact (docs/spikes/73): a contact's missions are a line, and the
+    next contact's chain opens when the contact before has one mission left."""
     chain = long_story.chain
     assert not chain[0]["unlocks_after"]
     by_contact: dict[str, list[dict[str, Any]]] = {}
     for c in chain:
         by_contact.setdefault(c["contact"], []).append(c)
-    firsts = [ms[0] for ms in by_contact.values()]
-    for prev, cur in itertools.pairwise(firsts):
-        assert cur["unlocks_after"] == [prev["id"]]
-    for ms in by_contact.values():
-        assert 1 <= len(ms) <= 3
+    chains = list(by_contact.values())
+    for prev, cur in itertools.pairwise(chains):
+        assert cur[0]["unlocks_after"] == [prev[-2]["id"]]
+    for ms in chains:
+        assert 2 <= len(ms) <= 4
         for a, b in itertools.pairwise(ms):
             assert b["unlocks_after"] == [a["id"]]
     # The first contact is the one nearest the start.
@@ -183,7 +185,7 @@ def test_templates_are_skipped_when_the_map_lacks_their_needs() -> None:
 
 def test_numbers_skip_hand_added_missions() -> None:
     story = gs.generate_story(inputs(), "short", hand_numbers=[64, 66])
-    assert [c["number"] for c in story.chain] == [65, 67, 68]
+    assert [c["number"] for c in story.chain] == [65, 67, 68, 69, 70, 71]
 
 
 def test_build_glue_fills_zones_contacts_and_the_opening(long_story: gs.StoryResult) -> None:
@@ -201,8 +203,10 @@ def test_build_glue_fills_zones_contacts_and_the_opening(long_story: gs.StoryRes
     assert len(entries) == len(base), notes
     assert not any("SAEZONE" in n for n in notes)
     assert all(e.place_trigger is not None and e.place_trigger.ped_model for e in entries)
-    assert [k for k, _ in opening] == ["SAEOP01", "SAEOP02", "SAEOP03", "SAEOP04"]
-    assert "Quarter 33" in opening[0][1] and "Ada Quill" in opening[3][1]
+    assert [k for k, _ in opening] == ["SAEOP01", "SAEOP05", "SAEOP02", "SAEOP03", "SAEOP04"]
+    assert "Quarter 33" in opening[0][1] and "Ada Quill" in opening[4][1]
+    # No map name given: the city blank takes the fallback words.
+    assert "this town" in opening[1][1]
     script = missions.MissionScript(tuple(entries), opening=opening)
     script.validate()
     data = build_minimal_scm((0.0, 0.0, 10.0), missions=script)

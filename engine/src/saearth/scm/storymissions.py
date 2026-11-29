@@ -19,7 +19,8 @@ instructions (rule 10): it is only ever checked and printed in game.
       "time_limit_s": 0,                     0: none; else the whole mission fails at 0
       "reward": {"money": 0..1000000},
       "fail": ["vehicle_destroyed", "time_out"],   besides wasted and busted (always)
-      "objectives": [ ... 1..16, in order ... ]
+      "objectives": [ ... 1..16, in order ... ],
+      "briefing": ["..."]                    optional, 0..4 lines the contact says first
     }
 
 Objectives (fixed vocabulary; ``text`` is the line printed when the objective starts):
@@ -45,6 +46,10 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
                  the car waits until the player is within 60 m, then flees along the
                  road network (the game's own wandering driver); pass when the car is
                  wrecked or the driver is dead; fail when it gets escape_m away
+    shop         {"service": "burger_shot" | "barber" | ..., "at": [x, y], "pick": id}
+                 an everyday errand: go into one of the map's shops of that kind (the
+                 build points the blip at the door it made nearest "at"), buy something
+                 there (the money going down inside counts), come back out
     take_over_zone {"at": [x, y], "gang": "ballas" | "vagos", "strength": 5..100,
                   "provokers": 3..6, "provokers_at": [[x, y], ...] (optional, 3..6),
                   "zone": <zone label, optional>}
@@ -63,8 +68,12 @@ Weapons (stock weapon ids and models): fists, bat, knife, pistol, uzi, shotgun.
 Every person or car the script marks red (attackers, provokers, a driver's car) loses
 its marker when it dies, as the stock missions do, and every marker the mission made
 is taken off when it ends, passed or not. A passed mission names the save (the stock
-"last mission passed", shown in the load menu). The start blip's icon follows the
-template (``ICONS``).
+"last mission passed", shown in the load menu). A mission opens with its title in the
+stock mission-title style and the contact's briefing lines, and ends with the stock
+"MISSION PASSED!" and the reward (or "MISSION FAILED!"), the game's own text. The start
+blip's icon is the contact's (``contact_icon``: the stock letter where the name starts
+with one the game has, else the icon of the contact's first mission), or the
+template's (``ICONS``) for a mission without a contact.
 
 Positions are map metres (x east, y north, from the centre); a missing z is filled with
 the ground at build time (``ground``). ``validate_mission`` with ``blockers`` (the map's
@@ -93,11 +102,16 @@ __all__ = [
     "Compiled",
     "ZoneFinder",
     "compile_mission",
+    "contact_icon",
+    "contact_icons",
     "contact_spot",
     "effective_missions",
     "first_number",
     "icon_for",
+    "pass_on_waits",
     "reach_points",
+    "story_order",
+    "swap_in_chain",
     "text_key",
     "validate_mission",
     "zone_finder",
@@ -118,7 +132,21 @@ OBJECTIVES = (
     "defend",
     "chase",
     "take_over_zone",
+    "shop",
 )
+SHOP_ICONS: dict[str, int] = {
+    "burger_shot": 10,
+    "cluckin_bell": 14,
+    "well_stacked_pizza": 29,
+    "barber": 7,
+    "clothes_shop": 45,
+    "tattoo": 39,
+    "ammu_nation": 6,
+}
+"""Shop kinds an errand can send the player to (service ids, ``saearth.build.options``
+shop names), each with its stock radar icon (gta-reversed ``RadarBlipFileNames``): the
+icon of an errand that has no contact."""
+SHOP_SERVICES = tuple(SHOP_ICONS)
 COMPILED_OBJECTIVES = frozenset(OBJECTIVES)
 WEAPONS: dict[str, tuple[int, int | None]] = {
     "fists": (0, None),
@@ -145,6 +173,23 @@ ICONS: dict[str, int] = {
 gang it is fought against (``TAKEOVER_ICONS``); anything else the question mark."""
 TAKEOVER_ICONS = {"ballas": 59, "vagos": 60}
 ICON_OTHER = 37
+CONTACT_LETTERS: dict[str, int] = {
+    "C": 12,  # radar_CatalinaPink, a pink C
+    "D": 24,  # radar_MadDog, a D
+    "R": 34,  # radar_Ryder, an R
+    "S": 38,  # radar_Sweet, a white S
+    "T": 42,  # radar_TorenoRanch, a tan T
+    "W": 46,  # radar_Woozie, a W
+    "Z": 47,  # radar_Zero, a Z
+}
+"""The stock single-letter radar icons (decided by the owner, docs/PLAN.md "Icons for
+missions and contacts"): sprite numbers from gta-reversed ``RadarBlipFileNames``, each
+looked at in the user's own hud.txd (docs/spikes/73). The other letter icons are pairs
+(BS, CJ, CV, MC, OG, TT), a C with a badge (16), a red S (36, the school) and no single
+white T in the sprite table."""
+MAX_BRIEFING = 4
+BRIEFING_MS = 4500
+"""How long each briefing line stays up before the next."""
 ZONE_LABEL = re.compile(r"[A-Z0-9_]{1,7}")
 PLACEHOLDER_ZONE = "SAEZONE"
 PED_TYPE_MISSION1 = 24
@@ -161,6 +206,7 @@ TEMPLATES = (
     "heat",
     "defend",
     "dealing",
+    "errand",
 )
 _ID = re.compile(r"mission:[a-z0-9_]{1,40}")
 _REF = re.compile(r"(story|contact|mission):[A-Za-z0-9_:.\-]{1,80}")
@@ -228,6 +274,13 @@ OP_SET_ZONE_FOR_GANG_WARS_TRAINING = 0x08B3
 OP_SET_SPECIFIC_ZONE_TO_TRIGGER_GANG_WAR = 0x090C
 OP_CLEAR_SPECIFIC_ZONES_TO_TRIGGER_GANG_WAR = 0x090D
 OP_REGISTER_MISSION_PASSED = 0x0318
+OP_GET_AREA_VISIBLE = 0x077E
+OP_STORE_SCORE = 0x010B
+OP_IS_INT_LVAR_GREATER_THAN_INT_LVAR = 0x001D
+BRIEFING_LINE = 40
+"""Text lines of a mission: 0 the title, 1..16 the objectives, 41..44 the briefing,
+60 the new-contact help."""
+INTRO_LINE = 60
 DRIVING_AVOID_CARS = 2
 BLIP_FRIEND = 2  # BLIP_COLOUR_BLUE, the stock friend colour (gta-reversed eBlipColour)
 NOT = 0x8000
@@ -322,6 +375,7 @@ def validate_mission(
         "reward",
         "fail",
         "objectives",
+        "briefing",
     }
     for key in sorted(set(doc) - known):
         problems.append(f"{key}: not a field of a mission (fields: {', '.join(sorted(known))}).")
@@ -370,6 +424,12 @@ def validate_mission(
                 problems.append("unlocks_after: a mission cannot wait for itself.")
             elif a not in missions_known:
                 problems.append(f"unlocks_after: this map has no mission {a}.")
+    briefing = doc.get("briefing", [])
+    if not isinstance(briefing, list) or len(briefing) > MAX_BRIEFING:
+        problems.append(f"briefing: a list of 0 to {MAX_BRIEFING} lines.")
+    else:
+        for j, line in enumerate(briefing, start=1):
+            _text(line, f"briefing line {j}", problems)
     _number(doc.get("time_limit_s", 0), 0, 3600, "time_limit_s", problems)
     reward = doc.get("reward", {})
     if not isinstance(reward, Mapping) or set(reward) - {"money"}:
@@ -393,8 +453,13 @@ def validate_mission(
             continue
         kind = ob["type"]
         _text(ob.get("text"), f"{w} text", problems)
-        if kind in ("go_to", "collect", "deliver", "defend"):
+        if kind in ("go_to", "collect", "deliver", "defend", "shop"):
             _point(ob.get("at"), f"{w} at", half, problems)
+        if kind == "shop":
+            if ob.get("service") not in SHOP_SERVICES:
+                problems.append(f"{w} service: one of {', '.join(SHOP_SERVICES)}.")
+            if ob.get("pick") is not None and not isinstance(ob.get("pick"), str):
+                problems.append(f"{w} pick: the id of the shop's spot, or leave it out.")
         if kind in ("go_to", "deliver"):
             _number(ob.get("radius", 4), 2, 50, f"{w} radius", problems)
             _number(ob.get("wanted", 0), 0, 6, f"{w} wanted", problems)
@@ -537,25 +602,98 @@ def _start_trigger(
     title: str,
     ground: Callable[[float, float], float] | None,
     contacts: Mapping[str, int] | None = None,
+    contact_icons: Mapping[str, int] | None = None,
+    intro_key: str | None = None,
 ) -> m.PlaceTrigger:
     x, y, z = _xyz(doc["start"]["at"], ground)
     after = tuple(sorted(doc.get("unlocks_after", ())))
-    model = (contacts or {}).get(str(doc.get("contact") or ""))
-    sprite = icon_for(doc)
+    cid = str(doc.get("contact") or "")
+    model = (contacts or {}).get(cid)
+    sprite = (contact_icons or {}).get(cid) or icon_for(doc)
     if model is None:
-        return m.PlaceTrigger(title_key=title, x=x, y=y, z=z, after=after, sprite=sprite)
+        return m.PlaceTrigger(
+            title_key=title, x=x, y=y, z=z, after=after, sprite=sprite, intro_key=intro_key
+        )
     heading = float(doc["start"].get("heading", 0.0) or 0.0)
     px, py = contact_spot(x, y, heading)
     pz = float(ground(px, py)) if ground is not None and len(doc["start"]["at"]) < 3 else z
     ped = (round(px, 2), round(py, 2), round(pz, 2), (heading + 270.0) % 360.0)
     return m.PlaceTrigger(
-        title_key=title, x=x, y=y, z=z, after=after, ped_model=int(model), ped=ped, sprite=sprite
+        title_key=title,
+        x=x,
+        y=y,
+        z=z,
+        after=after,
+        ped_model=int(model),
+        ped=ped,
+        sprite=sprite,
+        intro_key=intro_key,
     )
 
 
+def contact_icon(name: object, first: Mapping[str, Any] | None) -> int:
+    """A contact's radar icon: the stock letter where the name starts with one the game
+    has (``CONTACT_LETTERS``), else the icon of the contact's first mission
+    (``icon_for``); the question mark without either."""
+    letter = str(name or "").strip()[:1].upper()
+    if letter in CONTACT_LETTERS:
+        return CONTACT_LETTERS[letter]
+    return icon_for(first) if first is not None else ICON_OTHER
+
+
+def story_order(docs: Mapping[str, Mapping[str, Any]], first: Sequence[str] = ()) -> list[str]:
+    """The missions in the order they can be played: a mission after every mission it
+    waits for; among those ready at the same time, the order of ``first`` (the
+    generated chain), then by number and id. Missions caught in a loop of waits come
+    last, by number."""
+    rank = {k: j for j, k in enumerate(first)}
+
+    def key(k: str) -> tuple[int, int, str]:
+        return (rank.get(k, len(rank)), int(docs[k].get("number", 0) or 0), k)
+
+    waits = {
+        k: {str(a) for a in d.get("unlocks_after", ()) if str(a) in docs and str(a) != k}
+        for k, d in docs.items()
+    }
+    done: list[str] = []
+    seen: set[str] = set()
+    while len(done) < len(docs):
+        ready = [k for k in docs if k not in seen and waits[k] <= seen]
+        if not ready:
+            done += sorted((k for k in docs if k not in seen), key=key)
+            break
+        nxt = min(ready, key=key)
+        done.append(nxt)
+        seen.add(nxt)
+    return done
+
+
+def contact_icons(
+    docs: Mapping[str, Mapping[str, Any]],
+    names: Mapping[str, object],
+    first: Sequence[str] = (),
+) -> dict[str, int]:
+    """Each contact's radar icon (``contact_icon``), the first mission being the
+    contact's earliest in ``story_order``."""
+    out: dict[str, int] = {}
+    for mid in story_order(docs, first):
+        cid = docs[mid].get("contact")
+        if cid and str(cid) not in out:
+            out[str(cid)] = contact_icon(names.get(str(cid)), docs[mid])
+    return out
+
+
 def icon_for(doc: Mapping[str, Any]) -> int:
-    """The stock radar icon of a mission's start blip (``ICONS``)."""
+    """The stock radar icon of a mission by its kind (``ICONS``); an errand shows the
+    icon of its shop."""
     template = str(doc.get("template", "custom"))
+    if template == "errand":
+        services = [
+            str(ob.get("service"))
+            for ob in doc.get("objectives", ())
+            if isinstance(ob, Mapping) and ob.get("type") == "shop"
+        ]
+        return SHOP_ICONS.get(services[0], ICON_OTHER) if services else ICON_OTHER
     if template == "takeover":
         gangs = [
             str(ob.get("gang", "ballas"))
@@ -599,6 +737,48 @@ def effective_missions(
     return out
 
 
+def pass_on_waits(
+    original: Mapping[str, Mapping[str, Any]], kept: set[str] | frozenset[str]
+) -> dict[str, list[str]]:
+    """What each kept mission waits for when some of ``original`` are left out: a
+    mission left out passes its own wait on (to what it waited for), so the chain after
+    it stays whole. Only kept missions whose waits change are returned."""
+
+    def through(mid: str, seen: frozenset[str]) -> list[str]:
+        if mid in kept or mid not in original:
+            return [mid]
+        if mid in seen:
+            return []
+        after = original[mid].get("unlocks_after", ())
+        return [w for a in after for w in through(str(a), seen | {mid})]
+
+    out: dict[str, list[str]] = {}
+    for mid in sorted(kept):
+        if mid not in original:
+            continue
+        after = [str(a) for a in original[mid].get("unlocks_after", ())]
+        if any(a in original and a not in kept for a in after):
+            out[mid] = sorted({w for a in after for w in through(a, frozenset({mid}))})
+    return out
+
+
+def swap_in_chain(docs: Mapping[str, Mapping[str, Any]], a: str, b: str) -> dict[str, list[str]]:
+    """Missions ``a`` and ``b`` trade places in the chain: each takes what the other
+    waited for, and whatever waited for one now waits for the other. Returns the new
+    ``unlocks_after`` of every mission whose waits change."""
+
+    def swap(k: str) -> str:
+        return b if k == a else a if k == b else k
+
+    out: dict[str, list[str]] = {}
+    for mid, doc in docs.items():
+        source = docs[b] if mid == a else docs[a] if mid == b else doc
+        after = sorted({swap(str(x)) for x in source.get("unlocks_after", ())} - {mid})
+        if after != sorted(str(x) for x in doc.get("unlocks_after", ())):
+            out[mid] = after
+    return out
+
+
 class ZoneFinder:
     """The zone label at a point: the smallest zone box holding it (then by id), or
     None, as the game shows zones. ``zones`` are zone-plan boxes (``x1``, ``y1``,
@@ -635,6 +815,9 @@ def compile_mission(
     zone_at: Callable[[float, float], str | None] | None = None,
     war_numbers: Sequence[int] = (),
     contacts: Mapping[str, int] | None = None,
+    contact_icons: Mapping[str, int] | None = None,
+    shop_at: Callable[[str, Any, float, float], tuple[float, float, float] | None] | None = None,
+    intro: str | None = None,
     **refs: Any,
 ) -> Compiled:
     """The mission block for a document (stock shape: ``missions.mission_shell``), our
@@ -644,8 +827,13 @@ def compile_mission(
     the zone label at a point (the build passes the map's zone plan); ``war_numbers`` are
     the map's zone-takeover missions: once one of them is passed, gang wars stay on.
     ``contacts`` maps contact ids to stock ped models: the mission's contact then stands
-    by the start marker while the mission is available. Without ``zone_at`` (a dry run)
-    a takeover's zone label is a placeholder; the build always passes it."""
+    by the start marker while the mission is available; ``contact_icons`` gives each
+    contact's radar icon (``contact_icons``), else the template's. ``shop_at(service,
+    pick, x, y)`` gives the outside of the door the build made for an errand's shop
+    (None: no such door, then the mission is left out with that problem); without it
+    the errand's own point is used. ``intro`` is a help line shown once when the
+    mission's start first appears (a new contact). Without ``zone_at`` (a dry run) a
+    takeover's zone label is a placeholder; the build always passes it."""
     from saearth.scm.minimal import Assembler, Global, Label, Local
 
     problems = validate_mission(doc, half=half, check_refs=check_refs, **refs)
@@ -660,6 +848,24 @@ def compile_mission(
     if problems:
         return Compiled(None, {}, tuple(problems))
     notes_extra: list[str] = []
+    shops: dict[int, tuple[float, float, float]] = {}
+    for k, ob in enumerate(doc["objectives"], start=1):
+        if ob["type"] != "shop" or shop_at is None:
+            continue
+        found_door = shop_at(
+            str(ob["service"]), ob.get("pick"), float(ob["at"][0]), float(ob["at"][1])
+        )
+        if found_door is None:
+            return Compiled(
+                None,
+                {},
+                (
+                    f"objective {k}: this build has no {ob['service']} door near "
+                    f"({float(ob['at'][0]):.0f}, {float(ob['at'][1]):.0f}) (shop switched off "
+                    "or no door for it).",
+                ),
+            )
+        shops[k] = found_door
     labels: dict[int, str] = {}
     zone_boxes: dict[int, tuple[float, float, float, float] | None] = {}
     provokers: dict[int, list[list[float]]] = {}
@@ -701,10 +907,19 @@ def compile_mission(
     number = int(doc["number"])
     title_key = text_key(number, 0)
     text = {title_key: str(doc["title"])}
+    if intro:
+        text[text_key(number, INTRO_LINE)] = str(intro)
     asm = Assembler()
     m.mission_shell(asm, f"SAEM{number:03d}"[:7], number, "body", "cleanup")
     asm.op(OP_REGISTER_MISSION_GIVEN)
     player, actor = Global(8), Global(12)
+    # The contact's lines first, one after the other, as a stock mission opens with
+    # its cutscene; the title is up meanwhile (printed by the launcher).
+    for j, line in enumerate(doc.get("briefing") or (), start=1):
+        bkey = text_key(number, BRIEFING_LINE + j)
+        text[bkey] = str(line)
+        asm.op(OP_PRINT_NOW, bkey, BRIEFING_MS, 1)
+        asm.op(OP_WAIT, BRIEFING_MS)
     timer = Global(m.G_ONSCREEN_TIMER)
     limit = int(doc.get("time_limit_s", 0) or 0)
     fails = set(doc.get("fail", ()))
@@ -1056,6 +1271,32 @@ def compile_mission(
         unmark(peds)
         unload(held_models)
 
+    def _shop(k: int, ob: Mapping[str, Any], loop: str) -> None:
+        """Into a shop (any interior), money spent there, back out. Leaving without
+        buying starts the objective over; the blip stays until it is done (the radar
+        hides it indoors)."""
+        x, y, z = shops.get(k) or _xyz(ob["at"], ground)
+        area, money_in, money_now = new_local(), new_local(), new_local()
+        m.blip_for_coord(asm, x, y, z, blip)
+        asm.label(loop)
+        tick(k)
+        asm.op(OP_GET_AREA_VISIBLE, area)
+        m._if(asm, [(NOT | OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (area, 0))], loop)
+        asm.op(OP_STORE_SCORE, player, money_in)
+        asm.op(OP_PRINT_NOW, m.TEXT_SHOP_BUY, PRINT_MS, 1)
+        asm.label(f"o{k}_in")
+        tick(k)
+        asm.op(OP_GET_AREA_VISIBLE, area)
+        m._if(asm, [(NOT | OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (area, 0))], loop)
+        asm.op(OP_STORE_SCORE, player, money_now)
+        m._if(asm, [(OP_IS_INT_LVAR_GREATER_THAN_INT_LVAR, (money_in, money_now))], f"o{k}_in")
+        asm.op(OP_PRINT_NOW, m.TEXT_SHOP_OUT, PRINT_MS, 1)
+        asm.label(f"o{k}_out")
+        tick(k)
+        asm.op(OP_GET_AREA_VISIBLE, area)
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (area, 0))], f"o{k}_out")
+        m.remove_blip(asm, blip)
+
     for k, ob in enumerate(doc["objectives"], start=1):
         key = text_key(number, k)
         text[key] = str(ob["text"])
@@ -1130,9 +1371,11 @@ def compile_mission(
             asm.label(loop)
             tick(k)
             m._if(asm, [(NOT | OP_IS_WANTED_LEVEL_GREATER, (player, 0))], loop)
+        elif kind == "shop":
+            _shop(k, ob, loop)
         asm.label(done)
     money = int(doc.get("reward", {}).get("money", 0) or 0)
-    m.mission_passed(asm, money)
+    m.story_passed(asm, money)
     # The save is named after the last mission passed, as stock (the load menu shows
     # the title; gta-reversed CSimpleVariablesSaveStructure::Construct).
     asm.op(OP_REGISTER_MISSION_PASSED, title_key)
@@ -1142,7 +1385,7 @@ def compile_mission(
     asm.label("timed_out")
     asm.op(OP_SET_VAR_INT, timer, 0)
     asm.label("failed")
-    m.mission_failed(asm)
+    m.story_failed(asm)
     asm.label("body_end")
     m.mission_body_end(asm)
     asm.label("cleanup")
@@ -1180,7 +1423,15 @@ def compile_mission(
         asm.label("wars_done")
     m.mission_cleanup(asm)
     block = asm.assemble_mission()
-    trigger = _start_trigger(doc, number, title_key, ground, contacts)
+    trigger = _start_trigger(
+        doc,
+        number,
+        title_key,
+        ground,
+        contacts,
+        contact_icons,
+        text_key(number, INTRO_LINE) if intro else None,
+    )
     after_numbers = tuple(sorted((numbers or {}).get(a, -1) for a in trigger.after))
     if any(n < 0 for n in after_numbers):
         return Compiled(None, {}, ("unlocks_after: a mission it waits for is not on the map.",))

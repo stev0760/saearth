@@ -172,6 +172,15 @@ BUTTON_SUBMISSION_MODE3 = 14
 CONTROLLER_MODE_ALT = 3
 TITLE_MS = 6000
 TITLE_STYLE = 5
+"""Side jobs print their title in this style, as the stock job trigger does."""
+STORY_TITLE_STYLE = 2
+"""Our own missions print their title at the bottom right, the style every stock story
+mission's title uses (131 of the user's own main.scm title prints, docs/spikes/73)."""
+STOCK_PASSED = "M_PASS"
+"""The stock "MISSION PASSED!" with the reward under it (the user's own GXT; read,
+never written)."""
+STOCK_PASSED_PLAIN = "M_PASSD"
+STOCK_FAILED = "M_FAIL"
 
 # Our own text (key: text). Keys start with "SAE" and are checked against the user's
 # own GXT at build time, because an FXT entry would override a stock key of the same
@@ -183,6 +192,8 @@ TEXT_TAXI_HELP = "SAETHLP"
 TEXT_NO_SAVE = "SAENOSV"
 TEXT_PASSED = "SAEPASS"
 TEXT_FAILED = "SAEFAIL"
+TEXT_SHOP_BUY = "SAESHP1"
+TEXT_SHOP_OUT = "SAESHP2"
 OUR_TEXT: dict[str, str] = {
     TEXT_FIRE_HELP: "Fire truck: press the sub-mission key to start or stop firefighter jobs.",
     TEXT_COP_HELP: "Police vehicle: press the sub-mission key to start or stop vigilante jobs.",
@@ -191,6 +202,8 @@ OUR_TEXT: dict[str, str] = {
     TEXT_NO_SAVE: "No saving in the middle of a job.",
     TEXT_PASSED: "JOB DONE",
     TEXT_FAILED: "JOB FAILED",
+    TEXT_SHOP_BUY: "Buy something at the counter.",
+    TEXT_SHOP_OUT: "Done. Head back outside.",
 }
 
 # Commands (Sanny Builder library names).
@@ -204,6 +217,7 @@ OP_TERMINATE_THIS_SCRIPT = 0x004E
 OP_GOSUB = 0x0050
 OP_RETURN = 0x0051
 OP_PRINT_BIG = 0x00BA
+OP_PRINT_WITH_NUMBER_BIG = 0x01E3
 OP_IF = 0x00D6
 OP_MISSION_HAS_FINISHED = 0x00D8
 OP_IS_CHAR_IN_MODEL = 0x00DD
@@ -341,6 +355,9 @@ class PlaceTrigger:
     sprite: int = 0
     """The start blip's stock radar icon (0: the plain contact-point blip,
     ``MISSION_BLIP_SPRITE``)."""
+    intro_key: str | None = None
+    """A help line shown once, when the start blip first goes up (a new contact's
+    first mission), or None."""
 
 
 @dataclass(frozen=True)
@@ -591,7 +608,7 @@ class MissionScript:
                 _if(asm, conds[c : c + 8], nxt)
             r = float(p.radius)
             _if(asm, [(OP_LOCATE_CHAR_ON_FOOT_3D, (actor, p.x, p.y, p.z, r, r, 2.0, 1))], nxt)
-            asm.op(OP_PRINT_BIG, p.title_key, TITLE_MS, TITLE_STYLE)
+            asm.op(OP_PRINT_BIG, p.title_key, TITLE_MS, STORY_TITLE_STYLE)
             asm.op(OP_WAIT, 0)
             asm.op(OP_SET_VAR_INT, _g(G_CURRENT), e.number)
             asm.op(OP_SET_VAR_INT, _g(G_LAST), e.number)
@@ -627,6 +644,10 @@ class MissionScript:
             _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (shown, 0))], done)
             asm.op(OP_ADD_SPRITE_BLIP_FOR_CONTACT_POINT, p.x, p.y, p.z, int(p.sprite), handle)
             asm.op(OP_SET_VAR_INT, shown, 1)
+            if p.intro_key:
+                # Once: the shown flag is kept in the save and only goes back to 0
+                # when the mission is passed.
+                asm.op(OP_PRINT_HELP, p.intro_key)
             asm.op(OP_GOTO, _l(done))
             asm.label(down)
             _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (shown, 1))], done)
@@ -771,6 +792,24 @@ def mission_passed(asm: Assembler, reward: int) -> None:
 
 def mission_failed(asm: Assembler) -> None:
     asm.op(OP_PRINT_BIG, TEXT_FAILED, 5000, 1)
+
+
+def story_passed(asm: Assembler, reward: int) -> None:
+    """The end of one of our own story missions, as stock missions end: the stock
+    "MISSION PASSED!" with the reward under it (no reward: the plain one), the passed
+    tune, the money."""
+    if reward:
+        asm.op(OP_PRINT_WITH_NUMBER_BIG, STOCK_PASSED, int(reward), 5000, 1)
+    else:
+        asm.op(OP_PRINT_BIG, STOCK_PASSED_PLAIN, 5000, 1)
+    asm.op(OP_PLAY_MISSION_PASSED_TUNE, 1)
+    if reward:
+        asm.op(OP_ADD_SCORE, _g(8), int(reward))
+
+
+def story_failed(asm: Assembler) -> None:
+    """The stock red "MISSION FAILED!"."""
+    asm.op(OP_PRINT_BIG, STOCK_FAILED, 5000, 1)
 
 
 def show_timer(asm: Assembler, key: str, counting_down: bool = True) -> None:

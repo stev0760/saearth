@@ -229,6 +229,8 @@ class StoryContext:
         places: Any = (),
         start: Any = None,
         chain: Any = (),
+        city: Any = None,
+        shop_doors: Any = None,
     ) -> None:
         self.base = dict(base or {})
         self.zone_plan = zone_plan
@@ -236,12 +238,17 @@ class StoryContext:
         self.places = list(places)
         self.start = start
         self.chain = list(chain)
+        self.city = city
+        """The map's own name (its recipe name) for the opening's {city}."""
+        self.shop_doors = None if shop_doors is None else list(shop_doors)
+        """The build's shop doors (``ShopDoor``): an errand's blip goes to the outside
+        of the door of its shop; None (no shop stage): errands use their own point."""
 
 
-def story_context(map_entry, zone_plan, start, edits):
+def story_context(map_entry, zone_plan, start, edits, shop_doors=None):
     """The generated story, contacts and places of a map entry (none without one)."""
     if map_entry is None:
-        return StoryContext(zone_plan=zone_plan, start=start)
+        return StoryContext(zone_plan=zone_plan, start=start, shop_doors=shop_doors)
     from saearth.api.story import generated_story
     from saearth.generate import story_places as sp
 
@@ -266,6 +273,8 @@ def story_context(map_entry, zone_plan, start, edits):
         places=places,
         start=start,
         chain=story.get("chain", ()),
+        city=map_entry.recipe.name,
+        shop_doors=shop_doors,
     )
 
 
@@ -292,7 +301,45 @@ def _opening(docs, story, compiled_ids):
         )
         contact = c["name"] if c else None
         place = (p.get("name") or p.get("label")) if p else None
-    return opening_boxes(district, contact, place)
+    return opening_boxes(district, contact, place, story.city)
+
+
+SHOP_DOOR_REACH_M = 300.0
+"""An errand's shop: the door made for its spot, else the nearest door of that kind
+of shop this close to its point."""
+
+
+def _shop_finder(doors):
+    """``shop_at(service, pick, x, y)`` over the build's doors (None: no door stage,
+    then the errand's own point stands)."""
+    if doors is None:
+        return None
+
+    def shop_at(service, pick, x, y):
+        same = [d for d in doors if d.service == service]
+        exact = [d for d in same if pick and d.pick_id == pick]
+        near = sorted(
+            (d for d in same if (d.exit_x - x) ** 2 + (d.exit_y - y) ** 2 <= SHOP_DOOR_REACH_M**2),
+            key=lambda d: ((d.exit_x - x) ** 2 + (d.exit_y - y) ** 2, d.pick_id),
+        )
+        found = (exact or near or [None])[0]
+        if found is None:
+            return None
+        return float(found.exit_x), float(found.exit_y), float(found.exit_z)
+
+    return shop_at
+
+
+def _intro(contact, place):
+    """The help line that introduces a contact when their first mission appears."""
+    from saearth.generate import story as gs
+
+    text = str(gs.templates()["briefings"]["contact_help"])
+    blanks = {
+        "contact": (gs.plain_name(contact), "Someone"),
+        "place": (gs.plain_name(place), "their place"),
+    }
+    return gs.fill(text, blanks, gs.MAX_HELP)
 
 
 def story_entries(edits, ground, half: float = 2950.0, story=None):
@@ -303,6 +350,24 @@ def story_entries(edits, ground, half: float = 2950.0, story=None):
     story = story or StoryContext()
     docs = sm.effective_missions(story.base, list(edits))
     numbers = {k: int(v.get("number", 0)) for k, v in docs.items()}
+    chain = [c["id"] for c in story.chain]
+    order = sm.story_order(docs, chain)
+    names = {c["id"]: c.get("name") for c in story.contacts}
+    icons = sm.contact_icons(docs, names, chain)
+    places = {p["id"]: (p.get("name") or p.get("label")) for p in story.places}
+    # A contact is introduced by a help line when their first mission appears, except
+    # the story's first contact (the opening's last box does that).
+    intros = {}
+    seen_contacts = set()
+    for k, mid in enumerate(order):
+        cid = docs[mid].get("contact")
+        if not cid or cid in seen_contacts:
+            continue
+        seen_contacts.add(cid)
+        if k:
+            place = places.get(str((docs[mid].get("start") or {}).get("place") or ""))
+            intros[mid] = _intro(names.get(cid), place)
+    shop_at = _shop_finder(story.shop_doors)
     wars = sorted(
         numbers[k]
         for k, d in docs.items()
@@ -311,13 +376,30 @@ def story_entries(edits, ground, half: float = 2950.0, story=None):
     zones = story.zone_plan.zones if story.zone_plan is not None else ()
     zone_at = sm.zone_finder(zones)
     models = {c["id"]: int(c["model"]) for c in story.contacts}
+
+    def compile_one(doc):
+        return sm.compile_mission(
+            doc, ground=ground, half=half, numbers=numbers, zone_at=zone_at,
+            war_numbers=wars, contacts=models, contact_icons=icons, shop_at=shop_at,
+            intro=intros.get(str(doc["id"])),
+        )  # fmt: skip
+
+    compiled_by = {mid: compile_one(docs[mid]) for mid in sorted(docs)}
+    # A mission left out at build time (an errand whose shop this build has no door
+    # for, say) passes its wait on, so the chain after it stays whole; those missions
+    # are compiled again with their new waits.
+    while True:
+        ok_ids = {k for k, c in compiled_by.items() if c.entry is not None}
+        moved = sm.pass_on_waits(docs, ok_ids)
+        moved = {k: v for k, v in moved.items() if v != docs[k].get("unlocks_after")}
+        if not moved:
+            break
+        for mid, after in moved.items():
+            docs[mid] = {**docs[mid], "unlocks_after": after}
+            compiled_by[mid] = compile_one(docs[mid])
     entries, notes, ok = [], [], set()
     for mid in sorted(docs):
-        doc = docs[mid]
-        compiled = sm.compile_mission(
-            doc, ground=ground, half=half, numbers=numbers, zone_at=zone_at,
-            war_numbers=wars, contacts=models,
-        )  # fmt: skip
+        compiled = compiled_by[mid]
         if compiled.entry is None:
             notes.append(f"missions: {mid} left out: " + " ".join(compiled.problems))
             continue

@@ -57,13 +57,27 @@ WORLD = "world"
 """The cut point before the shops stage."""
 WORLD_CUT_STAGE = "shops"
 
-TAIL_SETTINGS = ("weather", "side_jobs", "pinned_places", "start_money", "weapon_tiers")
+TAIL_SETTINGS = (
+    "weather",
+    "side_jobs",
+    "pinned_places",
+    "start_money",
+    "weapon_tiers",
+    "story",
+)
 """Recipe settings only the stages after the world cut read."""
 HOUSE_SETTING = "safe_houses"
 TAIL_HOUSE_KEYS = ("starter", "saving")
 """Keys of the safe-house setting only the stages after the world cut read; its other
 keys (on or off, garages, each house's garage) shape buildings and stay in the world."""
-TAIL_EDIT_LAYERS = ("pickups", "story_contacts", "gang_zones", "pinned_places", "findings")
+TAIL_EDIT_LAYERS = (
+    "pickups",
+    "story_contacts",
+    "story_missions",
+    "gang_zones",
+    "pinned_places",
+    "findings",
+)
 """Hand-edit layers only the stages after the world cut read."""
 TAIL_OPTIONS = ("side_jobs",)
 """Build options only the stages after the world cut read."""

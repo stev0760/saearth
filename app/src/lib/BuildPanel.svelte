@@ -610,6 +610,9 @@
               ? " Only the script and the small files were made again."
               : ""}
           </p>
+          {#if built.story_note}
+            <p class="note">{built.story_note}</p>
+          {/if}
         {/if}
         <div class="actions">
           <button class="primary" disabled={next.disabled} onclick={doNext}>{next.label}</button>

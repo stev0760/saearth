@@ -6,20 +6,29 @@ names from the map. The generator fills them from the map's story places, contac
 zone boxes with their gang holders, and streets, and returns ordinary mission documents
 (``saearth.scm.storymissions``) with stable ids. Nothing here writes SA files.
 
-Rules, all deterministic for a map (no unseeded randomness, sorted iteration, choices by
-a stable hash of the map id and the mission):
+Rules, all deterministic for a map and its story number (no unseeded randomness,
+sorted iteration, choices by a stable hash of the map id, the story number and the
+mission; story number 0 gives the same choices as before story numbers existed):
 
-- Contacts: the first is the one nearest the new-game start; each next one is the
-  contact farthest from those already taken (spread over the map), up to the size's
-  count; then they are ordered by distance from the start.
-- Missions: each contact gets 1 to 3 (by size) from the templates whose needs its place
-  meets, a template not used yet on the map first, never the same one twice for one
-  contact; the story's very first mission is an opener (delivery or heat) if it can be.
-  A template whose needs the map lacks is skipped and reported.
-- Unlocks: a contact's missions are a line (each waits for the one before), and a
-  contact's first mission waits for the first mission of the contact before it. So
-  one mission per contact is available at a time: one start blip, one contact standing
-  there.
+- Contacts: the first is the one nearest the new-game start (another of the three
+  nearest for a story number other than 0); each next one is the contact farthest from
+  those already taken (spread over the map), up to the size's count; then the rest are
+  ordered by distance from the start.
+- Chains per contact, as the base game paces its story (docs/spikes/73): each contact
+  has a line of missions (the player goes back to the same contact for the next), from
+  the templates whose needs its place meets, a template not used yet on the map first,
+  never the same one twice for one contact; the story's very first mission is an
+  opener (delivery or heat) if it can be. The first contact's chain also has the
+  size's everyday errands (eat, a haircut, clothes, a tattoo) at the map's own shops,
+  between its other missions. A template whose needs the map lacks is skipped and
+  reported.
+- Unlocks: a contact's missions are a line; the next contact's chain opens by the rule
+  in the data file (default: when the contact before has one mission left). So a
+  contact has one mission to give at a time: one icon, one contact standing there.
+- Each contact's first mission opens with a few lines from the contact (the premise
+  for the story's first, said lightly; an introduction for the others).
+- Difficulty rises along the story by the data file's rows (counts, weapons, timers),
+  the same rule on every map.
 - Rewards and time limits come from distances by the rule in the data file.
 - Numbers: free registry numbers from 64 upwards, skipping those of hand-added missions.
 
@@ -42,19 +51,24 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
+    "ERRAND_WORDS",
     "GENERATOR_VERSION",
     "SIZES",
     "StoryInputs",
     "StoryResult",
     "Street",
+    "city_name",
     "generate_story",
     "opening_boxes",
+    "remake_mission",
     "streets_of",
     "templates",
 ]
 
-GENERATOR_VERSION = 2
-"""2: points kept out of buildings, a takeover held to one zone box (docs/spikes/69)."""
+GENERATOR_VERSION = 3
+"""3: chains per contact, errands, briefings, difficulty rows, story numbers
+(docs/spikes/73). 2: points kept out of buildings, a takeover held to one zone box
+(docs/spikes/69)."""
 SIZES = ("short", "medium", "long")
 MAX_LINE = 100
 MAX_HELP = 200
@@ -90,7 +104,19 @@ PROTECT_PEDS = (15, 22, 96, 167)
 THUG_GANGS = ("mafia", "triads", "rifa", "da_nang")
 """Gang slots whose stock members come as attackers and drivers: not Ballas or Vagos,
 so a kill never provokes a gang war outside a takeover."""
-WEAPONS_BY_STEP = ("bat", "pistol", "pistol", "uzi")
+ERRAND_WORDS = {
+    "burger_shot": "the Burger Shot",
+    "cluckin_bell": "the Cluckin' Bell",
+    "well_stacked_pizza": "the pizza place",
+    "barber": "the barber",
+    "clothes_shop": "the clothes shop",
+    "tattoo": "the tattoo parlor",
+    "ammu_nation": "the gun shop",
+}
+"""How an errand names its shop: the stock shop the build puts behind the door (never
+the real business's name from the map data)."""
+ERRAND_REACH_M = 2500.0
+REMAKE_TRIES = 8
 
 
 def _data_dir() -> Path:
@@ -193,6 +219,13 @@ class StoryInputs:
     blockers: Any = None
     """Building footprints (``saearth.generate.story_reach.Blockers``) every point the
     player must reach is kept out of, or None (no check)."""
+    shops: tuple[Mapping[str, Any], ...] = ()
+    """Shops an errand may use: ``service``, ``pick`` (the spot's id), ``x``, ``y``;
+    only kinds the build makes doors for (docs/spikes/73)."""
+    city: str | None = None
+    """The map's own name ("Lock Haven" for "Lock Haven, PA"), or None."""
+    number: int = 0
+    """The story number: the same number always gives the same story."""
 
 
 @dataclass
@@ -418,11 +451,27 @@ def _money(metres: float, step: int, extra: int = 0) -> int:
     return int(math.ceil((raw + extra) * scale / q) * q)
 
 
-def _time(metres: float, speed: float | None = None) -> int:
+def _time(metres: float, speed: float | None = None, row: Mapping[str, Any] | None = None) -> int:
+    """Seconds for a timed leg: road metres at the speed, times the difficulty row's
+    factor, plus its margin (the data file's margin without a row)."""
     r = _rules()
     road = metres * float(r["road_factor"])
-    t = road / float(speed or r["drive_speed_mps"]) + float(r["margin_s"])
+    factor = float(row["time_factor"]) if row else 1.0
+    margin = float(row["margin_s"]) if row else float(r["margin_s"])
+    t = road / float(speed or r["drive_speed_mps"]) * factor + margin
     return int(math.ceil(t / 10.0) * 10)
+
+
+def _rows() -> list[Mapping[str, Any]]:
+    rows: list[Mapping[str, Any]] = templates()["difficulty"]["rows"]
+    return rows
+
+
+def difficulty_row(n: int, planned: int) -> int:
+    """The difficulty row of the n-th mission that is not an errand (0-based) in a
+    story planned to have ``planned`` of them."""
+    rows = len(_rows())
+    return max(0, min(rows - 1, n * rows // max(1, planned)))
 
 
 # ---- road courses --------------------------------------------------------------------
@@ -517,6 +566,12 @@ class _Ctx:
     used_places: set[str] = field(default_factory=set)
     used_zones: set[str] = field(default_factory=set)
     thugs: tuple[int, ...] = ()
+    row: Mapping[str, Any] = field(default_factory=dict)
+    """The difficulty row of the mission being made (``difficulty_row``)."""
+
+    def rule(self, name: str) -> Any:
+        """A number of the difficulty row (the first row's without one)."""
+        return self.row.get(name, _rows()[0][name])
 
     def clear(self, x: float, y: float, clearance: float | None = None) -> bool:
         """No building at or near (x, y) (always, with no footprints given)."""
@@ -573,7 +628,7 @@ def _delivery(
     fills = {**blanks, "place": a.blank(), "place2": b.blank()}
     metres = _dist((home.x, home.y), (a.x, a.y)) + _dist((a.x, a.y), (b.x, b.y))
     return {
-        "time_limit_s": _time(metres),
+        "time_limit_s": _time(metres, row=ctx.row or _rows()[0]),
         "reward": {"money": _money(metres, step)},
         "fail": ["time_out"],
         "objectives": [
@@ -611,7 +666,7 @@ def _heat(
                 "type": "collect",
                 "at": [a.x, a.y],
                 "pickup_model": PICKUP_PACKAGE,
-                "wanted": 2 if step < 3 else 3,
+                "wanted": int(ctx.rule("wanted")),
                 "text": fill(_lines(t, "collect", key), fills),
             },
             {"type": "lose_wanted", "text": fill(_lines(t, "lose_wanted", key), fills)},
@@ -637,8 +692,8 @@ def _chase(
                     "heading": s.heading,
                 },
                 "driver": _pick(ctx.thugs, key, "driver"),
-                "speed": 20 + 2 * min(step, 4),
-                "escape_m": 350,
+                "speed": int(ctx.rule("chase_speed")),
+                "escape_m": int(ctx.rule("escape_m")),
                 "text": fill(_lines(t, "chase", key), blanks),
             },
         ],
@@ -658,12 +713,12 @@ def _defend(
     ob: dict[str, Any] = {
         "type": "defend",
         "at": [a.x, a.y],
-        "seconds": 60 if step < 3 else 90,
+        "seconds": int(ctx.rule("defend_s")),
         "radius": 20,
         "attackers": {
             "model": _pick(ctx.thugs, key, "attacker"),
-            "count": min(6, 3 + step),
-            "weapon": WEAPONS_BY_STEP[min(step, len(WEAPONS_BY_STEP) - 1)],
+            "count": int(ctx.rule("attackers")),
+            "weapon": str(ctx.rule("weapon")),
         },
         "text": fill(_lines(t, "defend", key), fills),
     }
@@ -730,7 +785,7 @@ def _takeover(
         for s in sorted(pts[1:], key=lambda s: (_dist((s.x, s.y), (at.x, at.y)), s.x, s.y)):
             if all(_dist((s.x, s.y), (q.x, q.y)) >= 8.0 for q in group):
                 group.append(s)
-            if len(group) == 4:
+            if len(group) == 6:
                 break
         if len(group) >= 3:
             usable.append((z, at, group))
@@ -749,8 +804,8 @@ def _takeover(
                 "at": [at.x, at.y],
                 "gang": z.gang,
                 "strength": max(5, min(100, z.strength)),
-                "provokers": len(group),
-                "provokers_at": [[q.x, q.y] for q in group],
+                "provokers": len(group[: max(3, int(ctx.rule("provokers")))]),
+                "provokers_at": [[q.x, q.y] for q in group[: max(3, int(ctx.rule("provokers")))]],
                 "text": fill(_lines(t, "take_over_zone", key), fills),
             },
         ],
@@ -795,9 +850,10 @@ def _race(
         )
     to_start = _dist((home.x, home.y), head)
     rules = _rules()
+    row = ctx.row or _rows()[0]
     limit = (
-        _time(to_start)
-        + _time(length / float(rules["road_factor"]), rules["race_speed_mps"])
+        _time(to_start, row=row)
+        + _time(length / float(rules["road_factor"]), rules["race_speed_mps"], row)
         + int(rules["car_margin_s"])
     )
     return {
@@ -831,7 +887,7 @@ def _dealing(
         for s in sorted(set(pts), key=lambda s: (_hash(key, did, s.x, s.y), s.x, s.y)):
             if all(_dist((s.x, s.y), (d.x, d.y)) >= 150.0 for d in drops):
                 drops.append(s)
-            if len(drops) == 4:
+            if len(drops) == max(3, int(ctx.rule("drops"))):
                 break
         if len(drops) >= 3:
             options.append((did, boxes, drops))
@@ -879,16 +935,65 @@ _BUILDERS = {
 }
 
 
+# ---- errands ---------------------------------------------------------------------------
+
+
+def _errand_kinds() -> list[Mapping[str, Any]]:
+    kinds: list[Mapping[str, Any]] = templates()["errands"]["kinds"]
+    return kinds
+
+
+def _errand(
+    ctx: _Ctx, kind: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
+) -> dict[str, Any] | str:
+    """An everyday errand: one of the map's shops of the kind near the contact (the
+    nearest few, one chosen by hash): go in, buy something, come back out."""
+    services = set(kind["services"])
+    near = sorted(
+        (
+            s
+            for s in ctx.inputs.shops
+            if s.get("service") in services
+            and _dist((float(s["x"]), float(s["y"])), (home.x, home.y)) <= ERRAND_REACH_M
+        ),
+        key=lambda s: (
+            _dist((float(s["x"]), float(s["y"])), (home.x, home.y)),
+            str(s.get("pick", "")),
+        ),
+    )[:3]
+    if not near:
+        return f"no {kind['id']} shop the build makes within 2.5 km of the contact"
+    shop = _pick(near, key, "shop")
+    service = str(shop["service"])
+    fills = {**blanks, "place": (ERRAND_WORDS.get(service), "the shop")}
+    metres = _dist((float(shop["x"]), float(shop["y"])), (home.x, home.y))
+    ob: dict[str, Any] = {
+        "type": "shop",
+        "service": service,
+        "at": [round(float(shop["x"]), 1), round(float(shop["y"]), 1)],
+        "text": fill(str(_pick(kind["lines"], key, "line")), fills),
+    }
+    if shop.get("pick"):
+        ob["pick"] = str(shop["pick"])
+    return {"reward": {"money": _money(metres, step)}, "objectives": [ob]}
+
+
 # ---- the chain -----------------------------------------------------------------------
 
 
 def _spread(
-    contacts: list[tuple[Mapping[str, Any], _Spot]], start: tuple[float, float], count: int
+    contacts: list[tuple[Mapping[str, Any], _Spot]],
+    start: tuple[float, float],
+    count: int,
+    first: int = 0,
 ) -> list[tuple[Mapping[str, Any], _Spot]]:
+    """``count`` contacts spread over the map: the ``first``-th nearest the start first
+    (0: the nearest), each next one the farthest from those taken; the first stays
+    first, the rest by distance from the start."""
     if not contacts:
         return []
     left = sorted(contacts, key=lambda c: (_dist((c[1].x, c[1].y), start), str(c[0]["id"])))
-    taken = [left.pop(0)]
+    taken = [left.pop(min(first, len(left) - 1))]
     while left and len(taken) < count:
         best = max(
             left,
@@ -899,8 +1004,8 @@ def _spread(
         )
         left.remove(best)
         taken.append(best)
-    taken.sort(key=lambda c: (_dist((c[1].x, c[1].y), start), str(c[0]["id"])))
-    return taken
+    rest = sorted(taken[1:], key=lambda c: (_dist((c[1].x, c[1].y), start), str(c[0]["id"])))
+    return [taken[0], *rest]
 
 
 def _free_numbers(taken: Iterable[int]) -> Iterable[int]:
@@ -910,14 +1015,44 @@ def _free_numbers(taken: Iterable[int]) -> Iterable[int]:
             yield n
 
 
-def generate_story(
-    inputs: StoryInputs, size: str = "medium", hand_numbers: Iterable[int] = ()
-) -> StoryResult:
-    """The generated chain for a map (see the module docstring)."""
-    if size not in SIZES:
-        raise ValueError(f"size: one of {', '.join(SIZES)}")
-    table = templates()
-    shape = table["sizes"][size]
+def city_name(name: object) -> str | None:
+    """A map's own name for the game text: the recipe name up to its first comma
+    ("Lock Haven" for "Lock Haven, PA"), plain ASCII, or None."""
+    if not isinstance(name, str):
+        return None
+    return plain_name(name.split(",")[0])
+
+
+def _mission_key(inputs: StoryInputs, contact: str, what: str) -> str:
+    """The hash key of a mission: the map, the contact, the template (or errand kind)
+    and, for a story number other than 0, the number."""
+    key = f"{inputs.map_id}|{contact}|{what}"
+    return f"{key}|s{inputs.number}" if inputs.number else key
+
+
+def _briefing(kind: str, blanks: Mapping[str, Any], key: str) -> list[str]:
+    lines = _pick(templates()["briefings"][kind], key, "briefing")
+    return [fill(str(line), blanks) for line in lines]
+
+
+def _ranked(
+    inputs: StoryInputs, contact: str, used: Mapping[str, int], opening: bool
+) -> list[Mapping[str, Any]]:
+    def tie(t: Mapping[str, Any]) -> int:
+        if inputs.number:
+            return _hash(inputs.map_id, contact, t["id"], inputs.number)
+        return _hash(inputs.map_id, contact, t["id"])
+
+    return sorted(
+        templates()["templates"],
+        key=lambda t: (not (opening and t.get("opener")), used.get(t["id"], 0), tie(t)),
+    )
+
+
+def _setup(
+    inputs: StoryInputs,
+) -> tuple[_Ctx, StoryResult, list[tuple[Mapping[str, Any], _Spot]]]:
+    """The context every mission is made in, and the contacts with a usable spot."""
     result = StoryResult()
     grid = _Grid(inputs.streets)
     spots: dict[str, _Spot] = {}
@@ -943,63 +1078,157 @@ def generate_story(
     for c in inputs.contacts:
         if str(c.get("place")) not in spots:
             result.notes.append(f"contact {c['id']}: its place has no usable marker spot")
-    chosen = _spread(with_spot, inputs.start, int(shape["contacts"]))
+    return ctx, result, with_spot
+
+
+def _blanks(
+    ctx: _Ctx, contact: Mapping[str, Any], home: _Spot, prev: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    return {
+        "contact": (plain_name(contact.get("name")), "your contact"),
+        "place": home.blank(),
+        "district": ctx.district(home.x, home.y),
+        "city": (city_name(ctx.inputs.city), "this town"),
+        "prev": (plain_name(prev.get("name")) if prev else None, "a friend"),
+    }
+
+
+def _build(
+    ctx: _Ctx,
+    what: str,
+    home: _Spot,
+    blanks: dict[str, Any],
+    key: str,
+    step: int,
+    avoid: frozenset[str] | set[str] = frozenset(),
+) -> tuple[dict[str, Any], str, str] | str:
+    """One mission's fields by template id or ``errand:<kind>``: (fields, template,
+    title), or the reason it cannot be made."""
+    if what.startswith("errand:"):
+        kind = next((k for k in _errand_kinds() if k["id"] == what[7:]), None)
+        if kind is None:
+            return f"no errand kind {what[7:]}"
+        built = _errand(ctx, kind, home, blanks, key, step)
+        titles, template = kind["titles"], "errand"
+    else:
+        t = next((t for t in templates()["templates"] if t["id"] == what), None)
+        if t is None:
+            return f"no template {what}"
+        built = _BUILDERS[what](ctx, t, home, blanks, key, step)
+        titles, template = t["titles"], str(t["template"])
+    if not isinstance(built, str):
+        built = _reach_objectives(ctx, built)
+    if isinstance(built, str):
+        return built
+    # The title by hash, one the story has not used yet when there is one.
+    ranked = sorted(titles, key=lambda t: (_hash(key, "title", t), t))
+    first = str(_pick(titles, key, "title"))
+    fresh = [t for t in [first, *ranked] if fill(str(t), {}) not in avoid]
+    return built, template, fill(str(fresh[0] if fresh else first), {})
+
+
+def _available_errands(ctx: _Ctx) -> list[str]:
+    services = {str(s.get("service")) for s in ctx.inputs.shops}
+    return [str(k["id"]) for k in _errand_kinds() if services & set(k["services"])]
+
+
+def _slots(per_contact: int, errands: Sequence[str]) -> list[str]:
+    """The first contact's chain: its missions with the errands between them."""
+    out: list[str] = []
+    left = list(errands)
+    for k in range(per_contact):
+        out.append("R")
+        if left and k < per_contact - 1:
+            out.append("errand:" + left.pop(0))
+    return out + ["errand:" + e for e in left]
+
+
+def generate_story(
+    inputs: StoryInputs, size: str = "medium", hand_numbers: Iterable[int] = ()
+) -> StoryResult:
+    """The generated chain for a map (see the module docstring)."""
+    if size not in SIZES:
+        raise ValueError(f"size: one of {', '.join(SIZES)}")
+    table = templates()
+    shape = table["sizes"][size]
+    rows = _rows()
+    ctx, result, with_spot = _setup(inputs)
+    first = _hash(inputs.map_id, "first", inputs.number) % 3 if inputs.number else 0
+    chosen = _spread(with_spot, inputs.start, int(shape["contacts"]), first)
     if not chosen:
         result.notes.append("no contact with a usable place: scan the story places first")
         return result
     ctx.used_places |= {s.id for _, s in chosen}  # contacts' own places last
     numbers = iter(_free_numbers(hand_numbers))
-    order = [t for t in table["templates"]]
+    order = list(table["templates"])
+    per_contact = int(shape["per_contact"])
+    planned = per_contact * len(chosen)
+    opens = str(table["chain"]["next_contact_opens"])
+    errands = _available_errands(ctx)
+    for k in _errand_kinds():
+        if str(k["id"]) not in errands:
+            result.skipped.append(
+                {
+                    "template": "errand",
+                    "contact": "",
+                    "reason": f"{k['id']}: the next build has no {k.get('needs', 'such shop')}",
+                }
+            )
+    errands = errands[: int(shape.get("errands", 0))]
     used_templates: dict[str, int] = {}
-    first_of_prev: str | None = None
-    for contact, home in chosen:
+    titles_used: set[str] = set()
+    regular = 0
+    gate: str | None = None
+    prev_contact: Mapping[str, Any] | None = None
+    full = False
+    for ci, (contact, home) in enumerate(chosen):
+        cid = str(contact["id"])
         cname = plain_name(contact.get("name"))
-        blanks = {
-            "contact": (cname, "your contact"),
-            "place": home.blank(),
-            "district": ctx.district(home.x, home.y),
-        }
-        prev: str | None = None
-        first: str | None = None
-        mine: set[str] = set()
-        opening = not result.missions
-        ranked = sorted(
-            order,
-            key=lambda t: (
-                not (opening and t.get("opener")),
-                used_templates.get(t["id"], 0),
-                _hash(inputs.map_id, contact["id"], t["id"]),
-            ),
-        )
-        for t in ranked:
-            if len(mine) >= int(shape["per_contact"]):
-                break
-            if t["id"] in mine:
-                continue
-            key = f"{inputs.map_id}|{contact['id']}|{t['id']}"
+        blanks = _blanks(ctx, contact, home, prev_contact)
+        slots = _slots(per_contact, errands) if ci == 0 else ["R"] * per_contact
+        mine: list[str] = []
+        kinds: set[str] = set()
+        for slot in slots:
             step = len(result.missions)
-            built = _BUILDERS[t["id"]](ctx, t, home, blanks, key, step)
-            if not isinstance(built, str):
-                built = _reach_objectives(ctx, built)
-            if isinstance(built, str):
-                result.skipped.append(
-                    {"template": t["id"], "contact": str(contact["id"]), "reason": built}
-                )
+            if slot == "R":
+                tried = [
+                    str(t["id"])
+                    for t in _ranked(inputs, cid, used_templates, not result.missions)
+                    if t["id"] not in kinds
+                ]
+                ctx.row = rows[difficulty_row(regular, planned)]
+            else:
+                tried = [slot]
+                ctx.row = rows[0]
+            made: tuple[dict[str, Any], str, str] | None = None
+            what = ""
+            for what in tried:
+                key = _mission_key(inputs, cid, what)
+                got = _build(ctx, what, home, blanks, key, step, titles_used)
+                if isinstance(got, str):
+                    result.skipped.append({"template": what, "contact": cid, "reason": got})
+                    continue
+                made = got
+                break
+            if made is None:
                 continue
             try:
                 number = next(numbers)
             except StopIteration:
                 result.notes.append("the 64 mission numbers are used up")
+                full = True
                 break
-            mid = f"mission:g_{t['id']}_{_hash(key):012x}"
-            after = [prev] if prev else ([first_of_prev] if first_of_prev else [])
-            title = fill(str(_pick(t["titles"], key, "title")), {})
+            built, template, title = made
+            titles_used.add(title)
+            key = _mission_key(inputs, cid, what)
+            mid = f"mission:g_{what.replace('errand:', 'errand_')}_{_hash(key):012x}"
+            after = [mine[-1]] if mine else ([gate] if gate else [])
             doc: dict[str, Any] = {
                 "id": mid,
                 "number": number,
                 "title": title,
-                "template": t["template"],
-                "contact": str(contact["id"]),
+                "template": template,
+                "contact": cid,
                 "start": {"at": [home.x, home.y], "place": home.id, "heading": home.heading},
                 "unlocks_after": after,
                 "time_limit_s": 0,
@@ -1007,41 +1236,186 @@ def generate_story(
                 "fail": [],
                 **built,
             }
+            if not mine:
+                kind_b = "first" if not result.missions else "contact"
+                doc["briefing"] = _briefing(kind_b, blanks, key)
             result.missions[mid] = doc
             result.chain.append(
                 {
                     "id": mid,
                     "number": number,
-                    "template": t["id"],
-                    "contact": str(contact["id"]),
+                    "template": template,
+                    "contact": cid,
                     "contact_name": cname or "",
                     "place": home.id,
                     "place_name": home.blank()[0] or home.blank()[1],
                     "unlocks_after": after,
                 }
             )
-            used_templates[t["id"]] = used_templates.get(t["id"], 0) + 1
-            mine.add(t["id"])
-            if prev is None:
-                first = mid
-            prev = mid
-        if first is not None:
-            first_of_prev = first
+            if slot == "R":
+                used_templates[what] = used_templates.get(what, 0) + 1
+                kinds.add(what)
+                regular += 1
+            mine.append(mid)
+        if mine:
+            if opens == "after_first":
+                gate = mine[0]
+            elif opens == "after_last" or len(mine) < 2:
+                gate = mine[-1]
+            else:
+                gate = mine[-2]
+            prev_contact = contact
+        if full:
+            break
+    # A template tried and then made for the same contact anyway is not a skip.
+    made_for = {(c["contact"], c["template"]) for c in result.chain}
+    seen: set[tuple[str, str, str]] = set()
+    skipped = []
+    for s in result.skipped:
+        mark = (s["template"], s["contact"], s["reason"])
+        if (s["contact"], s["template"]) in made_for or mark in seen:
+            continue
+        seen.add(mark)
+        skipped.append(s)
+    result.skipped = skipped
     names = {t["id"] for t in order}
     for name in sorted(names - set(used_templates)):
         result.notes.append(f"template {name}: not used on this map")
     return result
 
 
+# ---- one mission made again ------------------------------------------------------------
+
+REMAKE_WHAT = ("place", "kind", "contact")
+
+
+def _current_kind(doc: Mapping[str, Any]) -> str:
+    """The template id the generator would make the mission from (``errand:<kind>``
+    for an errand), or its template field."""
+    template = str(doc.get("template", "custom"))
+    if template != "errand":
+        return template
+    services = [
+        str(ob.get("service")) for ob in doc.get("objectives", ()) if ob.get("type") == "shop"
+    ]
+    for k in _errand_kinds():
+        if services and services[0] in k["services"]:
+            return f"errand:{k['id']}"
+    return "errand"
+
+
+def remake_mission(
+    inputs: StoryInputs,
+    docs: Mapping[str, Mapping[str, Any]],
+    order: Sequence[str],
+    mission_id: str,
+    what: str,
+    variant: int,
+    size: str = "medium",
+) -> dict[str, Any] | str:
+    """Make one mission again with another ``place``, ``kind`` or ``contact``: the
+    fields to set on it (template, title, contact, start, objectives, time limit, fail,
+    and its briefing if it had one; its reward and its place in the chain stay), or
+    the reason it cannot be. ``docs`` are the map's missions as they are now, ``order``
+    the play order (``storymissions.story_order``); ``variant`` (from 1) makes each
+    remake of the same mission another one. The same inputs give the same answer."""
+    if what not in REMAKE_WHAT:
+        return f"what: one of {', '.join(REMAKE_WHAT)}"
+    doc = docs.get(mission_id)
+    if doc is None:
+        return f"this map has no mission {mission_id}"
+    current = _current_kind(doc)
+    if current not in _BUILDERS and not current.startswith("errand:"):
+        return f"a {current} mission is not one the generator makes: change it by hand"
+    ctx, _, with_spot = _setup(inputs)
+    by_id = {str(c["id"]): (c, s) for c, s in with_spot}
+    ctx.used_places |= {
+        str((d.get("start") or {}).get("place")) for d in docs.values() if d.get("start")
+    }
+    cur_contact = str(doc.get("contact") or "")
+    regular = [k for k in order if docs[k].get("template") != "errand"]
+    shape = templates()["sizes"].get(size, templates()["sizes"]["medium"])
+    planned = max(len(regular), int(shape["per_contact"]))
+    if current.startswith("errand:"):
+        ctx.row = _rows()[0]
+    else:
+        pos = regular.index(mission_id) if mission_id in regular else 0
+        ctx.row = _rows()[difficulty_row(pos, planned)]
+    step = list(order).index(mission_id) if mission_id in order else len(order)
+    salt = f"remake{variant}"
+    if what == "contact":
+        in_story = {str(d.get("contact")) for d in docs.values()}
+        contacts = sorted(
+            (c for c in by_id if c != cur_contact),
+            key=lambda c: (c in in_story, _hash(inputs.map_id, mission_id, c, salt)),
+        )
+        if not contacts:
+            return "no other contact with a usable place"
+    else:
+        if cur_contact not in by_id:
+            return "the mission's contact has no usable place on this map"
+        contacts = [cur_contact]
+    if what == "kind":
+        has = {
+            _current_kind(d)
+            for k, d in docs.items()
+            if k != mission_id and str(d.get("contact") or "") == cur_contact
+        }
+        options = [str(t["id"]) for t in templates()["templates"]]
+        options += [f"errand:{e}" for e in _available_errands(ctx)]
+        kinds = sorted(
+            (k for k in options if k != current and k not in has),
+            key=lambda k: _hash(inputs.map_id, mission_id, k, salt),
+        )
+    else:
+        kinds = [current]
+    reasons: list[str] = []
+    titles = {str(d.get("title")) for k, d in docs.items() if k != mission_id}
+    for cid in contacts:
+        contact, home = by_id[cid]
+        blanks = _blanks(ctx, contact, home, None)
+        for k in kinds:
+            for v in range(REMAKE_TRIES):
+                key = _mission_key(inputs, cid, k) + f"|v{variant + v}"
+                got = _build(ctx, k, home, blanks, key, step, titles)
+                if isinstance(got, str):
+                    reasons.append(got)
+                    break
+                built, template, title = got
+                if what == "place" and built.get("objectives") == doc.get("objectives"):
+                    continue
+                fields: dict[str, Any] = {
+                    "template": template,
+                    "title": title,
+                    "contact": cid,
+                    "start": {"at": [home.x, home.y], "place": home.id, "heading": home.heading},
+                    "objectives": built["objectives"],
+                    "time_limit_s": int(built.get("time_limit_s", 0)),
+                    "fail": list(built.get("fail", [])),
+                }
+                if doc.get("briefing"):
+                    first = not doc.get("unlocks_after")
+                    fields["briefing"] = _briefing("first" if first else "contact", blanks, key)
+                return fields
+    why = reasons[0] if reasons else "every other choice gives the same mission"
+    return f"no other {what} could be found for this mission ({why})"
+
+
 def opening_boxes(
-    district: str | None, contact: str | None, place: str | None
+    district: str | None,
+    contact: str | None,
+    place: str | None,
+    city: str | None = None,
 ) -> tuple[tuple[str, str], ...]:
-    """The opening's help boxes (key, text), blanks filled; a box whose blank the map
-    cannot fill is left out (``data/story/opening.json``)."""
+    """The opening's help boxes (key, text), blanks filled; a blank the map cannot fill
+    takes the data file's fallback word, and a box whose blank has none is left out
+    (``data/story/opening.json``)."""
+    fallback = _opening().get("fallbacks", {})
     fills = {
-        "district": (plain_name(district), "a town nobody warned you about"),
-        "contact": (plain_name(contact), ""),
-        "place": (plain_name(place), ""),
+        "district": (plain_name(district), str(fallback.get("district", ""))),
+        "contact": (plain_name(contact), str(fallback.get("contact", ""))),
+        "place": (plain_name(place), str(fallback.get("place", ""))),
+        "city": (city_name(city), str(fallback.get("city", ""))),
     }
     out = []
     for box in _opening()["boxes"]:

@@ -364,6 +364,8 @@ export interface BuildResult {
   findings: FindingCounts;
   /** "scripts": the stored world of the last build was used. */
   rebuilt?: "scripts" | "full";
+  /** Missions were switched on and the map had none: the story the build made, in words. */
+  story_note?: string;
 }
 
 export interface LastRun {

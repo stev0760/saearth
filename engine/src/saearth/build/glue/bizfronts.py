@@ -27,6 +27,7 @@ class BusinessPlan:
         self.fuel = []  # FuelSite
         self.fuel_failed = []
         self.fuel_findings = []  # docs/spikes/75: stations not fully built, with why
+        self.fuel_sign_missing = {}  # docs/spikes/75: station ID -> why it has no pole sign
         self.note = ""
         self.texture_note = ""
         self.front_note = ""
@@ -608,6 +609,7 @@ def plan_fuel(
     )
     plan.fuel_rule = canopy
     sign_note = "signs: no forecourts"
+    plan.fuel_sign_missing = {}
     if forecourts and on_carriage is not None:
         from saearth.build.glue import fuelglue
 
@@ -631,8 +633,8 @@ def plan_fuel(
 
 def fuel_summary(plan, sites, picks, standins, canopy):
     """The fuel note, and ``plan.fuel_findings``: one line per station that is not
-    built with a canopy and pumps (pumps alone, or nothing), naming why
-    (docs/spikes/75: nothing is dropped silently)."""
+    built with a canopy, pumps and a pole sign (pumps alone, no sign, or nothing),
+    naming why (docs/spikes/75: nothing is dropped silently)."""
     from saearth.build.glue import fuelglue
 
     picked = {p.id for p, _r, _d in plan.resolved if getattr(p, "origin", "") != "mapped"}
@@ -658,6 +660,10 @@ def fuel_summary(plan, sites, picks, standins, canopy):
             )
     for pid, why in plan.fuel_failed:
         findings.append(f"fuel station {pid}: not built ({why})")
+    for x in sites:
+        if getattr(x, "sign", None) is None:
+            why = getattr(plan, "fuel_sign_missing", {}).get(x.pick_id, "no forecourt")
+            findings.append(f"fuel station {x.pick_id}: built without a pole sign ({why})")
     # Stations the business stage could not place at all (no door, no building).
     in_plan = {p.id for p, _r, _d in plan.resolved}
     for pid, why in plan.failed:

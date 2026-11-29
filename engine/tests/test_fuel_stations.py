@@ -228,7 +228,7 @@ def test_sign_stands_beside_the_driveway_off_the_road() -> None:
     x, y, h = spot
     assert abs(x) >= 10.0 + 1.0 + 4.0 - 1e-9  # beside the pad, never in the entrance
     assert 6.0 + 1.5 <= y <= 15.0  # behind the sidewalk, by the road
-    assert h == pytest.approx(180.0)  # its long side along the road (model y out to it)
+    assert h == pytest.approx(270.0)  # its faces (model x) to the street (-y)
     # Nowhere free: no sign.
     assert (
         sign_spot(
@@ -236,3 +236,136 @@ def test_sign_stands_beside_the_driveway_off_the_road() -> None:
         )
         is None
     )
+
+
+def _two_atomic_sign(tmp: Any) -> bytes:
+    from rwfury import (
+        BinMeshPLG,
+        BinMeshSplit,
+        Dff,
+        DffAtomic,
+        DffFrame,
+        DffGeometry,
+        DffMaterial,
+        MorphTarget,
+    )
+
+    def quad(z0: float, tex: str) -> DffGeometry:
+        v = [(-1.0, 0.0, z0), (1.0, 0.0, z0), (1.0, 0.0, z0 + 1.0), (-1.0, 0.0, z0 + 1.0)]
+        n = [(0.0, -1.0, 0.0)] * 4
+        tris = [(0, 1, 2, 0), (0, 2, 3, 0)]
+        return DffGeometry(
+            flags=0x76,
+            num_uv_sets=1,
+            vertices=v,
+            normals=n,
+            triangles=tris,
+            texcoord_sets=[[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]],
+            vertex_colors=[(255, 255, 255, 255)] * 4,
+            materials=[DffMaterial(color=(255, 255, 255, 255), texture_name=tex)],
+            bounding_sphere=(0.0, 0.0, z0 + 0.5, 1.5),
+            morph_targets=[MorphTarget((0.0, 0.0, z0 + 0.5, 1.5), v, n)],
+            bin_mesh=BinMeshPLG(0, [BinMeshSplit(0, [0, 1, 2, 0, 2, 3])]),
+        )
+
+    d = Dff()
+    d.rw_version = 0x1803FFFF
+    d.frames = [
+        DffFrame(name="", parent=-1),
+        DffFrame(name="pole", parent=0),
+        DffFrame(name="board", position=(0.0, 0.0, 5.0), parent=1),
+    ]
+    d.geometries = [quad(0.0, "board_tex"), quad(-4.0, "pole_tex")]
+    d.atomics = [DffAtomic(2, 0, 5), DffAtomic(1, 1, 5)]
+    d.lights = []
+    d.uv_animations = []
+    d.collision = None
+    path = tmp / "two.dff"
+    d.to_file(str(path))
+    return bytes(path.read_bytes())
+
+
+def test_the_pole_sign_is_written_as_one_atomic(tmp_path: Any) -> None:
+    # The game draws one atomic of an object: the stock sign's two (pole, board above
+    # on a child frame) become one (docs/spikes/75). Write, read back, compare.
+    from rwfury import Dff
+
+    from saearth.build.glue.fuelglue import one_atomic_sign
+
+    raw = _two_atomic_sign(tmp_path)
+    one_atomic_sign(raw, tmp_path / "pole.dff", keep_top=False)
+    d = Dff.from_file(str(tmp_path / "pole.dff"))
+    assert len(d.atomics) == 1 and len(d.geometries) == 1
+    assert [m.texture_name for m in d.geometries[0].materials] == ["pole_tex"]
+    one_atomic_sign(raw, tmp_path / "both.dff", keep_top=True)
+    d = Dff.from_file(str(tmp_path / "both.dff"))
+    (g,) = d.geometries
+    assert len(d.atomics) == 1 and [m.texture_name for m in g.materials] == [
+        "pole_tex",
+        "board_tex",
+    ]
+    assert len(g.vertices) == 8 and len(g.triangles) == 4
+    # The board keeps its place above the pole (its frame's offset), material 1.
+    assert max(v[2] for v in g.vertices) == pytest.approx(6.0)
+    assert sorted({t[3] for t in g.triangles}) == [0, 1]
+    assert g.bin_mesh is not None and sum(len(s.indices) for s in g.bin_mesh.splits) == 12
+
+
+def test_the_pole_alone_loses_the_boards_collision() -> None:
+    # The named sign is the pole alone: the sphere of the logo board above it goes, the
+    # bounds shrink to what is left; the stock look keeps it all.
+    from rwfury import ColBounds, ColBox, ColModel, ColSphere, ColSurface
+
+    from saearth.build.glue.fuelglue import trim_collision
+
+    surf = ColSurface(material=0, flag=0, brightness=0, light=0)
+
+    def entry() -> Any:
+        m = ColModel(name="sign")
+        m.bounds = ColBounds(
+            center=(0.0, 0.0, 2.0), radius=8.0, min=(-4.0, -1.5, -5.0), max=(4.0, 1.5, 9.0)
+        )
+        m.boxes = [ColBox(min=(-0.5, -1.4, -5.0), max=(0.5, 1.4, 3.0), surface=surf)]
+        m.spheres = [
+            ColSphere(center=(0.0, 0.0, 3.4), radius=1.5, surface=surf),
+            ColSphere(center=(0.0, 0.0, 6.1), radius=1.5, surface=surf),
+        ]
+        return m
+
+    pole = trim_collision(entry(), 4.9)
+    assert [s.center[2] for s in pole.spheres] == [3.4]
+    assert pole.bounds.max[2] == pytest.approx(4.9)
+    assert pole.bounds.min[0] == pytest.approx(-1.5) and pole.bounds.max[0] == pytest.approx(1.5)
+    whole = trim_collision(entry(), 8.94)
+    assert len(whole.spheres) == 2 and whole.bounds.max[2] == pytest.approx(9.0)
+
+
+def test_every_station_without_its_full_kit_is_a_finding() -> None:
+    # Nothing dropped silently (docs/spikes/75): no canopy, no sign, not built at all.
+    from types import SimpleNamespace
+
+    from saearth.build.glue.bizfronts import fuel_summary
+
+    def site(pid: str, model: str | None, sign: tuple[str, float, float, float] | None) -> Any:
+        return SimpleNamespace(
+            pick_id=pid, standin=None, mapped=None, model=model, pumps=[1, 2], sign=sign
+        )
+
+    sites = [
+        site("fuel_station/a", "canopy", ("pole", 0.0, 0.0, 0.0)),
+        site("fuel_station/b", None, ("pole", 9.0, 0.0, 0.0)),
+        site("fuel_station/c", "canopy", None),
+    ]
+    plan = SimpleNamespace(
+        resolved=[],
+        failed=[],
+        fuel_failed=[("fuel_station/d", "no paved forecourt to stand on")],
+        fuel_sign_missing={"fuel_station/c": "no free spot by the road"},
+    )
+    canopy = SimpleNamespace(model="canopy", pumps="pump")
+    fuel_summary(plan, sites, [], {}, canopy)  # type: ignore[no-untyped-call]
+    found = "\n".join(plan.fuel_findings)
+    assert "fuel_station/a" not in found
+    assert "fuel_station/b: no room for a canopy" in found
+    assert "fuel_station/c: built without a pole sign (no free spot by the road)" in found
+    assert "fuel_station/d: not built (no paved forecourt to stand on)" in found

@@ -401,6 +401,19 @@ To do:
 - Gang districts: settled by the owner, no change to the rule. Ballas holding most of
   the town is right: CJ is Grove Street, so the story is Grove taking the city back
   and bringing peace. The opening and the mission lines should say so (item above).
+- Fuel stations look like fuel stations (owner, after playing six maps: "Fuel stations
+  don't look like fuel stations and are often missing gas pumps"; later: "gas stations
+  look nothing like gas stations and i think it's fixable", "We should put the business
+  name for the station on a tall sign with invented fuel prices" and "There is prior art
+  for this in the game so maybe we can borrow that"). Done, spike 75
+  (`docs/spikes/75-fuel-stations.md`): every mapped station, picked or not, gets a
+  canopy (mapped, the stock stand-in, or a stock one on its forecourt), pumps in the
+  stock game's own arrangement on the canopy's islands, a shopfront and a stock pole
+  sign by the road with the station's name and invented prices (or the stock sign as it
+  is: build switch `fuel_sign_names`). Seen in game on Lock Haven: 6 of 7 stations
+  built, 4 with a sign, the rest named findings. The owner picks the default sign look
+  (pictures in the spike). A possible later idea of his, not planned (he said himself
+  it may be too much): real fuel prices from a data source at build time.
 
 ## Story structure, the way the base game paces it (owner, 2026-11-28)
 

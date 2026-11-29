@@ -12,9 +12,13 @@ can borrow that."
 
 ## Where this stands (running note)
 
-- Done: baseline in game (section 1), the cause (section 2), the stock survey (section 3).
-- In work: the rule in code.
-- Not started: the private build, the after pictures, the sign.
+- Done: baseline in game (section 1), the cause (section 2), the stock survey (section 3),
+  the rule in code with the pole sign (section 4, commit cf89d4c, sign fixes in the
+  commit of section 5), the private Lock Haven build and the after pictures of every
+  station with both sign looks (section 5).
+- Open, the owner's to decide: which sign look is the default (section 5).
+- Not done: Pittsburgh in game (the owner's order: no tests on Pittsburgh); its numbers
+  in section 4 are from its candidate layer and build log only.
 
 ## 1. Baseline in game (Lock Haven, the owner's installed build)
 
@@ -91,3 +95,113 @@ Findings (model names only):
   price panel (`ws_xenon_3`: "Regular", "Plus", "Premium" with three digits and a
   9/10 figure, "Self serve", "Cash or credit"). That is the prior art for the sign the
   owner asked for.
+
+## 4. The rule (engine, commit cf89d4c)
+
+One rule with fallbacks, all from data; nothing names a map or a station.
+
+- **Every mapped station** (`generate/fuel_stations.group_stations`, `build/glue/fuelglue.py`):
+  the real matches of the `fuel_station` scan, joined into one station when they share a
+  building or stand within 40 m (the existing "fuel pick beside its shop" distance). A
+  station holding a pick is that pick and keeps its service as before; any other
+  station goes through the business, forecourt and fuel stages as a pick-like record
+  (origin `mapped`), never through doors, restarts or radar icons. Lock Haven: 8
+  candidates, 7 stations (5 picks, 2 not); Pittsburgh: 31 candidates, 26 stations (8
+  picks, 18 not).
+- **Canopy, in order:** the mapped roof on posts; else the stock canopy that the
+  stand-in stage put in its place (adopted, no longer a reason to drop the station);
+  else the stock canopy (`cw2_garagecanopy`, else `cw_tscanopy01`) on the forecourt
+  where it fits; else the pumps alone on the pad, which is a named finding.
+- **Pumps, the stock arrangement:** under a stock canopy the pumps stand where the
+  stock game puts them under that model, read from the stock placements of the
+  user's install at build time (`fuelglue.stock_layouts`, `canopy ... stock_pumps=`):
+  `cw2_garagecanopy` 4 pumps at its corners, `cw_tscanopy01` 2, `cw_tscanopy` and
+  `desn_tscanopy` 4, `desn2_tscanopy` 7, `des_garwcanopy` 4. Heights too: the stock
+  truck-stop canopies carry raised islands about 0.3 m high, and the pumps now stand on
+  them (before they stood at ground level, in the island). Under a mapped roof the row
+  takes as many pumps as the roof's length holds at the stock spacing of 6 m with a car
+  lane at each end, 2 to 8.
+- **The shop:** the `fuel` front kind is now a shopfront kind, so the station's building
+  gets a shopfront even where its own wall set has none. Non-pick stations get their
+  front like picks (a building shared with another service's pick keeps that pick's
+  front: station 6 stays a 24/7 with the forecourt beside it).
+- **The pole sign** (`generate/fuel_signs.py`, `fuelglue.plan_signs`, `write_signs`):
+  one stock pole sign (`vgegassgn01_lvs`, the first of `signs=` in the catalogue) per
+  station with a forecourt, by the road edge, beside the pad and the driveway, off the
+  carriageway, sidewalks, walks and footprints, at least 6 m from another sign. Two
+  looks, a build switch `fuel_sign_names` (on by default):
+  - on: a copy of the stock model with its own texture dictionary: the stock textures
+    with the brand face and the top board painted over with the station's name from the
+    map data ("Gas" where it has none) and the price panel's rows drawn again with
+    invented prices (a hash of the map and the station: regular 3.04 to 3.34, plus 0.20
+    and 0.40, shown as the stock panel does: three figures and a 9 tenth, no currency
+    sign; `fuelsign` line). One model id per station, while ids last up to 19,999; then
+    the stock sign.
+  - off: the stock sign as it is, with its fictional stock brand and prices.
+
+  The stock sign file holds two atomics, the pole (brand face and price panel, facing
+  along the model x axis) and a big logo board above it on a child frame (facing along
+  model y); the game draws only one atomic of an object, so the first build showed the
+  board alone, floating. The writer now makes one atomic (`fuelglue.one_atomic_sign`):
+  the stock look merges the board into the pole (as the stock game shows it: the board
+  faces along the road, the prices face the street); the named look is the pole alone
+  with the name on its brand face, and its collision loses the board's sphere
+  (`trim_collision`). The sign is turned so its faces look at the street. A station built
+  without a sign is a finding too (`built without a pole sign (why)`).
+- **Nothing dropped silently:** every station not built with a canopy and pumps is a
+  `fuel` stage note in the findings, with the reason.
+- **Keep-outs:** the sign joins the pads, canopies and pumps as a keep-out for props,
+  trees and parked cars.
+
+## 5. After, in game (Lock Haven, private build)
+
+What was run: one private Lock Haven build (`local/spikes/m75/lib`, output
+`8aae60b5...`) from the committed code of that hour plus this spike's files only (a
+clean git worktree; the shared tree held another agent's half-done kit change that
+stopped the first attempt). Installed in the work copy, then two unattended runs with
+the baseline cameras plus two cameras per pole sign (`local/spikes/m75/after3.shots.txt`):
+`local/shots/m75-after3` (named signs), then the same build with the four sign models
+swapped for the stock look (`local/spikes/m75/stock_swap.py`, which writes what the
+build writes with `fuel_sign_names` off), `local/shots/m75-after3-stock`. The switch-off
+path itself was not built. Afterwards the owner's build (`dee81d94...`) was installed
+and activated again.
+
+| # | Station | Before (section 1) | After, seen in game | Findings |
+|---|---|---|---|---|
+| 0 | `gers:08be0bc6` | garage canopy, 2 pumps, house | garage canopy with 4 pumps at its corners, named pole sign by the road beside the pad | none |
+| 1 | `osm:way/1391250848` + `gers:3f1ba9f5` | mapped roof, 2 pumps, grass | 6 pumps in a row under the mapped roof, named pole sign by the road | none |
+| 2 | `gers:731a6aaf` | truck-stop canopy, 2 pumps | the same canopy, 2 pumps on its island; no sign | built without a pole sign (no free spot by the road: pad and driveway take the frontage) |
+| 3 | `osm:node/1769087785` | two mapped roofs, no pumps | 5 pumps under the larger roof (the other roof stays empty); no sign | built without a pole sign (no forecourt) |
+| 4 | `osm:way/637896324` | nothing | nothing (unchanged) | not built (no paved forecourt to stand on) |
+| 5 | `osm:way/638256273` | truck-stop canopy, 2 pumps | the same, plus a named pole sign by the road | none |
+| 6 | `osm:way/669878660` | 24/7 front only | garage canopy with 4 pumps and a named pole sign beside the 24/7 front | none |
+
+So 6 of 7 stations now have a canopy and pumps (before: 4 with pumps), 4 have a pole
+sign, and the 3 that fall short are named findings. Pumps: 23 (before 8).
+
+Seen in game: the named sign reads at road distance: the station's name from the map
+data in red on white at the top, "Self serve / Cash or credit", then Regular, Plus and
+Premium with three-figure prices and a small tenth. The stock look shows the stock
+fictional brand with the big X logo board on top, which faces along the road (as in the
+stock game), so from across the street it is seen edge-on. No floating board, no sign
+in a carriageway, sidewalk or forecourt in any picture. The pumps stand on the islands
+of the stock truck-stop canopies.
+
+Comparison pictures for the owner (the same station, the same camera):
+`local/shots/m75-after3/fuel5_road.png` (named) and
+`local/shots/m75-after3-stock/fuel5_road.png` (stock); close up:
+`sign_sae_fsign1_a.png` in both folders.
+
+What the rule adds on Lock Haven (IPL placements of the owner's build against this one):
+canopies 3 to 4, pumps 8 to 23 (15 `petrolpumpnew`, 8 `washgaspump`), pole signs 0 to
+4: 20 more placements in all. Model ids: 4 more (one per named sign; the stock look
+needs 1 in all). Texture dictionaries: 4 more, about 134 KB each (with the stock look:
+none, it uses the stock one).
+
+Still short (findings, not fixed here): station 3's second mapped roof stands empty;
+station 4 gets nothing because a building stands between its front and the street;
+station 2 has no room for a sign. The shops of stations 0 and 3 still read as houses
+with a shop window.
+
+The owner decides: the default sign look. Both work in game; the build switch is
+`fuel_sign_names` (on: the station's name and invented prices; off: the stock sign).

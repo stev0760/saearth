@@ -206,7 +206,8 @@ def plan_signs(plan, sites, forecourts, buildings, cat, on_carriage, keep):
         return list(sites), "signs: no stock pole sign in the catalogue"
     name, rec = model
     b = rec["col"]["bbox"]
-    size = (float(b[3]) - float(b[0]), float(b[4]) - float(b[1]))
+    # Along the road edge its model y side, out to the street its model x side.
+    size = (float(b[4]) - float(b[1]), float(b[3]) - float(b[0]))
     prints = _Footprints(list(buildings))
     courts = {f.pick_id: f for f in forecourts}
     placed = []
@@ -239,6 +240,7 @@ def plan_signs(plan, sites, forecourts, buildings, cat, on_carriage, keep):
             continue
         placed.append(spot)
         out.append(dataclasses.replace(s, sign=(name, *spot)))
+    plan.fuel_sign_missing = dict(missing)
     note = f"signs: {len(placed)} {name}; without a sign {missing}"
     return out, note
 
@@ -358,8 +360,8 @@ def write_signs(plan, cat, install, models, col, first_id, ground, datum, map_ke
         entry = next(m for m in archive.models if m.name.lower() == model.lower())
         entry.model_id = 0
         entry.name = mname
-        col.models.append(entry)
-        (models / f"{mname}.dff").write_bytes(dff)
+        top = one_atomic_sign(dff, models / f"{mname}.dff", keep_top=mname == rec["name"])
+        col.models.append(trim_collision(entry, top))
         ide.append(f"{next_id}, {mname}, {txd}, {dist:g}, {flags}")
         next_id += 1
         return next_id - 1
@@ -388,3 +390,136 @@ def write_signs(plan, cat, install, models, col, first_id, ground, datum, map_ke
         + (f"; {fell_back} stock for want of model ids" if fell_back else "")
     )
     return ide, insts, note
+
+
+def one_atomic_sign(dff: bytes, path, keep_top: bool) -> float:
+    """Write the stock pole sign as a model with one atomic (``path``). The stock sign
+    file holds two atomics, the pole with its brand face and price panel, and a big
+    logo board above it on a child frame; the game draws only one atomic of an object
+    (seen in game, docs/spikes/75: the logo board alone, floating). ``keep_top``: the
+    logo board is merged into the pole's geometry (the stock look); else the pole alone
+    (the station's name and prices on the pole). From the user's own install, written
+    into the build folder only (rule 1). Returns the top of the written model (its
+    highest vertex, model z)."""
+    import dataclasses
+
+    from rwfury import Dff
+
+    d = Dff.from_bytes(dff)
+    by_frame = {a.frame_index: a for a in d.atomics}
+    # The pole: the atomic on the frame whose parent is the root frame.
+    pole_atomic = next(a for a in d.atomics if d.frames[a.frame_index].parent == 0)
+    pole = d.geometries[pole_atomic.geometry_index]
+    if keep_top:
+        for fi, a in sorted(by_frame.items()):
+            if a is pole_atomic:
+                continue
+            g = d.geometries[a.geometry_index]
+            ox, oy, oz = d.frames[fi].position
+            base = len(pole.vertices)
+            mats = len(pole.materials)
+            verts = [(x + ox, y + oy, z + oz) for x, y, z in g.vertices]
+            pole = dataclasses.replace(
+                pole,
+                vertices=list(pole.vertices) + verts,
+                normals=list(pole.normals) + list(g.normals)
+                if pole.normals and g.normals
+                else list(pole.normals),
+                vertex_colors=list(pole.vertex_colors) + list(g.vertex_colors)
+                if pole.vertex_colors and g.vertex_colors
+                else list(pole.vertex_colors),
+                texcoord_sets=[
+                    list(a0) + list(b0)
+                    for a0, b0 in zip(pole.texcoord_sets, g.texcoord_sets, strict=False)
+                ],
+                triangles=list(pole.triangles)
+                + [_shift_tri(t, base, mats, len(g.materials)) for t in g.triangles],
+                materials=list(pole.materials) + list(g.materials),
+                night_colors=None,
+            )
+            pole = dataclasses.replace(pole, bin_mesh=_tri_list(pole.triangles))
+        xs = [v for v in pole.vertices]
+        cx = sum(v[0] for v in xs) / len(xs)
+        cy = sum(v[1] for v in xs) / len(xs)
+        cz = sum(v[2] for v in xs) / len(xs)
+        r = max(((v[0] - cx) ** 2 + (v[1] - cy) ** 2 + (v[2] - cz) ** 2) ** 0.5 for v in xs)
+        pole = dataclasses.replace(pole, bounding_sphere=(cx, cy, cz, r))
+        if pole.morph_targets:
+            mt = pole.morph_targets[0]
+            pole = dataclasses.replace(
+                pole,
+                morph_targets=[
+                    dataclasses.replace(
+                        mt,
+                        bounding_sphere=(cx, cy, cz, r),
+                        vertices=list(pole.vertices),
+                        normals=list(pole.normals),
+                    )
+                ],
+            )
+    out = Dff()
+    out.rw_version = d.rw_version
+    out.frames = [dataclasses.replace(d.frames[0])]
+    out.frames.append(dataclasses.replace(d.frames[pole_atomic.frame_index], parent=0))
+    out.geometries = [pole]
+    out.atomics = [dataclasses.replace(pole_atomic, frame_index=1, geometry_index=0)]
+    out.lights = []
+    out.uv_animations = list(getattr(d, "uv_animations", []) or [])
+    out.collision = getattr(d, "collision", None)
+    out.to_file(str(path))
+    return max(float(v[2]) for v in pole.vertices)
+
+
+def trim_collision(entry, top: float):
+    """The stock sign's collision entry cut to a model whose top is at ``top``: spheres
+    centred above it dropped (the pole alone has no logo board to collide with), the
+    bounds fitted to the boxes and spheres left. The stock look keeps it all."""
+    import dataclasses
+
+    spheres = [s for s in entry.spheres if float(s.center[2]) <= top]
+    if len(spheres) == len(entry.spheres):
+        return entry
+    lo = [float(v) for v in entry.bounds.min]
+    hi = [float(v) for v in entry.bounds.max]
+    hi[2] = max(
+        [float(b.max[2]) for b in entry.boxes]
+        + [float(s.center[2]) + float(s.radius) for s in spheres]
+        + [top]
+    )
+    xy = [(float(b.min[0]), float(b.max[0]), float(b.min[1]), float(b.max[1])) for b in entry.boxes]
+    xy += [
+        (
+            float(s.center[0]) - float(s.radius),
+            float(s.center[0]) + float(s.radius),
+            float(s.center[1]) - float(s.radius),
+            float(s.center[1]) + float(s.radius),
+        )
+        for s in spheres
+    ]
+    if xy:
+        lo[0], hi[0] = min(v[0] for v in xy), max(v[1] for v in xy)
+        lo[1], hi[1] = min(v[2] for v in xy), max(v[3] for v in xy)
+    centre = tuple((a + b) / 2.0 for a, b in zip(lo, hi, strict=True))
+    radius = 0.5 * sum((b - a) ** 2 for a, b in zip(lo, hi, strict=True)) ** 0.5
+    entry.spheres = spheres
+    entry.bounds = dataclasses.replace(
+        entry.bounds, center=centre, radius=radius, min=tuple(lo), max=tuple(hi)
+    )
+    return entry
+
+
+def _shift_tri(t, base, mats, nmats):
+    """A triangle (v1, v2, v3, material) of an appended geometry: vertex indices moved
+    by ``base``, its material by ``mats``."""
+    a, b, c, m = t
+    return (a + base, b + base, c + base, m + mats)
+
+
+def _tri_list(triangles):
+    """A triangle-list bin mesh, one split per material, in material order."""
+    from rwfury import BinMeshPLG, BinMeshSplit
+
+    splits = {}
+    for a, b, c, m in triangles:
+        splits.setdefault(m, []).extend((a, b, c))
+    return BinMeshPLG(flags=0, splits=[BinMeshSplit(m, splits[m]) for m in sorted(splits)])

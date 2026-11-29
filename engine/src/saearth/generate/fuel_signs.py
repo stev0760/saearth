@@ -130,18 +130,21 @@ def sign_spot(
     ``origin``, ``out``: the forecourt's front point and its unit direction to the
     street; ``road_s``: the distance to the carriageway straight out; ``pad_half``,
     ``drive_half``: half the widths of the pad and the driveway; ``size``: the sign's
-    (width along its face, depth) in metres; ``blocked``: true where the sign may not
-    stand (walks, sidewalks, footprints, the pad and driveway themselves).
+    footprint (along its model y axis, along its model x axis) in metres; ``blocked``:
+    true where the sign may not stand (walks, sidewalks, footprints, the pad and
+    driveway themselves).
 
-    The sign faces the street (its width along the road edge) and stands beside the
-    pad: at ``SIGN_BACK_M`` back from the road edge, then further along the edge; the
-    right side first, then the left, at each step."""
+    The stock pole sign's faces look along its model x axis: it is turned so that x
+    points to the street (its faces to the road, its y side along the road edge; seen
+    in game, docs/spikes/75). It stands beside the pad: at ``SIGN_BACK_M`` back from the
+    road edge, then further along the edge; the right side first, then the left, at
+    each step."""
     o = np.asarray(origin, dtype=np.float64)
     u = np.asarray(out, dtype=np.float64)
     t = np.array([-u[1], u[0]])
     w, d = size
     side0 = max(pad_half, drive_half) + SIGN_GAP_M + w / 2.0
-    heading = (math.degrees(math.atan2(u[1], u[0])) - 90.0) % 360.0
+    heading = math.degrees(math.atan2(u[1], u[0])) % 360.0
     for back in SIGN_BACK_M:
         s = road_s - back
         if s < d / 2.0:

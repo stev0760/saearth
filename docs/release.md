@@ -77,8 +77,12 @@ the project's settings in the environment:
   (97 tools).
 - The app starts, starts its engine, shows the first-run Setup screen and finds the
   game folder; closing the app stops the engine.
-- A full build of the Lock Haven test map with the frozen engine (see the changelog
-  entry of the version for the result).
+- A full build of the Lock Haven test map by the frozen engine, missions, gangs and side
+  jobs switched on (they are copied from the game's own script at build time): it
+  finished in 1,092 seconds, the same as the engine run from source (1,084 to 1,095),
+  with 3,205 files. Its output was not compared byte for byte with a source build.
+- `BUILDING.md` followed to the letter in a fresh clone with a clean environment:
+  setup 69 seconds, `package` 5 minutes 22 seconds, and the zip passed its smoke test.
 
 Not proven:
 

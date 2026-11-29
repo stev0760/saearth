@@ -297,23 +297,44 @@ Hard to keep track of where one is in the story, for two reasons:
   chain, and change its title, reward and time limit.
 
 
-Letter icons for contacts. Decided by the owner (2026-11-28): the tool draws its own letter icons, made the way
-the stock game's are ("just copy what the stock game does"): the same size, a letter in
-the same plain style, so they sit beside the stock icons without standing out. Today
-every mission start is the same plain marker (`MISSION_BLIP_SPRITE = 0` in
-`scm/missions.py`). How to do it, to work out when it is built:
+Icons for missions and contacts. The owner first chose letter icons drawn by the tool,
+then (same night) preferred generic stock icons for now, with letters only where there
+is no other option, and asked for a look at what the game has before settling. Not
+settled; the proposal below is for him to accept or change. Today every mission start
+is the same plain marker (`MISSION_BLIP_SPRITE = 0` in `scm/missions.py`).
 
-- Draw the letters at build time with the font the name boards already use; no game
-  art is copied into the repository (rule 1). One icon per contact, by the first letter
-  of the contact's name; two contacts with the same letter get the letter in two colors.
-- Getting them onto the radar: the radar icons live in one of the game's texture files.
-  Either the map carries its own copy of that file, made from the user's own at build
-  time with icons the map does not use replaced by the letters, or the plugin loads
-  extra icons. The first needs no plugin work; check it against the game's fixed list
-  of icon numbers before choosing.
-- The icon shows at the contact's place while that contact has a mission to give, as
-  the stock contacts' icons do.
+What the game has (looked at, 2026-11-28: the 62 radar icons of the stock icon file,
+read from the owner's game copy and viewed):
 
+- Pictures that fit a kind of mission: a truck; a dollar sign; a checkered flag and a
+  trophy; a red flag (the stock "enemy attack"); a car (the impound icon); a pistol; a
+  police badge shape; a fire; little men in five gang colors, purple among them; a
+  question mark; a heart; a wrench; a spray can.
+- Letters, drawn for the stock characters: R, S (white), S (red), T (white), T (tan),
+  W, Z, C (pink), C (with a blue mark), D, N (the north marker), and the pairs BS, CJ,
+  CV, MC, OG, TT. So a single stock letter exists for names starting C, D, R, S, T, W
+  and Z only.
+
+Proposal, by kind of mission, stock icons only, no new art:
+
+| Mission kind | Stock icon |
+|---|---|
+| Timed delivery | truck |
+| Dealing run | dollar sign |
+| Street race | checkered flag |
+| Chase | car |
+| Collect and lose the heat | pistol |
+| Defend | red flag |
+| Take over a district | the little man in the color of the gang that holds it |
+| Anything else, hand-written missions | question mark |
+
+Contacts, when chains per contact are built: the stock letter where the contact's name
+starts with one of C, D, R, S, T, W, Z; otherwise the icon of the contact's first
+mission kind. Drawing new letters stays the later option if this is not enough.
+
+To check before building: the pause map's legend names each icon with the stock game's
+word for it, which may read oddly for a new use (the text can be replaced per map);
+and that none of the chosen icons has behavior of its own in the game.
 
 ## Dense city test: what a real city does to the engine (owner, 2026-11-28)
 

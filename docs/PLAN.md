@@ -170,6 +170,14 @@ To do:
   every map. A city start should be a city room (an apartment or a hotel-style room),
   not a country house. Choose the room set by the kind of place the house stands in
   (the building class and street kind the generator already has), in every preset.
+- A map built with missions switched on but no story made (owner, dense city test: a
+  114-minute build came out with side jobs and gang districts and no missions, because
+  the box was ticked and "Make a story" was never pressed; the app said nothing). The
+  build must not let this pass silently. Wanted: when missions are switched on and the
+  map has no story, the build makes one itself (medium length) and says so; and the
+  build panel shows, before the build starts, what the build will contain: how many
+  missions, which side jobs, gangs or not. Until builds are fast this mistake costs a
+  whole build, so it comes before polish.
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;

@@ -233,6 +233,56 @@ work. Not fixes yet. To record once it is built and played:
   what raising it would take (plugin limit, smarter merging, level of detail), and what
   cannot be raised on this engine.
 
+### The build half (read from the build log and timings, 2026-11-28; not yet played)
+
+The build finished and stayed inside every hard limit of the game. Nothing overflowed;
+what gave way were the tool's own budgets, which thinned the street furniture hard.
+
+Time: 114 minutes on one core, 5.7 GB of memory at the peak. Buildings 32 min (28%),
+banks 25 min (22%), streetscape 18 min (16%), writing files 9 min, tiles 9 min. Banks
+were 7% on the last dense test map and are 22% here: steep ground with roads on it.
+
+| What | In the data | Built | Limit or budget | Note |
+|---|---|---|---|---|
+| Buildings | 28,714 | 26,638 | - | 2,076 dropped (7%), each a finding |
+| Building placements | 11,397 | 11,397 | 12,400 of the game's 13,000 | 88% of the pool; not thinned |
+| Dummy objects | 4,170 | 4,170 | 4,850 of 5,000 (plugin; stock 2,500) | 83% |
+| World-cell pointer nodes | about 81,200 | - | 140,000 (plugin; stock 70,000) | over stock, needs the plugin |
+| Largest collision tile | 55,502 vertices | - | 65,535 | 85%, the closest hard limit |
+| Water | 7 bodies | 225 quads, 771 corners | 301 quads, 1,021 corners | fits; two rivers did not exhaust it |
+| Zones | 379 boxes wanted | 243 | 350 | grid coarsened from finer to 150 m to fit |
+| Street props | about 20,800 | 7,000 | 7,000 (tool budget) | lamps 5,376 to 1,118; trees 12,238 to 4,449; bins 905 to 55; hydrants 631 to 45 |
+| Yard and lot kit | about 6,900 | 3,828 | per-kind caps | poles 3,940 to 1,500; fences capped at 20,000 m |
+| Name boards | 6,798 candidates | 380 | map cap | 6,298 left out by the cap alone |
+| Parked vehicles | about 9,200 spots | 450 | 450 (tool budget) | car parks 8,954 to 305 |
+| All-way stops | 803 candidates | 380 control signs | control cap | 309 left out by the cap |
+
+Roads and ground: 39,535 road pieces; grading moved ground by up to 42 m; 985 grade
+separations built, 32 short of headroom; 98 crossings the build could not resolve (its
+only high-severity road finding); 757 outdoor stairs, the tallest 60 m with 374 steps.
+Findings: 8,438 in all (buildings dropped 2,076, rough road 1,529, building on a road
+943, steps at junctions 674).
+
+Buildings were dressed with the small-town preset: heights came from a rule for 87% of
+them and from mapped heights or levels for 8%. There is no downtown or tower class, so
+the skyline is the thing most likely to look wrong.
+
+What this says, before the play test:
+
+1. A real city fits the game's hard limits with the plugin's raised pools. The first
+   things to give are the tool's own budgets for small objects, not the engine.
+2. The budgets were sized for towns. At city scale they remove four in five street
+   lamps and nearly all bins, hydrants and parked cars, and 94% of name boards. Whether
+   they can be raised depends on what the game's pools and frame rate allow, which the
+   play test and a benchmark have to answer.
+3. Hard limits to watch as maps grow: collision vertices per tile (85%), building
+   placements (88%), dummy objects (83%), zone boxes (already coarsened).
+4. Build time and memory are the practical wall: nearly two hours, and the banks stage
+   scales badly with steep ground. This belongs to the build speed job below.
+5. A big-city look (towers, a downtown class) is missing from the presets.
+
+Still to add: the game half (does it load, the runtime log, frame rate, his reports).
+
 ## Candidate: landmark remodels with a 3D program beside the tool (owner's idea, 2026-11-28)
 
 Not scheduled; to be designed with the owner. His idea: for major remodels an assistant

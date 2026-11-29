@@ -308,7 +308,44 @@ What this says, before the play test:
    scales badly with steep ground. This belongs to the build speed job below.
 5. A big-city look (towers, a downtown class) is missing from the presets.
 
-Still to add: the game half (does it load, the runtime log, frame rate, his reports).
+### The game half (owner's play and his reports 146 to 163, 2026-11-28)
+
+It loads and plays. The owner: possibly the most impressive open world he has seen in a
+game, absurd detail for this engine; and a lot of issues, mostly how the generator
+copes with steep grades and the tangled street and highway layout. Navigation is a
+nightmare and the overlapping highways are badly broken. His view: rules alone may not
+get a city like this right; it may need an assistant going in to hand edit, and nobody
+has made a city this detailed without people doing it by hand. Frame rate not measured.
+
+What the report pictures show (positions are in `saearth-reports.txt` in the game copy):
+
+- Highways and ramps (149 to 154): concrete barriers run across the carriageway where
+  roads split and merge; a road ends at a huge concrete wall with traffic queued
+  against it (153); a barrier down the middle traps cars on both sides (154).
+- Stacked roads (147, 152, 160, 161, 163): under and between decks the ground is
+  thrown up into mounds that reach the deck above, with large concrete wedges and
+  shards where retaining walls and abutments meet; a parking-garage spiral came out as
+  loose stacked decks.
+- Road against rail (146, 162): a street ends on a track bed at a wall; another runs
+  straight into a rail embankment where the real road passes under it.
+- A very long building stands across a highway (159).
+- Riverside (148): boat-yard props broken up on the gravel bank.
+- Street lamps on highway bridges stand at about half height (owner): they look set
+  from the ground under the deck, not from the deck.
+- Downtown from the air (155 to 158): the towers are there and the scale reads as a
+  city; they are plain brick and grey blocks with one flat look.
+
+What follows for the work, as proposals for the owner, not decided:
+
+1. Some of this is rule work that helps every city: barriers and walls must never
+   cross a carriageway; lamps on a deck stand on the deck; a road that meets a rail
+   embankment gets its underpass; ground between stacked decks is not thrown up.
+2. Interchanges and stacked roads are where rules run out. This is the case for
+   assistant hand edits: the tools need to work at the level of a junction (set which
+   road is above which and at what height, remove a ramp, flatten the ground in an
+   outline), which they do not today.
+3. Each round of fixing needs a look at the result; with a two-hour build that is not
+   workable. Fast rebuilds of the touched tiles come first for this kind of work.
 
 ## Candidate: landmark remodels with a 3D program beside the tool (owner's idea, 2026-11-28)
 

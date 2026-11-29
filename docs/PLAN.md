@@ -297,6 +297,24 @@ Hard to keep track of where one is in the story, for two reasons:
   chain, and change its title, reward and time limit.
 
 
+Letter icons for contacts. Decided by the owner (2026-11-28): the tool draws its own letter icons, made the way
+the stock game's are ("just copy what the stock game does"): the same size, a letter in
+the same plain style, so they sit beside the stock icons without standing out. Today
+every mission start is the same plain marker (`MISSION_BLIP_SPRITE = 0` in
+`scm/missions.py`). How to do it, to work out when it is built:
+
+- Draw the letters at build time with the font the name boards already use; no game
+  art is copied into the repository (rule 1). One icon per contact, by the first letter
+  of the contact's name; two contacts with the same letter get the letter in two colors.
+- Getting them onto the radar: the radar icons live in one of the game's texture files.
+  Either the map carries its own copy of that file, made from the user's own at build
+  time with icons the map does not use replaced by the letters, or the plugin loads
+  extra icons. The first needs no plugin work; check it against the game's fixed list
+  of icon numbers before choosing.
+- The icon shows at the contact's place while that contact has a mission to give, as
+  the stock contacts' icons do.
+
+
 ## Dense city test: what a real city does to the engine (owner, 2026-11-28)
 
 One of the owner's goals is to push the limits of the engine. He built the first truly

@@ -86,6 +86,12 @@ export interface MarkerEdit {
   target_arg?: string;
   /** The function that renames the marker, when it has a name of its own. */
   rename?: string;
+  /** Safe houses: make this the starter, remove it, bring a removed one back, and
+   *  switch its garage (each takes `target` as `house`, restore as `spot_id`). */
+  starter?: string;
+  remove?: string;
+  restore?: string;
+  garage?: string;
   turn: boolean;
 }
 
@@ -519,6 +525,17 @@ export interface SafeHouse {
   starter: boolean;
   /** Chosen by the user as the starter for the next build. */
   starter_wanted?: boolean;
+  /** The room and the kind of place it follows: "City room", "Town house",
+   *  "Country house" (empty before the house is built). */
+  room?: string | null;
+  place?: string | null;
+  place_words?: string;
+  place_reason?: string;
+  /** Made by the last build; made by the next one (false: removed by hand). */
+  in_last_build?: boolean;
+  in_next_build?: boolean;
+  /** Added by hand on a building of the map. */
+  user_added?: boolean;
   district: string | null;
   position: [number, number] | null;
   garage: {
@@ -542,4 +559,6 @@ export interface SafeHouses {
   pad_warning: string;
   /** The pick id of the house chosen as the starter, or null: the nearest one. */
   starter_choice?: string | null;
+  /** What a change to the houses means: it takes the next build, a new game. */
+  next_build?: string;
 }

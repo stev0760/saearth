@@ -9,6 +9,10 @@
   // on the map (add_service_spot / add_pickup_spot). "Pin this spot" pins the user's
   // own teleport spot (add_pinned_place, named, with an optional facing turned by the
   // same rotate handle); the pins have their own layer and list (rename, move, remove).
+  // Safe houses are a layer of their own (on by default, the starter marked apart, a
+  // short price and garage tag beside each); "Add a safe house" takes the next click on
+  // a building (add_safe_house), and a selected house can be made the starter, removed
+  // or brought back (set_starter_house, remove_safe_house, clear_service_choice).
   // The UI writes no files. Headings are game headings: 0 faces north, counter-clockwise (poi_doors).
   // The map is drawn on a canvas (lib/mapcanvas.ts): the picture when zoomed out, the
   // vector shapes (get_map_shapes, loaded per 500 m tile) when zoomed in.
@@ -127,6 +131,14 @@
   let renameCheck = $state<PinNameCheck | null>(null);
   let pinInput = $state<HTMLInputElement | null>(null);
   let pinMarkers = $derived(layers.find((l) => l.id === PIN_LAYER)?.markers ?? []);
+
+  // Safe houses: "add" waits for a click on a building of the map.
+  const HOUSE_LAYER = "safe_houses";
+  const NEXT_BUILD =
+    "Takes effect when the map is built again. The new build starts from a new game: " +
+    "saves of the current build cannot be loaded into it.";
+  let houseMode = $state(false);
+  let houseMarkers = $derived(layers.find((l) => l.id === HOUSE_LAYER)?.markers ?? []);
 
   let allMarkers = $derived(layers.flatMap((layer) => layer.markers));
   let selected = $derived(allMarkers.find((m) => m.id === selectedId) ?? null);
@@ -393,6 +405,13 @@
   }
 
   function onPanEnd(event: PointerEvent) {
+    if (pan && !pan.moved && houseMode && viewport) {
+      const rect = viewport.getBoundingClientRect();
+      const [x, y] = toWorld(event.clientX - rect.left, event.clientY - rect.top);
+      pan = null;
+      addHouse(x, y);
+      return;
+    }
     if (pan && !pan.moved && pinMode && viewport) {
       const rect = viewport.getBoundingClientRect();
       const [x, y] = toWorld(event.clientX - rect.left, event.clientY - rect.top);
@@ -626,7 +645,98 @@
     }
   }
 
+  // --- safe houses -----------------------------------------------------------------
+  function startHouse() {
+    placing = false;
+    pinMode = null;
+    pendingPin = null;
+    houseMode = !houseMode;
+    if (houseMode) {
+      visible[HOUSE_LAYER] = true;
+      viewport?.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  async function addHouse(x: number, y: number) {
+    houseMode = false;
+    busy = true;
+    error = null;
+    try {
+      const out = await engine.call<{ pick_id: string }>("add_safe_house", {
+        map_id: mapId,
+        x: Math.round(x * 100) / 100,
+        y: Math.round(y * 100) / 100,
+      });
+      await refreshMarkers();
+      visible[HOUSE_LAYER] = true;
+      selectedId = `house:${out.pick_id}`;
+    } catch (e) {
+      error = e;
+    } finally {
+      busy = false;
+    }
+  }
+
+  const houseCall = (fn: string | undefined, args: Record<string, unknown>) =>
+    act(() => engine.call(fn ?? "", { map_id: mapId, ...args }));
+  const makeStarter = (m: MapMarker) => houseCall(m.edit?.starter, { house: m.edit?.target });
+  const toolStarter = (m: MapMarker) => houseCall(m.edit?.starter, { house: "" });
+  const removeHouse = (m: MapMarker) => houseCall(m.edit?.remove, { house: m.edit?.target });
+  const restoreHouse = (m: MapMarker) =>
+    houseCall(m.edit?.restore, { spot_id: m.edit?.target });
+  const setGarage = (m: MapMarker, on: boolean) =>
+    houseCall(m.edit?.garage, { house: m.edit?.target, garage: on });
+
+  const isHouse = (marker: MapMarker) => marker.layer === HOUSE_LAYER;
+  type HouseData = {
+    price?: number | null;
+    starter?: boolean;
+    starter_wanted?: boolean;
+    in_last_build?: boolean;
+    in_next_build?: boolean;
+    user_added?: boolean;
+    place_words?: string;
+    place_reason?: string;
+    room?: string | null;
+    size?: string | null;
+    garage?: {
+      kind?: string;
+      words?: string;
+      reason?: string;
+      built?: boolean;
+      built_on?: boolean;
+      wanted?: boolean;
+      changes_next_build?: boolean;
+      pad_warning?: string;
+    };
+  };
+  const houseOf = (marker: MapMarker) => marker.data as HouseData;
+
+  /** The short tag beside a house on the map: its price (or that it is the free
+   *  starter) and what kind of garage it has. */
+  function houseTag(marker: MapMarker): string {
+    const h = houseOf(marker);
+    if (!h.in_next_build) return "removed";
+    const price =
+      marker.kind === "starter_house"
+        ? "Starter"
+        : typeof h.price === "number"
+          ? `$${Math.round(h.price / 1000)}k`
+          : "new";
+    if (!h.in_last_build) return price;
+    const g = h.garage ?? {};
+    const garage = !g.built
+      ? "no garage"
+      : g.kind === "pad"
+        ? "open pad"
+        : g.kind === "tagged" || g.kind === "outbuilding"
+          ? "garage"
+          : "garage";
+    return `${price}, ${garage}`;
+  }
+
   function startPin() {
+    houseMode = false;
     placing = false;
     pendingPin = null;
     pinName = "";
@@ -739,7 +849,7 @@
 
   <div
     class="viewport"
-    class:placing={placing || pinMode !== null}
+    class:placing={placing || pinMode !== null || houseMode}
     bind:this={viewport}
     bind:clientWidth={width}
     bind:clientHeight={height}
@@ -782,8 +892,16 @@
       {#each listed as marker (marker.id)}
         {@const [x, y] = position(marker)}
         {@const [sx, sy] = toScreen(x, y)}
+        {#if isHouse(marker)}
+          <span
+            class="house-tag"
+            class:starter={marker.kind === "starter_house"}
+            style:left="{sx + 12}px"
+            style:top="{sy - 8}px">{houseTag(marker)}</span
+          >
+        {/if}
         <button
-          class="marker {marker.layer} {family(marker)} state-{marker.state}"
+          class="marker {marker.layer} {family(marker)} kind-{marker.kind} state-{marker.state}"
           class:selected={marker.id === selectedId}
           class:movable={marker.movable && marker.id === selectedId}
           style:left="{sx}px"
@@ -893,7 +1011,28 @@
             <dt>Heading</dt>
             <dd>{selected.heading_deg} deg</dd>
           {/if}
-          {#if isService(selected)}
+          {#if isHouse(selected)}
+            {@const h = houseOf(selected)}
+            {#if typeof h.price === "number" && !h.starter}
+              <dt>Price</dt>
+              <dd>${h.price.toLocaleString("en-US")}</dd>
+            {/if}
+            {#if h.place_words}
+              <dt>Room</dt>
+              <dd>
+                {h.place_words}{#if h.place_reason}<span class="hint small">
+                    ({h.place_reason})</span
+                  >{/if}
+              </dd>
+            {/if}
+            <dt>Garage</dt>
+            <dd>
+              {h.garage?.words ?? ""}
+              {#if h.garage?.reason && h.garage?.kind !== "tagged" && h.garage?.kind !== "outbuilding"}
+                <span class="hint small">{h.garage.reason}</span>
+              {/if}
+            </dd>
+          {:else if isService(selected)}
             <dt>Service</dt>
             <dd>{text(selected.data.service_label)}</dd>
             <dt>Match</dt>
@@ -1029,6 +1168,39 @@
             arriving (optional; snaps to 15 degrees, Shift turns freely). In game the teleport keys
             (F7 next, F6 previous) reach it after the next build.
           </p>
+        {:else if isHouse(selected) && selected.edit}
+          {@const house = selected}
+          {@const h = houseOf(selected)}
+          {#if h.garage?.pad_warning}
+            <p class="hint small problem">{h.garage.pad_warning}</p>
+          {/if}
+          <div class="actions">
+            {#if h.in_next_build}
+              {#if house.kind !== "starter_house"}
+                <button class="primary" disabled={busy} onclick={() => makeStarter(house)}>
+                  Make this the starter
+                </button>
+              {:else if h.starter_wanted}
+                <button disabled={busy} onclick={() => toolStarter(house)}>
+                  Let the tool choose the starter
+                </button>
+              {/if}
+              {#if h.garage?.built || h.garage?.built_on === false}
+                <button disabled={busy} onclick={() => setGarage(house, !h.garage?.wanted)}>
+                  {h.garage?.wanted ? "No garage here" : "Garage back on"}
+                </button>
+              {/if}
+              <button disabled={busy} onclick={() => removeHouse(house)}>
+                {h.user_added ? "Remove this house" : "Not a safe house"}
+              </button>
+            {:else if !h.user_added}
+              <button disabled={busy} onclick={() => restoreHouse(house)}>Bring it back</button>
+            {/if}
+          </div>
+          <p class="hint small">
+            The starter is the house you own and wake up at in a new game. Drag the marker
+            onto another building to move the house. {NEXT_BUILD}
+          </p>
         {:else if editable(selected)}
           <div class="actions">
             {#if selected.data.origin !== "added"}
@@ -1053,12 +1225,47 @@
             <p class="hint small">
               Drag the marker to move this spot{#if turnable(selected)}; drag the round
                 handle to turn it (snaps to 15 degrees and to the street; hold Shift to turn
-                freely){/if}.
+                freely){/if}. {NEXT_BUILD}
             </p>
           {/if}
         {/if}
       </section>
     {/if}
+
+    <section class="houses">
+      <h3>Safe houses</h3>
+      <p class="hint small">
+        Houses the player can buy, save in and keep cars at. The starter (green) is owned
+        from the start.
+      </p>
+      <button class:primary={!houseMode} disabled={busy} onclick={startHouse}>
+        {houseMode ? "Cancel" : "Add a safe house"}
+      </button>
+      {#if houseMode}
+        <p class="hint small">Click the building that should be a safe house.</p>
+      {/if}
+      {#if houseMarkers.length > 0}
+        <ul class="pin-list">
+          {#each houseMarkers as house (house.id)}
+            <li>
+              <button
+                class="row"
+                class:selected={house.id === selectedId}
+                onclick={() => focus(house)}
+              >
+                <span class="swatch safe_houses kind-{house.kind}"></span>
+                <span class="row-label">{house.label}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="hint small">
+          {layers.find((l) => l.id === HOUSE_LAYER)?.note || "No safe houses yet."}
+        </p>
+      {/if}
+      <p class="hint small">{NEXT_BUILD}</p>
+    </section>
 
     <section class="pins">
       <h3>Pinned places</h3>
@@ -1446,6 +1653,40 @@
   }
   .pinned_places {
     background: #7ee081;
+  }
+  /* Safe houses: a house shape in gold, the starter in green, above other markers. */
+  .safe_houses {
+    background: #ffb020;
+  }
+  .safe_houses.kind-starter_house {
+    background: #3fd27a;
+  }
+  .marker.safe_houses {
+    z-index: 2;
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
+    border-radius: 3px 3px 2px 2px;
+    clip-path: polygon(50% 0, 100% 45%, 100% 100%, 0 100%, 0 45%);
+  }
+  .marker.safe_houses.selected {
+    width: 26px;
+    height: 26px;
+    margin: -13px 0 0 -13px;
+  }
+  .house-tag {
+    position: absolute;
+    z-index: 2;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgb(0 0 0 / 0.65);
+    color: #ffd27a;
+    font-size: 11px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .house-tag.starter {
+    color: #8ff0b4;
   }
   .marker.pinned_places {
     z-index: 1;

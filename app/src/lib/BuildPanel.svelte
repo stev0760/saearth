@@ -574,6 +574,8 @@
                 check.rebuild.estimate_s,
               )}. {check.rebuild.why.join(" ")}
             {/if}
+            <strong>The new build starts from a new game: saves of the current build cannot be
+              loaded into it.</strong>
           </p>
         {/if}
         {#if hasBuild && !status.current && status.outdated_because?.length}
@@ -793,9 +795,21 @@
                 {#each houses.houses as h (h.pick_id)}
                   <tr>
                     <td>
-                      {h.name ?? `${h.size ?? ""} house`}{h.starter ? " (starter)" : ""}
+                      {h.name ?? (h.size ? `${h.size} house` : "House")}{h.starter
+                        ? " (starter)"
+                        : ""}
                       {#if h.price}<span class="sub">${h.price.toLocaleString("en-US")}</span>{/if}
-                      {#if h.starter_wanted && !h.starter}
+                      {#if h.place_words}<span class="sub">{h.place_words}</span>{/if}
+                      {#if h.in_next_build === false}
+                        <span class="sub">Left out at the next build.</span>
+                      {:else if h.in_last_build === false}
+                        <span class="sub"
+                          >{h.user_added ? "Added by you" : "New"}: made at the next build.</span
+                        >
+                      {/if}
+                      {#if h.in_next_build === false}
+                        <!-- removed: nothing to choose -->
+                      {:else if h.starter_wanted && !h.starter}
                         <span class="sub">Starter from the next build.</span>
                       {:else if !h.starter && !h.starter_wanted}
                         <button
@@ -831,7 +845,10 @@
               </tbody>
             </table>
             <p class="sub">
-              Untick a garage to leave it out; it takes effect when the map is built again.
+              Untick a garage to leave it out. Add your own safe house, or remove one, on the
+              world map (Safe houses).
+              {houses.next_build ??
+                "Takes effect when the map is built again. The new build starts from a new game: saves of the current build cannot be loaded into it."}
               The starter is the house you own and wake up at in a new game.
               {#if houses.starter_choice}
                 <button class="linkish" disabled={houseBusy !== null} onclick={() => setStarter("")}

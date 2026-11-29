@@ -597,12 +597,14 @@ State (2026-11-29, `docs/spikes/71-overture-downloads.md`, decision 0014 addendu
   its recipe (`map_data`); maps fetched before keep Overpass and their ids. Measured on
   Lock Haven: 5,563 of 5,592 road edge ids and every water, land-use and rail-siding
   feature the same as from Overpass.
-- Measured: the new test area went from 404 s to 172 s; everything except Overpass now
+- Measured: the new test area went from 404 s to 172 s (54 s through the CLI when the
+  Overpass slot was free); Lock Haven before 633 s and failed, after 330 s; everything except Overpass now
   arrives in about 40 s. One combined Overpass request remains (building details, shops
   and services, car parks and airfields, flood banks, stations, and a small details part
   for lanes, sidewalks and the like). With a free slot it takes about a minute; tonight
   the server was busy and it took 150 to 310 s.
-- Not done: no build or game test from converted data yet beyond what the spike notes;
+- Not done: no game test; the one build from converted data stopped at 76 % (low memory,
+  not an error) and must be run again;
   the remaining Overpass request still blocks a map when the service is busy.
 
 For the owner to decide:

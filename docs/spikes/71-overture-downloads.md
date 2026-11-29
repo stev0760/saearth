@@ -6,8 +6,10 @@ launched; no library map was renamed or deleted; experiments used scratch caches
 never fetched before. Second area: Lock Haven.
 
 Running note (keep at the top while the job runs):
-- Code done and committed (d6ee42a, 32af5d5). Measurements below. Lock Haven "before"
-  run and one dev-library build of the new area: see the end of this note for state.
+- Code done and committed (d6ee42a, 32af5d5, 8ce26da). Measurements below.
+- Not finished: the one build from converted data (the new area in the dev library) was
+  stopped at 76 % by the session's low-memory guard, not by an error; it is to be run
+  again when the machine is free (`python tools/dev.py engine build astoria-or`).
 
 ## What was built
 
@@ -60,9 +62,9 @@ by position or parent, never by row order, never feature ids.
 
 | | new area, before | new area, after | Lock Haven, before | Lock Haven, after |
 |---|---|---|---|---|
-| total | **404 s** | **172 s** | see below | **330 s** |
-| Overpass, core request | 65 s (10 sources, slot free) | 150 s (6 parts; main server busy, answered by the second server) | 342 s (busy, both servers) | 310 s (busy, both servers) |
-| Overpass, ring request | 318 s (busy, retried) | none | see below | none |
+| total | **404 s** | **172 s** | **633 s, and failed** | **330 s** |
+| Overpass, core request | 65 s (10 sources, slot free) | 150 s (6 parts; main server busy, answered by the second server) | 342 s, then every OSM source failed (502/504 from both servers) | 310 s (busy, both servers) |
+| Overpass, ring request | 318 s (busy, retried) | none | 290 s, failed (busy) | none |
 | Overture rows, 8 types (4 at a time) | none | 22 s, 145 MB read | none | 20 s, 149 MB read |
 | WorldCover ring | none | about 9 s (1.1 MB), during the Overpass wait | none | 9 s (1.3 MB) |
 | everything else (elevation, footprints, places, core land cover) | about 20 s | about 20 s (now during the Overpass wait) | about 20 s | about 20 s |
@@ -81,6 +83,13 @@ Read in plain words:
   The details from that answer are now refused by the stale-mirror rule; the building
   details and shops from it are cached as they came (the same happens today on the
   old path).
+
+Through the engine's own front door (`python tools/dev.py engine maps fetch astoria-or`,
+the new area created as a map in the dev library, empty of its data): **54 s, complete
+and usable**, pinned `map_data: overture` in its recipe. The Overpass part was answered
+by the second server, data of 2026-07-28; the details from it were refused as stale
+(the first version of that rule still cached them; fixed in 8ce26da), so this map's
+roads carry Overture's own attributes until a fresh details answer comes.
 
 ## What the generator receives (measured: the stages' own parsers and builders)
 
@@ -148,7 +157,13 @@ In the one remaining request:
 ## Not done, or only read
 
 - Nothing was tested in game.
-- No full map build was made from converted data in this spike unless noted below.
+- A full build from converted data: the new area (`astoria-or` in the dev library, roads
+  with Overture's own attributes because the details were refused as stale) passed the
+  service and pickup scans and the build ran through roads grading, river beds, flood
+  banks, road surfaces and bridges, buildings, all 576 terrain tiles and the scenic ring
+  with no error or missing input, then was stopped at 76 % ("stand-ins, signs and
+  radar") by the session's low-memory guard while other builds ran. Not finished; no
+  output to compare yet.
 - The ring from WorldCover changes how the far land looks where OSM maps little (the
   new area: from 72 % unknown to fully known); read only.
 - TomTom-only roads in Overture are left out (Lock Haven 30 segments, class unknown).

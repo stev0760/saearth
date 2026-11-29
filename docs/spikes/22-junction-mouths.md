@@ -277,7 +277,7 @@ are added. Test: `test_writers_col.test_bounds_cover_what_the_model_draws`.
   (4 before). Test: `test_spray_garages.test_pick_with_no_footprint_takes_the_set_on_open_ground`.
 - **Reports 77, 78** are the 7-Eleven pick `twenty_four_seven/gers:d32cbe17-...` at
   (-934, -752): an Overture place with no building under it (the candidate list says
-  `"building": null`), so the door finder put a door on open ground. The Sunoco next to
+  `"building": null`), so the door finder put a door on open ground. The fuel station next to
   it (`fuel_station`, building `gers:7b610951-...`, a 9 x 15 m Microsoft footprint at
   (-910, -739)) is in the build; the store's own building is missing from both
   OpenStreetMap and the Microsoft footprints at that point. Not a code fault.

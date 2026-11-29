@@ -148,7 +148,9 @@ To do:
   the maps use, such as pool tables and gym kit), and carry them over at build time
   the way the side jobs are, from the user's own files, never shipped. Then place
   outdoor drinks and snack machines by rule (at shops, fuel stations, stations).
-  Stock behaviour, nothing invented.
+  Stock behaviour, nothing invented. Also likely missing, same cause (owner): street
+  food stands such as hot dog stands, with their sellers; place them by rule too (parks,
+  squares, busy shopping streets, by stadiums).
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;

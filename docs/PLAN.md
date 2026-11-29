@@ -586,14 +586,34 @@ Left:
 
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 
-Overture as the main data source. The reader is built (`fetch/overture.py`); the
-converters that turn its roads, buildings and places into world-model layers are not
-wired. The owner expected this done already, and says the tool is not viable for
-release while it depends on OpenStreetMap through Overpass: this blocks a release.
-His objection is only the slow download, not OpenStreetMap data itself: a few megabytes
-should arrive in seconds, with no long "waiting" on a public server. Goal: a new map downloads from Overture
-files instead of waiting on Overpass, with OpenStreetMap through Overpass kept as the
+Overture as the main data source. Goal: a new map downloads from Overture files
+instead of waiting on Overpass, with OpenStreetMap through Overpass kept as the
 fallback, and the test maps looking no worse than they do now.
+
+State (2026-11-29, `docs/spikes/71-overture-downloads.md`, decision 0014 addendum):
+- Done: a new map reads roads, rail lines, water, land use and trees, power lines,
+  fences and place names from the Overture files (OSM ids kept, generator unchanged),
+  and the scenic ring's land cover from ESA WorldCover. The map's source is pinned in
+  its recipe (`map_data`); maps fetched before keep Overpass and their ids. Measured on
+  Lock Haven: 5,563 of 5,592 road edge ids and every water, land-use and rail-siding
+  feature the same as from Overpass.
+- Measured: the new test area went from 404 s to 172 s; everything except Overpass now
+  arrives in about 40 s. One combined Overpass request remains (building details, shops
+  and services, car parks and airfields, flood banks, stations, and a small details part
+  for lanes, sidewalks and the like). With a free slot it takes about a minute; tonight
+  the server was busy and it took 150 to 310 s.
+- Not done: no build or game test from converted data yet beyond what the spike notes;
+  the remaining Overpass request still blocks a map when the service is busy.
+
+For the owner to decide:
+1. May a map be built before the Overpass part arrives (worse until it does: no
+   building shop and address tags, no OSM shops, no flood banks, Overture's road
+   attributes only)? Needs the build lane's list of required sources.
+2. Keep the second public server as the busy fallback? Tonight each try cost 127 to
+   242 s and its data was six months old (2026-06-01).
+3. The scenic ring from WorldCover instead of OSM: everything known, more woods and the
+   sea as water; not yet seen in game.
+4. TomTom-only roads in Overture are left out (no OSM id, class unknown); include them?
 
 ## Next app job (owner, 2026-11-28: with the Overture work, 2026-11-29)
 

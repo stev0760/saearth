@@ -155,6 +155,27 @@ tied scripts, which is one more reason to do it first; check it. For the casino
 games, the routines they call would have to be carried over with them, the way the
 side jobs' code was (`scm/lift.py`): more work, and the reason the casino is second.
 
+## Decided by the owner on 2026-11-29, after the night's three jobs
+
+- Closing the app stops the app and everything it started, a running build included.
+  The engine is not kept alive after the window closes. No change wanted.
+- A build lost to putting the PC to sleep: he counts it as his own mistake; nice to
+  fix, not a priority. (A dropped connection or a page reload no longer stops a build:
+  f75ce3b, docs/spikes/70.)
+- The stored world of the fast rebuild costs about 1.5 GB of disk per map, and a new
+  version of the tool means one full build per map: both understood and accepted.
+- Fast downloads: a few minutes of waiting is fine; ship with OpenStreetMap through
+  Overpass as the fallback and for the details. Layercake looked at and left for later
+  (docs/spikes/71).
+
+Still open from that night, the tool's default until he says otherwise: the plugin's
+guard against the stock gang-war crash stays in (it changes one call in the game's own
+code, only when the road points an attack needs are missing); the pause map's legend
+keeps the stock words for the reused mission icons.
+
+Started next, 2026-11-29, three jobs: the economy with the betting shop; safe houses;
+story structure.
+
 ## Decisions waiting on the owner (2026-11-28)
 
 - The order of the work in "Toward an alpha to show" above.

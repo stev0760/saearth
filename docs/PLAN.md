@@ -227,6 +227,15 @@ With today's MCP tools that can only go as far as looks and heights of the campu
 buildings; real shapes need the way out and the way back in described above. Running
 the test with today's tools first shows exactly where they stop.
 
+## Candidate: a look for shopping centres (owner, 2026-11-28)
+
+A big-box plaza on the rural test map came out as one giant red brick building. Easily
+changed by hand through MCP, so not urgent; the owner raised a procedural shopping
+centre model. Lightest form: a building class for large retail by rule from the data
+(a large footprint tagged as retail or supermarket beside a large car park): low, flat
+roof, light walls, a glazed front band on the side facing the car park, in every preset.
+No brand marks.
+
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 
 Overture as the main data source. The reader is built (`fetch/overture.py`); the
@@ -271,6 +280,23 @@ other small changes such as a safe house; "we need to be fair to the user".
 
 Done when: switching missions on, on a map that is already built, reaches an
 installable build in under a minute, and the output hash matches a full build.
+
+Full builds are too slow as well (owner, 2026-11-28: a dense city still generating
+after about an hour; "figure out how we can optimize the generator"; a port to Rust
+tempts him but would be a large undertaking). What the recorded timings say
+(`local/library/stats/build-times.json`), last dense test map: 2,558 s in all, of which
+buildings 781 s (31%), streetscape 401 s (16%), tiles 289 s, files 273 s, models 196 s,
+banks 192 s, road surface 108 s. The build runs on one processor core; the owner's
+machine has 24. Order to try, measuring after each, output byte-identical every time:
+
+1. Profile the buildings and streetscape stages and fix what the profile shows
+   (repeated geometry tests, per-building Python loops that can be done in bulk).
+2. Run per-tile and per-stage work on several cores, with a fixed order of results so
+   the output does not change.
+3. Only then, native code for a hot inner loop that is still slow. Not a port of the
+   generator: a rewrite would cost weeks and risk every proven rule.
+
+Bring the owner the measured gain after step 1 and step 2 before going further.
 
 ## Rules that keep this on track
 

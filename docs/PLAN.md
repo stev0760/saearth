@@ -151,6 +151,20 @@ To do:
   Stock behaviour, nothing invented. Also likely missing, same cause (owner): street
   food stands such as hot dog stands, with their sellers; place them by rule too (parks,
   squares, busy shopping streets, by stadiums).
+- A crash in a gang war (owner, rural test map, 2026-11-28 21:54, during a gang war
+  mission that "basically didn't work"). From the runtime log and the loader's dump:
+  access violation in the game's own code at 0x004458C4, reading address 0x0E96
+  (a near-null pointer plus an offset), called from 0x00446CA6, called from 0x0053C127
+  (the game's per-frame update). By the documented layout of the stock exe these
+  addresses are in the gang war code: the per-frame gang war update calling the
+  routine that creates an attack wave. Not proven, a reading only: the wave looks up
+  somewhere to put attackers (road or walk nodes near the fought-over zone) and uses a
+  result that is not loaded or not there. First crash of this kind; gang wars had not
+  been run in game before today. To do: reproduce on a test map with the unattended
+  runner, find which lookup fails (a zone with no road or walk nodes inside or near
+  it is the first thing to try), and either give the war what it needs or keep wars
+  out of zones that cannot host one. With it: what "didn't work" in the war itself
+  (ask the owner), and the markers left on dead enemies (above).
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;

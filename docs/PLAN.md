@@ -152,6 +152,15 @@ tied scripts, which is one more reason to do it first; check it. For the casino
 games, the routines they call would have to be carried over with them, the way the
 side jobs' code was (`scm/lift.py`): more work, and the reason the casino is second.
 
+## Decisions waiting on the owner (2026-11-28)
+
+- The order of the work in "Toward an alpha to show" above.
+- Whether to push: everything since the last push is local only, with the tag `v0.6.1`.
+- The backup of the history from before personal place names were removed, kept
+  outside version control in `local/`: delete it or keep it. It must never be pushed.
+- Whether small changes that do not move the script should keep the saves (queue below).
+- The elevation data's licence note, before a public release.
+
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 
 The owner tested the app and the generated missions by hand and asked for all of this to

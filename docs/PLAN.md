@@ -272,6 +272,16 @@ centre model. Lightest form: a building class for large retail by rule from the 
 roof, light walls, a glazed front band on the side facing the car park, in every preset.
 No brand marks.
 
+## Candidate: buy things at the counter of a 24/7 (owner's idea, 2026-11-28)
+
+Not stock: in the original game a 24/7 has nothing to buy at the counter, only the
+machines and arcade cabinets. The owner: "maybe that's something we can add". It
+departs from stock behaviour, so it is his to confirm before work starts, and it comes
+after the stock machines work. Lightest form: the stock game's own food-counter menu
+(as in its fast-food places) reused at the 24/7 counter with a short list of snacks
+and drinks that restore health for a price. A switch per map, off by default unless he
+says otherwise.
+
 ## Next world-generation job (owner, 2026-11-28: starts 2026-11-29)
 
 Overture as the main data source. The reader is built (`fetch/overture.py`); the

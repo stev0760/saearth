@@ -29,14 +29,18 @@ only asks for what is missing.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import http.client
+import json
 import re
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -48,11 +52,15 @@ from saearth.fetch import (
     kit,
     landcover,
     lines,
+    osm_details,
+    overture,
     overture_buildings,
+    overture_osm,
     parking,
     places,
     pois,
     props,
+    ring_cover,
     roads,
     stations,
     water,
@@ -289,7 +297,67 @@ SOURCES: tuple[Source, ...] = (
         0.5,
     ),
 )
+DETAILS = Source(
+    "details",
+    "Road and rail details",
+    "Lane counts, sidewalks, steps, side tracks and small things such as masts and "
+    "picnic tables: the OpenStreetMap details the Overture files do not carry, in one "
+    "small request. Only for maps whose roads come from Overture.",
+    OVERPASS,
+    OSM_URL,
+    OSM_LICENCE,
+    OSM_ATTRIBUTION,
+    False,
+    0.5,
+)
+"""The small Overpass request that completes the layers read from Overture (only for
+maps whose data source is ``overture``; ``saearth.fetch.osm_details``)."""
 SOURCE_IDS = tuple(s.id for s in SOURCES)
+ALL_SOURCE_IDS = (*SOURCE_IDS, DETAILS.id)
+OSM_SOURCE_IDS = frozenset({s.id for s in SOURCES if s.provider == OVERPASS} | {DETAILS.id})
+"""Sources fetched by Overpass queries (some answered from Overture for an Overture map)."""
+"""Every source id a fetch can be asked for (``only``)."""
+
+OVERTURE = "overture"
+OVERPASS_ONLY = "overpass"
+DATA_SOURCES = (OVERTURE, OVERPASS_ONLY)
+"""Where a map's OpenStreetMap layers come from (pinned per map in its recipe, setting
+``map_data``): ``overture`` reads roads, rail, water, land use, power lines, fences and
+place names from the Overture release files (OpenStreetMap's data, kept with its ids)
+and the scenic ring's land cover from ESA WorldCover, and asks the public Overpass
+service only for what those lack (``OVERTURE_GAPS``); ``overpass`` is how every map was
+fetched before (spike 71), and stays so for maps already fetched that way."""
+OVERTURE_SERVED = frozenset({"roads", "water", "land_use", "railways", "kit", "districts"})
+"""Sources whose OpenStreetMap queries are answered from Overture rows (one stage query
+each, except the stations query of ``railways``, which still goes to Overpass)."""
+CONVERTED_QUERIES = frozenset(
+    {
+        "saearth roads",
+        "saearth water",
+        "saearth props",
+        "saearth lines",
+        "saearth kit",
+        "saearth places",
+    }
+)
+"""The stage queries the Overture converter answers, by the name in their first line."""
+REFINED_BY_DETAILS = frozenset({"saearth roads", "saearth lines", "saearth kit"})
+"""Converted answers that take OpenStreetMap's own tags from the details request."""
+OVERTURE_GAPS = (
+    "building details (what each building is, its roof, its address), shops and services, "
+    "car parks and airfields, railway stations, flood banks, and, in the small details "
+    "request, the road tags Overture does not carry (lanes, sidewalks, steps), side "
+    "tracks and old lines, and small things such as masts, picnic tables and advertising"
+)
+"""What a map whose data comes from Overture still asks of the public Overpass service."""
+OVERTURE_PAD_M = 500.0
+"""The Overture rows are read once for a box this far past the core: it holds every
+stage's own box (the place names' is the widest)."""
+OVERTURE_PROVIDER = (
+    "OpenStreetMap, read from the Overture Maps Foundation release files "
+    "(details from OpenStreetMap through Overpass)"
+)
+WORLDCOVER_PROVIDER = "ESA WorldCover 10 m 2021, read from AWS Open Data (esa-worldcover)"
 
 
 def _offline_post(url: str, body: bytes) -> bytes:
@@ -508,6 +576,10 @@ def _run(
         stations.fetch_stations(
             cache_dir, *roads.roads_bbox(frame, extent), post=net.post, offline=offline, **quiet
         )
+    elif source_id == "details":
+        osm_details.fetch_details(
+            cache_dir, *roads.roads_bbox(frame, extent), post=net.post, offline=offline, **quiet
+        )
     elif source_id == "banks":
         banks.fetch_banks(
             cache_dir, *roads.roads_bbox(frame, extent), post=net.post, offline=offline, **quiet
@@ -570,6 +642,47 @@ def _estimate(
     return source.estimate_mb * ((extent[1] - extent[0]) / 6000.0) ** 2
 
 
+def sources_for(data_source: str) -> tuple[Source, ...]:
+    """The sources a map with this data source has, each with the provider, licence and
+    size it really comes with: for ``overture``, the converted layers name Overture
+    (OpenStreetMap's data, ODbL) and the ring's land cover names ESA WorldCover."""
+    if data_source not in DATA_SOURCES:
+        raise ValueError(f"unknown map data source {data_source!r}; use one of {DATA_SOURCES}")
+    if data_source == OVERPASS_ONLY:
+        return SOURCES
+    out = []
+    for s in SOURCES:
+        if s.id in OVERTURE_SERVED:
+            mb = {
+                "roads": 4.0,
+                "water": 3.0,
+                "land_use": 5.0,
+                "railways": 1.0,
+                "kit": 1.0,
+                "districts": 6.0,
+            }[s.id]
+            s = replace(
+                s,
+                provider=OVERTURE_PROVIDER,
+                url=OVERTURE_URL,
+                attribution="© OpenStreetMap contributors, Overture Maps Foundation",
+                estimate_mb=mb,
+            )
+        elif s.id == "ring_land_cover":
+            s = replace(
+                s,
+                provider=WORLDCOVER_PROVIDER,
+                url="https://esa-worldcover.org/en/data-access",
+                licence=worldcover.LICENCE,
+                attribution=worldcover.ATTRIBUTION,
+                estimate_mb=1.5,
+            )
+        out.append(s)
+        if s.id == "railways":
+            out.append(DETAILS)
+    return tuple(out)
+
+
 def describe(
     cache_dir: Path,
     lat: float,
@@ -577,14 +690,16 @@ def describe(
     core_km: float,
     release: str,
     ring_km: float = 0.0,
+    data_source: str = OVERPASS_ONLY,
 ) -> list[dict[str, Any]]:
     """Every source with its provider, licence, attribution, size estimate and whether
     the library's cache already holds it for this area. ``ring_km``: the scenic ring's
-    reach (its elevation is a source of its own; 0: no ring)."""
+    reach (its elevation is a source of its own; 0: no ring). ``data_source``: the
+    map's (``DATA_SOURCES``)."""
     frame = LocalFrame(lat, lon)
     extent = _extent(core_km)
     out = []
-    for s in SOURCES:
+    for s in sources_for(data_source):
         cached = is_cached(s.id, cache_dir, frame, extent, release, ring_km=ring_km)
         estimate = _estimate(s, frame, extent, ring_km)
         out.append(
@@ -732,16 +847,20 @@ def _fetch_batched(
     ring_km: float,
     post: Callable[[str, bytes], bytes],
     progress: Callable[[float, str], None],
+    skip: frozenset[str] = frozenset(),
 ) -> _Batch:
     """Send the queries of the missing OpenStreetMap sources as one request per group
     (core, ring) and split the answers per query. A group with a single query is left to
-    its stage; an answer that cannot be split leaves its group to the stages too."""
+    its stage; an answer that cannot be split leaves its group to the stages too.
+    ``skip``: queries answered otherwise (from Overture), left out."""
     groups: dict[str, list[tuple[str, batch.Part]]] = {"core": [], "ring": []}
     for source in missing:
-        if source.provider != OVERPASS:
+        if source.id not in OSM_SOURCE_IDS:
             continue
         group = "ring" if source.id in RING_SOURCES else "core"
         for query in capture_queries(source.id, frame, extent, release, ring_km):
+            if query in skip:
+                continue
             part = batch.parse_query(query)
             if part is not None:
                 groups[group].append((source.id, part))
@@ -775,6 +894,163 @@ def _fetch_batched(
     return out
 
 
+def _title(query: str) -> str:
+    """``saearth roads`` from a stage query's first line ``/* saearth roads v1 */``."""
+    first = query.lstrip().split("\n", 1)[0]
+    match = re.match(r"^/\* (saearth [a-z ]+?) v\d+ \*/$", first)
+    return match.group(1) if match else ""
+
+
+def _cache_entry(cache_dir: Path, query: str) -> tuple[Path, str, dict[str, Any]] | None:
+    """The OpenStreetMap stage cache entry for a query: (manifest, key, entry)."""
+    key = hashlib.sha256(query.encode("utf-8")).hexdigest()
+    for manifest in sorted((cache_dir / "osm").glob("*/manifest.json")):
+        try:
+            doc = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        entry = (doc.get("requests") or {}).get(key)
+        if isinstance(entry, dict):
+            return manifest, key, entry
+    return None
+
+
+def entry_source(cache_dir: Path, query: str) -> str | None:
+    """Where a cached stage answer came from: its data timestamp (``osm_base``), which
+    is ``overture:<release>`` (``+osm:<time>`` with the details), ``worldcover:...``, or
+    an Overpass time; None when the query is not cached."""
+    found = _cache_entry(cache_dir, query)
+    if found is None:
+        return None
+    base = found[2].get("osm_base")
+    return str(base) if base is not None else ""
+
+
+def map_data_source(cache_dir: Path, lat: float, lon: float, core_km: float, release: str) -> str:
+    """The data source a map should be pinned to when it has none yet: ``overpass``
+    when its roads are already cached from Overpass (a map fetched before spike 71: it
+    keeps its data and ids), else ``overture``."""
+    frame = LocalFrame(lat, lon)
+    for query in capture_queries("roads", frame, _extent(core_km), release):
+        base = entry_source(cache_dir, query)
+        if base is not None and not base.startswith("overture:"):
+            return OVERPASS_ONLY
+    return OVERTURE
+
+
+def _drop_entry(cache_dir: Path, query: str) -> None:
+    """Forget one stage cache entry (the stored answer stays on disk, unreferenced)."""
+    found = _cache_entry(cache_dir, query)
+    if found is None:
+        return
+    manifest, key, _ = found
+    doc = json.loads(manifest.read_text(encoding="utf-8"))
+    doc["requests"].pop(key, None)
+    roads._write_json_atomic(manifest, doc)
+
+
+@dataclass
+class _Conversion:
+    """Answers made from Overture rows (and WorldCover for the ring), by query."""
+
+    answers: dict[str, bytes] = field(default_factory=dict)
+    queries: dict[str, str] = field(default_factory=dict)
+    """Converted query -> its source id."""
+    store: overture_osm.OsmStore | None = None
+    ring_query: str | None = None
+    notes: list[str] = field(default_factory=list)
+
+
+def overture_rows(
+    cache_dir: Path,
+    frame: LocalFrame,
+    extent: tuple[float, float],
+    release: str,
+    get: Callable[..., bytes],
+    progress: Callable[[float, str], None] | None = None,
+    *,
+    offline: bool = False,
+) -> dict[str, tuple[dict[str, Any], ...]]:
+    """Every Overture type the converter reads, for the map's box (four at a time; each
+    type is cached on its own). Raises ``OvertureTypeError`` when one cannot be read."""
+    box = roads.roads_bbox(frame, extent, pad_m=OVERTURE_PAD_M)
+
+    def one(kind: str) -> tuple[str, tuple[dict[str, Any], ...], int]:
+        found = overture.fetch_overture(
+            cache_dir, kind, *box, release=release, get=get, offline=offline
+        )
+        return kind, found.data.rows, found.bytes_read
+
+    out: dict[str, tuple[dict[str, Any], ...]] = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for kind, rows, read in pool.map(one, overture_osm.STORE_TYPES):
+            out[kind] = rows
+            if progress is not None:
+                progress(0.0, f"Overture {kind}: {len(rows)} rows ({read / 1e6:.1f} MB read)")
+    return out
+
+
+def _converted_queries(
+    frame: LocalFrame,
+    extent: tuple[float, float],
+    release: str,
+    ring_km: float,
+    missing: Sequence[Source],
+) -> dict[str, str]:
+    """The missing sources' stage queries the converters answer: query -> source id."""
+    out: dict[str, str] = {}
+    ids = {s.id for s in missing}
+    for sid in sorted(ids & OVERTURE_SERVED):
+        for query in capture_queries(sid, frame, extent, release, ring_km):
+            if _title(query) in CONVERTED_QUERIES:
+                out[query] = sid
+    if "ring_land_cover" in ids and ring_km > 0:
+        for query in capture_queries("ring_land_cover", frame, extent, release, ring_km):
+            out[query] = "ring_land_cover"
+    return out
+
+
+def _read_conversion(
+    plan: _Conversion,
+    cache_dir: Path,
+    frame: LocalFrame,
+    extent: tuple[float, float],
+    release: str,
+    ring_km: float,
+    net: Network,
+    progress: Callable[[float, str], None],
+) -> None:
+    """Read the Overture rows (into ``plan.store``) and the ring's WorldCover (into its
+    answer). What cannot be read is taken out of ``plan.queries``: those queries go to
+    Overpass one by one, as before."""
+    ring = [q for q, sid in plan.queries.items() if sid == "ring_land_cover"]
+    if len(ring) < len(plan.queries):
+        progress(0.0, "Map data: reading the Overture files for this area")
+        try:
+            rows = overture_rows(cache_dir, frame, extent, release, net.get, progress)
+        except Exception as exc:  # any failure: these sources go to Overpass instead
+            for q in [q for q, sid in plan.queries.items() if sid != "ring_land_cover"]:
+                del plan.queries[q]
+            plan.notes.append(f"the Overture files could not be read ({exc}); asked Overpass")
+            progress(0.0, f"Map data: {plan.notes[-1]}")
+        else:
+            plan.store, stats = overture_osm.build_store(rows)
+            if stats.gaps:
+                plan.notes.append(f"{stats.gaps} roads or railways come in pieces")
+    if ring:
+        progress(0.0, "Scenic ring land cover: reading ESA WorldCover")
+        try:
+            found = worldcover.fetch_worldcover(
+                cache_dir, *landcover.ring_bbox(frame, ring_km), get=net.get
+            )
+        except Exception as exc:  # the ring then asks Overpass, as before
+            del plan.queries[ring[0]]
+            plan.notes.append(f"WorldCover could not be read for the ring ({exc})")
+        else:
+            plan.ring_query = ring[0]
+            plan.answers[ring[0]] = ring_cover.ring_answer(found.data, frame, ring_km)
+
+
 def fetch(
     cache_dir: Path,
     lat: float,
@@ -788,33 +1064,71 @@ def fetch(
     ring_km: float = 0.0,
     sleep: Callable[[float], None] = time.sleep,
     combine: bool = True,
+    data_source: str = OVERPASS_ONLY,
 ) -> list[Outcome]:
     """Fetch every source (or the ``only`` ones) that is not cached yet, one at a time.
     ``sleep`` is the wait between tries of a busy server (replaced in tests).
     ``combine``: send the OpenStreetMap queries as combined requests (the module
-    text); False sends one request per source, as before."""
+    text); False sends one request per source, as before. ``data_source``: the map's
+    (``DATA_SOURCES``); with ``overture`` the converted layers come from the Overture
+    files and the ring's land cover from WorldCover, and only ``OVERTURE_GAPS`` go to
+    Overpass (with today's path as the fallback when those files cannot be read)."""
     net = net or Network(status=http_status_get)
     frame = LocalFrame(lat, lon)
     extent = _extent(core_km)
-    chosen = [s for s in SOURCES if only is None or s.id in only]
+    sources = sources_for(data_source)
+    chosen = [s for s in sources if only is None or s.id in only]
+    online = net is not OFFLINE
+    if data_source == OVERTURE and online:
+        _refine_later(cache_dir, frame, extent, release, ring_km, {s.id for s in chosen})
     cached = {
         s.id: is_cached(s.id, cache_dir, frame, extent, release, ring_km=ring_km) for s in chosen
     }
+    missing = [s for s in chosen if not cached[s.id]]
+    plan = _Conversion()
+    if data_source == OVERTURE and online:
+        plan.queries = _converted_queries(frame, extent, release, ring_km, missing)
+    refined = any(_title(q) in REFINED_BY_DETAILS for q in plan.queries)
+    details = DETAILS
+    want_details = refined and not is_cached("details", cache_dir, frame, extent, release)
+    lock = threading.Lock()
+
+    def said(frac: float, text: str) -> None:
+        with lock:
+            progress(frac, text)
+
     batched = _Batch({}, {})
-    if combine and net is not OFFLINE:
+    # The one Overpass request and the Overture and WorldCover reads go at the same
+    # time: they do not depend on each other, and the request is the longest wait.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = None
+        if combine and online:
 
-        def say_batch(text: str) -> None:
-            progress(0.0, f"OpenStreetMap data: {text}")
+            def say_batch(text: str) -> None:
+                said(0.0, f"OpenStreetMap data: {text}")
 
-        batched = _fetch_batched(
-            [s for s in chosen if not cached[s.id]],
-            frame,
-            extent,
-            release,
-            ring_km,
-            patient_post(net.post, say_batch, sleep=sleep, status=net.status),
-            progress,
+            asked = [s for s in missing if s.id != "details"]
+            asked += [details] if want_details else []
+            future = pool.submit(
+                _fetch_batched,
+                asked,
+                frame,
+                extent,
+                release,
+                ring_km,
+                patient_post(net.post, say_batch, sleep=sleep, status=net.status),
+                said,
+                frozenset(plan.queries),
+            )
+        if plan.queries:
+            _read_conversion(plan, cache_dir, frame, extent, release, ring_km, net, said)
+        if future is not None:
+            batched = future.result()
+    if plan.store is not None:
+        _convert(
+            cache_dir, frame, extent, release, net, plan, batched, want_details, sleep, progress
         )
+    answers = {**batched.answers, **plan.answers}
     results: list[Outcome] = []
     for k, source in enumerate(chosen):
         base = k / len(chosen)
@@ -824,15 +1138,25 @@ def fetch(
         if source.id in batched.failed:
             results.append(explain_failure(source, batched.failed[source.id]))
             continue
-        progress(base, f"{source.label}: downloading from {source.provider.split(',')[0]}")
+        if source.id == "details" and not want_details:
+            msg = f"{source.label}: not needed (no roads were read from the Overture files)"
+            results.append(Outcome(source.id, "fetched", msg))
+            continue
+        own = [q for q, sid in plan.queries.items() if sid == source.id]
+        where = source.provider.split(",")[0]
+        if own and source.id == "ring_land_cover":
+            where = "ESA WorldCover"
+        elif own:
+            where = "the Overture files"
+        progress(base, f"{source.label}: downloading from {where}")
         here = net
-        if net is not OFFLINE:
+        if online:
 
             def say(text: str, base: float = base, label: str = source.label) -> None:
                 progress(base, f"{label}: {text}")
 
             patient = patient_post(net.post, say, sleep=sleep, status=net.status)
-            here = replace(net, post=batch.replaying(batched.answers, patient))
+            here = replace(net, post=batch.replaying(answers, patient))
         try:
             _run(source.id, cache_dir, frame, extent, here, release, ring_km)
         except Exception as exc:  # every stage error is reported, the others still run
@@ -840,6 +1164,85 @@ def fetch(
                 raise  # the caller pressed Stop during a wait
             results.append(explain_failure(source, exc))
             continue
-        results.append(Outcome(source.id, "fetched", f"{source.label}: downloaded"))
+        message = f"{source.label}: downloaded"
+        if own:
+            message += f" from {where}"
+        results.append(Outcome(source.id, "fetched", message))
+    for note in plan.notes:
+        progress(1.0, f"Map data: {note}")
     progress(1.0, "done")
     return results
+
+
+def _convert(
+    cache_dir: Path,
+    frame: LocalFrame,
+    extent: tuple[float, float],
+    release: str,
+    net: Network,
+    plan: _Conversion,
+    batched: _Batch,
+    want_details: bool,
+    sleep: Callable[[float], None],
+    progress: Callable[[float, str], None],
+) -> None:
+    """Fetch the details (from the combined answer, else alone), put them onto the
+    store, and answer every converted query from it."""
+    assert plan.store is not None
+    found: osm_details.DetailFetch | None = None
+    if want_details and "details" not in batched.failed:
+
+        def say(text: str) -> None:
+            progress(0.0, f"Road and rail details: {text}")
+
+        patient = patient_post(net.post, say, sleep=sleep, status=net.status)
+        try:
+            found = osm_details.fetch_details(
+                cache_dir,
+                *roads.roads_bbox(frame, extent),
+                post=batch.replaying(batched.answers, patient),
+                sleep=_no_sleep,
+                retries=0,
+            )
+        except osm_details.DetailFetchError as exc:
+            batched.failed["details"] = exc
+    elif not want_details:
+        with contextlib.suppress(osm_details.DetailFetchError):
+            found = osm_details.fetch_details(
+                cache_dir, *roads.roads_bbox(frame, extent), offline=True
+            )
+    if found is not None:
+        tagged, added = overture_osm.overlay_tags(plan.store, found.data)
+        progress(0.0, f"Road and rail details: {tagged} ways with OSM tags, {added} ways added")
+    else:
+        plan.notes.append(
+            "roads, railways and small things use the Overture attributes only until the "
+            "road and rail details arrive (try again later)"
+        )
+    plain = f"overture:{release}"
+    refined = f"{plain}+osm:{found.osm_base}" if found is not None else plain
+    for query in plan.queries:
+        if query == plan.ring_query:
+            continue
+        label = refined if _title(query) in REFINED_BY_DETAILS else plain
+        plan.answers[query] = overture_osm.answer(plan.store, query, release, label)
+
+
+def _refine_later(
+    cache_dir: Path,
+    frame: LocalFrame,
+    extent: tuple[float, float],
+    release: str,
+    ring_km: float,
+    ids: set[str],
+) -> None:
+    """Forget the converted answers that were made without the details (the details
+    request had failed), so this fetch makes them again from the cached Overture rows,
+    with OpenStreetMap's tags when the details arrive this time. Same ids either way."""
+    for sid in sorted(OVERTURE_SERVED & ids):
+        for query in capture_queries(sid, frame, extent, release, ring_km):
+            if _title(query) not in REFINED_BY_DETAILS:
+                continue
+            base = entry_source(cache_dir, query)
+            if base is not None and base.startswith("overture:") and "+osm:" not in base:
+                _drop_entry(cache_dir, query)

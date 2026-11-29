@@ -111,14 +111,24 @@ def describe_data_sources(
     lon: float,
     core_km: float = MAX_CORE_KM,
     ring_km: float = 0.0,
+    map_id: str = "",
 ) -> dict[str, Any]:
     """What a map at this centre needs to download, from where, under which licence
     and with which attribution, a rough size, and which parts the library already has.
     ring_km is the scenic ring's reach (its elevation is downloaded too; 0: no ring).
-    Reads the cache only."""
+    map_id: the map, when it exists already (its pinned data source is used; without
+    one, a new map's source: the Overture files, or Overpass when the roads of this
+    area are already downloaded from there). Reads the cache only."""
     _check_area(lat, lon, core_km)
+    data_source = _data_source(ctx, map_id, lat, lon, core_km)
     sources = mapdata.describe(
-        ctx.library.cache_dir, lat, lon, core_km, DEFAULT_RELEASE, ring_km=ring_km
+        ctx.library.cache_dir,
+        lat,
+        lon,
+        core_km,
+        DEFAULT_RELEASE,
+        ring_km=ring_km,
+        data_source=data_source,
     )
     blocking = blocking_sources(ring_km)
     for s in sources:
@@ -131,17 +141,35 @@ def describe_data_sources(
             else None
         )
     todo = [s for s in sources if not s["cached"]]
-    return {
-        "sources": sources,
-        "download_mb": round(sum(s["estimate_mb"] for s in todo), 1),
-        "all_cached": not todo,
-        "notes": [
+    if data_source == mapdata.OVERTURE:
+        osm_note = (
+            "Roads, railways, water, land use, power lines, fences and place names are "
+            "OpenStreetMap's data, read from the Overture Maps Foundation's public release "
+            "files (no queue, no rate limit), with OpenStreetMap's own ids. The land around "
+            "the map comes from the ESA WorldCover satellite map. One request to the "
+            "public OpenStreetMap service (Overpass) is still needed, for what the Overture "
+            f"files do not carry: {mapdata.OVERTURE_GAPS}. It runs while the files "
+            "download. When that service is busy, a second public server "
+            "(overpass.kumi.systems) is asked, then both once more after half a minute; "
+            "what still does not arrive can be fetched again later."
+        )
+    else:
+        osm_note = (
             "OpenStreetMap data comes from the public Overpass service, which is meant for "
             "light use and is often busy. All of a map's OpenStreetMap data is asked for in "
             "two requests (the map, and the land around it), one at a time. When the "
             "service is busy, a second public server (overpass.kumi.systems) is asked, then "
             "both once more after half a minute; what still does not arrive can be fetched "
-            "again later.",
+            "again later. This map keeps this source because its data was first "
+            "downloaded this way (its ids, and the hand edits keyed by them, stay the same)."
+        )
+    return {
+        "sources": sources,
+        "data_source": data_source,
+        "download_mb": round(sum(s["estimate_mb"] for s in todo), 1),
+        "all_cached": not todo,
+        "notes": [
+            osm_note,
             "Land cover (where the ground is wooded, farmed or grass) comes from the ESA "
             "WorldCover satellite map at 10 m; it only fills in where OpenStreetMap maps "
             "no land use.",
@@ -149,6 +177,40 @@ def describe_data_sources(
             "downloads anything.",
         ],
     }
+
+
+MAP_DATA_SETTING = "map_data"
+"""Recipe setting: where the map's OpenStreetMap layers come from (``overture`` or
+``overpass``), pinned at the map's first download so that a map never switches source,
+and ids, silently (``docs/spikes/71-overture-downloads.md``)."""
+
+
+def _data_source(ctx: EngineContext, map_id: str, lat: float, lon: float, core_km: float) -> str:
+    if map_id:
+        pinned = ctx.library.open_map(map_id).recipe.settings.get(MAP_DATA_SETTING)
+        if pinned in mapdata.DATA_SOURCES:
+            return str(pinned)
+    return mapdata.map_data_source(ctx.library.cache_dir, lat, lon, core_km, DEFAULT_RELEASE)
+
+
+def pin_data_source(ctx: EngineContext, map_id: str) -> str:
+    """The map's data source, pinned in its recipe when it has none yet: a map whose
+    roads are already downloaded from Overpass keeps Overpass; a new map takes the
+    Overture files."""
+    from saearth.library.recipe import Recipe
+
+    entry = ctx.library.open_map(map_id)
+    pinned = entry.recipe.settings.get(MAP_DATA_SETTING)
+    if pinned in mapdata.DATA_SOURCES:
+        return str(pinned)
+    lat, lon = entry.recipe.center
+    chosen = mapdata.map_data_source(
+        ctx.library.cache_dir, lat, lon, entry.recipe.core_km, DEFAULT_RELEASE
+    )
+    doc = entry.recipe.to_dict()
+    doc.setdefault("settings", {})[MAP_DATA_SETTING] = chosen
+    Recipe.from_dict(doc).save(entry.recipe_path)
+    return chosen
 
 
 def blocking_sources(ring_km: float, settings: dict[str, Any] | None = None) -> set[str]:
@@ -178,12 +240,16 @@ def data_credits(ctx: EngineContext) -> dict[str, Any]:
 
     entries: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
-    for s in mapdata.SOURCES:
+    every = (*mapdata.SOURCES, *mapdata.sources_for(mapdata.OVERTURE))
+    for s in every:
         key = (s.provider, s.attribution)
         if key in seen:
             continue
         seen.add(key)
-        used = [t.label for t in mapdata.SOURCES if (t.provider, t.attribution) == key]
+        used = sorted(
+            {t.label for t in every if (t.provider, t.attribution) == key},
+            key=[t.label for t in every].index,
+        )
         entry = {
             "provider": s.provider,
             "licence": s.licence,
@@ -219,19 +285,22 @@ def data_credits(ctx: EngineContext) -> dict[str, Any]:
 def fetch_map_data(
     ctx: EngineContext, map_id: str, only: list[str] | None = None
 ) -> dict[str, Any]:
-    """Download the data a map needs into the library's cache (one source at a time,
-    with progress): elevation (also for the scenic ring), satellite land cover, roads,
-    water, buildings, land use, shops and services, car parks and airfields, railways and
-    stations, flood banks, districts. The OpenStreetMap parts go out as two combined
-    requests (the map, the ring). Everything a build reads comes from here. Sources already cached
-    are skipped. A failed source does not stop the others; each result says why it
+    """Download the data a map needs into the library's cache (with progress):
+    elevation (also for the scenic ring), satellite land cover, roads, water, buildings,
+    land use, shops and services, car parks and airfields, railways and stations, flood
+    banks, districts. A new map reads its roads, rail, water, land use and place names
+    from the Overture files and asks the public OpenStreetMap service once for the rest;
+    a map first downloaded from that service keeps it (the source is pinned in the
+    recipe, setting map_data). Everything a build reads comes from here. Sources already
+    cached are skipped. A failed source does not stop the others; each result says why it
     failed and whether trying again can work. only: a subset of source ids, for a
     retry."""
     entry = ctx.library.open_map(map_id)
     if only is not None:
-        unknown = sorted(set(only) - set(mapdata.SOURCE_IDS))
+        unknown = sorted(set(only) - set(mapdata.ALL_SOURCE_IDS))
         if unknown:
             raise EngineError(INVALID_INPUT, f"unknown data source(s): {unknown}")
+    data_source = pin_data_source(ctx, map_id)
     lat, lon = entry.recipe.center
     results = mapdata.fetch(
         ctx.library.cache_dir,
@@ -242,12 +311,14 @@ def fetch_map_data(
         only=only,
         progress=ctx.progress,
         ring_km=entry.recipe.ring_km,
+        data_source=data_source,
     )
     failed = [r for r in results if r.state == "failed"]
     required = blocking_sources(entry.recipe.ring_km, entry.recipe.settings)
     missing_required = [r.id for r in failed if r.id in required]
     return {
         "map_id": entry.map_id,
+        "data_source": data_source,
         "results": [r.to_dict() for r in results],
         "complete": not failed,
         "usable": not missing_required,

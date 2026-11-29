@@ -132,3 +132,47 @@ small TIFF directory reader and zlib (standard library), Overpass with urllib.
 4. Until the static OSM extracts of decision 0008 exist, is two combined requests per
    new map to the public Overpass service acceptable for a release? (Overpass's usage
    policy asks for moderate use; two requests per new map is moderate, a dozen was not.)
+
+## Addendum (2026-11-29, spike 71): the converters are built; how ids are chosen
+
+The converters this decision planned are now in the engine (`saearth.fetch.overture_osm`,
+`osm_details`, `ring_cover`; wired in `saearth.fetch.mapdata`). They go further than the
+table above: roads and railways are rebuilt from Overture segments too, because the
+owner's objection to Overpass is the wait, and the road ids can be kept (below).
+Measurements: `docs/spikes/71-overture-downloads.md`.
+
+**Which source a map uses (pinned).** Recipe setting `map_data`, written at the map's
+first download (`api/mapdata.pin_data_source`):
+
+- `overpass`: a map whose roads are already in the cache from Overpass (every map made
+  before this change). It keeps fetching exactly as before. Its cache entries are never
+  requested again anyway (a cached key is never re-asked), so its ids cannot change;
+  the pin also covers a later query-version bump.
+- `overture`: every new map. Roads, rail lines and drains, water, land use and trees,
+  power lines, fences and walls, and place and district names are answered from the
+  Overture rows; the scenic ring's land cover from ESA WorldCover. One combined Overpass
+  request is still sent for what Overture lacks (building details, shops and services,
+  car parks and airfields, stations, flood banks) plus a small details part (all road
+  and rail way tags without geometry, pedestrian and old rail ways, small-things points,
+  municipal boundary tags, a few kinds of named places). It runs at the same time as the
+  Overture reads.
+
+**Ids (rule 7).** Every converted element keeps its OpenStreetMap id (`osm:way/123`,
+`osm:node/45`, `osm:relation/6`), taken from the Overture row's source record
+(`w123@4`), not the GERS id. `saearth.model.ids` prefers GERS; this is a deliberate
+exception so that a feature has the same id whichever service delivered it. Road edges
+are `osm:way/<id>#<k>` exactly as from Overpass: the ways are rebuilt from the
+segments' per-way stretches and split at the same shared nodes (Lock Haven: 5,563 of
+5,592 edge ids the same as the Overpass build; the rest are ways changed in OSM between
+the two snapshots). Points without an id of their own (shape points, multipolygon ring
+ways, ring land-cover areas) get synthetic ids at or above 2^52, keyed by position or by
+their parent and place, never by row order; they are never feature ids. Rows with no OSM
+record (TomTom-only roads, class "unknown") are left out.
+
+**Stability across Overture releases.** The ids are OSM's, so they are as stable as the
+OSM elements themselves (the same promise an Overpass map has), and independent of how
+Overture cuts or merges segments from one release to the next. GERS ids, which Overture
+promises to keep for the same real-world feature, are still used for buildings and
+places, as before. The release is pinned in code (`DEFAULT_RELEASE`) and the converted
+answers are stored in the stages' caches, so a built map's data does not change when
+Overture publishes.

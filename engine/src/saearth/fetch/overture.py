@@ -124,6 +124,17 @@ COLUMNS: dict[str, tuple[str, ...]] = {
         "geometry",
         "bbox",
     ),
+    "divisions/division": (
+        "id",
+        "subtype",
+        "class",
+        "names",
+        "local_type",
+        "population",
+        "sources",
+        "geometry",
+        "bbox",
+    ),
     "divisions/division_area": (
         "id",
         "subtype",

@@ -178,7 +178,11 @@ def test_the_war_starts_only_inside_the_box_and_the_gang_stands_in_it() -> None:
     moved = sm.compile_mission(out, ground=lambda x, y: 0.0, zone_at=sm.zone_finder([box]))
     assert moved.entry is not None and any("moved beside" in n for n in moved.notes)
     code = walk.walk(moved.entry.block)
-    spots = [(c.operands[2].value, c.operands[3].value) for c in code if c.opcode == 0x009A]
+    spots = [
+        (float(c.operands[2].value), float(c.operands[3].value))  # type: ignore[arg-type]
+        for c in code
+        if c.opcode == 0x009A
+    ]
     assert spots[1] != (300.0, 10.0) and all(0 <= x <= 100 and 0 <= y <= 50 for x, y in spots)
 
 

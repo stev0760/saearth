@@ -108,6 +108,11 @@ To do:
   side of the building that faces its nearest road. The mission check must also name
   any point that sits inside a building as a problem, for hand-written missions too.
   First in the mission work: a broken first mission stops the whole chain.
+- Red markers stay on dead enemies (owner, in his first gang war and in the defend
+  mission). Every script that marks an enemy must take the marker off when that enemy
+  dies, as the stock missions do. Check all templates that mark people or cars, not
+  only these two. Also to confirm from his play: whether a gang war comes in waves as
+  the stock ones do.
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;

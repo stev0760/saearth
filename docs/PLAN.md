@@ -121,7 +121,8 @@ To do:
   visible garage: a stock garage front set against the wall that faces the lot, or the
   pick moved to a spot where one fits. An invisible Pay n Spray was also seen on the
   Cochem test map earlier, so check the rule for every map, and make the build report
-  any service that ends up with nothing drawn.
+  any service that ends up with nothing drawn. The spot is report 145 in the game copy
+  (rural test map, map position 1039, 2610).
 - Fast downloads, safe houses by hand in the app, and only rebuilding what changed: the
   three sections below.
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;

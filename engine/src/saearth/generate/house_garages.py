@@ -5,8 +5,10 @@ The rule, from tags and geometry only:
 
 - a candidate is a mapped footprint (not machine-derived) tagged ``building=garage``,
   ``garages`` or ``carport`` (``GARAGE_TAGS``) whose centre is within ``REACH_M`` of the
-  house's centre and not nearer to the centre of another dwelling (``DWELLING_CLASSES``):
-  the garage of the house next door is not this house's;
+  house's centre and not nearer to the outline of another dwelling
+  (``DWELLING_CLASSES``) than to this house's: the garage of the house next door is not
+  this house's (measured to the outlines, so a big house next door does not lose its
+  garage to a small one whose centre happens to be nearer);
 - its inside (the footprint's smallest enclosing rectangle less ``WALL_M`` each side)
   must take the stock box (width x depth, ``HouseRules.garage_width`` / ``garage_depth``)
   with its open side on a long enough side; a row of garages (``building=garages``)
@@ -31,7 +33,7 @@ from typing import Any
 
 import numpy as np
 
-from saearth.model.buildings import Building
+from saearth.model.buildings import Building, point_in_ring
 
 GARAGE_TAGS = frozenset({"garage", "garages", "carport"})
 DWELLING_CLASSES = frozenset({"house", "terrace", "apartments", "farm"})
@@ -159,9 +161,10 @@ def find_garage(
             d = math.hypot(b.centroid[0] - hx, b.centroid[1] - hy)
             if d <= REACH_M:
                 cands.append((d, b.id, b))
-        for d, _, g in sorted(cands, key=lambda t: (t[0], t[1])):
+        for _, _, g in sorted(cands, key=lambda t: (t[0], t[1])):
             gx, gy = g.centroid
-            if any(math.hypot(o.centroid[0] - gx, o.centroid[1] - gy) < d for o in dwellings):
+            mine = outline_distance(house, gx, gy)
+            if any(outline_distance(o, gx, gy) < mine for o in dwellings):
                 last = last or GarageSupport(False, g.id, NEARER_OTHER)
                 continue
             fact = _fit(g, house, width, depth, road_near, building_at)
@@ -170,6 +173,54 @@ def find_garage(
             if last is None or last.reason == NEARER_OTHER:
                 last = fact
     return last or GarageSupport(False, None, NONE_NEAR)
+
+
+def outline_distance(b: Building, x: float, y: float) -> float:
+    """Distance from a point to the building's outer outline (0 inside it)."""
+    pts = np.asarray(b.outer, dtype=np.float64)
+    a = pts
+    d = np.roll(pts, -1, axis=0) - a
+    t = ((x - a[:, 0]) * d[:, 0] + (y - a[:, 1]) * d[:, 1]) / np.maximum((d * d).sum(1), 1e-12)
+    t = np.clip(t, 0.0, 1.0)
+    dist = float(np.min(np.hypot(a[:, 0] + t * d[:, 0] - x, a[:, 1] + t * d[:, 1] - y)))
+    return 0.0 if point_in_ring(x, y, pts) else dist
+
+
+BOX_M = (5.0, 6.5)
+"""The stock hide-out box (width, depth) the scan tests a house's own garage with; the
+same numbers as the ``garage`` line of ``data/services/safe-houses.txt``."""
+
+
+def has_own_garage(
+    house: Building,
+    buildings: Sequence[Building],
+    grid: dict[tuple[int, int], list[int]],
+    streets: Any,
+) -> bool:
+    """Whether the house has a garage of its own that takes the stock box (a tagged
+    garage or an outbuilding beside it, ``find_garage``): for the service scan, which
+    puts such houses first. ``grid``: ``poi_doors.buildings_index`` of ``buildings``;
+    ``streets``: a ``poi_doors.StreetIndex``."""
+    from saearth.generate.poi_doors import building_at
+
+    hx, hy = house.centroid
+    cell = 50.0
+    reach = math.ceil(2 * REACH_M / cell) + 1
+    gx, gy = math.floor(hx / cell), math.floor(hy / cell)
+    idx: set[int] = set()
+    for dx in range(-reach, reach + 1):
+        for dy in range(-reach, reach + 1):
+            idx.update(grid.get((gx + dx, gy + dy), ()))
+    near = [buildings[i] for i in sorted(idx)]
+
+    def at(x: float, y: float) -> str | None:
+        hit = building_at(x, y, buildings, grid, 0.0)
+        return None if hit is None else buildings[hit[0]].id
+
+    fact = find_garage(
+        house, near, width=BOX_M[0], depth=BOX_M[1], road_near=streets.nearest, building_at=at
+    )
+    return fact.supported
 
 
 def _tagged(b: Building) -> bool:

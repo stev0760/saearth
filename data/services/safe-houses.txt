@@ -4,10 +4,32 @@
 # script of the user's own install. Read by saearth.generate.safe_houses; the picks come
 # from the service scan (service safe_house in stock-services.txt) and hand choices.
 #
-# room <MARKER> size=<size>
-#   A stock house interior (its interior-side door marker name in savehous.ipl) and the
-#   size class it serves. A pick takes one room of its size, chosen by its id, so the
+# room <MARKER> size=<size> [places=<place>,...]
+#   A stock house interior (its interior-side door marker name in savehous.ipl), the
+#   size class it serves and the kinds of place it suits (city, town, country; left
+#   out: every place). A house takes a room of its size among the rooms that suit its
+#   place; when the place has none of that size, the place's room of the nearest size;
+#   a hotel suite always takes a suite room. Among those the pick id chooses, so the
 #   same house keeps its room when other picks change. Several houses may share a room.
+#   Where the stock game uses each room (the exterior doors in the user's own
+#   data/maps, docs/spikes/74): SVCUNT only in the countryside; SVHOT1 a hotel in SF;
+#   SVVGHO1 and SVVGHO2 hotel rooms over the casinos of the Vegas Strip; SVSFMD and
+#   SVSFBG city houses in SF (SVSFBG also the LA hills); SVLASM, SVSFSM, SVLAMD and
+#   SVVGMD smaller houses of LA, SF and Vegas streets and suburbs. SVLASM is the room
+#   seen in game as a plain small house with wood panelling.
+#
+# place <city|town|country> [radius=<m>] [min_height=<m>] [min_cover=<share>]
+#       [max_cover=<share>] [classes=<class>,... [class_cover=<share>]]
+#       [districts=<POPULATION_TYPE>,... [district_cover=<share>]]
+#   How the kind of place a house stands in is decided, from what the generator
+#   knows: the house building's height and class, the share of the ground within
+#   radius (default 200 m) covered by buildings, and the population type of its zone.
+#   The first place line with a test that holds wins; none holds: a town. Tests:
+#   min_height (the building is at least that tall), min_cover / max_cover (the
+#   share is at least / at most that), classes (the building's class is one of them,
+#   and, with class_cover, the share is at least that), districts (the zone's
+#   population type is one of them, and, with district_cover, the share is at most
+#   that).
 #
 # size <size> max_area=<m2> base=<dollars> ref_area=<m2>
 #   Size classes by footprint area, smallest first (the last one takes the rest).
@@ -26,9 +48,12 @@
 #   The game's hide-out garage types (each stores its own four cars, so one type per
 #   house; the list is how many houses can have a garage) and the drive-in box beside
 #   the front door, where the lot in front of the house has room for it.
-# starter rooms=<MARKER>,...
+# starter rooms=<MARKER>,... [place=<place>]
 #   The free starter house takes one of these rooms whatever its size: the cheapest
-#   stock rooms that still have a wardrobe (every savehous.ipl room has a closet).
+#   stock rooms that still have a wardrobe (every savehous.ipl room has a closet). With
+#   place=, the rooms for a starter in that kind of place (a city start wakes up in a
+#   city room); without, the rooms for every other place. A starter in a hotel keeps
+#   its suite.
 # door radius_max=<m> radius_min=<m> sale_out=<m>
 #   The script finds the house door by the nearest door marker within a radius: at most
 #   radius_max, at most half way to any other marker; a house whose door cannot get
@@ -38,16 +63,24 @@
 #   script, an interop fact like a command number): the build reads the values the
 #   user's own main.scm sets there and gives each room the stock spot inside it.
 
-room SVLASM  size=small
-room SVSFSM  size=small
-room SVLAMD  size=medium
-room SVVGMD  size=medium
-room SVSFMD  size=medium
-room SVCUNT  size=medium
-room SVSFBG  size=large
-room SVVGHO1 size=large
-room SVVGHO2 size=large
-room SVHOT1  size=suite
+room SVLASM  size=small  places=town,country
+room SVSFSM  size=small  places=town
+room SVLAMD  size=medium places=town
+room SVVGMD  size=medium places=town
+room SVSFMD  size=medium places=city,town
+room SVCUNT  size=medium places=country
+room SVSFBG  size=large  places=city,town
+room SVVGHO1 size=large  places=city
+room SVVGHO2 size=large  places=city
+room SVHOT1  size=suite  places=city,town,country
+
+place city    min_height=12
+place city    min_cover=0.25
+place city    classes=apartments,commercial,retail,office,hotel class_cover=0.15
+place city    districts=BUSINESS,SHOPPING_BUSY,ENTERTAINMENT_BUSY,SHOPPING_POSH
+place country classes=farm,farmhouse,farm_auxiliary,barn
+place country max_cover=0.04
+place country districts=COUNTRYSIDE,DESERT district_cover=0.08
 
 size small  max_area=110 base=12000 ref_area=80
 size medium max_area=200 base=30000 ref_area=140
@@ -70,4 +103,6 @@ price round=1000 min=5000 max=150000
 garage types=16,17,18,24,25,26,27,28,29,30,31,32,39,40,41,42 width=5.0 depth=6.5 height=4.0 gap=1.0
 door radius_max=3.0 radius_min=1.0 sale_out=2.5
 starter rooms=SVLASM,SVSFSM
+starter rooms=SVHOT1 place=city
+starter rooms=SVCUNT place=country
 savespots x=3544 y=3616 z=3688 out_x=3760 out_y=3832 out_z=3904 heading=3976 count=18

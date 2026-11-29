@@ -95,3 +95,27 @@ def test_a_small_outbuilding_beside_the_house_is_the_second_choice() -> None:
     assert both.kind == "tagged" and both.footprint == "osm:way/2"
     big = dataclasses.replace(shed, outer=shed.outer * 2.0, area_m2=192.0)
     assert not support([HOUSE, big]).supported
+
+
+def test_a_garage_belongs_to_the_house_whose_wall_is_nearest() -> None:
+    """Measured to the outlines: a long house keeps the garage at its end even when a
+    small house next door has its centre nearer."""
+    long_house = make("osm:way/1", -40, 15, 46, 10, "house", "house")  # x -40..6
+    garage = make("osm:way/2", 8, 12, 6.0, 8.0, "garage", "garage")  # 2 m from its end
+    small = make("osm:way/4", 18, 15, 8, 8, "house", "house")  # 4 m away, centre nearer
+    blds = [long_house, garage, small]
+    grid = buildings_index(blds)
+
+    def at(x: float, y: float) -> str | None:
+        hit = building_at(x, y, blds, grid, 0.0)
+        return None if hit is None else blds[hit[0]].id
+
+    streets = StreetIndex(street())
+    fact = find_garage(
+        long_house, blds, width=5.0, depth=6.5, road_near=streets.nearest, building_at=at
+    )
+    assert fact.supported and fact.footprint == "osm:way/2"
+    other = find_garage(
+        small, blds, width=5.0, depth=6.5, road_near=streets.nearest, building_at=at
+    )
+    assert not other.supported and other.reason == "the garage building is nearer another house"

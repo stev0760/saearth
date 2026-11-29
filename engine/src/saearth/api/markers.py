@@ -10,8 +10,14 @@ needs no per-layer code for that.
 
 Layers today:
 
-- ``service_picks``: the spots picked for the stock services (default selection with
-  the user's choices, moves and added spots), from ``api.services``. Movable and
+- ``safe_houses``: the map's safe houses (``api.houses``): the houses of the last
+  build and the ones the next build makes (added by hand, picked anew), the starter
+  marked apart (kind ``starter_house``), price, room and garage kind in the label.
+  Movable (``move_service_spot``); the edit field also names the functions that make a
+  house the starter (``starter``) and remove it (``remove``), both taking ``house``.
+- ``service_picks``: the spots picked for the stock services other than safe houses
+  (default selection with the user's choices, moves and added spots), from
+  ``api.services``. Movable and
   turnable (``move_service_spot``); ``heading_deg`` is the way the door faces (0
   north, counter-clockwise, as ``generate.poi_doors``), ``data.street_heading_deg``
   the heading that faces the street the scan found for it.
@@ -35,7 +41,8 @@ The build folder holds what the spike build copies there; the places file and th
 script are not copied by it yet (``findings.json`` is).
 
 Marker ids are ``<prefix>:<feature id>``: ``service:<candidate id>`` (the same id
-whether the spot is picked or not), ``pickup:<candidate id>``, ``pin:<pin id>``,
+whether the spot is picked or not), ``house:<pick id>``, ``pickup:<candidate id>``,
+``pin:<pin id>``,
 ``place:<name>``,
 ``respawn:<kind>:<n>``, ``finding:<finding id>``. Positions are map metres (x east, y
 north, from the map centre), as the map picture's extent. Labels, names, streets and
@@ -149,6 +156,86 @@ def _service_edit(spot_id: str) -> dict[str, Any]:
     }
 
 
+HOUSE_SERVICE = "safe_house"
+"""Safe houses have their own layer (``safe_houses``), not the service spots'."""
+
+
+def _money(value: Any) -> str:
+    return f"${value:,}" if isinstance(value, int) else ""
+
+
+def _house_label(h: dict[str, Any]) -> str:
+    name = h.get("name")
+    head = "Starter house" if h["starter"] or h["starter_wanted"] else "Safe house"
+    if name:
+        head += f": {name}"
+    parts = []
+    if h["starter"]:
+        parts.append("free")
+    elif h.get("price"):
+        parts.append(_money(h["price"]))
+    if h["in_last_build"]:
+        parts.append(str(h["garage"]["words"]).lower())
+    else:
+        parts.append("added, made at the next build" if h["user_added"] else "next build")
+    return head + (f" ({', '.join(parts)})" if parts else "")
+
+
+def _house_state(h: dict[str, Any]) -> str:
+    if not h["in_next_build"]:
+        return "removed at the next build"
+    if not h["in_last_build"]:
+        return "starter at the next build" if h["starter_wanted"] else "new at the next build"
+    if h["starter_wanted"] and not h["starter"]:
+        return "starter at the next build"
+    if h["starter"]:
+        return "starter"
+    return "added by hand" if h["user_added"] else "for sale"
+
+
+def safe_houses(entry: MapEntry) -> MarkerLayer:
+    from saearth.api.houses import house_rows
+
+    try:
+        rows = house_rows(entry)
+    except EngineError as exc:
+        return MarkerLayer(False, note=exc.message)
+    markers = []
+    for h in rows["houses"]:
+        x, y = h["position"][:2] if h.get("position") else (None, None)
+        if not isinstance(x, int | float) or not isinstance(y, int | float):
+            continue
+        starter = h["starter"] if not rows["starter_choice"] else h["starter_wanted"]
+        markers.append(
+            Marker(
+                f"house:{h['pick_id']}",
+                "starter_house" if starter else "safe_house",
+                float(x),
+                float(y),
+                _house_label(h),
+                _house_state(h),
+                movable=h["in_next_build"],
+                data=h,
+                edit={
+                    "move": "move_service_spot",
+                    "starter": "set_starter_house",
+                    "remove": "remove_safe_house",
+                    "restore": "clear_service_choice",
+                    "garage": "set_house_garage",
+                    "target": h["pick_id"],
+                    "turn": False,
+                },
+            )
+        )
+    if markers:
+        note = ""
+    elif not rows["scanned"]:
+        note = "none yet: they come with the scan of shops and services"
+    else:
+        note = "no safe houses: add one on a building"
+    return MarkerLayer(rows["scanned"] or rows["built"], tuple(markers), note)
+
+
 def service_picks(entry: MapEntry) -> MarkerLayer:
     try:
         state = service_state(entry)
@@ -156,6 +243,8 @@ def service_picks(entry: MapEntry) -> MarkerLayer:
         return MarkerLayer(False, note=exc.message)
     markers = []
     for s in state.selection.services:
+        if s.service.id == HOUSE_SERVICE:
+            continue
         for p in s.picks:
             name = p.candidate.name if p.candidate is not None else p.note
             data: dict[str, Any] = {
@@ -656,6 +745,7 @@ def missions_layer(entry: MapEntry) -> MarkerLayer:
 
 
 PROVIDERS: tuple[LayerSpec, ...] = (
+    LayerSpec("safe_houses", "Safe houses", safe_houses),
     LayerSpec("service_picks", "Service spots", service_picks),
     LayerSpec("service_candidates", "Other candidates", service_candidates, False),
     LayerSpec("pickup_picks", "Pickups and collectibles", pickup_picks),
@@ -678,10 +768,12 @@ PROVIDERS: tuple[LayerSpec, ...] = (
 def list_map_markers(
     ctx: EngineContext, map_id: str, layers: list[str] | None = None
 ) -> dict[str, Any]:
-    """Everything on a map that the world map shows, as layers of markers: the picked
-    service spots (shops, garages, safe houses, hospital and police; movable), the
-    other candidates, the pickups, collectibles, stunt jumps and hidden vehicles
-    (movable) and their other candidates, the user's pinned places (movable,
+    """Everything on a map that the world map shows, as layers of markers: the safe
+    houses (the starter marked apart; price, room and garage in the label; movable,
+    and the functions that make one the starter or remove it), the picked service
+    spots (shops, garages, hospital and police; movable), the other candidates, the
+    pickups, collectibles, stunt jumps and hidden vehicles (movable) and their other
+    candidates, the user's pinned places (movable,
     turnable, renamable), the teleport places and respawn points of
     the last build, the findings that need a look, the name boards, street props and
     kit items of the last build (off by default: many markers), and the story places,

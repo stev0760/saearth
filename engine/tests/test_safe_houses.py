@@ -216,7 +216,9 @@ def test_houses_get_doors_prices_rooms_and_a_starter() -> None:
     fewer = plan_safe_houses(picks[:2], blds, street(), flat, RULES, ROOMS, [])
     for h in fewer.houses:
         same = next(o for o in plan.houses if o.pick_id == h.pick_id)
-        assert (h.id, h.room) == (same.id, same.room)
+        assert h.id == same.id
+        if h.starter == same.starter:  # the starter takes a starter room
+            assert h.room == same.room
 
 
 def test_garage_only_where_the_front_yard_takes_one() -> None:
@@ -478,12 +480,78 @@ def test_starter_prefers_a_house_to_a_hotel_suite() -> None:
 
 def test_starter_takes_the_cheapest_room_with_a_wardrobe() -> None:
     assert RULES.starter_rooms == ("SVLASM", "SVSFSM")
+    town = dataclasses.replace(RULES, places=())  # no place rule holds: a town
     big = [make(f"osm:way/{k}", -100 + k * 60, 20, 18, 16) for k in range(3)]  # 288 m2
     picks = [pick("safe_house", b.id, b.centroid[0], b.centroid[1], b.id) for b in big]
-    plan = plan_safe_houses(picks, big, street(), flat, RULES, ROOMS, [], start=(0.0, 0.0))
+    plan = plan_safe_houses(picks, big, street(), flat, town, ROOMS, [], start=(0.0, 0.0))
     starter = plan.starter
     assert starter is not None and starter.room in RULES.starter_rooms
+    assert all(h.place == "town" for h in plan.houses)
     assert all(h.room not in RULES.starter_rooms for h in plan.houses if not h.starter)
+
+
+def _city_rooms() -> set[str]:
+    return {m for m, kinds in RULES.room_places.items() if "city" in kinds}
+
+
+def test_room_follows_the_kind_of_place() -> None:
+    """A tall building or a built-up block is a city: a city room, and a city starter
+    wakes up in a city room; a farm or open country takes the country room."""
+    rooms = ROOMS | {"SVVGHO1", "SVVGHO2"}
+    tall = [
+        dataclasses.replace(make(f"osm:way/{k}", -100 + k * 60, 20, 18, 16), height_m=30.0)
+        for k in range(3)
+    ]
+    picks = [pick("safe_house", b.id, b.centroid[0], b.centroid[1], b.id) for b in tall]
+    plan = plan_safe_houses(picks, tall, street(), flat, RULES, rooms, [], start=(0.0, 0.0))
+    assert {h.place for h in plan.houses} == {"city"}
+    assert all("tall" in h.place_reason for h in plan.houses)
+    assert all(h.room in _city_rooms() for h in plan.houses)
+    starter = plan.starter
+    assert starter is not None and starter.room == "SVHOT1"
+    # Open country: a lone house with nothing built round it.
+    lone = [make("osm:way/1", 0, 20, 12, 10)]
+    p1 = [pick("safe_house", "osm:way/1", 6, 25, "osm:way/1")]
+    country = plan_safe_houses(p1, lone, street(), flat, RULES, rooms, [], start=(0.0, 0.0))
+    (h,) = country.houses
+    assert h.place == "country" and h.room == "SVCUNT"  # the starter too
+    # A dense block of low buildings is a city as well.
+    block = [
+        make(f"osm:way/{k}", -180 + (k % 30) * 12, 20 + (k // 30) * 12, 11, 11) for k in range(600)
+    ]
+    p2 = [pick("safe_house", "osm:way/15", 5.5, 25.5, "osm:way/15")]
+    dense = plan_safe_houses(p2, block, street(), flat, RULES, rooms, [], start=(500.0, 0.0))
+    (h,) = dense.houses
+    assert h.place == "city" and "built on" in h.place_reason
+
+
+def test_a_hotel_starter_keeps_its_suite() -> None:
+    hotel = make("osm:way/1", 0, 20, 30, 20)
+    p = pick("safe_house", "osm:way/1", 15, 30, "osm:way/1")
+    assert p.candidate is not None
+    p = dataclasses.replace(p, candidate=dataclasses.replace(p.candidate, rule="tourism=hotel"))
+    plan = plan_safe_houses([p], [hotel], street(), flat, RULES, ROOMS, [], start=(0.0, 0.0))
+    (h,) = plan.houses
+    assert h.starter and h.size == "suite" and h.room == "SVHOT1"
+
+
+def test_place_and_room_lines_are_checked() -> None:
+    base = "size small max_area=0 base=1 ref_area=0\n"
+    rules = parse_house_rules(
+        base + "room A size=small places=city\nplace city min_cover=0.3\n"
+        "starter rooms=A place=city\n"
+    )
+    assert rules.room_places == {"A": ("city",)}
+    assert rules.places[0].kind == "city" and rules.places[0].min_cover == 0.3
+    assert rules.starter_by_place == {"city": ("A",)}
+    for bad in (
+        "room A size=small places=moon\n",
+        "place moon min_cover=0.3\n",
+        "place city colour=red\n",
+        "starter rooms=A place=moon\n",
+    ):
+        with pytest.raises(HouseRulesError):
+            parse_house_rules(base + bad)
 
 
 def test_saving_default_is_one_switch() -> None:

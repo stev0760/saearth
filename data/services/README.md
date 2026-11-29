@@ -11,7 +11,7 @@ checkout. `stock-services.txt` is the default mapping.
 UTF-8 text. `#` starts a comment outside quotes; values with spaces are quoted.
 
     scale reference_density=300 min_density=0.25 max_density=2.0 stock_area_km2=36
-    service <id> label="..." stock=N min=N max=N spacing=M entry=door|drive_in|marker|area [fill=any|real] [note="..."]
+    service <id> label="..." stock=N min=N max=N spacing=M entry=door|drive_in|marker|area [fill=any|real] [garage_bonus=<score>] [note="..."]
     rule <service> real|substitute <score> <condition> [<condition> ...] [variant=<name>] [note="..."]
 
 - `service` lines come first and in priority order: when one building suits two
@@ -25,6 +25,11 @@ UTF-8 text. `#` starts a comment outside quotes; values with spaces are quoted.
   The selection reads `fill` and each candidate's match kind from the current file, so
   a change here applies to an earlier scan too; a candidate whose rule was removed is
   no longer picked (a hand choice of it still is).
+- `garage_bonus=<score>` (default 0): added to the score of a candidate whose building
+  has a garage of its own that takes a car (a mapped garage or a small outbuilding
+  beside it, the same test the safe houses use). Set for safe houses, so houses with a
+  real garage come before houses that would only get an open pad. A scan setting: it
+  applies at the next scan of a map.
 - A tag value with `;` (an OpenStreetMap multi-value, `amenity=clinic;doctors`) matches
   each of its values; a multi-value name shows its first value.
 - `rule` lines: `real` for a place that really is the thing (a body shop for a Pay 'n'

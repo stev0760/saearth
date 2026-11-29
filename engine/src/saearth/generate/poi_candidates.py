@@ -60,6 +60,7 @@ from saearth.fetch.pois import PoiRecord
 from saearth.generate.airfield import is_paved
 from saearth.generate.building_class import Front, road_fronts
 from saearth.generate.buildings import rule_class
+from saearth.generate.house_garages import has_own_garage
 from saearth.generate.parking import AirfieldSurface
 from saearth.generate.poi_doors import (
     Door,
@@ -447,6 +448,19 @@ def find_candidates(
     fronts = road_fronts(blds, roads)
     streets = StreetIndex(roads)
     classes = [rule_class(b) for b in blds]
+    own_garage: dict[str, bool] = {}
+
+    def garage_bonus(service: ServiceDef, b: Building | None) -> tuple[float, str | None]:
+        """The service's bonus when the building has its own garage that takes a car."""
+        if service.garage_bonus <= 0 or b is None:
+            return 0.0, None
+        if b.id not in own_garage:
+            own_garage[b.id] = has_own_garage(b, blds, grid, streets)
+        if not own_garage[b.id]:
+            return 0.0, None
+        bonus = service.garage_bonus
+        return bonus, f"+{bonus:.2f} a garage or outbuilding of its own takes a car"
+
     place_rules: dict[str, list[Rule]] = {s.id: [] for s in rules.services}
     building_rules: dict[str, list[Rule]] = {s.id: [] for s in rules.services}
     for r in rules.rules:
@@ -536,6 +550,10 @@ def find_candidates(
         else:
             door = door_for_point(g.x, g.y, streets)
         score, reasons = _score(g, b, front, door)
+        bonus, why = garage_bonus(g.service, b)
+        if why is not None:
+            score = round(min(score + bonus, 1.25), 3)
+            reasons.append(why)
         if site is not None:
             reasons.append(site[2])
         members = sorted(g.places, key=lambda q: q.record.id)
@@ -603,6 +621,10 @@ def find_candidates(
             door = door_for_building(b, front, streets)
             score, reasons = _score(g, b, front, door)
             reasons.insert(1, f"building of class {classes[i]}, {b.area_m2:.0f} m2")
+            bonus, why = garage_bonus(s, b)
+            if why is not None:
+                score = round(min(score + bonus, 1.25), 3)
+                reasons.append(why)
             stats[s.id]["from_building"] += 1
             out[s.id].append(
                 Candidate(

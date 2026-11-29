@@ -233,6 +233,7 @@ def test_markers_of_an_unbuilt_map_are_unavailable(ctx: EngineContext, library: 
     map_id = make_map(library)
     layers = by_layer(REGISTRY.call(ctx, "list_map_markers", {"map_id": map_id}))
     assert list(layers) == [
+        "safe_houses",
         "service_picks",
         "service_candidates",
         "pickup_picks",

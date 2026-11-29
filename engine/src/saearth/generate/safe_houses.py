@@ -58,6 +58,7 @@ from saearth.model.roadgraph import RoadGraph
 
 __all__ = [
     "DEFAULT_RULES",
+    "PLACES",
     "SAFE_HOUSE_SERVICE",
     "HouseGarage",
     "HousePlan",
@@ -130,9 +131,61 @@ class HouseRules:
     starter_rooms: tuple[str, ...] = ()
     """The rooms the free starter house takes, whatever its size (the cheapest rooms
     with a wardrobe); empty: the starter keeps its size's room."""
+    room_places: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
+    """Room marker -> the kinds of place it suits (``PLACES``); a room not listed suits
+    every place."""
+    places: tuple[PlaceRule, ...] = ()
+    """How a house's kind of place is decided, in file order (the first that holds
+    wins); none holds: ``town``."""
+    starter_by_place: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
+    """Kind of place -> the starter's rooms there (else ``starter_rooms``)."""
 
     def size(self, name: str) -> SizeRule:
         return next(s for s in self.sizes if s.name == name)
+
+
+PLACES = ("city", "town", "country")
+"""The kinds of place a safe house can stand in; the room follows the place."""
+DEFAULT_PLACE = "town"
+
+
+@dataclass(frozen=True)
+class PlaceRule:
+    """``place <kind> ...``: the house is in this kind of place when any test holds."""
+
+    kind: str
+    radius: float = 200.0
+    """The circle (m, round the house) whose ground covered by buildings is measured."""
+    min_height: float = 0.0
+    """The house building is at least this tall (m; 0: no test)."""
+    min_cover: float = 0.0
+    """At least this share of the circle is covered by buildings (0: no test)."""
+    max_cover: float = 0.0
+    """At most this share (0: no test)."""
+    classes: tuple[str, ...] = ()
+    """The house building's class is one of these ..."""
+    class_cover: float = 0.0
+    """... and the cover is at least this (0: the class alone)."""
+    districts: tuple[str, ...] = ()
+    """The zone's population type is one of these ..."""
+    district_cover: float = 0.0
+    """... and the cover is at most this (0: the district alone)."""
+
+    def holds(self, height: float | None, cover: float, cls: str, district: str | None) -> str:
+        """The reason in plain words when the rule holds, else ""."""
+        if self.min_height > 0 and height is not None and height >= self.min_height:
+            return f"a building {height:.0f} m tall"
+        if self.min_cover > 0 and cover >= self.min_cover:
+            return f"{cover:.0%} of the ground around it built on"
+        if self.max_cover > 0 and cover <= self.max_cover:
+            return f"only {cover:.0%} of the ground around it built on"
+        if cls in self.classes and (self.class_cover <= 0 or cover >= self.class_cover):
+            return f"a building of class {cls}"
+        if (district or "").upper() in self.districts and (
+            self.district_cover <= 0 or cover <= self.district_cover
+        ):
+            return f"in a {str(district).lower().replace('_', ' ')} zone"
+        return ""
 
 
 def _kv(tokens: Iterable[str], where: str) -> dict[str, str]:
@@ -163,6 +216,9 @@ def parse_house_rules(text: str, source: str = "<text>") -> HouseRules:
     small: tuple[str, ...] = ()
     districts: dict[str, float] = {}
     extra: dict[str, Any] = {}
+    room_places: dict[str, tuple[str, ...]] = {}
+    place_rules: list[PlaceRule] = []
+    starter_by_place: dict[str, tuple[str, ...]] = {}
     for number, raw in enumerate(text.splitlines(), start=1):
         where = f"{source}:{number}"
         try:
@@ -183,6 +239,34 @@ def parse_house_rules(text: str, source: str = "<text>") -> HouseRules:
             if not 1 <= len(marker) <= 7 or not marker.replace("_", "").isalnum():
                 raise HouseRulesError(f"{where}: bad marker name {rest[0]!r}")
             rooms.append((marker, size))
+            if "places" in kv:
+                kinds = tuple(v for v in kv.pop("places").split(",") if v)
+                if not kinds or any(k not in PLACES for k in kinds):
+                    raise HouseRulesError(f"{where}: places must be some of {PLACES}")
+                room_places[marker] = kinds
+        elif word == "place":
+            if not rest or rest[0] not in PLACES:
+                raise HouseRulesError(f"{where}: place <{'|'.join(PLACES)}> ...")
+            kv = _kv(rest[1:], where)
+            nums = {}
+            for key in (
+                "radius",
+                "min_height",
+                "min_cover",
+                "max_cover",
+                "class_cover",
+                "district_cover",
+            ):
+                if key in kv:
+                    nums[key] = _num(kv, key, where)
+            place_rules.append(
+                PlaceRule(
+                    rest[0],
+                    classes=tuple(v for v in kv.pop("classes", "").split(",") if v),
+                    districts=tuple(v.upper() for v in kv.pop("districts", "").split(",") if v),
+                    **nums,
+                )
+            )
         elif word == "size":
             if not rest or rest[0] not in _SIZES:
                 raise HouseRulesError(f"{where}: size <{'|'.join(_SIZES)}> ...")
@@ -226,7 +310,14 @@ def parse_house_rules(text: str, source: str = "<text>") -> HouseRules:
                 extra[key] = _num(kv, key, where)
         elif word == "starter":
             kv = _kv(rest, where)
-            extra["starter_rooms"] = tuple(v.upper() for v in kv.pop("rooms", "").split(",") if v)
+            picked = tuple(v.upper() for v in kv.pop("rooms", "").split(",") if v)
+            if "place" in kv:
+                kind = kv.pop("place")
+                if kind not in PLACES:
+                    raise HouseRulesError(f"{where}: place must be one of {PLACES}")
+                starter_by_place[kind] = picked
+            else:
+                extra["starter_rooms"] = picked
         elif word == "savespots":
             kv = _kv(rest, where)
             names = ("x", "y", "z", "out_x", "out_y", "out_z", "heading", "count")
@@ -241,7 +332,17 @@ def parse_house_rules(text: str, source: str = "<text>") -> HouseRules:
             raise HouseRulesError(
                 f"{source}: room {marker} has size {size}, which has no size line"
             )
-    return HouseRules(tuple(rooms), tuple(sizes), suite, small, districts, **extra)
+    return HouseRules(
+        tuple(rooms),
+        tuple(sizes),
+        suite,
+        small,
+        districts,
+        room_places=room_places,
+        places=tuple(place_rules),
+        starter_by_place=starter_by_place,
+        **extra,
+    )
 
 
 def load_house_rules(name: str = DEFAULT_RULES, directory: Path | None = None) -> HouseRules:
@@ -298,6 +399,10 @@ class SafeHouse:
     the fact the app shows when the user chooses houses and garages."""
     garage_chosen: bool = True
     """False when the user switched this house's garage off (``garage_choice``)."""
+    place: str = DEFAULT_PLACE
+    """The kind of place the house stands in (``PLACES``); its room follows it."""
+    place_reason: str = ""
+    """Why, in plain words (empty: no rule held, a town)."""
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -322,6 +427,8 @@ class SafeHouse:
                 None if self.garage_support is None else self.garage_support.to_json()
             ),
             "garage_chosen": self.garage_chosen,
+            "place": self.place,
+            "place_reason": self.place_reason,
         }
         if self.garage is not None:
             g = self.garage
@@ -376,6 +483,84 @@ def _size_for(pick: Pick, area: float | None, rules: HouseRules) -> str:
         if s.max_area <= 0 or area <= s.max_area:
             return s.name
     return plain[-1].name
+
+
+_SIZE_ORDER = ("small", "medium", "large", "suite")
+
+
+def building_height(b: Building) -> float | None:
+    """The building's height as the build decided it, else from its tags or the
+    height dataset; None when nothing says."""
+    for v in (b.height_m, b.tag_height_m):
+        if v is not None:
+            return float(v)
+    if b.tag_levels is not None:
+        return float(b.tag_levels) * 3.0
+    return None if b.estimated_height_m is None else float(b.estimated_height_m)
+
+
+class _Cover:
+    """Share of the ground covered by buildings in a circle (buildings counted by
+    their centre)."""
+
+    def __init__(self, buildings: Sequence[Building]) -> None:
+        self.xy = [
+            (float(b.centroid[0]), float(b.centroid[1]), float(b.area_m2)) for b in buildings
+        ]
+
+    def __call__(self, x: float, y: float, radius: float) -> float:
+        r2 = radius * radius
+        total = sum(a for bx, by, a in self.xy if (bx - x) ** 2 + (by - y) ** 2 <= r2)
+        return total / (math.pi * r2) if radius > 0 else 0.0
+
+
+def place_of(
+    b: Building | None,
+    district: str | None,
+    cover: Callable[[float, float, float], float],
+    rules: HouseRules,
+) -> tuple[str, str]:
+    """(kind of place, why) for a house building, by the rules' ``place`` lines in
+    order; none holds: a town."""
+    if b is None:
+        return DEFAULT_PLACE, ""
+    cls = b.type_class if b.type_class not in ("", "unknown", "yes") else (b.inferred_class or "")
+    height = building_height(b)
+    cx, cy = float(b.centroid[0]), float(b.centroid[1])
+    seen: dict[float, float] = {}
+    for rule in rules.places:
+        if rule.radius not in seen:
+            seen[rule.radius] = cover(cx, cy, rule.radius)
+        why = rule.holds(height, seen[rule.radius], cls, district)
+        if why:
+            return rule.kind, why
+    return DEFAULT_PLACE, ""
+
+
+def room_for(
+    size: str, place: str, kept: Sequence[tuple[str, str]], rules: HouseRules
+) -> list[str]:
+    """The rooms a house of this size in this kind of place may take: its size among
+    the rooms that suit the place; else the place's rooms of the nearest size; else the
+    rooms of its size anywhere (a hotel suite always takes a suite room)."""
+
+    def suits(marker: str) -> bool:
+        return place in rules.room_places.get(marker, PLACES)
+
+    if size == "suite":
+        return [m for m, z in kept if z == "suite"] or [m for m, _ in kept]
+    rank = {z: k for k, z in enumerate(_SIZE_ORDER)}
+    for z in sorted(_SIZE_ORDER, key=lambda z: (abs(rank[z] - rank[size]), rank[z])):
+        if z == "suite":
+            continue
+        found = [m for m, sz in kept if sz == z and suits(m)]
+        if found:
+            return found
+    return (
+        [m for m, z in kept if z == size]
+        or [m for m, z in kept if z == "medium"]
+        or [m for m, _ in kept]
+    )
 
 
 def _price(size: SizeRule, area: float | None, district: str | None, rules: HouseRules) -> int:
@@ -564,10 +749,8 @@ def plan_safe_houses(
     grid = buildings_index(buildings)
     by_id = {b.id: b for b in buildings}
     keep = {n.upper() for n in linkable}
-    rooms: dict[str, list[str]] = {}
-    for marker, size in rules.rooms:
-        if marker in keep:
-            rooms.setdefault(size, []).append(marker)
+    kept_rooms = [(m, z) for m, z in rules.rooms if m in keep]
+    cover = _Cover(buildings)
     notes: list[str] = []
     missing = sorted({m for m, _ in rules.rooms} - keep)
     if missing:
@@ -603,7 +786,9 @@ def plan_safe_houses(
         b = by_id.get(found.building)
         area = float(b.area_m2) if b is not None else None
         size = _size_for(p, area, rules)
-        choices = rooms.get(size) or rooms.get("medium") or next(iter(rooms.values()), None)
+        cx, cy = b.centroid if b is not None else (p.x, p.y)
+        kind, why = place_of(b, district(cx, cy) if district is not None else None, cover, rules)
+        choices = room_for(size, kind, kept_rooms, rules) if kept_rooms else []
         if not choices:
             notes.append(f"{p.id}: no house room kept in this map, no house")
             continue
@@ -626,6 +811,8 @@ def plan_safe_houses(
                 "area": area,
                 "size": size,
                 "room": room,
+                "place": kind,
+                "place_reason": why,
                 **door,
             }
         )
@@ -660,10 +847,13 @@ def plan_safe_houses(
                 h["pick"].id,
             ),
         )
-    # The free starter house takes the cheapest room with a wardrobe, whatever its size.
-    cheap = [m for m in rules.starter_rooms if m in keep]
-    if starter is not None and cheap:
-        starter["room"] = cheap[_hash(starter["pick"].id) % len(cheap)]
+    # The free starter house takes a cheap room with a wardrobe that suits its place,
+    # whatever its size; a hotel starter keeps its suite.
+    if starter is not None and starter["size"] != "suite":
+        starter_rooms = rules.starter_by_place.get(starter["place"], rules.starter_rooms)
+        cheap = [m for m in starter_rooms if m in keep]
+        if cheap:
+            starter["room"] = cheap[_hash(starter["pick"].id) % len(cheap)]
     # Garages: one hide-out type per house, in house-id order. Preference per house: a
     # tagged garage, a small outbuilding beside it, a marked pad, none (docs/spikes/46).
     types = list(rules.garage_types) if garages else []
@@ -754,6 +944,8 @@ def plan_safe_houses(
                 gnote,
                 support,
                 choice is not False,
+                h["place"],
+                h["place_reason"],
             )
         )
     on_ground = sum(building_at(h.door[0], h.door[1], buildings, grid, 0.0) is None for h in out)

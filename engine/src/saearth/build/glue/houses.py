@@ -127,16 +127,20 @@ def preselect_garages(map_entry, built, road_graph, settings) -> dict[str, Any]:
     footprints become drive-in garages): house building id -> ``GarageSupport``, for the
     houses whose tagged garage or outbuilding takes the stock box and whose garage the
     user has not switched off (docs/spikes/46)."""
+    opts = house_settings(settings)
+    if not opts["enabled"] or not opts["garages"] or not built:
+        return {}
+    found, _ = services.picks(map_entry, {SAFE_HOUSE_SERVICE})
+    return choose_garages(found, built, road_graph, opts["garage_choice"], load_house_rules())
+
+
+def choose_garages(found, built, road_graph, garage_choice, rules) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    """``preselect_garages`` for given picks: house building id -> ``GarageSupport``."""
     from saearth.generate.house_garages import find_garage
     from saearth.generate.poi_doors import building_at, buildings_index
     from saearth.generate.restarts import DoorFinder
     from saearth.generate.safe_houses import house_id
 
-    opts = house_settings(settings)
-    if not opts["enabled"] or not opts["garages"] or not built:
-        return {}
-    rules = load_house_rules()
-    found, _ = services.picks(map_entry, {SAFE_HOUSE_SERVICE})
     finder = DoorFinder(built, road_graph)
     grid = buildings_index(built)
     by_id = {b.id: b for b in built}
@@ -148,7 +152,7 @@ def preselect_garages(map_entry, built, road_graph, settings) -> dict[str, Any]:
     out: dict[str, Any] = {}
     taken: set[str] = set()
     for p in sorted((q for q in found if q.service == SAFE_HOUSE_SERVICE), key=lambda q: q.id):
-        choice = opts["garage_choice"].get(p.id, opts["garage_choice"].get(house_id(p.id), True))
+        choice = garage_choice.get(p.id, garage_choice.get(house_id(p.id), True))
         if choice is False:
             continue
         door, _ = finder.find(p)
@@ -229,6 +233,7 @@ def plan(
         f"safe houses: {len(hs)} from {pick_note}; {len(with_garage)} with a garage, "
         f"{len(hs) - len(with_garage)} without; garages by kind "
         f"{_kinds(hs)} (no real garage: {_support_reasons(hs)}); "
+        f"places {_places(hs)}; "
         + (f"prices {prices[0]}..{prices[-1]}; " if prices else "")
         + (
             f"starter {house_plan.starter.id} ({house_plan.starter.pick_id}); "
@@ -246,6 +251,13 @@ def _kinds(houses) -> dict[str, int]:  # type: ignore[no-untyped-def]
 
     c = Counter(h.garage_support.kind if h.garage_support else "none" for h in houses)
     return {k: c[k] for k in ("tagged", "outbuilding", "pad", "none") if c[k]}
+
+
+def _places(houses) -> str:  # type: ignore[no-untyped-def]
+    from collections import Counter
+
+    c = Counter(h.place for h in houses)
+    return ", ".join(f"{k} {c[k]}" for k in ("city", "town", "country") if c[k]) or "none"
 
 
 def _support_reasons(houses) -> str:  # type: ignore[no-untyped-def]

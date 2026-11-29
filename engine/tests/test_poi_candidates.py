@@ -362,3 +362,27 @@ def test_hand_choice_survives_the_cap() -> None:
     assert sel.orphans == ()
     picks = {x.service.id: x.picks for x in sel.services}["home"]
     assert picks[0].id == second and picks[0].origin == "chosen"
+
+
+def test_garage_bonus_puts_houses_with_their_own_garage_first() -> None:
+    """``garage_bonus``: a house whose own garage takes a car scores above one with
+    none; without the bonus the order is by id alone."""
+    text = (
+        "service home label=Home stock=3 min=1 max=3 spacing=200 entry=door garage_bonus=0.2\n"
+        "rule home real 0.6 building:class=house building:area<=400\n"
+    )
+    rules = parse_service_rules(text, "test")
+    assert rules.service("home").garage_bonus == 0.2
+    blds = [
+        make("b:h1", 100.0, 15.0, 12.0, 10.0, "house"),
+        make("b:h2", 160.0, 15.0, 12.0, 10.0, "house"),
+        make("b:g2", 175.0, 12.0, 6.0, 8.0, "garage"),
+    ]
+    found = find_candidates([], blds, street(), rules, EXTENT).candidates["home"]
+    assert [c.feature for c in found] == ["b:h2", "b:h1"]
+    assert any("garage or outbuilding of its own" in r for r in found[0].reasons)
+    assert found[0].score == pytest.approx(found[1].score + 0.2)
+    plain = parse_service_rules(text.replace(" garage_bonus=0.2", ""), "test")
+    assert plain.service("home").garage_bonus == 0.0
+    flat_scores = find_candidates([], blds, street(), plain, EXTENT).candidates["home"]
+    assert flat_scores[0].score == flat_scores[1].score

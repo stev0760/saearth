@@ -34,7 +34,7 @@ service fuel_station       label="Fuel station"            stock=20 min=1 max=8 
 service driving_school     label="Driving school"          stock=1  min=1 max=1  spacing=0    entry=door
 service boat_school        label="Boat school"             stock=1  min=0 max=1  spacing=0    entry=marker   note="needs water; no substitute away from the water"
 service basketball_court   label="Basketball court"        stock=6  min=0 max=4  spacing=600  entry=area     note="the stock basketball minigame"
-service safe_house         label="Safe house to buy"       stock=30 min=2 max=12 spacing=600  entry=door     note="buy, save, store a car"
+service safe_house         label="Safe house to buy"       stock=30 min=2 max=12 spacing=600  entry=door     note="buy, save, store a car" garage_bonus=0.2
 
 # --- rules: rule <service> real|substitute <score> <conditions...> [variant=] [note=] ---
 # A condition is key=value, key=a|b, key=* (present) or key!=value on the place's tags;

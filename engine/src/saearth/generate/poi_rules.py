@@ -5,12 +5,14 @@ its format is described in that folder's README. In short:
 
     scale reference_density=300 min_density=0.25 max_density=2.0 stock_area_km2=36
     service <id> label="..." stock=N min=N max=N spacing=M entry=door|drive_in|marker|area
-            [fill=any|real]
+            [fill=any|real] [garage_bonus=<score>]
     rule <service> real|substitute <score> <condition> [<condition> ...] [variant=x] [note="..."]
 
 ``fill=real`` (default ``any``): the service's substitutes are picked only when the map
 has no real match for it at all (respawn points and the gun shop: a fish and boat office
-never stands in for a police station the town has).
+never stands in for a police station the town has). ``garage_bonus`` (default 0): added
+to the score of a candidate whose building has a garage of its own that takes a car
+(``saearth.generate.house_garages``): safe houses with a real garage come first.
 
 Conditions test a place's tags (``key=value``, ``key=a|b``, ``key=*``, ``key!=value``;
 an OpenStreetMap multi-value ``a;b`` matches each of its values),
@@ -169,6 +171,9 @@ class ServiceDef:
     fill: str = "any"
     """``any``: substitutes fill the target where real matches run short; ``real``:
     substitutes only when the service has no real candidate at all."""
+    garage_bonus: float = 0.0
+    """Added to the score of a candidate whose building has its own garage that takes a
+    car (a mapped garage or an outbuilding beside it, ``house_garages.find_garage``)."""
 
 
 @dataclass(frozen=True)
@@ -315,7 +320,17 @@ def parse_service_rules(text: str, name: str = DEFAULT_RULES) -> ServiceRules:
             if sid in services:
                 raise ServiceRulesError(f"{where}: service {sid!r} defined twice")
             f = _fields(rest[1:], where)
-            allowed = {"label", "stock", "min", "max", "spacing", "entry", "note", "fill"}
+            allowed = {
+                "label",
+                "stock",
+                "min",
+                "max",
+                "spacing",
+                "entry",
+                "note",
+                "fill",
+                "garage_bonus",
+            }
             unknown = set(f) - allowed
             missing = {"label", "stock", "max", "spacing", "entry"} - set(f)
             if unknown or missing:
@@ -342,6 +357,7 @@ def parse_service_rules(text: str, name: str = DEFAULT_RULES) -> ServiceRules:
                 f.get("note"),
                 len(services),
                 fill,
+                _number(f.get("garage_bonus", "0"), where, "garage_bonus"),
             )
         elif head == "rule":
             if len(rest) < 4:

@@ -84,3 +84,143 @@ def test_before_a_build_the_list_is_empty(ctx: EngineContext, library: Library) 
     entry = library.create_map(Recipe.from_dict({"name": "New", "center": [41.0, -77.0]}))
     out = call(ctx, "list_safe_houses", map_id=entry.map_id)
     assert out["built"] is False and out["houses"] == []
+
+
+# --- houses by hand, before any build ---------------------------------------------------
+
+
+def _scanned(library: Library) -> str:
+    """A map whose service scan (default mapping) found three houses on one street."""
+    from saearth.api.services import candidates_path
+    from saearth.generate.poi_candidates import find_candidates, scan_document
+    from saearth.generate.poi_rules import load_service_rules
+    from test_poi_candidates import make, street
+
+    rules = load_service_rules()
+    blds = [make(f"b:h{k}", -400.0 + k * 300.0, 15.0, 12.0, 10.0, "house") for k in range(3)]
+    scan = find_candidates([], blds, street(), rules, (-1000.0, 1000.0))
+    entry = library.create_map(Recipe.from_dict({"name": "Hand Town", "center": [41.0, -77.0]}))
+    doc = scan_document(scan)
+    doc["scale"] = {
+        "reference_density": rules.scale.reference_density,
+        "min_density": rules.scale.min_density,
+        "max_density": rules.scale.max_density,
+        "stock_area_km2": rules.scale.stock_area_km2,
+    }
+    path = candidates_path(entry)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return entry.map_id
+
+
+@pytest.fixture
+def shapes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The map's shapes: one building, 50 x 40 .. 62 x 50 (no map data needed)."""
+    import saearth.api.worldmap as worldmap
+
+    ring = [50.0, 40.0, 62.0, 40.0, 62.0, 50.0, 50.0, 50.0]
+
+    def fake(ctx: EngineContext, map_id: str, *box: float) -> dict[str, Any]:
+        feature = {"id": "osm:way/77", "layer": "building", "kind": "building", "rings": [ring]}
+        return {"tiles": [{"col": 0, "row": 0, "features": [feature]}]}
+
+    monkeypatch.setattr(worldmap, "get_map_shapes", fake)
+
+
+def test_a_house_added_by_hand_can_be_the_starter_before_any_build(
+    ctx: EngineContext, library: Library, shapes: None
+) -> None:
+    map_id = _scanned(library)
+    before = call(ctx, "list_safe_houses", map_id=map_id)
+    assert before["built"] is False and before["scanned"] is True
+    generated = [h["pick_id"] for h in before["houses"]]
+    assert generated and all(not h["in_last_build"] for h in before["houses"])
+    # A click beside the building (within 15 m) takes it; the spot goes on the building.
+    added = call(ctx, "add_safe_house", map_id=map_id, x=65.0, y=45.0)
+    pick = added["pick_id"]
+    assert pick.startswith("safe_house/user:") and added["building"] == "osm:way/77"
+    assert added["spot"] == [56.0, 45.0] and "new game" in added["next_build"]
+    rows = {h["pick_id"]: h for h in call(ctx, "list_safe_houses", map_id=map_id)["houses"]}
+    assert rows[pick]["user_added"] and rows[pick]["in_next_build"]
+    assert rows[pick]["garage"]["words"] == "Decided at the next build"
+    # The starter: chosen before the next build, by pick id or house id.
+    out = call(ctx, "set_starter_house", map_id=map_id, house=added["house_id"])
+    assert out["starter_choice"] == pick
+    assert next(h for h in out["houses"] if h["pick_id"] == pick)["starter_wanted"]
+    assert house_settings(library.open_map(map_id).recipe.settings)["starter"] == pick
+    # Twice on one building, or off any building: refused in plain words.
+    with pytest.raises(EngineError, match="already a safe house"):
+        call(ctx, "add_safe_house", map_id=map_id, x=55.0, y=45.0)
+    with pytest.raises(EngineError, match="no building there"):
+        call(ctx, "add_safe_house", map_id=map_id, x=300.0, y=300.0)
+    # Removing it deletes the hand edit and the starter choice with it.
+    gone = call(ctx, "remove_safe_house", map_id=map_id, house=pick)
+    assert gone["how"] == "deleted" and all(h["pick_id"] != pick for h in gone["houses"])
+    assert house_settings(library.open_map(map_id).recipe.settings)["starter"] is None
+    # A generated house is ruled out, and comes back through the service choice.
+    out = call(ctx, "remove_safe_house", map_id=map_id, house=generated[0])
+    assert out["how"] == "ruled out"
+    assert all(h["pick_id"] != generated[0] for h in out["houses"])
+    with pytest.raises(EngineError, match="No safe house"):  # not built, not picked
+        call(ctx, "remove_safe_house", map_id=map_id, house=generated[0])
+    call(ctx, "clear_service_choice", map_id=map_id, spot_id=generated[0])
+    back = call(ctx, "list_safe_houses", map_id=map_id)["houses"]
+    assert any(h["pick_id"] == generated[0] for h in back)
+
+
+def test_a_hand_house_survives_a_new_scan_and_reaches_the_build(
+    ctx: EngineContext, library: Library, shapes: None
+) -> None:
+    """The house is an edit in the override log: a new scan keeps it, and the build's
+    house planner makes it (the starter, when chosen)."""
+    from saearth.build.glue import services
+    from saearth.generate.safe_houses import load_house_rules, plan_safe_houses
+    from test_restarts import flat, make, street
+
+    map_id = _scanned(library)
+    pick = call(ctx, "add_safe_house", map_id=map_id, x=56.0, y=45.0)["pick_id"]
+    call(ctx, "set_starter_house", map_id=map_id, house=pick)
+    _scanned_again = library.open_map(map_id)
+    from saearth.api.services import candidates_path
+
+    doc = json.loads(candidates_path(_scanned_again).read_text(encoding="utf-8"))
+    candidates_path(_scanned_again).write_text(json.dumps(doc), encoding="utf-8")
+    entry = library.open_map(map_id)
+    found, _ = services.picks(entry, {"safe_house"})  # type: ignore[no-untyped-call]
+    assert pick in {p.id for p in found}
+    house = make("osm:way/77", 50.0, 40.0, 12.0, 10.0)
+    rules = load_house_rules()
+    plan = plan_safe_houses(
+        found,
+        [house],
+        street(y=20.0),
+        flat,
+        rules,
+        [m for m, _ in rules.rooms],
+        [],
+        starter_id=house_settings(entry.recipe.settings)["starter"],
+    )
+    mine = next(h for h in plan.houses if h.pick_id == pick)
+    assert mine.building == "osm:way/77" and mine.starter and mine.hand
+
+
+def test_safe_houses_have_their_own_marker_layer(
+    ctx: EngineContext, library: Library, shapes: None
+) -> None:
+    """On the world map the houses are a layer of their own, on by default, the
+    starter marked apart; the service spots layer no longer holds them."""
+    map_id = _scanned(library)
+    pick = call(ctx, "add_safe_house", map_id=map_id, x=56.0, y=45.0)["pick_id"]
+    call(ctx, "set_starter_house", map_id=map_id, house=pick)
+    out = call(ctx, "list_map_markers", map_id=map_id, layers=["safe_houses", "service_picks"])
+    houses, services = out["layers"]
+    assert houses["id"] == "safe_houses" and houses["default_visible"] and houses["available"]
+    assert all(m["data"]["service"] != "safe_house" for m in services["markers"])
+    mine = next(m for m in houses["markers"] if m["id"] == f"house:{pick}")
+    assert mine["kind"] == "starter_house" and mine["state"] == "starter at the next build"
+    assert mine["label"].startswith("Starter house") and mine["movable"]
+    assert mine["edit"]["starter"] == "set_starter_house"
+    assert mine["edit"]["remove"] == "remove_safe_house" and mine["edit"]["target"] == pick
+    others = [m for m in houses["markers"] if m["id"] != mine["id"]]
+    assert others and all(m["kind"] == "safe_house" for m in others)
+    assert all("Safe house" in m["label"] for m in others)

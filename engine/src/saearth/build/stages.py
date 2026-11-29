@@ -160,6 +160,12 @@ def code_digest() -> str:
     package = Path(__file__).resolve().parents[1]
     h = hashlib.sha256()
     roots = [("engine", package)]
+    if getattr(sys, "frozen", False):
+        # A packaged engine has no source files to hash: its code is inside the
+        # executable, so the executable stands for it.
+        roots = []
+        h.update(b"engine-executable\n")
+        h.update(_file_sha(Path(sys.executable)).encode())
     data = package.parents[2] / "data"
     if data.is_dir():
         roots.append(("data", data))

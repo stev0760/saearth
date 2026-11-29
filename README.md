@@ -3,11 +3,29 @@
 Turn a real-world area, up to 6 x 6 km, into a playable sandbox map for the original
 San Andreas on PC (v1.0 US), built on your own computer from your own copy of the game.
 
-Status: early alpha, run from source. There is no installer yet. See `CHANGELOG.md` for
-what each version brings and `docs/STATUS.md` for what works and what does not.
+Status: early alpha. See `CHANGELOG.md` for what each version brings and
+`docs/STATUS.md` for what works and what does not.
 
 This project contains code only. It ships no game files and never modifies your game
 install: maps are built into a separate copy of the game (the "work copy").
+
+## Get it (Windows)
+
+No installer and nothing to compile: a folder to unzip and an exe to double-click.
+
+1. Download `SAndbox-Earth-<version>-windows-x64.zip` from the
+   [Releases](../../releases) page.
+2. Unzip the whole folder to a place you can write to, such as Documents. Do not start
+   the app from inside the zip.
+3. Double-click `SAndbox Earth.exe`. The app is not signed, so Windows may say "Windows
+   protected your PC": click "More info", then "Run anyway".
+4. Open Setup and work down the list (your game folder, the game copy, the add-ons),
+   then make a map in the Library: pick a place, download, build, install, play.
+
+You need Windows 10 or 11 (64-bit), your own copy of San Andreas for PC version 1.0 US,
+about 6 GB of free disk space for the game copy plus 1 to 3 GB per map, an internet
+connection, and the Microsoft Edge WebView2 Runtime (part of Windows 11 and of most
+Windows 10 computers; the `README.txt` in the zip says where to get it).
 
 ## What it does today
 
@@ -28,7 +46,9 @@ city, a Swedish mining town, a German river town and a New Mexico desert town. P
 with relief, water, a dense core and landmarks make the best maps. Flat farm country,
 narrow old-town streets and big cities are weaker today; `docs/STATUS.md` says where.
 
-## Requirements
+## Build from source
+
+For developers. Players do not need any of this.
 
 | For | You need |
 |---|---|
@@ -36,8 +56,6 @@ narrow old-town streets and big cities are weaker today; `docs/STATUS.md` says w
 | Desktop app | Node.js 22+, pnpm, Rust (stable), and the Tauri 2 system prerequisites |
 | Runtime plugin, running the game | Windows, Visual Studio 2022 or newer with the C++ x86 tools |
 | Playing | Your own San Andreas for PC, version 1.0 US |
-
-## Setup, test, run
 
 Every command is the same on Windows and Linux.
 
@@ -56,6 +74,7 @@ agree). Then make a map in the Library.
 | App UI | `python tools/dev.py app check` | `python tools/dev.py app web` |
 | Desktop app | | `python tools/dev.py app dev` |
 | Plugin (Windows) | | `python tools/dev.py plugin` |
+| The Windows application (zip) | smoke test inside | `python tools/dev.py package` (see `docs/release.md`) |
 
 After `setup`, the `saearth` command is also available directly inside `.venv`.
 

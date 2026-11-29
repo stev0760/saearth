@@ -26,7 +26,7 @@ ENV_FILE = LOCAL / "dev.env"
 PYTHON_VERSION = "3.12"
 WEB_ENGINE_PORT = 8765
 
-PASSTHROUGH = ("test", "engine", "py", "workcopy", "plugin")
+PASSTHROUGH = ("test", "engine", "py", "workcopy", "plugin", "package")
 
 IS_WINDOWS = sys.platform == "win32"
 VENV_PYTHON = VENV / ("Scripts/python.exe" if IS_WINDOWS else "bin/python")
@@ -196,6 +196,11 @@ def task_plugin(args: argparse.Namespace) -> int:
     return venv_run([str(PLUGIN / "build.py"), *args.rest])
 
 
+def task_package(args: argparse.Namespace) -> int:
+    """Build the Windows application folder and zip (see tools/package.py)."""
+    return venv_run([str(ROOT / "tools" / "package.py"), *args.rest])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     tasks = parser.add_subparsers(title="tasks", metavar="<task>", required=True)
@@ -223,6 +228,7 @@ def main() -> int:
     app.set_defaults(handler=task_app)
     add("workcopy", task_workcopy, passthrough=True)
     add("plugin", task_plugin, passthrough=True)
+    add("package", task_package, passthrough=True)
 
     # Pass-through tasks take their arguments verbatim, including ones that look
     # like options (dev.py engine --version), which argparse would otherwise claim.

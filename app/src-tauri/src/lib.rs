@@ -43,8 +43,10 @@ fn engine_endpoint(engine: State<'_, Engine>) -> Endpoint {
 }
 
 /// In development the engine runs from the project virtual environment
-/// (tools/dev.py sets SAEARTH_PYTHON). A release runs the bundled sidecar that sits
-/// next to the app executable.
+/// (tools/dev.py sets SAEARTH_PYTHON). The packaged application runs the engine in
+/// the `engine` folder beside the app executable (tools/package.py lays it out so,
+/// with the tool's `data` folder beside both); an engine next to the app executable
+/// is accepted too.
 fn engine_command() -> Result<Command, String> {
     if cfg!(debug_assertions) {
         let python = std::env::var(PYTHON_ENV).map_err(|_| {
@@ -57,7 +59,19 @@ fn engine_command() -> Result<Command, String> {
         let exe = std::env::current_exe().map_err(|error| error.to_string())?;
         let folder = exe.parent().ok_or("the app executable has no folder")?;
         let name = if cfg!(windows) { "saearth.exe" } else { "saearth" };
-        Ok(Command::new(folder.join(name)))
+        let packaged = folder.join("engine").join(name);
+        let beside = folder.join(name);
+        let program = if packaged.is_file() { packaged.clone() } else { beside };
+        if !program.is_file() {
+            // The usual cause: the app was started from inside the downloaded zip, so
+            // Windows unpacked this one file alone.
+            return Err(format!(
+                "The engine was not found at {}. Unzip the whole SAndbox Earth folder \
+                 first, then start the app from inside it.",
+                packaged.display()
+            ));
+        }
+        Ok(Command::new(program))
     }
 }
 

@@ -1,0 +1,98 @@
+# Making a release
+
+The release is a Windows application for people who do not write code: a zip with a
+folder to unpack and an exe to double-click. There is no installer.
+
+## What is in the zip
+
+    SAndbox-Earth-<version>-windows-x64/
+      SAndbox Earth.exe            the app (Tauri); it starts the engine below
+      engine/saearth.exe           the engine, frozen with PyInstaller
+      engine/_internal/            the engine's Python runtime and libraries
+      engine/saearth.asi           the runtime plugin the app puts into the game copy
+      data/                        the tool's rules, presets and fonts
+      README.txt                   how to start, for the player
+      LICENSE.txt, NOTICE.md, CHANGELOG.md, THIRD-PARTY-LICENSES.txt
+
+About 300 MB unpacked, 110 MB zipped. It contains no game files and nothing from
+`local/`. The player's maps go to `%LOCALAPPDATA%\saearth`, the settings to
+`%APPDATA%\saearth`, and the game copy to the folder chosen in Setup; none of them is
+inside the application folder, so a new version is a new folder and the old one can be
+deleted.
+
+Why the engine has its own folder: the engine looks for `data` two levels above its own
+package. That is the repository root in a source checkout (`engine/src/saearth`) and
+the application folder in the zip (`engine/_internal/saearth`), so no path in the
+engine differs between running from source and running packaged. The app looks for
+`engine/saearth.exe` beside itself (`app/src-tauri/src/lib.rs`) and says so plainly
+when it is missing, which is what happens when the exe is started from inside the zip.
+
+## Build it on your own computer
+
+    python tools/dev.py setup --app
+    python tools/dev.py package
+
+Needs the project environment, Node with pnpm, Rust, and for the plugin Visual Studio
+with the C++ x86 tools and plugin-sdk checked out as `plugin/README.md` says. The result
+is `dist/SAndbox-Earth-<version>-windows-x64/` and the same folder as a zip.
+`--skip-engine`, `--skip-app` and `--skip-plugin` reuse a part built before.
+
+The script (`tools/package.py`) does five things:
+
+1. Freezes the engine with PyInstaller into one folder (not one file: a one-file exe
+   unpacks itself on every start, and the app and assistants start the engine often).
+2. Builds the app executable with `tauri build --no-bundle`.
+3. Builds the runtime plugin.
+4. Assembles the folder, with the licence texts of every Python package in the engine
+   written out from the build environment (`THIRD-PARTY-LICENSES.txt`).
+5. Runs a smoke test on the result with none of the project's settings: the engine
+   starts, reports its version, and reads its rule tables from the packed `data`.
+
+## Release through GitHub
+
+`.github/workflows/release.yml` runs the same script on a Windows runner.
+
+1. Set the version in one go: `engine/src/saearth/__init__.py` (`__version__`),
+   `app/package.json`, `app/src-tauri/Cargo.toml`, `app/src-tauri/Cargo.lock` (the
+   `sa-earth-app` entry) and `app/src-tauri/tauri.conf.json`. Add the `CHANGELOG.md`
+   entry. Bump `GENERATOR_VERSION` when builds of existing maps come out different.
+2. `python tools/dev.py check` and `python tools/dev.py app check` pass.
+3. Commit, tag `v<version>`, push the branch and the tag.
+4. The workflow checks that the tag matches the version, runs the checks, builds the
+   zip and makes a draft release with the zip attached. Look at the draft, then publish
+   it by hand.
+
+Run from the Actions page without a tag, the workflow only builds, and the zip is kept
+as a workflow artifact.
+
+## What was proven, and what was not
+
+Proven on the developer's computer on 2026-11-29, with the packaged files and none of
+the project's settings in the environment:
+
+- The frozen engine starts, reads every rule table, and answers a real MCP client
+  (97 tools).
+- The app starts, starts its engine, shows the first-run Setup screen and finds the
+  game folder; closing the app stops the engine.
+- A full build of the Lock Haven test map with the frozen engine (see the changelog
+  entry of the version for the result).
+
+Not proven:
+
+- A computer that has never had the developer tools. The build environment and the
+  test were the same machine; the test only removed the project's settings.
+- The GitHub workflow itself: it cannot run before the repository is pushed. The step
+  most likely to need a fix on the first run is the plugin build on the runner.
+- First-run Setup clicked through by a person in the packaged app (choosing the game
+  folder, making the game copy, the add-on downloads), then build, install and play.
+
+## Rough edges a player will meet
+
+- The app is not signed. Windows SmartScreen says "Windows protected your PC"; the
+  player clicks "More info", then "Run anyway". Removing that needs a code-signing
+  certificate.
+- The app needs the Microsoft Edge WebView2 Runtime. Windows 11 has it, most Windows 10
+  computers too; `README.txt` says where to get it.
+- Starting the exe from inside the zip does not work; the app says to unzip first.
+- The first download of a map waits on a public map server and can take minutes.
+- Building a town takes 15 to 20 minutes; a dense city is experimental.

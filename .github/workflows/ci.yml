@@ -1,9 +1,11 @@
 name: CI
 
-# Manual only: the private repository has no Actions minutes. Run the same checks
-# locally with `python tools/dev.py check`. Restore push and pull_request triggers when
-# the repository goes public.
+# The same checks run locally with `python tools/dev.py check` and
+# `python tools/dev.py app check`. The Windows application is built by release.yml.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:

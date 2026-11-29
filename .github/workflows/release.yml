@@ -1,0 +1,99 @@
+name: Release
+
+# Builds the Windows application: a zip with a folder to unpack and an exe to
+# double-click. No installer. The same steps run on a developer's computer with
+# `python tools/dev.py package` (docs/release.md).
+#
+# A pushed version tag (v0.7.0) also makes a draft GitHub release with the zip attached;
+# the draft is published by hand after a look. Run by hand (workflow_dispatch) it only
+# builds, and the zip is kept as a workflow artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows application
+    runs-on: windows-latest
+    env:
+      # plugin-sdk (zlib license), the library the runtime plugin is built against.
+      PLUGIN_SDK_COMMIT: 15f15b60bbf74c106e1b496ff92c98764abf4605
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/pyproject.toml
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: The tag matches the version in the code
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' engine/src/saearth/__init__.py)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match the version $version in the code."
+            exit 1
+          fi
+
+      - name: Get plugin-sdk at the pinned commit
+        shell: bash
+        run: |
+          git init -q local/tools/plugin-sdk
+          git -C local/tools/plugin-sdk remote add origin https://github.com/DK22Pac/plugin-sdk.git
+          git -C local/tools/plugin-sdk fetch -q --depth 1 origin "$PLUGIN_SDK_COMMIT"
+          git -C local/tools/plugin-sdk checkout -q FETCH_HEAD
+
+      - name: Set up the project environment
+        run: python tools/dev.py setup --app
+
+      - name: Lint, type-check, test
+        run: python tools/dev.py check
+
+      - name: Build the application
+        run: python tools/dev.py package
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SAndbox-Earth-windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Draft the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          draft: true
+          prerelease: true
+          name: SAndbox Earth ${{ github.ref_name }}
+          body: |
+            Early alpha. Unzip the whole folder and double-click `SAndbox Earth.exe`.
+            You need your own copy of the game for PC, version 1.0 US. No game files are
+            included. See `README.txt` in the zip and `CHANGELOG.md` for what is in this
+            version.
+
+            The app is not signed: Windows may show "Windows protected your PC".
+            Click "More info", then "Run anyway".

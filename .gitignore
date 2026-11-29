@@ -32,6 +32,10 @@ node_modules/
 /app/src-tauri/gen/
 /app/src-tauri/binaries/
 
+# The packaged application (tools/package.py)
+/build/
+/dist/
+
 # Plugin build output
 /plugin/build/
 /plugin/out/

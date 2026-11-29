@@ -13,7 +13,8 @@ What it asks for, in one query (all in the roads' box):
   ``usage``, gauge and so on, which Overture's rail classes fold away), and abandoned,
   disused and preserved lines with their nodes (Overture has only some);
 - the tags of the municipal boundaries (Overture's division names drop words such as
-  "Township", and it keeps no ``border_type``), and named schools as points, sports
+  "Township", and it keeps no ``border_type``), the place nodes (Overture's divisions
+  miss some villages and localities), and named schools, hospitals and colleges, sports
   centres, stadiums and marinas with their geometry, for the district names;
 - the small-things points (``saearth.fetch.kit``'s node statements: towers, masts,
   flagpoles, picnic tables, vending machines, advertising) and advertising ways with
@@ -107,6 +108,7 @@ def overpass_details_query(south: float, west: float, north: float, east: float)
     old = "|".join(OLD_RAIL)
     levels = "|".join(places.ADMIN_LEVELS)
     named_amenity = "|".join(NAMED_AMENITY)
+    place = "|".join(sorted(places.PLACE_VALUES))
     named_leisure = "|".join(NAMED_LEISURE)
     out = [
         f"/* saearth details v{QUERY_VERSION} */",
@@ -124,7 +126,8 @@ def overpass_details_query(south: float, west: float, north: float, east: float)
         f'relation["boundary"="administrative"]["admin_level"~"^({levels})$"];',
         "out tags;",
         "(",
-        f'  node["amenity"~"^({named_amenity})$"]["name"];',
+        f'  node["place"~"^({place})$"];',
+        f'  nwr["amenity"~"^({named_amenity})$"]["name"];',
         f'  nwr["leisure"~"^({named_leisure})$"]["name"];',
         *(f"  {s}" for s in kit_node_statements()),
         '  way["advertising"];',

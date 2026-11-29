@@ -1088,6 +1088,7 @@ def fetch(
     plan = _Conversion()
     if data_source == OVERTURE and online:
         plan.queries = _converted_queries(frame, extent, release, ring_km, missing)
+    planned = dict(plan.queries)
     refined = any(_title(q) in REFINED_BY_DETAILS for q in plan.queries)
     details = DETAILS
     want_details = refined and not is_cached("details", cache_dir, frame, extent, release)
@@ -1122,8 +1123,49 @@ def fetch(
             )
         if plan.queries:
             _read_conversion(plan, cache_dir, frame, extent, release, ring_km, net, said)
+        early: dict[str, BaseException] = {}
+        if future is not None and data_source == OVERTURE:
+            # The other files (elevation, footprints, places) while Overpass answers.
+            for source in missing:
+                if source.id in OSM_SOURCE_IDS:
+                    continue
+                said(0.0, f"{source.label}: downloading")
+                try:
+                    _run(source.id, cache_dir, frame, extent, net, release, ring_km)
+                except Exception as exc:  # reported, or tried again, in the loop below
+                    if type(exc).__name__ == "Cancelled":
+                        raise
+                    early[source.id] = exc
         if future is not None:
             batched = future.result()
+    fallen = [q for q in planned if q not in plan.queries]
+    if fallen and combine and online:
+        # The Overture files could not be read: those stages ask Overpass, together.
+        ids = {planned[q] for q in fallen}
+        again = [s for s in missing if s.id in ids]
+        rest = frozenset(
+            q
+            for s in again
+            for q in capture_queries(s.id, frame, extent, release, ring_km)
+            if q not in fallen
+        )
+        second = _fetch_batched(
+            again,
+            frame,
+            extent,
+            release,
+            ring_km,
+            patient_post(
+                net.post,
+                lambda t: said(0.0, f"OpenStreetMap data: {t}"),
+                sleep=sleep,
+                status=net.status,
+            ),
+            said,
+            rest,
+        )
+        batched.answers.update(second.answers)
+        batched.failed.update(second.failed)
     if plan.store is not None:
         _convert(
             cache_dir, frame, extent, release, net, plan, batched, want_details, sleep, progress
@@ -1137,6 +1179,9 @@ def fetch(
             continue
         if source.id in batched.failed:
             results.append(explain_failure(source, batched.failed[source.id]))
+            continue
+        if source.id in early:
+            results.append(explain_failure(source, early[source.id]))
             continue
         if source.id == "details" and not want_details:
             msg = f"{source.label}: not needed (no roads were read from the Overture files)"
@@ -1211,6 +1256,15 @@ def _convert(
             found = osm_details.fetch_details(
                 cache_dir, *roads.roads_bbox(frame, extent), offline=True
             )
+    if found is not None and stale_details(found.osm_base, release):
+        # A mirror months behind answered: its tags would undo newer mapping on the
+        # Overture geometry. Forget it; the next download asks again.
+        plan.notes.append(
+            f"the OpenStreetMap service answered from an old copy ({found.osm_base}); the "
+            "road and rail details were left out (try again later)"
+        )
+        _drop_entry(cache_dir, osm_details.overpass_details_query(*roads.roads_bbox(frame, extent)))
+        found = None
     if found is not None:
         tagged, added = overture_osm.overlay_tags(plan.store, found.data)
         progress(0.0, f"Road and rail details: {tagged} ways with OSM tags, {added} ways added")
@@ -1226,6 +1280,23 @@ def _convert(
             continue
         label = refined if _title(query) in REFINED_BY_DETAILS else plain
         plan.answers[query] = overture_osm.answer(plan.store, query, release, label)
+
+
+STALE_DAYS = 60
+"""An Overpass answer whose data is this much older than the Overture release is a
+stale mirror (spike 55 measured one six months behind; spike 71 saw it answer)."""
+
+
+def stale_details(osm_base: str | None, release: str) -> bool:
+    """Whether a details answer's data time is too old to put onto this release."""
+    import datetime as dt
+
+    try:
+        data = dt.date.fromisoformat(str(osm_base)[:10])
+        rel = dt.date.fromisoformat(release[:10])
+    except ValueError:
+        return False
+    return (rel - data).days > STALE_DAYS
 
 
 def _refine_later(

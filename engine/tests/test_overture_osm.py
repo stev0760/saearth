@@ -376,3 +376,95 @@ def test_a_map_fetched_from_overpass_stays_on_overpass(tmp_path: Path) -> None:
         sleep=lambda s: None,
     )
     assert mapdata.map_data_source(tmp_path, LAT, LON, 6.0, "2026-11-18.0") == mapdata.OVERPASS_ONLY
+
+
+def run_overture(cache: Path, net: Net) -> dict[str, mapdata.Outcome]:
+    out = mapdata.fetch(
+        cache,
+        LAT,
+        LON,
+        6.0,
+        "2026-11-18.0",
+        progress=lambda f, m: None,
+        net=mapdata.Network(net.post, net.get, net.download),
+        sleep=lambda s: None,
+        data_source=mapdata.OVERTURE,
+    )
+    return {o.id: o for o in out}
+
+
+def test_when_the_overture_files_fail_overpass_gets_one_more_request_not_six(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise OSError("network unavailable: test")
+
+    monkeypatch.setattr(mapdata, "overture_rows", fail)
+    net = Net()
+    states = run_overture(tmp_path, net)
+    assert len(net.posts) == 2
+    assert 'way["highway"~' in net.posts[1] and "(._;>;);" in net.posts[1]
+    for sid in ("roads", "water", "land_use", "kit", "districts"):
+        assert states[sid].state == "fetched", states[sid]
+    query = mapdata.capture_queries("roads", FRAME, EXT, "2026-11-18.0")[0]
+    assert mapdata.entry_source(tmp_path, query) == "2026-11-29T00:00:00Z"
+
+
+def test_details_from_a_stale_mirror_are_not_put_on_the_roads() -> None:
+    assert mapdata.stale_details("2026-06-01T08:52:28Z", "2026-11-18.0")
+    assert not mapdata.stale_details("2026-11-29T07:48:32Z", "2026-11-18.0")
+    assert not mapdata.stale_details(None, "2026-11-18.0")
+
+
+def test_details_ask_for_place_nodes_and_named_campuses() -> None:
+    query = osm_details.overpass_details_query(*BOX)
+    assert 'node["place"~"^(' in query and "village" in query
+    assert 'nwr["amenity"~"^(college|grave_yard|hospital' in query
+
+
+def test_new_maps_are_pinned_to_overture_and_old_maps_to_overpass(
+    ctx: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from saearth.api import REGISTRY
+    from saearth.build.options import BuildOptions
+
+    monkeypatch.setattr(mapdata, "overture_rows", lambda *a, **k: {})
+    real = mapdata.fetch
+    net = Net()
+
+    def fake(*args: Any, **kwargs: Any) -> list[mapdata.Outcome]:
+        return real(*args, **{**kwargs, "net": mapdata.Network(net.post, net.get, net.download)})
+
+    monkeypatch.setattr(mapdata, "fetch", fake)
+    new = REGISTRY.call(ctx, "create_map", {"name": "New Town", "lat": LAT, "lon": LON})
+    described = REGISTRY.call(ctx, "describe_data_sources", {"lat": LAT, "lon": LON})
+    assert described["data_source"] == "overture"
+    assert any(s["id"] == "details" for s in described["sources"])
+    result = REGISTRY.call(ctx, "fetch_map_data", {"map_id": new["map_id"]})
+    assert result["data_source"] == "overture"
+    recipe = ctx.library.open_map(new["map_id"]).recipe
+    assert recipe.settings["map_data"] == "overture"
+    BuildOptions.from_recipe(recipe.ring_km, recipe.settings)  # the setting is accepted
+
+    # An area whose roads came from Overpass (as every map before spike 71) stays there.
+    lat2, lon2 = LAT + 0.5, LON
+    mapdata.fetch(
+        ctx.library.cache_dir,
+        lat2,
+        lon2,
+        6.0,
+        "2026-11-18.0",
+        only=["roads"],
+        progress=lambda f, m: None,
+        data_source=mapdata.OVERPASS_ONLY,
+    )
+    old = REGISTRY.call(ctx, "create_map", {"name": "Old Town", "lat": lat2, "lon": lon2})
+    assert REGISTRY.call(ctx, "fetch_map_data", {"map_id": old["map_id"]})["data_source"] == (
+        "overpass"
+    )
+    assert ctx.library.open_map(old["map_id"]).recipe.settings["map_data"] == "overpass"
+    pinned = REGISTRY.call(
+        ctx, "describe_data_sources", {"lat": lat2, "lon": lon2, "map_id": old["map_id"]}
+    )
+    assert pinned["data_source"] == "overpass"
+    assert not any(s["id"] == "details" for s in pinned["sources"])

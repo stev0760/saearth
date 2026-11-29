@@ -125,7 +125,7 @@ Medium size. Lock Haven with the start of its last build's starter house given; 
 other two from the map centre (no build in the copy). Lists in
 `local/spikes/m68/chains/`. Format: number, template, contact at place.
 
-**Lock Haven (the test map)**: 64 delivery, Darnell Pettigrew at Fairfield Inn & Suites
+**Lock Haven (the test map)**: 64 delivery, Darnell Pettigrew at a chain hotel
 (marina to a law firm, 390 s, $1,000); 65 heat, same contact; 66 race, Quinn Dutton at
 Rogers Gym (10 checkpoints, 300 s); 67 chase, same; 68 takeover (a Ballas box of the
 town), Marisol Underhill at Texas Lunch; 69 dealing (4 drops in a township), same; 70

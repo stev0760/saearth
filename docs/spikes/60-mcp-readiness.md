@@ -16,7 +16,7 @@ undo works. Changes show up at the next build.
 | Move or add a service spot | "Move the Pay 'n' Spray door 10 m east." / "Add a tattoo parlour at this spot." | `move_service_spot`, `add_service_spot`, `clear_service_choice` |
 | Choose the safe houses | "Use this house as a safe house." | the `safe_house` service in the service tools |
 | Place pickups, collectibles, jumps, hidden cars | "Put a snapshot at the old train station." | `list_pickup_candidates`, `choose_pickup_spot`, `move_pickup_spot`, `add_pickup_spot` |
-| **Change a building's height, storeys or kind** (new) | "The Jersey Shore Hospital came out a plain block: make it a hospital." / "Walmart is too tall: 9 m." | `edit_building` (height_m, levels, building: house, retail, hospital, university, church and so on) |
+| **Change a building's height, storeys or kind** (new) | "The Jersey Shore Hospital came out a plain block: make it a hospital." / "The big-box store is too tall: 9 m." | `edit_building` (height_m, levels, building: house, retail, hospital, university, church and so on) |
 | **Remove a stray building** (new) | "Remove the duplicate footprint gers:..." | `remove_building` |
 | **Change a road** (new for lanes and width) | "That side street is too narrow: 7 m." / "Make Main Street two lanes each way." / "That's not a bridge." | `edit_road` (lanes_forward, lanes_backward, width_m, bridge, tunnel, layer, deck), `remove_road` |
 | **Fix a name board** (new) | "The Hangar 2 board should just say 'Hangar 2 Avionics'." / "Make the hospital's board big." / "Move that board 4 m along the wall, 3 m up." | `list_name_signs`, `edit_name_sign` (text, size, along_m, height_m, restore) |
@@ -93,7 +93,7 @@ Real edits made, one of each kind. Each landed in
 |---|---|---|
 | 9 | `add_pinned_place` rec_center | `pinned_places` `user:e2dd9aba3ae9265d` |
 | 10 | `edit_building` Jersey Shore Hospital, building=hospital | `buildings` `gers:725cf61e-...` |
-| 11 | `edit_building` Walmart, building=retail, height 9 m | `buildings` `gers:749a2076-...` |
+| 11 | `edit_building` the big-box store, building=retail, height 9 m | `buildings` `gers:749a2076-...` |
 | 12 | `edit_road` width 7 m | `roads` `osm:way/1056522280#0` |
 | 13 | `edit_contact` Abel Holloway, role bar owner | `story_contacts` `contact:6473cc4e4cd05d58` |
 | 14, 15 | `add_mission` Last Orders, Hot Goods | `story_missions` `mission:last_orders`, `mission:hot_goods` |
@@ -128,7 +128,7 @@ Build `local/spikes/q60/q60a`:
 
 The MCP edits survived the rebuild (build log):
 
-- `building edits: 2 applied, orphans []` (the hospital and Walmart);
+- `building edits: 2 applied, orphans []` (the hospital and the big-box store);
 - `roads: ... 1 hand edits applied, 0 not` (the 7 m street);
 - the Rec Center is gym pick `gym_2` at (-610.9, 211.2);
 - the pin `rec_center` is in `saearth-places.txt`;

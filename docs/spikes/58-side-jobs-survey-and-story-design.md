@@ -259,7 +259,7 @@ zones), 24 places:
 | pool hall | Clinton Lanes (substitute: a bowling alley) | BAR1 | contact, minigame, mission start |
 | diner | Second Cup; Texas Lunch | DINER1; DINER2 | contact, mission start |
 | gym | Rogers Gym | GYM1 | contact, minigame |
-| hotel | Lock Haven Motel; Fairfield Inn & Suites | MOTEL1 | contact, mission start |
+| hotel | a motel; a chain hotel | MOTEL1 | contact, mission start |
 | garage/scrapyard | Fuitz Auto Body; Masorti's Auto Repair | exterior only | contact, mission start, stronghold |
 | warehouse | Four Star Storage & Rental; Sv Wholesale Llc | GENWRHS; ABATOIR | contact, mission start, stronghold |
 | office | The Rosamilia Law Firm; Servant Keeper | exterior only | contact, mission start |
@@ -305,7 +305,7 @@ Lock Haven (seed `lock-haven-pa`):
 | Otis Vance | hustler | 22 | Clinton Lanes |
 | Marisol Underhill | server | 214 | Texas Lunch |
 | Quinn Dutton | trainer | 96 | Rogers Gym |
-| Darnell Pettigrew | night porter | 167 | Fairfield Inn & Suites |
+| Darnell Pettigrew | night porter | 167 | a chain hotel |
 
 ### D3. The mission document
 

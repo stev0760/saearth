@@ -298,7 +298,7 @@ Done by a fork. New file `generate/building_losses.py`; `model/buildings.py` (`d
 - **Rural Test build:**
   - 375 dropped (6 high, 108 medium, 261 low) and 11 replaced;
   - the six highs all cross the map edge, the largest 29,584 m2 at (1920, 2913);
-  - the Walmart strip (spike 50) is not a drop: it stays, and its spray pick is unplaced ("its
+  - the big-box store strip (spike 50) is not a drop: it stays, and its spray pick is unplaced ("its
     building (21653 m2) is 132 times the stock garage").
 - **Cochem build:** 696 dropped (3 high, all crossing the map edge) and 12 replaced.
 - **Not done:** plain titles for the two new kinds in `api/findings.py` (the app agent's file).

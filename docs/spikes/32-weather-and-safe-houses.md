@@ -229,7 +229,7 @@ before and after; never write there). In order:
    `house_sh4690526c59`, large, $67,000): buy, drive a car into the box, leave, come
    back: is it stored (doorless hide-out, untested)?
 6. **House without garage**: `house_sh1d41c3249d` (1723.7, 1322.0, $22,000): buyable, no
-   box. Hotel suite: `house_sh6cea9d8460` (372.3, -504.9, Best Western, $25,000):
+   box. Hotel suite: `house_sh6cea9d8460` (372.3, -504.9, a chain hotel, $25,000):
    "Hotel suite purchased!".
 7. **Saving** (20 min, needs a second build with `settings.safe_houses.saving = true`):
    floppy appears in an owned room only with the plugin; save; the file appears under

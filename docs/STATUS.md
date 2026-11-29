@@ -960,7 +960,7 @@ Details, the benchmark and the installed state: `docs/spikes/36-combined-build.m
   missing (noted). Sound effects sometimes drop out while music keeps playing: he has
   seen this on the stock game on this machine too, so probably not ours; to check
   cheaply whether our maps make it more likely.
-- Rural Test: the whole Walmart Supercenter building is missing (owner, in play). It is
+- Rural Test: a whole big-box store building is missing (owner, in play). It is
   in the map data (a 24/7 pick "stands in a mapped building" at game position
   (1076, 2620)), so the build dropped it: 376 buildings were dropped on this map and
   the log does not say why for each. To find the cause and to make every dropped

@@ -287,6 +287,8 @@ export interface BuildSwitches {
   land_cover?: boolean;
   /** Fields, fences and hedges by rule on farmland. */
   farmland?: boolean;
+  /** Barbers and clothes shops: ready, not proven in game yet. */
+  untried_shops?: boolean;
 }
 
 export interface BuildCheck {
@@ -486,6 +488,8 @@ export interface SafeHouse {
   size: string | null;
   price: number | null;
   starter: boolean;
+  /** Chosen by the user as the starter for the next build. */
+  starter_wanted?: boolean;
   district: string | null;
   position: [number, number] | null;
   garage: {
@@ -507,4 +511,6 @@ export interface SafeHouses {
   built: boolean;
   houses: SafeHouse[];
   pad_warning: string;
+  /** The pick id of the house chosen as the starter, or null: the nearest one. */
+  starter_choice?: string | null;
 }

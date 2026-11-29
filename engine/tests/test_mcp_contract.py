@@ -121,6 +121,7 @@ async def test_client_can_create_and_list_a_map(tmp_path: Path) -> None:
             "set_game_folder",
             "set_house_garage",
             "set_map_weather",
+            "set_starter_house",
             "set_work_copy",
             "set_zone_gang",
             "suggest_weather",

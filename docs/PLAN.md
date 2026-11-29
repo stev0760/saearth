@@ -61,6 +61,50 @@ Done when: a generated chain plays start to finish on the test map with no fault
 same generator gives sensible chains on two other maps, and it is all reachable from
 the app.
 
+## Toward an alpha to show (owner, night of 2026-11-28)
+
+The owner wants an alpha he can show. What he named for it: fast downloads (Overture),
+missions and safe houses properly fleshed out (garages if possible), some real economy
+(today a house can only be bought with cheats), and a way to find clothes shops and
+barbers. His weekly usage resets 2026-11-29 09:00; that night only light work was done.
+
+Done that night (all in the check; none of it seen in game or clicked through yet):
+
+- A build with missions switched on and no missions makes a medium story first and
+  says so in its result (`_story_for_build` in `api/build.py`). The app does not show
+  that note yet.
+- Mission rewards times 4 (`money_scale` in `data/story/templates.json`): a mission pays
+  about 4,000 to 11,000, so a medium story pays for a first house. An interim fixed
+  number, not yet following each map's house prices. Stories made earlier keep their
+  old rewards until made again.
+- Clothes shops and barbers: the finding is that they were never findable because they
+  were never there. Their doors, scripts and icons are ready, but they are left out of
+  every build because the unattended test could not work their menus (the player's
+  controls stayed off; it may have been the test's key presses, not the game:
+  docs/spikes/20). A build switch now turns them on per map ("Barbers and clothes
+  shops (not proven yet)" in the app, `untried_shops` in the recipe), off by default.
+  The owner tries one by hand, saving first; if he can buy and leave, they join the
+  default list.
+- The starter house can be chosen: `set_starter_house` (engine and MCP), and "Make
+  this the starter" in the app's house table, with a way to hand the choice back.
+- The Assistant (MCP) screen (its own section below).
+
+Left for the alpha, in the order proposed to the owner (he decides):
+
+1. Mission points never inside buildings (a broken first mission stops a story).
+2. Takeover missions: one zone box for the mission and the war; the crash that follows
+   from the mismatch; red markers off dead enemies.
+3. Only rebuild what changed, and builds that survive an interruption: every other
+   item is tested through builds.
+4. Overture for roads and the rest, so a new map downloads in seconds.
+5. Economy proper: rewards that follow the map's house prices, income from held
+   districts and owned property, the endless paid jobs.
+6. Safe houses: their own layer on the map, adding one's own, city rooms in a city,
+   more real garages.
+7. Story structure: contacts with letter icons and chains, the save named after the
+   last mission, the premise said in the opening.
+8. Trees that are solid everywhere; the stock machines and food stands.
+
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 
 The owner tested the app and the generated missions by hand and asked for all of this to

@@ -143,6 +143,11 @@
       "Trees where satellite images show woods the map data does not have.",
     ],
     ["farmland", "Farmland", "Fields with fences and hedges where the land is farmed."],
+    [
+      "untried_shops",
+      "Barbers and clothes shops (not proven yet)",
+      "Doors and radar icons for barbers and clothes shops. Their menus have not been proven in the game: save before you try one.",
+    ],
   ];
   const SEVERITY_WORD: Record<string, string> = {
     high: "important",
@@ -328,6 +333,21 @@
       houses = await engine.call<SafeHouses>("list_safe_houses", { map_id: mapId });
     } catch (e) {
       housesError = e;
+    }
+  }
+  async function setStarter(pick: string) {
+    houseBusy = pick || "starter";
+    housesError = null;
+    try {
+      houses = await engine.call<SafeHouses>("set_starter_house", {
+        map_id: mapId,
+        house: pick,
+      });
+      status = await engine.call<BuildStatus>("get_build_status", { map_id: mapId });
+    } catch (e) {
+      housesError = e;
+    } finally {
+      houseBusy = null;
     }
   }
   async function setGarage(pick: string, garage: boolean) {
@@ -719,6 +739,15 @@
                     <td>
                       {h.name ?? `${h.size ?? ""} house`}{h.starter ? " (starter)" : ""}
                       {#if h.price}<span class="sub">${h.price.toLocaleString("en-US")}</span>{/if}
+                      {#if h.starter_wanted && !h.starter}
+                        <span class="sub">Starter from the next build.</span>
+                      {:else if !h.starter && !h.starter_wanted}
+                        <button
+                          class="linkish"
+                          disabled={houseBusy !== null}
+                          onclick={() => setStarter(h.pick_id)}>Make this the starter</button
+                        >
+                      {/if}
                     </td>
                     <td>
                       {h.garage.words}
@@ -747,6 +776,12 @@
             </table>
             <p class="sub">
               Untick a garage to leave it out; it takes effect when the map is built again.
+              The starter is the house you own and wake up at in a new game.
+              {#if houses.starter_choice}
+                <button class="linkish" disabled={houseBusy !== null} onclick={() => setStarter("")}
+                  >Let the tool choose the starter</button
+                >
+              {/if}
             </p>
           {/if}
         {/if}

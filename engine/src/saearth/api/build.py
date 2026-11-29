@@ -228,6 +228,7 @@ def _switches(entry: MapEntry) -> dict[str, Any]:
     settings = entry.recipe.settings or {}
     for key in GROUND_SWITCHES:
         out[key] = bool(settings.get(key, True))
+    out["untried_shops"] = bool(settings.get("untried_shops", False))
     return out
 
 

@@ -117,3 +117,21 @@ def test_story_rewards_are_scaled() -> None:
     assert gs._money(2000.0, 1) == int(
         -(-base * scale // rules["money_step"]) * rules["money_step"]
     )
+
+
+def test_starter_house_choice_is_kept_in_the_recipe(tmp_path: Path) -> None:
+    from saearth.build.glue.houses import house_settings
+    from saearth.library import Library, Recipe
+
+    ctx = _ctx(tmp_path)
+    recipe = Recipe(name="Starter Test", center=(41.0, -77.0), core_km=6.0, ring_km=0.0)
+    entry = Library(ctx.config.library).create_map(recipe)
+    pick = "safe_house/user:1"
+    out = REGISTRY.call(ctx, "set_starter_house", {"map_id": entry.map_id, "house": pick})
+    assert out["starter_choice"] == pick and out["built"] is False
+    kept = Library(ctx.config.library).open_map(entry.map_id).recipe.settings
+    assert house_settings(kept)["starter"] == pick
+    out = REGISTRY.call(ctx, "set_starter_house", {"map_id": entry.map_id, "house": ""})
+    assert out["starter_choice"] is None
+    kept = Library(ctx.config.library).open_map(entry.map_id).recipe.settings
+    assert house_settings(kept)["starter"] is None

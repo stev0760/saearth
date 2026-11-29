@@ -96,6 +96,7 @@ TOOL_NAMES = (
     "read_runtime_log",
     "list_safe_houses",
     "set_house_garage",
+    "set_starter_house",
 )
 """Left out on purpose, because they need the user's own say:
 

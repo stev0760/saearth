@@ -77,9 +77,17 @@ def list_safe_houses(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     since takes effect at the next build. Empty before the first build."""
     entry = ctx.library.open_map(map_id)
     path = runner.out_dir(entry) / LAYER_FILE
-    choices = house_settings(entry.recipe.settings)["garage_choice"]
+    wanted = house_settings(entry.recipe.settings)
+    choices = wanted["garage_choice"]
+    starter_choice = wanted["starter"]
     if not path.is_file():
-        return {"map_id": entry.map_id, "built": False, "houses": [], "pad_warning": PAD_WARNING}
+        return {
+            "map_id": entry.map_id,
+            "built": False,
+            "houses": [],
+            "pad_warning": PAD_WARNING,
+            "starter_choice": starter_choice,
+        }
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
         houses = doc["houses"]
@@ -107,12 +115,21 @@ def list_safe_houses(ctx: EngineContext, map_id: str) -> dict[str, Any]:
                 "size": h.get("size"),
                 "price": h.get("price"),
                 "starter": bool(h.get("starter")),
+                # The user picked this house as the starter for the next build.
+                "starter_wanted": starter_choice is not None
+                and starter_choice in (pick, str(h.get("id"))),
                 "district": h.get("district"),
                 "position": (h.get("door") or [None, None])[:2],
                 "garage": _garage(h, choice if isinstance(choice, bool) else None),
             }
         )
-    return {"map_id": entry.map_id, "built": True, "houses": out, "pad_warning": PAD_WARNING}
+    return {
+        "map_id": entry.map_id,
+        "built": True,
+        "houses": out,
+        "pad_warning": PAD_WARNING,
+        "starter_choice": starter_choice,
+    }
 
 
 @engine_function(idempotent=True)
@@ -140,6 +157,39 @@ def set_house_garage(ctx: EngineContext, map_id: str, house: str, garage: bool) 
         section["garage_choice"] = dict(sorted(choice.items()))
     else:
         section.pop("garage_choice", None)
+    if section:
+        settings[SETTING] = section
+    else:
+        settings.pop(SETTING, None)
+    doc["settings"] = settings
+    Recipe.from_dict(doc).save(entry.recipe_path)
+    out: dict[str, Any] = list_safe_houses(ctx, map_id)
+    return out
+
+
+@engine_function(idempotent=True)
+def set_starter_house(ctx: EngineContext, map_id: str, house: str = "") -> dict[str, Any]:
+    """Choose the safe house the player owns from the start and wakes up at, by its
+    pick id from list_safe_houses; "" takes the choice back, and the house nearest the
+    new-game start is the starter again. The starter is free and the new game begins
+    outside it. Kept in the map's recipe; it takes effect at the next build, and that
+    build starts from a new game."""
+    entry = ctx.library.open_map(map_id)
+    if house:
+        known = {str(h["pick_id"]) for h in list_safe_houses(ctx, map_id)["houses"]}
+        if known and house not in known:
+            raise EngineError(
+                NOT_FOUND,
+                f"No safe house {house!r} in the last build",
+                fix="Use a pick id from list_safe_houses.",
+            )
+    doc = entry.recipe.to_dict()
+    settings = dict(doc.get("settings") or {})
+    section = dict(settings.get(SETTING) or {})
+    if house:
+        section["starter"] = house
+    else:
+        section.pop("starter", None)
     if section:
         settings[SETTING] = section
     else:

@@ -429,8 +429,10 @@ Hard to keep track of where one is in the story, for two reasons:
 Built 2026-11-29 (docs/spikes/73). Seen in game on a copy of Lock Haven: the first two
 opening boxes, a contact's icon and a Z for the second contact with its help box, the
 title and briefing, an errand at the map's Cluckin' Bell passed with the stock
-"MISSION PASSED!" and the reward set in the app. Not seen: "MISSION FAILED!" (the
-Wasted screen covered it), the last two opening boxes, the other mission kinds again.
+"MISSION PASSED!" and the reward set in the app. Not seen: "MISSION FAILED!" (after a
+death the game shows only "Wasted", stock missions too; the other failures were not
+run), the last two opening boxes, the other mission kinds again. The owner's own Lock
+Haven still has its old story: "Make the story again" in the app (the panel says so).
 
 - Chains per contact: short 3 contacts x 2 missions, medium 4 x 3, long 6 x 4. A
   contact's chain opens the next contact's when it has one mission left (a data

@@ -2,8 +2,8 @@
 
 Running note (where the work is; newest first):
 
-- 2026-11-29: finished. Commits 578b97b, 2caaed4, b168692 and this write-up. Two
-  unattended game runs on a build of the private copy; the game copy put back (Lock
+- 2026-11-29: finished. Commits 578b97b, 2caaed4, b168692, a115b7f, 079ab41 and this
+  write-up. Four unattended game runs on a build of the private copy; the game copy put back (Lock
   Haven installed and active, no spike folder, the files beside the exe as before).
 - 2026-11-29: started. Private library copy at `local/spikes/m73/library` (Lock Haven
   without its build folder; the cache and catalogue copied).
@@ -203,8 +203,21 @@ Runs `local/spikes/m73/story.shots.txt` (label m73-story) and `story2.shots.txt`
   lines one after another ("Vince Mendoza: So you are the guy who fell out of Los
   Santos. This is Lock Haven. Do not ask how.", "... The Ballas and their friends run
   the streets here now.").
-- **Failure**: the player killed during 64: the stock "MISSION FAILED!" was **not** seen; the Wasted screen and its
-  fade were up in both pictures. Not proven.
+- **Failure**: the player killed during 64: no "MISSION FAILED!" in either run. Cause
+  (read, our own code): a death or arrest unwinds the mission body's GOSUB, so the text
+  printed in the body's fail path was never reached on that path. Fixed in 079ab41 as
+  the stock missions do it: between the shell's two GOSUBs, a death-arrest check
+  (`HAS_DEATHARREST_BEEN_EXECUTED`) and the stock text; offline test added.
+  Runs 3 and 4 (`fail.shots.txt`, `fail2.shots.txt`, labels m73-fail, m73-fail2) on a
+  full build with that fix (1,043 s): the player killed in 64, then a picture every
+  0.7 s: "Wasted", the fade, the respawn at the hospital, the mission over (current
+  mission -1); still no "MISSION FAILED!". Read in gta-reversed
+  (`CRunningScript::DoDeathArrestCheck`): the game runs the death handling while the
+  Wasted screen is up and clears the messages at the respawn, so after a death the
+  stock look is "Wasted" alone, for stock missions too. Our path is now the stock one;
+  the red text can only be seen on the other failures (time out, a protected person
+  or car lost, the chased car escaped), and none of those was run in game.
+
 - **Errand 65** (the app's title and reward): title "lunch run", the line "Vince Mendoza:
   You look starved. Grab a bite at the Cluckin' Bell, my treat. Not really.", a blip at
   (901.0, 218.2), the outside of the build's door (marker at 898.0, 218.6). Walked into
@@ -221,7 +234,9 @@ moving a mission, a different story number, an errand left out for want of a doo
 
 ## Left open
 
-- "MISSION FAILED!" in game (above).
+- The owner's own Lock Haven still has the story made by generator 2. His next build
+  compiles it with the new icons and texts but without chains, errands or briefings;
+  the story panel now says so and asks for "Make the story again".
 - The pause-map legend still names the icons with the stock words (Ryder, Sweet,
   Zero...; the owner's call, unchanged).
 - Rewards are now set by the economy work's factor; an errand pays a full mission's

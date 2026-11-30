@@ -326,6 +326,15 @@ new power lines on that map and they look good.
 - Open: the game froze on the owner's 33rd fast F7 jump (no fault address). Not
   reproduced, cause not known.
 
+- 0.7.5: the owner's 0.7.4 build crashed the game on launch. My mistake: the new
+  door models were placed by their stock ids, which a map does not define. Fixed (the
+  map defines its door models itself, early enough for the game to move them), and
+  the build now stops when a map would place an undefined model. Checked on his real
+  build files, NOT in game.
+- To look at in game: whether the door of the stock Pay 'n' Spray building the tool
+  places still opens (its model is defined after the game reads object.dat;
+  docs/spikes/77).
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

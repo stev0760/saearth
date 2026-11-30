@@ -2812,6 +2812,7 @@ def _finish(  # type: ignore[no-untyped-def]
     requires = map_requirements(tile_records)
     ipl_names = terrain_ipls + ipl_names
     pad_dat: list[GtaDatLine] = []
+    pad_early: list[GtaDatLine] = []
     garage_shells: tuple = ()
     garage_drives: tuple = ()
     if garage_pre or bay_garages:
@@ -2855,19 +2856,20 @@ def _finish(  # type: ignore[no-untyped-def]
         bay_doors = {}
         if opts.garage_doors:
             from saearth.build.glue import garagepads as doorglue
-            from saearth.generate.shop_doors import load_door_table
 
-            door_table = load_door_table()
-            wanted_doors = {}
-            for fid in sorted(bay_ids):
-                rule = door_table.garage_for(fid.partition(":")[2].split("/", 1)[0])
-                if rule is not None and rule.door:
-                    wanted_doors[fid] = str(rule.door).lower()
-            specs = doorglue.door_specs(
-                install, library, [doorglue.HOUSE_DOOR, *wanted_doors.values()]
-            )
+            # A model the map already defines (a stand-in, the stock spray garage) is
+            # not defined a second time: such a door is left out.
+            taken = doorglue.defined_names(maps)
+            specs = {
+                n: d
+                for n, d in doorglue.door_specs(
+                    install, library, [doorglue.HOUSE_DOOR, doorglue.BAY_DOOR]
+                ).items()
+                if n not in taken
+            }
             house_door = specs.get(doorglue.HOUSE_DOOR.lower())
-            bay_doors = {fid: specs[n] for fid, n in wanted_doors.items() if n in specs}
+            bay_door = specs.get(doorglue.BAY_DOOR.lower(), house_door)
+            bay_doors = {fid: bay_door for fid in sorted(bay_ids)} if bay_door else {}
         garage_shells = plan_shells(
             [(str(f.footprint), f.shell) for f in (garage_pre or {}).values()] + bays,
             shell_ground,
@@ -2899,9 +2901,15 @@ def _finish(  # type: ignore[no-untyped-def]
         pad_dat = [
             GtaDatLine(Kind[k], f"{MAP_DIR}/{p}", level=0 if k == "COLFILE" else None)
             for k, p in pad_lines
+            if k != "IDE_EARLY"
+        ]
+        pad_early = [
+            GtaDatLine(Kind.IDE, f"{MAP_DIR}/{p}") for k, p in pad_lines if k == "IDE_EARLY"
         ]
     sign_dat: list[GtaDatLine] = []
-    early_ide: list[GtaDatLine] = []
+    # The garage doors' IDE: before the first IPL line, where the game reads
+    # object.dat (a door without its row is a wall).
+    early_ide: list[GtaDatLine] = list(pad_early)
     if kitglue.FIELD_FENCE_IDE in fence_files:
         # Its object.dat row applies only when the model is defined before the first
         # IPL line of gta.dat (docs/spikes/44), as the sign posts' IDE.
@@ -3070,6 +3078,14 @@ def _finish(  # type: ignore[no-untyped-def]
         + ours
     )
     (out / "data" / "gta.dat").write_text(text, encoding="latin-1", newline="\r\n")
+    # Nothing placed may be undefined: the game crashes on launch on the first
+    # placement whose model no loaded IDE defines (docs/spikes/77).
+    undefined = undefined_placements(text, out, Path(install), maps)
+    if undefined:
+        raise ValueError(
+            "the map places models that no loaded IDE defines: "
+            + ", ".join(f"{name} (id {mid}) in {where}" for where, mid, name in undefined[:8])
+        )
     if water is not None:
         # The game reads data/water.dat; ModLoader takes this one in place of the stock
         # file, so stock water (ocean pieces, inland lakes) is gone with it.
@@ -3617,6 +3633,49 @@ def map_requirements(records) -> dict[str, Any]:  # type: ignore[no-untyped-def]
             "raised_pool": RAISED_NODES,
         }
     }
+
+
+def undefined_placements(  # type: ignore[no-untyped-def]
+    dat_text: str, out: Path, install: Path, maps: Path
+) -> list[tuple[str, int, str]]:
+    """(file, id, model) of every placement in the map's own text IPL files whose id
+    none of the IDE files of ``default.dat`` and of this ``gta.dat`` defines, one per
+    id, in file order."""
+    from saearth.build import ids as gids
+
+    default_ides = gids.ide_paths((install / "data" / "default.dat").read_text(encoding="latin-1"))
+    defined = gids.defined_ids(default_ides + gids.ide_paths(dat_text), [out, install])
+    out_rows: list[tuple[str, int, str]] = []
+    seen: set[int] = set()
+    for path in sorted(Path(maps).glob("*.ipl")):
+        section = ""
+        for raw in path.read_text(encoding="latin-1").splitlines():
+            line = raw.strip()
+            low = line.lower()
+            if low in (
+                "inst",
+                "end",
+                "cull",
+                "pick",
+                "path",
+                "grge",
+                "enex",
+                "jump",
+                "occl",
+                "cars",
+            ):
+                section = low
+                continue
+            if section != "inst" or not line:
+                continue
+            parts = [t.strip() for t in line.split(",")]
+            if len(parts) < 2 or not parts[0].lstrip("-").isdigit():
+                continue
+            mid = int(parts[0])
+            if mid not in defined and mid not in seen:
+                seen.add(mid)
+                out_rows.append((path.name, mid, parts[1]))
+    return out_rows
 
 
 def write_tile_files(records, ide_lines, stock_lines, install: Path, out: Path, maps: Path, opts):

@@ -153,8 +153,35 @@ def test_glue_writes_models_and_placements(tmp_path: Path, monkeypatch: pytest.M
 SHELL = ((0.0, 0.0), (6.0, 0.0), (6.0, 8.0), (0.0, 8.0))  # open side along y = 0
 
 
-HOUSE_DOOR = GarageDoor("burbdoor2", 13188, 4.82, 2.6, 0.1, 1.3)
-SPRAY_DOOR = GarageDoor("CE_spraydoor1", 13028, 4.53, 3.82, 0.4, 1.92)
+HOUSE_DOOR = GarageDoor(
+    "burbdoor2",
+    13188,
+    4.82,
+    2.6,
+    0.1,
+    1.3,
+    "CE_payspray",
+    "burbdoor2.dff",
+    "countn2.col",
+    80.0,
+    2048,
+)
+SPRAY_DOOR = GarageDoor(
+    "CE_safedoor01", 13817, 4.5, 3.05, 0.25, 1.69, "lahills_safe1", "d.dff", "c.col"
+)
+
+
+def _fake_door_files(install: object, doors: object) -> dict[str, tuple[bytes, object]]:
+    """The door files of the user's gta3.img, for a test without the game."""
+    from saearth.writers.col import build_col_model
+
+    return {
+        d.model: (
+            b"model of " + d.model.encode(),
+            build_col_model(None, model_name=d.model, cover=[(0.0, 0.0, 0.0), (1.0, 1.0, 1.0)]),
+        )
+        for d in doors  # type: ignore[attr-defined]
+    }
 
 
 def _faces_on_front(mesh, origin, below: float) -> list[tuple[float, float]]:  # type: ignore[no-untyped-def]
@@ -261,7 +288,7 @@ def test_a_garage_with_a_door_is_closed_round_it_and_has_a_level_floor() -> None
     tops = [float(np.asarray(sh.mesh.positions)[:, 2].max()) for sh in (tall, low)]
     assert tops[0] - tops[1] == pytest.approx(SPRAY_DOOR.height - door.height)
     # A thick door stands further in, its front face still behind the wall.
-    assert tall.door is not None and tall.door[1] == pytest.approx(0.2 + 0.05)
+    assert tall.door is not None and tall.door[1] == pytest.approx(0.25 / 2 + 0.05)
 
 
 def test_glue_writes_drive_in_garages_and_their_doors(
@@ -291,13 +318,24 @@ def test_glue_writes_drive_in_garages_and_their_doors(
     maps.mkdir()
     models.mkdir()
     shells = plan_shells([("osm:way/50", SHELL)], flat, door=HOUSE_DOOR)
+    monkeypatch.setattr(padglue, "_door_files", _fake_door_files)
     for doors, want in ((True, 2), (False, 1)):
-        _, note = padglue.write((), tmp_path, tmp_path, maps, models, [], shells, doors)
+        lines, note = padglue.write((), tmp_path, tmp_path, maps, models, [], shells, doors)
+        # The door model is defined by the map itself, under an id of its own (the
+        # stock exterior model lists are not loaded: placed by its stock id the game
+        # crashed on launch), in an IDE of its own that goes before the first IPL line.
+        assert (("IDE_EARLY", padglue.DOOR_IDE) in lines) == doors
+        assert (maps / padglue.DOOR_IDE).exists() == doors
         insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
         assert len(insts) == want and insts[0].model == shells[0].name
         if doors:
             d = insts[1]
-            assert d.model == HOUSE_DOOR.model and d.id == HOUSE_DOOR.model_id
+            assert d.model == HOUSE_DOOR.model and d.id != HOUSE_DOOR.model_id
+            ide = (maps / padglue.DOOR_IDE).read_text(encoding="ascii").splitlines()
+            assert ide == ["objs", f"{d.id}, burbdoor2, CE_payspray, 150, 2048", "end"]
+            assert (models / "burbdoor2.dff").read_bytes() == b"model of burbdoor2"
+            own = (maps / padglue.IDE_FILE).read_text(encoding="ascii")
+            assert f"{d.id}," not in own  # defined once
             # Standing on the floor (the model's origin is at its middle), turned so
             # that its own +X points into the garage: the slab, which lies across
             # its own Y, then closes the opening and swings up and in as the stock
@@ -319,13 +357,20 @@ def test_glue_writes_drive_in_garages_and_their_doors(
         "name": "burbdoor2",
         "id": 13188,
         "flags": 2048,
-        "col": {"bbox": [-0.05, -2.41, -1.3, 0.05, 2.41, 1.3]},
+        "txd": "CE_payspray",
+        "draw_distance": 80.0,
+        "dff": {"entry": "burbdoor2.dff"},
+        "col": {"bbox": [-0.05, -2.41, -1.3, 0.05, 2.41, 1.3], "entry": "countn2.col"},
     }
     assert padglue.door_from_record(rec) == HOUSE_DOOR
     assert padglue.door_from_record({**rec, "flags": 0}) is None  # the game would not move it
-    turned = {**rec, "col": {"bbox": [-2.0, 0.0, -1.5, 2.0, 0.0, 1.5]}}
+    turned = {**rec, "col": {"bbox": [-2.0, 0.0, -1.5, 2.0, 0.0, 1.5], "entry": "c.col"}}
     assert padglue.door_from_record(turned) is None
     assert padglue.door_from_record(None) is None
+    assert padglue.door_from_record({**rec, "dff": None}) is None  # nothing to copy
+    # A model the map already defines is not defined a second time.
+    (maps / "terrain.ide").write_text("objs\n19825, CE_spraydoor1, ce_payspray, 299, 2176\nend\n")
+    assert padglue.defined_names(maps) == {"ce_spraydoor1"}
 
 
 def test_a_garage_built_onto_a_house_takes_its_colours_and_a_driveway() -> None:
@@ -444,13 +489,14 @@ def test_a_service_bay_says_what_it_is(tmp_path: Path, monkeypatch: pytest.Monke
     maps, models = tmp_path / "maps", tmp_path / "models"
     maps.mkdir()
     models.mkdir()
+    monkeypatch.setattr(padglue, "_door_files", _fake_door_files)
     _, note = padglue.write((), tmp_path, tmp_path, maps, models, [], (bay,), True)
     assert "sign_pay_n_spray" in wanted[0]  # read from the user's own install
     insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
     assert [i.model for i in insts] == [bay.name, SPRAY_DOOR.model, bay.sign_name]
     assert (models / f"{bay.sign_name}.dff").exists()
     assert "service bays with the stock sign: 1" in note
-    assert "1 stock doors (CE_spraydoor1)" in note
+    assert "1 stock doors (CE_safedoor01)" in note
 
 
 def test_a_pay_n_spray_too_big_for_its_stock_garage_gets_a_bay_on_its_side() -> None:
@@ -477,3 +523,43 @@ def test_a_pay_n_spray_too_big_for_its_stock_garage_gets_a_bay_on_its_side() -> 
     assert plan.pick_id == p.id and plan.garage_type == rule.garage_type
     for x, y in (plan.corner[:2], plan.front, plan.back[:2]):
         assert point_in_ring(x, y, bay.outer)
+
+
+def test_a_map_that_places_an_undefined_model_does_not_build(tmp_path: Path) -> None:
+    """0.7.4 placed its garage doors by their stock ids. A map loads only its own model
+    lists and the game's generic ones, so the game crashed on launch at the first
+    placement with no definition. The build now refuses such a map."""
+    from saearth.build.pipeline import undefined_placements
+
+    install, out = tmp_path / "game", tmp_path / "out"
+    maps = out / "data" / "maps" / "saearth"
+    maps.mkdir(parents=True)
+    (install / "data" / "maps" / "generic").mkdir(parents=True)
+    (install / "data" / "default.dat").write_text("IDE DATA\\DEFAULT.IDE\n")
+    (install / "data" / "default.ide").write_text("objs\n300, stockthing, generic, 100, 0\nend\n")
+    (install / "data" / "maps" / "generic" / "dynamic2.ide").write_text(
+        "objs\n1508, DYN_GARAGE_DOOR, dyn_garage, 100, 2176\nend\n"
+    )
+    (maps / "garagedoors.ide").write_text("objs\n19000, burbdoor2, CE_payspray, 150, 2048\nend\n")
+    (maps / "garagepads.ide").write_text("objs\n19001, saegs_x, saegpad, 150, 0\nend\n")
+    dat = (
+        "IDE DATA\\MAPS\\generic\\dynamic2.IDE\n"
+        "IDE data\\maps\\saearth\\garagedoors.ide\n"
+        "IPL DATA\\MAP.ZON\n"
+        "IDE data\\maps\\saearth\\garagepads.ide\n"
+        "IPL data\\maps\\saearth\\garagepads.ipl\n"
+    )
+    tail = "0, 0, 0, 0, 0, 0, 0, 1, -1"
+    rows = [
+        f"19001, saegs_x, {tail}",
+        f"19000, burbdoor2, {tail}",
+        f"1508, DYN_GARAGE_DOOR, {tail}",
+        f"300, stockthing, {tail}",
+    ]
+    good = "\n".join(["inst", *rows, "end"]) + "\n"
+    (maps / "garagepads.ipl").write_text(good)
+    assert undefined_placements(dat, out, install, maps) == []
+    # The stock id of a model the map does not define, twice: reported once.
+    bad = "\n".join(["inst", *rows, *[f"13188, burbdoor2, {tail}"] * 2, "end"]) + "\n"
+    (maps / "garagepads.ipl").write_text(bad)
+    assert undefined_placements(dat, out, install, maps) == [("garagepads.ipl", 13188, "burbdoor2")]

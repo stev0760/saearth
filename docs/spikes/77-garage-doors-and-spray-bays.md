@@ -179,6 +179,53 @@ Still open from that session: the game froze (Windows "application hang", no fau
 address) on the owner's 33rd fast F7 jump, during the scene load at a clothes shop
 900 m from any built garage. Cause not known; to try: a jump straight to that place.
 
+## 0.7.4 crashed the game on launch; 0.7.5
+
+In game, the owner (0.7.4 build of his map): the game crashed when the game started
+loading, every time. `saearth-runtime.log`: fault at 0x5B51F7 reading address 0x30,
+at game state 8, called from the placement loader.
+
+- 0x5B51F7 is the first loop of `LinkLods` (0x5B51E0, reference notes), which reads
+  the LOD index of every instance an IPL's `inst` section just loaded. Reading 0x30
+  from a null pointer means one instance was null: `LoadObjectInstance` returns null
+  for a model id that no loaded IDE defines.
+- A map's `gta.dat` loads the game's generic and interior IDE files and the map's own,
+  not the stock exterior ones. 0.7.4 placed `burbdoor2` (13188) and `CE_spraydoor1`
+  (13028) by their stock ids, which only a stock exterior IDE defines. `DYN_GARAGE_DOOR`
+  had worked because `dynamic2.ide` is a generic file. I did not check where a stock
+  model's definition comes from in a map before placing one: my mistake, and the unit
+  tests could not see it.
+
+What 0.7.5 does:
+
+- `glue/garagepads.write` defines each door model it places under an id of the map's
+  own, copies its model file from the user's gta3.img and its collision into
+  `garagepads.col` (the way the stock spray garage's models are brought in), and writes
+  the definitions to `garagedoors.ide`.
+- That IDE is listed before the first `IPL` line of `gta.dat` (`before_first_ipl`):
+  the game reads `object.dat` there and gives a row only to models defined by then
+  (spike 44), and without its row a door is a wall, not a moving object. The doors' rows
+  are the stock ones, found by name, and equal `DYN_GARAGE_DOOR`'s, so they take no new
+  object-info slot.
+- A model name may be defined only once. The stock spray garage the tool places
+  defines `CE_spraydoor1` in `terrain.ide`, so a bay takes another stock door with the
+  same picture, `CE_safedoor01` (4.50 x 3.05 m). A door whose name the map already
+  defines is left out.
+- `pipeline.undefined_placements`: after `gta.dat` is written, every placement of the
+  map's text IPL files must have its id defined by an IDE of `default.dat` or of this
+  `gta.dat`; if not, the build stops with an error naming the models.
+
+Checked on real files, not in game: run on the owner's 0.7.4 build the check reports
+exactly `CE_spraydoor1` (13028) and `burbdoor2` (13188) in `garagepads.ipl`; with the
+new garage files written into a copy of that build's data it reports nothing, over
+every placement file of the map, and `garagedoors.ide` sits one line before the first
+`IPL` line.
+
+**To look at in game:** the stock Pay 'n' Spray building the tool places gets its own
+door from `terrain.ide`, which is listed after the first `IPL` line. By the rule above
+that door has no `object.dat` row and would be a fixed wall. Spike 20 saw it open in
+game, on an earlier layout of `gta.dat`. Nobody has driven into one since.
+
 ## Left for later
 
 - A mapped garage beside a safe house pick that makes no house is still turned into a

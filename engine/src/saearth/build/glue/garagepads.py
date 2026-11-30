@@ -37,10 +37,19 @@ TARMAC_LOOK = "tarmac_service"
 DRAW_M = 150.0
 HOUSE_DOOR = "burbdoor2"
 """The door of a garage that belongs to a house: a stock safe house garage door (the
-4.8 m sectional door of the stock countryside safe house garage ``burbdo2``). A
-service bay takes its service's own door (``door=`` in
-``data/services/stock-doors.txt``). The game ties a door object standing at a garage's
-front to that garage and moves it with the garage: nothing else is needed."""
+4.8 m sectional door of the stock countryside safe house garage ``burbdo2``). The game
+ties a door object standing at a garage's front to that garage and moves it with the
+garage: nothing else is needed."""
+BAY_DOOR = "CE_safedoor01"
+"""The door of a service bay: the stock 4.5 m shed door with the picture of the stock
+Pay 'n' Spray's own door (``sw_sheddoor2``). Not ``CE_spraydoor1`` itself: the stock
+spray garage the tool places already defines that model in the map, and a model name
+may be defined only once."""
+DOOR_IDE = "garagedoors.ide"
+"""The door models' definitions: their own file, listed in gta.dat before the first
+IPL line. The game reads object.dat there, and only a model defined by then gets its
+object.dat row, which is what makes a placed door a moving object and not a wall
+(docs/spikes/44, docs/spikes/77)."""
 DOOR_FLAG = 0x800
 """The model flag of a garage door (IDE): only such a model is moved by its garage."""
 DOOR_TURN_DEG = -90.0
@@ -54,8 +63,12 @@ def door_from_record(rec) -> GarageDoor | None:  # type: ignore[no-untyped-def]
     """A catalogue record as a door: its collision box gives its size and how far its
     origin is above its bottom edge. None when the model is no garage door, has no
     collision box, or is not a slab across its own Y axis."""
-    box = ((rec or {}).get("col") or {}).get("bbox")
-    if not box or not int((rec or {}).get("flags") or 0) & DOOR_FLAG:
+    rec = rec or {}
+    col = rec.get("col") or {}
+    box = col.get("bbox")
+    flags = int(rec.get("flags") or 0)
+    model = (rec.get("dff") or {}).get("entry")
+    if not box or not flags & DOOR_FLAG or not model or not col.get("entry"):
         return None
     x0, y0, z0, x1, y1, z1 = (float(v) for v in box)
     if x1 - x0 >= y1 - y0:
@@ -67,6 +80,11 @@ def door_from_record(rec) -> GarageDoor | None:  # type: ignore[no-untyped-def]
         round(z1 - z0, 3),
         round(x1 - x0, 3),
         round(-z0, 3),
+        str(rec.get("txd") or ""),
+        str(model),
+        str(col["entry"]),
+        float(rec.get("draw_distance") or 100.0),
+        flags,
     )
 
 
@@ -88,6 +106,37 @@ def door_specs(install, library, names: Sequence[str]) -> dict[str, GarageDoor]:
     return out
 
 
+def defined_names(maps: Path) -> set[str]:
+    """Lower-case names of the models the map's own IDE files define (all but the
+    garage files): a door model one of them already defines is not defined again."""
+    out: set[str] = set()
+    for path in sorted(Path(maps).glob("*.ide")):
+        if path.name.lower() in (DOOR_IDE, IDE_FILE):
+            continue
+        for raw in path.read_text(encoding="latin-1").splitlines():
+            parts = [t.strip() for t in raw.split(",")]
+            if len(parts) >= 3 and parts[0].isdigit():
+                out.add(parts[1].lower())
+    return out
+
+
+def _door_files(install, doors: Sequence[GarageDoor]):  # type: ignore[no-untyped-def]
+    """Model name -> (the model file's bytes, its collision entry) of each door, read
+    from the user's own gta3.img."""
+    from rwfury import Col
+
+    from saearth.catalog.sources import ImgArchive
+
+    out = {}
+    with ImgArchive(Path(install) / "models" / "gta3.img") as img:
+        for door in doors:
+            archive = Col.from_bytes(img.read(img.by_name[door.col.lower()]))
+            entry = next(e for e in archive.models if e.name.lower() == door.model.lower())
+            entry.model_id = 0
+            out[door.model] = (img.read(img.by_name[door.dff.lower()]), entry)
+    return out
+
+
 def write(  # type: ignore[no-untyped-def]
     pads: Sequence[GaragePad],
     install,
@@ -100,7 +149,8 @@ def write(  # type: ignore[no-untyped-def]
     driveways: Sequence[Driveway] = (),
 ) -> tuple[list[tuple[str, str]], str]:
     """Write the pad, drive-in garage and driveway files. Returns (gta.dat lines as
-    (kind, path under the map folder), note)."""
+    (kind, path under the map folder), note); the kind ``IDE_EARLY`` is the door
+    models' IDE, which must be listed before the first IPL line (``DOOR_IDE``)."""
     if not pads and not shells and not driveways:
         return [], "garage pads: none (no safe-house garage)"
     from saearth.build.glue.roadsignglue import _pool
@@ -150,8 +200,32 @@ def write(  # type: ignore[no-untyped-def]
         signed.add(name)
     write_txd(textures, models / f"{TXD}.txd")
     pool = _pool(Path(install), out, maps, stock_lines)
+    # The door models: defined by the map under its own ids (the stock exterior
+    # model lists are not loaded), from the user's own files.
+    used = sorted(
+        {sh.door_model for sh in shells if doors and sh.door and sh.door_model},
+        key=lambda d: d.model.lower(),
+    )
+    door_ids: dict[str, int] = {}
+    door_ide = ["objs"]
+    door_cols = []
+    if used:
+        files = _door_files(install, used)
+        for d in used:
+            data, entry = files[d.model]
+            door_ids[d.model] = pool.take(1)[0]
+            (models / f"{d.model}.dff").write_bytes(data)
+            door_cols.append(entry)
+            door_ide.append(
+                f"{door_ids[d.model]}, {d.model}, {d.txd}, {max(d.draw, 150.0):g}, {d.flags}"
+            )
+        door_ide.append("end")
+        (maps / DOOR_IDE).write_text("\n".join(door_ide) + "\n", encoding="ascii", newline="\n")
+    else:
+        (maps / DOOR_IDE).unlink(missing_ok=True)
     ide = ["objs"]
     col = Col()
+    col.models.extend(door_cols)
     col.models = []
     insts = []
     for pad in pads:
@@ -198,7 +272,7 @@ def write(  # type: ignore[no-untyped-def]
             door = sh.door_model
             q = quaternion_from_heading((heading + DOOR_TURN_DEG) % 360.0)
             insts.append(
-                IplInst(door.model_id, door.model, 0, x, y, round(z + door.origin_up, 3), *q)
+                IplInst(door_ids[door.model], door.model, 0, x, y, round(z + door.origin_up, 3), *q)
             )
         if sh.sign is not None and sh.sign.material.texture in signed:
             # The bay's sign: drawn only (bounds for the collision file).
@@ -235,4 +309,8 @@ def write(  # type: ignore[no-untyped-def]
         + "; service bays with the stock sign: "
         + f"{sum(sh.sign is not None and sh.sign.material.texture in signed for sh in shells)}"
     )
-    return [("COLFILE", COL_FILE), ("IDE", IDE_FILE), ("IPL", IPL_FILE)], note
+    lines = [("COLFILE", COL_FILE), ("IDE", IDE_FILE), ("IPL", IPL_FILE)]
+    if used:
+        # Not a gta.dat kind: the caller lists this IDE before the first IPL line.
+        lines.append(("IDE_EARLY", DOOR_IDE))
+    return lines, note

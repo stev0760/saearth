@@ -3,6 +3,16 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.7.5 (2026-11-29)
+
+- Fixed: a map built with 0.7.4 crashed the game when a new game was started. The new
+  garage doors were placed without being defined in the map. A map built with 0.7.4
+  must be built again.
+- A build now stops with an error when a map would place a model it does not define,
+  instead of producing a map that crashes the game.
+- A spray bay's door is the stock shed door with the spray garage door's picture
+  (4.5 m wide, 3 m high).
+
 ## 0.7.4 (2026-11-29)
 
 - Garages the tool builds (safe house garages and Pay 'n' Spray bays) are closed in

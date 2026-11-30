@@ -251,11 +251,21 @@ class GarageDoor:
 
     model: str
     model_id: int
+    """Its id in the stock game. A map does not load the stock exterior model lists,
+    so the writer defines the model again under an id of the map's own and places
+    that (docs/spikes/77: placed by the stock id, the game crashed on launch)."""
     width: float
     height: float
     thickness: float
     origin_up: float
     """The model's origin above its bottom edge (door models have it at their middle)."""
+    txd: str = ""
+    dff: str = ""
+    col: str = ""
+    """Its texture file, and the entries of the user's gta3.img that hold its model
+    and its collision."""
+    draw: float = 100.0
+    flags: int = 0x800
 
     @property
     def inside_m(self) -> float:

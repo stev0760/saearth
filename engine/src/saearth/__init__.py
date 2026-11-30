@@ -1,6 +1,6 @@
 """SAndbox Earth engine: fetch, analysis, generation, writers and preflight."""
 
-__version__ = "0.7.1"
+__version__ = "0.7.2"
 
 # Bumped whenever generated output can change for the same recipe and snapshot (rule 8).
-GENERATOR_VERSION = 11
+GENERATOR_VERSION = 12

@@ -236,6 +236,88 @@ def test_a_garage_service_bay_stands_round_its_box() -> None:
     assert shell[2] == (6.3, 8.0) and shell[3] == (-0.3, 8.0)
 
 
+def test_a_service_bay_says_what_it_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Pay 'n' Spray bay is not a bare concrete pen: its own colours, and the service's
+    name on a board over the opening, facing the street and reading left to right."""
+    from saearth.build.glue import roadsignglue
+    from saearth.catalog import looks, txdread
+    from saearth.generate.garagepads import (
+        BAY_TINT,
+        SHELL_CLEAR_M,
+        SHELL_ROOF_M,
+        SIGN_BOARD_RGB,
+        SIGN_TEXT_RGB,
+        WALL_LOOK,
+        bay_sign_for,
+        bay_sign_picture,
+        plan_shells,
+    )
+    from saearth.text.fonts import load_font_set
+
+    assert bay_sign_for("bay:pay_n_spray/osm:way/5") == ("Pay 'n' Spray", "sae_gs_spray")
+    assert bay_sign_for("built-bay:pay_n_spray/osm:way/5") is not None
+    assert bay_sign_for("built-on:safe_house/osm:way/5") is None
+
+    # Open side on y = 0 from x = 0 to 6; the garage runs back to y = 8.
+    shell = ((0.0, 0.0), (6.0, 0.0), (6.0, 8.0), (0.0, 8.0))
+    fid = "bay:pay_n_spray/osm:way/5"
+    (bay,) = plan_shells(
+        [(fid, shell)],
+        flat,
+        {fid: BAY_TINT},
+        doorless=frozenset({fid}),
+        signs={fid: "sae_gs_spray"},
+    )
+    assert bay.door is None and bay.sign is not None and bay.sign_name.startswith("saegn_")
+    assert len(set(bay.mesh.colors or ())) == 2  # the bay's own walls and roof colours
+    pos = np.asarray(bay.sign.positions) + np.asarray(bay.origin)
+    # The board stands on the roof's front edge, over the whole opening, above the box.
+    roof_top = np.asarray(bay.mesh.positions)[:, 2].max() + bay.origin[2]
+    assert pos[:, 2].min() == pytest.approx(roof_top)
+    assert roof_top >= bay.origin[2] + SHELL_CLEAR_M + SHELL_ROOF_M
+    assert np.isclose(pos[:, 0].min(), 0.0) and np.isclose(pos[:, 0].max(), 6.0)
+    front = pos[:4]
+    assert (front[:, 1] < 0.0).all()  # a little out in front of the edge
+    # Seen from the street (standing at -y, looking +y) west is on the left: the
+    # picture's left edge (u = 0) is at the west end, its top row (v = 0) at the top.
+    uv = np.asarray(bay.sign.uvs)[:4]
+    assert front[np.argmin(uv[:, 0] + uv[:, 1])][0] == pytest.approx(0.0)
+    assert front[np.argmin(uv[:, 1])][2] == pytest.approx(pos[:, 2].max())
+    # The picture side faces out of the opening (towards -y).
+    a, b, c = (front[i] for i in bay.sign.triangles[0])
+    assert np.cross(b - a, c - a)[1] < 0.0
+
+    pic = bay_sign_picture("Pay 'n' Spray", load_font_set())
+    assert pic.shape == (128, 512, 4)
+    colours = {tuple(int(v) for v in px[:3]) for px in pic.reshape(-1, 4)[::7]}
+    assert SIGN_BOARD_RGB in colours and SIGN_TEXT_RGB in colours
+
+    class Pool:
+        def __init__(self) -> None:
+            self.next = 18000
+
+        def take(self, n: int) -> list[int]:
+            out = list(range(self.next, self.next + n))
+            self.next += n
+            return out
+
+    monkeypatch.setattr(roadsignglue, "_pool", lambda *a: Pool())
+    monkeypatch.setattr(
+        looks,
+        "gather_textures",
+        lambda *a: ({padglue.TARMAC_LOOK: object(), WALL_LOOK: object()}, []),
+    )
+    monkeypatch.setattr(txdread, "decode_rgba", lambda *a: np.full((32, 32, 4), 60, dtype=np.uint8))
+    maps, models = tmp_path / "maps", tmp_path / "models"
+    maps.mkdir()
+    models.mkdir()
+    _, note = padglue.write((), tmp_path, tmp_path, maps, models, [], (bay,), True)
+    insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
+    assert [i.model for i in insts] == [bay.name, bay.sign_name]  # no door on a bay
+    assert (models / f"{bay.sign_name}.dff").exists()
+    assert "service bays with a name board: 1" in note
+
+
 def test_a_pay_n_spray_too_big_for_its_stock_garage_gets_a_bay_on_its_side() -> None:
     """The business stays; a drive-in bay is built onto its side, open to the road,
     with the service's own garage box inside (docs/spikes/74)."""

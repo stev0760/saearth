@@ -282,6 +282,26 @@ new power lines on that map and they look good.
   that map). To decide later: make such fronts read as closed, or give more of them
   real entrances.
 
+## Retest of 0.7.1 and version 0.7.2 (2026-11-29, evening)
+
+- The barber crash is fixed, seen in game by the owner on 0.7.1 with the plugin updated
+  and the map built again: "confirmed haircuts work". That proves the larger dummy pool
+  (8,000, the map's share 5,000) on the map that crashed, and with it barbers as
+  ordinary shops.
+- A "super jank" Pay 'n' Spray on the owner's new map (report 165): "not even enclosed
+  with a door, not clear what it is, and says pay n spray nowhere. it works but barely."
+  It was the bay the tool builds where the stock spray garage does not fit: three
+  plain concrete walls and a flat roof, standing on a lawn in front of a business. He
+  asked me to fix it myself, without an agent. Done, as looks only, nothing in how the
+  respray works: the bay gets its own colors (pale walls, a red roof) and a board over
+  the opening with the service's name, drawn with the tool's font (`bay_sign_mesh`,
+  `bay_sign_picture`, `BAY_SIGNS` in `generate/garagepads.py`). Tested by code: the
+  board faces the street, reads left to right, sits on the roof's front edge. NOT seen
+  in game. Not done: a door. A stock garage door on a respray garage was not tried in
+  game, and a door that does not open would turn a bay that works into one that does
+  not; it is in KNOWN_ISSUES.md. To try next, in game: the stock door the house
+  garages use, or the stock spray door, on the bay.
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

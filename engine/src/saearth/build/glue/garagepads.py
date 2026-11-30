@@ -21,6 +21,8 @@ from saearth.generate.garagepads import (
     Driveway,
     GaragePad,
     GarageShell,
+    bay_sign_for,
+    bay_sign_picture,
     night_colours,
     pad_picture,
     pad_size,
@@ -87,6 +89,17 @@ def write(  # type: ignore[no-untyped-def]
     if shells:
         wall = decode_rgba(stock[WALL_LOOK], 0)
         textures.append(Texture(WALL_TEXTURE, wall.shape[1], wall.shape[0], wall.tobytes()))
+    # The name boards of the service bays: one picture per kind of service.
+    boards = sorted(
+        {b for sh in shells if sh.sign is not None for b in [bay_sign_for(sh.footprint)] if b}
+    )
+    if boards:
+        from saearth.text.fonts import load_font_set
+
+        fonts = load_font_set()
+        for words, name in boards:
+            pic = bay_sign_picture(words, fonts)
+            textures.append(Texture(name, pic.shape[1], pic.shape[0], pic.tobytes()))
     write_txd(textures, models / f"{TXD}.txd")
     pool = _pool(Path(install), out, maps, stock_lines)
     ide = ["objs"]
@@ -136,6 +149,22 @@ def write(  # type: ignore[no-untyped-def]
             x, y, z, heading = sh.door
             q = quaternion_from_heading(heading)
             insts.append(IplInst(DOOR_ID, DOOR_MODEL, 0, x, y, z, *q))
+        if sh.sign is not None:
+            # The bay's name board: drawn only (bounds for the collision file).
+            mid = pool.take(1)[0]
+            write_dff(
+                sh.sign,
+                models / f"{sh.sign_name}.dff",
+                model_name=sh.sign_name,
+                ambient=0.0,
+                diffuse=0.0,
+                night_colors=night_colours(sh.sign),
+            )
+            col.models.append(
+                build_col_model(None, model_name=sh.sign_name, cover=sh.sign.positions)
+            )
+            ide.append(f"{mid}, {sh.sign_name}, {TXD}, {DRAW_M:g}, 0")
+            insts.append(IplInst(mid, sh.sign_name, 0, *sh.origin, 0.0, 0.0, 0.0, 1.0))
     ide.append("end")
     (maps / IDE_FILE).write_text("\n".join(ide) + "\n", encoding="ascii", newline="\n")
     (maps / COL_FILE).write_bytes(col.to_bytes())
@@ -150,5 +179,6 @@ def write(  # type: ignore[no-untyped-def]
             else "no doors"
         )
         + f"; driveways: {len(driveways)}"
+        + f"; service bays with a name board: {sum(sh.sign is not None for sh in shells)}"
     )
     return [("COLFILE", COL_FILE), ("IDE", IDE_FILE), ("IPL", IPL_FILE)], note

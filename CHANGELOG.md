@@ -3,6 +3,13 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.7.2 (2026-11-29)
+
+- A Pay 'n' Spray that is built as a bay onto or in front of a business (where the
+  stock spray garage does not fit) no longer looks like a bare concrete pen: it has
+  its own colors and a "Pay 'n' Spray" board over the opening. It still has no door.
+  Maps built before show as out of date.
+
 ## 0.7.1 (2026-11-29)
 
 Patches from the owner's first run of the packaged application.

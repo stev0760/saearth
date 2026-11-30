@@ -2813,7 +2813,13 @@ def _finish(  # type: ignore[no-untyped-def]
     garage_shells: tuple = ()
     garage_drives: tuple = ()
     if garage_pre or bay_garages:
-        from saearth.generate.garagepads import bay_shell, plan_driveways, plan_shells
+        from saearth.generate.garagepads import (
+            BAY_TINT,
+            bay_shell,
+            bay_sign_for,
+            plan_driveways,
+            plan_shells,
+        )
         from saearth.generate.house_garages import BUILT_KINDS
 
         def shell_ground(x: float, y: float) -> float:
@@ -2832,12 +2838,19 @@ def _finish(  # type: ignore[no-untyped-def]
         # A garage service whose stock building does not fit gets a drive-in bay built
         # onto its business, round its garage box (docs/spikes/74): never invisible.
         bays = [(f"bay:{g.pick_id}", bay_shell(g)) for g in bay_garages]
+        bay_ids = frozenset(fid for fid, _ in bays) | {
+            str(f.footprint) for f in (garage_pre or {}).values() if f.kind == "bay"
+        }
+        # A bay says what it is: its own colours and the service's name over the
+        # opening (owner, 2026-11-29: a bare concrete pen with no name on it).
+        bay_signs = {fid: board[1] for fid in sorted(bay_ids) if (board := bay_sign_for(fid))}
+        tints.update({fid: BAY_TINT for fid in bay_ids})
         garage_shells = plan_shells(
             [(str(f.footprint), f.shell) for f in (garage_pre or {}).values()] + bays,
             shell_ground,
             tints,
-            doorless=frozenset(fid for fid, _ in bays)
-            | {str(f.footprint) for f in (garage_pre or {}).values() if f.kind == "bay"},
+            doorless=bay_ids,
+            signs=bay_signs,
         )
         garage_drives = plan_driveways(
             [(str(f.footprint), f.driveway) for f in (garage_pre or {}).values() if f.driveway],

@@ -225,6 +225,10 @@ class GarageShell:
     door: tuple[float, float, float, float] | None
     """Where a stock garage door stands: (x, y, z, heading in degrees), the middle of the
     open side at floor level, facing out."""
+    sign: TriMesh | None = None
+    """A service bay's name board over its opening (same origin as ``mesh``), drawn
+    only: no collision."""
+    sign_name: str = ""
 
 
 def shell_mesh(
@@ -305,15 +309,29 @@ def plan_shells(
     ground: Callable[[float, float], float],
     tints: Mapping[str, tuple[tuple[int, int, int], tuple[int, int, int]]] | None = None,
     doorless: frozenset[str] = frozenset(),
+    signs: Mapping[str, str] | None = None,
 ) -> tuple[GarageShell, ...]:
     """One drive-in garage per (footprint id, shell rectangle), in footprint-id order;
     ``tints``: footprint id -> (wall, roof) colours of the house it is built onto;
-    ``doorless``: footprint ids that get no stock door (a Pay 'n' Spray bay)."""
+    ``doorless``: footprint ids that get no stock door (a Pay 'n' Spray bay);
+    ``signs``: footprint id -> the texture of the name board over its opening (a
+    service bay: without one nothing says what the bay is)."""
     out: list[GarageShell] = []
     for fid, shell in sorted(supports, key=lambda t: t[0]):
         mesh, origin, door = shell_mesh(shell, ground, (tints or {}).get(fid))
         name = (SHELL_PREFIX + _short(fid))[:23]
-        out.append(GarageShell(name, fid, origin, mesh, None if fid in doorless else door))
+        texture = (signs or {}).get(fid)
+        out.append(
+            GarageShell(
+                name,
+                fid,
+                origin,
+                mesh,
+                None if fid in doorless else door,
+                None if texture is None else bay_sign_mesh(shell, ground, texture),
+                "" if texture is None else (SIGN_PREFIX + _short(fid))[:23],
+            )
+        )
     return tuple(out)
 
 
@@ -395,3 +413,115 @@ def bay_shell(g: Any) -> tuple[tuple[float, float], ...]:
     back_right = (bx + ax + ox, by + ay + oy)
     back_left = (bx - ox, by - oy)
     return tuple((round(x, 3), round(y, 3)) for x, y in (left, right, back_right, back_left))
+
+
+# --------------------------------------------------------------------------------------
+# A service bay says what it is: a name board over the opening, and its own colours
+# --------------------------------------------------------------------------------------
+
+SIGN_PREFIX = "saegn_"
+SIGN_HEIGHT_M = 1.1
+"""Own choice: the board stands this high on the front edge of the bay's roof, over the
+whole width of the opening, clear of anything that drives in."""
+SIGN_OUT_M = 0.06
+"""The board stands this far in front of the roof's edge (no shimmer against it)."""
+SIGN_PX = (512, 128)
+SIGN_BOARD_RGB = (176, 28, 36)
+SIGN_TEXT_RGB = (255, 255, 255)
+BAY_TINT = ((238, 234, 222), (176, 28, 36))
+"""Own choice: a service bay's (wall, roof) colours, pale walls under a red roof and
+board, so it does not read as a bare concrete pen (owner, 2026-11-29: "not clear what
+it is, and says pay n spray nowhere")."""
+BAY_SIGNS = {"pay_n_spray": ("Pay 'n' Spray", "sae_gs_spray")}
+"""Garage service -> (the words on its bay's board, the texture's name). The words are
+the stock game's own name for the service, drawn with the tool's font."""
+
+
+def bay_sign_for(footprint: str) -> tuple[str, str] | None:
+    """(words, texture name) of the board of the bay with this footprint id
+    (``bay:<pick id>`` or ``built-bay:<pick id>``, a pick id being
+    ``<service>/<candidate>``), or None when its service has no board."""
+    _, _, pick = footprint.partition(":")
+    return BAY_SIGNS.get(pick.split("/", 1)[0])
+
+
+def bay_sign_mesh(
+    shell: Sequence[tuple[float, float]],
+    ground: Callable[[float, float], float],
+    texture: str,
+) -> TriMesh:
+    """The board over a bay's opening: the picture on the side seen from the street
+    (left to right as read from there), plain on the back; relative to the origin
+    ``shell_mesh`` gives the same shell."""
+    (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
+    zs = [float(ground(x, y)) for x, y in shell]
+    floor = min(zs)
+    z0 = max(zs) + SHELL_CLEAR_M + SHELL_ROOF_M - floor
+    z1 = z0 + SIGN_HEIGHT_M
+    cx = (lx + rx + brx + blx) / 4.0
+    cy = (ly + ry + bry + bly) / 4.0
+    mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0
+    n = max(math.hypot(mx - cx, my - cy), 1e-9)
+    ox, oy = (mx - cx) / n, (my - cy) / n  # out of the open side
+    # Seen from the street, looking in (along -o): the reader's right-hand side.
+    right = (-oy, ox)
+    ends = [(lx, ly), (rx, ry)]
+    ends.sort(key=lambda p: (p[0] - mx) * right[0] + (p[1] - my) * right[1])
+    (ax, ay), (bx, by) = ends  # the reader's left end, then right end
+
+    def at(x: float, y: float, z: float, out: float) -> tuple[float, float, float]:
+        return (round(x + ox * out - cx, 4), round(y + oy * out - cy, 4), round(z, 4))
+
+    positions = [
+        # Front: bottom left, bottom right, top right, top left (anticlockwise from the
+        # street). Texture rows run from the top, so V is 0 at the top edge.
+        at(ax, ay, z0, SIGN_OUT_M),
+        at(bx, by, z0, SIGN_OUT_M),
+        at(bx, by, z1, SIGN_OUT_M),
+        at(ax, ay, z1, SIGN_OUT_M),
+        # Back, a hand's width behind: plain board colour (one corner of the picture).
+        at(bx, by, z0, 0.0),
+        at(ax, ay, z0, 0.0),
+        at(ax, ay, z1, 0.0),
+        at(bx, by, z1, 0.0),
+    ]
+    plain = (0.004, 0.02)
+    uvs = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0), plain, plain, plain, plain]
+    tris = [(0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7)]
+    return TriMesh(
+        positions=positions,
+        triangles=tris,
+        uvs=uvs,
+        colors=[(255, 255, 255, 255)] * len(positions),
+        material=Material(texture=texture),
+    )
+
+
+def bay_sign_picture(words: str, fonts: Any) -> NDArray[np.uint8]:
+    """The board's picture (``SIGN_PX``, RGBA, top row first): the words in the text
+    colour on the board colour, inside a thin line of the text colour."""
+    from saearth.text.raster import render_line
+    from saearth.text.shape import shape_line
+
+    width, height = SIGN_PX
+    line = shape_line(words, fonts)
+    cover = np.zeros((height, width), dtype=np.float32)
+    if line.glyphs and line.width > 0:
+        tall = line.ascender - line.descender
+        size = min(0.86 * width / line.width, 0.70 * height / tall)
+        x0 = (width - line.width * size) / 2.0
+        baseline = (height - tall * size) / 2.0 + line.ascender * size
+        cover = render_line(line, fonts, size, width, height, x0, baseline)
+    edge = 5
+    cover[edge : edge + 3, edge : width - edge] = 1.0
+    cover[height - edge - 3 : height - edge, edge : width - edge] = 1.0
+    cover[edge : height - edge, edge : edge + 3] = 1.0
+    cover[edge : height - edge, width - edge - 3 : width - edge] = 1.0
+    c = np.clip(cover, 0.0, 1.0)[..., None]
+    board = np.array(SIGN_BOARD_RGB, dtype=np.float32)
+    ink = np.array(SIGN_TEXT_RGB, dtype=np.float32)
+    rgb = board * (1.0 - c) + ink * c
+    out = np.empty((height, width, 4), dtype=np.uint8)
+    out[..., :3] = np.round(rgb).astype(np.uint8)
+    out[..., 3] = 255
+    return out

@@ -53,6 +53,9 @@ Please do not attach game files or a built map. They contain material from the g
   the ones you can enter.
 - **Built garages look plain:** tinted concrete with a flat roof, not the house's own
   walls and roof.
+- **A Pay 'n' Spray built as a bay has no door.** Where the stock spray garage does not
+  fit beside a business, the tool builds a simple bay with a name board. You drive in
+  and the respray works, but nothing closes behind you.
 - **Most safe house rooms were matched to city, town or country without being seen in
   the game.** A room may not suit its place.
 - **A hospital or police respawn point can end up badly placed** on a building with an

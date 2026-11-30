@@ -335,6 +335,16 @@ new power lines on that map and they look good.
   places still opens (its model is defined after the game reads object.dat;
   docs/spikes/77).
 
+- 0.7.6: the 0.7.5 build crashed on launch as well (my line emptied the doors'
+  collision list). The owner: "you can't just declare things fixed and NOT smoke test
+  it". Rule from now on: a change to what the game loads is launched in game by me
+  (muted, in the test copy `local/spikes/smoke/work-copy`) before it is called fixed.
+  First runs: the game starts on his map with the collision in place; the garage and
+  a spray bay look as designed. Not yet shown in game: doors opening and closing on a
+  car, a respray (the runner put the car on the roof).
+- To do: a way for the test runner to set a car on a given floor, not the highest
+  ground (garage and respray tests).
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

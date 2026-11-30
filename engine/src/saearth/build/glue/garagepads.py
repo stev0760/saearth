@@ -120,6 +120,34 @@ def defined_names(maps: Path) -> set[str]:
     return out
 
 
+def bare_placements(maps: Path) -> list[tuple[int, str]]:
+    """(id, model) of every placement of the garage placement file whose model the
+    garage IDE files define and the garage collision file does not hold. Each of
+    these models gets its collision from that file and nowhere else; placed without
+    one, the game reads a null collision model when the placement file loads and
+    crashes (0.7.5, docs/spikes/77)."""
+    from rwfury import Col
+
+    from saearth.writers.ipl import IplInst, parse_ipl
+
+    own: set[int] = set()
+    for name in (IDE_FILE, DOOR_IDE):
+        path = Path(maps) / name
+        if path.is_file():
+            for raw in path.read_text(encoding="latin-1").splitlines():
+                parts = [t.strip() for t in raw.split(",")]
+                if len(parts) >= 3 and parts[0].isdigit():
+                    own.add(int(parts[0]))
+    solid = {m.name.lower() for m in Col.from_bytes((Path(maps) / COL_FILE).read_bytes()).models}
+    out: list[tuple[int, str]] = []
+    for e in parse_ipl(Path(maps) / IPL_FILE):
+        if not isinstance(e, IplInst) or e.id not in own or e.model.lower() in solid:
+            continue
+        if (e.id, e.model) not in out:
+            out.append((e.id, e.model))
+    return out
+
+
 def _door_files(install, doors: Sequence[GarageDoor]):  # type: ignore[no-untyped-def]
     """Model name -> (the model file's bytes, its collision entry) of each door, read
     from the user's own gta3.img."""
@@ -225,8 +253,9 @@ def write(  # type: ignore[no-untyped-def]
         (maps / DOOR_IDE).unlink(missing_ok=True)
     ide = ["objs"]
     col = Col()
-    col.models.extend(door_cols)
-    col.models = []
+    # The doors' own collision first: a placed model with no collision crashes the
+    # game when its placement file loads (docs/spikes/77).
+    col.models = list(door_cols)
     insts = []
     for pad in pads:
         mid = pool.take(1)[0]
@@ -294,6 +323,12 @@ def write(  # type: ignore[no-untyped-def]
     (maps / IDE_FILE).write_text("\n".join(ide) + "\n", encoding="ascii", newline="\n")
     (maps / COL_FILE).write_bytes(col.to_bytes())
     write_ipl(insts, maps / IPL_FILE)
+    bare = bare_placements(maps)
+    if bare:
+        raise ValueError(
+            "garage models placed without collision: "
+            + ", ".join(f"{name} (id {mid})" for mid, name in bare)
+        )
     note = (
         f"garage pads: {len(pads)} pads"
         + (f" of {width:.1f} x {depth:.1f} m with a painted edge line" if pads else "")

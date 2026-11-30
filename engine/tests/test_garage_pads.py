@@ -294,6 +294,8 @@ def test_a_garage_with_a_door_is_closed_round_it_and_has_a_level_floor() -> None
 def test_glue_writes_drive_in_garages_and_their_doors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from rwfury import Col
+
     from saearth.build.glue import roadsignglue
     from saearth.catalog import looks, txdread
     from saearth.generate.garagepads import WALL_LOOK, plan_shells
@@ -336,6 +338,20 @@ def test_glue_writes_drive_in_garages_and_their_doors(
             assert (models / "burbdoor2.dff").read_bytes() == b"model of burbdoor2"
             own = (maps / padglue.IDE_FILE).read_text(encoding="ascii")
             assert f"{d.id}," not in own  # defined once
+            # The door's collision is in the map's collision file (0.7.5 added it and
+            # then emptied the list: the game crashed loading the garages), and the
+            # build's own check finds nothing placed without collision.
+            solid = {m.name for m in Col.from_bytes((maps / padglue.COL_FILE).read_bytes()).models}
+            assert {"burbdoor2", shells[0].name} <= solid
+            assert padglue.bare_placements(maps) == []
+            # With the door's collision taken out again, the writer's own check
+            # names the door.
+            whole = (maps / padglue.COL_FILE).read_bytes()
+            less = Col.from_bytes(whole)
+            less.models = [m for m in less.models if m.name != "burbdoor2"]
+            (maps / padglue.COL_FILE).write_bytes(less.to_bytes())
+            assert padglue.bare_placements(maps) == [(d.id, "burbdoor2")]
+            (maps / padglue.COL_FILE).write_bytes(whole)
             # Standing on the floor (the model's origin is at its middle), turned so
             # that its own +X points into the garage: the slab, which lies across
             # its own Y, then closes the opening and swings up and in as the stock

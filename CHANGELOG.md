@@ -3,6 +3,14 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.7.6 (2026-11-29)
+
+- Fixed: a map built with 0.7.5 still crashed the game when a new game was started.
+  The garage doors were defined, but their collision was left out of the map. A map
+  built with 0.7.4 or 0.7.5 must be built again.
+- The garage step of a build stops with an error when it would place a model
+  without collision.
+
 ## 0.7.5 (2026-11-29)
 
 - Fixed: a map built with 0.7.4 crashed the game when a new game was started. The new

@@ -226,6 +226,52 @@ door from `terrain.ide`, which is listed after the first `IPL` line. By the rule
 that door has no `object.dat` row and would be a fixed wall. Spike 20 saw it open in
 game, on an earlier layout of `gta.dat`. Nobody has driven into one since.
 
+## 0.7.5 crashed on launch too; the first runs in game; 0.7.6
+
+In game, the owner (0.7.5 build): the same kind of crash on launch. `modloader.log`:
+unhandled exception at 0x534134 reading address 0, right after "Loading custom scene
+... garagepads.ipl"; stack 0x534A15, 0x533032, 0x563257 (`CWorld::Add`), 0x5B534D
+(`LinkLods`). A placed entity was added to the world with no collision model.
+
+- Read from the installed map: `garagepads.col` held 20 models and neither door.
+- Cause: one line of mine. In `glue/garagepads.write` the doors' collision entries were
+  added to the collision list one line before an existing `col.models = []`, which
+  emptied it. The unit tests used stand-in door files and never read the collision
+  file; my checks on the real files looked at the definitions and the load order, not
+  at the collision file; the end-to-end build proved only that the build finished.
+- His word, fairly: "you can't just declare things fixed and NOT smoke test it and wait
+  for me to manually load it in the app."
+
+From here every garage change is launched in game before it is called fixed. A test
+copy of the game folder for that: `local/spikes/smoke/work-copy` (a copy of the work
+copy with one map; the owner's own copy, active map and saves are not touched).
+
+**In game, run by me** (muted, `run_unattended.py`, the owner's 0.7.5 build of his map
+with the two doors' collision entries added to `garagepads.col` by the fixed writer's
+own reader, as a test of the cause, in the test copy only; pictures in
+`local/shots/smoke-075p2`):
+
+- The game starts a new game and runs (game state 9, no fault). With the collision
+  missing it crashed; with it, it does not.
+- The starter house's garage (`garage_front.png`): the front wall round the pale
+  sectional door with its row of windows, the door filling the opening, no gap over it,
+  the roof closed, the concrete apron running out from the door. As drawn offline.
+- A spray bay (`bay_front.png`): the front wall and opening, the door hanging open
+  under the wall over the opening, the level floor, the apron, the game's sign on the
+  roof.
+- Not shown by these runs: the door opening as the player walks up (at 6 m on foot it
+  was shut, which the stock game also does until one is close), the door closing on a
+  car parked inside, a respray in the bay. The test runner's `carat` set the car on the
+  garage's roof both times (it takes the highest ground at the point), so the car tests
+  told nothing; `place pay_n_spray_0` likewise landed on the stock shed's roof.
+
+0.7.6: the collision entries stay in the list; `glue/garagepads.bare_placements` checks
+the writer's own three files after writing them (every placed model the garage IDE
+files define has an entry in the garage collision file) and stops the build if not; a
+unit test reads the written collision file. A build-wide form of that check was tried
+on the two real builds and dropped: it also named stock plants that a map defines again
+and whose collision is in the game's own archive, so it would have stopped every build.
+
 ## Left for later
 
 - A mapped garage beside a safe house pick that makes no house is still turned into a

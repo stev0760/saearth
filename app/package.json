@@ -1,6 +1,6 @@
 {
   "name": "sa-earth-app",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "description": "Desktop app for sa-earth",
   "type": "module",
   "scripts": {

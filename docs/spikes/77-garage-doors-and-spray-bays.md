@@ -125,7 +125,13 @@ Wrong, in his words: "extremely jank looking":
    He parked at the back, so the car stuck out of the box; the game does not close a
    hide-out's door on a car that sticks out.
 
-The spray bay he then found "has the same issue".
+The spray bay he then found "has the same issue". His pictures of it (reports 171 to
+173, the 0.7.2 build) also show what works there, seen in game for the first time:
+
+- the game's Pay 'n' Spray sign stands on the roof over the door, faces the street
+  and reads the right way round;
+- the door closes on the car and the respray runs ("New engine and paint job: $100"
+  on screen with the door coming down), and the door stands shut afterwards.
 
 What 0.7.4 builds (`generate/garagepads.shell_mesh`, `house_garages._fit`):
 

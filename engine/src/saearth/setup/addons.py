@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from saearth.fetch import USER_AGENT
+from saearth.fetch import USER_AGENT, tls_context
 
 CACHE_SUBDIR = Path("addons")
 _USER_AGENT = USER_AGENT
@@ -172,7 +172,10 @@ def http_download(url: str, dest: Path, on_bytes: Callable[[int], None]) -> None
     """The only network code: stream one HTTPS file into ``dest``."""
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response, dest.open("wb") as f:
+        with (
+            urllib.request.urlopen(request, timeout=_TIMEOUT_S, context=tls_context()) as response,
+            dest.open("wb") as f,
+        ):
             length = response.headers.get("Content-Length")
             got = 0
             while chunk := response.read(_CHUNK):

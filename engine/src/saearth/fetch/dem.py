@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from saearth.fetch import USER_AGENT
+from saearth.fetch import USER_AGENT, tls_context
 
 BASE_URL = "https://copernicus-dem-30m.s3.amazonaws.com"
 PRODUCT = "copernicus-glo30"
@@ -120,7 +120,10 @@ def http_download(url: str, dest: Path) -> bool:
     """The only network code: stream ``url`` into ``dest`` over HTTPS."""
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response, dest.open("wb") as f:
+        with (
+            urllib.request.urlopen(request, timeout=_TIMEOUT_S, context=tls_context()) as response,
+            dest.open("wb") as f,
+        ):
             length = response.headers.get("Content-Length")
             got = 0
             while chunk := response.read(_CHUNK):

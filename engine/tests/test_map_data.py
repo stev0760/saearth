@@ -97,6 +97,12 @@ def test_describe_marks_what_is_cached(tmp_path: Path) -> None:
         ("HTTP 429 Too Many Requests (rate limited: wait and try again)", "busy", True),
         ("HTTP 504 Gateway Timeout (server busy or query timed out)", "busy", True),
         ("network unavailable: [Errno 11001] getaddrinfo failed", "no connection", True),
+        (
+            "network unavailable: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: "
+            "certificate has expired (_ssl.c:1010)",
+            "secure connection",
+            True,
+        ),
         ("Overpass reported an incomplete result: 'runtime error'", "cut short", True),
     ],
 )

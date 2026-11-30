@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from saearth.fetch import USER_AGENT
+from saearth.fetch import USER_AGENT, is_certificate_error, tls_context
 
 ENDPOINT = "https://nominatim.openstreetmap.org/search"
 SOURCE = "nominatim"
@@ -63,10 +63,19 @@ class GeocodeError(RuntimeError):
     """The search failed. ``busy`` is set when the service asked us to slow down or
     was unavailable, so trying again later can work."""
 
-    def __init__(self, message: str, *, busy: bool = False, offline: bool = False) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        busy: bool = False,
+        offline: bool = False,
+        certificate: bool = False,
+    ) -> None:
         super().__init__(message)
         self.busy = busy
         self.offline = offline
+        self.certificate = certificate
+        """The service was reached but its certificate could not be verified."""
 
 
 @dataclass(frozen=True)
@@ -109,7 +118,7 @@ def http_get(url: str) -> bytes:
         url, headers={"User-Agent": _USER_AGENT, "Accept": "application/json"}
     )
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
+        with urllib.request.urlopen(request, timeout=_TIMEOUT_S, context=tls_context()) as response:
             data: bytes = response.read()
     except urllib.error.HTTPError as exc:
         raise OSError(f"HTTP {exc.code} {exc.reason}") from exc
@@ -258,9 +267,15 @@ def search(
         except OSError as exc:
             message = str(exc)
             busy = any(code in message for code in ("HTTP 429", "HTTP 503", "HTTP 502", "HTTP 504"))
-            offline = "network unavailable" in message or "timed out" in message.lower()
+            certificate = is_certificate_error(message)
+            offline = not certificate and (
+                "network unavailable" in message or "timed out" in message.lower()
+            )
             raise GeocodeError(
-                f"place search failed: {message}", busy=busy, offline=offline
+                f"place search failed: {message}",
+                busy=busy,
+                offline=offline,
+                certificate=certificate,
             ) from exc
     places = parse_answer(data)
     digest = hashlib.sha256(data).hexdigest()

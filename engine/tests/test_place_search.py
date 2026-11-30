@@ -153,6 +153,19 @@ def test_busy_service(tmp_path: Path) -> None:
     assert not (tmp_path / geocode.CACHE_SUBDIR / geocode.MANIFEST_NAME).exists()
 
 
+def test_certificate_failure_is_not_called_offline(tmp_path: Path) -> None:
+    def refused(url: str) -> bytes:
+        raise OSError(
+            "network unavailable: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify "
+            "failed: certificate has expired (_ssl.c:1010)"
+        )
+
+    with pytest.raises(geocode.GeocodeError) as raised:
+        geocode.search(tmp_path, "Cork", get=refused)
+    assert raised.value.certificate
+    assert not raised.value.offline
+
+
 def test_bad_answers(tmp_path: Path) -> None:
     with pytest.raises(geocode.GeocodeError):
         geocode.parse_answer(b"<html>")

@@ -55,7 +55,7 @@ from typing import Any, Literal
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from saearth.fetch import USER_AGENT
+from saearth.fetch import USER_AGENT, tls_context
 from saearth.fetch.roads import _store, _write_json_atomic
 
 __all__ = [
@@ -221,7 +221,7 @@ def http_get(url: str, byte_range: tuple[int, int] | None = None) -> bytes:
         headers["Range"] = f"bytes={start}-{end - 1}"
     request = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
+        with urllib.request.urlopen(request, timeout=_TIMEOUT_S, context=tls_context()) as response:
             status = response.status
             data: bytes = response.read()
     except urllib.error.HTTPError as exc:

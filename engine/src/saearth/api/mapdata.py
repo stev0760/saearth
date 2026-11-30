@@ -67,6 +67,17 @@ def search_places(ctx: EngineContext, query: str, language: str = "") -> dict[st
                 detail=str(exc),
                 retryable=True,
             ) from exc
+        if exc.certificate:
+            raise EngineError(
+                INVALID_INPUT,
+                "The place search refused the secure connection",
+                why="The service's security certificate could not be checked on this computer.",
+                fix="Check that the computer's date and time are right; security software "
+                "that scans web traffic can also cause this. Or pan the map and click "
+                "the place.",
+                detail=str(exc),
+                retryable=True,
+            ) from exc
         if exc.offline:
             raise EngineError(
                 INVALID_INPUT,

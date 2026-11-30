@@ -49,6 +49,7 @@ from saearth.fetch import (
     banks,
     buildings,
     dem,
+    is_certificate_error,
     kit,
     landcover,
     lines,
@@ -63,6 +64,7 @@ from saearth.fetch import (
     ring_cover,
     roads,
     stations,
+    tls_context,
     water,
     worldcover,
 )
@@ -498,7 +500,9 @@ def http_status_get(url: str) -> bytes:
     """One short GET of a status page (the busy public server may not answer it)."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=STATUS_TIMEOUT_S) as response:
+        with urllib.request.urlopen(
+            request, timeout=STATUS_TIMEOUT_S, context=tls_context()
+        ) as response:
             data: bytes = response.read()
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError) as exc:
         raise OSError(f"status page unavailable: {exc}") from exc
@@ -777,6 +781,20 @@ def explain_failure(source: Source, exc: BaseException) -> Outcome:
         fix = "Try again in a few minutes. What already arrived is kept."
         return Outcome(
             source.id, "failed", f"{source.label}: the service is busy", why, fix, text, True
+        )
+    if is_certificate_error(text):
+        # Before the plain no-connection case: its text also says the network is
+        # unavailable, but the connection did reach the service.
+        return Outcome(
+            source.id,
+            "failed",
+            f"{source.label}: the secure connection was refused",
+            "The data service's security certificate could not be checked on this computer.",
+            "Check that the computer's date and time are right; security software that "
+            "scans web traffic can also cause this. Then press Try again. If it keeps "
+            "failing, use the newest version of SAndbox Earth.",
+            text,
+            True,
         )
     if "network unavailable" in lower or "getaddrinfo" in lower or "urlopen error" in lower:
         return Outcome(

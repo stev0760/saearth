@@ -40,7 +40,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from saearth.fetch import USER_AGENT
+from saearth.fetch import USER_AGENT, tls_context
 from saearth.model.coords import LocalFrame
 from saearth.model.ids import osm_id
 from saearth.model.roadgraph import CLASS_DEFAULTS, RawRoads, RawWay
@@ -171,7 +171,9 @@ def http_post(url: str, body: bytes) -> bytes:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=_HTTP_TIMEOUT_S) as response:
+        with urllib.request.urlopen(
+            request, timeout=_HTTP_TIMEOUT_S, context=tls_context()
+        ) as response:
             length = response.headers.get("Content-Length")
             data: bytes = response.read()
     except urllib.error.HTTPError as exc:

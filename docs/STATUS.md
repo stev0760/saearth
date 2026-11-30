@@ -1,6 +1,6 @@
 # Project status
 
-**Start here (2026-11-30, version 0.7.7).** What is in work, in what order, and what is
+**Start here (2026-11-30, version 0.7.8).** What is in work, in what order, and what is
 parked: `docs/PLAN.md`. To build from a fresh clone: `BUILDING.md`. How a release is
 made: `docs/release.md`. What is known to be wrong or missing, for users:
 `KNOWN_ISSUES.md`; what each version changed: `CHANGELOG.md`. This page is the record of
@@ -8,11 +8,12 @@ what works and of every decision, oldest first below; the newest decisions are a
 end. Write-ups of what was run and seen: `docs/spikes/` (69 to 76 cover 0.7.0: missions
 that cannot break, fast and durable builds, Overture downloads, the economy and betting,
 story structure, safe houses, fuel stations, power lines; 77 covers 0.7.2 to 0.7.6:
-garage doors, built garages and Pay 'n' Spray bays).
+garage doors, built garages and Pay 'n' Spray bays; 78 the certificate check of 0.7.8).
 
 State on 2026-11-30: the tool is packaged as a Windows application (a folder with an exe,
 no installer) and the owner has built and played maps with the packaged application.
-0.7.7 is the alpha release for friends' testing; it differs from 0.7.6 only in the
+0.7.8 fixes downloads that failed on some computers with "certificate has expired"
+(spike 78). 0.7.7 is the alpha release for friends' testing; it differs from 0.7.6 only in the
 app's map view (OpenStreetMap's tile policy: its own User-Agent, the credit always
 shown). 0.7.6 was the alpha release candidate: a map built from scratch by it was launched in
 game by the assistant (it starts, its garages and spray bay look as designed), and the

@@ -3,6 +3,19 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.7.8 (2026-11-30)
+
+- Fixed: on some computers every map download failed with "certificate has expired"
+  (shown as "could not reach the data service") although the internet connection
+  worked. Python, which the engine runs on, trusts only the certificates already
+  stored on the computer, and some Windows computers never received the current
+  ones of Let's Encrypt, which most of the map data servers use. The engine now also
+  carries the standard list of trusted certificates.
+- A certificate problem now says so, with what to check (the computer's date and
+  time, security software that scans web traffic), instead of "check the internet
+  connection".
+- Maps build exactly as with 0.7.7; nothing needs to be built again.
+
 ## 0.7.7 (2026-11-30)
 
 - The map view's background stays OpenStreetMap's own map, now used the way their

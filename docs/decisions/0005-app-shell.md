@@ -25,9 +25,10 @@ Date: 2026-11-23. Status: accepted for development; two items below are placehol
    `saearth` next to the app executable (Tauri `externalBin`). The PyInstaller build and
    the `externalBin` entry are not set up yet: adding the entry before the binary
    exists breaks `tauri dev`. To do before the first packaged build.
-2. **Basemap.** The provider for the released app is an open question (`docs/PLAN.md`).
-   Development uses the public OpenStreetMap raster tiles, which are acceptable for
-   light dev use but not for a shipped app. `VITE_BASEMAP_STYLE_URL` swaps in any
+2. **Basemap.** Settled by decision 0008 (2026-11-24): the shipped app draws it from
+   our own fetched data, never the public OpenStreetMap tile server. Not built yet:
+   the app still uses those raster tiles, which are acceptable for light dev use but
+   not for a shipped app (`docs/PLAN.md`). `VITE_BASEMAP_STYLE_URL` swaps in any
    MapLibre style; `VITE_BASEMAP=none` turns the basemap off.
 3. **Library layout.** The design doc describes the Library as a grid of map cards
    (thumbnail, rating, last build) and a New Map wizard with place search and a

@@ -185,7 +185,7 @@ machine uses Silent's loader); Linux.
    and shipped next to it (today the app finds it only in a source checkout), and an
    installer. Today a user needs Python, Node and the repo.
 3. **Basemap.** The 2D map uses `tile.openstreetmap.org`, which decision 0008 rules
-   out for a shipped app (the owner's open question).
+   out for a shipped app (decided; not switched yet, see `docs/PLAN.md`).
 4. ~~Native file and folder dialogs and external links in the desktop shell.~~ Done
    2026-11-26 (see below).
 5. **Overpass for production** (decision 0008): the wizard downloads OpenStreetMap

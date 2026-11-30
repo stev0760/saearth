@@ -345,6 +345,20 @@ new power lines on that map and they look good.
 - To do: a way for the test runner to set a car on a given floor, not the highest
   ground (garage and respray tests).
 
+- 0.7.6 in game (2026-11-30): a map built from scratch by 0.7.6 launched by me in
+  the test copy (starts, garages and bay as designed); the owner, briefly by hand on
+  his own map: "the garage works, and looks good". He calls it the alpha release
+  candidate. Still to try in game: a respray in a bay, the stock spray building's
+  door, the door closing on a car parked deep in a garage.
+- Before the first push of this work (2026-11-30) the tracked files and the unpushed
+  commits were checked for what must not be published: no game or binary assets, no
+  secrets, no mail address, commits under the owner's GitHub no-reply address. One
+  find: the real name of the private rural test map had survived the earlier scrub in
+  six places where it was split over a line break. Replaced by "Rural Test", and the
+  unpushed history rewritten so no old version of those files holds it. Commit ids
+  cited in older write-ups are from before that rewrite and no longer exist.
+  A scrub must search with line breaks allowed inside a name.
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

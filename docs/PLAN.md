@@ -359,6 +359,16 @@ new power lines on that map and they look good.
   cited in older write-ups are from before that rewrite and no longer exist.
   A scrub must search with line breaks allowed inside a name.
 
+- Mod garages, for an update soon (owner, 2026-11-30: "this also means we can
+  implement mod garages in an update soon"). The service is already picked
+  (`mod_garage` in `data/services/stock-services.txt`) and never built. What 0.7.6
+  gives it: a built bay with a front wall round a stock door, the door model defined
+  by the map, the garage box as the whole inside, a stock sign on the roof
+  (docs/spikes/77). What is still to find out, in this order: which stock script runs
+  the mod shop and whether it can be carried over the way the side jobs were; the
+  stock mod shop doors and signs and which garage types they go with; which cars each
+  kind of shop takes. Launched in game by me before it is called working.
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

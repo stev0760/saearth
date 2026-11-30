@@ -316,6 +316,16 @@ new power lines on that map and they look good.
   fixed: a mapped garage beside a safe house pick that makes no house is still turned
   into a shell, with a door that never opens (three on his map).
 
+- 0.7.4, after the owner's first look at a built garage in game (reports 166 to 170):
+  the door works but the garage was "extremely jank looking" (rusty industrial door,
+  too wide, a gap over it, a sloping grass floor), and the door did not close on a
+  car parked at the back of his 12 m garage (the game's box covered the front 6.5 m).
+  Reworked: a front wall round a fitting stock door (safe house door on houses, the
+  spray door on bays), a level floor with an apron, a closed roof, the box as the
+  whole inside. Checked by tests and an offline drawing, NOT in game.
+- Open: the game froze on the owner's 33rd fast F7 jump (no fault address). Not
+  reproduced, cause not known.
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

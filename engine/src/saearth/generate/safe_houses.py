@@ -914,14 +914,17 @@ def plan_safe_houses(
         elif built_shell and support.supported and support.footprint not in taken:
             # A real garage: the stock box inside the walls of the chosen footprint.
             taken.add(str(support.footprint))
-            z = min(float(ground(x, y)) for x, y in support.box) - 0.5
+            # From under the lowest ground to the stock height over the highest: the
+            # garage's floor is level with the highest ground under it.
+            zs = [float(ground(x, y)) for x, y in support.box]
+            z = min(zs) - 0.5
             (lx, ly), (rx, ry), _, (bx, by) = support.box
             garage = HouseGarage(
                 "s" + hid[2:8],
                 types.pop(0),
                 (lx, ly, round(z, 3)),
                 (rx, ry),
-                (bx, by, round(z + rules.garage_height, 3)),
+                (bx, by, round(max(zs) - 0.5 + rules.garage_height, 3)),
             )
         else:
             box, why = _garage_box(finder, h["found"], ground, rules, buildings, grid)

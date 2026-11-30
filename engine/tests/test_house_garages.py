@@ -54,8 +54,27 @@ def test_a_mapped_garage_beside_the_house_takes_the_box_inside_its_walls() -> No
         assert point_in_ring(x, y, garage.outer)
     # The open side (the first two corners) faces the street at y = 0.
     assert box[0][1] == box[1][1] == 12 + WALL_M
-    assert np.allclose(np.linalg.norm(box[1] - box[0]), 5.0)
-    assert np.allclose(np.linalg.norm(box[3] - box[0]), 6.5)
+    # The box is the whole inside of the walls (6 x 8 m less the walls), not a box of
+    # the stock size at one end: a car anywhere inside the garage is inside the box.
+    assert np.allclose(np.linalg.norm(box[1] - box[0]), 6.0 - 2 * WALL_M)
+    assert np.allclose(np.linalg.norm(box[3] - box[0]), 8.0 - 2 * WALL_M)
+
+
+def test_a_deep_garage_is_one_box_from_front_to_back() -> None:
+    """The owner's starter garage (2026-11-29) was 12.2 m deep and its box 6.5 m: a car
+    parked at the back stuck out of the box, so the door never closed on it."""
+    garage = make("osm:way/2", 6, 12, 5.6, 12.2, "garage", "garage")
+    fact = support([HOUSE, garage])
+    assert fact.supported
+    box = np.array(fact.box)
+    assert np.allclose(np.linalg.norm(box[1] - box[0]), 5.6 - 2 * WALL_M)
+    assert np.allclose(np.linalg.norm(box[3] - box[0]), 12.2 - 2 * WALL_M)
+    # Every corner of the inside, 5 cm in from the walls, is inside the box.
+    ring = np.array([box[0], box[1], box[2], box[3]])
+    (x0, y0), (x1, y1) = np.asarray(garage.outer).min(axis=0), np.asarray(garage.outer).max(axis=0)
+    m = WALL_M + 0.05
+    for x, y in ((x0 + m, y0 + m), (x1 - m, y0 + m), (x1 - m, y1 - m), (x0 + m, y1 - m)):
+        assert point_in_ring(x, y, ring)
 
 
 def test_a_small_garage_is_not_used_and_says_why() -> None:

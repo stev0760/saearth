@@ -277,20 +277,20 @@ def _fit(
             )
         )
         return GarageSupport(False, g.id, why, inside_m=inside)
-    _, normal, along, _, mid = best
+    _, normal, along, deep, mid = best
     side = np.array([-normal[1], normal[0]])  # along the open side
     inward = -normal
     face = mid + inward * WALL_M
-    # One bay: at the end of the open side nearest the house.
-    hx, hy = house.centroid
-    to_house = (np.array([hx, hy]) - face) @ side
-    end = 1.0 if to_house >= 0 else -1.0
-    a = face + side * end * (along / 2)  # the inside corner at that end
-    b = a - side * end * width
+    # The box is the whole inside of the walls, as the stock game's are: a car
+    # anywhere inside the garage is inside the box. (A box of the stock size at one
+    # end left the rest of a larger garage outside it: a car parked there counted as
+    # sticking out, and the door never closed; docs/spikes/77.)
+    a = face + side * (along / 2)
+    b = face - side * (along / 2)
     # Left and right as seen from outside, facing the garage (looking along inward).
     cross = inward[0] * (b - a)[1] - inward[1] * (b - a)[0]
     left, right = (a, b) if cross < 0 else (b, a)
-    back_r, back_l = right + inward * depth, left + inward * depth
+    back_r, back_l = right + inward * deep, left + inward * deep
     box = tuple(
         (round(float(p[0]), 3), round(float(p[1]), 3)) for p in (left, right, back_r, back_l)
     )

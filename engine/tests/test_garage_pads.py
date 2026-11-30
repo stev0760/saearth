@@ -15,6 +15,7 @@ from saearth.generate.garagepads import (
     LINE_RGB,
     PAD_LIFT_M,
     TEXTURE,
+    GarageDoor,
     garage_corners,
     pad_picture,
     plan_pads,
@@ -152,25 +153,115 @@ def test_glue_writes_models_and_placements(tmp_path: Path, monkeypatch: pytest.M
 SHELL = ((0.0, 0.0), (6.0, 0.0), (6.0, 8.0), (0.0, 8.0))  # open side along y = 0
 
 
+HOUSE_DOOR = GarageDoor("burbdoor2", 13188, 4.82, 2.6, 0.1, 1.3)
+SPRAY_DOOR = GarageDoor("CE_spraydoor1", 13028, 4.53, 3.82, 0.4, 1.92)
+
+
+def _faces_on_front(mesh, origin, below: float) -> list[tuple[float, float]]:  # type: ignore[no-untyped-def]
+    """(x from, x to) of every upright face in the plane of the open side (y = 0) that
+    reaches below ``below``."""
+    pos = np.asarray(mesh.positions) + np.asarray(origin)
+    out = []
+    for t in np.asarray(mesh.triangles):
+        p = pos[t]
+        if np.allclose(p[:, 1], 0.0) and np.ptp(p[:, 2]) > 0.01 and p[:, 2].min() < below:
+            out.append((round(float(p[:, 0].min()), 2), round(float(p[:, 0].max()), 2)))
+    return sorted(set(out))
+
+
 def test_a_drive_in_garage_has_three_walls_a_roof_and_an_open_front() -> None:
-    from saearth.generate.garagepads import SHELL_CLEAR_M, shell_mesh
+    from saearth.generate.garagepads import SHELL_CLEAR_M, SLAB_UP_M, shell_mesh
 
     mesh, origin, door = shell_mesh(SHELL, flat)
     pos = np.asarray(mesh.positions) + np.asarray(origin)
-    # No wall stands on the open side: no vertical face along y = 0 below the roof.
-    low = pos[:, 2] < origin[2] + SHELL_CLEAR_M - 0.01
-    open_side = np.isclose(pos[:, 1], 0.0) & low
-    tris = np.asarray(mesh.triangles)
-    on_open = [t for t in tris if open_side[t].all()]
-    assert on_open == []
+    # The floor is level, just over the highest ground under the garage (x = 6).
+    slab = flat(6.0, 0.0) + SLAB_UP_M
+    # Without a door no wall stands on the open side.
+    assert _faces_on_front(mesh, origin, slab + SHELL_CLEAR_M - 0.01) == []
     # Walls reach the roof, the roof covers the whole footprint.
-    assert pos[:, 2].max() >= origin[2] + SHELL_CLEAR_M
+    assert pos[:, 2].max() >= slab + SHELL_CLEAR_M
     assert np.isclose(pos[:, 0].min(), 0.0) and np.isclose(pos[:, 0].max(), 6.0)
     assert np.isclose(pos[:, 1].max(), 8.0)
-    # The door spot is the middle of the open side, a little inside it, on the ground,
+    # The door spot is the middle of the open side, a little inside it, on the floor,
     # facing out (south, heading 180).
     assert door[:2] == (3.0, 0.1) and door[3] == pytest.approx(180.0)
-    assert door[2] == pytest.approx(flat(3.0, 0.1))
+    assert door[2] == pytest.approx(slab)
+
+
+def test_a_garage_with_a_door_is_closed_round_it_and_has_a_level_floor() -> None:
+    """The owner's garage (2026-11-29): the door too wide for the garage, a gap over
+    it, the grass of a slope for a floor. The front wall is built round the door, the
+    roof follows the door's height, and the floor is a level slab with an apron."""
+    from saearth.generate.garagepads import (
+        APRON_MIN_M,
+        DOOR_LAP_M,
+        LINTEL_M,
+        SHELL_ROOF_M,
+        SLAB_UP_M,
+        door_fits,
+        plan_shells,
+        shell_mesh,
+    )
+
+    def slope(x: float, y: float) -> float:
+        return 10.0 + 0.05 * x - 0.02 * y  # rises to the east, falls to the back
+
+    door = HOUSE_DOOR
+    assert door_fits(SHELL, door)
+    mesh, origin, spot = shell_mesh(SHELL, slope, None, door)
+    pos = np.asarray(mesh.positions) + np.asarray(origin)
+    tris = np.asarray(mesh.triangles)
+    slab = slope(6.0, 0.0) + SLAB_UP_M  # the highest ground under the garage
+    # The floor: one level face over the whole footprint, at the slab's height.
+    level = [
+        t
+        for t in tris
+        if np.allclose(pos[t][:, 2], slab)
+        and np.ptp(pos[t][:, 0]) > 5.9
+        and np.ptp(pos[t][:, 1]) > 7.9
+    ]
+    assert level
+    # The door stands on the floor, in the middle of the open side, just inside it.
+    assert spot[:2] == (3.0, 0.1) and spot[2] == pytest.approx(slab)
+    # The front wall: a cheek on each side of an opening a little smaller than the
+    # door, so the door laps it; nothing in the opening below the door's top.
+    half = door.width / 2 - DOOR_LAP_M
+    head = slab + door.height - DOOR_LAP_M
+    cheeks = _faces_on_front(mesh, origin, head - 0.01)
+    assert cheeks == [(0.0, round(3.0 - half, 2)), (round(3.0 + half, 2), 6.0)]
+    # Over the door the wall goes on to the roof: no gap at the top.
+    over = [
+        t
+        for t in tris
+        if np.allclose(pos[t][:, 1], 0.0)
+        and pos[t][:, 2].min() == pytest.approx(head)
+        and np.ptp(pos[t][:, 0]) == pytest.approx(2 * half)
+    ]
+    under = slab + door.height + LINTEL_M
+    assert over and max(pos[t][:, 2].max() for t in over) == pytest.approx(under)
+    assert pos[:, 2].max() == pytest.approx(under + SHELL_ROOF_M)
+    # The roof slab is closed at its edges (an upright face on the back edge too).
+    assert any(
+        np.allclose(pos[t][:, 1], 8.0) and pos[t][:, 2].min() == pytest.approx(under) for t in tris
+    )
+    # The apron: out in front of the opening, from the floor down into the ground.
+    front = pos[pos[:, 1] < -0.5]
+    assert len(front) and front[:, 1].min() <= -APRON_MIN_M
+    far = front[np.isclose(front[:, 1], front[:, 1].min())]
+    assert (far[:, 2] < [slope(x, y) for x, y, _ in far]).all()
+    # A door wider than the open side is left out and the front stays open.
+    narrow = ((0.0, 0.0), (4.5, 0.0), (4.5, 8.0), (0.0, 8.0))
+    assert not door_fits(narrow, door)
+    (open_front,) = plan_shells([("a", narrow)], slope, door=door)
+    assert open_front.door is None and open_front.door_model is None
+    # A service bay takes its own, taller door, and is taller for it.
+    (tall,) = plan_shells([("bay:x", SHELL)], slope, door=door, doors={"bay:x": SPRAY_DOOR})
+    (low,) = plan_shells([("a", SHELL)], slope, door=door)
+    assert tall.door_model == SPRAY_DOOR and low.door_model == door
+    tops = [float(np.asarray(sh.mesh.positions)[:, 2].max()) for sh in (tall, low)]
+    assert tops[0] - tops[1] == pytest.approx(SPRAY_DOOR.height - door.height)
+    # A thick door stands further in, its front face still behind the wall.
+    assert tall.door is not None and tall.door[1] == pytest.approx(0.2 + 0.05)
 
 
 def test_glue_writes_drive_in_garages_and_their_doors(
@@ -199,20 +290,20 @@ def test_glue_writes_drive_in_garages_and_their_doors(
     maps, models = tmp_path / "maps", tmp_path / "models"
     maps.mkdir()
     models.mkdir()
-    shells = plan_shells([("osm:way/50", SHELL)], flat)
+    shells = plan_shells([("osm:way/50", SHELL)], flat, door=HOUSE_DOOR)
     for doors, want in ((True, 2), (False, 1)):
         _, note = padglue.write((), tmp_path, tmp_path, maps, models, [], shells, doors)
         insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
         assert len(insts) == want and insts[0].model == shells[0].name
         if doors:
             d = insts[1]
-            assert d.model == padglue.DOOR_MODEL and d.id == padglue.DOOR_ID
-            # Standing on the ground (the model's origin is at its middle), turned so
+            assert d.model == HOUSE_DOOR.model and d.id == HOUSE_DOOR.model_id
+            # Standing on the floor (the model's origin is at its middle), turned so
             # that its own +X points into the garage: the slab, which lies across
             # its own Y, then closes the opening and swings up and in as the stock
             # Pay 'n' Spray door does (docs/spikes/77: it stood edge-on, half sunk).
             x, y, z, _ = shells[0].door or (0.0, 0.0, 0.0, 0.0)
-            assert (d.x, d.y) == (x, y) and d.z == pytest.approx(z + 1.66)
+            assert (d.x, d.y) == (x, y) and d.z == pytest.approx(z + HOUSE_DOOR.origin_up)
             turn = math.radians(heading_from_quaternion(d.qx, d.qy, d.qz, d.qw))
             own_x = (math.cos(turn), math.sin(turn))
             cx, cy = shells[0].origin[:2]
@@ -220,7 +311,21 @@ def test_glue_writes_drive_in_garages_and_their_doors(
             n = math.hypot(*into)
             assert own_x[0] * into[0] / n + own_x[1] * into[1] / n == pytest.approx(1.0)
         assert "drive-in garages: 1" in note
+        assert ("1 stock doors (burbdoor2)" in note) == doors
     assert (models / f"{shells[0].name}.dff").exists()
+    # A door is read from the catalogue's record of the model: a garage door, a slab
+    # across its own Y, its origin at its middle.
+    rec = {
+        "name": "burbdoor2",
+        "id": 13188,
+        "flags": 2048,
+        "col": {"bbox": [-0.05, -2.41, -1.3, 0.05, 2.41, 1.3]},
+    }
+    assert padglue.door_from_record(rec) == HOUSE_DOOR
+    assert padglue.door_from_record({**rec, "flags": 0}) is None  # the game would not move it
+    turned = {**rec, "col": {"bbox": [-2.0, 0.0, -1.5, 2.0, 0.0, 1.5]}}
+    assert padglue.door_from_record(turned) is None
+    assert padglue.door_from_record(None) is None
 
 
 def test_a_garage_built_onto_a_house_takes_its_colours_and_a_driveway() -> None:
@@ -231,9 +336,9 @@ def test_a_garage_built_onto_a_house_takes_its_colours_and_a_driveway() -> None:
     (plain,) = plan_shells([("a", shell)], flat)
     (tinted,) = plan_shells([("a", shell)], flat, {"a": tint})
     assert set(plain.mesh.colors or ()) != set(tinted.mesh.colors or ())
-    assert len(set(tinted.mesh.colors or ())) == 2  # walls and roof
-    (bay,) = plan_shells([("bay:x", shell)], flat, doorless=frozenset({"bay:x"}))
-    assert bay.door is None
+    assert len(set(tinted.mesh.colors or ())) == 3  # walls, roof and floor
+    (bay,) = plan_shells([("bay:x", shell)], flat, doorless=frozenset({"bay:x"}), door=HOUSE_DOOR)
+    assert bay.door is None and bay.door_model is None
     (drive,) = plan_driveways([("a", ((1.4, 0.0), (4.6, 0.0), (4.6, -9.0), (1.4, -9.0)))], flat)
     assert drive.mesh.material.texture == "sae_gdrv"
     us = [uv[0] for uv in drive.mesh.uvs or ()]
@@ -247,8 +352,8 @@ def test_a_garage_service_bay_stands_round_its_box() -> None:
 
     g = GaragePlan("p", "pay_n_spray", 8, (0.0, 0.0, 1.0), (6.0, 0.0), (0.0, 8.0, 5.0), "saeg000")
     shell = bay_shell(g)
-    assert shell[0] == (-0.6, 0.0) and shell[1] == (6.6, 0.0)
-    assert shell[2] == (6.6, 8.0) and shell[3] == (-0.6, 8.0)
+    assert shell[0] == (-0.3, 0.0) and shell[1] == (6.3, 0.0)
+    assert shell[2] == (6.3, 8.0) and shell[3] == (-0.3, 8.0)
 
 
 def test_a_service_bay_says_what_it_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -260,7 +365,7 @@ def test_a_service_bay_says_what_it_is(tmp_path: Path, monkeypatch: pytest.Monke
     from saearth.catalog.looks import load_look_table
     from saearth.generate.garagepads import (
         BAY_TINT,
-        SHELL_CLEAR_M,
+        LINTEL_M,
         SHELL_ROOF_M,
         SIGN_WIDTH_M,
         bay_sign_for,
@@ -277,16 +382,23 @@ def test_a_service_bay_says_what_it_is(tmp_path: Path, monkeypatch: pytest.Monke
     # Open side on y = 0 from x = 0 to 6; the garage runs back to y = 8.
     shell = ((0.0, 0.0), (6.0, 0.0), (6.0, 8.0), (0.0, 8.0))
     fid = "bay:pay_n_spray/osm:way/5"
-    (bay,) = plan_shells([(fid, shell)], flat, {fid: BAY_TINT}, signs={fid: "sae_gs_spray"})
-    assert bay.door is not None  # a bay has a door like every other garage
+    (bay,) = plan_shells(
+        [(fid, shell)],
+        flat,
+        {fid: BAY_TINT},
+        signs={fid: "sae_gs_spray"},
+        door=HOUSE_DOOR,
+        doors={fid: SPRAY_DOOR},
+    )
+    assert bay.door is not None and bay.door_model == SPRAY_DOOR  # its service's own door
     assert bay.sign is not None and bay.sign_name.startswith("saegn_")
-    assert len(set(bay.mesh.colors or ())) == 2  # the bay's own walls and roof colours
+    assert len(set(bay.mesh.colors or ())) == 3  # the bay's own walls and roof, the floor
     pos = np.asarray(bay.sign.positions) + np.asarray(bay.origin)
     # The sign stands on the roof's front edge, centred on the opening, twice as wide
     # as high (the stock picture's shape).
     roof_top = np.asarray(bay.mesh.positions)[:, 2].max() + bay.origin[2]
     assert pos[:, 2].min() == pytest.approx(roof_top)
-    assert roof_top >= bay.origin[2] + SHELL_CLEAR_M + SHELL_ROOF_M
+    assert roof_top >= bay.origin[2] + SPRAY_DOOR.height + LINTEL_M + SHELL_ROOF_M
     assert pos[:, 0].min() == pytest.approx(3.0 - SIGN_WIDTH_M / 2)
     assert pos[:, 0].max() == pytest.approx(3.0 + SIGN_WIDTH_M / 2)
     assert pos[:, 2].max() - pos[:, 2].min() == pytest.approx(SIGN_WIDTH_M / 2)
@@ -335,10 +447,10 @@ def test_a_service_bay_says_what_it_is(tmp_path: Path, monkeypatch: pytest.Monke
     _, note = padglue.write((), tmp_path, tmp_path, maps, models, [], (bay,), True)
     assert "sign_pay_n_spray" in wanted[0]  # read from the user's own install
     insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
-    assert [i.model for i in insts] == [bay.name, padglue.DOOR_MODEL, bay.sign_name]
+    assert [i.model for i in insts] == [bay.name, SPRAY_DOOR.model, bay.sign_name]
     assert (models / f"{bay.sign_name}.dff").exists()
     assert "service bays with the stock sign: 1" in note
-    assert "1 stock doors" in note
+    assert "1 stock doors (CE_spraydoor1)" in note
 
 
 def test_a_pay_n_spray_too_big_for_its_stock_garage_gets_a_bay_on_its_side() -> None:

@@ -209,16 +209,58 @@ SHELL_PREFIX = "saegs_"
 SHELL_WALL_M = 0.2
 SHELL_ROOF_M = 0.25
 SHELL_CLEAR_M = 3.6
-"""Inside height over the highest ground of the footprint (the stock box reaches 3.5 m
-over the floor; the roof stays clear of it)."""
+"""Inside height over the floor of a garage that has no door (the stock box reaches
+3.5 m over the floor; the roof stays clear of it). With a door the height follows the
+door: ``LINTEL_M`` of wall over it."""
 SHELL_SINK_M = 0.3
-DOOR_IN_M = 0.1
-"""The door stands this far inside the open side. The garage box starts 0.2 m inside
-that side (``house_garages``) or on it (a service bay), so the door is 0.1 m in front
-of the box or 0.1 m inside it; the stock Pay 'n' Spray's own door stands 0.12 m in
-front of its box (measured on the stock placements, 2026-11-29)."""
 """The walls start this far under the lowest ground of the footprint."""
 WALL_RGB = (200, 200, 196)
+FLOOR_RGB = (150, 150, 146)
+"""The floor and the apron: the wall picture, darker (a concrete floor)."""
+DOOR_IN_M = 0.1
+"""The door stands at least this far inside the open side. The garage box starts 0.2 m
+inside that side (``house_garages``) or on it (a service bay), so the door is 0.1 m in
+front of the box or just inside it; the stock game stands its own doors between 0.09 m
+inside and 0.18 m in front of the box side (measured on eight stock garages,
+docs/spikes/77)."""
+DOOR_BEHIND_M = 0.05
+"""The door's front face stands this far behind the front wall."""
+DOOR_LAP_M = 0.05
+"""The opening in the front wall is this much smaller than the door at each side and
+at the top: the door laps the wall from behind, so nothing shows round it."""
+LINTEL_M = 0.45
+"""The front wall over the door: the roof's underside is this far above the door's
+top. An open door hangs level just under its own top's height, so it clears the roof."""
+SLAB_UP_M = 0.03
+"""The floor is a level slab this far over the highest ground under the garage."""
+FLOOR_STEP_M = 0.75
+"""The ground under the garage is read on a grid this fine to find its highest point."""
+APRON_MIN_M = 2.0
+APRON_MAX_M = 6.0
+APRON_RUN = 6.0
+"""In front of the opening a concrete apron falls from the floor to the ground: this
+many metres out per metre of fall, never shorter or longer than the limits, its far
+edge ``APRON_SINK_M`` under the ground."""
+APRON_SINK_M = 0.1
+
+
+@dataclass(frozen=True)
+class GarageDoor:
+    """A stock garage door model: a slab across its own Y axis, measured on the user's
+    own files (the catalogue's collision box of the model)."""
+
+    model: str
+    model_id: int
+    width: float
+    height: float
+    thickness: float
+    origin_up: float
+    """The model's origin above its bottom edge (door models have it at their middle)."""
+
+    @property
+    def inside_m(self) -> float:
+        """How far inside the open side the door's origin stands."""
+        return max(DOOR_IN_M, self.thickness / 2.0 + DOOR_BEHIND_M)
 
 
 @dataclass(frozen=True)
@@ -228,31 +270,69 @@ class GarageShell:
     origin: tuple[float, float, float]
     mesh: TriMesh
     door: tuple[float, float, float, float] | None
-    """Where a stock garage door stands: (x, y, z, heading in degrees): the middle of
-    the open side, ``DOOR_IN_M`` inside it, on the ground there, and the direction out
-    of the garage. The writer turns and lifts the door model it places (a door
-    model's own axes and origin are its own)."""
+    """Where the garage door stands: (x, y, z, heading in degrees): the middle of the
+    open side, a little inside it, on the floor, and the direction out of the garage.
+    The writer turns and lifts the door model it places (a door model's own axes and
+    origin are its own)."""
     sign: TriMesh | None = None
     """A service bay's sign over its opening (same origin as ``mesh``), drawn only:
     no collision."""
     sign_name: str = ""
+    door_model: GarageDoor | None = None
+    """The door model that stands at ``door``; the front wall is built round it."""
+
+
+def door_fits(shell: Sequence[tuple[float, float]], door: GarageDoor) -> bool:
+    """Whether the open side is wide enough for a front wall round this door."""
+    (lx, ly), (rx, ry) = shell[0], shell[1]
+    return door.width - 2.0 * DOOR_LAP_M <= math.hypot(rx - lx, ry - ly) - 0.1
+
+
+def shell_levels(
+    shell: Sequence[tuple[float, float]],
+    ground: Callable[[float, float], float],
+    door: GarageDoor | None = None,
+) -> tuple[float, float, float]:
+    """(lowest ground at the corners, floor slab, underside of the roof) of a garage."""
+    (lx, ly), (rx, ry), _, (blx, bly) = shell
+    wide = math.hypot(rx - lx, ry - ly)
+    deep = math.hypot(blx - lx, bly - ly)
+    nw = max(2, math.ceil(wide / FLOOR_STEP_M) + 1)
+    nd = max(2, math.ceil(deep / FLOOR_STEP_M) + 1)
+    top = -math.inf
+    for i in range(nw):
+        for j in range(nd):
+            u, v = i / (nw - 1), j / (nd - 1)
+            x = lx + (rx - lx) * u + (blx - lx) * v
+            y = ly + (ry - ly) * u + (bly - ly) * v
+            top = max(top, float(ground(x, y)))
+    floor = min(float(ground(x, y)) for x, y in shell)
+    slab = top + SLAB_UP_M
+    clear = SHELL_CLEAR_M if door is None else door.height + LINTEL_M
+    return floor, slab, slab + clear
 
 
 def shell_mesh(
     shell: Sequence[tuple[float, float]],
     ground: Callable[[float, float], float],
     tint: tuple[tuple[int, int, int], tuple[int, int, int]] | None = None,
+    door: GarageDoor | None = None,
 ) -> tuple[TriMesh, tuple[float, float, float], tuple[float, float, float, float]]:
-    """Walls on the three closed sides of ``shell`` (open side first: left, right, then
-    back right, back left) and a flat roof, as one mesh with its own collision; UV in
-    metres over ``WALL_LOOK``'s tile. ``tint``: the (wall, roof) colours of the house a
-    garage is built onto, so it reads as part of it (else the plain wall look). Returns
-    the mesh (relative to its origin), the origin and the door spot."""
+    """A garage round ``shell`` (open side first: left, right, then back right, back
+    left), as one mesh with its own collision; UV in metres over ``WALL_LOOK``'s tile:
+
+    - walls on the three closed sides and a flat roof slab, closed at its edges;
+    - a level concrete floor over the highest ground under it, and an apron falling
+      from the floor to the ground in front of the open side;
+    - with ``door`` (one that fits, ``door_fits``): a front wall with an opening the
+      door closes from behind, and a height that follows the door.
+
+    ``tint``: the (wall, roof) colours of the house a garage is built onto, so it reads
+    as part of it (else the plain wall look). Returns the mesh (relative to its
+    origin), the origin and the door spot."""
     (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
-    zs = [float(ground(x, y)) for x, y in shell]
-    floor = min(zs)
+    floor, slab, z1 = shell_levels(shell, ground, door)
     z0 = floor - SHELL_SINK_M
-    z1 = max(zs) + SHELL_CLEAR_M
     cx = (lx + rx + brx + blx) / 4.0
     cy = (ly + ry + bry + bly) / 4.0
     positions: list[tuple[float, float, float]] = []
@@ -293,10 +373,46 @@ def shell_mesh(
         (corners[3], corners[0]),
     ):
         quad((ax, ay, z0), (bx, by, z0), (bx, by, z1), (ax, ay, z1))
-    # The roof: a slab whose top and underside are both solid (walkable on top).
+    mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0
+    n = max(math.hypot(mx - cx, my - cy), 1e-9)
+    ox, oy = (mx - cx) / n, (my - cy) / n  # out of the open side
+    wide = max(math.hypot(rx - lx, ry - ly), 1e-9)
+    tx, ty = (rx - lx) / wide, (ry - ly) / wide  # along the open side, left to right
+    if door is not None:
+        # The front wall: a cheek on each side of the opening and the wall over it.
+        half = door.width / 2.0 - DOOR_LAP_M
+        head = slab + door.height - DOOR_LAP_M
+        al, ar = (mx - tx * half, my - ty * half), (mx + tx * half, my + ty * half)
+        if half < wide / 2.0 - 0.01:
+            quad((lx, ly, z0), (*al, z0), (*al, z1), (lx, ly, z1))
+            quad((*ar, z0), (rx, ry, z0), (rx, ry, z1), (*ar, z1))
+        quad((*al, head), (*ar, head), (*ar, z1), (*al, z1))
+    # The roof: a slab whose top and underside are both solid (walkable on top), closed
+    # at its four edges.
     paint[0] = roof_c
-    for z in (z1, z1 + SHELL_ROOF_M):
+    top = z1 + SHELL_ROOF_M
+    for z in (z1, top):
         quad((lx, ly, z), (rx, ry, z), (brx, bry, z), (blx, bly, z))
+    for k in range(4):
+        (ax, ay), (bx, by) = corners[k], corners[(k + 1) % 4]
+        quad((ax, ay, z1), (bx, by, z1), (bx, by, top), (ax, ay, top))
+    # The floor: level, over the highest ground under the garage.
+    paint[0] = (*FLOOR_RGB, 255)
+    quad((lx, ly, slab), (rx, ry, slab), (brx, bry, slab), (blx, bly, slab))
+    # The apron: from the floor's front edge down to the ground.
+    fall = slab - min(
+        float(ground(lx + ox * APRON_MIN_M, ly + oy * APRON_MIN_M)),
+        float(ground(rx + ox * APRON_MIN_M, ry + oy * APRON_MIN_M)),
+    )
+    run = min(max(APRON_MIN_M, APRON_RUN * fall), APRON_MAX_M)
+    lo = (lx + ox * run, ly + oy * run)
+    ro = (rx + ox * run, ry + oy * run)
+    zl = min(slab, float(ground(*lo))) - APRON_SINK_M
+    zr = min(slab, float(ground(*ro))) - APRON_SINK_M
+    quad((*lo, zl), (*ro, zr), (rx, ry, slab), (lx, ly, slab))
+    # Its sides, down into the ground.
+    quad((lx, ly, z0), (*lo, zl - SHELL_SINK_M), (*lo, zl), (lx, ly, slab))
+    quad((*ro, zr - SHELL_SINK_M), (rx, ry, z0), (rx, ry, slab), (*ro, zr))
     mesh = TriMesh(
         positions=positions,
         triangles=tris,
@@ -304,18 +420,16 @@ def shell_mesh(
         colors=colours,
         material=Material(texture=WALL_TEXTURE),
     )
-    mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0
     # Facing out of the open side (the game's heading: 0 north, 90 west).
-    heading = math.degrees(math.atan2(-(mx - cx), my - cy))
-    n = max(math.hypot(mx - cx, my - cy), 1e-9)
-    dx, dy = mx - (mx - cx) / n * DOOR_IN_M, my - (my - cy) / n * DOOR_IN_M
-    door = (
-        round(dx, 3),
-        round(dy, 3),
-        round(float(ground(dx, dy)), 3),
+    heading = math.degrees(math.atan2(-ox, oy))
+    inside = DOOR_IN_M if door is None else door.inside_m
+    spot = (
+        round(mx - ox * inside, 3),
+        round(my - oy * inside, 3),
+        round(slab, 3),
         round(heading % 360.0, 3),
     )
-    return mesh, (round(cx, 3), round(cy, 3), round(floor, 3)), door
+    return mesh, (round(cx, 3), round(cy, 3), round(floor, 3)), spot
 
 
 def plan_shells(
@@ -324,26 +438,35 @@ def plan_shells(
     tints: Mapping[str, tuple[tuple[int, int, int], tuple[int, int, int]]] | None = None,
     doorless: frozenset[str] = frozenset(),
     signs: Mapping[str, str] | None = None,
+    door: GarageDoor | None = None,
+    doors: Mapping[str, GarageDoor] | None = None,
 ) -> tuple[GarageShell, ...]:
     """One drive-in garage per (footprint id, shell rectangle), in footprint-id order;
     ``tints``: footprint id -> (wall, roof) colours of the house it is built onto;
-    ``doorless``: footprint ids that get no stock door;
+    ``door``: the door model of a garage, ``doors``: footprint id -> another one (a
+    service bay takes its service's own door); a garage whose open side is too narrow
+    for its door, or that is in ``doorless``, stays open at the front;
     ``signs``: footprint id -> the texture of the sign over its opening (a service
     bay: without one nothing says what the bay is)."""
     out: list[GarageShell] = []
     for fid, shell in sorted(supports, key=lambda t: t[0]):
-        mesh, origin, door = shell_mesh(shell, ground, (tints or {}).get(fid))
+        model = None if fid in doorless else (doors or {}).get(fid, door)
+        if model is not None and not door_fits(shell, model):
+            model = None
+        mesh, origin, spot = shell_mesh(shell, ground, (tints or {}).get(fid), model)
         name = (SHELL_PREFIX + _short(fid))[:23]
         texture = (signs or {}).get(fid)
+        roof_top = shell_levels(shell, ground, model)[2] + SHELL_ROOF_M
         out.append(
             GarageShell(
                 name,
                 fid,
                 origin,
                 mesh,
-                None if fid in doorless else door,
-                None if texture is None else bay_sign_mesh(shell, ground, texture),
+                None if model is None else spot,
+                None if texture is None else bay_sign_mesh(shell, ground, texture, roof_top),
                 "" if texture is None else (SIGN_PREFIX + _short(fid))[:23],
+                model,
             )
         )
     return tuple(out)
@@ -407,10 +530,10 @@ def _short(fid: str) -> str:
     return hashlib.sha256(fid.encode("utf-8")).hexdigest()[:10]
 
 
-BAY_SIDE_M = 0.6
-"""A drive-in bay's walls stand this far out from its garage box on each side: the
-opening (the 5 m box and this on both sides) is then as wide as the opening of a
-garage built onto a house, which the stock garage door closes."""
+BAY_SIDE_M = 0.3
+"""A drive-in bay's walls stand this far out from its garage box on each side: close
+to it, so a car inside the walls is inside the box (the opening, 5.6 m, takes the
+stock spray door, 4.5 m)."""
 
 
 def bay_shell(g: Any) -> tuple[tuple[float, float], ...]:
@@ -466,15 +589,16 @@ def bay_sign_mesh(
     shell: Sequence[tuple[float, float]],
     ground: Callable[[float, float], float],
     texture: str,
+    roof_top: float | None = None,
 ) -> TriMesh:
     """The sign over a bay's opening: a board standing on the front edge of the roof,
     centred on the opening, the picture on the side seen from the street (left to right
     as read from there), dark on the back; relative to the origin ``shell_mesh`` gives
-    the same shell."""
+    the same shell. ``roof_top``: the top of the garage's roof (it follows the door);
+    without it, the roof of a garage with no door."""
     (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
-    zs = [float(ground(x, y)) for x, y in shell]
-    floor = min(zs)
-    z0 = max(zs) + SHELL_CLEAR_M + SHELL_ROOF_M - floor
+    floor, _, under = shell_levels(shell, ground)
+    z0 = (under + SHELL_ROOF_M if roof_top is None else roof_top) - floor
     cx = (lx + rx + brx + blx) / 4.0
     cy = (ly + ry + bry + bly) / 4.0
     mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0

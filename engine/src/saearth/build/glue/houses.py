@@ -247,7 +247,8 @@ def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ig
         if rule is None:
             continue
         (lx, ly), (rx, ry), _, (bx, by) = f.box
-        z = min(float(z_of(x, y)) for x, y in f.box) - 0.5
+        zs = [float(z_of(x, y)) for x, y in f.box]
+        z = min(zs) - 0.5
         out.append(
             GaragePlan(
                 pid,
@@ -255,7 +256,7 @@ def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ig
                 rule.garage_type,
                 (lx, ly, round(z, 3)),
                 (rx, ry),
-                (bx, by, round(z + GARAGE_HEIGHT_M, 3)),
+                (bx, by, round(max(zs) - 0.5 + GARAGE_HEIGHT_M, 3)),
                 f"saeb{start + len(out):03d}",
                 rule.sprite,
             )

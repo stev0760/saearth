@@ -19,6 +19,7 @@ from saearth.generate.garagepads import (
     WALL_LOOK,
     WALL_TEXTURE,
     Driveway,
+    GarageDoor,
     GaragePad,
     GarageShell,
     bay_sign_for,
@@ -34,19 +35,57 @@ IPL_FILE = "garagepads.ipl"
 TARMAC_LOOK = "tarmac_service"
 """The stock look of car parks and service roads (``data/textures/stock-looks.txt``)."""
 DRAW_M = 150.0
-DOOR_ID = 1508
-DOOR_MODEL = "DYN_GARAGE_DOOR"
-"""The stock garage door (``data/maps/generic/dynamic2.ide``, flags 2176: a garage
-door). The game ties a door object standing at a garage's front to that garage and
-moves it with the garage: nothing else is needed."""
+HOUSE_DOOR = "burbdoor2"
+"""The door of a garage that belongs to a house: a stock safe house garage door (the
+4.8 m sectional door of the stock countryside safe house garage ``burbdo2``). A
+service bay takes its service's own door (``door=`` in
+``data/services/stock-doors.txt``). The game ties a door object standing at a garage's
+front to that garage and moves it with the garage: nothing else is needed."""
+DOOR_FLAG = 0x800
+"""The model flag of a garage door (IDE): only such a model is moved by its garage."""
 DOOR_TURN_DEG = -90.0
 """A door model is a slab across its own Y axis, and the game swings its top towards
-its own +X when it opens (0x4479F0). The stock Pay 'n' Spray's door stands with +X
-into the garage (measured on the stock placements), so the door is turned this far
+its own +X when it opens (0x4479F0). The stock game stands every garage door with +X
+into the garage (measured on eight stock garages), so the door is turned this far
 from the direction out of the garage (docs/spikes/77)."""
-DOOR_ORIGIN_UP_M = 1.66
-"""The door model's origin is this far above its bottom edge (its collision box runs
-from -1.658 to 1.714, PC 1.0 US): it is lifted by this to stand on the ground."""
+
+
+def door_from_record(rec) -> GarageDoor | None:  # type: ignore[no-untyped-def]
+    """A catalogue record as a door: its collision box gives its size and how far its
+    origin is above its bottom edge. None when the model is no garage door, has no
+    collision box, or is not a slab across its own Y axis."""
+    box = ((rec or {}).get("col") or {}).get("bbox")
+    if not box or not int((rec or {}).get("flags") or 0) & DOOR_FLAG:
+        return None
+    x0, y0, z0, x1, y1, z1 = (float(v) for v in box)
+    if x1 - x0 >= y1 - y0:
+        return None
+    return GarageDoor(
+        str(rec["name"]),
+        int(rec["id"]),
+        round(y1 - y0, 3),
+        round(z1 - z0, 3),
+        round(x1 - x0, 3),
+        round(-z0, 3),
+    )
+
+
+def door_specs(install, library, names: Sequence[str]) -> dict[str, GarageDoor]:  # type: ignore[no-untyped-def]
+    """The named stock door models, measured on the user's own files (the model
+    catalogue of the library): lower-case name -> door. A name that is no usable door
+    is left out."""
+    from saearth.catalog.build import ensure_index
+    from saearth.catalog.index import Catalog
+
+    catalog_dir = Path(library) / "catalog"
+    ensure_index(Path(install), catalog_dir)
+    cat = Catalog.load(catalog_dir)
+    out: dict[str, GarageDoor] = {}
+    for name in sorted({n.lower() for n in names}):
+        door = door_from_record(cat.get(name))
+        if door is not None:
+            out[name] = door
+    return out
 
 
 def write(  # type: ignore[no-untyped-def]
@@ -154,10 +193,13 @@ def write(  # type: ignore[no-untyped-def]
         col.models.append(build_col_model(sh.mesh, model_name=sh.name))
         ide.append(f"{mid}, {sh.name}, {TXD}, {DRAW_M:g}, 0")
         insts.append(IplInst(mid, sh.name, 0, *sh.origin, 0.0, 0.0, 0.0, 1.0))
-        if doors and sh.door is not None:
+        if doors and sh.door is not None and sh.door_model is not None:
             x, y, z, heading = sh.door
+            door = sh.door_model
             q = quaternion_from_heading((heading + DOOR_TURN_DEG) % 360.0)
-            insts.append(IplInst(DOOR_ID, DOOR_MODEL, 0, x, y, round(z + DOOR_ORIGIN_UP_M, 3), *q))
+            insts.append(
+                IplInst(door.model_id, door.model, 0, x, y, round(z + door.origin_up, 3), *q)
+            )
         if sh.sign is not None and sh.sign.material.texture in signed:
             # The bay's sign: drawn only (bounds for the collision file).
             mid = pool.take(1)[0]
@@ -183,8 +225,10 @@ def write(  # type: ignore[no-untyped-def]
         + (f" of {width:.1f} x {depth:.1f} m with a painted edge line" if pads else "")
         + f"; drive-in garages: {len(shells)} (walls and roof on {table[WALL_LOOK].texture}), "
         + (
-            f"{sum(sh.door is not None for sh in shells)} stock doors ({DOOR_MODEL})"
-            if doors and shells
+            f"{sum(sh.door_model is not None for sh in shells)} stock doors ("
+            + ", ".join(sorted({sh.door_model.model for sh in shells if sh.door_model}))
+            + ")"
+            if doors and any(sh.door_model is not None for sh in shells)
             else "no doors"
         )
         + f"; driveways: {len(driveways)}"

@@ -3,6 +3,18 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.7.4 (2026-11-29)
+
+- Garages the tool builds (safe house garages and Pay 'n' Spray bays) are closed in
+  properly. A front wall is built round a door that fits: a stock safe house garage
+  door on a house garage, the game's spray garage door on a spray bay. The wall goes
+  on over the door to the roof, the roof's edge is closed, and the floor is a level
+  concrete slab with an apron down to the ground instead of the bare slope.
+- A safe house garage's door closes on a car parked anywhere inside. Only the front
+  6.5 m of a garage, 5 m wide, counted as the garage; a car parked deeper kept the
+  door open for good.
+- Maps built before show as out of date; a full build picks this up.
+
 ## 0.7.3 (2026-11-29)
 
 - One Pay 'n' Spray per business. A business with a deep forecourt and free ground

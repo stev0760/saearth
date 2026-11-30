@@ -2843,16 +2843,38 @@ def _finish(  # type: ignore[no-untyped-def]
         bay_ids = frozenset(fid for fid, _ in bays) | {
             str(f.footprint) for f in (garage_pre or {}).values() if f.kind == "bay"
         }
-        # A bay says what it is: the stock garage door, the game's own sign of the
+        # A bay says what it is: its service's own door, the game's own sign of the
         # service over it, and its own colours (owner, 2026-11-29: "not even enclosed
         # with a door, not clear what it is").
         bay_signs = {fid: board[1] for fid in sorted(bay_ids) if (board := bay_sign_for(fid))}
         tints.update({fid: BAY_TINT for fid in bay_ids})
+        # The doors, measured on the user's own files: a house garage takes the stock
+        # safe house garage door, a bay its service's door; the front wall is built
+        # round the door (docs/spikes/77).
+        house_door = None
+        bay_doors = {}
+        if opts.garage_doors:
+            from saearth.build.glue import garagepads as doorglue
+            from saearth.generate.shop_doors import load_door_table
+
+            door_table = load_door_table()
+            wanted_doors = {}
+            for fid in sorted(bay_ids):
+                rule = door_table.garage_for(fid.partition(":")[2].split("/", 1)[0])
+                if rule is not None and rule.door:
+                    wanted_doors[fid] = str(rule.door).lower()
+            specs = doorglue.door_specs(
+                install, library, [doorglue.HOUSE_DOOR, *wanted_doors.values()]
+            )
+            house_door = specs.get(doorglue.HOUSE_DOOR.lower())
+            bay_doors = {fid: specs[n] for fid, n in wanted_doors.items() if n in specs}
         garage_shells = plan_shells(
             [(str(f.footprint), f.shell) for f in (garage_pre or {}).values()] + bays,
             shell_ground,
             tints,
             signs=bay_signs,
+            door=house_door,
+            doors=bay_doors,
         )
         garage_drives = plan_driveways(
             [(str(f.footprint), f.driveway) for f in (garage_pre or {}).values() if f.driveway],

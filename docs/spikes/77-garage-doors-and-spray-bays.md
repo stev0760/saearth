@@ -107,14 +107,79 @@ The owner rebuilt his map with the packaged 0.7.2. Read from the built files
     with it, so its door never opens: a shut garage beside an ordinary house. Not
     fixed; the shell should not be made when the house is not.
 
+## Seen in game by the owner (0.7.2), and the rework in 0.7.4
+
+The owner tried his starter house's garage and a spray bay on the rebuilt 0.7.2 map
+(reports 166 to 170). This is the first time a door on a built garage was seen in game.
+
+Works: the door stands upright across the opening and opens as he walks up.
+
+Wrong, in his words: "extremely jank looking":
+
+1. "it's the wrong garage door - it's rusty and industrial looking" (`DYN_GARAGE_DOOR`).
+2. "it's too wide for the garage" (6.3 m door, 5.6 m garage).
+3. "the garage is not completely enclosed - visible gap at the top of the box".
+4. "ground is not level at the garage floor" (the floor was the sloping grass).
+5. The door did not close on a car parked inside. Read from the built files: his
+   garage's walls are 5.6 x 12.2 m, the game's garage box was 5.0 x 6.5 m at the front.
+   He parked at the back, so the car stuck out of the box; the game does not close a
+   hide-out's door on a car that sticks out.
+
+The spray bay he then found "has the same issue".
+
+What 0.7.4 builds (`generate/garagepads.shell_mesh`, `house_garages._fit`):
+
+- **The door fits the garage, not the other way round.** A front wall with an opening
+  5 cm smaller than the door on each side and at the top; the door stands behind it.
+  The roof's underside is 0.45 m over the door's top (`LINTEL_M`), so the height
+  follows the door. A door wider than the open side is left out and the front stays
+  open.
+- **Which door.** A house garage: `burbdoor2`, the stock countryside safe house garage
+  door (4.82 x 2.60 m, a pale sectional door with a row of windows). A service bay:
+  its service's own door from `data/services/stock-doors.txt` (`CE_spraydoor1`,
+  4.53 x 3.82 m). Sizes are read from the catalogue of the user's own files at build
+  time (`glue/garagepads.door_specs`); only a model with the garage-door flag and an
+  `object.dat` line is moved by the game.
+- **The floor.** A level slab 3 cm over the highest ground under the garage, and an
+  apron from its front edge down into the ground (6 m out per metre of fall, 2 to 6 m).
+  The door stands on the slab.
+- **The roof** is closed at its four edges.
+- **The box is the whole inside of the walls**, as the stock game's boxes are, from
+  0.5 m under the lowest ground to the stock height over the highest.
+- A bay's walls stand 0.3 m from its box again (0.6 m was for the wide door).
+
+How the stock game stands its own doors (measured, the user's files; door against the
+nearest side of its garage box):
+
+| Door | Garage | Own +X into the garage | In front of the box side | Door size |
+|---|---|---|---|---|
+| `CE_spraydoor1` | `CEspray`, type 5 | yes | +0.12 m | 4.53 x 3.82 |
+| `laespraydoor1` | `sprLAe`, type 5 | yes | +0.18 m | 4.21 x 4.04 |
+| `burbdoor2` | `burbdo2`, type 26 | yes | +0.12 m | 4.82 x 2.60 |
+| `burbdoor` | `burbdoo`, type 29 | yes | -0.09 m | 6.78 x 2.60 |
+| `cjgaragedoor` | `cjsafe`, type 16 | yes | +0.02 m | 6.17 x 3.56 |
+| `santagard_LAw2` | `beacsv`, type 17 | yes | +0.10 m | 6.17 x 3.56 |
+| `CE_safedoor01` | `CEsafe1`, type 32 | yes | -0.02 m | 4.50 x 3.05 |
+| `mul_LAS` | `duf_LAS`, type 1 | yes | -0.04 m | 6.31 x 3.37 |
+
+All eight garages have door flag 1 (up and over), as ours do.
+
+Checked without the game: unit tests (the front wall round the door, no gap over it,
+the level floor, the apron, a deep garage as one box); the starter garage's shape and a
+bay planned with the real door sizes, written through the real writer and drawn offline
+(a plain render, not the game). NOT seen in game yet.
+
+Still open from that session: the game froze (Windows "application hang", no fault
+address) on the owner's 33rd fast F7 jump, during the scene load at a clothes shop
+900 m from any built garage. Cause not known; to try: a jump straight to that place.
+
 ## Left for later
 
 - A mapped garage beside a safe house pick that makes no house is still turned into a
   shell (see above).
-- The stock spray door (`CE_spraydoor1`, 4.5 m wide, 3.8 m high) with a front wall
-  round it, instead of the plain garage door.
-- A garage wider than the door (an outbuilding the tool turns into a garage) gets a
-  door narrower than its opening.
+- The walls are still the tinted concrete picture, not the house's own siding.
+- An open spray door hangs level a little into the wall over the opening (the door
+  is 0.4 m thick).
 - The stock garage building beside a business too big to replace, instead of a bay.
   Started and taken out: the placement rule checks only buildings and car roads, and a
   10 x 16 m shed 60 m along a street front can land on a square, a path or a yard.

@@ -199,6 +199,11 @@ sign_zip           texture=ziplogo1_128        txd=chinatownmall   metres=2.0 he
 sign_barber        texture=sw_barb             txd=sw_block03      metres=4.0 height=1.0
 sign_tattoo        texture=tattoosignvgn_256   txd=vgnbballsign2   metres=2.0 height=2.0
 
+# --- signs of garage service bays (saearth.generate.garagepads; docs/spikes/77) ---
+# The stock Pay 'n' Spray sign (on the stock spray garages sw_SHED02, laesprayshop):
+# the board over the door of a spray bay the tool builds. 256 x 128.
+sign_pay_n_spray  texture=laspryshpsig1         txd=ce_payspray       metres=3.6 height=1.8
+
 # --- road signs (saearth.generate.roadsigns; docs/spikes/35-road-signs-and-names.md) ---
 # Chosen 2026-11-27 from the user's gta3.img: a stop octagon (alpha outside), the round
 # railroad advance warning, the railroad crossbuck, the stock blank highway board.

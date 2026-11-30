@@ -20,7 +20,7 @@ from saearth.generate.garagepads import (
     plan_pads,
 )
 from saearth.generate.safe_houses import HouseGarage, HousePlan, plan_safe_houses
-from saearth.writers.ipl import IplGarage, IplInst, parse_ipl
+from saearth.writers.ipl import IplGarage, IplInst, heading_from_quaternion, parse_ipl
 from test_restarts import flat, pick, street
 from test_safe_houses import ROOMS, RULES, _houses
 
@@ -167,8 +167,10 @@ def test_a_drive_in_garage_has_three_walls_a_roof_and_an_open_front() -> None:
     assert pos[:, 2].max() >= origin[2] + SHELL_CLEAR_M
     assert np.isclose(pos[:, 0].min(), 0.0) and np.isclose(pos[:, 0].max(), 6.0)
     assert np.isclose(pos[:, 1].max(), 8.0)
-    # The door spot is the middle of the open side, facing out (south, heading 180).
-    assert door[:2] == (3.0, 0.0) and door[3] == pytest.approx(180.0)
+    # The door spot is the middle of the open side, a little inside it, on the ground,
+    # facing out (south, heading 180).
+    assert door[:2] == (3.0, 0.1) and door[3] == pytest.approx(180.0)
+    assert door[2] == pytest.approx(flat(3.0, 0.1))
 
 
 def test_glue_writes_drive_in_garages_and_their_doors(
@@ -203,7 +205,20 @@ def test_glue_writes_drive_in_garages_and_their_doors(
         insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
         assert len(insts) == want and insts[0].model == shells[0].name
         if doors:
-            assert insts[1].model == padglue.DOOR_MODEL and insts[1].id == padglue.DOOR_ID
+            d = insts[1]
+            assert d.model == padglue.DOOR_MODEL and d.id == padglue.DOOR_ID
+            # Standing on the ground (the model's origin is at its middle), turned so
+            # that its own +X points into the garage: the slab, which lies across
+            # its own Y, then closes the opening and swings up and in as the stock
+            # Pay 'n' Spray door does (docs/spikes/77: it stood edge-on, half sunk).
+            x, y, z, _ = shells[0].door or (0.0, 0.0, 0.0, 0.0)
+            assert (d.x, d.y) == (x, y) and d.z == pytest.approx(z + 1.66)
+            turn = math.radians(heading_from_quaternion(d.qx, d.qy, d.qz, d.qw))
+            own_x = (math.cos(turn), math.sin(turn))
+            cx, cy = shells[0].origin[:2]
+            into = (cx - x, cy - y)
+            n = math.hypot(*into)
+            assert own_x[0] * into[0] / n + own_x[1] * into[1] / n == pytest.approx(1.0)
         assert "drive-in garages: 1" in note
     assert (models / f"{shells[0].name}.dff").exists()
 
@@ -232,65 +247,67 @@ def test_a_garage_service_bay_stands_round_its_box() -> None:
 
     g = GaragePlan("p", "pay_n_spray", 8, (0.0, 0.0, 1.0), (6.0, 0.0), (0.0, 8.0, 5.0), "saeg000")
     shell = bay_shell(g)
-    assert shell[0] == (-0.3, 0.0) and shell[1] == (6.3, 0.0)
-    assert shell[2] == (6.3, 8.0) and shell[3] == (-0.3, 8.0)
+    assert shell[0] == (-0.6, 0.0) and shell[1] == (6.6, 0.0)
+    assert shell[2] == (6.6, 8.0) and shell[3] == (-0.6, 8.0)
 
 
 def test_a_service_bay_says_what_it_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A Pay 'n' Spray bay is not a bare concrete pen: its own colours, and the service's
-    name on a board over the opening, facing the street and reading left to right."""
+    """A Pay 'n' Spray bay is not a bare concrete pen: the stock garage door closes it,
+    the game's own sign of the service stands over the door, facing the street, and it
+    has its own colours."""
     from saearth.build.glue import roadsignglue
     from saearth.catalog import looks, txdread
+    from saearth.catalog.looks import load_look_table
     from saearth.generate.garagepads import (
         BAY_TINT,
         SHELL_CLEAR_M,
         SHELL_ROOF_M,
-        SIGN_BOARD_RGB,
-        SIGN_TEXT_RGB,
-        WALL_LOOK,
+        SIGN_WIDTH_M,
         bay_sign_for,
-        bay_sign_picture,
         plan_shells,
     )
-    from saearth.text.fonts import load_font_set
 
-    assert bay_sign_for("bay:pay_n_spray/osm:way/5") == ("Pay 'n' Spray", "sae_gs_spray")
+    assert bay_sign_for("bay:pay_n_spray/osm:way/5") == ("sign_pay_n_spray", "sae_gs_spray")
     assert bay_sign_for("built-bay:pay_n_spray/osm:way/5") is not None
     assert bay_sign_for("built-on:safe_house/osm:way/5") is None
+    # The sign is the game's own picture, named in the look table (names only).
+    look = load_look_table()["sign_pay_n_spray"]
+    assert look.texture == "laspryshpsig1"
 
     # Open side on y = 0 from x = 0 to 6; the garage runs back to y = 8.
     shell = ((0.0, 0.0), (6.0, 0.0), (6.0, 8.0), (0.0, 8.0))
     fid = "bay:pay_n_spray/osm:way/5"
-    (bay,) = plan_shells(
-        [(fid, shell)],
-        flat,
-        {fid: BAY_TINT},
-        doorless=frozenset({fid}),
-        signs={fid: "sae_gs_spray"},
-    )
-    assert bay.door is None and bay.sign is not None and bay.sign_name.startswith("saegn_")
+    (bay,) = plan_shells([(fid, shell)], flat, {fid: BAY_TINT}, signs={fid: "sae_gs_spray"})
+    assert bay.door is not None  # a bay has a door like every other garage
+    assert bay.sign is not None and bay.sign_name.startswith("saegn_")
     assert len(set(bay.mesh.colors or ())) == 2  # the bay's own walls and roof colours
     pos = np.asarray(bay.sign.positions) + np.asarray(bay.origin)
-    # The board stands on the roof's front edge, over the whole opening, above the box.
+    # The sign stands on the roof's front edge, centred on the opening, twice as wide
+    # as high (the stock picture's shape).
     roof_top = np.asarray(bay.mesh.positions)[:, 2].max() + bay.origin[2]
     assert pos[:, 2].min() == pytest.approx(roof_top)
     assert roof_top >= bay.origin[2] + SHELL_CLEAR_M + SHELL_ROOF_M
-    assert np.isclose(pos[:, 0].min(), 0.0) and np.isclose(pos[:, 0].max(), 6.0)
+    assert pos[:, 0].min() == pytest.approx(3.0 - SIGN_WIDTH_M / 2)
+    assert pos[:, 0].max() == pytest.approx(3.0 + SIGN_WIDTH_M / 2)
+    assert pos[:, 2].max() - pos[:, 2].min() == pytest.approx(SIGN_WIDTH_M / 2)
     front = pos[:4]
     assert (front[:, 1] < 0.0).all()  # a little out in front of the edge
     # Seen from the street (standing at -y, looking +y) west is on the left: the
     # picture's left edge (u = 0) is at the west end, its top row (v = 0) at the top.
     uv = np.asarray(bay.sign.uvs)[:4]
-    assert front[np.argmin(uv[:, 0] + uv[:, 1])][0] == pytest.approx(0.0)
+    assert front[np.argmin(uv[:, 0] + uv[:, 1])][0] == pytest.approx(3.0 - SIGN_WIDTH_M / 2)
     assert front[np.argmin(uv[:, 1])][2] == pytest.approx(pos[:, 2].max())
-    # The picture side faces out of the opening (towards -y).
+    # The picture side faces out of the opening (towards -y); the back is dark.
     a, b, c = (front[i] for i in bay.sign.triangles[0])
     assert np.cross(b - a, c - a)[1] < 0.0
-
-    pic = bay_sign_picture("Pay 'n' Spray", load_font_set())
-    assert pic.shape == (128, 512, 4)
-    colours = {tuple(int(v) for v in px[:3]) for px in pic.reshape(-1, 4)[::7]}
-    assert SIGN_BOARD_RGB in colours and SIGN_TEXT_RGB in colours
+    colours = bay.sign.colors or []
+    assert colours[0] == (255, 255, 255, 255) and max(colours[4][:3]) < 100
+    # A narrow opening takes a narrower sign, never wider than the opening.
+    (narrow,) = plan_shells(
+        [(fid, ((0.0, 0.0), (3.0, 0.0), (3.0, 8.0), (0.0, 8.0)))], flat, signs={fid: "sae_gs_spray"}
+    )
+    xs = np.asarray((narrow.sign or bay.sign).positions)[:, 0]
+    assert xs.max() - xs.min() == pytest.approx(2.6)
 
     class Pool:
         def __init__(self) -> None:
@@ -301,21 +318,27 @@ def test_a_service_bay_says_what_it_is(tmp_path: Path, monkeypatch: pytest.Monke
             self.next += n
             return out
 
+    wanted: list[set[str]] = []
+
+    def gather(
+        install: object, table: object, names: set[str]
+    ) -> tuple[dict[str, object], list[str]]:
+        wanted.append(set(names))
+        return ({name: object() for name in names if name != "missing"}, [])
+
     monkeypatch.setattr(roadsignglue, "_pool", lambda *a: Pool())
-    monkeypatch.setattr(
-        looks,
-        "gather_textures",
-        lambda *a: ({padglue.TARMAC_LOOK: object(), WALL_LOOK: object()}, []),
-    )
-    monkeypatch.setattr(txdread, "decode_rgba", lambda *a: np.full((32, 32, 4), 60, dtype=np.uint8))
+    monkeypatch.setattr(looks, "gather_textures", gather)
+    monkeypatch.setattr(txdread, "decode_rgba", lambda *a: np.full((32, 64, 4), 60, dtype=np.uint8))
     maps, models = tmp_path / "maps", tmp_path / "models"
     maps.mkdir()
     models.mkdir()
     _, note = padglue.write((), tmp_path, tmp_path, maps, models, [], (bay,), True)
+    assert "sign_pay_n_spray" in wanted[0]  # read from the user's own install
     insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
-    assert [i.model for i in insts] == [bay.name, bay.sign_name]  # no door on a bay
+    assert [i.model for i in insts] == [bay.name, padglue.DOOR_MODEL, bay.sign_name]
     assert (models / f"{bay.sign_name}.dff").exists()
-    assert "service bays with a name board: 1" in note
+    assert "service bays with the stock sign: 1" in note
+    assert "1 stock doors" in note
 
 
 def test_a_pay_n_spray_too_big_for_its_stock_garage_gets_a_bay_on_its_side() -> None:

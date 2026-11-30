@@ -6,9 +6,13 @@ built: a map built by an older version shows as out of date and can be built aga
 ## 0.7.2 (2026-11-29)
 
 - A Pay 'n' Spray that is built as a bay onto or in front of a business (where the
-  stock spray garage does not fit) no longer looks like a bare concrete pen: it has
-  its own colors and a "Pay 'n' Spray" board over the opening. It still has no door.
-  Maps built before show as out of date.
+  stock spray garage does not fit) was three bare concrete walls and a roof. It now
+  has the stock garage door, the game's own Pay 'n' Spray sign over the door, and its
+  own colors. The sign picture is read from your own game files when the map is built.
+- Garage doors stand upright across the opening. The door of a garage the tool builds
+  (a safe house garage, and now a spray bay) was placed turned a quarter and half
+  sunk into the ground, so it stood edge-on in the driveway and closed nothing.
+- Maps built before show as out of date; a full build picks both changes up.
 
 ## 0.7.1 (2026-11-29)
 

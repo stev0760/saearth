@@ -22,7 +22,6 @@ from saearth.generate.garagepads import (
     GaragePad,
     GarageShell,
     bay_sign_for,
-    bay_sign_picture,
     night_colours,
     pad_picture,
     pad_size,
@@ -38,8 +37,16 @@ DRAW_M = 150.0
 DOOR_ID = 1508
 DOOR_MODEL = "DYN_GARAGE_DOOR"
 """The stock garage door (``data/maps/generic/dynamic2.ide``, flags 2176: a garage
-door). The game ties a door object standing at a garage's front to that garage;
-placed by data only, not tried in game yet (docs/spikes/46)."""
+door). The game ties a door object standing at a garage's front to that garage and
+moves it with the garage: nothing else is needed."""
+DOOR_TURN_DEG = -90.0
+"""A door model is a slab across its own Y axis, and the game swings its top towards
+its own +X when it opens (0x4479F0). The stock Pay 'n' Spray's door stands with +X
+into the garage (measured on the stock placements), so the door is turned this far
+from the direction out of the garage (docs/spikes/77)."""
+DOOR_ORIGIN_UP_M = 1.66
+"""The door model's origin is this far above its bottom edge (its collision box runs
+from -1.658 to 1.714, PC 1.0 US): it is lifted by this to stand on the ground."""
 
 
 def write(  # type: ignore[no-untyped-def]
@@ -66,7 +73,13 @@ def write(  # type: ignore[no-untyped-def]
     from saearth.writers.txd import Texture, write_txd
 
     table = load_look_table()
-    stock, problems = gather_textures(Path(install), table, {TARMAC_LOOK, WALL_LOOK})
+    # The signs of the service bays: the game's own picture of each kind of service.
+    boards = sorted(
+        {b for sh in shells if sh.sign is not None for b in [bay_sign_for(sh.footprint)] if b}
+    )
+    stock, problems = gather_textures(
+        Path(install), table, {TARMAC_LOOK, WALL_LOOK} | {look for look, _ in boards}
+    )
     if TARMAC_LOOK not in stock or (shells and WALL_LOOK not in stock):
         return [], f"garage pads: none (stock textures not found: {problems})"
     textures = []
@@ -89,17 +102,13 @@ def write(  # type: ignore[no-untyped-def]
     if shells:
         wall = decode_rgba(stock[WALL_LOOK], 0)
         textures.append(Texture(WALL_TEXTURE, wall.shape[1], wall.shape[0], wall.tobytes()))
-    # The name boards of the service bays: one picture per kind of service.
-    boards = sorted(
-        {b for sh in shells if sh.sign is not None for b in [bay_sign_for(sh.footprint)] if b}
-    )
-    if boards:
-        from saearth.text.fonts import load_font_set
-
-        fonts = load_font_set()
-        for words, name in boards:
-            pic = bay_sign_picture(words, fonts)
-            textures.append(Texture(name, pic.shape[1], pic.shape[0], pic.tobytes()))
+    signed: set[str] = set()
+    for look, name in boards:
+        if look not in stock:
+            continue  # named in the problems; the bay then stands without its sign
+        pic = decode_rgba(stock[look], 0)
+        textures.append(Texture(name, pic.shape[1], pic.shape[0], pic.tobytes()))
+        signed.add(name)
     write_txd(textures, models / f"{TXD}.txd")
     pool = _pool(Path(install), out, maps, stock_lines)
     ide = ["objs"]
@@ -145,12 +154,12 @@ def write(  # type: ignore[no-untyped-def]
         col.models.append(build_col_model(sh.mesh, model_name=sh.name))
         ide.append(f"{mid}, {sh.name}, {TXD}, {DRAW_M:g}, 0")
         insts.append(IplInst(mid, sh.name, 0, *sh.origin, 0.0, 0.0, 0.0, 1.0))
-        if doors and sh.door is not None:  # a Pay 'n' Spray bay has none
+        if doors and sh.door is not None:
             x, y, z, heading = sh.door
-            q = quaternion_from_heading(heading)
-            insts.append(IplInst(DOOR_ID, DOOR_MODEL, 0, x, y, z, *q))
-        if sh.sign is not None:
-            # The bay's name board: drawn only (bounds for the collision file).
+            q = quaternion_from_heading((heading + DOOR_TURN_DEG) % 360.0)
+            insts.append(IplInst(DOOR_ID, DOOR_MODEL, 0, x, y, round(z + DOOR_ORIGIN_UP_M, 3), *q))
+        if sh.sign is not None and sh.sign.material.texture in signed:
+            # The bay's sign: drawn only (bounds for the collision file).
             mid = pool.take(1)[0]
             write_dff(
                 sh.sign,
@@ -179,6 +188,7 @@ def write(  # type: ignore[no-untyped-def]
             else "no doors"
         )
         + f"; driveways: {len(driveways)}"
-        + f"; service bays with a name board: {sum(sh.sign is not None for sh in shells)}"
+        + "; service bays with the stock sign: "
+        + f"{sum(sh.sign is not None and sh.sign.material.texture in signed for sh in shells)}"
     )
     return [("COLFILE", COL_FILE), ("IDE", IDE_FILE), ("IPL", IPL_FILE)], note

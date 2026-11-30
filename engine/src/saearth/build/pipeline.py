@@ -2841,15 +2841,15 @@ def _finish(  # type: ignore[no-untyped-def]
         bay_ids = frozenset(fid for fid, _ in bays) | {
             str(f.footprint) for f in (garage_pre or {}).values() if f.kind == "bay"
         }
-        # A bay says what it is: its own colours and the service's name over the
-        # opening (owner, 2026-11-29: a bare concrete pen with no name on it).
+        # A bay says what it is: the stock garage door, the game's own sign of the
+        # service over it, and its own colours (owner, 2026-11-29: "not even enclosed
+        # with a door, not clear what it is").
         bay_signs = {fid: board[1] for fid in sorted(bay_ids) if (board := bay_sign_for(fid))}
         tints.update({fid: BAY_TINT for fid in bay_ids})
         garage_shells = plan_shells(
             [(str(f.footprint), f.shell) for f in (garage_pre or {}).values()] + bays,
             shell_ground,
             tints,
-            doorless=bay_ids,
             signs=bay_signs,
         )
         garage_drives = plan_driveways(

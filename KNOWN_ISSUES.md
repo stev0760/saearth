@@ -53,9 +53,11 @@ Please do not attach game files or a built map. They contain material from the g
   the ones you can enter.
 - **Built garages look plain:** tinted concrete with a flat roof, not the house's own
   walls and roof.
-- **A Pay 'n' Spray built as a bay has no door.** Where the stock spray garage does not
-  fit beside a business, the tool builds a simple bay with a name board. You drive in
-  and the respray works, but nothing closes behind you.
+- **A Pay 'n' Spray can be a simple bay instead of the stock garage building.** Where
+  the stock spray garage does not fit beside a business, the tool builds a plain bay
+  with the stock garage door and the game's Pay 'n' Spray sign.
+- **Garage doors on built garages are new in 0.7.2 and little tested.** If the door of
+  a safe house garage or a Pay 'n' Spray bay does not open for you, please report it.
 - **Most safe house rooms were matched to city, town or country without being seen in
   the game.** A room may not suit its place.
 - **A hospital or police respawn point can end up badly placed** on a building with an

@@ -291,16 +291,24 @@ new power lines on that map and they look good.
 - A "super jank" Pay 'n' Spray on the owner's new map (report 165): "not even enclosed
   with a door, not clear what it is, and says pay n spray nowhere. it works but barely."
   It was the bay the tool builds where the stock spray garage does not fit: three
-  plain concrete walls and a flat roof, standing on a lawn in front of a business. He
-  asked me to fix it myself, without an agent. Done, as looks only, nothing in how the
-  respray works: the bay gets its own colors (pale walls, a red roof) and a board over
-  the opening with the service's name, drawn with the tool's font (`bay_sign_mesh`,
-  `bay_sign_picture`, `BAY_SIGNS` in `generate/garagepads.py`). Tested by code: the
-  board faces the street, reads left to right, sits on the roof's front edge. NOT seen
-  in game. Not done: a door. A stock garage door on a respray garage was not tried in
-  game, and a door that does not open would turn a bay that works into one that does
-  not; it is in KNOWN_ISSUES.md. To try next, in game: the stock door the house
-  garages use, or the stock spray door, on the bay.
+  plain concrete walls and a flat roof. He asked me to fix it myself, without an agent.
+  - My first answer was wrong: a board in the tool's own font and no door. His word:
+    "The point was the door, and the games pay n spray sign."
+  - Done (`docs/spikes/77-garage-doors-and-spray-bays.md`): a bay gets the stock garage
+    door like every other built garage, the game's own Pay 'n' Spray sign (look
+    `sign_pay_n_spray`, read from the user's install at build time) on a board over the
+    door, and its own colors.
+  - Found on the way, from an in-game picture of spike 74: the door of every built
+    garage stood edge-on in the driveway, half sunk. The door spot was right; the model
+    was not turned or lifted for its own axes and origin. Fixed for all garages.
+  - Tested by code and against the real game files (the sign is read and written, the
+    door is upright across the opening). NOT seen in game: the owner was playing, so I
+    could not launch it. If a door does not open, the build switch `garage_doors`
+    turns them off (CLI and MCP `switches`; the app's panel does not show it).
+  - Not done, for later: the stock spray door model with a front wall round it (it is
+    narrower than the bay); the stock garage building beside a business too big to
+    replace, instead of a bay (I started it and took it out again: it puts a 10 x 16 m
+    shed on ground that is only checked against buildings and car roads).
 
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 

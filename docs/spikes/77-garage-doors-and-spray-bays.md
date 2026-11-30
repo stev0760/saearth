@@ -272,6 +272,24 @@ unit test reads the written collision file. A build-wide form of that check was 
 on the two real builds and dropped: it also named stock plants that a map defines again
 and whose collision is in the game's own archive, so it would have stopped every build.
 
+**In game, run by me, a map built by 0.7.6** (the Lock Haven test copy built from
+scratch with the 0.7.6 engine, installed in the test copy of the game, muted run;
+pictures in `local/shots/smoke-076`):
+
+- The game starts a new game and runs (game state 9, no fault); `modloader.log` shows
+  `garagepads.ipl` loaded. The built `garagepads.col` holds both door models.
+- Three garages built onto houses (`garage1.png` to `garage3.png`): each closed by the
+  pale sectional door, the front wall round it, no gap, the roof closed, the apron and
+  the driveway in front.
+- The spray bay built onto a business (`bay0.png`): the front wall and opening, its
+  door hanging open under the wall over the opening, the level floor and apron, the
+  game's sign on the roof.
+- A first try of this run did not count: the test copy still had the packaged plugin,
+  the dev engine refused to install the map into it ("a different version comes with
+  this app"), and the game ran the map that was already active. Fixed by installing
+  the dev plugin into the test copy; the test copy now needs it kept in step.
+- Still not shown in game by me: a door opening and closing on a car, a respray.
+
 ## Left for later
 
 - A mapped garage beside a safe house pick that makes no house is still turned into a

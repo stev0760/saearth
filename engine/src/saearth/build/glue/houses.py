@@ -227,6 +227,13 @@ def garage_bays(picks, unplaced, built, road_graph, ground) -> dict[str, Any]:  
     return out
 
 
+def bay_pick_ids(pre) -> frozenset[str]:  # type: ignore[no-untyped-def]
+    """The garage-service picks that have a bay built onto their business: they take
+    no second garage in front of it (one pick, one garage; a pick with a deep
+    forecourt and free ground beside it used to get both)."""
+    return frozenset(k[len(BAY_PREFIX) :] for k in (pre or {}) if k.startswith(BAY_PREFIX))
+
+
 def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ignore[no-untyped-def]
     """The service garage boxes of the bays in ``pre`` (``shop_doors.GaragePlan``)."""
     from saearth.generate.shop_doors import GARAGE_HEIGHT_M, GaragePlan

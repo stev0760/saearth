@@ -3,6 +3,13 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.7.3 (2026-11-29)
+
+- One Pay 'n' Spray per business. A business with a deep forecourt and free ground
+  beside it got two spray bays, one in front and one on its side, about 30 m apart,
+  each with its own radar icon. It now gets the one on its side only.
+- Maps built before show as out of date.
+
 ## 0.7.2 (2026-11-29)
 
 - A Pay 'n' Spray that is built as a bay onto or in front of a business (where the

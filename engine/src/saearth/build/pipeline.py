@@ -2699,7 +2699,9 @@ def _finish(  # type: ignore[no-untyped-def]
             shop_ground,
             shop_services,
             opts.garages,
-            skip={g.pick_id for g in spray_placed},
+            # One pick, one garage: the stock building, else the bay on the side of
+            # its business, else the box in front of it.
+            skip={g.pick_id for g in spray_placed} | housesglue.bay_pick_ids(garage_pre),
         )
         # A roof on posts has no wall to hold a door: no marker in the open air under
         # a canopy (docs/spikes/47, reports 109-111).

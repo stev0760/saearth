@@ -356,6 +356,9 @@ def test_a_pay_n_spray_too_big_for_its_stock_garage_gets_a_bay_on_its_side() -> 
     (key,) = pre
     fact = pre[key]
     assert key == "bay:" + p.id and fact.kind == "bay" and fact.driveway
+    # The pick takes no second garage in front of its business.
+    assert glue.bay_pick_ids(pre) == {p.id}
+    assert glue.bay_pick_ids({"osm:way/9": fact}) == frozenset()
     (bay,) = glue.built_buildings(pre)
     assert bay.id == f"built-bay:{p.id}"
     (plan,) = glue.bay_garage_plans(pre, load_door_table(), flat)

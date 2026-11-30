@@ -1,6 +1,6 @@
 [package]
 name = "sa-earth-app"
-version = "0.7.2"
+version = "0.7.3"
 description = "Desktop shell for sa-earth"
 license = "MIT"
 edition = "2021"

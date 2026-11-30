@@ -84,8 +84,33 @@ Cause, read from the code and the stock data:
   the box. The stock door stands 0.12 m in front of its box, so this should hold; the
   routine that decides (0x44A240) is not in the reference notes.
 
+## Read back from the owner's rebuilt map (0.7.2, not in game)
+
+The owner rebuilt his map with the packaged 0.7.2. Read from the built files
+(`garagepads.ipl`, the garage lines of `shops.ipl` and the house file, `saegpad.txd`):
+
+- 16 drive-in garages, 16 doors, 6 signs; the texture file holds the stock sign
+  picture (256 x 128).
+- Every door has its own +X into its garage. A bay built onto a business and a house
+  garage have the door 0.10 m in front of the box; a bay in front of a business has
+  it 0.10 m inside the box. The door's origin is 2.0 to 2.6 m above the box floor.
+- Two faults that were there before 0.7.2 showed up in the numbers:
+  - **Two bays for one pick.** Six picks: two took the stock garage building, four
+    did not, and the four had six bays between them. A pick whose stock building
+    does not fit got a bay on the side of its business (`garage_bays`) and was
+    still handed to `plan_garages`, which put a second box, and so a second bay, in
+    front of the business when the forecourt was deep enough. Fixed in 0.7.3
+    (`houses.bay_pick_ids`, the `skip` of `plan_shops`): the side bay only.
+  - **Three garages with no garage in them.** Twelve safe house picks, nine houses;
+    the three picks that made no house (no reachable door) still had the mapped
+    garage building beside them turned into a drive-in shell. No garage line goes
+    with it, so its door never opens: a shut garage beside an ordinary house. Not
+    fixed; the shell should not be made when the house is not.
+
 ## Left for later
 
+- A mapped garage beside a safe house pick that makes no house is still turned into a
+  shell (see above).
 - The stock spray door (`CE_spraydoor1`, 4.5 m wide, 3.8 m high) with a front wall
   round it, instead of the plain garage door.
 - A garage wider than the door (an outbuilding the tool turns into a garage) gets a

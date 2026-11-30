@@ -310,6 +310,12 @@ new power lines on that map and they look good.
     replace, instead of a bay (I started it and took it out again: it puts a 10 x 16 m
     shed on ground that is only checked against buildings and car roads).
 
+- 0.7.3, found by reading the owner's rebuilt 0.7.2 map back (not in game): a spray
+  pick with a deep forecourt and free ground beside its business got two bays, one in
+  front and one on the side. One pick, one garage now (the side bay). Also seen, not
+  fixed: a mapped garage beside a safe house pick that makes no house is still turned
+  into a shell, with a door that never opens (three on his map).
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

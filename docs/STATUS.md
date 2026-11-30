@@ -19,7 +19,8 @@ game by the assistant (it starts, its garages and spray bay look as designed), a
 owner tried a built garage briefly by hand ("the garage works, and looks good"). Not
 yet tried in game by anyone: a respray in a built bay with its new door, the door of
 the stock Pay 'n' Spray building, the assistant (MCP) connection end to end. The
-release workflow (`.github/workflows/release.yml`) has not run yet.
+release workflow (`.github/workflows/release.yml`) built v0.7.6 and v0.7.7; the v0.7.7
+zip it made was started by the assistant with a test library (app, engine, map view).
 
 Last updated: 2026-11-26 (spike 28, the town's frame time, collision face groups,
 crowns and stand-ins; before it spike 27, performance and distance; spike 26 and

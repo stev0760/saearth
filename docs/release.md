@@ -87,12 +87,16 @@ the project's settings in the environment:
 - `BUILDING.md` followed to the letter in a fresh clone with a clean environment:
   setup 69 seconds, `package` 5 minutes 22 seconds, and the zip passed its smoke test.
 
+Proven since, on 2026-11-30: the GitHub workflow builds the release (v0.7.6 and
+v0.7.7, about 10 minutes each, plugin included). The v0.7.7 zip it attached was
+downloaded and started on the developer's computer with a test library and settings:
+the app starts its engine, shows the library and the map, and stops the engine when
+closed; its map tiles go out with the app's own User-Agent.
+
 Not proven:
 
 - A computer that has never had the developer tools. The build environment and the
   test were the same machine; the test only removed the project's settings.
-- The GitHub workflow itself: it cannot run before the repository is pushed. The step
-  most likely to need a fix on the first run is the plugin build on the runner.
 - First-run Setup clicked through by a person in the packaged app (choosing the game
   folder, making the game copy, the add-on downloads), then build, install and play.
 

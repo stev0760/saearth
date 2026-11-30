@@ -26,6 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from saearth.build.ids import find_file
 from saearth.setup.workcopy import MODLOADER_DIR, require_work_copy
 from saearth.writers.img_subset import ImgEntry, read_directory, read_entry, write_subset
 
@@ -56,8 +57,9 @@ def _ide_names(install: Path, dat_files: tuple[str, ...], exterior: bool) -> set
             lower = raw.strip().lower()
             if not lower.startswith("ide ") or _is_exterior(lower) != exterior:
                 continue
-            ide = install / raw.strip().split(" ", 1)[1].strip().replace("\\", "/")
-            if not ide.is_file():
+            # gta.dat names its files in another case than they have on disk.
+            ide = find_file(install, raw.strip().split(" ", 1)[1].strip())
+            if ide is None:
                 continue
             for line in ide.read_text(encoding="latin-1").splitlines():
                 fields = [field.strip() for field in line.split(",")]

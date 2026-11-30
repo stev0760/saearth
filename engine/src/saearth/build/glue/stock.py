@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from saearth.build.ids import find_file
+
 # Stock gta.dat lines to drop, matched case-insensitively against the path.
 EXTERIOR_FOLDERS = ("\\maps\\la\\", "\\maps\\sf\\", "\\maps\\vegas\\", "\\maps\\country\\")
 EXTERIOR_IPL_FILES = (
@@ -77,7 +79,10 @@ def kept_model_names(install: Path) -> set[str]:
                 EXTERIOR_IDE_FILES
             ):
                 continue
-            path = install / raw.strip().split(" ", 1)[1].strip().replace("\\", "/")
+            rel = raw.strip().split(" ", 1)[1].strip()
+            path = find_file(install, rel)
+            if path is None:
+                raise FileNotFoundError(f"{dat} lists {rel}, which is not in the game folder")
             for line in path.read_text(encoding="latin-1").splitlines():
                 fields = [field.strip() for field in line.split(",")]
                 if len(fields) >= 3 and fields[0].isdigit():

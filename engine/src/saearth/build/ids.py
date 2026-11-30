@@ -51,6 +51,13 @@ def ide_ids(text: str) -> set[int]:
     return out
 
 
+def find_file(root: Path, rel: str) -> Path | None:
+    """The file ``rel`` under ``root``, whatever the case of its folders and name: the
+    game's own lists (gta.dat) name files in another case than they have on disk,
+    which only a case-sensitive file system notices. None when there is none."""
+    return _find(root, rel)
+
+
 def _find(root: Path, rel: str) -> Path | None:
     """Case-insensitive path under ``root`` (the game's paths are not case-exact)."""
     current = root

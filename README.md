@@ -67,20 +67,14 @@ assistant can read and change a map too (see below).
 
 ## Get it (Windows)
 
-No installer and nothing to compile: a folder to unzip and an exe to double-click.
-
-1. Download `SAndbox-Earth-<version>-windows-x64.zip` from the
-   [Releases](../../releases) page.
-2. Unzip the whole folder to a place you can write to, such as Documents. Do not start
-   the app from inside the zip.
-3. Double-click `SAndbox Earth.exe`. The app is not signed, so Windows may say "Windows
-   protected your PC": click "More info", then "Run anyway".
-4. Open Setup and work down the list, then make a map in the Library.
+Download `SAndbox-Earth-<version>-windows-x64.zip` from the [Releases](../../releases)
+page, unzip it and run `SAndbox Earth.exe`. There is no installer. The app is not
+signed, so Windows SmartScreen will ask before the first run.
 
 You need Windows 10 or 11 (64-bit), your own copy of San Andreas for PC version 1.0 US,
 about 6 GB of free disk space for the game copy plus 1 to 3 GB per map, an internet
-connection, and the Microsoft Edge WebView2 Runtime (part of Windows 11 and of most
-Windows 10 computers; the `README.txt` in the zip says where to get it).
+connection, and the Microsoft Edge WebView2 Runtime, which Windows 11 and most
+Windows 10 computers already have.
 
 ## What it is not
 

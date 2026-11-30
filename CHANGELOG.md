@@ -3,6 +3,15 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.7.7 (2026-11-30)
+
+- The map view's background stays OpenStreetMap's own map, now used the way their
+  tile server's policy asks: the app names itself to the server
+  (`SAndboxEarth/<version>`), and the "(c) OpenStreetMap contributors" credit is
+  always on the map instead of folding into a button. The engine's add-on downloads
+  use the same name as its other requests.
+- Maps build exactly as with 0.7.6; nothing needs to be built again.
+
 ## 0.7.6 (2026-11-29)
 
 - Fixed: a map built with 0.7.5 still crashed the game when a new game was started.

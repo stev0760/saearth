@@ -1,6 +1,6 @@
 # Project status
 
-**Start here (2026-11-30, version 0.7.6).** What is in work, in what order, and what is
+**Start here (2026-11-30, version 0.7.7).** What is in work, in what order, and what is
 parked: `docs/PLAN.md`. To build from a fresh clone: `BUILDING.md`. How a release is
 made: `docs/release.md`. What is known to be wrong or missing, for users:
 `KNOWN_ISSUES.md`; what each version changed: `CHANGELOG.md`. This page is the record of
@@ -12,7 +12,9 @@ garage doors, built garages and Pay 'n' Spray bays).
 
 State on 2026-11-30: the tool is packaged as a Windows application (a folder with an exe,
 no installer) and the owner has built and played maps with the packaged application.
-0.7.6 is the alpha release candidate: a map built from scratch by it was launched in
+0.7.7 is the alpha release for friends' testing; it differs from 0.7.6 only in the
+app's map view (OpenStreetMap's tile policy: its own User-Agent, the credit always
+shown). 0.7.6 was the alpha release candidate: a map built from scratch by it was launched in
 game by the assistant (it starts, its garages and spray bay look as designed), and the
 owner tried a built garage briefly by hand ("the garage works, and looks good"). Not
 yet tried in game by anyone: a respray in a built bay with its new door, the door of

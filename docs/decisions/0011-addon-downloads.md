@@ -26,7 +26,8 @@ How (`saearth.setup.addons`, engine function `download_addon`):
 - The file is kept in the library cache (`<library>/cache/addons/<id>/<sha256>/`) and
   hashed again before every use, so a second work copy or a retry downloads nothing.
 - One replaceable network function (`addons.http_download`), User-Agent
-  `saearth-engine`, nothing else about the user. Tests use hand-made zips with their
+  `saearth-engine` (since 0.7.7 the engine's common `SAndboxEarth/<version>` one),
+  nothing else about the user. Tests use hand-made zips with their
   own pins; the test of the real pins runs only with `SAEARTH_NETWORK_TESTS` set.
 - Installing reads only the expected members (ModLoader: `modloader.asi` and the
   `modloader/` folder; Ultimate ASI Loader: `dinput8.dll`) and writes them into the

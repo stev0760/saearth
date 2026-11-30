@@ -14,7 +14,8 @@ them into the work copy only (``saearth.setup.workcopy``), never into the game f
 
 One replaceable network function (``http_download``); tests pass their own and never
 touch the network unless ``SAEARTH_NETWORK_TESTS`` is set. The client identifies
-itself as ``saearth-engine`` and sends nothing else about the user.
+itself as the engine's other requests do (``saearth.fetch.USER_AGENT``) and sends
+nothing else about the user.
 """
 
 from __future__ import annotations
@@ -30,8 +31,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from saearth.fetch import USER_AGENT
+
 CACHE_SUBDIR = Path("addons")
-_USER_AGENT = "saearth-engine"
+_USER_AGENT = USER_AGENT
 _TIMEOUT_S = 30.0
 _CHUNK = 64 << 10
 

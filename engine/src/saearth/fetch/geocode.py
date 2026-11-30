@@ -8,7 +8,8 @@ Service: the public Nominatim server of the OpenStreetMap Foundation
 - one search per press of the Search button, never as-you-type (no autocomplete);
 - at most one request per second from this engine (a process-wide lock on a
   monotonic clock);
-- a stable client name (``saearth-engine``) and no personal details;
+- a stable client name (``saearth.fetch.USER_AGENT``: the app and its version) and
+  no personal details;
 - every answer cached in the library (``<cache>/geocode/nominatim/``), so the same
   search never goes out twice;
 - the user can switch online search off (the settings' ``place_search_online``).

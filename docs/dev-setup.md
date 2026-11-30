@@ -39,6 +39,11 @@ variables set empty and a test library and settings file, for example:
     SAEARTH_SA_INSTALL= SAEARTH_WORK_COPY= SAEARTH_LIBRARY=local/try/library \
         SAEARTH_SETTINGS=local/try/settings.json python tools/dev.py app web
 
+A scripted run of the UI (Playwright or any other tool that drives the page) sets
+`VITE_BASEMAP=none`: the 2D map's background tiles come live from OpenStreetMap's
+tile server, whose policy forbids scripts that pan or zoom the map (decision 0008,
+addendum). A person using the UI by hand needs nothing.
+
 The same steps are on the command line: `python tools/dev.py engine setup status`
 (and `setup game|workcopy|modloader|asi-loader|plugin|base-archive`, `setup download
 modloader|asi_loader` for the pinned releases of decision 0011), `engine places search

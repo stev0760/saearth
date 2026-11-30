@@ -1,12 +1,13 @@
 //! Desktop shell. Its only jobs here: start the engine as a child process, tell the
-//! UI where it listens, and stop it on exit. All map logic lives in the engine.
+//! UI where it listens, open the window, and stop the engine on exit. All map logic
+//! lives in the engine.
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use tauri::{Manager, RunEvent, State};
+use tauri::{Manager, RunEvent, State, WebviewWindowBuilder};
 
 const TOKEN_ENV: &str = "SAEARTH_RPC_TOKEN";
 const PYTHON_ENV: &str = "SAEARTH_PYTHON";
@@ -135,6 +136,22 @@ pub fn run() {
                 }
             };
             app.manage(Engine { status, child: Mutex::new(child) });
+            // The window is opened here rather than from the config so that it names
+            // the app in its User-Agent: the 2D map shows OpenStreetMap's own tiles,
+            // and their tile usage policy asks every app to identify itself
+            // (docs/decisions/0008-data-sources.md, 2026-11-30). The version is the
+            // app's own, so it follows every release.
+            let window = app
+                .config()
+                .app
+                .windows
+                .first()
+                .cloned()
+                .ok_or("tauri.conf.json defines no window")?;
+            let agent = format!("SAndboxEarth/{}", app.package_info().version);
+            WebviewWindowBuilder::from_config(app.handle(), &window)?
+                .user_agent(&agent)
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![engine_endpoint])

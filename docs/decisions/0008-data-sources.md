@@ -14,7 +14,7 @@ docs/research/data-sources-for-production.md).
 - Overture releases last about 60 days. The user's cache is the durable copy; recipes
   support "use latest"; we archive slices of releases we ship against.
 - The editor basemap is drawn from our own fetched data. Never the public
-  OpenStreetMap tile server.
+  OpenStreetMap tile server. (Replaced on 2026-11-30, see the addendum at the end.)
 - Place search uses a bundled offline gazetteer plus a single lookup on button press.
 - Get a short legal read on the map-data licence before the first public release.
 
@@ -40,3 +40,26 @@ for a 6 x 6 km and a 40 x 40 km box.
 - Until the tag files exist, OSM tags of OSM-derived footprints come from the Overpass
   cache when present.
 
+## Addendum, 2026-11-30: the 2D basemap
+
+The owner's decision: the app keeps OpenStreetMap's own raster tiles
+(`tile.openstreetmap.org`) under its 2D map view; he likes that view, and the app is
+expected to stay niche. This replaces the basemap line above. It is used within the
+tile usage policy as read on 2026-11-30 (https://operations.osmfoundation.org/policies/tiles/,
+no date on the page), which allows live viewing by apps and forbids bulk downloads,
+offline use, pre-emptive fetching and scripted panning:
+
+- The app names itself in its User-Agent, `SAndboxEarth/<version>` (the owner's
+  wording), set on the window in `app/src-tauri/src/lib.rs`. Before 0.7.7 it sent the
+  stock WebView2 one.
+- The credit "(c) OpenStreetMap contributors" is always on the map, bottom right, and
+  links to the copyright page. Before 0.7.7 it folded into a button once the map moved.
+- Only the tiles in view are requested; the browser's own cache keeps them as the
+  server's headers say. Nothing is prefetched, stored for offline use or scanned.
+- Scripted runs of the UI set `VITE_BASEMAP=none`, so no script pans the map over
+  their server.
+
+The policy says access may be blocked without notice if a use degrades the service.
+If that happens, the map's own outline still draws and only the background goes
+blank; the fallback then is a basemap drawn from the map's own data or another
+provider.

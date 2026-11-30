@@ -73,7 +73,9 @@
     created.touchZoomRotate.disableRotation();
     created.addControl(new NavigationControl({ showCompass: false }), "top-right");
     created.addControl(new ScaleControl({ unit: "metric" }), "bottom-left");
-    created.addControl(new AttributionControl({ compact: true }), "bottom-right");
+    // Never folded into a button: the tile server's policy asks for the credit to
+    // be shown on the map at all times (see basemap.ts).
+    created.addControl(new AttributionControl({ compact: false }), "bottom-right");
     created.on("load", () => {
       created.addSource("area", { type: "geojson", data: EMPTY });
       const kind = (name: string): FilterSpecification => ["==", ["get", "kind"], name];
@@ -266,5 +268,19 @@
   }
   .swatch.ring {
     border-top: 2px dashed var(--ring);
+  }
+  /* The map credit in the app's own colors: MapLibre's light box under the app's light
+     text left "contributors" nearly invisible, and the tile server's policy asks for
+     the credit to be shown clearly (see basemap.ts). */
+  .frame :global(.maplibregl-ctrl.maplibregl-ctrl-attrib) {
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    color: var(--text);
+    font-size: 12px;
+    padding: 1px 6px;
+    border-top-left-radius: 6px;
+  }
+  .frame :global(.maplibregl-ctrl-attrib a) {
+    color: var(--text);
+    text-decoration: underline;
   }
 </style>

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SAndbox Earth",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "identifier": "dev.saearth.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "SAndbox Earth",
+        "create": false,
         "width": 1280,
         "height": 800,
         "minWidth": 900,

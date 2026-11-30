@@ -48,7 +48,10 @@ not allowed. The service may be withdrawn or throttled at any time.
 
 - The policy and our research recommend a User-Agent with a contact URL
   (`AppName/version (+project URL)`). The task brief asked for the generic
-  `saearth-engine`. Which one, once there is a public project URL?
+  `saearth-engine`. Which one, once there is a public project URL? Settled by the
+  owner on 2026-11-30: `SAndboxEarth/<version>`, no URL. The engine sends
+  `SAndboxEarth/<version> (saearth engine)` (`saearth.fetch.USER_AGENT`), the app's
+  window `SAndboxEarth/<version>`.
 - A shipped app with many users should not depend on the volunteer-run server
   alone: decision 0008's bundled gazetteer (Overture divisions and places) is still
   to be built; Nominatim would then be the fallback.

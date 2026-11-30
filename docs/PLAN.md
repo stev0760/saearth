@@ -369,14 +369,12 @@ new power lines on that map and they look good.
   stock mod shop doors and signs and which garage types they go with; which cars each
   kind of shop takes. Launched in game by me before it is called working.
 
-- Decided, not built: the basemap under the app's 2D map view. Decision 0008 (owner,
-  2026-11-24) says it is drawn from our own fetched data, never the public
-  OpenStreetMap tile server; the app still shows `tile.openstreetmap.org` tiles
-  (`app/src/lib/basemap.ts`), 0.7.6 included. (I listed this as open on 2026-11-30;
-  that was wrong.) Not the scenic ring: a map pinned to Overture, every map made
-  since 2026-11-29, takes the ring's land cover from ESA WorldCover. To settle with
-  the owner before building: what the wizard shows before a map's data is downloaded,
-  when there is nothing of our own to draw yet.
+- Done in 0.7.7: the basemap under the app's 2D map view. The owner keeps
+  OpenStreetMap's own tiles (2026-11-30, decision 0008 addendum, replacing its
+  2026-11-24 line); the app now follows their tile usage policy: it names itself in
+  its User-Agent (`SAndboxEarth/<version>`) and the credit is always on the map.
+  Not the scenic ring: a map pinned to Overture, every map made since 2026-11-29,
+  takes the ring's land cover from ESA WorldCover.
 
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 

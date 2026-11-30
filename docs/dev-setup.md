@@ -63,7 +63,7 @@ The work copy needs an ASI loader and ModLoader:
       python tools/dev.py workcopy modloader local/tools/modloader/<version>
 
 Optional later: CLEO 5 (https://github.com/cleolibrary/CLEO5/releases) and a limit
-adjuster. Which limit adjuster is an open question; see the handoff.
+adjuster. Which limit adjuster is an open question.
 
 ## 5. Spikes (Windows)
 

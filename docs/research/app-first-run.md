@@ -185,7 +185,7 @@ machine uses Silent's loader); Linux.
    and shipped next to it (today the app finds it only in a source checkout), and an
    installer. Today a user needs Python, Node and the repo.
 3. **Basemap.** The 2D map uses `tile.openstreetmap.org`, which decision 0008 rules
-   out for a shipped app (HANDOFF section 12, item 4: the owner's open question).
+   out for a shipped app (the owner's open question).
 4. ~~Native file and folder dialogs and external links in the desktop shell.~~ Done
    2026-11-26 (see below).
 5. **Overpass for production** (decision 0008): the wizard downloads OpenStreetMap
@@ -214,7 +214,7 @@ machine uses Silent's loader); Linux.
 
 1. Geocoder: confirm decision 0010; and the User-Agent (`saearth-engine` as asked, or
    the policy's preferred name with a contact URL once there is a public URL).
-2. Basemap for the shipped app (HANDOFF 12.4); the wizard depends on it.
+2. Basemap for the shipped app; the wizard depends on it.
 3. ~~ASI loader advice~~ and 4. ~~downloads by the app~~: settled 2026-11-26, see
    decision 0011 and the new questions at the end of the 2026-11-26 section.
 5. Is the work copy's default place (the per-user data folder, often on C:) right, or
@@ -312,7 +312,7 @@ lost and stops.
 MCP gets `rename_map` and not `download_addon` or `delete_map`:
 - `download_addon` installs third-party programs, and the user agrees to that in the
   app after seeing what it is. An agent cannot give that consent for them.
-- `delete_map` throws away hand edits for good. HANDOFF section 10 already lists
+- `delete_map` throws away hand edits for good. The first plan already lists
   "deleting maps" among the things that need confirmation, and MCP has no
   confirmation step.
 - `rename_map` only changes a label and can be undone.
@@ -391,7 +391,7 @@ Not tested:
 1. **Build and install in the app**: plan below.
 2. **A release bundle**: engine as a sidecar executable, the plugin shipped next to it,
    an installer.
-3. **Basemap** for a shipped app (HANDOFF 12.4).
+3. **Basemap** for a shipped app.
 4. **Overpass for production** (decision 0008).
 5. **Progress inside one source** of the data download, so Stop can act inside the
    31 MB elevation tile too. It needs a byte callback in `fetch.dem.http_download` and
@@ -419,7 +419,7 @@ Not tested:
    folder, or keep accepting any loader that is there?
 3. When a newer ModLoader or Ultimate ASI Loader comes out, who updates the pin table,
    and with which check (an in-game run before the pin changes)?
-4. MCP and HANDOFF section 10 disagree. Section 10 says anything touching the work copy
+4. MCP and the first plan disagree. The plan says anything touching the work copy
    needs confirmation. The first-run job exposed `create_work_copy`,
    `install_modloader`, `install_asi_loader`, `install_runtime_plugin` and
    `build_base_archive` on MCP without one. The build plan keeps `install_map` and
@@ -598,8 +598,8 @@ A new package `saearth.build` (not under `generate/`, which stays stages only):
 | `check_build(map_id)` | read-only | What a build would need and what is missing, as setup-style items: data sources not downloaded, Setup not ready (game folder, base archive), catalogue not built. Each item names the function that fixes it. | yes |
 | `build_map(map_id)` | idempotent | Runs phase A and phase B into `<map>/build/`. Progress per stage, weighted by the measured stage times. Stoppable between stages and inside the tile loop, through `ctx.check_cancelled()`. Returns a summary, the findings count by severity, and the manifest's output hash. Never touches the network or the work copy. | yes: it writes only into the library |
 | `get_build_status(map_id)` | read-only | Last build: the manifest, whether it is out of date (recipe, edits or generator version changed since), and its log. | yes |
-| `install_map(map_id)` | | Ports `cmd_spike`: needs a marked work copy with ModLoader and the base archive. Copies `build/out` to `<work copy>/modloader/saearth-map-<id>/`, removes other `saearth-map-*` folders (one active map; the app says so), and puts the two exe-side files in place. Writes an `installed.json` marker in the work copy with the map id and manifest hash. | no: it changes the work copy; HANDOFF section 10 wants confirmation |
-| `launch_game()` | | Starts `gta_sa.exe` from the work copy for a person at the machine, not muted. Refuses when the work copy has no installed map, or when the game is already running. | no: launching needs confirmation (HANDOFF section 10) |
+| `install_map(map_id)` | | Ports `cmd_spike`: needs a marked work copy with ModLoader and the base archive. Copies `build/out` to `<work copy>/modloader/saearth-map-<id>/`, removes other `saearth-map-*` folders (one active map; the app says so), and puts the two exe-side files in place. Writes an `installed.json` marker in the work copy with the map id and manifest hash. | no: it changes the work copy; the first plan wants confirmation |
+| `launch_game()` | | Starts `gta_sa.exe` from the work copy for a person at the machine, not muted. Refuses when the work copy has no installed map, or when the game is already running. | no: launching needs confirmation |
 | `read_runtime_log()` | read-only | `saearth-runtime.log` and the ModLoader log tail after a run, with the faulting address if any. This gives a crash a plain message in the app. | yes |
 
 The unattended launch (`run_unattended.py`) stays a dev tool, but should call the same

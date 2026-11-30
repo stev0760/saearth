@@ -24,7 +24,7 @@ The map must install on a stock San Andreas 1.0 US install the way other mods do
 - Reading reverse-engineered source to understand behaviour is how the research is
   done. Shipping it or building from it is what is excluded.
 
-This settles the question left open in the handoff's section 12, item 2, as far as
+This settles the open question of which limit adjuster to use, as far as
 "may we use a limit adjuster at all". Which one, and for which limits, is still open.
 
 ## Addendum, same day: our own reverse engineering is fine

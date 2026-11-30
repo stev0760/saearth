@@ -50,9 +50,9 @@
 | `rwfury-audit.md` | What does the rwfury library really read and write? | See file; path files now use our own codec |
 | `research-ring-and-shops.md` | Early research for spikes 1 and 3 | Partly superseded by the spikes above |
 
-Not run yet from the handoff's list: the kit-bashed building half of spike 5.
+Not run yet from the first list of spikes: the kit-bashed building half of spike 5.
 
-One write-up per phase 0 spike, with what was tried, what was seen in game, and what it means for the design. See `docs/HANDOFF.md` section 7 for the list.
+One write-up per phase 0 spike, with what was tried, what was seen in game, and what it means for the design.
 
 ## Harness check (2026-11-23)
 

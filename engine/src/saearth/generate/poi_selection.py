@@ -77,7 +77,7 @@ SERVICE_LAYER = "service_spots"
 MIN_SPACING_M = 150.0
 """Own choice: two picks of one service are never closer than this, relaxed or not."""
 ENEX_CAP = 400
-"""Door markers (IPL ``enex``) the game holds (docs/HANDOFF.md section 4)."""
+"""Door markers (IPL ``enex``) the game holds."""
 
 
 @dataclass(frozen=True)

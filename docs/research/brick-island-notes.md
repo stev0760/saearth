@@ -47,7 +47,7 @@ Limits and crashes hit, and the fix (stock VC limits were removed by the engine 
 
 Format transfer to San Andreas (background, verify against rwfury and real files):
 - Transfers conceptually: RenderWare chunk structure (12-byte header, Extension chunks, BinMesh PLG, frame NodeName plugin), COL1 record layout (SA reads COL1; COL2/COL3 add shadow meshes), welding and simplification logic, surface-id tagging, name-length discipline, sector-padded IMG logic.
-- VC-specific, must change: IMG v1 (.dir) versus SA IMG v2 (single file with a header, 32-byte entries); IDE `objs` line (VC has a mesh count field, SA does not); IPL `inst` fields (SA has an interior field and an LOD index, VC has scale); VC stamp `0x1003FFFF` versus SA's `0x1803FFFF` generation; TXD platform (VC code wrote D3D8 natives; SA PC uses D3D9 natives, normally DXT1/DXT5); SA geometry has an extra night vertex colour plugin; SA's binary IPL streaming; SA has no IPL `path` section. The new project already planned `rwfury` for much of this (`docs/HANDOFF.md` section 3), and spike 03 has its own findings.
+- VC-specific, must change: IMG v1 (.dir) versus SA IMG v2 (single file with a header, 32-byte entries); IDE `objs` line (VC has a mesh count field, SA does not); IPL `inst` fields (SA has an interior field and an LOD index, VC has scale); VC stamp `0x1003FFFF` versus SA's `0x1803FFFF` generation; TXD platform (VC code wrote D3D8 natives; SA PC uses D3D9 natives, normally DXT1/DXT5); SA geometry has an extra night vertex colour plugin; SA's binary IPL streaming; SA has no IPL `path` section. The new project already planned `rwfury` for much of this, and spike 03 has its own findings.
 
 ## 3. Paths (the important part)
 
@@ -112,7 +112,7 @@ From `M4-living-island.md` T4.6 and `docs/polish-notes.md`:
 - Not engine-dependent: graph derivation, clean-up, pavement placement and crossing logic. These are pure geometry and port directly.
 
 ### 3.8 San Andreas path format (background, not from the repo)
-SA has no path compiler in the shipped game (`docs/HANDOFF.md` section 4). `nodes0..63.dat` hold a header with counts, then node records (position as int16 in 1/8 m, link base index, area id, node id, path width, flood fill, flags such as vehicle or ped, traffic-light and speed bits), navi-node records (lane and direction data for car links), links (area id and node id), per-link lengths and intersection flags. Verify the layout in `rwfury`. Consequence: what Brick Island expressed as groups, connectors, median and lane counts must be written directly as SA node, navi-node, link, width and flag fields, and the generator must compute flood-fill ids, link lengths and area partitioning, none of which Brick Island ever had to do because the engine did it at load.
+SA has no path compiler in the shipped game. `nodes0..63.dat` hold a header with counts, then node records (position as int16 in 1/8 m, link base index, area id, node id, path width, flood fill, flags such as vehicle or ped, traffic-light and speed bits), navi-node records (lane and direction data for car links), links (area id and node id), per-link lengths and intersection flags. Verify the layout in `rwfury`. Consequence: what Brick Island expressed as groups, connectors, median and lane counts must be written directly as SA node, navi-node, link, width and flag fields, and the generator must compute flood-fill ids, link lengths and area partitioning, none of which Brick Island ever had to do because the engine did it at load.
 
 ## 4. Population and life
 
@@ -132,7 +132,7 @@ SA has no path compiler in the shipped game (`docs/HANDOFF.md` section 4). `node
 - Limits recorded: `SIZE_MAIN_SCRIPT` 225,512, 220 used objects, 120 mission scripts, and VC dispatches only opcode ids below 1500 in `ProcessOneCommand` (a higher id desyncs the thread).
 - Free-roam trap: VC's start menu "R" key loads `data/freeroam_miami.scm`, so forge copies `main.scm` there; a missing file crashes the game.
 - Engine changes for scripting: none to the VM that I can find. The fork instead moved features into the level file (a `BISMODE` line parsed by the fork: `MAP`, `DOOR`, `SAVEPOINT`, `VOICE`, ...) and planned missions as C++ inside the engine (`BIS/missions/README.md`, `CLAUDE.md` "Decisions already made"). Missions are not done.
-- SA contrast: the new project plans generated SCM source compiled with Sanny Builder over a stripped base (`docs/HANDOFF.md` section 3). Brick Island's raw-bytecode writer worked because it needed a tiny script; SA's script model is much larger. Not verified.
+- SA contrast: the new project plans generated SCM source compiled with Sanny Builder over a stripped base. Brick Island's raw-bytecode writer worked because it needed a tiny script; SA's script model is much larger. Not verified.
 
 ## 6. Engine-side changes and what they mean for stock San Andreas
 
@@ -150,7 +150,7 @@ Source: `BIS/engine/README.md` (conventions: new code under `src/bis/`, edits ma
 | Zone names | `ZONENAMES 1`, GXT edits | Zones and names work in the box | Data only (GXT, `info.zon`, `map.zon`) |
 | Population | Ped group overrides, car class masks | Same ideas (`popcycle.dat`, `pedgrp.dat`, `cargrp.dat`) | Data only |
 | Game-mode switches | Night tint of map models, no airliners, ambience off, outfit kept after respawn, sniper hit on heli, police vehicle model, door markers, save points, voices | Mostly not needed; SA night colours come from the second vertex colour set in the DFF | Data (night vertex colours), CLEO or ASI for anything runtime |
-| Water | Sea level moved to the hard-coded 6.0, water-fudge cull zones, waterpro grids | Yes: SA hard-codes sea at Z 0 and seabed -70 (`HANDOFF.md` section 4) | Datum shift in the generator, as planned |
+| Water | Sea level moved to the hard-coded 6.0, water-fudge cull zones, waterpro grids | Yes: SA hard-codes sea at Z 0 and seabed -70 | Datum shift in the generator, as planned |
 | Movable object collision | Sphere cover for toppling lamps | Maybe | Data (`object.dat`, COL spheres) |
 | Dev and test hooks | `BIS_AUTOSTART`, `BIS_SCREENSHOTS`, `BIS_PLAYER_AT`, `BIS_PAD`, `BIS_QUIT_AFTER`, `BIS_CAR_AT`, `BIS_HURT`, `BIS_WANTED`, etc. (`vc-poc-design.md` section 11, `M4`, `M5`) | Yes: the largest gap | Build into the ASI plugin: autostart, scripted teleports and input, timed screenshots, structured log, clean quit, spawn helpers |
 | Vehicles and anims | Anim groups swapped, boats, bikes, fire truck with three axles | Not in scope for a map generator | n/a |
@@ -193,7 +193,7 @@ Licence note. `BIS/COPYING` is the GPL-3.0 text and `BIS/COPYING.LESSER` the LGP
 Next candidates: the radar rasteriser (`radar.py`) adapted to SA's tile grid, the water-tile survey and datum shift (`water.py`), the headless test-hook pattern as ASI plugin features, the zone density and share settings from `scm.py`'s `Traffic`, the GXT round-trip writer (`gxt.py`; VC format, check against SA's GXT versions).
 
 ### Needs a different approach on stock SA (no engine source)
-1. Path compilation. Brick Island relied on the engine's compile step: groups, connectors paired within 1 m, lane offsets from median and lane counts, flood fill, link lengths. On SA the generator must write finished `nodes*.dat` records (node, navi node, link tables, flood-fill ids, areas, flags) and verify them against stock files; spike 4 in `docs/HANDOFF.md` section 7 is the test. The VC compiler quirks Brick Island found (cross-road flag bug, 1 m pairing, 12-slot groups) do not apply, and SA has quirks of its own that nobody here has documented yet.
+1. Path compilation. Brick Island relied on the engine's compile step: groups, connectors paired within 1 m, lane offsets from median and lane counts, flood fill, link lengths. On SA the generator must write finished `nodes*.dat` records (node, navi node, link tables, flood-fill ids, areas, flags) and verify them against stock files; spike 4 is the test. The VC compiler quirks Brick Island found (cross-road flag bug, 1 m pairing, 12-slot groups) do not apply, and SA has quirks of its own that nobody here has documented yet.
 2. Traffic and ped behaviour tuning (spawn distances, lane width, vehicle caps, spawn clearance) were engine constants edited in the fork. On SA they are plugin runtime patches or limit-adjuster options; addresses unknown to me.
 3. Speeds, traffic lights, junction control and one-way logic. Brick Island never authored these (speed field 0, no lights). SA node flags carry speed and traffic-light bits; the generator must design them and place traffic-light objects in the IPL to match nodes. No prior art in this repo.
 4. Limits (models, collision, pools) were raised by editing source. On SA use a limit adjuster, a slim base archive (spike 03) and a budget in the generator.

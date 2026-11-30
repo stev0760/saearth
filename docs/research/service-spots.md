@@ -211,7 +211,7 @@ https://gta.wiki/w/Shopping.dat .
    is written by the engine (`scm/minimal.py`), not compiled from the stock source.
    Either the engine learns to write the streamed-script table and the INTMAN logic, or
    it reuses the user's stock `script.img` with a main.scm whose header matches it, or
-   the plugin starts the stock scripts. This is spike 3 and HANDOFF open question 3.
+   the plugin starts the stock scripts. This is spike 3.
 2. **Names are the contract.** A new entrance must carry the stock enex name (AMMUN1,
    FDBURG, ...) so INTMAN and shopping.dat find it, and the right target interior.
    Several stock names share one interior, so variants map to a fixed menu of shells.

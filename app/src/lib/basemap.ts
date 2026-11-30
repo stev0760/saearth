@@ -1,8 +1,8 @@
 // Basemap for the 2D view.
 //
-// Which provider the released app uses is an open question (docs/HANDOFF.md section
-// 12, item 4). Until it is decided, development uses the public OpenStreetMap raster
-// tiles, which are fine for light dev use but not for a shipped app. Override with:
+// Which provider the released app uses is an open question (docs/PLAN.md). Until it
+// is decided, the app uses the public OpenStreetMap raster tiles, which are fine for
+// light use but are not meant to carry a widely used app. Override with:
 //   VITE_BASEMAP_STYLE_URL=<MapLibre style URL>   use another style
 //   VITE_BASEMAP=none                              no basemap, overlay only
 

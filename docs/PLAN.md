@@ -369,6 +369,12 @@ new power lines on that map and they look good.
   stock mod shop doors and signs and which garage types they go with; which cars each
   kind of shop takes. Launched in game by me before it is called working.
 
+- Open, the owner's to decide: which basemap the released app shows under the 2D map
+  view. It uses the public OpenStreetMap raster tiles (`app/src/lib/basemap.ts`),
+  chosen for development; that server is meant for light use, not to carry a widely
+  used app. Options: a provider with a free tier and a key, a self-hosted or bundled
+  vector basemap, or no basemap (the app's own overlay only).
+
 ## Economy and difficulty: the owner's word after the first results (2026-11-29)
 
 - The aim, in his words: "I'm just trying to make it so the economy works and is fun.

@@ -22,8 +22,7 @@ release workflow (`.github/workflows/release.yml`) has not run yet.
 Last updated: 2026-11-26 (spike 28, the town's frame time, collision face groups,
 crowns and stand-ins; before it spike 27, performance and distance; spike 26 and
 map assembly moved into the engine, see below). This is the page to read first. It says what works, what
-does not, and where the details are. `docs/HANDOFF.md` is the original plan; where the
-two differ, this page and the linked write-ups reflect what was actually found.
+does not, and where the details are.
 
 ## Where things stand
 
@@ -282,8 +281,7 @@ Details and evidence are in the linked documents.
 - **Stock buildings are mostly one-off pieces.** Generated buildings are the main
   route for houses and downtown; stock models suit props, outbuildings and industry.
   (`research/stock-catalog-survey.md`)
-- **pydelatin now ships Windows wheels**, so the fallback the handoff asked about is
-  not needed. (`decisions/0003`)
+- **pydelatin now ships Windows wheels**, so a fallback is not needed. (`decisions/0003`)
 
 ## Known problems
 
@@ -437,7 +435,7 @@ Details and evidence are in the linked documents.
 - 0007: users can add their own models and textures.
 - 0008: data sources for production; Overpass is a development tool only.
 
-Open questions from the handoff that are now settled: whether a limit adjuster may be
+Early open questions that are now settled: whether a limit adjuster may be
 used (yes, when needed); whether Sanny Builder is required for a basic map (no).
 Still open: which limit adjuster and when; how shops get their scripts (`spikes/20`
 answers it technically: our own script plus the user's script.img, with the user's
@@ -723,7 +721,7 @@ the app with defaults; Cork last.
 
 | You want | Read |
 |---|---|
-| The original plan and rules | `docs/HANDOFF.md`, `CLAUDE.md` |
+| The rules | `CLAUDE.md` |
 | How to set up and run | `README.md`, `docs/dev-setup.md`, `plugin/README.md` |
 | What each experiment found | `docs/spikes/` |
 | Engine limits and prior art | `docs/research/prior-art-and-limits.md` |

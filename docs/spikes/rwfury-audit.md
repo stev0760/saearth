@@ -230,7 +230,7 @@ for tex in txd.textures:
     levels, has_alpha = tex.to_rgba()   # RGBA bytes per mip level
 ```
 
-The handoff assumed TXD is read-only, and that is correct. A TXD writer (texture
+TXD was assumed to be read-only, and that is correct. A TXD writer (texture
 native PC, D3D9 DXT1 / DXT5 with mipmaps) and a DXT encoder are ours to write.
 
 ## What the engine writers do with this

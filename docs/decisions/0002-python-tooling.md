@@ -44,7 +44,7 @@ water and building stages were written on NumPy alone and did not need Shapely.
 ## Notes
 
 - MCP SDK v2 renamed `FastMCP` to `mcp.server.mcpserver.MCPServer` and ships a
-  high-level `mcp.Client`. The handoff's reference link points at the v1 docs.
+  high-level `mcp.Client`. Older reference links point at the v1 docs.
 - A lock file is still to do before the first release, so that release builds are
   reproducible down to transitive dependencies.
 

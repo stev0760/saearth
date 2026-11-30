@@ -4,7 +4,7 @@ Date: 2026-11-23. Status: accepted, to be confirmed when terrain work starts.
 
 ## Context
 
-The handoff said `pydelatin` has no Windows wheels and asked for a decision in the
+The first plan said `pydelatin` has no Windows wheels and asked for a decision in the
 first session: build it in CI, or use the `pymartini` fallback from the start.
 
 ## Finding

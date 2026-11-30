@@ -10,7 +10,7 @@ from saearth.library import Recipe, RecipeError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-HANDOFF_SHAPE = {
+BASIC_SHAPE = {
     "name": "Lock Haven, PA",
     "center": [41.1378, -77.4508],
     "core_km": 6,
@@ -28,8 +28,8 @@ GOLDEN_NAMES = {
 }
 
 
-def test_handoff_shape_loads() -> None:
-    recipe = Recipe.from_dict(HANDOFF_SHAPE)
+def test_basic_shape_loads() -> None:
+    recipe = Recipe.from_dict(BASIC_SHAPE)
     assert recipe.name == "Lock Haven, PA"
     assert recipe.center == (41.1378, -77.4508)
     assert recipe.settings == {}
@@ -38,13 +38,13 @@ def test_handoff_shape_loads() -> None:
 
 
 def test_keys_are_not_renamed() -> None:
-    keys = list(Recipe.from_dict(HANDOFF_SHAPE).to_dict())
+    keys = list(Recipe.from_dict(BASIC_SHAPE).to_dict())
     assert keys[:4] == ["name", "center", "core_km", "ring_km"]
     assert set(keys) == {*keys[:4], "settings", "generator_version", "snapshot_id"}
 
 
 def test_save_and_load_round_trip(tmp_path: Path) -> None:
-    recipe = Recipe.from_dict(HANDOFF_SHAPE | {"settings": {"style": "brick"}, "snapshot_id": "ab"})
+    recipe = Recipe.from_dict(BASIC_SHAPE | {"settings": {"style": "brick"}, "snapshot_id": "ab"})
     path = tmp_path / "recipe.json"
     recipe.save(path)
     assert Recipe.load(path) == recipe
@@ -71,11 +71,11 @@ def test_save_and_load_round_trip(tmp_path: Path) -> None:
 )
 def test_invalid_recipes_are_rejected(change: dict[str, Any]) -> None:
     with pytest.raises(RecipeError):
-        Recipe.from_dict(HANDOFF_SHAPE | change)
+        Recipe.from_dict(BASIC_SHAPE | change)
 
 
 def test_ring_can_be_disabled() -> None:
-    assert Recipe.from_dict(HANDOFF_SHAPE | {"ring_km": 0}).ring_km == 0
+    assert Recipe.from_dict(BASIC_SHAPE | {"ring_km": 0}).ring_km == 0
 
 
 def test_load_reports_bad_files(tmp_path: Path) -> None:

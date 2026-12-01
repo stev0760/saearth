@@ -24,6 +24,29 @@ Seen in game: Kiruna and Cochem came out as US towns, with clapboard houses, a "
 LIMIT 50" board and a "YIELD" sign (docs/spikes/49). Murmansk (0.7.9) reads as a US
 town in a northern summer.
 
+### Jinka, seen in game (2026-12-01)
+
+Built with the dev engine at 0.7.9 (generator 17) in a private test library, installed
+in a test copy of the game, and toured unattended and muted: six aerial camera shots
+and twelve places from the build's place list (pictures in `local/shots/jinka-tour/`).
+
+- **It works.** The build took 804 s. The game reached its loaded state with no fault,
+  with traffic and peds on the streets.
+- **The look is a US suburb.** Brick and clapboard houses of two and three floors and a
+  five-floor block by the hospital. Tarmac roads with yellow center lines. Lush green
+  lawns. Tall conifer woods on the hills.
+- **The data is thin, so rules decide almost everything:**
+  - Building heights came from the rule for 100 % of the buildings and from mapped
+    floor counts for none.
+  - 22,408 buildings were kept and 2,095 dropped: 897 crossed the map edge, about
+    1,100 were under the size floors (12 m2, and 20 m2 for small buildings), and
+    about 100 stood on a road. In a town of small houses, the size floors drop
+    houses, not sheds, so a locale needs its own floors.
+  - No railway. Nine name boards, all in Latin script; one name was left out for
+    want of a font.
+- **One small fault, not specific to Jinka:** the place point of a drive-in bay
+  (`pay_n_spray_1`) put the player on the building's roof.
+
 ## The idea: two axes instead of one
 
 - **Biome, from the climate.** The ground, plants, woods, farmland, weather and,
@@ -100,8 +123,8 @@ Each is a new preset file made from stock looks, checked first in offline render
    wooden houses at the edge.
 3. **East African town (Jinka).** One-storey stucco and adobe houses, tin and
    corrugated roofs, compound walls, markets, and many unpaved streets drawn as
-   dirt. Data is thin there: building heights and road surfaces are mostly missing,
-   so the rules carry more of the look.
+   dirt. Data is thin there (see the Jinka section above), so the rules carry the look,
+   and the small-building floors must not drop houses.
 
 ### 3. New biomes: ground, plants, weather
 

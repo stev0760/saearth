@@ -132,9 +132,13 @@ traffic.
 | Andean South America | Colombia, Venezuela, Ecuador, Peru, Bolivia | right | Latin | planned | to pick |
 | Southern Cone and Brazil | Argentina, Chile, Uruguay, Paraguay, Brazil | right (Guyana, Suriname left) | Latin | planned | to pick |
 | South Asia | India, Pakistan, Bangladesh, Sri Lanka, Nepal, Bhutan | left | Devanagari, Arabic (bundled); Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala have no font | planned, needs left-hand and fonts | to pick |
-| East Asia | Japan, Korea, China, Taiwan, Hong Kong | Japan, Hong Kong left; others right | CJK (download, STATUS decision 22); kana and Hangul romanized | planned, needs fonts (Japan: left-hand) | to pick |
+| Japan | Japan | left | CJK (download, STATUS decision 22); kana romanized | planned, needs left-hand and the CJK font | to pick |
+| China | China, Hong Kong, Macau | right (Hong Kong, Macau left) | CJK (download); Han names need pinyin for zone names | planned, needs the CJK font and pinyin | to pick |
+| Korea and Taiwan | South Korea, Taiwan | right | CJK (download); Hangul romanized | planned, needs the CJK font | to pick |
 | Southeast Asia | Thailand, Vietnam, Indonesia, Malaysia, Philippines, Cambodia, Laos, Myanmar, Singapore | Thailand, Indonesia, Malaysia, Singapore left; others right | Thai (bundled), Latin; Khmer, Lao, Myanmar have no font | planned | to pick |
-| Middle East and North Africa | the Maghreb, Egypt, the Levant, the Gulf, Turkey, Iran | right | Arabic, Hebrew (bundled) | planned | to pick |
+| North Africa | Morocco, Algeria, Tunisia, Libya, Egypt | right | Arabic (bundled), Latin | planned | to pick |
+| Arabian Peninsula and the Levant | the Gulf states, Oman, Yemen, Jordan, Syria, Lebanon, Israel, Iraq | right | Arabic, Hebrew (bundled) | planned | to pick |
+| Turkey and Iran | Turkey, Iran | right | Latin (Turkish), Arabic script (Persian, bundled) | planned | to pick |
 | West and central Africa | Nigeria, Ghana, Senegal, Cameroon, Congo and neighbors | right | Latin | planned | to pick |
 | Southern Africa | South Africa, Zimbabwe, Zambia, Mozambique, Botswana, Namibia | left | Latin | planned, needs left-hand | to pick |
 | Oceania | Australia, New Zealand, the Pacific islands | left (most) | Latin | planned, needs left-hand | to pick |
@@ -142,6 +146,72 @@ traffic.
 
 Test places marked "to pick" are the owner's choice. A good one is a town of 5,000 to
 100,000 people with its streets and buildings well mapped.
+
+### Suggested test towns (2026-12-01; the owner picks)
+
+Chosen for variety, so that no kind of place is left untested: every locale and
+climate row, plus coast, harbor, island, river and bridge, steep streets, high
+altitude, a flat grid, a dense old town and a sparse village. Each is a town, not a
+city, so builds stay short. Climate classes are measured with
+`saearth.model.weather.koppen_class`; the data coverage of each is not checked yet.
+
+| Row | Suggested town | Climate | What else it tests |
+|---|---|---|---|
+| US South and Gulf coast | Beaufort, South Carolina | Cfa | tidal marsh and coast, live oaks; the subtropical biome |
+| US Midwest and Plains | Dodge City, Kansas | Cfa | a flat prairie grid, grain elevators, rail |
+| US West Coast, and the dry Mediterranean | San Luis Obispo, California | Csb | dry Csb beside wet Csb Astoria: the land-cover split |
+| US Mountain West | Durango, Colorado | Dfb | a mountain valley, a river, a narrow-gauge railway |
+| Canada | Lunenburg, Nova Scotia | Dfb | a harbor town of painted wooden houses; the open-sea edge |
+| Tropical wet, on well-mapped data | Hilo, Hawaii | Af | the tropical biome apart from any new locale |
+| Tundra | Longyearbyen, Svalbard | ET | no trees, permafrost, a very small town |
+| Mediterranean Europe | Nafplio, Greece (or Ronda, Spain) | Csa | Greek script, a coast and an old town (Ronda: a gorge and its bridge) |
+| Mexico and Central America | Antigua Guatemala | Cwb | a colonial grid under volcanoes |
+| Andean South America | Salento, Colombia (or Cusco, Peru) | Cfb | mountain coffee country (Cusco: 3,400 m, the altitude test) |
+| Southern Cone and Brazil | Ouro Preto, Brazil | Cwb | steep colonial streets, Portuguese names |
+| North Africa | Chefchaouen, Morocco | Csa | a mountain old town, Arabic and French names |
+| Arabian Peninsula and the Levant | Nizwa, Oman | BWh | a desert oasis, a fort, date palms, flat roofs |
+| Turkey and Iran | Mardin, Turkey (or Khiva, Uzbekistan for Central Asia, BWk) | Csa | a stone town stacked on a hillside |
+| West and central Africa | Saint-Louis, Senegal | BWh | an island town, a long bridge, French names |
+| Southern Africa (left-hand) | Graaff-Reinet, South Africa | BSk | a Karoo town; the first left-hand map after Cork |
+| South Asia (left-hand) | Darjeeling, India (or Pushkar, BSh) | Cwb | very steep hills, a railway in the street, Devanagari |
+| Japan (left-hand) | Takayama | Dfa | a mountain old town, rural valleys, rice fields |
+| China | Yangshuo | Cfa | rural karst hills, a river, rice paddies, village houses |
+| Korea and Taiwan | Gyeongju, South Korea | Cfa | traditional houses, burial mounds, Hangul |
+| Southeast Asia | Hoi An, Vietnam | Am | right-hand, Latin script: no blocker; tropical monsoon; a river old town |
+| Oceania (left-hand) | Broken Hill, Australia (or Queenstown, New Zealand) | BWh | an outback mining town (Queenstown: lake and mountains) |
+
+### Asia: what the rural places need
+
+- **Rice paddies and terraces** are a farmland look the tool does not have: flat
+  flooded fields with raised banks, stepped on hillsides. The stock game has no paddy
+  texture, so this needs research (stock field and water looks, or a made texture). It
+  belongs to the Asian locales as a farmland override, since the climate alone does
+  not say where rice grows.
+- **Japan:** left-hand traffic and the CJK font first. Narrow one-lane village roads
+  (step 6), wooden houses with tiled roofs, farmhouses, steep cedar woods (the conifer
+  stands exist), shrines and temples as landmarks. Place names: `name:en` and
+  romanized Japanese names are already read when they are tagged.
+- **China:** right-hand traffic, so no traffic blocker. Signs need the CJK font, and
+  zone names need pinyin, because the game's own font draws only Latin. Han
+  characters are not romanized today, and villages often have no `name:en`, so a
+  pinyin converter is needed (a library, its licence checked first). Buildings: village
+  houses of two to four floors in concrete and brick with tile roofs; paddies,
+  terraces and karst hills. Rural map data must be measured on the test town before
+  relying on it.
+
+### The Middle East: what it needs
+
+It is covered by the North Africa, Arabian Peninsula and Levant, and Turkey and Iran
+rows. None needs left-hand traffic or a new font: Arabic and Hebrew sign text is
+already shaped right to left with HarfBuzz. Zone names need a Latin name (`name:en`
+or a romanization), because the game's font draws only Latin. Its own needs:
+
+- flat-roofed stone and concrete buildings, courtyard houses, walled compounds and
+  rooftop water tanks;
+- minarets and domes as landmarks: no stock model is one, so they would be generated
+  from stock textures like the other buildings;
+- the climate is mostly the arid biome, which exists, and the Mediterranean on the
+  coasts.
 
 ## How the base game did it (owner, 2026-12-01)
 

@@ -427,7 +427,8 @@ update a tracker row whenever its work lands.
 - Order: country lookup and locale plumbing; the locale presets in that order, with
   the left-hand traffic test and the new biomes beside them; fonts for the missing
   scripts; narrow streets; snow.
-- Waiting on the owner: test places for the rows marked "to pick".
+- Waiting on the owner: test places for the rows marked "to pick"; a suggested town
+  for each, chosen for variety, is in the plan (2026-12-01).
 
 ## Decisions waiting on the owner (2026-11-28)
 

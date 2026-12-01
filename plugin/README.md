@@ -279,7 +279,10 @@ player is not frozen):
                                     every 0.25 s the position, ground, roll, pitch,
                                     vertical speed and wheels touching the ground; picture
                                     at the end. Ends on arrival or after twice the time
-                                    the route needs plus 8 s
+                                    the route needs plus 8 s. A collision cannot slow the
+                                    car, so keep the route in its lane and clear of walls:
+                                    driven into oncoming traffic or a parapet it is
+                                    crushed and blows up (docs/spikes/81)
     ahead <name> <x> <y> <z|ground|ground+N> <heading>
                                     teleport there facing heading (in the vehicle, if the
                                     player is in one), then do what the ahead key (F9) does

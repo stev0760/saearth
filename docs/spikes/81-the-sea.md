@@ -98,6 +98,26 @@ changed. Rebuilt and seen in game (`local/shots/bridge-081b`): both blocks gone 
 buildings dropped, 2 more than before, both with this reason), the bridge clear across
 the water, the view from its deck open to the town.
 
+### Is the bridge still usable?
+
+The owner asked after the blocks were gone. Driven in game on the dev library's build
+(generator 20), muted (`local/shots/bridge-drive4`): a car put on the deck just past the
+spiral ramp drove the right-hand lane 2.7 km over the water to the map's north edge
+at 12 m/s and arrived, four wheels down from 300 m on, health 100. The deck is flat at
+about game Z 9.7. The real bridge climbs to its high span over the shipping channel
+(about 60 m) inside a steel truss; the map's bridge is flat and has no truss: a gap to
+close later (the bridge structure's mapped height is one source for it).
+
+Three first tries ended with the car blown up, all the test tool's doing, not the
+map's. The runner's `drive` sets the car's speed every frame, so a collision cannot slow
+it:
+- a route on the road's centre line met oncoming traffic head on (twice);
+- a route offset into the lane rammed the spiral ramp's parapet.
+
+The traffic paths there were checked: no vehicle link steps between the street under the
+ramp (Z 5.5) and the ramp (Z 12.5). The plugin's README now warns about this. The spiral
+ramp itself is still to be driven, by hand or with a gentler test.
+
 ## Tested
 
 - **Unit tests** (`test_sea.py`, synthetic, offline):

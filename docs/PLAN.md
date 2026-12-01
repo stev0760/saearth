@@ -471,6 +471,12 @@ Found 2026-12-01 on Astoria (my tour, not yet looked into; pictures in
   (spike 81) the two beside the bridge stand in the water: they are among the 35
   buildings the build finds in the water, so they go with the buildings-in-the-sea
   stage.
+  Found 2026-12-01 in the data: they are two buildings Overture classes
+  `bridge_structure`, 61 m tall, at (-1449, 458) and (-1574, 812) by the bridge's south
+  end (most likely the truss over the main span, mapped as a building with its height).
+  The build extrudes them as solid 61 m blocks. Rule to add (with the buildings in the
+  sea): a building mapped as a bridge structure is not drawn as a solid building where a
+  road or rail bridge runs through it; the bridge is drawn from the road.
 
 Waiting to be finished (work done, not yet in his game):
 

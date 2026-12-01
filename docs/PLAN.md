@@ -455,6 +455,15 @@ Spray bay (F7 places, `pay_n_spray_1` on Jinka) puts the player on the building'
 not in front of the bay door. A general rule for every map: the place point of a bay is
 its apron.
 
+Found 2026-12-01 on Astoria (my tour, not yet looked into; pictures in
+`local/shots/astoria-tour/`):
+- The Columbia estuary is drawn as flat land: the build found no sea ("sea sides none")
+  and field covers 65 % of the ground, so the long bridge crosses grass. Coasts and
+  open sea are not handled yet (STATUS deferred item 10, which waited for a coastal test
+  place; Astoria and Lunenburg are now in `docs/test-places.md`).
+- Two tall towers stand beside the long bridge, and a high-rise stands in line with
+  the road at its end. Not explained yet; Astoria has no high-rises.
+
 Waiting to be finished (work done, not yet in his game):
 
 - Install the plugin built on 2026-11-28 (`plugin/build`, commit 2db0804: no "This map

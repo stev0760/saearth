@@ -309,7 +309,24 @@ Haven byte for byte unchanged unless the task is meant to change it.
 | BL-17 | Garage and service bay looks per locale | a bay no longer reads as a safe-house garage | BL-2 | Lock Haven |
 | BL-18 | Snow: study the existing winter mods (licences, how), then a per-map winter switch | a written study; then a winter map seen in game | none | a D or E climate town |
 
-Suggested order: BL-1, BL-2, BL-5 (running), then BL-6, since Astoria is the active test
+**BL-1: where the codes come from (measured 2026-12-01, a choice for the owner).**
+Overture's division areas (`divisions/division_area`) carry `country` and `region`
+(ISO 3166-1 and 3166-2) on every row: Astoria's locality row is `US`, `US-OR`, and
+Clatsop County and Oregon carry the same. Read for a box of about 200 m round Astoria's
+centre they cost a 64.6 MB download (19 MB cached), because every area whose bounding
+box meets the box comes along: the outlines of the United States (3 MB), Canada
+(4.5 MB) and Russia (4.9 MB, whose box wraps the globe). Choices:
+- (a) those rows, with a point-in-outline test on the region and locality rows: exact
+  (Astoria lies on the Oregon-Washington border river), about 65 MB more per map;
+- (b) Overture's division points (`divisions/division`, small rows) and the nearest
+  locality's codes: light, wrong near a border;
+- (c) a bundled boundary table (for example Natural Earth's first-level divisions,
+  public domain), read offline: no download per map, a new bundled file.
+
+Driving side needs no download either way: a short list of left-hand countries in
+`data/locales/locales.txt`. Suggestion: (a) now, (c) when a release needs it smaller.
+
+Suggested order: BL-1, BL-2, BL-5 (done), then BL-6, since Astoria is the active test
 town and the owner asked for it; the agreed order (decision 4) put the European town
 first, so whether BL-6 goes before BL-7 is the owner's call. BL-9 and BL-11 can run
 beside the presets.

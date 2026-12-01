@@ -515,6 +515,9 @@ The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:
 - The elevation data's licence note, before a public release.
 - Biomes and locales: whether the Pacific Northwest preset (BL-6) comes before the
   European town (BL-7), which the agreed order put first.
+- Biomes and locales, BL-1: where the country and region codes come from (Overture's
+  division areas, about 65 MB more per map; their points, wrong near borders; or a
+  bundled boundary table). Measured options in `docs/research/biomes-and-locales.md`.
 
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 

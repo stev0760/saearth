@@ -143,6 +143,61 @@ traffic.
 Test places marked "to pick" are the owner's choice. A good one is a town of 5,000 to
 100,000 people with its streets and buildings well mapped.
 
+## How the base game did it (owner, 2026-12-01)
+
+San Andreas's map artists gave each region its own character by hand, within the same
+limits we have: one engine, a small texture budget, stock peds and cars. We are trying
+to do the same thing by rule, so their work is the reference for every locale and
+biome. Study it before a preset is written, and borrow its palettes where they fit.
+
+**The regions as built.** This table is from the game as played, not yet surveyed.
+The survey below is to confirm it.
+
+| Region | Its look | What it can teach |
+|---|---|---|
+| Los Santos | stucco, flat roofs, Spanish-style houses, palms, wide boulevards, smog | Mediterranean, Latin America, US South and West Coast |
+| San Fierro | steep streets, painted wooden row houses, brick downtown, fog | US West Coast, European rows |
+| Las Venturas | the strip, motels, chapels, desert stucco | US south-west cities |
+| Red County | farmland, wood-sided houses, barns, small brick main streets | US north-east and Midwest (our `ne-us-small-town`) |
+| Flint County, Mount Chiliad | woods, logging, mountain roads | temperate and boreal woods |
+| Bone County | desert, trailers, adobe villages, Joshua trees | arid (our `sw-us-desert-town`), East Africa |
+| Tierra Robada | Spanish mission towns, coastal desert | Mexico, Central America, Mediterranean |
+
+**How they did it, read from the data** (`docs/research/stock-catalog-survey.md`,
+`stock-world-dressing.md`, `zones-and-names.md`, docs/spikes/32):
+
+- **Each city has its own models and textures.** The model files come in four
+  region folders: la, sf, vegas and country (484, 386, 323 and 377 buildings). They
+  are mostly unique chunks placed once: only 165 of 1,190 whole buildings are placed
+  more than once.
+- **Some things are shared by every region:** trees, bushes and much of the street
+  furniture are in the `generic` folder (149 of the 171 trees).
+- **The weather follows the region.** Boxes fixed in the exe give LA, SF, Vegas,
+  the desert and the rest their own weather lists: LA smog, SF fog, desert
+  sandstorms.
+- **The light can change locally.** Eight timecycle boxes (`tcyc`) shift the sky,
+  far clip and color grade in small areas.
+- **The people and cars follow the zone.** The zone's population type
+  (`popcycle.dat`) and its level (`map.zon`) choose who walks and drives there.
+  Each ped group has three city variants (`pedgrp.dat`), and the level also
+  chooses the police.
+- **The ground grows its own plants.** Each surface type scatters its own stock
+  plants and grass (desert plants on sand, field plants on crop rows).
+
+**What we take from it:**
+- One consistent palette per locale: walls, roofs, ground and road textures that
+  belong together, as each stock city has.
+- A few landmark buildings per town on top of the rules.
+- Weather and light per biome, as the stock weather regions do.
+- Optionally, a stock population per locale: which city's ped variants and police
+  a map gets. That is a gameplay-tone choice, so it is the owner's.
+
+**Survey to do first (step 2, before the European preset):** for each stock region,
+list the wall, roof, window, ground and road textures it uses and on what kinds of
+building. Write it as a palette per region in `docs/research/`, then name the stock
+palette each locale borrows from. The catalog already tags every stock model with
+its region (`catalog/build.py`), so this is mostly reading.
+
 ## What exists to build on
 
 - **Biomes:** `temperate` (the default for every class no biome names) and `arid` (BW
@@ -196,6 +251,9 @@ and seen in game, and its row above says so.
   country and locale in the log.
 
 ### 2. Locale presets, in the agreed order
+
+First the survey of the stock regions' palettes (see "How the base game did it"), so
+each locale starts from the stock region it resembles.
 
 Each is a new preset file made from stock looks, checked first in offline renders
 (as in spike 65), then in game. Every locale sets the same list:

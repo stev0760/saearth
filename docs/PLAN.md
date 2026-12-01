@@ -419,6 +419,9 @@ update a tracker row whenever its work lands.
   only for now, snow later after studying the existing winter mods; a research test
   for left-hand traffic; the European town first, then Nordic and post-Soviet, then
   East African; Asia (East, Southeast, South) and Latin America added.
+- Reference: how the base game's map artists styled each region by hand (Los Santos,
+  San Fierro, Las Venturas, the counties); the plan has a section on it, and a survey
+  of each stock region's palette comes before the first preset.
 - Order: country lookup and locale plumbing; the locale presets in that order, with
   the left-hand traffic test and the new biomes beside them; fonts for the missing
   scripts; narrow streets; snow.

@@ -325,6 +325,11 @@ new power lines on that map and they look good.
   whole inside. Checked by tests and an offline drawing, NOT in game.
 - Open: the game froze on the owner's 33rd fast F7 jump (no fault address). Not
   reproduced, cause not known.
+  2026-12-01 (docs/spikes/80): a freeze of the same kind (a hang, no fault address)
+  was reproduced on Astoria and fixed: a stock canopy model defined twice, so the game
+  retried loading it forever. Generator 18 defines each model once and refuses a map
+  that defines one twice. Whether the F7 freeze had this cause is not known; that map's
+  current build has no model defined twice.
 
 - 0.7.5: the owner's 0.7.4 build crashed the game on launch. My mistake: the new
   door models were placed by their stock ids, which a map does not define. Fixed (the

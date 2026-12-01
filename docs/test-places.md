@@ -34,7 +34,7 @@ Rules that still hold:
 | Bellefonte, PA | 40.912, -77.777 | Dfa | US north-east | a hilly small town | played |
 | Rural Test | (outside the repo) | Dfa | US north-east; farmland | farmland, fields, fences | played |
 | Socorro, NM | 34.058, -106.878 | BSk | US south-west; arid | the desert biome and desert town | seen in game (spikes 64, 66) |
-| Astoria, OR | 46.188, -123.831 | Csb | US West Coast | a wet Csb coast, hills, a river mouth, a long bridge | in the dev library; its build never finished |
+| Astoria, OR | 46.188, -123.831 | Csb | US West Coast | a wet Csb coast, hills, a river mouth, a long bridge | built (generator 18) and seen in game, 2026-12-01; found the freeze of spike 80 |
 | Cochem, Germany | 50.148, 7.166 | Cfb | Western and central Europe | a river valley, narrow streets, a built waterfront | played |
 | Kiruna, Sweden | 67.850, 20.306 | Dfc | Nordic and Baltic; boreal | a northern mining town | played |
 | Murmansk, Russia | 68.965, 33.069 | Dfc | Post-Soviet; boreal | a large port city, Cyrillic names | built (0.7.9); looked at briefly |

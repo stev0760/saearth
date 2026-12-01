@@ -3,6 +3,16 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+- Fixed: the game could freeze for good (no crash, no error) when the player came
+  near a fuel station whose stock canopy model was also used as a stand-in elsewhere
+  on the map. The map defined the model twice under two ids; the game could load a
+  file for only one of them and retried the other forever. Each model is now defined
+  once, and the build refuses to write a map that defines a model twice. Maps built
+  before this may be affected: build them again (seen on Astoria, York and one other
+  test map).
+
 ## 0.7.9 (2026-11-30)
 
 - Fixed: a Pay 'n' Spray could stand up to a metre above the ground in front of its

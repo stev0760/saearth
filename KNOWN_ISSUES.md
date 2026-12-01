@@ -25,6 +25,11 @@ Please do not attach game files or a built map. They contain material from the g
 
 ## In the game
 
+- **The game can freeze for good near some fuel stations** (0.7.9 and earlier; fixed
+  for the next version). The picture stops and the game stops answering, with no crash
+  message. It happens on a map whose stock fuel-station canopy is also used elsewhere on
+  the map. Until the next version: avoid that fuel station. With the next version, build
+  the map again.
 - **A "Respect - Lost" help box shows at the start of every new game** on a map with
   gangs switched on. It can cover the first opening box.
 - **Missions are easy.** Defend missions end after few waves and race time limits are

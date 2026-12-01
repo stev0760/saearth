@@ -19,9 +19,11 @@ order, so the same build allocates the same ids.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 MAX_ID = 19999
 RESERVED_BELOW = 615
@@ -48,6 +50,101 @@ def ide_ids(text: str) -> set[int]:
         first = line.split(",", 1)[0].strip()
         if first.isdigit():
             out.add(int(first))
+    return out
+
+
+def ide_definitions(text: str) -> list[tuple[int, str]]:
+    """(id, model name in lower case) of every definition in the same sections as
+    ``ide_ids``, in file order."""
+    out: list[tuple[int, str]] = []
+    section = ""
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        low = line.lower()
+        if low in ("objs", "tobj", "anim", "weap", "cars", "peds", "hier", "txdp", "2dfx", "path"):
+            section = low
+            continue
+        if low == "end":
+            section = ""
+            continue
+        if section in ("", "txdp", "2dfx", "path"):
+            continue
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 2 and parts[0].isdigit():
+            out.append((int(parts[0]), parts[1].lower()))
+    return out
+
+
+class DefinedTwice(ValueError):
+    """Two stages copied the same stock model with different definitions."""
+
+
+def merge_definitions(
+    lines: Sequence[str], groups: Sequence[Sequence[Any]]
+) -> tuple[list[str], list[list[Any]], list[str]]:
+    """One definition per model name among the ``objs`` lines the build's stages add for
+    the stock models they copy (stand-ins, fuel canopies, spray sets): a later line for
+    a name already defined is dropped, and the placements in ``groups`` (objects with
+    ``id`` and ``model``) take the first line's id. The game binds a model's file to one
+    id per name, so a second id for the same name has no file, and streaming it retries
+    the read forever: the game freezes (docs/spikes/80). Raises ``DefinedTwice`` when
+    the two lines differ in more than the id. Returns (lines, groups, merged names)."""
+    first: dict[str, tuple[int, str]] = {}
+    remap: dict[str, int] = {}
+    kept: list[str] = []
+    for line in lines:
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 2 or not parts[0].isdigit():
+            kept.append(line)
+            continue
+        name, rest = parts[1].lower(), ", ".join(parts[2:]).lower()
+        if name not in first:
+            first[name] = (int(parts[0]), rest)
+            kept.append(line)
+            continue
+        first_id, first_rest = first[name]
+        if rest != first_rest:
+            raise DefinedTwice(
+                f"the model {parts[1]} is copied twice with different definitions: "
+                f"id {first_id} ({first_rest}) and id {parts[0]} ({rest})"
+            )
+        if int(parts[0]) != first_id:
+            remap[name] = first_id
+    if not remap:
+        return kept, [list(g) for g in groups], []
+    out_groups = [
+        [
+            dataclasses.replace(p, id=remap[p.model.lower()]) if p.model.lower() in remap else p
+            for p in g
+        ]
+        for g in groups
+    ]
+    return kept, out_groups, sorted(remap)
+
+
+def defined_twice(texts: Sequence[tuple[str, str, bool]]) -> list[str]:
+    """What the game would get wrong in the IDE files a map loads, as plain lines:
+    ``texts`` is (file name, file text, the map's own) for every IDE file of
+    ``default.dat`` and the map's ``gta.dat``. A model name with more than one id, or an
+    id with more than one name, is reported when one of the definitions is the map's
+    own; repeats inside the stock files alone (the clothing slots of ``default.ide``)
+    are the game's and are left alone. The game binds a model file to one id per name:
+    a name with two ids freezes it when the other id streams (docs/spikes/80)."""
+    names: dict[str, list[tuple[int, str, bool]]] = {}
+    by_id: dict[int, list[tuple[str, str, bool]]] = {}
+    for fname, text, own in texts:
+        for mid, name in ide_definitions(text):
+            names.setdefault(name, []).append((mid, fname, own))
+            by_id.setdefault(mid, []).append((name, fname, own))
+    out = []
+    for name, defs in sorted(names.items()):
+        if len({d[0] for d in defs}) > 1 and any(d[2] for d in defs):
+            out.append(f"{name}: " + ", ".join(f"id {d[0]} in {d[1]}" for d in defs))
+    for mid, uses in sorted(by_id.items()):
+        if len({u[0] for u in uses}) > 1 and any(u[2] for u in uses):
+            out.append(f"id {mid}: " + ", ".join(f"{u[0]} in {u[1]}" for u in uses))
     return out
 
 

@@ -2281,6 +2281,16 @@ def _world(
             spray_rule,
         )
         ide_lines += spray_ide
+    # One id per stock model name: two stages that copy the same stock model (a fuel
+    # canopy that is also a stand-in) share the first one's definition, or the game
+    # freezes streaming the second id, which has no file (docs/spikes/80).
+    ide_lines, (standin_insts, fuel_insts, spray_insts), merged_models = gids.merge_definitions(
+        ide_lines, (standin_insts, fuel_insts, spray_insts)
+    )
+    if merged_models:
+        log.note(
+            "stock models copied by two stages share one definition: " + ", ".join(merged_models)
+        )
     ide_lines.append("end")
     if sign_plan is not None and sign_parts and tex is not None:
         # Each tile with name signs has its own dictionary (the atlas) whose parent is
@@ -3095,6 +3105,11 @@ def _finish(  # type: ignore[no-untyped-def]
             "the map places models that no loaded IDE defines: "
             + ", ".join(f"{name} (id {mid}) in {where}" for where, mid, name in undefined[:8])
         )
+    # Nor may a model name have two ids (or an id two names): the game streams the id
+    # that has no file forever and freezes (docs/spikes/80).
+    twice = definitions_twice(text, out, Path(install), maps)
+    if twice:
+        raise ValueError("the map defines models twice: " + "; ".join(twice[:8]))
     if water is not None:
         # The game reads data/water.dat; ModLoader takes this one in place of the stock
         # file, so stock water (ocean pieces, inland lakes) is gone with it.
@@ -3647,6 +3662,21 @@ def map_requirements(records) -> dict[str, Any]:  # type: ignore[no-untyped-def]
             "raised_pool": RAISED_NODES,
         }
     }
+
+
+def definitions_twice(dat_text: str, out: Path, install: Path, maps: Path) -> list[str]:
+    """Model names with two ids, or ids with two names, among the IDE files of
+    ``default.dat`` and this ``gta.dat`` where one definition is the map's own
+    (``ids.defined_twice``)."""
+    default_ides = gids.ide_paths((install / "data" / "default.dat").read_text(encoding="latin-1"))
+    own_dir = Path(maps).resolve()
+    texts = []
+    for rel in default_ides + gids.ide_paths(dat_text):
+        found = gids.find_file(out, rel) or gids.find_file(install, rel)
+        if found is not None:
+            own = found.resolve().parent == own_dir
+            texts.append((found.name, found.read_text(encoding="latin-1"), own))
+    return gids.defined_twice(texts)
 
 
 def undefined_placements(  # type: ignore[no-untyped-def]

@@ -10,7 +10,8 @@ that cannot break, fast and durable builds, Overture downloads, the economy and 
 story structure, safe houses, fuel stations, power lines; 77 covers 0.7.2 to 0.7.6:
 garage doors, built garages and Pay 'n' Spray bays; 78 the certificate check of 0.7.8;
 79 a Pay 'n' Spray standing a metre above its forecourt, and the assistant connection's
-errors and answer sizes).
+errors and answer sizes; 80 the game freezing near a fuel station whose canopy model was
+defined twice, fixed in generator 18, not yet released).
 
 State on 2026-11-30: the tool is packaged as a Windows application (a folder with an exe,
 no installer) and the owner has built and played maps with the packaged application.

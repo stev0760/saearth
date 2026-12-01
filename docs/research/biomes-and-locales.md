@@ -294,7 +294,7 @@ Haven byte for byte unchanged unless the task is meant to change it.
 | BL-2 | Locale table: `data/locales/locales.txt` (locale lines keyed by country or region codes, a preset per biome); the preset chosen by recipe, then locale, then default; the biome's preset only a fallback | every built map picks the preset it picks today (the locale table starts with the two US presets); Lock Haven and Socorro unchanged | BL-1 | Lock Haven, Socorro |
 | BL-3 | The app shows the map's biome and locale and lets the user change them (recipe settings `biome`, `locale`) | changed in the app, the next build uses it | BL-2 | any |
 | BL-4 | A map in a left-hand country says before its build that traffic drives on the right | the notice shows for Cork, not for Lock Haven | BL-1 | Cork |
-| BL-5 | Survey of each stock region's palette (walls, roofs, windows, ground, roads), and which stock region each locale borrows from | `docs/research/stock-region-palettes.md` | none | none |
+| BL-5 | Survey of each stock region's palette (walls, roofs, windows, ground, roads), and which stock region each locale borrows from | `docs/research/stock-region-palettes.md` (done 2026-12-01) | none | none |
 | BL-6 | US West Coast and Pacific Northwest preset, from San Fierro's palette and the conifer country (see above) | Astoria reads as a Pacific Northwest town in renders and in game | BL-2, BL-5 | Astoria, then San Luis Obispo |
 | BL-7 | Western and central European town preset | Cochem reads as a Moselle town | BL-2, BL-5 | Cochem |
 | BL-8 | Nordic and post-Soviet presets | Kiruna and Murmansk read as their own towns | BL-2, BL-5 | Kiruna, Murmansk |

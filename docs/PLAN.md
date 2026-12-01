@@ -442,7 +442,9 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - [ ] BL-2 locale table and preset choice
 - [ ] BL-3 biome and locale in the app
 - [ ] BL-4 left-hand notice
-- [ ] BL-5 stock region palette survey (in work, 2026-12-01)
+- [x] BL-5 stock region palette survey: `docs/research/stock-region-palettes.md`
+      (2026-12-01; read from the catalog, no texture viewed yet: each candidate look
+      needs a contact sheet before a preset uses it)
 - [ ] BL-6 US West Coast and Pacific Northwest preset from San Fierro's palette (owner,
       2026-12-01: the Pacific Northwest must not look like the north-east; Astoria)
 - [ ] BL-7 European town preset (Cochem)

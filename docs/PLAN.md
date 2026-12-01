@@ -408,14 +408,21 @@ new power lines on that map and they look good.
   shared with dealing missions; errands paying a full mission's reward; when the next
   contact opens; the stock words in the pause map's legend.
 
-## Biomes and locales (plan for the owner, 2026-12-01)
+## Biomes and locales (plan approved by the owner, 2026-12-01)
 
-The largest piece of world generation not done yet. Today the climate class alone
-picks both the nature and the town, so nearly every place outside the US south-west
-becomes a north-eastern US town. The plan splits it in two: a biome from the climate
-(ground, plants, weather) and a locale from the country (buildings, signs, units,
-driving side). Steps, test places and four questions for the owner are in
-`docs/research/biomes-and-locales.md`. Nothing is built until he answers.
+The largest piece of world generation not done yet, and the aim is complete coverage
+of the world over time. The plan, the owner's decisions and the two coverage trackers
+(every climate class, every country) are in `docs/research/biomes-and-locales.md`;
+update a tracker row whenever its work lands.
+
+- Decided: the country picks buildings and signs, the climate picks the nature; summer
+  only for now, snow later after studying the existing winter mods; a research test
+  for left-hand traffic; the European town first, then Nordic and post-Soviet, then
+  East African; Asia (East, Southeast, South) and Latin America added.
+- Order: country lookup and locale plumbing; the locale presets in that order, with
+  the left-hand traffic test and the new biomes beside them; fonts for the missing
+  scripts; narrow streets; snow.
+- Waiting on the owner: test places for the rows marked "to pick".
 
 ## Decisions waiting on the owner (2026-11-28)
 
@@ -425,7 +432,8 @@ driving side). Steps, test places and four questions for the owner are in
   outside version control in `local/`: delete it or keep it. It must never be pushed.
 - Whether small changes that do not move the script should keep the saves (queue below).
 - The elevation data's licence note, before a public release.
-- Biomes and locales: the four questions in `docs/research/biomes-and-locales.md`.
+- Biomes and locales: test places for the rows marked "to pick" in
+  `docs/research/biomes-and-locales.md`.
 
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 
@@ -1235,6 +1243,7 @@ Tool
 |---|---|
 | World generation, temperate towns | Works on six maps, played by the owner |
 | Desert biome and building style | First version, seen in game on one town |
+| Biomes and locales for the whole world | Plan approved; trackers in `docs/research/biomes-and-locales.md` |
 | Farmland | Fields, hedges, barns, stock ranch fences with stock behaviour |
 | Side jobs | Four proven in game on Lock Haven, off by default |
 | Missions as data | Two sample missions proven in game |

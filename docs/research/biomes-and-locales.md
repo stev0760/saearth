@@ -1,6 +1,9 @@
-# Biomes and locales: the plan
+# Biomes and locales: the plan and the coverage tracker
 
-Date: 2026-12-01. Status: a plan for the owner to approve. Nothing here is built.
+Date: 2026-12-01. Status: the owner approved the plan on 2026-12-01 (his answers are in
+"Decided"). Nothing is built yet. The two coverage tables below track the work: update a
+row's status when its work lands, so this file always shows how much of the world the
+tool covers.
 
 ## The problem
 
@@ -47,22 +50,85 @@ and twelve places from the build's place list (pictures in `local/shots/jinka-to
 - **One small fault, not specific to Jinka:** the place point of a drive-in bay
   (`pay_n_spray_1`) put the player on the building's roof.
 
-## The idea: two axes instead of one
+## Decided (owner, 2026-12-01)
+
+1. **The country picks the buildings and signs; the climate picks the nature.** Inside
+   one country the biome may still refine the style. For example, the US stays
+   north-eastern in a temperate climate and becomes the desert town in an arid one.
+2. **Summer only for now; snow later.** The owner wants snow eventually. First study
+   the existing San Andreas winter and snow mods to learn how they do it (textures,
+   ground, falling snow, lighting). Nothing is taken from them without checking its
+   licence, and nothing is used directly.
+3. **Left-hand traffic gets a research test first** (on Cork).
+4. **Locale order:** the European town first, then Nordic and post-Soviet, then East
+   African. Asia (East, Southeast and South Asia) and Latin America (Mexico, Central
+   and South America) are added to the plan. The aim is complete coverage of the
+   world over time.
+
+## The idea: two axes
 
 - **Biome, from the climate.** The ground, plants, woods, farmland, weather and,
-  later, the light. This exists (`data/biomes/biomes.txt`).
+  later, the light and the snow. This exists (`data/biomes/biomes.txt`).
 - **Locale, from the country.** The building preset, road signs and their units,
-  driving side, street widths, road-marking colors (once markings exist) and how
-  place names are written. This is new.
+  driving side, street widths, the smallest building kept, road-marking colors (once
+  markings exist) and how place names are written. This is new.
 
-Murmansk and Kiruna share a climate and need different towns. Lock Haven and Murmansk
-have different climates and get the same town today. Both axes are data files keyed
-by climate class and by country code, never by a place name. A recipe can override
-either one, as it already can name a `"biome"` or a `"building_preset"`.
+Both are data files keyed by climate class and by country code, never by a place
+name. A recipe can override either one, as it already can name a `"biome"` or a
+`"building_preset"`. A locale line may name a preset per biome (the US case above).
 
 What does not change (GTA first): stock art only, stock peds and cars, the stock
 parody brands, English story text, stock gameplay. A locale changes how generated
-buildings and signs look, not how the game plays.
+buildings, streets and signs look, not how the game plays.
+
+## Coverage tracker: biomes (every climate class)
+
+Status words: **exists**, **in work**, **planned**, **later**, **not planned**.
+
+| Climate classes | What they are | Biome | Status | Test place |
+|---|---|---|---|---|
+| BWh, BWk, BSh, BSk | hot and cold deserts, steppes | arid | exists, seen in game | Socorro |
+| Cfb, Cfc, Cwb, Cwc | oceanic, subtropical highland | temperate | exists | Cochem |
+| Dfa, Dfb, Dwa, Dwb, Dsa, Dsb | continental | temperate | exists, seen in game | Lock Haven |
+| Af, Am | rainforest, monsoon | tropical wet | planned | to pick |
+| Aw, As | savanna | tropical savanna | planned | Jinka |
+| Dfc, Dfd, Dwc, Dwd, Dsc, Dsd | subarctic | boreal | planned | Murmansk, Kiruna |
+| Csa, Csb, Csc | Mediterranean (wet Csb coasts split off by land cover) | mediterranean | planned | to pick |
+| Cfa, Cwa | humid subtropical | subtropical (temperate until then) | later | to pick |
+| ET | tundra | tundra | later | to pick |
+| EF | ice cap | none (no towns) | not planned | none |
+| winter in C, D and E | snow on the ground and roofs | a winter switch per map | later (decision 2) | to pick |
+
+## Coverage tracker: locales (every country)
+
+The country comes from the map data. Driving side and the scripts are listed so the
+blockers are visible. Driving side comes from the map data (Overture
+`norms.driving_side`); the column below only shows which locales need left-hand
+traffic.
+
+| Locale | Covers | Driving | Scripts | Status | Test place |
+|---|---|---|---|---|---|
+| North America | US, Canada | right | Latin | exists (`ne-us-small-town`; `sw-us-desert-town` when arid) | Lock Haven, Socorro |
+| Western and central Europe | Germany, France, Benelux, Alps, Poland, Czechia and neighbors | right | Latin | planned, first | Cochem |
+| Nordic and Baltic | Sweden, Norway, Finland, Denmark, Iceland, the Baltic states | right | Latin | planned, second | Kiruna |
+| Post-Soviet and eastern Europe | Russia, Ukraine, Belarus, the Caucasus, Central Asia | right | Cyrillic (bundled), Georgian (romanized), Armenian (to check) | planned, second | Murmansk |
+| East Africa | Ethiopia, Kenya, Tanzania, Uganda, Rwanda and neighbors | Ethiopia right; Kenya, Tanzania, Uganda left | Latin; Ethiopic has no font | planned, third | Jinka |
+| Mediterranean Europe | Spain, Portugal, Italy, Greece, the Balkan coast | right (Malta, Cyprus left) | Latin, Greek (bundled) | planned | to pick |
+| British Isles | United Kingdom, Ireland | left | Latin | planned, needs left-hand | Cork |
+| Mexico, Central America, Caribbean | Mexico to Panama, the Caribbean | right (Jamaica, Bahamas, Barbados, Trinidad left) | Latin | planned | to pick |
+| Andean South America | Colombia, Venezuela, Ecuador, Peru, Bolivia | right | Latin | planned | to pick |
+| Southern Cone and Brazil | Argentina, Chile, Uruguay, Paraguay, Brazil | right (Guyana, Suriname left) | Latin | planned | to pick |
+| South Asia | India, Pakistan, Bangladesh, Sri Lanka, Nepal, Bhutan | left | Devanagari, Arabic (bundled); Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala have no font | planned, needs left-hand and fonts | to pick |
+| East Asia | Japan, Korea, China, Taiwan, Hong Kong | Japan, Hong Kong left; others right | CJK (download, STATUS decision 22); kana and Hangul romanized | planned, needs fonts (Japan: left-hand) | to pick |
+| Southeast Asia | Thailand, Vietnam, Indonesia, Malaysia, Philippines, Cambodia, Laos, Myanmar, Singapore | Thailand, Indonesia, Malaysia, Singapore left; others right | Thai (bundled), Latin; Khmer, Lao, Myanmar have no font | planned | to pick |
+| Middle East and North Africa | the Maghreb, Egypt, the Levant, the Gulf, Turkey, Iran | right | Arabic, Hebrew (bundled) | planned | to pick |
+| West and central Africa | Nigeria, Ghana, Senegal, Cameroon, Congo and neighbors | right | Latin | planned | to pick |
+| Southern Africa | South Africa, Zimbabwe, Zambia, Mozambique, Botswana, Namibia | left | Latin | planned, needs left-hand | to pick |
+| Oceania | Australia, New Zealand, the Pacific islands | left (most) | Latin | planned, needs left-hand | to pick |
+| Default | any country no locale names | from the map data | whatever is bundled | planned (step 1) | none |
+
+Test places marked "to pick" are the owner's choice. A good one is a town of 5,000 to
+100,000 people with its streets and buildings well mapped.
 
 ## What exists to build on
 
@@ -80,9 +146,8 @@ buildings and signs look, not how the game plays.
 - **Names:** signs and zones use the local name when a bundled font can draw it,
   else `name:en`, `int_name`, a Latin `name:<lang>`, or a built-in romanization
   (`generate/signtext.py`). Fonts are bundled for Latin, Greek, Cyrillic, Arabic,
-  Devanagari, Hebrew and Thai; CJK is to come as a download. Ethiopic has no font
-  and no romanization, so a Jinka name shows only when an English or Latin name is
-  tagged.
+  Devanagari, Hebrew and Thai; CJK is to come as a download. All of these are Noto
+  fonts under the OFL, which is also true of the missing scripts.
 - **Weather:** chosen by climate already (profiles `northern`, `maritime`, `tropical`
   and others in `data/weather/profiles.txt`).
 - **Country data:** the build already fetches Overture `divisions/division`, but not
@@ -94,8 +159,10 @@ buildings and signs look, not how the game plays.
 
 ## The work, in order
 
-Each step has one test place, as the plan's rule for presets already says. Lock Haven
-must stay byte for byte the same through steps 1 and 2, checked as in spike 65.
+Each locale and biome has one test place. Lock Haven must stay byte for byte the same
+through steps 1 and 2, checked as in spike 65. A locale or biome is done when its rules
+are in the data files, it is built on its test place, it is checked in offline renders
+and seen in game, and its row above says so.
 
 ### 1. Country and locale, plumbing only
 
@@ -103,77 +170,94 @@ must stay byte for byte the same through steps 1 and 2, checked as in spike 65.
   center falls in. The cached division answers change once, so existing maps fetch
   that one small file again on their next build.
 - New `data/locales/locales.txt`: `locale <name> countries=<ISO codes>|default
-  preset=<building preset> signs=<sign set> speed=<mph|kmh> side=<left|right>`.
-- The preset is chosen in this order: the recipe, then the locale, then the biome,
-  then the default. Which one wins between locale and biome is question 1 below.
-- The build log and manifest record the locale and what chose it. The app shows the
-  biome and the locale in the map panel and lets the user change them.
+  preset=<building preset> [<biome>=<preset> ...] signs=<sign set> speed=<mph|kmh>
+  min_building=<m2>`.
+- The preset is chosen in this order: the recipe, then the locale (with its biome
+  refinement), then the default. The biome no longer picks the buildings.
+- The build log and manifest record the country, the locale and what chose them.
+  The app shows the biome and the locale in the map panel and lets the user change
+  them.
+- A map in a left-hand country says before its build that traffic drives on the right
+  (until step 3 lands).
 - Test: every US map unchanged. Kiruna, Cochem, Murmansk and Jinka each show their
   country and locale in the log.
 
-### 2. Locale presets: building styles
+### 2. Locale presets, in the agreed order
 
 Each is a new preset file made from stock looks, checked first in offline renders
-(as in spike 65), then in game.
+(as in spike 65), then in game. Every locale sets the same list:
+- buildings: walls, roofs, floor counts, rows or detached houses;
+- signs and their units;
+- street widths and the share of unpaved streets;
+- the smallest building kept;
+- and later, road-marking colors.
 
-1. **European town (Cochem).** Plaster and stone walls, clay and slate roofs, steeper
-   roofs, attached rows downtown, European signs (the base rules), km/h speed signs.
-2. **Nordic and post-Soviet city (Murmansk, Kiruna).** Concrete panel blocks of five to
-   nine floors with flat roofs, wide yards between blocks, garages in rows, lower
-   wooden houses at the edge.
+1. **Western and central European town (Cochem).** Plaster and stone walls, clay and
+   slate roofs, steeper roofs, attached rows downtown, European signs (the base
+   rules), km/h speed signs.
+2. **Nordic and post-Soviet (Kiruna, Murmansk).** Concrete panel blocks of five to nine
+   floors with flat roofs, wide yards between blocks, garages in rows, lower wooden
+   houses at the edge; Nordic towns with painted wooden houses.
 3. **East African town (Jinka).** One-storey stucco and adobe houses, tin and
    corrugated roofs, compound walls, markets, and many unpaved streets drawn as
    dirt. Data is thin there (see the Jinka section above), so the rules carry the look,
    and the small-building floors must not drop houses.
+4. **The rest, as their blockers clear.** These need no left-hand traffic and no new
+   font, so they can come first:
+   - Latin America: Mexico and Central America; Andean; Southern Cone and Brazil;
+   - Mediterranean Europe;
+   - Middle East and North Africa;
+   - West and central Africa.
 
-### 3. New biomes: ground, plants, weather
+   These wait for left-hand traffic or fonts:
+   - Southeast Asia (Thailand can go once left-hand traffic works);
+   - South Asia;
+   - East Asia;
+   - British Isles, southern Africa and Oceania.
+
+### 3. Left-hand traffic (research test on Cork; can run beside step 2)
+
+The largest unknown, and the blocker for the British Isles, Japan, South Asia, much of
+Southeast Asia, southern and eastern Africa, Oceania and parts of the Caribbean. The
+ideas, none tried yet, are in `docs/research/road-width-and-markings.md`:
+- swap the lane directions in the path files;
+- look for a handedness setting in the game;
+- or change it in the plugin.
+
+Signal placement, which side signs stand on, one-way streets and kerb furniture all
+follow from the answer.
+
+### 4. New biomes (can run beside step 2)
 
 Each row's textures and plants are chosen from the stock catalog by looking them up,
-not from memory, and each gets one test place.
+not from memory.
 
-- **Boreal (Dfc, Dfd, Dwc; Murmansk, Kiruna).** Conifer stands, rocky open ground, low
-  scrub, short grass, no crop farmland. A summer look.
-- **Tropical (Af, Am, Aw; Jinka).** Palms and broadleaf trees, red-brown earth, tall
-  grass, dirt verges, savanna for Aw.
-- **Mediterranean (Csa, Csb).** The stock game's own Californian palette fits it.
-  However, Csb also covers wet coasts such as Astoria, so the land cover (tree share)
-  must split them, not the climate class alone.
-- **Tundra (E).** Later.
+- **Boreal (Murmansk, Kiruna).** Conifer stands, rocky open ground, low scrub, short
+  grass, no crop farmland. A summer look.
+- **Tropical savanna and tropical wet (Jinka, then a rainforest place).** Palms and
+  broadleaf trees, red-brown earth, tall grass, dirt verges.
+- **Mediterranean.** The stock game's own Californian palette fits it. However, Csb
+  also covers wet coasts such as Astoria, so the land cover (tree share) must split
+  them, not the climate class alone.
+- **Subtropical, then tundra.**
 - **Light:** sky and light per biome (timecyc) after the rows above.
 
-### 4. Left-hand traffic (research spike, Cork)
+### 5. Fonts for the remaining scripts
 
-The largest unknown. It decides whether the UK, Ireland, Japan, India, Australia and
-most of southern Africa can be built properly. The ideas, none tried yet, are in
-`docs/research/road-width-and-markings.md`: swap the lane directions in the path
-files, look for a handedness setting in the game, or change it in the plugin. Signal
-placement, which side signs stand on, one-way streets and kerb furniture all follow
-from the answer. Until then, a map in a left-hand country drives on the right, and
-the build and the app say so before the build.
+Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala, Ethiopic,
+Khmer, Lao, Myanmar and Armenian (to check), plus CJK as already decided. All are Noto
+fonts under the OFL; they come as downloads like CJK or bundled, by size.
 
-### 5. Narrow streets (Cork, the old town of Cochem)
+### 6. Narrow streets (Cork, the old town of Cochem)
 
 Already researched (`docs/research/road-width-and-markings.md`, options 2 and 3). It
 comes after left-hand traffic, because both touch the lane rules.
 
-### 6. Snow and winter (only if the owner wants it)
+### 7. Snow and winter (later, decision 2)
 
-The stock game has no snow texture and no snow weather. The choices are in question 2.
-
-## Questions for the owner
-
-1. **Which picks the building style: the country or the climate?** Recommended: the
-   country (locale) picks the buildings and signs, and the climate (biome) picks
-   the nature.
-2. **Snow.**
-   - (a) A summer look only, as today.
-   - (b) A winter switch that makes snowy ground and roof textures at build time
-     from the user's own game textures into the map's own texture file, never
-     shipped. Falling snow would need plugin work on top.
-   - (c) The user's own textures (decision 0007).
-
-   Recommended: (a) now, (b) later as a switch.
-3. **Left-hand traffic:** a short research spike first, or skip it with a warning?
-   Recommended: the spike.
-4. **Order of the locales.** Recommended: the European town first (the most places),
-   then Nordic and post-Soviet, then East African.
+1. Research: how the existing San Andreas winter and snow mods make snowy ground and
+   roofs, falling snow and winter light. Write it up in `docs/research/`, with each
+   mod's licence. This is to learn from only; nothing is used directly.
+2. Then a per-map winter switch on the D, E and cold C biomes. Snowy textures would
+   be made at build time from the user's own game textures into the map's own
+   texture file, never shipped. Falling snow likely needs plugin work.

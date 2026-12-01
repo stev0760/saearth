@@ -125,6 +125,11 @@ back in 11 KB (2 garages, 7 findings).
     after 4 s, then waiting for the player to leave after 12 s; states from
     gta-reversed's `eGarageDoorState`, read as documentation): the stock respray
     cycle. Not checked: the paint colour or a wanted level being cleared.
-- Not tested: the owner's own build (it needs his rebuild with the fixed engine), the
-  generated bays and safe-house garages (not part of this rule), and the packaged
-  app's engine with these changes.
+- The packaged 0.7.9 (`dist/`, built locally): its frozen engine built the test map
+  from scratch (generator 17, the same four sets, `sprays.ipl` byte for byte as the
+  dev build), its plugin and that map went into the test copy, and run 2 in game gave
+  the same: up the ramp, level through the door, the door cycle. The MCP replay
+  against the packaged `saearth.exe mcp` gave the same three answers. The packaged app
+  starts with the User-Agent `SAndboxEarth/0.7.9` on every tile request.
+- Not tested: the owner's own build (it needs his rebuild with 0.7.9), and the
+  generated bays and safe-house garages (not part of this rule).

@@ -3,7 +3,7 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
-## Unreleased
+## 0.7.9 (2026-11-30)
 
 - Fixed: a Pay 'n' Spray could stand up to a metre above the ground in front of its
   door on sloping ground, so a car could not drive in (Lock Haven's Flemington). The

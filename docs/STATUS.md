@@ -14,7 +14,9 @@ errors and answer sizes).
 
 State on 2026-11-30: the tool is packaged as a Windows application (a folder with an exe,
 no installer) and the owner has built and played maps with the packaged application.
-0.7.8 fixes downloads that failed on some computers with "certificate has expired"
+0.7.9 (generator 17) levels the ground at the stock Pay 'n' Spray buildings so a car
+drives in, and fixes the assistant (MCP) connection's errors and answer sizes (spike 79);
+maps built before must be built again. 0.7.8 fixes downloads that failed on some computers with "certificate has expired"
 (spike 78). 0.7.7 is the alpha release for friends' testing; it differs from 0.7.6 only in the
 app's map view (OpenStreetMap's tile policy: its own User-Agent, the credit always
 shown). 0.7.6 was the alpha release candidate: a map built from scratch by it was launched in
@@ -22,7 +24,7 @@ game by the assistant (it starts, its garages and spray bay look as designed), a
 owner tried a built garage briefly by hand ("the garage works, and looks good"). Not
 yet tried in game by anyone: a respray in a built bay with its new door. The stock Pay
 'n' Spray building: driven into and its door cycled by the assistant in game after the
-fix of spike 79 (generator 17, not released yet). The assistant (MCP) connection was
+fix of spike 79 (0.7.9). The assistant (MCP) connection was
 first used by the owner on 2026-11-30 and failed (spike 79); the fix was replayed over
 stdio against a copy of his map, not yet used by him. The
 release workflow (`.github/workflows/release.yml`) built v0.7.6 and v0.7.7; the v0.7.7

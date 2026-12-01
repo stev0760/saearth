@@ -350,7 +350,7 @@ new power lines on that map and they look good.
   his own map: "the garage works, and looks good". He calls it the alpha release
   candidate. Still to try in game: a respray in a bay, the door closing on a car
   parked deep in a garage.
-- 2026-11-30, after 0.7.8 (spike 79, not released): the owner's rebuilt Lock Haven had
+- 0.7.9, 2026-11-30 (spike 79): the owner's rebuilt Lock Haven had
   a Pay 'n' Spray (Flemington) 0.96 m above the ground at its door. The ground under a
   stock set and 3 m in front of its door is now levelled by whole terrain cells, its
   forecourt starts at its floor, a set on ground rising over 3 m becomes a bay, and a

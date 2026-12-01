@@ -436,6 +436,61 @@ update a tracker row whenever its work lands.
   in `docs/test-places.md`, the one list of test places. Add a town there before
   testing a new kind of place.
 
+Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
+
+- [ ] BL-1 country and region lookup
+- [ ] BL-2 locale table and preset choice
+- [ ] BL-3 biome and locale in the app
+- [ ] BL-4 left-hand notice
+- [ ] BL-5 stock region palette survey (in work, 2026-12-01)
+- [ ] BL-6 US West Coast and Pacific Northwest preset from San Fierro's palette (owner,
+      2026-12-01: the Pacific Northwest must not look like the north-east; Astoria)
+- [ ] BL-7 European town preset (Cochem)
+- [ ] BL-8 Nordic and post-Soviet presets (Kiruna, Murmansk)
+- [ ] BL-9 left-hand traffic research test (Cork)
+- [ ] BL-10 East African preset with its own small-building floors (Jinka)
+- [ ] BL-11 new biomes, one at a time
+- [ ] BL-12 fonts for the missing scripts, pinyin
+- [ ] BL-13 narrow streets
+- [ ] BL-14 rice paddies and terraces
+- [ ] BL-15 the other locale rows
+- [ ] BL-16 light per biome
+- [ ] BL-17 garage and bay looks per locale
+- [ ] BL-18 snow study, then a winter switch
+- Owner's call: whether BL-6 (Pacific Northwest) goes before BL-7 (the agreed first,
+  the European town).
+
+## Coasts (owner, 2026-12-01: "work on that fix now")
+
+The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:
+
+- [x] CO-1 the sea at sea level: Overture's ocean areas as a data source, the datum 0
+      with the sea in view, the sea as water covered block by block within the game's
+      block list, the ring under the game's ocean, open-sea sides; seen in game
+      (generator 19).
+- [x] CO-2 bridge trusses mapped as buildings left out (generator 20); the bridge
+      driven 2.7 km over the water in game.
+- [ ] CO-3 the way-out check covers the sea: the check's search and labelling as
+      array code (same results), the beach planner capped at 60 tries with a sea
+      (in work, 2026-12-01).
+- [ ] CO-4 piers and the buildings on them: mapped piers (`man_made=pier`) drawn as
+      decks at pier height with supports; a building over the sea stands on its pier
+      deck, its floor out of the water (today its floor follows the carved sea bed; 28
+      such buildings on Astoria, among them the Cannery Pier Hotel, Buoy Beer and the
+      Columbia House flats). Everything that reads a building's floor (doors, stairs,
+      entrances) must read the deck.
+- [ ] CO-5 Lunenburg, the second coast: data check, build, the open-sea side and the
+      harbour in game.
+- [ ] CO-6 the high span of Astoria's bridge: the deck is flat at about 10 m; the real
+      one climbs to about 60 m inside a steel truss over the shipping channel.
+- [ ] CO-7 drive the spiral ramp of Astoria's bridge (the test tool's forced speed
+      cannot follow it: docs/spikes/81).
+- [ ] CO-8 water the sea's quads crowd out: on maps with a long shore the sea can take
+      the whole quad budget and inland lakes are dropped (seen offline on Astoria
+      without roads); rules to choose exist, the limits are the game's.
+- [ ] CO-9 maritime weather near open sea (decision 0012 names it): check that coastal
+      maps get the maritime profile.
+
 ## Decisions waiting on the owner (2026-11-28)
 
 - The order of the work in "Toward an alpha to show" above.
@@ -444,6 +499,8 @@ update a tracker row whenever its work lands.
   outside version control in `local/`: delete it or keep it. It must never be pushed.
 - Whether small changes that do not move the script should keep the saves (queue below).
 - The elevation data's licence note, before a public release.
+- Biomes and locales: whether the Pacific Northwest preset (BL-6) comes before the
+  European town (BL-7), which the agreed order put first.
 
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 

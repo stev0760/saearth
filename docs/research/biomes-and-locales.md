@@ -119,7 +119,7 @@ traffic.
 | US south-west | Arizona, New Mexico, Nevada, desert California, west Texas | right | Latin | exists (`sw-us-desert-town`, today by the arid biome) | Socorro |
 | US South and Gulf coast | the south-east, Florida, Texas, Louisiana | right | Latin | planned | Beaufort |
 | US Midwest and Great Plains | the Great Lakes states, the Plains | right | Latin | planned | Dodge City |
-| US West Coast and Pacific Northwest | California outside the desert, Oregon, Washington | right | Latin | planned | Astoria, San Luis Obispo |
+| US West Coast and Pacific Northwest | California outside the desert, Oregon, Washington | right | Latin | planned (BL-6; from San Fierro's palette) | Astoria, San Luis Obispo |
 | US Mountain West | Colorado, Utah, Idaho, Montana, Wyoming | right | Latin | planned | Durango |
 | Canada | Canada (Quebec may split off) | right | Latin | planned (north-east US until then) | Lunenburg |
 | Western and central Europe | Germany, France, Benelux, Alps, Poland, Czechia and neighbors | right | Latin | planned, first | Cochem |
@@ -184,6 +184,19 @@ or a romanization), because the game's font draws only Latin. Its own needs:
   from stock textures like the other buildings;
 - the climate is mostly the arid biome, which exists, and the Mediterranean on the
   coasts.
+
+### The Pacific Northwest is not the north-east (owner, 2026-12-01)
+
+The owner, after the Astoria tour: the Pacific Northwest should look different from the
+north-eastern places such as Pennsylvania, and the base game already has prior art for
+it, because of its setting. San Fierro is the game's San Francisco: painted wooden row
+houses and Victorian fronts on steep streets, a brick downtown, fog, the bay. The
+forested counties round Mount Chiliad (Flint County, Back o' Beyond) are conifer
+country. So the US West Coast locale starts from San Fierro's palette and the conifer
+country's woods, not from the north-east preset Astoria uses today. Its first test town
+is Astoria (wet Csb coast, hills, a river mouth, wooden houses on steep streets), then
+San Luis Obispo (dry Csb). The survey of each stock region's palette (task BL-5) gives
+the textures.
 
 ## How the base game did it (owner, 2026-12-01)
 
@@ -266,6 +279,40 @@ its region (`catalog/build.py`), so this is mostly reading.
 - **Stock art limits** (`docs/research/stock-catalog-survey.md`): no snow, no autumn
   color, no northern rock. There are 171 stock tree models (38 conifer, 22
   deciduous, 18 palm, 20 dead, 7 Joshua trees).
+
+## Task list (scaffold, 2026-12-01)
+
+The work below as numbered tasks, each small enough to build, test and commit on its own.
+`docs/PLAN.md` lists them with their state; this table says what each one is. "Done"
+means: in the data files and the code, built on its test town, checked in offline
+renders where it changes looks, seen in game, the tracker rows above updated, and Lock
+Haven byte for byte unchanged unless the task is meant to change it.
+
+| Task | What | Done when | Needs | Test town |
+|---|---|---|---|---|
+| BL-1 | Country and region lookup: `country`, `region` and `norms.driving_side` of the Overture division under the map's centre, read with the map data, recorded in the build log and manifest | each test map logs its country and region; Lock Haven unchanged | none | Lock Haven, Astoria, Cochem, Murmansk, Jinka |
+| BL-2 | Locale table: `data/locales/locales.txt` (locale lines keyed by country or region codes, a preset per biome); the preset chosen by recipe, then locale, then default; the biome's preset only a fallback | every built map picks the preset it picks today (the locale table starts with the two US presets); Lock Haven and Socorro unchanged | BL-1 | Lock Haven, Socorro |
+| BL-3 | The app shows the map's biome and locale and lets the user change them (recipe settings `biome`, `locale`) | changed in the app, the next build uses it | BL-2 | any |
+| BL-4 | A map in a left-hand country says before its build that traffic drives on the right | the notice shows for Cork, not for Lock Haven | BL-1 | Cork |
+| BL-5 | Survey of each stock region's palette (walls, roofs, windows, ground, roads), and which stock region each locale borrows from | `docs/research/stock-region-palettes.md` | none | none |
+| BL-6 | US West Coast and Pacific Northwest preset, from San Fierro's palette and the conifer country (see above) | Astoria reads as a Pacific Northwest town in renders and in game | BL-2, BL-5 | Astoria, then San Luis Obispo |
+| BL-7 | Western and central European town preset | Cochem reads as a Moselle town | BL-2, BL-5 | Cochem |
+| BL-8 | Nordic and post-Soviet presets | Kiruna and Murmansk read as their own towns | BL-2, BL-5 | Kiruna, Murmansk |
+| BL-9 | Left-hand traffic research test | a written answer: which of the three ideas works, seen in game | none | Cork |
+| BL-10 | East African town preset, with its own smallest-building floors (the Jinka finding) | Jinka reads as an East African town; its small houses kept | BL-2, BL-5 | Jinka |
+| BL-11 | New biomes, one at a time: boreal, tropical (savanna and wet), mediterranean (with the land-cover split for wet Csb), subtropical, tundra | each test town's ground, plants and woods read as their climate | none | Murmansk, Jinka, Hilo, San Luis Obispo, Beaufort, Longyearbyen |
+| BL-12 | Fonts for the missing scripts, and pinyin for Chinese zone names | each script draws on a sign; Chinese names romanised | none | Darjeeling, Yangshuo |
+| BL-13 | Narrow streets | Cork's centre and Cochem's old town drivable at their real width | BL-9 | Cork, Cochem |
+| BL-14 | Rice paddies and terraces, a farmland look of the Asian locales | paddies read as paddies in renders and in game | BL-2 | Yangshuo, Takayama |
+| BL-15 | The other locale rows (Latin America, Mediterranean Europe, the Middle East, Africa, Asia, Oceania), as their blockers clear | each row's test town reads as its place | BL-2, BL-5, and BL-9 or BL-12 where marked | the row's town |
+| BL-16 | Light per biome (timecyc) | the sky and light of each biome's test town read as its climate | BL-11 | per biome |
+| BL-17 | Garage and service bay looks per locale | a bay no longer reads as a safe-house garage | BL-2 | Lock Haven |
+| BL-18 | Snow: study the existing winter mods (licences, how), then a per-map winter switch | a written study; then a winter map seen in game | none | a D or E climate town |
+
+Suggested order: BL-1, BL-2, BL-5 (running), then BL-6, since Astoria is the active test
+town and the owner asked for it; the agreed order (decision 4) put the European town
+first, so whether BL-6 goes before BL-7 is the owner's call. BL-9 and BL-11 can run
+beside the presets.
 
 ## The work, in order
 

@@ -3,6 +3,24 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+- Fixed: a Pay 'n' Spray could stand up to a metre above the ground in front of its
+  door on sloping ground, so a car could not drive in (Lock Haven's Flemington). The
+  ground under the garage and the first metres in front of its door are now levelled
+  to its floor, its forecourt starts at its floor, a garage on ground too steep for
+  that gets a drive-in bay instead, and a step that is still left shows in the build's
+  findings as "Garages a car cannot drive into". Maps with a Pay 'n' Spray build
+  differently: build them again.
+- Fixed: an AI assistant connected over MCP saw only "Error executing tool" for every
+  error, without the reason or what to do; it now gets the engine's full message.
+- Fixed: asking for every marker of a map could send an answer too large for the
+  assistant program, which then dropped the connection (17.6 MB for Lock Haven). An
+  answer over 4 MB is refused with a way to ask for less, and `list_map_markers` takes
+  a box (west, south, east, north) besides its layers.
+- The assistant's instructions were cut short by Claude Code (4,096 characters); they
+  are shorter now and tell it to ask for markers by layer and box.
+
 ## 0.7.8 (2026-11-30)
 
 - Fixed: on some computers every map download failed with "certificate has expired"

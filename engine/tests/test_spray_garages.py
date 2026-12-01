@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
-from saearth.generate.spray_garages import StockGarageSet, place_garage_sets
+from saearth.generate._roadgrade import GridSpec, sample_triangles
+from saearth.generate.forecourts import Forecourt, grade_nodes
+from saearth.generate.spray_garages import (
+    SprayPlacement,
+    StockGarageSet,
+    door_steps,
+    level_pads,
+    place_garage_sets,
+    too_steep,
+)
 from test_restarts import flat, make, pick, street
 
 # A made-up garage: an 8 x 15 m box at (100, 200) whose door side faces south (y min);
@@ -131,3 +141,98 @@ def test_a_building_far_larger_than_the_set_is_not_replaced() -> None:
         [pick("pay_n_spray", "shop", 0, 30, "shop")], s, [shop], street(), flat
     )
     assert unplaced == () and placed[0].building == "shop"
+
+
+# The ground at a placed set (docs/spikes/79): Lock Haven's Flemington garage stood
+# 0.96 m above the ground at its door. The ground there falls across the door side,
+# the grid nodes are 12.5 m apart, and only the one node inside the outline was levelled.
+
+SPACING_M = 12.5
+
+
+def cross_slope(rise_per_m: float = 0.13) -> tuple[np.ndarray, GridSpec]:
+    """A 9 x 9 grid that rises northward by ``rise_per_m``."""
+    spec = GridSpec(SPACING_M, 0.0, 0.0, 9, 9)
+    ys = np.arange(9) * SPACING_M
+    heights = np.repeat((100.0 + rise_per_m * (ys - 50.0))[:, None], 9, axis=1)
+    return heights, spec
+
+
+def placed_set(heights: np.ndarray, spec: GridSpec) -> SprayPlacement:
+    """A set 8.5 m wide and 16 m deep with its door at (37, 41.9) facing west (heading
+    90), floor at the ground there, as ``place_garage_sets`` gives it."""
+    x, y = 37.0, 41.9
+    floor = float(sample_triangles(heights, spec, np.array([x]), np.array([y]))[0])
+    return SprayPlacement(
+        "pay_n_spray/test",
+        "pay_n_spray",
+        "b1",
+        x,
+        y,
+        90.0,
+        floor,
+        0.0,
+        ((37.0, 37.65), (53.0, 37.65), (53.0, 46.15), (37.0, 46.15)),
+        ((14.0, 41.9), (53.0, 41.9)),
+        8.5,
+    )
+
+
+def test_levelling_only_inside_the_outline_leaves_a_step_at_the_door() -> None:
+    heights, spec = cross_slope()
+    g = placed_set(heights, spec)
+    # The rule before 0.7.9: the nodes inside the outline (plus 1.5 m) only.
+    for r in range(spec.rows):
+        for c in range(spec.cols):
+            x, y = c * SPACING_M, r * SPACING_M
+            if 35.5 <= x <= 54.5 and 36.15 <= y <= 47.65:
+                heights[r, c] = g.floor_z
+    ((_, step),) = door_steps(heights, spec, [g])
+    assert step > 0.5
+
+
+def test_whole_cells_under_the_set_and_its_door_are_levelled() -> None:
+    heights, spec = cross_slope()
+    g = placed_set(heights, spec)
+    pads = level_pads(heights, spec, [g])
+    assert pads.changed > 2 and pads.kept == 0
+    assert door_steps(heights, spec, [g]) == ()
+    # Inside the set the ground lies at the floor too.
+    inside = np.array([[40.0, 39.0], [50.0, 45.0], [45.0, 41.9]])
+    z = sample_triangles(heights, spec, inside[:, 0], inside[:, 1])
+    assert np.allclose(z, g.floor_z)
+
+
+def test_a_forecourt_graded_after_the_pad_keeps_the_door_level() -> None:
+    heights, spec = cross_slope()
+    g = placed_set(heights, spec)
+    pads = level_pads(heights, spec, [g])
+    court = Forecourt(
+        g.pick_id,
+        g.service,
+        (g.x, g.y),
+        (-1.0, 0.0),
+        np.array([[27.0, 47.9], [27.0, 35.9], [37.0, 35.9], [37.0, 47.9]]),
+        np.array([[14.0, 44.9], [14.0, 38.9], [27.0, 38.9], [27.0, 44.9]]),
+        23.0,
+        10.0,
+        12.0,
+        6.0,
+    )
+
+    def keep(x: float, y: float) -> bool:
+        return (round(y / SPACING_M), round(x / SPACING_M)) in pads.nodes
+
+    grade_nodes(heights, SPACING_M, (0.0, 0.0), court, g.floor_z, g.floor_z - 1.3, keep=keep)
+    assert door_steps(heights, spec, [g]) == ()
+
+
+def test_a_set_on_ground_too_steep_to_level_is_not_used() -> None:
+    heights, spec = cross_slope(0.4)
+    g = placed_set(heights, spec)
+    kept, out = too_steep(heights, spec, [g])
+    assert kept == ()
+    ((pick_id, reason),) = out
+    assert pick_id == g.pick_id and "rises" in reason and "limit 3 m" in reason
+    flat_heights, flat_spec = cross_slope(0.0)
+    assert too_steep(flat_heights, flat_spec, [placed_set(flat_heights, flat_spec)])[1] == ()

@@ -180,6 +180,9 @@ async def test_client_can_create_and_list_a_map(tmp_path: Path) -> None:
 
         missing = await client.call_tool("open_map", {"map_id": "nowhere"})
         assert missing.is_error
+        # The engine's own words reach the assistant, not only "Error executing tool".
+        text = " ".join(getattr(c, "text", "") for c in missing.content)
+        assert "Why: The map is not in the library" in text, text
 
     assert (library / "maps" / "san-diego-ca" / "recipe.json").is_file()
 

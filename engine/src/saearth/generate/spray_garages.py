@@ -21,7 +21,15 @@ module places a copy of it at each pick, by this rule:
   ``CLEAR_M`` from every other footprint, ``KERB_M`` from every carriageway, stay in
   the core, and leave an approach as wide as its box clear of other footprints from
   the street to the door. The first position that passes wins.
-- Floor: the ground at the door; the caller levels the ground under the set to it.
+- Floor: the ground at the door. The ground under the set and under the first
+  ``APPROACH_LEVEL_M`` in front of its door is levelled to it by whole terrain cells
+  (``level_pads``), since every terrain triangle there must lie at the floor for a car
+  to drive in: levelling only the grid nodes inside the outline left Lock Haven's
+  Flemington garage 0.96 m above the ground at its door, with nodes 12.5 m apart and a
+  lower node beside the door untouched (docs/spikes/79). Where the ground under all
+  that rises more than ``standin_pad.PAD_RELIEF_MAX_M`` the set is not used
+  (``too_steep``); a step still left at the door (a node kept by a carriageway) is
+  measured (``door_steps``) and listed in the findings.
 - A pick with no footprint but a street in front (the door finder placed a door there)
   takes the set on open ground, facing the street, under the same clearances.
 - A pick that cannot take the set (no street front, no clear position) is returned as
@@ -41,22 +49,32 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate._buildgeom import ground_extremes
+from saearth.generate._roadgrade import GridSpec, sample_triangles
 from saearth.generate.poi_doors import DOOR_OUT_M, buildings_index
 from saearth.generate.poi_selection import Pick
 from saearth.generate.restarts import DoorFinder
+from saearth.generate.standin_pad import PAD_RELIEF_MAX_M, pad_nodes
 from saearth.model.buildings import Building, point_in_ring
 from saearth.model.roadgraph import RoadEdge, RoadGraph
 
 __all__ = [
+    "APPROACH_LEVEL_M",
     "CLEAR_M",
+    "DOOR_STEP_MAX_M",
     "KERB_M",
     "MAX_SHIFT_M",
     "REPLACE_MAX_FACTOR",
     "SHIFT_STEP_M",
     "SetModel",
+    "SprayPads",
     "SprayPlacement",
     "StockGarageSet",
+    "door_steps",
+    "level_pads",
+    "pad_rings",
     "place_garage_sets",
+    "too_steep",
 ]
 
 F64 = NDArray[np.float64]
@@ -71,6 +89,15 @@ SHIFT_STEP_M = 2.0
 """Own choice: how far the set may slide along the facade to find room."""
 MIN_APPROACH_M = 3.0
 """Own choice: at least this much open ground between the street and the door."""
+APPROACH_LEVEL_M = 3.0
+"""Own choice: how far in front of the door, across the approach's width, the ground is
+levelled to the garage floor (with every terrain cell that touches it)."""
+DOOR_STEP_MAX_M = 0.25
+"""Own choice: a larger height difference between the floor and the ground in the
+first ``DOOR_STEP_DEPTH_M`` in front of the door is listed as a finding; a car drives
+over a kerb about this high."""
+DOOR_STEP_DEPTH_M = 2.0
+"""How far out from the door the step is measured."""
 REPLACE_MAX_FACTOR = 4.0
 """Own choice: the largest footprint the set replaces, as a multiple of the set's own
 footprint. The picked body shops of five test maps measured 0.7 to 3.8 times it; the
@@ -401,3 +428,129 @@ def place_garage_sets(
             )
         )
     return tuple(out), tuple(unplaced)
+
+
+def _out(g: SprayPlacement) -> F64:
+    """Unit vector out of the door, towards the street."""
+    h = math.radians(g.heading_deg)
+    return np.array([-math.sin(h), math.cos(h)])
+
+
+def pad_rings(g: SprayPlacement) -> tuple[F64, F64]:
+    """The ground a set needs level: its outline, and the strip in front of its door
+    (``APPROACH_LEVEL_M`` deep, as wide as its approach); counter-clockwise rings."""
+    foot = np.asarray(g.footprint, dtype=np.float64)
+    u = _out(g)
+    p = np.array([u[1], -u[0]])
+    o = np.array([g.x, g.y])
+    hw = g.approach_width / 2.0
+    strip = np.array(
+        [
+            o - p * hw,
+            o - p * hw + u * APPROACH_LEVEL_M,
+            o + p * hw + u * APPROACH_LEVEL_M,
+            o + p * hw,
+        ]
+    )
+    rings = []
+    for ring in (foot, strip):
+        x, y = ring[:, 0], ring[:, 1]
+        area2 = float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+        rings.append(ring if area2 > 0 else ring[::-1].copy())
+    return rings[0], rings[1]
+
+
+def too_steep(
+    heights: NDArray[np.floating],
+    spec: GridSpec,
+    placed: Sequence[SprayPlacement],
+    limit_m: float = PAD_RELIEF_MAX_M,
+) -> tuple[tuple[SprayPlacement, ...], tuple[tuple[str, str], ...]]:
+    """(placements that stay, (pick ID, reason) of those whose ground under the set and
+    in front of its door rises more than ``limit_m``), as for the stock stand-ins
+    (docs/spikes/54): levelling more would cut or fill too much."""
+    keep: list[SprayPlacement] = []
+    out: list[tuple[str, str]] = []
+    for g in placed:
+        lows, highs = zip(
+            *(ground_extremes((ring,), heights, spec) for ring in pad_rings(g)), strict=True
+        )
+        rise = max(highs) - min(lows)
+        if rise > limit_m:
+            out.append(
+                (
+                    g.pick_id,
+                    f"the ground under it and its door rises {rise:.1f} m (limit {limit_m:g} m)",
+                )
+            )
+        else:
+            keep.append(g)
+    return tuple(keep), tuple(out)
+
+
+@dataclass(frozen=True)
+class SprayPads:
+    changed: int
+    """Grid nodes moved."""
+    nodes: frozenset[tuple[int, int]]
+    """(row, col) of every node set to a floor: later grading leaves them."""
+    kept: int
+    """Pad nodes left alone (near a carriageway)."""
+
+
+def level_pads(
+    heights: NDArray[np.floating],
+    spec: GridSpec,
+    placed: Sequence[SprayPlacement],
+    keep: Callable[[F64], NDArray[np.bool_]] | None = None,
+) -> SprayPads:
+    """Set every grid node of every terrain cell under each set and under the strip in
+    front of its door (``pad_rings``) to the set's floor, in place; ``keep(points)``
+    marks nodes that must not move (near a carriageway). Sets in the given order."""
+    changed = 0
+    kept = 0
+    done: set[tuple[int, int]] = set()
+    for g in placed:
+        nodes = sorted({n for ring in pad_rings(g) for n in pad_nodes(ring, spec)})
+        if not nodes:
+            continue
+        pts = np.array([[spec.x0 + c * spec.spacing, spec.y0 + r * spec.spacing] for r, c in nodes])
+        frozen = keep(pts) if keep is not None else np.zeros(len(nodes), dtype=bool)
+        for (r, c), fz in zip(nodes, frozen, strict=True):
+            if fz:
+                kept += 1
+                continue
+            done.add((r, c))
+            if abs(float(heights[r, c]) - g.floor_z) > 1e-6:
+                heights[r, c] = g.floor_z
+                changed += 1
+    return SprayPads(changed, frozenset(done), kept)
+
+
+def door_steps(
+    heights: NDArray[np.floating],
+    spec: GridSpec,
+    placed: Sequence[SprayPlacement],
+    limit_m: float = DOOR_STEP_MAX_M,
+) -> tuple[tuple[SprayPlacement, float], ...]:
+    """(set, step) of each set whose floor and the drawn ground differ by more than
+    ``limit_m`` anywhere across its door, in the first ``DOOR_STEP_DEPTH_M`` out: a car
+    cannot drive in there."""
+    out = []
+    for g in placed:
+        u = _out(g)
+        p = np.array([u[1], -u[0]])
+        o = np.array([g.x, g.y])
+        hw = g.approach_width / 2.0 * 0.8
+        pts = np.array(
+            [
+                o + p * a + u * d
+                for a in np.linspace(-hw, hw, 5)
+                for d in np.linspace(0.0, DOOR_STEP_DEPTH_M, 5)
+            ]
+        )
+        z = sample_triangles(heights, spec, pts[:, 0], pts[:, 1])
+        step = float(np.max(np.abs(z - g.floor_z)))
+        if step > limit_m:
+            out.append((g, round(step, 2)))
+    return tuple(out)

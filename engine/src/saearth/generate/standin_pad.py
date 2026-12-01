@@ -135,6 +135,16 @@ def _cells_touching(ring: F64, spec: GridSpec, margin: float) -> list[tuple[int,
     return out
 
 
+def pad_nodes(ring: F64, spec: GridSpec, margin: float = PAD_MARGIN_M) -> list[tuple[int, int]]:
+    """(row, col) of every grid node of every terrain cell that touches the ring grown
+    by ``margin``, sorted: the nodes that must all stand at one height for every terrain
+    triangle under the ring to lie at it."""
+    nodes: set[tuple[int, int]] = set()
+    for r, c in _cells_touching(np.asarray(ring, dtype=np.float64), spec, margin):
+        nodes.update(((r, c), (r, c + 1), (r + 1, c), (r + 1, c + 1)))
+    return sorted(nodes)
+
+
 @dataclass(frozen=True)
 class Pads:
     floors: Mapping[str, float]
@@ -169,10 +179,7 @@ def level_pads(
         lo, hi = relief(ring, heights, spec)
         floor = (lo + hi) / 2.0
         floors[key] = floor
-        nodes: set[tuple[int, int]] = set()
-        for r, c in _cells_touching(ring, spec, margin):
-            nodes.update(((r, c), (r, c + 1), (r + 1, c), (r + 1, c + 1)))
-        ordered = sorted(nodes)
+        ordered = pad_nodes(ring, spec, margin)
         if not ordered:
             continue
         pts = np.array(

@@ -67,6 +67,7 @@ KIND_TITLES = {
     "building_dropped": "Buildings left out of the map",
     "building_replaced": "Buildings drawn as a stock model",
     "garage_open_pad": "Safe house garages on an open pad",
+    "garage_door_step": "Garages a car cannot drive into",
     "named_area_dropped": "Place names left out of the zones",
     "parked_site_emptied": "Car parks left empty",
     "pickup_not_written": "Pickups and collectibles left out",
@@ -107,6 +108,11 @@ KIND_EXPLAIN = {
     "garage_open_pad": (
         "This safe house has no building to park in, so its garage is an open pad: a car "
         "not fully inside the marked space is removed when you walk away."
+    ),
+    "garage_door_step": (
+        "The garage's floor stands above or below the ground in front of its door by more "
+        "than a car drives over, so you cannot drive in. Moving the spot or choosing "
+        "another one fixes it at the next build."
     ),
     "road_grade_capped": (
         "Shaping the ground for a road would have cut or filled more than the limit, so a "

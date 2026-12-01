@@ -8,7 +8,9 @@ what works and of every decision, oldest first below; the newest decisions are a
 end. Write-ups of what was run and seen: `docs/spikes/` (69 to 76 cover 0.7.0: missions
 that cannot break, fast and durable builds, Overture downloads, the economy and betting,
 story structure, safe houses, fuel stations, power lines; 77 covers 0.7.2 to 0.7.6:
-garage doors, built garages and Pay 'n' Spray bays; 78 the certificate check of 0.7.8).
+garage doors, built garages and Pay 'n' Spray bays; 78 the certificate check of 0.7.8;
+79 a Pay 'n' Spray standing a metre above its forecourt, and the assistant connection's
+errors and answer sizes).
 
 State on 2026-11-30: the tool is packaged as a Windows application (a folder with an exe,
 no installer) and the owner has built and played maps with the packaged application.
@@ -18,8 +20,11 @@ app's map view (OpenStreetMap's tile policy: its own User-Agent, the credit alwa
 shown). 0.7.6 was the alpha release candidate: a map built from scratch by it was launched in
 game by the assistant (it starts, its garages and spray bay look as designed), and the
 owner tried a built garage briefly by hand ("the garage works, and looks good"). Not
-yet tried in game by anyone: a respray in a built bay with its new door, the door of
-the stock Pay 'n' Spray building, the assistant (MCP) connection end to end. The
+yet tried in game by anyone: a respray in a built bay with its new door. The stock Pay
+'n' Spray building: driven into and its door cycled by the assistant in game after the
+fix of spike 79 (generator 17, not released yet). The assistant (MCP) connection was
+first used by the owner on 2026-11-30 and failed (spike 79); the fix was replayed over
+stdio against a copy of his map, not yet used by him. The
 release workflow (`.github/workflows/release.yml`) built v0.7.6 and v0.7.7; the v0.7.7
 zip it made was started by the assistant with a test library (app, engine, map view).
 

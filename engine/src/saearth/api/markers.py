@@ -764,9 +764,32 @@ PROVIDERS: tuple[LayerSpec, ...] = (
 """Marker layers in drawing order. ``default_visible`` is a hint for clients."""
 
 
+def _box(
+    west: float | None, south: float | None, east: float | None, north: float | None
+) -> tuple[float, float, float, float] | None:
+    """The marker box (west, south, east, north), or None when none was given."""
+    if west is None and south is None and east is None and north is None:
+        return None
+    if west is None or south is None or east is None or north is None:
+        raise EngineError(
+            INVALID_INPUT,
+            "give all four of west, south, east and north, or none of them",
+            fix="For the markers around a point, take a box of a few hundred metres round it.",
+        )
+    if west > east or south > north:
+        raise EngineError(INVALID_INPUT, "the box needs west <= east and south <= north")
+    return (west, south, east, north)
+
+
 @engine_function(read_only=True)
 def list_map_markers(
-    ctx: EngineContext, map_id: str, layers: list[str] | None = None
+    ctx: EngineContext,
+    map_id: str,
+    layers: list[str] | None = None,
+    west: float | None = None,
+    south: float | None = None,
+    east: float | None = None,
+    north: float | None = None,
 ) -> dict[str, Any]:
     """Everything on a map that the world map shows, as layers of markers: the safe
     houses (the starter marked apart; price, room and garage in the label; movable,
@@ -781,19 +804,29 @@ def list_map_markers(
     kind, position in map metres (x east, y north, from the centre; see get_world_map
     for the picture's extent), label, state and details, and for editable markers the
     engine functions that choose, move and reset them (edit). A layer whose data does
-    not exist yet is listed as not available, with a note. Filter with layers (layer ids)."""
+    not exist yet is listed as not available, with a note. Filter with layers (layer ids)
+    and with a box west..east, south..north (map metres, all four together): only the
+    markers inside it are listed, and each layer's ``count`` is what is listed. All
+    layers of a whole map can be many megabytes (thousands of candidates and props), so
+    an assistant asks for the layers and the part of the map it needs."""
     entry = ctx.library.open_map(map_id)
     known = [spec.id for spec in PROVIDERS]
     if layers is not None:
         unknown = sorted(set(layers) - set(known))
         if unknown:
             raise EngineError(INVALID_INPUT, f"unknown layer(s) {unknown}; known: {known}")
+    box = _box(west, south, east, north)
+
+    def inside(m: Marker) -> bool:
+        return box is None or (box[0] <= m.x <= box[2] and box[1] <= m.y <= box[3])
+
     half = entry.recipe.core_km * 500.0
     out = []
     for spec in PROVIDERS:
         if layers is not None and spec.id not in layers:
             continue
         layer = spec.provider(entry)
+        markers = [m for m in layer.markers if inside(m)]
         out.append(
             {
                 "id": spec.id,
@@ -801,8 +834,8 @@ def list_map_markers(
                 "available": layer.available,
                 "default_visible": spec.default_visible,
                 "note": layer.note,
-                "count": len(layer.markers),
-                "markers": [m.to_json(spec.id) for m in layer.markers],
+                "count": len(markers),
+                "markers": [m.to_json(spec.id) for m in markers],
             }
         )
     return {

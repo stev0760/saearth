@@ -333,7 +333,7 @@ new power lines on that map and they look good.
   build files, NOT in game.
 - To look at in game: whether the door of the stock Pay 'n' Spray building the tool
   places still opens (its model is defined after the game reads object.dat;
-  docs/spikes/77).
+  docs/spikes/77). Done 2026-11-30 (spike 79): it closes and opens on a car driven in.
 
 - 0.7.6: the 0.7.5 build crashed on launch as well (my line emptied the doors'
   collision list). The owner: "you can't just declare things fixed and NOT smoke test
@@ -348,8 +348,17 @@ new power lines on that map and they look good.
 - 0.7.6 in game (2026-11-30): a map built from scratch by 0.7.6 launched by me in
   the test copy (starts, garages and bay as designed); the owner, briefly by hand on
   his own map: "the garage works, and looks good". He calls it the alpha release
-  candidate. Still to try in game: a respray in a bay, the stock spray building's
-  door, the door closing on a car parked deep in a garage.
+  candidate. Still to try in game: a respray in a bay, the door closing on a car
+  parked deep in a garage.
+- 2026-11-30, after 0.7.8 (spike 79, not released): the owner's rebuilt Lock Haven had
+  a Pay 'n' Spray (Flemington) 0.96 m above the ground at its door. The ground under a
+  stock set and 3 m in front of its door is now levelled by whole terrain cells, its
+  forecourt starts at its floor, a set on ground rising over 3 m becomes a bay, and a
+  step left over is a finding (generator 17). Driven into and resprayed in game by me
+  on a copy of his map. His attempt to fix it through an assistant lost the MCP
+  server: engine errors reached the assistant as "Error executing tool" only, and the
+  unfiltered marker list (17.6 MB) went over the client's 16 MB. Fixed in the front
+  door (error text, a 4 MB answer guard) and with a marker box.
 - Before the first push of this work (2026-11-30) the tracked files and the unpushed
   commits were checked for what must not be published: no game or binary assets, no
   secrets, no mail address, commits under the owner's GitHub no-reply address. One

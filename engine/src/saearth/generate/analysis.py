@@ -974,6 +974,30 @@ def detect_open_pads(house_plan: Any) -> list[Finding]:
     return out
 
 
+def detect_door_steps(
+    items: Iterable[tuple[str, str | None, float, float, float]],
+) -> list[Finding]:
+    """Stock garages (a Pay 'n' Spray) whose floor stands above or below the ground in
+    front of their door by more than a car drives over: (pick ID, building, x, y,
+    step metres) from ``spray_garages.door_steps``."""
+    out: list[Finding] = []
+    for pick_id, building, x, y, step in items:
+        out.append(
+            make(
+                "garage_door_step",
+                "high",
+                (x, y),
+                (pick_id, *((building,) if building else ())),
+                f"The garage {pick_id} stands {step:.2f} m off the ground in front of its "
+                "door, so a car cannot drive in. Choose another spot for it "
+                "(choose_service_spot) or move it (move_service_spot), then build again.",
+                (),
+                {"step_m": step, "pick_id": pick_id},
+            )
+        )
+    return out
+
+
 def detect_buildings_on_roads(
     overlaps: Iterable[Any], centroid: Mapping[str, tuple[float, float]]
 ) -> list[Finding]:

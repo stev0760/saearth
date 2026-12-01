@@ -617,6 +617,7 @@ def _world(
     standin_plan = None
     spray_set, spray_cat, spray_rule = None, None, None
     spray_placed, spray_unplaced = (), ()
+    spray_pad_nodes: frozenset[tuple[int, int]] = frozenset()
     forecourts: list[Any] = []
     forecourt_note = "no forecourts"
     fuel_planned = False
@@ -810,6 +811,11 @@ def _world(
                         real_ground,
                         services=(spray_rule.service,),
                     )
+                    # Too steep to level under the set and its door: a bay instead.
+                    spray_placed, spray_steep = services.steep_sprays(
+                        real, spray_placed, SPACING, core_origin
+                    )
+                    spray_unplaced = (*spray_unplaced, *spray_steep)
                     # A Pay 'n' Spray whose stock building does not fit gets a drive-in
                     # bay built onto the side of its business (docs/spikes/74).
                     garage_pre.update(
@@ -818,13 +824,15 @@ def _world(
                         )
                     )
                     built.extend(housesglue.built_buildings(garage_pre))
-                    spray_flat = services.flatten_for_sprays(
+                    spray_pads = services.level_spray_pads(
                         real, spray_placed, road_graph, SPACING, core_origin
                     )
+                    spray_pad_nodes = spray_pads.nodes
                     spray_note += (
                         f"; {len(spray_placed)} stand-in garages ("
                         + ", ".join(f"{g.pick_id} shift {g.shift_m:g}" for g in spray_placed)
-                        + f"), {spray_flat} ground nodes levelled; not placed: "
+                        + f"), {spray_pads.changed} ground nodes levelled "
+                        + f"({spray_pads.kept} left by a carriageway); not placed: "
                         + (", ".join(f"{i} ({r})" for i, r in spray_unplaced) or "none")
                     )
         if road_meshes is not None and (opts.garages or biz_plan is not None):
@@ -844,6 +852,7 @@ def _world(
                 real,
                 SPACING,
                 core_origin,
+                protect=spray_pad_nodes,
             )
             log.note(forecourt_note)
             if structures is not None and forecourts and not opts.no_guardrails:
@@ -3427,6 +3436,11 @@ def _finish(  # type: ignore[no-untyped-def]
             tuple(railway.findings(rail_build, building_set) if rail_build is not None else ())
             + pickup_findings
             + tuple(analysis.detect_open_pads(house_plan))
+            + tuple(
+                analysis.detect_door_steps(
+                    services.door_step_items(real, spray_placed or (), SPACING, core_origin)
+                )
+            )
             + building_losses_findings(building_loss_items)
             + tuple(road_cap_findings)
             + tuple(pool_findings)

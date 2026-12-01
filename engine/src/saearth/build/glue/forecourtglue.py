@@ -87,9 +87,21 @@ def sites(map_entry, table, buildings, road_graph, spray_placed):
 
 
 def plan_and_grade(
-    map_entry, table, buildings, road_graph, road_meshes, spray_placed, real, spacing, origin
+    map_entry,
+    table,
+    buildings,
+    road_graph,
+    road_meshes,
+    spray_placed,
+    real,
+    spacing,
+    origin,
+    protect=frozenset(),
 ):
-    """(forecourts, note): planned and the ground under them graded in ``real``."""
+    """(forecourts, note): planned and the ground under them graded in ``real``. A
+    placed stock garage's forecourt starts at the garage's floor, and the grid nodes in
+    ``protect`` (its levelled pad, ``spray_garages.level_pads``) are left alone, so the
+    ground at its door stays level with the floor (docs/spikes/79)."""
     from saearth.generate import buildings as gb
     from saearth.model.buildings import point_in_ring
 
@@ -106,6 +118,8 @@ def plan_and_grade(
     cents = np.array([r.mean(axis=0) for r in rings]) if rings else np.zeros((0, 2))
 
     def keep(x, y):
+        if (round((y - origin[1]) / spacing), round((x - origin[0]) / spacing)) in protect:
+            return True
         q = np.array([[x, y]])
         if gb.off_carriageways(q, (lanes[0], lanes[1], lanes[2] + 3.0)).shape[0] == 0:
             return True
@@ -116,10 +130,13 @@ def plan_and_grade(
     from saearth.generate._roadgrade import GridSpec, sample_triangles
 
     spec = GridSpec(spacing, origin[0], origin[1], real.shape[0], real.shape[1])
+    floors = {g.pick_id: g.floor_z for g in spray_placed}
     for f in courts:
         o = np.asarray(f.origin)
         u = np.asarray(f.out)
-        z_wall = float(sample_triangles(real, spec, o[None, 0], o[None, 1])[0])
+        z_wall = floors.get(f.pick_id)
+        if z_wall is None or not f.door:
+            z_wall = float(sample_triangles(real, spec, o[None, 0], o[None, 1])[0])
         rp = o + u * f.road_s
         z_road = float(
             carriage.top(np.array([rp[0] + u[0] * 0.3]), np.array([rp[1] + u[1] * 0.3]))[0]

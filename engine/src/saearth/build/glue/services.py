@@ -564,45 +564,52 @@ def load_spray_set(install, library, rule):
     return stock, cat, note
 
 
-def flatten_for_sprays(real, placed, road_graph, spacing, origin, margin=1.5):
-    """Grid nodes under each garage (its outline plus margin) set to the garage floor
-    (the ground at the door), raised or lowered, so the stock floor is level and the
-    ground does not show through it; nodes near a carriageway are left alone."""
+def _spec(real, spacing, origin):  # type: ignore[no-untyped-def]
+    from saearth.generate._roadgrade import GridSpec
+
+    rows, cols = real.shape
+    return GridSpec(float(spacing), float(origin[0]), float(origin[1]), rows, cols)
+
+
+def steep_sprays(real, placed, spacing, origin):  # type: ignore[no-untyped-def]
+    """(placements kept, (pick ID, reason) of those on ground too steep to level)."""
+    from saearth.generate.spray_garages import too_steep
+
+    return too_steep(real, _spec(real, spacing, origin), placed)
+
+
+def level_spray_pads(real, placed, road_graph, spacing, origin):  # type: ignore[no-untyped-def]
+    """The ground under each garage and in front of its door set to its floor by whole
+    terrain cells (``spray_garages.level_pads``), raised or lowered, in place; nodes
+    near a carriageway are left alone. Returns the ``SprayPads``."""
     import numpy as np
 
     from saearth.generate import buildings as gb
+    from saearth.generate.spray_garages import level_pads
 
     lanes = gb._carriageways(road_graph)
-    rows, cols = real.shape
-    changed = 0
-    for g in placed:
-        poly = np.asarray(g.footprint, dtype=np.float64)
-        centre = poly.mean(axis=0)
-        reach = float(np.hypot(*(poly - centre).T).max()) + margin
-        c0 = max(int(np.floor((centre[0] - reach - origin[0]) / spacing)), 0)
-        c1 = min(int(np.ceil((centre[0] + reach - origin[0]) / spacing)), cols - 1)
-        r0 = max(int(np.floor((centre[1] - reach - origin[1]) / spacing)), 0)
-        r1 = min(int(np.ceil((centre[1] + reach - origin[1]) / spacing)), rows - 1)
-        grown = centre + (poly - centre) * (1.0 + margin / max(reach - margin, 1e-6))
-        for r in range(r0, r1 + 1):
-            for c in range(c0, c1 + 1):
-                q = np.array([origin[0] + c * spacing, origin[1] + r * spacing])
-                inside = all(
-                    (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= 0
-                    for a, b in zip(grown, np.roll(grown, -1, axis=0), strict=True)
-                ) or all(
-                    (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) <= 0
-                    for a, b in zip(grown, np.roll(grown, -1, axis=0), strict=True)
-                )
-                if not inside:
-                    continue
-                off = gb.off_carriageways(q[None, :], (lanes[0], lanes[1], lanes[2] + 5.5))
-                if off.shape[0] == 0:
-                    continue
-                if abs(real[r, c] - g.floor_z) > 1e-6:
-                    real[r, c] = g.floor_z
-                    changed += 1
-    return changed
+    wide = (lanes[0], lanes[1], lanes[2] + 5.5)
+
+    def keep(points):  # type: ignore[no-untyped-def]
+        return np.array(
+            [gb.off_carriageways(q[None, :], wide).shape[0] == 0 for q in points], dtype=bool
+        )
+
+    return level_pads(real, _spec(real, spacing, origin), placed, keep)
+
+
+def door_step_items(real, placed, spacing, origin):  # type: ignore[no-untyped-def]
+    """(pick ID, building, x, y, step metres) of each garage a car cannot drive into:
+    its floor and the ground in front of its door differ by more than
+    ``spray_garages.DOOR_STEP_MAX_M`` on the finished ground."""
+    from saearth.generate.spray_garages import door_steps
+
+    if real is None or not placed:
+        return ()
+    return tuple(
+        (g.pick_id, g.building, g.x, g.y, step)
+        for g, step in door_steps(real, _spec(real, spacing, origin), placed)
+    )
 
 
 def spray_keep_edges(placed):

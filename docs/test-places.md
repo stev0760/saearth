@@ -52,7 +52,7 @@ otherwise.
 | Dodge City, KS | 37.753, -100.017 | Cfa | US Midwest and Plains | a flat prairie grid, grain elevators, rail | |
 | San Luis Obispo, CA | 35.283, -120.660 | Csb | US West Coast; mediterranean | dry Csb beside wet Csb Astoria: the land-cover split | |
 | Durango, CO | 37.275, -107.880 | Dfb | US Mountain West | a mountain valley, a river, a narrow-gauge railway | |
-| Lunenburg, NS | 44.377, -64.309 | Dfb | Canada | a harbor of painted wooden houses; the open-sea edge | |
+| Lunenburg, NS | 44.377, -64.309 | Dfb | Canada | a harbor of painted wooden houses; the open-sea edge (built and seen in game 2026-12-01, spike 81: the sea, piers) | |
 | Hilo, HI | 19.707, -155.090 | Af | tropical wet (biome only) | the tropical biome on well-mapped data | |
 | Longyearbyen, Svalbard | 78.223, 15.647 | ET | tundra | no trees, permafrost, a very small town | |
 | Nafplio, Greece | 37.567, 22.802 | Csa | Mediterranean Europe | Greek script, a coast, an old town | Ronda, Spain (36.742, -5.166): a gorge and its bridge |

@@ -1297,6 +1297,7 @@ def build_building_meshes(
     door_move_rise_m: float = 0.0,
     move_doors: frozenset[str] = frozenset(),
     skirts: Mapping[str, tuple[F64, float]] | None = None,
+    min_floors: Mapping[str, float] | None = None,
 ) -> BuildingMeshes:
     """Per-tile detailed, collision and stand-in meshes (after ``decide_roofs``).
 
@@ -1389,6 +1390,10 @@ def build_building_meshes(
             drawn = simplify_rings(b.rings, SIMPLIFY_M) or b.rings
         g_min, g_max = ground_extremes(drawn, h, spec)
         floor = g_max
+        if min_floors is not None and b.id in min_floors:
+            # A building on a pier deck stands on the deck, not on the bed below it
+            # (``saearth.generate.piers``, docs/spikes/81).
+            floor = max(floor, float(min_floors[b.id]))
         base = g_min - FOUNDATION_M
         eave_z = floor + b.eave_m
         top_z = floor + b.height_m

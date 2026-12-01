@@ -13,6 +13,13 @@ built: a map built by an older version shows as out of date and can be built aga
   this version needs its map data downloaded again to get it. Not done yet: beaches
   where a swimmer could be trapped at the sea's shore, and piers and buildings standing
   in the sea.
+- New: piers. A mapped pier over the water is a wooden deck on piles that you can walk
+  and drive on, and a building standing on a pier stands on its deck instead of in the
+  water.
+- The check for ways out of the water now covers the sea, and coastal shores where a
+  swimmer would be trapped get a beach as river banks do.
+- Fixed: on a coast with many islands and coves the whole sea could be left out to fit
+  the game's water limits; the sea's water is now laid out to fit.
 - Fixed: a bridge's truss mapped as a building (OpenStreetMap `building=bridge`) stood
   as a solid block as tall as the truss (two 61 m blocks by Astoria's bridge). A
   building mapped as a bridge with a road bridge through it is now left out; the bridge

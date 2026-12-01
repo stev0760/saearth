@@ -136,3 +136,19 @@ def test_protected_lines_mark_nodes_near_them() -> None:
     t = ORIGIN[1] + np.arange(N) * SPACING
     rows = np.nonzero(m.any(axis=1))[0]
     assert set(np.abs(t[rows])) <= {0.0, 12.5}
+
+
+def test_a_trial_budget_stops_the_planner_and_says_so() -> None:
+    # With a sea the planner gets a budget of tries (docs/spikes/81).
+    h = canal(bank_height=6.0, wall_cells=1)
+    h[:, :] = np.where(h > LEVEL, LEVEL + 9.0, h)
+    f = field()
+    before = we.trap_report(f, grid_ground(h))
+    protect = np.zeros(h.shape, dtype=bool)
+    plan = we.plan_beaches(
+        h, SPACING, ORIGIN, f, before, protect, ground_of=grid_ground, max_trials=0
+    )
+    assert not plan.beaches
+    assert plan.left and all(why == "trial budget reached" for _, _, why in plan.left)
+    free = we.plan_beaches(h, SPACING, ORIGIN, f, before, protect, ground_of=grid_ground)
+    assert free.beaches

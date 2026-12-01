@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -276,25 +275,78 @@ _STEPS8 = (*_STEPS, (1, 1), (1, -1), (-1, 1), (-1, -1))
 
 
 def _label(mask: B, diagonal: bool = False) -> tuple[NDArray[np.int64], int]:
-    """4- (or 8-) connected components (row-major first-seen order), -1 outside."""
-    steps = _STEPS8 if diagonal else _STEPS
-    lab = np.full(mask.shape, -1, dtype=np.int64)
+    """4- (or 8-) connected components (row-major first-seen order), -1 outside.
+
+    Worked on runs of cells along each row, joined to the runs they touch in the row
+    above (union-find), so an estuary of millions of cells is labelled in well under a
+    second (docs/spikes/81). The numbering is that of a flood fill started at each
+    unlabelled cell in row-major order: a component's number is the order of its first
+    run."""
     rows, cols = mask.shape
-    count = 0
-    for r0, c0 in zip(*np.nonzero(mask), strict=True):
-        if lab[r0, c0] >= 0:
+    lab = np.full(mask.shape, -1, dtype=np.int64)
+    if rows == 0 or cols == 0 or not mask.any():
+        return lab, 0
+    pad = np.zeros((rows, cols + 2), dtype=np.int8)
+    pad[:, 1:-1] = mask
+    step = np.diff(pad, axis=1)
+    run_row, run_start = np.nonzero(step == 1)
+    _, run_end = np.nonzero(step == -1)  # exclusive; same row-major order as the starts
+    first = np.searchsorted(run_row, np.arange(rows + 1))
+    parent = list(range(run_row.size))
+
+    def find(k: int) -> int:
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    ext = 1 if diagonal else 0
+    for r in range(1, rows):
+        a0, a1, b0, b1 = int(first[r - 1]), int(first[r]), int(first[r]), int(first[r + 1])
+        if a0 == a1 or b0 == b1:
             continue
-        lab[r0, c0] = count
-        queue = deque([(int(r0), int(c0))])
-        while queue:
-            r, c = queue.popleft()
-            for dr, dc in steps:
-                rr, cc = r + dr, c + dc
-                if 0 <= rr < rows and 0 <= cc < cols and mask[rr, cc] and lab[rr, cc] < 0:
-                    lab[rr, cc] = count
-                    queue.append((rr, cc))
-        count += 1
-    return lab, count
+        prev_start, prev_end = run_start[a0:a1], run_end[a0:a1]
+        lo = np.searchsorted(prev_end, run_start[b0:b1] - ext, side="right")
+        hi = np.searchsorted(prev_start, run_end[b0:b1] + ext, side="left")
+        for j in range(b1 - b0):
+            for i in range(int(lo[j]), int(hi[j])):
+                ra, rb = find(a0 + i), find(b0 + j)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+    number: dict[int, int] = {}
+    for k in range(run_row.size):
+        root = find(k)
+        if root not in number:
+            number[root] = len(number)
+        lab[run_row[k], run_start[k] : run_end[k]] = number[root]
+    return lab, len(number)
+
+
+def _distances(sources: B, through: B, m: float) -> NDArray[np.float64]:
+    """Breadth-first distance (4-neighbour steps of ``m``) from the source cells through
+    the cells of ``through``, inf where none reaches. One frontier per step, on flat
+    indices: the same distances as a queue, without a Python step per cell."""
+    rows, cols = through.shape
+    dist = np.full(rows * cols, np.inf)
+    ok = through.ravel()
+    front = np.flatnonzero(sources)
+    dist[front] = 0.0
+    steps = 0
+    while front.size:
+        steps += 1
+        col = front % cols
+        nbr = np.concatenate(
+            (
+                front[col < cols - 1] + 1,
+                front[col > 0] - 1,
+                front[front < (rows - 1) * cols] + cols,
+                front[front >= cols] - cols,
+            )
+        )
+        nbr = nbr[ok[nbr] & np.isinf(dist[nbr])]
+        front = np.unique(nbr)
+        dist[front] = steps * m
+    return dist.reshape(rows, cols)
 
 
 def trap_report(
@@ -372,19 +424,7 @@ def trap_report(
         exits &= ~at_edge
     # Multi-source breadth-first distance from the exits through the water (swum or
     # waded).
-    dist = np.full((rows, cols), np.inf)
-    queue: deque[tuple[int, int]] = deque()
-    for r0, c0 in zip(*np.nonzero(exits), strict=True):
-        dist[r0, c0] = 0.0
-        queue.append((int(r0), int(c0)))
-    while queue:
-        r, c = queue.popleft()
-        d = dist[r, c] + m
-        for dr, dc in _STEPS:
-            rr, cc = r + dr, c + dc
-            if 0 <= rr < rows and 0 <= cc < cols and wet[rr, cc] and dist[rr, cc] > d:
-                dist[rr, cc] = d
-                queue.append((rr, cc))
+    dist = _distances(exits, wet, m)
     dist = np.where(swim, dist, np.nan)
     # Shore: swimming cells beside anything else inside the lattice (the core edge and
     # the lattice's own border are not shore). Trapped: shore further than the reach
@@ -538,9 +578,12 @@ def plan_beaches(
     walls: F64 | None = None,
     max_beaches: int = 200,
     edge: tuple[float, float] | None = None,
+    max_trials: int | None = None,
 ) -> BeachPlan:
     """Cut beaches until no water is trapped (or no site is left). ``ground_of(h)`` gives
-    the ground function of a height grid (the check runs again after every beach)."""
+    the ground function of a height grid (the check runs again after every beach).
+    ``max_trials``: at most this many sites tried in all (each try runs the whole check
+    again); the stretches left then are listed as such. None: no limit."""
     h = np.asarray(heights, dtype=np.float64).copy()
     beaches: list[Beach] = []
     left: list[tuple[float, float, str]] = []
@@ -548,7 +591,10 @@ def plan_beaches(
     current = report
     rows, cols = field_.level.shape
     m = field_.m
+    trials = 0
     while current.groups and len(beaches) < max_beaches:
+        if max_trials is not None and trials >= max_trials:
+            break
         # The worst stretch first; within it, candidate shore cells nearest its far point.
         group = max(current.groups, key=lambda g: (g.distance_m, g.cells, -g.x, -g.y))
         trapped = current.shore & ~(current.distance <= SWIM_REACH_M)
@@ -576,6 +622,9 @@ def plan_beaches(
             if got is None or not got[0]:
                 continue
             targets, cut, fill = got
+            if max_trials is not None and trials >= max_trials:
+                break
+            trials += 1
             trial = h.copy()
             for (rr, cc), v in targets.items():
                 trial[rr, cc] = v
@@ -594,6 +643,11 @@ def plan_beaches(
     left.extend(
         (g.x, g.y, "beach budget reached") for g in current.groups if len(beaches) >= max_beaches
     )
+    if max_trials is not None and trials >= max_trials:
+        served = {(x, y) for x, y, _ in left}
+        left.extend(
+            (g.x, g.y, "trial budget reached") for g in current.groups if (g.x, g.y) not in served
+        )
     return BeachPlan(tuple(beaches), h.astype(np.float32), tuple(sorted(left)))
 
 

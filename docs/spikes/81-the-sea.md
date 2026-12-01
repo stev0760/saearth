@@ -147,15 +147,94 @@ ramp itself is still to be driven, by hand or with a gentler test.
   the 35 buildings the build now finds in the water (piers and canneries, and two
   tall boxes beside the bridge); a second coast (Lunenburg, after its data check).
 
-## Still to do (the next stages)
+## Stage 2: the way-out check covers the sea (CO-3)
 
-1. **A fast way-out check** that covers the sea (vectorised, or limited to a band along
-   the shore), so the sea's shores get beaches where a swimmer would be trapped.
-2. **Buildings in the water:** piers, canneries on pilings, and the two boxes by the
-   bridge. Find what they are in the data, then give a building over the sea pilings
-   or a deck, or leave it out.
-3. **The three inland waters** that used the quad budget the sea now needs: on the full
-   build they fit, but a map with more sea shore may run out of quads first. Rules for
-   choosing what to keep exist (`_choose_groups`); the sea always scores first.
-4. **Lunenburg** (open sea, a harbor) as the second coast, then the other coastal places
-   of `docs/test-places.md` (Murmansk, Saint-Louis, Hoi An) when they are built.
+The owner's word for the evening: "Do the coast work", unattended.
+
+- **Measured first** (one check over Astoria's sea, cProfile): 24 s. 11 s was the
+  distance search, a Python queue step per cell; 10 s was the labelling of connected
+  water, a Python flood fill; the rest was sampling the ground. It found only 2 trapped
+  stretches (600 m) on the whole sea; the build had stalled because the beach planner
+  runs the check again for every site it tries.
+- **Same results, as array code** (`waterexit._distances`, `_label`):
+  - the distances by one frontier per step on flat indices;
+  - the labels from runs along each row, joined to the runs they touch in the row above
+    (union-find), numbered as the flood fill numbered them.
+
+  New tests run the old code beside the new on random masks, a snake and a ring with an
+  island, and compare every cell. One check now takes 5.3 s.
+- **With a sea the beach planner gets 60 tries in all** (`edgeglue.SEA_TRIALS`), each a
+  whole check. The stretches left then are listed as "trial budget reached". Maps
+  without a sea are planned as before.
+- The sea is back in both checks (before the beaches, and on the final collision).
+- **Astoria:** 34 km of swimming shore; 1,928 m trapped in 4 stretches before beaches;
+  8 beaches cut (into the bank by up to 12.3 m); on the final collision 1,168 m in 6
+  stretches left for the "needs a look" list. The build took 21 minutes with two others
+  running beside it.
+- **Lock Haven, rebuilt:** every file and every finding the same as before the coast
+  work. Only `findings.json` changed, and only for its generator number.
+
+## Stage 3: piers, and the buildings on them (CO-4)
+
+- **Data:** the map's mapped piers (`man_made=pier`) come with the car park and airfield
+  data the build already reads: Astoria 43 pier areas and 41 pier lines, Lunenburg 15
+  and 17, Lock Haven none.
+- **Rule** (`generate/piers.py`):
+  - a pier over water is a wooden deck, 3 m over the sea or 1.2 m over a river or lake;
+  - its cells on the 2 m water lattice are covered with rectangles, each with a top, four
+    sides 0.6 m deep and collision a ped walks on;
+  - piles go every 8 m along the sides down to the bed; there is no pile on the shore;
+  - the water under it stays;
+  - a building whose centre stands on a deck has its floor at the deck
+    (`build_building_meshes(min_floors=)`). Its doors, entrances and shop fronts all read
+    the floor from there.
+- **Astoria:** 78 piers over the water, 66,584 m2 of deck in 1,700 rectangles, 14
+  buildings on decks.
+- **Seen in game** (`local/shots/piers-081`): the Cannery Pier Hotel stands out in the
+  river on its deck and piles; the waterfront's breweries and warehouses stand on piers
+  along the shore.
+- **Lunenburg:** 30 piers, 6,512 m2 of deck. In game the player stands on two of its
+  piers at the deck's height (game Z 4.0: the deck at 3.0 plus the player's own height),
+  and boats lie moored beside them (`local/shots/lunenburg-tour2`).
+
+## Stage 4: Lunenburg, and the sea's cover on a broken coast (CO-5)
+
+- **Lunenburg built** in a private library (`local/spikes/lunenburg/library`, recipe
+  from `docs/test-places.md`). Every data source downloaded, the sea among them. The
+  shop and pickup scans ran first, as for any new map.
+- **First build: the harbour was a field.** In game the piers stood over grass and a
+  swimmer stood on it. The water file had no plane at sea level: the whole sea group
+  (13.5 km2, with two lakes at level 0) was the "3 small pieces dropped".
+  - It needed 488 quads and 1,596 corners, against the game's 301 and 1,021.
+  - Lunenburg's coast is 1,034 rings of islands and coves.
+  - The river rule fragmented it: a rectangle may reach only 100 m under the banks, and
+    only where the far stand-in terrain also hides it.
+- **Rule:** the sea's rectangles may now spread anywhere inside the 500 m blocks the sea
+  touches where the near terrain hides them; they still never flood dry land below sea
+  level or a road near the water.
+  - Lunenburg: 205 quads, 694 corners, block list 257, nothing dropped.
+  - Astoria, offline: the sea needs 82 quads instead of 270, and the two lakes the
+    budget had squeezed out fit again (108 quads in all).
+  - Price: at long range, on the far stand-in terrain, a thin line of water can show
+    along the shore (the flood check counts 17,000 to 19,000 m2 there, along tens of
+    kilometres of shore; none on the near terrain).
+- **Seen in game after the fix** (`local/shots/lunenburg-tour2`):
+  - the harbour is water;
+  - a swimmer floats at Z -0.6 where they stood on the ground before;
+  - a dinghy floats;
+  - the decks hold the player;
+  - the harbour's 73 km of swimming shore has one 26 m trapped stretch, which got a
+    beach.
+- Generator 21.
+
+## Still to do
+
+1. **The high span of Astoria's bridge** (about 60 m inside a truss) and a gentle drive
+   up its spiral ramp (CO-6, CO-7).
+2. **Water the sea crowds out:** with a long shore the sea can still take most of the
+   quad budget (CO-8).
+3. **Maritime weather** near the open sea (CO-9).
+4. **The other coastal test places** of `docs/test-places.md` (Murmansk, Saint-Louis, Hoi
+   An) when they are built.
+5. **Piers:** roads mapped along a pier are not raised to its deck; a pier's deck has
+   no railing; a pier over land keeps its land.

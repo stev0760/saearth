@@ -1713,9 +1713,27 @@ def _cover_group(
     rows, cols = r1 - r0, c1 - c0
     block_label = label[r0:r1, c0:c1]
     mine = np.isin(block_label, ks)
-    reach = dilate(mine, math.ceil(SPILL_MAX_M / lat.m))
+    if blockwise:
+        # The sea's rectangles may spread anywhere in the 500 m blocks it touches where
+        # the near terrain hides them: a broken coast (Lunenburg: 1,034 rings of islands
+        # and coves) needed 488 quads under the river rule's 100 m reach and far-terrain
+        # test and lost the whole sea to the budget (docs/spikes/81). At long range a thin
+        # line of water may then show along the shore.
+        size = round(WATER_BLOCK_M / lat.m)
+        br = (np.arange(rows) + r0) // size
+        bc = (np.arange(cols) + c0) // size
+        touched = np.zeros((int(br.max()) + 1, int(bc.max()) + 1), dtype=bool)
+        mr, mc = np.nonzero(mine)
+        touched[br[mr], bc[mc]] = True
+        reach = touched[br][:, bc]
+    else:
+        reach = dilate(mine, math.ceil(SPILL_MAX_M / lat.m))
     tmin = _cell_min_terrain(h, spec, lat, r0, c0, rows, cols, reach)
-    lmin = _cell_min_terrain(lod_h, lod_spec, lat, r0, c0, rows, cols, reach)
+    lmin = (
+        np.full_like(tmin, np.inf)
+        if blockwise
+        else _cell_min_terrain(lod_h, lod_spec, lat, r0, c0, rows, cols, reach)
+    )
     others = (block_label >= 0) & ~mine
     shore = _shore(carve, ks, lat, r0, c0, rows, cols) & ~others
     roads = road_dry[r0:r1, c0:c1]

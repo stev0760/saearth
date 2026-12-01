@@ -472,17 +472,18 @@ The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:
       (generator 19).
 - [x] CO-2 bridge trusses mapped as buildings left out (generator 20); the bridge
       driven 2.7 km over the water in game.
-- [ ] CO-3 the way-out check covers the sea: the check's search and labelling as
-      array code (same results), the beach planner capped at 60 tries with a sea
-      (in work, 2026-12-01).
-- [ ] CO-4 piers and the buildings on them: mapped piers (`man_made=pier`) drawn as
+- [x] CO-3 the way-out check covers the sea: the check's search and labelling as
+      array code (same results), the beach planner capped at 60 tries with a sea;
+      Lock Haven unchanged (docs/spikes/81, stage 2).
+- [x] CO-4 piers and the buildings on them (done 2026-12-01, docs/spikes/81 stage 3;
+      seen in game on Astoria and Lunenburg; generator 21): mapped piers (`man_made=pier`) drawn as
       decks at pier height with supports; a building over the sea stands on its pier
       deck, its floor out of the water (today its floor follows the carved sea bed; 28
       such buildings on Astoria, among them the Cannery Pier Hotel, Buoy Beer and the
       Columbia House flats). Everything that reads a building's floor (doors, stairs,
       entrances) must read the deck.
-- [ ] CO-5 Lunenburg, the second coast: data check, build, the open-sea side and the
-      harbour in game.
+- [x] CO-5 Lunenburg, the second coast: built and seen in game; its broken coast made
+      the sea's cover spread within its blocks (docs/spikes/81 stage 4).
 - [ ] CO-6 the high span of Astoria's bridge: the deck is flat at about 10 m; the real
       one climbs to about 60 m inside a steel truss over the shipping channel.
 - [ ] CO-7 drive the spiral ramp of Astoria's bridge (the test tool's forced speed

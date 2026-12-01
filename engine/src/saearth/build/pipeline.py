@@ -108,6 +108,7 @@ from saearth.generate import bridges as gbridges
 from saearth.generate import buildings as gbuildings
 from saearth.generate import junctioncontrol as gjunctions
 from saearth.generate import parking as gpark
+from saearth.generate import piers as gpiers
 from saearth.generate import props as gprops
 from saearth.generate import roadcap as groadcap
 from saearth.generate import sea as gsea
@@ -518,6 +519,23 @@ def _world(
             f"(1021), {water.block_entries} block entries (701), dropped "
             f"{len(water.dropped_regions)} small pieces"
         )
+    # Piers over the water (docs/spikes/81): their decks, and the buildings on them.
+    pier_plan = None
+    if water_carve is not None:
+        try:
+            pier_sites = (
+                sites
+                if sites is not None
+                else mapextras.fetch_vehicle_sites(frame, extent, library)
+            )
+        except Exception as exc:  # the sites data is not downloaded: no piers
+            pier_sites = None
+            log.note(f"piers: no site data ({type(exc).__name__})")
+        if pier_sites is not None:
+            pier_plan = gpiers.plan_piers(
+                pier_sites.areas_of("pier"), pier_sites.lines_of("pier"), water_carve.levels
+            )
+            log.note(pier_plan.note())
     if rail_build is not None and graded is not None:
         # Rails win over terrain: the beds again, after road grading and water carving.
         bed_heights, rail_grade_note = railway.grade(graded.heights, rail_build, SPACING)
@@ -935,6 +953,11 @@ def _world(
                 str(f.footprint) for f in garage_pre.values()
             }
         b_origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+        if pier_plan is not None and pier_plan.rects:
+            pier_floors = gpiers.building_floors(pier_plan, {b.id: b.centroid for b in roofed})
+            if pier_floors:
+                bm_kwargs["min_floors"] = pier_floors
+                log.note(f"buildings on pier decks: {len(pier_floors)}")
         building_meshes = gbuildings.build_building_meshes(
             roofed, real, SPACING, b_origin, **bm_kwargs
         )
@@ -1325,6 +1348,13 @@ def _world(
             ride,
             graded.lift_m if graded is not None else None,
             fences=opts.textures,
+        )
+    if pier_plan is not None and pier_plan.rects:
+        from saearth.generate.kit_fences import merge_structures
+
+        pier_structs = gpiers.pier_structures(pier_plan, real, SPACING, core_origin)
+        structures = (
+            pier_structs if structures is None else merge_structures(structures, pier_structs)
         )
     progress.stage("ground")
     ring_real = None
@@ -2402,9 +2432,6 @@ def _world(
                 SPACING,
                 core_origin,
                 edge_meshes,
-                skip_levels=tuple(r.level_m for r in water_carve.levels.regions if r.kind == "sea")
-                if water_carve is not None
-                else (),
             )
         del edge_meshes
     if ring_insts:

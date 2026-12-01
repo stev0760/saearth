@@ -77,6 +77,13 @@ Both are data files keyed by climate class and by country code, never by a place
 name. A recipe can override either one, as it already can name a `"biome"` or a
 `"building_preset"`. A locale line may name a preset per biome (the US case above).
 
+Large countries have more than one style, so a locale can also be keyed by a region
+code (a state or province, ISO 3166-2, such as `US-PA`). A region code wins over the
+country, and the country's locale covers the regions no line names. The US is split
+this way from the start (rows below). Other large countries can split later the same
+way: Canada, Brazil, India, China, Russia and Germany are the likely ones. (Proposed
+2026-12-01 after the owner's question; reading the region code is part of step 1.)
+
 What does not change (GTA first): stock art only, stock peds and cars, the stock
 parody brands, English story text, stock gameplay. A locale changes how generated
 buildings, streets and signs look, not how the game plays.
@@ -108,7 +115,13 @@ traffic.
 
 | Locale | Covers | Driving | Scripts | Status | Test place |
 |---|---|---|---|---|---|
-| North America | US, Canada | right | Latin | exists (`ne-us-small-town`; `sw-us-desert-town` when arid) | Lock Haven, Socorro |
+| US north-east and mid-Atlantic | New England, New York, Pennsylvania, New Jersey, Maryland and neighbors | right | Latin | exists (`ne-us-small-town`) | Lock Haven |
+| US south-west | Arizona, New Mexico, Nevada, desert California, west Texas | right | Latin | exists (`sw-us-desert-town`, today by the arid biome) | Socorro |
+| US South and Gulf coast | the south-east, Florida, Texas, Louisiana | right | Latin | planned | to pick |
+| US Midwest and Great Plains | the Great Lakes states, the Plains | right | Latin | planned | to pick |
+| US West Coast and Pacific Northwest | California outside the desert, Oregon, Washington | right | Latin | planned | to pick |
+| US Mountain West | Colorado, Utah, Idaho, Montana, Wyoming | right | Latin | planned | to pick |
+| Canada | Canada (Quebec may split off) | right | Latin | planned (north-east US until then) | to pick |
 | Western and central Europe | Germany, France, Benelux, Alps, Poland, Czechia and neighbors | right | Latin | planned, first | Cochem |
 | Nordic and Baltic | Sweden, Norway, Finland, Denmark, Iceland, the Baltic states | right | Latin | planned, second | Kiruna |
 | Post-Soviet and eastern Europe | Russia, Ukraine, Belarus, the Caucasus, Central Asia | right | Cyrillic (bundled), Georgian (romanized), Armenian (to check) | planned, second | Murmansk |
@@ -166,8 +179,8 @@ and seen in game, and its row above says so.
 
 ### 1. Country and locale, plumbing only
 
-- Read `country` and `norms.driving_side` from the Overture division the map's
-  center falls in. The cached division answers change once, so existing maps fetch
+- Read `country`, the region code and `norms.driving_side` from the Overture
+  divisions the map's center falls in. The cached division answers change once, so existing maps fetch
   that one small file again on their next build.
 - New `data/locales/locales.txt`: `locale <name> countries=<ISO codes>|default
   preset=<building preset> [<biome>=<preset> ...] signs=<sign set> speed=<mph|kmh>

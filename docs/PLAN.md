@@ -491,8 +491,12 @@ The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:
 - [ ] CO-8 water the sea's quads crowd out: on maps with a long shore the sea can take
       the whole quad budget and inland lakes are dropped (seen offline on Astoria
       without roads); rules to choose exist, the limits are the game's.
-- [ ] CO-9 maritime weather near open sea (decision 0012 names it): check that coastal
-      maps get the maritime profile.
+- [ ] CO-9 maritime weather near open sea (decision 0012 names it). Checked 2026-12-01:
+      the rule works but only Cfb has a coastal profile in `data/weather/profiles.txt`.
+      Astoria (Csb) gets "mediterranean" (sunny 45 of 64 hours), wrong for a wet, foggy
+      Pacific coast; Lunenburg (Dfb) gets "continental". The climate class cannot tell
+      Astoria from dry San Luis Obispo (both Csb), so the fix goes with the wet-Csb
+      split of BL-11; changing the weather table is the owner's call.
 
 ## Decisions waiting on the owner (2026-11-28)
 

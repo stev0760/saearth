@@ -656,7 +656,7 @@ def _world(
     if opts.buildings:
         # On the final grid: after road grading and water carving.
         # --buildings-source (docs/spikes/15-overture-buildings.md); osm is the earlier path.
-        from saearth.generate.building_clean import clean_machine_footprints
+        from saearth.generate.building_clean import clean_machine_footprints, drop_bridge_structures
 
         b_inputs = cached.building_data(
             Path(library) / "cache", frame, extent, opts.buildings_source
@@ -668,6 +668,10 @@ def _world(
             if rail_build is not None:
                 keep_off = gair.keep_out_graph(rail_build.keep, keep_off)
             building_set = clean_machine_footprints(building_set, keep_off, water_bodies).buildings
+        # Buildings mapped as a bridge with a road bridge through them (docs/spikes/81).
+        building_set, bridge_buildings = drop_bridge_structures(building_set, road_graph)
+        if bridge_buildings:
+            log.note(f"bridge structures left out: {[bid for bid, _ in bridge_buildings]}")
         # Hand edits of heights, storeys and building values (docs/spikes/60).
         from saearth.generate.building_edits import apply_building_edits
 

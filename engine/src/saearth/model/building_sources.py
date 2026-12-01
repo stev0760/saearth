@@ -225,6 +225,10 @@ def overture_raw(data: OvertureBuildings, osm: RawBuildings | None = None) -> Ra
         tags.pop("type", None)
         key = "building" if b.kind == "building" else "building:part"
         tags.setdefault(key, b.building_class or "yes")
+        if b.building_class == "bridge_structure" and tags.get(key) == "yes":
+            # Overture knows the outline is part of a bridge where OpenStreetMap's own
+            # tags say only "yes" (Astoria's truss, docs/spikes/81).
+            tags[key] = b.building_class
         if b.name and "name" not in tags:
             tags["name"] = b.name
         if b.height is not None and "height" not in tags and _mapped(b, "height"):

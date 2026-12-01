@@ -13,6 +13,10 @@ built: a map built by an older version shows as out of date and can be built aga
   this version needs its map data downloaded again to get it. Not done yet: beaches
   where a swimmer could be trapped at the sea's shore, and piers and buildings standing
   in the sea.
+- Fixed: a bridge's truss mapped as a building (OpenStreetMap `building=bridge`) stood
+  as a solid block as tall as the truss (two 61 m blocks by Astoria's bridge). A
+  building mapped as a bridge with a road bridge through it is now left out; the bridge
+  is drawn from the road. A skyway between two buildings is kept.
 - Fixed: on a map with a lot of water, a band of it could be missing in the game (no
   water drawn and boats sinking to the bed). The game's list of water per 500 m block
   holds 700 entries, counted differently than the build counted them; the build now

@@ -3,4 +3,4 @@
 __version__ = "0.7.9"
 
 # Bumped whenever generated output can change for the same recipe and snapshot (rule 8).
-GENERATOR_VERSION = 19
+GENERATOR_VERSION = 20

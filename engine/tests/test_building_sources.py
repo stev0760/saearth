@@ -175,3 +175,32 @@ def test_credits_list_only_what_is_used() -> None:
     assert credits_for(["Google Open Buildings"])[0] == (
         "Google Open Buildings. Available under CC BY 4.0."
     )
+
+
+def test_overture_knows_a_bridge_where_osm_says_only_yes() -> None:
+    # Astoria's truss (docs/spikes/81): OpenStreetMap has building=yes and a height;
+    # Overture classes it bridge_structure. Any other class leaves OSM's value alone.
+    osm = RawBuildings(
+        {},
+        (
+            RawBuildingWay("osm:way/7", (), (("building", "yes"), ("height", "61"))),
+            RawBuildingWay("osm:way/8", (), (("building", "yes"),)),
+        ),
+        (),
+    )
+    truss = ob(
+        "ccc",
+        ((ring(LON, LAT),),),
+        sources=(src("OpenStreetMap", record="w7@1"),),
+        building_class="bridge_structure",
+    )
+    house = ob(
+        "ddd",
+        ((ring(LON + 0.001, LAT),),),
+        sources=(src("OpenStreetMap", record="w8@1"),),
+        building_class="house",
+    )
+    raw = overture_raw(data(truss, house), osm)
+    tags = {w.feature_id: w.tag_map() for w in raw.ways}
+    assert tags["gers:ccc"]["building"] == "bridge_structure"
+    assert tags["gers:ddd"]["building"] == "yes"

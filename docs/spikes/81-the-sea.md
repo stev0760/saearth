@@ -74,6 +74,30 @@ grass, and field was 65 % of the map's ground.
    - Astoria now costs 312 (half-open) or 553 (touching), under 700 both ways. It uses
      289 quads and 928 corners, and no water is dropped.
 
+## The two blocks by the bridge
+
+Asked by the owner whether the bridge is a suspension bridge and the blocks its towers.
+It is a steel truss bridge (a high cantilever truss over the shipping channel at the
+Astoria end, then a long low deck on piers). In the map data the two blocks are the
+only buildings near it: both Overture class `bridge_structure` (OpenStreetMap
+`building=bridge`), 61 m tall, at (-1449, 458) and (-1574, 812), most likely the truss
+mapped as a building with its height. The build extruded them as solid blocks.
+
+Rule (generator 20, `building_clean.drop_bridge_structures`): a building mapped as a
+bridge with a vehicle road bridge through its outline is left out and listed among the
+dropped buildings with its reason; the bridge is drawn from the road. A bridge building
+with no road bridge through it (a skyway with a footway inside) is kept. Of the eleven
+maps in the dev library, only Astoria has buildings mapped as bridges. Rail bridges
+through such a building are not tested for yet.
+
+OpenStreetMap tags the two outlines only `building=yes` and `height=61`; the class
+`bridge_structure` is Overture's, and the build used to take OpenStreetMap's own tags in
+its place. Where Overture says `bridge_structure` and OpenStreetMap says only `yes`, the
+build now keeps Overture's class (`building_sources.overture_raw`); no other class is
+changed. Rebuilt and seen in game (`local/shots/bridge-081b`): both blocks gone (95
+buildings dropped, 2 more than before, both with this reason), the bridge clear across
+the water, the view from its deck open to the town.
+
 ## Tested
 
 - **Unit tests** (`test_sea.py`, synthetic, offline):

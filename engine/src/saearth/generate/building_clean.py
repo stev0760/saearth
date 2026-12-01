@@ -36,6 +36,7 @@ measurement that led to them in docs/spikes/15-overture-buildings.md.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -402,3 +403,65 @@ def clean_machine_footprints(
         {k: where[k] for k in sorted(where)},
     )
     return CleanResult(out_set, squared, simplified, all_dropped, attached)
+
+
+BRIDGE_BUILDING_TAGS = frozenset({"bridge", "bridge_structure"})
+"""``building=bridge`` in OpenStreetMap; Overture classes it ``bridge_structure``."""
+BRIDGE_SAMPLE_M = 2.0
+"""Bridge decks are tested every this many metres along their centre line."""
+
+
+def drop_bridge_structures(
+    bset: BuildingSet, roads: RoadGraph | None
+) -> tuple[BuildingSet, tuple[tuple[str, str], ...]]:
+    """Buildings mapped as a bridge that a vehicle road bridge runs through are left
+    out: the bridge is drawn from the road, and the outline (often a whole truss or
+    span, with its height to the top) would stand as a solid block, as two 61 m
+    blocks did by Astoria's bridge (docs/spikes/81). A bridge building with no road
+    bridge through it (a skyway between two buildings, with a footway inside) is kept.
+    Mapped and machine footprints alike. Returns the set and the (ID, reason) dropped."""
+    candidates = [b for b in bset.buildings if b.building_tag in BRIDGE_BUILDING_TAGS]
+    decks: list[F64] = []
+    for e in roads.edges if roads is not None and candidates else ():
+        if not (e.for_vehicles and e.bridge):
+            continue
+        pts = np.asarray(e.points, dtype=np.float64)
+        for p0, p1 in itertools.pairwise(pts):
+            n = max(math.ceil(float(np.hypot(*(p1 - p0))) / BRIDGE_SAMPLE_M), 1)
+            t = np.linspace(0.0, 1.0, n + 1)[:, None]
+            decks.append(p0 + (p1 - p0) * t)
+    if not candidates or not decks:
+        return bset, ()
+    deck = np.concatenate(decks)
+    dropped: list[tuple[str, str]] = []
+    for b in candidates:
+        x0, y0 = b.outer.min(axis=0)
+        x1, y1 = b.outer.max(axis=0)
+        near = deck[
+            (deck[:, 0] >= x0) & (deck[:, 0] <= x1) & (deck[:, 1] >= y0) & (deck[:, 1] <= y1)
+        ]
+        if near.size and points_in_rings(near[:, 0], near[:, 1], [b.outer]).any():
+            dropped.append(
+                (b.id, "a bridge structure with a road bridge through it (drawn from the road)")
+            )
+    if not dropped:
+        return bset, ()
+    gone = {bid for bid, _ in dropped}
+    where = dict(bset.dropped_where)
+    for b in bset.buildings:
+        if b.id in gone:
+            where[b.id] = DroppedShape(
+                round(float(b.centroid[0]), 2),
+                round(float(b.centroid[1]), 2),
+                round(float(b.area_m2), 1),
+                bool(b.machine),
+            )
+    out = BuildingSet(
+        tuple(b for b in bset.buildings if b.id not in gone),
+        bset.campuses,
+        tuple(sorted((*bset.dropped, *dropped))),
+        bset.repaired,
+        (*bset.notes, f"bridge structures: {len(dropped)} left out (a road bridge runs through)"),
+        {k: where[k] for k in sorted(where)},
+    )
+    return out, tuple(sorted(dropped))

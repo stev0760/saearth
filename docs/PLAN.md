@@ -477,6 +477,9 @@ Found 2026-12-01 on Astoria (my tour, not yet looked into; pictures in
   The build extrudes them as solid 61 m blocks. Rule to add (with the buildings in the
   sea): a building mapped as a bridge structure is not drawn as a solid building where a
   road or rail bridge runs through it; the bridge is drawn from the road.
+  Done 2026-12-01 for road bridges (docs/spikes/81, generator 20): such a building is
+  left out and listed with its reason; a skyway with only a footway inside is kept.
+  Rail bridges are not tested for yet.
 
 Waiting to be finished (work done, not yet in his game):
 

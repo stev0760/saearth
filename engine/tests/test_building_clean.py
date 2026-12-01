@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -164,3 +165,46 @@ def test_larger_machine_footprint_wins_a_machine_duplicate() -> None:
     res = bc.clean_machine_footprints(BuildingSet((small, big), (), (), ()))
     assert [b.id for b in res.buildings.buildings] == ["gers:z-big"]
     assert "shared with machine gers:z-big" in dict(res.dropped)["gers:a-small"]
+
+
+def test_a_bridge_structure_with_a_road_bridge_through_it_is_left_out() -> None:
+    # As by Astoria's bridge (docs/spikes/81): the truss mapped as a 61 m building.
+    truss = replace(
+        make("gers:a-truss", box(0, -20, 100, 40), machine=False), building_tag="bridge_structure"
+    )
+    skyway = replace(make("osm:way/7", box(300, -3, 20, 6), machine=False), building_tag="bridge")
+    house = make("osm:way/8", box(500, -5, 10, 10), machine=False)
+    deck = replace(edge("deck", [(-50, 0), (150, 0)]), bridge=True)
+    walk = replace(
+        edge("walk", [(290, 0), (330, 0)], highway="footway"), mode="pedestrian", bridge=True
+    )
+    under = replace(edge("over", [(490, 0), (520, 0)]), bridge=True)
+    graph = RoadGraph(
+        (
+            RoadNode("decka", -50, 0),
+            RoadNode("deckb", 150, 0),
+            RoadNode("walka", 290, 0),
+            RoadNode("walkb", 330, 0),
+            RoadNode("overa", 490, 0),
+            RoadNode("overb", 520, 0),
+        ),
+        (deck, walk, under),
+    )
+    bset = BuildingSet(tuple(sorted((truss, skyway, house), key=lambda b: b.id)), (), (), ())
+    out, dropped = bc.drop_bridge_structures(bset, graph)
+    assert [bid for bid, _ in dropped] == ["gers:a-truss"]
+    assert {b.id for b in out.buildings} == {"osm:way/7", "osm:way/8"}
+    assert "gers:a-truss" in out.dropped_where
+    assert ("gers:a-truss", dropped[0][1]) in out.dropped
+
+
+def test_no_bridge_through_means_nothing_left_out() -> None:
+    truss = replace(
+        make("gers:a-truss", box(0, -20, 100, 40), machine=False), building_tag="bridge_structure"
+    )
+    bset = BuildingSet((truss,), (), (), ())
+    graph = RoadGraph(
+        (RoadNode("ra", 0, 50), RoadNode("rb", 100, 50)), (edge("r", [(0, 50), (100, 50)]),)
+    )
+    out, dropped = bc.drop_bridge_structures(bset, graph)
+    assert dropped == () and out is bset

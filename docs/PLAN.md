@@ -419,6 +419,8 @@ update a tracker row whenever its work lands.
   only for now, snow later after studying the existing winter mods; a research test
   for left-hand traffic; the European town first, then Nordic and post-Soviet, then
   East African; Asia (East, Southeast, South) and Latin America added.
+- Large countries are split by state or province (owner's question): a state's style
+  wins over its country's; the US starts as six regions, Canada as one.
 - Reference: how the base game's map artists styled each region by hand (Los Santos,
   San Fierro, Las Venturas, the counties); the plan has a section on it, and a survey
   of each stock region's palette comes before the first preset.
@@ -442,6 +444,11 @@ update a tracker row whenever its work lands.
 
 The owner tested the app and the generated missions by hand and asked for all of this to
 be queued. Nothing here is started unless it says so. He picks the order.
+
+Found 2026-12-01 (my Jinka tour, not yet fixed): the place point of a drive-in Pay 'n'
+Spray bay (F7 places, `pay_n_spray_1` on Jinka) puts the player on the building's roof,
+not in front of the bay door. A general rule for every map: the place point of a bay is
+its apron.
 
 Waiting to be finished (work done, not yet in his game):
 

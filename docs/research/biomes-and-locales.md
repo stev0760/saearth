@@ -190,6 +190,9 @@ Each is a new preset file made from stock looks, checked first in offline render
 - signs and their units;
 - street widths and the share of unpaved streets;
 - the smallest building kept;
+- the built-on garages and service bays: today every one gets the same concrete walls
+  and flat roof, so a Pay 'n' Spray bay looks much like a safe-house garage (owner,
+  2026-12-01: not pressing, fit it in here);
 - and later, road-marking colors.
 
 1. **Western and central European town (Cochem).** Plaster and stone walls, clay and

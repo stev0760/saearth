@@ -408,6 +408,15 @@ new power lines on that map and they look good.
   shared with dealing missions; errands paying a full mission's reward; when the next
   contact opens; the stock words in the pause map's legend.
 
+## Biomes and locales (plan for the owner, 2026-12-01)
+
+The largest piece of world generation not done yet. Today the climate class alone
+picks both the nature and the town, so nearly every place outside the US south-west
+becomes a north-eastern US town. The plan splits it in two: a biome from the climate
+(ground, plants, weather) and a locale from the country (buildings, signs, units,
+driving side). Steps, test places and four questions for the owner are in
+`docs/research/biomes-and-locales.md`. Nothing is built until he answers.
+
 ## Decisions waiting on the owner (2026-11-28)
 
 - The order of the work in "Toward an alpha to show" above.
@@ -416,6 +425,7 @@ new power lines on that map and they look good.
   outside version control in `local/`: delete it or keep it. It must never be pushed.
 - Whether small changes that do not move the script should keep the saves (queue below).
 - The elevation data's licence note, before a public release.
+- Biomes and locales: the four questions in `docs/research/biomes-and-locales.md`.
 
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 

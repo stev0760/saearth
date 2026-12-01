@@ -61,7 +61,10 @@ The other three garages stand on flatter ground, so the same rule left them a li
   into" finding (`garage_door_step`, high).
 
 Not covered by the check: the generated drive-in bays and the safe-house garages, which
-shape their own ground.
+shape their own ground. Whole-cell levelling reaches up to one cell (12.5 m) past a set
+and its strip; a node a nearby stand-in's pad levelled before is set again without a
+check. The 3 m limit was measured on Lock Haven only (no set there is over it); on
+another map it can turn a set into a bay.
 
 ## The assistant: what happened
 
@@ -82,7 +85,10 @@ Claude Code's log of the server (`mcp-logs-sandbox-earth`):
   why, what to do and details; an unexpected failure says it is a fault in SAndbox Earth,
   with its type and text.
 - An answer over 4 MB comes back as an error that says how to ask for less, and the
-  server stays connected.
+  server stays connected. 4 MB only keeps the connection; an assistant program has its
+  own, much smaller limit per answer (Claude Code refuses answers of more than about
+  25,000 tokens, roughly 100 KB, with a message), so the instructions and the error
+  both point at the filters.
 - `list_map_markers` takes a box (west, south, east, north in map metres).
 - The server instructions were 4,263 characters; Claude Code keeps 4,096. They are
   3,483 now (a test keeps them under 4,000) and tell the assistant to pass layers and a

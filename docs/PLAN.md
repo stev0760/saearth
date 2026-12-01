@@ -491,6 +491,13 @@ The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:
 - [ ] CO-8 water the sea's quads crowd out: on maps with a long shore the sea can take
       the whole quad budget and inland lakes are dropped (seen offline on Astoria
       without roads); rules to choose exist, the limits are the game's.
+- [ ] CO-10 the open sea far out: looking west from Astoria's edge, past the box a band
+      near the horizon reads olive (the ring's lowered ground) instead of sea. The game
+      draws only a limited number of its own ocean blocks outside the box (70 by
+      default; docs/spikes/research-ring-and-shops.md A.4). Either the plugin raises that
+      count, as view-distance mods do, or the ring's ground under the sea gets a water
+      colour so it reads as sea from afar. Seen in game 2026-12-01 (`local/shots/
+      astoria-final/seam_west.png`).
 - [ ] CO-9 maritime weather near open sea (decision 0012 names it). Checked 2026-12-01:
       the rule works but only Cfb has a coastal profile in `data/weather/profiles.txt`.
       Astoria (Csb) gets "mediterranean" (sunny 45 of 64 hours), wrong for a wet, foggy

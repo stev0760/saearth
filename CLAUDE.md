@@ -8,7 +8,8 @@ Read `docs/STATUS.md` first: it says what works today and where the details are.
 To build from a fresh clone, follow `BUILDING.md`; how a release is made is in
 `docs/release.md`.
 Decisions: `docs/decisions/`. Experiment results: `docs/spikes/`. Research:
-`docs/research/`.
+`docs/research/`. Test places: `docs/test-places.md` (the one list; never pick a test
+place at random).
 
 ## Rules that must not be broken
 

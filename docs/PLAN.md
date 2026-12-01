@@ -427,8 +427,9 @@ update a tracker row whenever its work lands.
 - Order: country lookup and locale plumbing; the locale presets in that order, with
   the left-hand traffic test and the new biomes beside them; fonts for the missing
   scripts; narrow streets; snow.
-- Waiting on the owner: test places for the rows marked "to pick"; a suggested town
-  for each, chosen for variety, is in the plan (2026-12-01).
+- Test towns: one per row, chosen for variety and agreed by the owner (2026-12-01),
+  in `docs/test-places.md`, the one list of test places. Add a town there before
+  testing a new kind of place.
 
 ## Decisions waiting on the owner (2026-11-28)
 
@@ -438,8 +439,6 @@ update a tracker row whenever its work lands.
   outside version control in `local/`: delete it or keep it. It must never be pushed.
 - Whether small changes that do not move the script should keep the saves (queue below).
 - The elevation data's licence note, before a public release.
-- Biomes and locales: test places for the rows marked "to pick" in
-  `docs/research/biomes-and-locales.md`.
 
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 

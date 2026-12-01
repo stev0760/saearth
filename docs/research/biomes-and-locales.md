@@ -97,14 +97,14 @@ Status words: **exists**, **in work**, **planned**, **later**, **not planned**.
 | BWh, BWk, BSh, BSk | hot and cold deserts, steppes | arid | exists, seen in game | Socorro |
 | Cfb, Cfc, Cwb, Cwc | oceanic, subtropical highland | temperate | exists | Cochem |
 | Dfa, Dfb, Dwa, Dwb, Dsa, Dsb | continental | temperate | exists, seen in game | Lock Haven |
-| Af, Am | rainforest, monsoon | tropical wet | planned | to pick |
+| Af, Am | rainforest, monsoon | tropical wet | planned | Hilo; Hoi An |
 | Aw, As | savanna | tropical savanna | planned | Jinka |
 | Dfc, Dfd, Dwc, Dwd, Dsc, Dsd | subarctic | boreal | planned | Murmansk, Kiruna |
-| Csa, Csb, Csc | Mediterranean (wet Csb coasts split off by land cover) | mediterranean | planned | to pick |
-| Cfa, Cwa | humid subtropical | subtropical (temperate until then) | later | to pick |
-| ET | tundra | tundra | later | to pick |
+| Csa, Csb, Csc | Mediterranean (wet Csb coasts split off by land cover) | mediterranean | planned | San Luis Obispo; Nafplio |
+| Cfa, Cwa | humid subtropical | subtropical (temperate until then) | later | Beaufort; Yangshuo |
+| ET | tundra | tundra | later | Longyearbyen |
 | EF | ice cap | none (no towns) | not planned | none |
-| winter in C, D and E | snow on the ground and roofs | a winter switch per map | later (decision 2) | to pick |
+| winter in C, D and E | snow on the ground and roofs | a winter switch per map | later (decision 2) | to pick (with the snow work) |
 
 ## Coverage tracker: locales (every country)
 
@@ -117,68 +117,40 @@ traffic.
 |---|---|---|---|---|---|
 | US north-east and mid-Atlantic | New England, New York, Pennsylvania, New Jersey, Maryland and neighbors | right | Latin | exists (`ne-us-small-town`) | Lock Haven |
 | US south-west | Arizona, New Mexico, Nevada, desert California, west Texas | right | Latin | exists (`sw-us-desert-town`, today by the arid biome) | Socorro |
-| US South and Gulf coast | the south-east, Florida, Texas, Louisiana | right | Latin | planned | to pick |
-| US Midwest and Great Plains | the Great Lakes states, the Plains | right | Latin | planned | to pick |
-| US West Coast and Pacific Northwest | California outside the desert, Oregon, Washington | right | Latin | planned | to pick |
-| US Mountain West | Colorado, Utah, Idaho, Montana, Wyoming | right | Latin | planned | to pick |
-| Canada | Canada (Quebec may split off) | right | Latin | planned (north-east US until then) | to pick |
+| US South and Gulf coast | the south-east, Florida, Texas, Louisiana | right | Latin | planned | Beaufort |
+| US Midwest and Great Plains | the Great Lakes states, the Plains | right | Latin | planned | Dodge City |
+| US West Coast and Pacific Northwest | California outside the desert, Oregon, Washington | right | Latin | planned | Astoria, San Luis Obispo |
+| US Mountain West | Colorado, Utah, Idaho, Montana, Wyoming | right | Latin | planned | Durango |
+| Canada | Canada (Quebec may split off) | right | Latin | planned (north-east US until then) | Lunenburg |
 | Western and central Europe | Germany, France, Benelux, Alps, Poland, Czechia and neighbors | right | Latin | planned, first | Cochem |
 | Nordic and Baltic | Sweden, Norway, Finland, Denmark, Iceland, the Baltic states | right | Latin | planned, second | Kiruna |
 | Post-Soviet and eastern Europe | Russia, Ukraine, Belarus, the Caucasus, Central Asia | right | Cyrillic (bundled), Georgian (romanized), Armenian (to check) | planned, second | Murmansk |
 | East Africa | Ethiopia, Kenya, Tanzania, Uganda, Rwanda and neighbors | Ethiopia right; Kenya, Tanzania, Uganda left | Latin; Ethiopic has no font | planned, third | Jinka |
-| Mediterranean Europe | Spain, Portugal, Italy, Greece, the Balkan coast | right (Malta, Cyprus left) | Latin, Greek (bundled) | planned | to pick |
+| Mediterranean Europe | Spain, Portugal, Italy, Greece, the Balkan coast | right (Malta, Cyprus left) | Latin, Greek (bundled) | planned | Nafplio |
 | British Isles | United Kingdom, Ireland | left | Latin | planned, needs left-hand | Cork |
-| Mexico, Central America, Caribbean | Mexico to Panama, the Caribbean | right (Jamaica, Bahamas, Barbados, Trinidad left) | Latin | planned | to pick |
-| Andean South America | Colombia, Venezuela, Ecuador, Peru, Bolivia | right | Latin | planned | to pick |
-| Southern Cone and Brazil | Argentina, Chile, Uruguay, Paraguay, Brazil | right (Guyana, Suriname left) | Latin | planned | to pick |
-| South Asia | India, Pakistan, Bangladesh, Sri Lanka, Nepal, Bhutan | left | Devanagari, Arabic (bundled); Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala have no font | planned, needs left-hand and fonts | to pick |
-| Japan | Japan | left | CJK (download, STATUS decision 22); kana romanized | planned, needs left-hand and the CJK font | to pick |
-| China | China, Hong Kong, Macau | right (Hong Kong, Macau left) | CJK (download); Han names need pinyin for zone names | planned, needs the CJK font and pinyin | to pick |
-| Korea and Taiwan | South Korea, Taiwan | right | CJK (download); Hangul romanized | planned, needs the CJK font | to pick |
-| Southeast Asia | Thailand, Vietnam, Indonesia, Malaysia, Philippines, Cambodia, Laos, Myanmar, Singapore | Thailand, Indonesia, Malaysia, Singapore left; others right | Thai (bundled), Latin; Khmer, Lao, Myanmar have no font | planned | to pick |
-| North Africa | Morocco, Algeria, Tunisia, Libya, Egypt | right | Arabic (bundled), Latin | planned | to pick |
-| Arabian Peninsula and the Levant | the Gulf states, Oman, Yemen, Jordan, Syria, Lebanon, Israel, Iraq | right | Arabic, Hebrew (bundled) | planned | to pick |
-| Turkey and Iran | Turkey, Iran | right | Latin (Turkish), Arabic script (Persian, bundled) | planned | to pick |
-| West and central Africa | Nigeria, Ghana, Senegal, Cameroon, Congo and neighbors | right | Latin | planned | to pick |
-| Southern Africa | South Africa, Zimbabwe, Zambia, Mozambique, Botswana, Namibia | left | Latin | planned, needs left-hand | to pick |
-| Oceania | Australia, New Zealand, the Pacific islands | left (most) | Latin | planned, needs left-hand | to pick |
+| Mexico, Central America, Caribbean | Mexico to Panama, the Caribbean | right (Jamaica, Bahamas, Barbados, Trinidad left) | Latin | planned | Antigua Guatemala |
+| Andean South America | Colombia, Venezuela, Ecuador, Peru, Bolivia | right | Latin | planned | Salento |
+| Southern Cone and Brazil | Argentina, Chile, Uruguay, Paraguay, Brazil | right (Guyana, Suriname left) | Latin | planned | Ouro Preto |
+| South Asia | India, Pakistan, Bangladesh, Sri Lanka, Nepal, Bhutan | left | Devanagari, Arabic (bundled); Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala have no font | planned, needs left-hand and fonts | Darjeeling |
+| Japan | Japan | left | CJK (download, STATUS decision 22); kana romanized | planned, needs left-hand and the CJK font | Takayama |
+| China | China, Hong Kong, Macau | right (Hong Kong, Macau left) | CJK (download); Han names need pinyin for zone names | planned, needs the CJK font and pinyin | Yangshuo |
+| Korea and Taiwan | South Korea, Taiwan | right | CJK (download); Hangul romanized | planned, needs the CJK font | Gyeongju |
+| Southeast Asia | Thailand, Vietnam, Indonesia, Malaysia, Philippines, Cambodia, Laos, Myanmar, Singapore | Thailand, Indonesia, Malaysia, Singapore left; others right | Thai (bundled), Latin; Khmer, Lao, Myanmar have no font | planned | Hoi An |
+| North Africa | Morocco, Algeria, Tunisia, Libya, Egypt | right | Arabic (bundled), Latin | planned | Chefchaouen |
+| Arabian Peninsula and the Levant | the Gulf states, Oman, Yemen, Jordan, Syria, Lebanon, Israel, Iraq | right | Arabic, Hebrew (bundled) | planned | Nizwa |
+| Turkey and Iran | Turkey, Iran | right | Latin (Turkish), Arabic script (Persian, bundled) | planned | Mardin |
+| West and central Africa | Nigeria, Ghana, Senegal, Cameroon, Congo and neighbors | right | Latin | planned | Saint-Louis |
+| Southern Africa | South Africa, Zimbabwe, Zambia, Mozambique, Botswana, Namibia | left | Latin | planned, needs left-hand | Graaff-Reinet |
+| Oceania | Australia, New Zealand, the Pacific islands | left (most) | Latin | planned, needs left-hand | Broken Hill |
 | Default | any country no locale names | from the map data | whatever is bundled | planned (step 1) | none |
 
-Test places marked "to pick" are the owner's choice. A good one is a town of 5,000 to
-100,000 people with its streets and buildings well mapped.
+Every row's test town is in `docs/test-places.md`.
 
-### Suggested test towns (2026-12-01; the owner picks)
+### Test towns
 
-Chosen for variety, so that no kind of place is left untested: every locale and
-climate row, plus coast, harbor, island, river and bridge, steep streets, high
-altitude, a flat grid, a dense old town and a sparse village. Each is a town, not a
-city, so builds stay short. Climate classes are measured with
-`saearth.model.weather.koppen_class`; the data coverage of each is not checked yet.
-
-| Row | Suggested town | Climate | What else it tests |
-|---|---|---|---|
-| US South and Gulf coast | Beaufort, South Carolina | Cfa | tidal marsh and coast, live oaks; the subtropical biome |
-| US Midwest and Plains | Dodge City, Kansas | Cfa | a flat prairie grid, grain elevators, rail |
-| US West Coast, and the dry Mediterranean | San Luis Obispo, California | Csb | dry Csb beside wet Csb Astoria: the land-cover split |
-| US Mountain West | Durango, Colorado | Dfb | a mountain valley, a river, a narrow-gauge railway |
-| Canada | Lunenburg, Nova Scotia | Dfb | a harbor town of painted wooden houses; the open-sea edge |
-| Tropical wet, on well-mapped data | Hilo, Hawaii | Af | the tropical biome apart from any new locale |
-| Tundra | Longyearbyen, Svalbard | ET | no trees, permafrost, a very small town |
-| Mediterranean Europe | Nafplio, Greece (or Ronda, Spain) | Csa | Greek script, a coast and an old town (Ronda: a gorge and its bridge) |
-| Mexico and Central America | Antigua Guatemala | Cwb | a colonial grid under volcanoes |
-| Andean South America | Salento, Colombia (or Cusco, Peru) | Cfb | mountain coffee country (Cusco: 3,400 m, the altitude test) |
-| Southern Cone and Brazil | Ouro Preto, Brazil | Cwb | steep colonial streets, Portuguese names |
-| North Africa | Chefchaouen, Morocco | Csa | a mountain old town, Arabic and French names |
-| Arabian Peninsula and the Levant | Nizwa, Oman | BWh | a desert oasis, a fort, date palms, flat roofs |
-| Turkey and Iran | Mardin, Turkey (or Khiva, Uzbekistan for Central Asia, BWk) | Csa | a stone town stacked on a hillside |
-| West and central Africa | Saint-Louis, Senegal | BWh | an island town, a long bridge, French names |
-| Southern Africa (left-hand) | Graaff-Reinet, South Africa | BSk | a Karoo town; the first left-hand map after Cork |
-| South Asia (left-hand) | Darjeeling, India (or Pushkar, BSh) | Cwb | very steep hills, a railway in the street, Devanagari |
-| Japan (left-hand) | Takayama | Dfa | a mountain old town, rural valleys, rice fields |
-| China | Yangshuo | Cfa | rural karst hills, a river, rice paddies, village houses |
-| Korea and Taiwan | Gyeongju, South Korea | Cfa | traditional houses, burial mounds, Hangul |
-| Southeast Asia | Hoi An, Vietnam | Am | right-hand, Latin script: no blocker; tropical monsoon; a river old town |
-| Oceania (left-hand) | Broken Hill, Australia (or Queenstown, New Zealand) | BWh | an outback mining town (Queenstown: lake and mountains) |
+The test town of every row is in `docs/test-places.md`, the one list of test places
+(agreed by the owner on 2026-12-01). Add a town there before testing a new kind of
+place.
 
 ### Asia: what the rural places need
 

@@ -33,6 +33,7 @@ from saearth.fetch import (
     pois,
     props,
     roads,
+    sea,
     stations,
     water,
     worldcover,
@@ -125,6 +126,21 @@ def water_data(cache: Path, frame: LocalFrame, extent: Extent) -> Any:
         )
     except Exception as exc:
         raise _miss("water", "Water", exc) from exc
+
+
+def sea_data(cache: Path, frame: LocalFrame, extent: Extent, ring_km: float) -> Any:
+    """The sea as rings in the map's metres (``sea.SeaRings``), or None for a map whose
+    data was fetched before the sea was a source: the build then has no sea and says so."""
+    try:
+        found = _record(
+            "sea",
+            sea.fetch_sea(
+                cache, *sea.sea_bbox(frame, extent, ring_km), get=OFFLINE.get, offline=True
+            ),
+        )
+    except Exception:
+        return None
+    return sea.sea_rings(found.rows, frame)
 
 
 def prop_data(cache: Path, frame: LocalFrame, extent: Extent) -> Any:

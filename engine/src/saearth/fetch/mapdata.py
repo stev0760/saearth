@@ -63,6 +63,7 @@ from saearth.fetch import (
     props,
     ring_cover,
     roads,
+    sea,
     stations,
     tls_context,
     water,
@@ -90,6 +91,9 @@ OSM_LICENCE = "Open Database License (ODbL) 1.0"
 OSM_ATTRIBUTION = "Map data © OpenStreetMap contributors, available under the ODbL"
 OSM_URL = "https://www.openstreetmap.org/copyright"
 OVERTURE_URL = "https://docs.overturemaps.org/attribution/"
+SEA_MB_25KM = 20.0
+"""What the sea's request stores for a 25 km scenic ring (measured on Astoria: every
+water row of the ring's box, of which the map keeps the ocean)."""
 WIDE_ELEVATION_HALF_M = 4100.0
 """The elevation source covers the box out to this (metres from the centre): the railway
 planner follows lines a little past the map edge."""
@@ -185,6 +189,19 @@ SOURCES: tuple[Source, ...] = (
         OSM_ATTRIBUTION,
         True,
         1.0,
+    ),
+    Source(
+        "sea",
+        "Sea",
+        "Where the sea and tidal estuaries are, out to the scenic ring's reach, so the "
+        "map's water there lies at sea level.",
+        "Overture Maps Foundation base release (ocean areas, closed from OpenStreetMap's "
+        "coastline), read by box from its public files",
+        OVERTURE_URL,
+        OSM_LICENCE,
+        "© OpenStreetMap contributors, Overture Maps Foundation",
+        False,
+        SEA_MB_25KM,
     ),
     Source(
         "buildings",
@@ -549,6 +566,14 @@ def _run(
         roads.fetch_roads(cache_dir, *roads.roads_bbox(frame, extent), post=net.post)
     elif source_id == "water":
         water.fetch_water(cache_dir, *roads.roads_bbox(frame, extent), post=net.post, **quiet)
+    elif source_id == "sea":
+        sea.fetch_sea(
+            cache_dir,
+            *sea.sea_bbox(frame, extent, ring_km),
+            release=release,
+            get=net.get,
+            offline=offline,
+        )
     elif source_id == "buildings":
         overture_buildings.fetch_overture_buildings(
             cache_dir, *buildings.buildings_bbox(frame, extent), release=release, get=net.get
@@ -640,6 +665,9 @@ def _estimate(
             return 0.0
         ring = elevation_tiles(frame, (-ring_km * 1000.0, ring_km * 1000.0))
         return source.estimate_mb * len(set(ring) - set(elevation_tiles(frame, extent)))
+    if source.id == "sea":
+        reach = ring_km if ring_km > 0 else (extent[1] - extent[0]) / 2000.0
+        return source.estimate_mb * (reach / 25.0) ** 2
     if source.id == "ring_land_cover":
         # The estimate is for a 20 km ring (a 40 km box), rural land.
         return source.estimate_mb * (ring_km / 20.0) ** 2 if ring_km > 0 else 0.0

@@ -25,6 +25,12 @@ Please do not attach game files or a built map. They contain material from the g
 
 ## In the game
 
+- **The sea is missing on coast maps** (0.7.9 and earlier). Where the map has sea or a
+  tidal estuary, it is drawn as flat land at about the height of the shore, and bridges
+  over it cross grass. Rivers and lakes are drawn. The next version adds the sea; a map
+  made before needs its map data downloaded again for it. Still missing then: beaches
+  where a swimmer could be trapped at the sea's shore, and piers and buildings standing
+  in the sea.
 - **The game can freeze for good near some fuel stations** (0.7.9 and earlier; fixed
   for the next version). The picture stops and the game stops answering, with no crash
   message. It happens on a map whose stock fuel-station canopy is also used elsewhere on

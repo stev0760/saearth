@@ -461,8 +461,16 @@ Found 2026-12-01 on Astoria (my tour, not yet looked into; pictures in
   and field covers 65 % of the ground, so the long bridge crosses grass. Coasts and
   open sea are not handled yet (STATUS deferred item 10, which waited for a coastal test
   place; Astoria and Lunenburg are now in `docs/test-places.md`).
+  First stage done 2026-12-01 (docs/spikes/81, generator 19, not released): the sea at
+  sea level from Overture's ocean areas, the datum 0 with the sea in view, the ring
+  under the game's ocean, open-sea sides; seen in game on Astoria (water, swimming, a
+  boat, past the edge). Next stages, in order: a fast way-out check that covers the
+  sea; buildings and piers in the sea; Lunenburg as the second coast.
 - Two tall towers stand beside the long bridge, and a high-rise stands in line with
-  the road at its end. Not explained yet; Astoria has no high-rises.
+  the road at its end. Not explained yet; Astoria has no high-rises. With the sea in
+  (spike 81) the two beside the bridge stand in the water: they are among the 35
+  buildings the build finds in the water, so they go with the buildings-in-the-sea
+  stage.
 
 Waiting to be finished (work done, not yet in his game):
 

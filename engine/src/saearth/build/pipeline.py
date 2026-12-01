@@ -69,7 +69,6 @@ from saearth.build.progress import Progress
 from saearth.build.terrain import (
     BRIGHTNESS,
     CANOPY_TINT,
-    DATUM_MARGIN,
     FIELD,
     FIRST_ID,
     MAP_DIR,
@@ -111,13 +110,14 @@ from saearth.generate import junctioncontrol as gjunctions
 from saearth.generate import parking as gpark
 from saearth.generate import props as gprops
 from saearth.generate import roadcap as groadcap
+from saearth.generate import sea as gsea
 from saearth.generate import surfaces as gsurfaces
 from saearth.generate import water as gwater
 from saearth.generate._roaddrape import abutment_points, ramp_weight
 from saearth.generate.building_edits import look_overrides
 from saearth.generate.building_losses import detect_building_losses as building_losses_findings
 from saearth.generate.gradesep import SeparationPlan, plan_grade_separations
-from saearth.generate.heightgrid import sample_heights
+from saearth.generate.heightgrid import datum_offset, sample_heights
 from saearth.generate.house_garages import REAL_KINDS as REAL_GARAGE_KINDS
 from saearth.generate.road_edits import (
     BUILDINGS_LAYER,
@@ -333,6 +333,18 @@ def _world(
     real = sample_heights(frame, dem, extent, SPACING)
     original = real.copy()
     core_origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+    # The sea (docs/spikes/81): read once for the water, the datum and the scenic ring.
+    sea_rings: tuple = ()
+    if opts.water:
+        found_sea = cached.sea_data(Path(library) / "cache", frame, extent, opts.ring_km)
+        if found_sea is None:
+            log.note(
+                "sea: not downloaded for this map (its data was fetched before the sea "
+                "was a source); any sea is drawn as land"
+            )
+        else:
+            sea_rings = found_sea.rings
+            log.note(f"sea: {found_sea.count} ocean pieces, {len(sea_rings)} rings")
     # The map's biome and its farmland (docs/spikes/57-biomes-and-farmland.md).
     biome, biome_note = farmglue.choose_biome(recipe, opts)
     log.note(biome_note)
@@ -412,6 +424,7 @@ def _world(
                 extent,
                 dry_rings=water_dry,
                 terrain=(original, SPACING, core_origin),
+                sea=sea_rings,
             )
         rails, water_lines, lines_note = needslook.beneath_lines(cache, frame, extent, lines)
         road_graph, bridge_step = ground_shallow_bridges(
@@ -487,6 +500,7 @@ def _world(
             extent,
             dry_rings=water_dry,
             terrain=(original, SPACING, core_origin),
+            sea=sea_rings,
         )
         water_bodies = bodies
         levels = gwater.estimate_levels(bodies, original, SPACING, origin_xy)
@@ -1315,9 +1329,19 @@ def _world(
         ring_extent = (-ring_half, ring_half)
         ring_dem = cached.elevation(Path(library) / "cache", frame, ring_extent, "ring_elevation")
         ring_real = sample_heights(frame, ring_dem, ring_extent, RING_SPACING)
-    # The datum rule from the design: lowest ring terrain minus 20 m (no coast here).
+    # The datum rule from the design (docs/spikes/81): 0 when the sea is in view, so real
+    # sea level is the game's and its ocean outside the box is the real sea; else the
+    # lowest terrain minus 20 m, which hides the game's ocean under the ground.
+    view = (ring_extent, RING_SPACING) if ring_real is not None else (extent, SPACING)
+    coast = gsea.in_view(sea_rings, *view)
+    if coast and ring_real is not None:
+        ring_sea = gsea.ring_under_sea(ring_real, sea_rings, ring_extent, RING_SPACING)
+        ring_real = ring_sea.heights
+        log.note(ring_sea.note())
     lowest = float(real.min()) if ring_real is None else float(min(real.min(), ring_real.min()))
-    datum = lowest - DATUM_MARGIN
+    datum = datum_offset([lowest], coast_in_view=coast)
+    if coast:
+        log.note("datum 0: the sea is in view, so sea level is the game's Z 0")
     heights = real - datum
     colours = shade_colours(heights)
     if prop_features is not None:
@@ -2368,7 +2392,15 @@ def _world(
             edge_audit = edgeglue.audit(edge_plan, edge_meshes, heights, SPACING, core_origin)
         if water is not None:
             traps_after = edgeglue.final_traps(
-                water, heights, datum, SPACING, core_origin, edge_meshes
+                water,
+                heights,
+                datum,
+                SPACING,
+                core_origin,
+                edge_meshes,
+                skip_levels=tuple(r.level_m for r in water_carve.levels.regions if r.kind == "sea")
+                if water_carve is not None
+                else (),
             )
         del edge_meshes
     if ring_insts:

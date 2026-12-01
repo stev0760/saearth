@@ -33,6 +33,10 @@ REPORT_FILE = "edge-report.json"
 EDGE_BAND = (coords.CORE_HALF_M, 8.0)
 """Water within this of the core edge is bounded by the edge, not a bank."""
 FLOOR_BELOW_M = 20.0
+SEA_FLOOR_Z = -80.0
+"""With a side open to the sea, the floor is at most this game Z: below the seabed of
+the game's own ocean outside the box (-70), which a swimmer past the edge can reach
+(docs/spikes/81)."""
 """The plugin's floor: this far below the lowest ground of the core."""
 
 
@@ -76,10 +80,20 @@ def _rects(water, offset=0.0):
 
 
 def water_exits(graded, water, carve, rail_build, spacing, origin):
-    """(graded with beaches, beach plan, before report, note). Terrain only."""
+    """(graded with beaches, beach plan, before report, note). Terrain only.
+
+    The sea's shores are not checked yet (docs/spikes/81): the check walks every water
+    cell in Python and the beach planner runs it again for every site it tries, which
+    takes hours on an estuary of several square kilometres. Water at the sea's level
+    (the sea and the river mouths that join it) is left out; maps without a sea are
+    checked as before."""
     import dataclasses
 
-    field = waterexit.water_field(_rects(water), (-coords.CORE_HALF_M, coords.CORE_HALF_M))
+    sea_levels = (
+        {r.level_m for r in carve.levels.regions if r.kind == "sea"} if carve is not None else set()
+    )
+    rects = [r for r in _rects(water) if r[4] not in sea_levels]
+    field = waterexit.water_field(rects, (-coords.CORE_HALF_M, coords.CORE_HALF_M))
     heights = np.asarray(graded.heights, dtype=np.float64)
 
     def ground_of(h):
@@ -106,6 +120,8 @@ def water_exits(graded, water, carve, rail_build, spacing, origin):
     if plan.beaches:
         out = dataclasses.replace(graded, heights=plan.heights.astype(graded.heights.dtype))
     note = f"{before.summary()} (terrain only, before); {plan.summary()}"
+    if sea_levels:
+        note += "; the sea's shores are not checked yet"
     return out, plan, before, note
 
 
@@ -281,7 +297,13 @@ def write(edge_plan, library, heights_game, spacing, origin, datum, maps, ride=N
         max_x=half,
         max_y=half,
         sea_sides=edge_plan.sea_sides,
-        floor_z=round(float(np.min(heights_game)) - FLOOR_BELOW_M, 1),
+        floor_z=round(
+            min(
+                float(np.min(heights_game)) - FLOOR_BELOW_M,
+                SEA_FLOOR_Z if edge_plan.sea_sides else math.inf,
+            ),
+            1,
+        ),
         safe_points=tuple(safe[: mapsettings.MAX_SAFE_POINTS]),
     )
     places = edge_places(edge_plan, ground_asl, datum)
@@ -383,9 +405,16 @@ def audit(edge_plan, meshes_game, heights_game, spacing, origin):
     return mapedge.audit_walls(meshes_game, ground, skip=skip)
 
 
-def final_traps(water, heights_game, datum, spacing, origin, wall_meshes_game):
-    """The trap check on the final terrain with every structure's walls (game Z)."""
-    field = waterexit.water_field(_rects(water, datum), (-coords.CORE_HALF_M, coords.CORE_HALF_M))
+def final_traps(water, heights_game, datum, spacing, origin, wall_meshes_game, skip_levels=()):
+    """The trap check on the final terrain with every structure's walls (game Z). Water
+    at a level in ``skip_levels`` (real metres: the sea's, see ``water_exits``) is left
+    out."""
+    rects = [
+        (x0, y0, x1, y1, z - datum)
+        for x0, y0, x1, y1, z in _rects(water)
+        if z not in set(skip_levels)
+    ]
+    field = waterexit.water_field(rects, (-coords.CORE_HALF_M, coords.CORE_HALF_M))
     walls = waterexit.wall_segments(wall_meshes_game)
     return waterexit.trap_report(
         field, _terrain(heights_game, spacing, origin), walls, edge=EDGE_BAND

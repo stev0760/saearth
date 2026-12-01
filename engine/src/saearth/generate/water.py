@@ -109,6 +109,7 @@ level, so the step between two water planes reads as a weir, not a gap."""
 # Bed depth and the width of the ramp from the bank to full depth, per kind (own
 # choices: boats in SA draw about a metre; banks at 1:10 under water).
 BED_DEPTH_M: Mapping[str, float] = {
+    "sea": 8.0,
     "river": 4.0,
     "canal": 2.5,
     "reservoir": 3.0,
@@ -116,6 +117,7 @@ BED_DEPTH_M: Mapping[str, float] = {
     "pond": 1.5,
 }
 BED_RAMP_M: Mapping[str, float] = {
+    "sea": 80.0,
     "river": 40.0,
     "canal": 15.0,
     "reservoir": 30.0,
@@ -155,7 +157,15 @@ SPILL_MAX_M = 100.0
 LOD_STRIDE = 5
 """The stand-in terrain uses every fifth grid sample; spill must hide under it too."""
 
-KIND_PRIORITY = ("river", "canal", "reservoir", "lake", "pond")
+KIND_PRIORITY = ("sea", "river", "canal", "reservoir", "lake", "pond")
+SEA_ID = "sea:ocean"
+"""The feature ID of the sea in a map (one body however many ocean tiles it is read
+from: ``saearth.fetch.sea``)."""
+SEA_LEVEL_M = 0.0
+"""The sea's level: real sea level (see ``saearth.generate.sea``)."""
+SEA_SNAP_M = 1.5
+"""Own choice: a river or lake that touches the sea and whose level comes out within
+this of sea level is at sea level (a tidal mouth), so there is no step at the mouth."""
 
 WAVE_AMPLITUDE = 0.051
 WAVE_FREQUENCY = 0.102
@@ -479,8 +489,11 @@ def build_water_bodies(
     min_area_m2: float = MIN_BODY_AREA_M2,
     dry_rings: Sequence[F64] = (),
     terrain: Terrain | None = None,
+    sea: Sequence[F64] = (),
 ) -> WaterBuild:
-    """See the module docstring, step 1. ``dry_rings``: outlines of mapped buildings. A
+    """See the module docstring, step 1. ``sea``: the rings of the sea (outer and inner,
+    an even-odd fill; ``saearth.fetch.sea``), one water body of kind ``sea`` that every
+    mapped water area overlapping it joins. ``dry_rings``: outlines of mapped buildings. A
     river buffered from its centreline is a guess of its width, so it never covers a
     mapped building (docs/spikes/46); mapped water areas are kept as mapped.
     ``terrain``: the elevation grid (before grading); with it a river with no width tag
@@ -551,6 +564,8 @@ def build_water_bodies(
             except ValueError:
                 width = None
             lines.append(WaterLine(way.feature_id, tags["waterway"], tags.get("name"), pts, width))
+    if sea:
+        polygons.append((SEA_ID, "sea", None, [np.asarray(r, dtype=np.float64) for r in sea]))
 
     # Paint polygons; overlapping ones merge (union-find), touching ones do not.
     parent: dict[str, str] = {}
@@ -835,6 +850,9 @@ def estimate_levels(
             body.patch.mask
         )
     for body in build.bodies:
+        if body.kind == "sea":
+            regions.append(WaterRegion(body.id, 0, "sea", SEA_LEVEL_M, body.patch))
+            continue
         ex, ey = _edge_ring(body, lat, wet)
         inside_grid = (ex >= spec.x0) & (ey >= spec.y0)
         inside_grid &= ex <= spec.x0 + (spec.cols - 1) * spec.spacing
@@ -975,8 +993,30 @@ def estimate_levels(
                     spread_m=float(np.percentile(zz, 90) - np.percentile(zz, 10)),
                 )
             )
+    regions = _snap_to_sea(regions, lat)
     regions.sort(key=lambda r: (r.body_id, r.reach))
     return WaterLevels(build, tuple(regions), profiles)
+
+
+def _snap_to_sea(regions: list[WaterRegion], lat: Lattice) -> list[WaterRegion]:
+    """Regions that touch the sea and stand within ``SEA_SNAP_M`` of its level take it
+    (``SEA_SNAP_M``)."""
+    seas = [r for r in regions if r.kind == "sea"]
+    if not seas:
+        return regions
+    sea = np.zeros((lat.n, lat.n), dtype=bool)
+    for r in seas:
+        sea |= r.patch.full(lat.n)
+    near = dilate(sea, 1)
+    out = []
+    for r in regions:
+        if r.kind != "sea" and abs(r.level_m - SEA_LEVEL_M) <= SEA_SNAP_M:
+            p = r.patch
+            h, w = p.mask.shape
+            if (near[p.r0 : p.r0 + h, p.c0 : p.c0 + w] & p.mask).any():
+                r = replace(r, level_m=SEA_LEVEL_M)
+        out.append(r)
+    return out
 
 
 # --------------------------------------------------------------------------------------
@@ -1024,9 +1064,17 @@ def _region_lookup(levels: WaterLevels) -> tuple[NDArray[np.int32], F64]:
     return label, lvl
 
 
-def _bank_distance(water: B, lat: Lattice, x: F64, y: F64, reach: float) -> F64:
-    """Distance from points to the nearest non-water cell centre, capped at ``reach``."""
+def _bank_distance(
+    water: B, lat: Lattice, x: F64, y: F64, reach: float, open_sea: B | None = None
+) -> F64:
+    """Distance from points to the nearest non-water cell centre, capped at ``reach``.
+    The box's edge is a bank, except where ``open_sea`` is at the edge: the sea goes on
+    past the box, so its bed keeps its depth to the border."""
     pad = np.pad(water, 1, constant_values=False)
+    if open_sea is not None and open_sea.any():
+        beyond = np.pad(open_sea, 1, mode="edge")
+        beyond[1:-1, 1:-1] = False
+        pad |= beyond
     edge = water & ~(pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:])
     rr, cc = np.nonzero(edge)
     if rr.size == 0 or x.size == 0:
@@ -1197,7 +1245,11 @@ def carve_water(
     ids = np.nonzero(inside.ravel())[0]
     px, py = gx.ravel()[ids], gy.ravel()[ids]
     reg = region.ravel()[ids]
-    dist = _bank_distance(water, lat, px, py, float(ramp_full.max()) if ramp_full.size else 1.0)
+    sea_ids = [k for k, r in enumerate(levels.regions) if r.kind == "sea"]
+    open_sea = np.isin(label, sea_ids) if sea_ids else None
+    dist = _bank_distance(
+        water, lat, px, py, float(ramp_full.max()) if ramp_full.size else 1.0, open_sea
+    )
     t = np.clip(dist / ramp_full[reg], 0.0, 1.0)
     depth_target = depth_full[reg] * t * t * (3 - 2 * t)
     bed = level.ravel()[ids] - depth_target
@@ -1359,6 +1411,9 @@ class WaterCover:
     hidden_regions: tuple[str, ...] = ()
     """Regions (``body#reach``) with no quad left: all their water was a fringe narrower
     than a quad and was filled, so they show no water."""
+    block_list: int = 0
+    """Entries of the game's shared block list taken (``block_list_cost``, at most
+    ``MAX_BLOCK_LIST``)."""
 
 
 def _cell_min_terrain(
@@ -1501,6 +1556,15 @@ the vertex limit is counted on distinct corners (``MAX_CORNERS``)."""
 MAX_CORNERS = 1021
 MAX_BLOCK_ENTRIES = 701
 """The stock vertex array and per-500 m-block plane list (module docstring)."""
+WATER_BLOCK_M = 500.0
+MAX_BLOCK_LIST = 700
+"""The game keeps one entry per 500 m water block: a block with one plane holds it
+there; a block with more points into a shared list (``m_PolyCombos``, 700 entries,
+gta-reversed read as documentation) that holds its planes and an end marker. So a
+block with k >= 2 planes costs k + 1 of the 700 and a block with one costs none
+(``block_list_cost``). The stock water.dat costs 633 by that count; a map over it loses
+the planes the list has no room for, and they are simply not there in the game
+(docs/spikes/81: a band of the sea missing)."""
 TOWN_REACH_M = 60.0
 """Roads within this of a water group count towards its town bonus."""
 TOWN_BONUS = 3.0
@@ -1513,6 +1577,11 @@ MIN_RECT_M2 = 300.0
 MIN_RECT_SIDE_M = 6.0
 """Own choice: a candidate rectangle smaller than this (area or shorter side) is not
 worth a quad; the fringe it would cover is filled instead (see ``cover_water``)."""
+SEA_MIN_RECT_M2 = 2500.0
+SEA_MIN_RECT_SIDE_M = 20.0
+"""Own choice: the same for the sea, whose long shore would otherwise spend the stock
+quads on slivers (Astoria: 299 of 301); a sliver of sea is filled to just above the
+water instead (``SHALLOW_M``), which moves the shore by a few metres at most."""
 FILL_PASSES = 3
 SHALLOW_M = 1.0
 """Only grid nodes at most this far below the level are raised to fill a fringe."""
@@ -1568,6 +1637,43 @@ def _greedy(
     return out
 
 
+def _cover_blocks(
+    todo: B,
+    free: B,
+    r0: int,
+    c0: int,
+    r1: int,
+    c1: int,
+    lat: Lattice,
+    reject_small: bool,
+    min_cells: float,
+    min_side: int,
+) -> list[tuple[int, int, int, int]]:
+    """The greedy cover run inside each 500 m water block of the window on its own (the
+    window's rows and columns ``r0..r1``, ``c0..c1`` of the lattice), boxes in window
+    cells."""
+    rows, cols = r1 - r0, c1 - c0
+    size = round(WATER_BLOCK_M / lat.m)
+    out: list[tuple[int, int, int, int]] = []
+    for br in range(r0 // size, (r1 - 1) // size + 1):
+        a_lo, a_hi = max(br * size - r0, 0), min((br + 1) * size - r0, rows)
+        for bc in range(c0 // size, (c1 - 1) // size + 1):
+            b_lo, b_hi = max(bc * size - c0, 0), min((bc + 1) * size - c0, cols)
+            t = todo[a_lo:a_hi, b_lo:b_hi]
+            if not t.any():
+                continue
+            f = free[a_lo:a_hi, b_lo:b_hi]
+            best: list[tuple[int, int, int, int]] | None = None
+            for view in range(4):
+                found = _greedy(_view(t, view), _view(f, view), reject_small, min_cells, min_side)
+                mapped = [_unview(b, view, a_hi - a_lo, b_hi - b_lo) for b in found]
+                if best is None or len(mapped) < len(best):
+                    best = mapped
+            assert best is not None
+            out += [(a0 + a_lo, a1 + a_lo, b0 + b_lo, b1 + b_lo) for a0, a1, b0, b1 in best]
+    return out
+
+
 def _cover_group(
     h: F64,
     spec: GridSpec,
@@ -1579,9 +1685,13 @@ def _cover_group(
     ks: Sequence[int],
     border: int,
     reject_small: bool,
+    blockwise: bool = False,
 ) -> tuple[list[WaterRect], tuple[int, int, int, int], F64, F64]:
     """Greedy cover of one level group. Returns the rectangles, counters (water cells,
-    covered, spill, flooded) and the centres of water cells left uncovered."""
+    covered, spill, flooded) and the centres of water cells left uncovered.
+    ``blockwise`` (the sea): rectangles are grown inside each 500 m water block on its
+    own, so a block of open sea is one rectangle and costs the game's shared block list
+    nothing (``MAX_BLOCK_LIST``)."""
     levels = carve.levels
     lat = levels.build.lattice
     first = levels.regions[ks[0]]
@@ -1616,14 +1726,17 @@ def _cover_group(
     todo = wet_zone & (tmin < level) & ~road_wet
     free = (todo | (hidden & reach) | (mine & ~road_wet)) & ~others & ~road_wet
     water_cells = int(todo.sum())
-    min_cells = MIN_RECT_M2 / (lat.m * lat.m)
-    min_side = math.ceil(MIN_RECT_SIDE_M / lat.m)
+    min_cells = (SEA_MIN_RECT_M2 if blockwise else MIN_RECT_M2) / (lat.m * lat.m)
+    min_side = math.ceil((SEA_MIN_RECT_SIDE_M if blockwise else MIN_RECT_SIDE_M) / lat.m)
     boxes: list[tuple[int, int, int, int]] | None = None
-    for view in range(4):
-        found = _greedy(_view(todo, view), _view(free, view), reject_small, min_cells, min_side)
-        mapped = [_unview(b, view, rows, cols) for b in found]
-        if boxes is None or len(mapped) < len(boxes):
-            boxes = mapped
+    if blockwise:
+        boxes = _cover_blocks(todo, free, r0, c0, r1, c1, lat, reject_small, min_cells, min_side)
+    else:
+        for view in range(4):
+            found = _greedy(_view(todo, view), _view(free, view), reject_small, min_cells, min_side)
+            mapped = [_unview(b, view, rows, cols) for b in found]
+            if boxes is None or len(mapped) < len(boxes):
+                boxes = mapped
     assert boxes is not None
     covered_mask = np.zeros_like(todo)
     rects: list[WaterRect] = []
@@ -1651,6 +1764,25 @@ def _cover_group(
         lat.x(lc + c0),
         lat.y(lr + r0),
     )
+
+
+def _blocks_of(q: WaterRect) -> list[tuple[int, int]]:
+    """The 500 m water blocks a rectangle lies in (half-open: an edge on a block line
+    does not reach into the next block)."""
+    bx0 = int((q.x0 + CORE_HALF_M) // WATER_BLOCK_M)
+    bx1 = math.ceil((q.x1 + CORE_HALF_M) / WATER_BLOCK_M) - 1
+    by0 = int((q.y0 + CORE_HALF_M) // WATER_BLOCK_M)
+    by1 = math.ceil((q.y1 + CORE_HALF_M) / WATER_BLOCK_M) - 1
+    return [(bx, by) for bx in range(bx0, bx1 + 1) for by in range(by0, by1 + 1)]
+
+
+def block_list_cost(rects: Sequence[WaterRect]) -> int:
+    """Entries of the game's shared block list the rectangles take (``MAX_BLOCK_LIST``)."""
+    per: dict[tuple[int, int], int] = {}
+    for q in rects:
+        for b in _blocks_of(q):
+            per[b] = per.get(b, 0) + 1
+    return sum(k + 1 for k in per.values() if k >= 2)
 
 
 def merge_rects(rects: Sequence[WaterRect]) -> list[WaterRect]:
@@ -1757,7 +1889,8 @@ def _choose_groups(
     while True:
         quads = sum(len(done[i][2]) for i in kept)
         entries = sum(entries_of(done[i][2]) for i in kept)
-        if quads <= max_quads and entries <= MAX_BLOCK_ENTRIES:
+        listed = block_list_cost([r for i in kept for r in done[i][2]])
+        if quads <= max_quads and entries <= MAX_BLOCK_ENTRIES and listed <= MAX_BLOCK_LIST:
             break
         worst = min(kept, key=lambda i: (score[i] / max(weight[i], 1), done[i][0]))
         kept.discard(worst)
@@ -1765,6 +1898,8 @@ def _choose_groups(
             f"quad budget: needs {len(done[worst][2])} quads"
             if quads > max_quads
             else f"block budget: needs {entries_of(done[worst][2])} entries"
+            if entries > MAX_BLOCK_ENTRIES
+            else f"block list budget: the kept water needs {listed} of {MAX_BLOCK_LIST}"
         )
     for i in range(len(done)):
         if i not in kept and i not in why:
@@ -1824,8 +1959,13 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
                 spec.spacing * LOD_STRIDE, spec.x0, spec.y0, lod_h.shape[0], lod_h.shape[1]
             )
             last = attempt == FILL_PASSES
+            # The sea's rectangles reach the border: the game's own ocean begins there
+            # at the same level (its border corners are forced to Z 0, which is the
+            # sea's level under the sea datum).
+            is_sea = any(levels.regions[k].kind == "sea" for k in ks)
+            edge = 0 if is_sea else border
             rects, counts, lx, ly = _cover_group(
-                h, spec, lod_h, lod_spec, carve, label, road_dry, ks, border, not last
+                h, spec, lod_h, lod_spec, carve, label, road_dry, ks, edge, not last, is_sea
             )
             if last or lx.size == 0:
                 break
@@ -1836,7 +1976,7 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
             nodes = nodes[ok & (flat[nodes] < level + LIP_M)]
             if nodes.size == 0:
                 rects, counts, lx, ly = _cover_group(
-                    h, spec, lod_h, lod_spec, carve, label, road_dry, ks, border, False
+                    h, spec, lod_h, lod_spec, carve, label, road_dry, ks, edge, False, is_sea
                 )
                 break
             flat[nodes] = level + LIP_M
@@ -1915,6 +2055,7 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
         & (np.asarray(carve.levels_at_nodes) > h)
         & ~np.isin(carve.node_region, dropped_ks),
         hidden_regions=tuple(hidden_regions),
+        block_list=block_list_cost(rects_all),
     )
 
 

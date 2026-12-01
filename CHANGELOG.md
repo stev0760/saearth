@@ -5,6 +5,18 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
+- New: the sea. A map with the sea or a tidal estuary in view now has it as water at
+  sea level, joined at the map's edge to the game's own ocean, with the scenic ring's
+  sea lowered under that ocean. Boats float on it and you can swim in it, also past the
+  map's edge on an open-sea side. The sea's outline comes from a new map data source,
+  "Sea" (Overture's ocean areas, from OpenStreetMap's coastline); a map made before
+  this version needs its map data downloaded again to get it. Not done yet: beaches
+  where a swimmer could be trapped at the sea's shore, and piers and buildings standing
+  in the sea.
+- Fixed: on a map with a lot of water, a band of it could be missing in the game (no
+  water drawn and boats sinking to the bed). The game's list of water per 500 m block
+  holds 700 entries, counted differently than the build counted them; the build now
+  counts as the game does.
 - Fixed: the game could freeze for good (no crash, no error) when the player came
   near a fuel station whose stock canopy model was also used as a stand-in elsewhere
   on the map. The map defined the model twice under two ids; the game could load a

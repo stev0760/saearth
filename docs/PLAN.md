@@ -523,13 +523,14 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       all 593 lights (unlit approaches 732 -> 139, where none could be placed); in game
       a light on the left kerb faces the arriving cars and shows red
       (`local/shots/cork-lh-lights/light_close.png`).
-- [ ] PR-2 (found 2026-12-02: why Cork builds slower than Pittsburgh) the parked-vehicle
+- [x] PR-2 (found 2026-12-02: why Cork builds slower than Pittsburgh) the parked-vehicle
       lots step tested every mapped parking space against every car park one point at a
       time: on Cork (1,281 car parks, 32,070 mapped spaces) 42.8 million tests, about
-      50 of the build's 148 minutes (`local/spikes/cork/prof_parking.txt`). Fixed in the
-      code (centres once, each lot tests only the spaces in its box; the same spaces in
-      the same order on 321 sampled Cork lots); to confirm on a Cork build, byte for
-      byte. Smaller Cork extras not looked into: elevation 9 min, findings 7 min.
+      50 of the build's 148 minutes (`local/spikes/cork/prof_parking.txt`). Fixed
+      (centres once, each lot tests only the spaces in its box). Confirmed on a full
+      Cork rebuild: output byte for byte the same as before the fix, and the zones
+      stage 2,128 s -> 259 s (the build about 31 minutes shorter). Smaller Cork extras
+      not looked into: elevation 8 min, findings 7 min.
 - Owner's call (BL-9c): joining plain pass-through nodes for every map (right-hand Cork's
   busiest path file 668 to 488 navi nodes); changes every map's paths, so it needs a
   right-hand test in game and a generator step.

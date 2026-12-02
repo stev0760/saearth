@@ -311,7 +311,104 @@ def _offset_chain(
     return tuple(out)
 
 
-def left_hand_traffic(graph: PathGraph) -> tuple[PathGraph, int]:
+_MERGE_SAME = (
+    "lanes_forward",
+    "lanes_backward",
+    "median",
+    "road_class",
+    "traffic_level",
+    "highway",
+    "spawn_probability",
+    "bridge",
+    "boats",
+    "roadblocks",
+    "raw_flags",
+)
+"""What two edges must share to be joined into one at a pass-through node."""
+
+
+def _reverse_edge(e: VehicleEdge) -> VehicleEdge:
+    return replace(
+        e,
+        a=e.b,
+        b=e.a,
+        points=tuple(reversed(e.points)),
+        lanes_forward=e.lanes_backward,
+        lanes_backward=e.lanes_forward,
+        light_a=e.light_b,
+        light_b=e.light_a,
+        phase_a=e.phase_b,
+        phase_b=e.phase_a,
+    )
+
+
+def merge_pass_through(graph: PathGraph) -> tuple[PathGraph, int]:
+    """Join the two vehicle edges at every plain pass-through node into one edge (task
+    BL-9, docs/spikes/82). Mapped streets end and begin wherever a tag changes, and the
+    compiler keeps every graph node as a path node, so a street of many short pieces
+    costs a link (a navi node) per piece. A node is plain when exactly two different
+    edges meet there, it has no light, parking or raw flags, neither edge has a light
+    into it, and the two agree on lanes, class, traffic, bridge and the other flags
+    (``_MERGE_SAME``); the wider of their widths is kept. The node stays in the graph,
+    unused (the compiler leaves it out). Returns the graph and the number of nodes
+    joined through."""
+    nodes = graph.vehicle.nodes
+    edges: dict[int, VehicleEdge] = dict(enumerate(graph.vehicle.edges))
+    touching: dict[int, set[int]] = {}
+    for i, e in edges.items():
+        touching.setdefault(e.a, set()).add(i)
+        touching.setdefault(e.b, set()).add(i)
+    merged = 0
+    for n in sorted(touching):
+        here = touching[n]
+        if len(here) != 2:
+            continue
+        i, k = sorted(here)
+        first, second = edges[i], edges[k]
+        g = nodes[n]
+        if (
+            first.a == first.b
+            or second.a == second.b
+            or g.traffic_signals
+            or g.parking
+            or g.raw_flags is not None
+            or g.raw_width is not None
+        ):
+            continue
+        if first.b != n:
+            first = _reverse_edge(first)
+        if second.a != n:
+            second = _reverse_edge(second)
+        if first.a == second.b or first.light_b or second.light_a:
+            continue  # a ring of two edges, or a light into the node
+        if any(getattr(first, f) != getattr(second, f) for f in _MERGE_SAME):
+            continue
+        edges[i] = replace(
+            first,
+            b=second.b,
+            points=(*first.points, (g.x, g.y, g.z), *second.points),
+            width=max(first.width, second.width),
+            light_b=second.light_b,
+            phase_b=second.phase_b,
+        )
+        del edges[k]
+        touching[second.b].discard(k)
+        touching[second.b].add(i)
+        del touching[n]
+        merged += 1
+    vehicle = RoadGraph(nodes, tuple(edges[i] for i in sorted(edges)))
+    return replace(graph, vehicle=vehicle), merged
+
+
+def _lit_into(e: VehicleEdge, n: int, nodes: Mapping[int, GraphNode]) -> bool:
+    """Whether edge ``e`` has a light on its traffic into node ``n``."""
+    light = e.light_a if e.a == n else e.light_b
+    return nodes[n].traffic_signals if light is None else light
+
+
+def left_hand_traffic(
+    graph: PathGraph, *, merge: bool = True, shared_unlit: int = 0
+) -> tuple[PathGraph, int]:
     """Traffic on the left (task BL-9, docs/spikes/82). The game always keeps a two-way
     link's own lanes right of its line, but drives a one-lane one-way link on its line.
     So every two-way road becomes two one-way chains, each ``HALF_LANE_M`` to the left
@@ -328,7 +425,15 @@ def left_hand_traffic(graph: PathGraph) -> tuple[PathGraph, int]:
 
     Lights and their phases go with the direction they control. One-way roads (dual
     carriageways among them, already mapped on their own side) stay as they are.
+
+    ``merge`` first joins edges through plain pass-through nodes
+    (``merge_pass_through``): a split road costs two links per piece, so a dense town
+    of short pieces runs out of navi nodes (Cork). ``shared_unlit``: unlit junctions of
+    at most this many split roads keep one shared node, which both directions ramp
+    into as at a dead end, instead of entries, exits and turn links (0: none).
     Returns the graph and the number of roads split."""
+    if merge:
+        graph, _ = merge_pass_through(graph)
     nodes: dict[int, GraphNode] = dict(graph.vehicle.nodes)
     lanes_cap = CompileOptions().max_lanes_two_way
     edges = list(graph.vehicle.edges)
@@ -387,6 +492,8 @@ def left_hand_traffic(graph: PathGraph) -> tuple[PathGraph, int]:
                 own[(n, e_in, True)] = (node, 0.0)
                 own[(n, e_out, False)] = (node, 0.0)
             continue
+        if len(mine) <= shared_unlit and not any(_lit_into(edges[i], n, nodes) for i in here):
+            continue  # an unlit junction kept shared: both directions ramp into n
         # A junction: an entry and an exit node per split road, joined by turn links.
         for i in mine:
             d = leaving(i, n)

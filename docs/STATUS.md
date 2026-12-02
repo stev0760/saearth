@@ -679,6 +679,9 @@ the app with defaults; Cork last.
 - Left-hand traffic and narrow streets matter for most places outside North America,
   not only for Cork. A suitability report should warn about them before a build. See
   `research/road-width-and-markings.md`.
+- Left-hand traffic works from the path files alone (spike 82, in game on Lock Haven
+  and Cork), behind the research switch `left_hand_traffic`. Cork fits the game's navi
+  limit only just; street furniture still stands on the right (PLAN BL-9a to BL-9c).
 - A dense big-city district as a stress test of object, path and draw-distance limits.
 
 ## Notes from the owner (2026-11-25)

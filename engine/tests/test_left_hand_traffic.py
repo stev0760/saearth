@@ -1,6 +1,7 @@
 """Traffic on the left (task BL-9, docs/spikes/82): a two-way road becomes two one-way
 chains, each on the left of its own direction; junctions get an entry and an exit node
-per road and turn links between them."""
+per road and turn links between them; plain pass-through nodes are joined through
+first."""
 
 from __future__ import annotations
 
@@ -72,7 +73,7 @@ def test_each_direction_passes_a_through_node_on_its_own_side() -> None:
         3: pn.GraphNode(200.0, 0.0, 10.0),
     }
     g = pn.PathGraph(pn.RoadGraph(nodes, (pn.VehicleEdge(1, 2), pn.VehicleEdge(2, 3))))
-    out, split = pn.left_hand_traffic(g)
+    out, split = pn.left_hand_traffic(g, merge=False)
     assert split == 2
     assert 2 not in {n for e in out.vehicle.edges for n in (e.a, e.b)}
     east_in = next(e for e in out.vehicle.edges if e.a == 1)
@@ -130,3 +131,73 @@ def test_lights_follow_their_direction() -> None:
     west = next(e for e in out.vehicle.edges if (e.a, e.b) == (2, 1))
     assert (east.light_a, east.light_b) == (False, False)
     assert (west.light_a, west.light_b, west.phase_b) == (False, True, 1)  # enters node 1
+
+
+def line(*edges: pn.VehicleEdge, signals: bool = False) -> pn.PathGraph:
+    nodes = {
+        1: pn.GraphNode(0.0, 0.0, 10.0),
+        2: pn.GraphNode(100.0, 0.0, 12.0, traffic_signals=signals),
+        3: pn.GraphNode(200.0, 0.0, 10.0),
+    }
+    return pn.PathGraph(pn.RoadGraph(nodes, edges))
+
+
+def test_a_plain_pass_through_node_is_joined_through() -> None:
+    # Edge 2->1 runs against the line: it is turned round first, lanes and all.
+    g = line(
+        pn.VehicleEdge(2, 1, points=((50.0, 1.0, 11.0),), lanes_forward=1, lanes_backward=2),
+        pn.VehicleEdge(2, 3, lanes_forward=2, lanes_backward=1, width=9.0),
+    )
+    out, merged = pn.merge_pass_through(g)
+    assert merged == 1
+    (e,) = out.vehicle.edges
+    assert (e.a, e.b, e.lanes_forward, e.lanes_backward, e.width) == (1, 3, 2, 1, 9.0)
+    assert e.points == ((50.0, 1.0, 11.0), (100.0, 0.0, 12.0))
+    assert pn.compile_paths(out).areas
+
+
+@pytest.mark.parametrize(
+    ("edges", "signals"),
+    [
+        ((pn.VehicleEdge(1, 2), pn.VehicleEdge(2, 3, lanes_backward=0)), False),
+        ((pn.VehicleEdge(1, 2), pn.VehicleEdge(2, 3, bridge=True)), False),
+        ((pn.VehicleEdge(1, 2, light_b=True), pn.VehicleEdge(2, 3)), False),
+        ((pn.VehicleEdge(1, 2), pn.VehicleEdge(2, 3)), True),
+        ((pn.VehicleEdge(1, 2), pn.VehicleEdge(2, 3), pn.VehicleEdge(2, 1)), False),
+    ],
+    ids=["one-way meets two-way", "bridge starts", "light into it", "signals", "junction"],
+)
+def test_a_node_that_means_something_is_kept(
+    edges: tuple[pn.VehicleEdge, ...], signals: bool
+) -> None:
+    g = line(*edges, signals=signals)
+    out, merged = pn.merge_pass_through(g)
+    assert merged == 0
+    assert out.vehicle.edges == g.vehicle.edges
+
+
+def test_left_hand_traffic_joins_first_and_keeps_left_through_the_old_node() -> None:
+    out, split = pn.left_hand_traffic(line(pn.VehicleEdge(1, 2), pn.VehicleEdge(2, 3)))
+    assert split == 1
+    east = next(e for e in out.vehicle.edges if e.a == 1)
+    assert (east.b, at(out, 2)) == (3, (100.0, 0.0))
+    assert any(math.dist(p, (100.0, W, 12.0)) < 1e-9 for p in east.points)
+
+
+def tee(light: bool) -> pn.PathGraph:
+    arms = {1: (100.0, 0.0), 2: (0.0, 100.0), 3: (-100.0, 0.0)}
+    nodes = {0: pn.GraphNode(0.0, 0.0, 10.0)} | {
+        k: pn.GraphNode(x, y, 10.0) for k, (x, y) in arms.items()
+    }
+    edges = tuple(pn.VehicleEdge(k, 0, light_b=light and k == 2) for k in arms)
+    return pn.PathGraph(pn.RoadGraph(nodes, edges))
+
+
+def test_an_unlit_junction_can_stay_shared() -> None:
+    out, _ = pn.left_hand_traffic(tee(light=False), shared_unlit=3)
+    assert not [e for e in out.vehicle.edges if not e.points and e.spawn_probability == 0]
+    assert sum(1 for e in out.vehicle.edges if 0 in (e.a, e.b)) == 6  # in and out per arm
+    # A lit junction still gets its entries, exits and turn links.
+    lit, _ = pn.left_hand_traffic(tee(light=True), shared_unlit=3)
+    assert len([e for e in lit.vehicle.edges if not e.points and e.spawn_probability == 0]) == 6
+    assert pn.compile_paths(out).areas and pn.compile_paths(lit).areas

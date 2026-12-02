@@ -103,3 +103,162 @@ the right-hand build: 381; all files 13,896 against 5,612).
   two-way link, so the two builds carry the same lanes.
 - Roads split round an obstacle (`roads.split_carriageways`) now keep left too when
   the switch is on.
+
+Seen in game (Lock Haven, the same streets): 111 cars mid-street, every one on the
+left (median 2.7 m); near the pass-through nodes 8 of 401 sightings within 1 m of the
+centre line (was 93 of 348). Navi nodes 12,123 in all, busiest file 894.
+
+But the junctions got worse. In 28 s, of the cars near a junction at the first log,
+12 of 48 moved on (right-hand: 34 of 56), and at three of the six junctions none did.
+At one junction a car stood turning in the middle for the whole 28 s. Lock Haven's
+all-way stops are timed like lights, so opposing directions get their green together;
+on the right-hand map their straight paths cross the junction 5.4 m apart, here both
+pass through the junction's node.
+
+### Third version: an entry and an exit per road at junctions
+
+- At a junction each split road gets its own entry node and exit node,
+  `JUNCTION_BACK_M` (4 m) out along it and 2.7 m to the left of the direction they
+  carry. Turn links (unlit, no spawning) join every entry to every other road's exit,
+  so opposing traffic crosses in its own lane. One-way roads keep the junction's node,
+  joined to the entries and exits as their directions need (a car can then turn
+  round there when one-way roads both come in and go out; rare).
+- At a dead end both directions still meet at the node, so cars turn round.
+- Each chain's unused light flag is cleared (a light flag on the end no traffic enters
+  made the compiler add a stop node for nothing).
+- The navi cost is modest: a junction's ramps already cost two links per road; a
+  T junction needs 6 turn links (the same), a crossroads 12 (8 before). Lock Haven:
+  13,140 navi nodes, busiest file 974 of the game's 1,024 (right-hand: 381).
+
+Seen in game, two runs each, the six junctions plus three residential streets:
+
+| | right-hand | left-hand v3 |
+|---|---|---|
+| mid-street cars on the left of their travel | (0 of the 49 measured on Astoria) | 144 of 144, median 2.7 m |
+| cars near a junction at the start that moved on within 28 s | 66 of 112 (59%) | 55 of 100 (55%) |
+| cars that never moved in 28 s | 4 | 1 |
+| sightings more than 6 m from any road's line | 0.3% and 1.8% | 0.2% and 0.9% |
+
+The pictures (`local/shots/lht-v3b`, `rht-b`) show the same knots in both builds at
+the busiest downtown junction: cars at angles in the middle, one on a corner. That is
+downtown Lock Haven at its all-way stops, not the left-hand links. One taxi stood on a
+corner kerb in a left-hand picture; the near-side turn link is short (about 1.8 m).
+
+## Stage 4: Cork, a dense left-hand town
+
+- **The build:** Cork from its golden recipe, ring 0, in a private test library
+  (`local/spikes/cork/library`). The first build (2 h 22 min) came out right-hand: the
+  switch was in a copy of the recipe, not in the library map's own `recipe.json`. Its
+  busiest path file holds 668 navi nodes.
+- **The left-hand paths were compiled offline** from that build's stored world
+  (`build/stages/world/state.pickle` holds the road graph, the grading and the light
+  plan, everything the paths stage reads): the paths stage alone, then
+  `left_hand_traffic` and the compiler (`local/spikes/cork/lht_paths.py`, 16 s a
+  variant instead of a rebuild). The world is the right-hand build's, so its cleaned
+  road graph is the right-hand one; dual carriageways are as mapped either way.
+- **Third version as it stood: refused.** 13,212 roads split; the busiest file needs
+  1,740 navi nodes, 27 files are over 1,024, and after the compiler's thinning 14 are
+  still over (the busiest 1,474), so the build would stop.
+- **Where they go** (the busiest file, nodes11.dat): the right-hand graph has 466
+  edges there, and 332 of its nodes are plain pass-through nodes, where one mapped
+  street piece ends and the next begins (a tag changes). The compiler keeps every graph
+  node as a path node, so each piece costs at least a link, and left-hand doubles it:
+  912 chains, plus 548 turn links at 82 junctions.
+
+### Joining the pieces (`merge_pass_through`)
+
+Before the split, the two edges at a plain pass-through node become one edge (the node
+has no light, parking or raw flags, neither edge has a light into it, and they agree on
+lanes, class, traffic, bridge and the other flags; the wider width is kept). On Cork
+10,375 nodes are joined through and 273 kept (a bridge begins 99, the lanes change 126,
+rings of two edges 45, the class changes 3).
+
+| Cork, busiest path file (navi nodes, limit 1,024) | unthinned | after thinning |
+|---|---|---|
+| right-hand | 668 | (fits) |
+| right-hand, joined | 488 | (fits) |
+| left-hand v3 | 1,740 | refused (1,474) |
+| left-hand v3, joined (`m`) | 1,355 | 1,010 (8,335 edges thinned) |
+| left-hand joined, unlit junctions of up to 3 roads shared (`mT`) | 1,271 | 1,014 (3,481) |
+| left-hand joined, every unlit junction shared | 1,226 | 1,018 (2,267) |
+
+Sharing unlit junctions (both directions ramp into the node, as at a dead end, no turn
+links) saves less than its turn links (13,779 of them for `m`, 1,577 for `mT`): the
+ramps cost links too.
+
+**What thinning costs:** the compiler raises spacing and the Douglas-Peucker tolerance
+together, by 1.5 a round. For `m`, 4,266 edges at 1.5, 1,507 at 2.25, 2,516 at 3.38 and
+46 above. Measured offline against the unthinned chains: of 259 km thinned, 8.0% runs
+more than 1 m from where it would, 1.5% more than 2 m, 0.2% more than 3 m, at worst
+4.9 m (on bends; a straight street loses nothing). For `mT`: 3.6% more than 1 m, at
+worst 2.3 m. The tolerance is 3D, so a crest keeps its points.
+
+### Seen in game
+
+The right-hand Cork build installed in my test copy; for each run only the 64 path files
+were swapped (`local/spikes/cork/paths-rh`, `paths-m`, `paths-mT`). Four two-way streets
+and four junctions, 12 logs 2 s apart each (`local/spikes/cork/cork.shots.txt`, measured
+by `analyse.py`).
+
+A first right-hand run found no vehicles at all (pool 0 of 110 all through): the camera
+hung at Z 90, 70 to 88 m above Cork's streets, and the game made no traffic. At about 22
+m above each street (as on Lock Haven) it did.
+
+| | right-hand (2 runs) | left-hand `m` (2 runs) | left-hand `mT` (1 run) |
+|---|---|---|---|
+| mid-street sightings left of their travel | 1 of 664 (median 2.64 / 2.72 m right) | 717 of 725 (median 2.63 / 2.70 m left) | 301 of 304 |
+| near a pass-through node, on the left | 0 of 224 | 222 of 228 | 80 of 88 |
+| near a junction, on the left / within 1 m of the line | 2 / 13 of 307 | 246 / 15 of 265 | 97 / 19 of 119 |
+| cars near a junction at the start that moved on in about 22 s | 21 of 56 | 25 of 39 | 11 of 18 |
+| cars that never moved | 7 | 1 | 1 |
+| sightings more than 6 m from a road line | 0.0% and 0.4% | 0.7% and 1.1% | 0.8% |
+
+- `m` keeps its lanes up to the junctions; `mT`'s shared unlit junctions squeeze cars
+  toward the line near them (19 of 119 within 1 m), as the first version did.
+- Left-hand traffic leaves Cork's junctions at least as well as right-hand does in these
+  runs (few cars, so the flow numbers are rough).
+- **Off the road:** left-hand cars were seen 6.1 to 7.9 m from a road line 14 times,
+  at three places (by the junction c1, the street s2 and the junction c2, the last in
+  both runs). Two of the three sit beside the chains the compiler thinned hardest (by
+  c1 a major road's chain cut from 31 points to 2 at 3.38; by s2 from 56 to 4 at 2.25),
+  so this is most likely thinning cutting a bend; not looked into further. Right-hand:
+  3 sightings, at one place, 8 to 9 m off.
+- The pictures (`local/shots/cork-rh*`, `cork-m*`, `cork-mT`) show traffic on every
+  street and queues at the junctions; nothing stood out.
+
+## Answer (BL-9)
+
+Of the three ideas in the research:
+- **Swap the lane directions in the path files:** a two-way link cannot do it. The game
+  always keeps each direction right of the line, and the median byte only moves it
+  further right (stage 2, measured).
+- **A handedness setting in the game:** none found. The lane rule above is fixed, and
+  the reversed link record has no flag for it (read only).
+- **Change it in the plugin:** not tried. The lane code is not reversed, so it would
+  mean finding and patching the lane offset in the exe. The navi id is 10 bits in the
+  game's link address, so raising the 1,024 a file would not be a simple limit change
+  either (read only).
+
+What works, on the data side alone (seen in game on Lock Haven and on Cork): **join the
+plain pass-through nodes, then make every two-way road two one-way chains on the left,
+with an entry and an exit per road at junctions** (`left_hand_traffic`, its defaults).
+Its costs and limits:
+- **Navi nodes:** Cork's busiest file needs 1,355 unthinned and fits only after the
+  compiler thins 8,335 edges (busiest 1,010 of 1,024). There is no room left: a denser
+  left-hand centre (central London, Tokyo, Mumbai) would be refused. The data-side
+  route reaches its end there; the plugin route above is the only known way past it.
+- **Thinning cuts bends:** on Cork 8% of the thinned length runs more than 1 m from
+  where it would, at worst 4.9 m, and left-hand cars were seen off the road slightly
+  more often (0.7 to 1.1% of sightings against 0.0 to 0.4%).
+- **The other side of the street is not done:** signals, stop signs, parked cars,
+  bridge lamps and road signs still stand on the right, and road markings are
+  right-hand. Each of the first already has a driving-side rule (`right_hand`) that
+  nothing sets yet.
+- **Joining pass-through nodes also helps right-hand maps** (Cork's busiest file 668 to
+  488), but it is only on behind the left-hand switch: on for every map it changes
+  every map's traffic paths, so it needs its own right-hand test in game and a
+  generator step. Before that, check that level crossings and rail approach nodes
+  survive it (Cork has none).
+
+Lock Haven's in-game numbers above were measured before the joining; Lock Haven was
+not run again with it.

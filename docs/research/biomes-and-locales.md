@@ -399,10 +399,17 @@ Each is a new preset file made from stock looks, checked first in offline render
 
 The largest unknown, and the blocker for the British Isles, Japan, South Asia, much of
 Southeast Asia, southern and eastern Africa, Oceania and parts of the Caribbean. The
-ideas, none tried yet, are in `docs/research/road-width-and-markings.md`:
+ideas were in `docs/research/road-width-and-markings.md`:
 - swap the lane directions in the path files;
 - look for a handedness setting in the game;
 - or change it in the plugin.
+
+Answered by `docs/spikes/82-left-hand-traffic.md` (task BL-9, seen in game on Lock Haven
+and Cork). A two-way link cannot be swapped and the game has no setting, but the path
+files can still do it: each two-way road becomes two one-way chains on the left, with
+an entry and an exit per road at junctions. It costs navi nodes. Cork fits only with
+plain pass-through nodes joined first and the compiler's thinning (busiest file 1,010
+of 1,024), so a denser left-hand centre needs the plugin route, still untried.
 
 Signal placement, which side signs stand on, one-way streets and kerb furniture all
 follow from the answer.

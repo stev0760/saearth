@@ -449,7 +449,20 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       2026-12-01: the Pacific Northwest must not look like the north-east; Astoria)
 - [ ] BL-7 European town preset (Cochem)
 - [ ] BL-8 Nordic and post-Soviet presets (Kiruna, Murmansk)
-- [ ] BL-9 left-hand traffic research test (Cork)
+- [x] BL-9 left-hand traffic research test (Cork): `docs/spikes/82-left-hand-traffic.md`
+      (2026-12-02; in game on Lock Haven and Cork). The path files alone can do it:
+      plain pass-through nodes joined, then each two-way road two one-way chains on the
+      left with an entry and exit per road at junctions (the spike-only switch
+      `left_hand_traffic`). Cork fits only after heavy thinning (busiest file 1,010 of
+      1,024); a denser left-hand centre would be refused.
+- [ ] BL-9a street furniture, signals and parked cars on the left with the switch (each
+      has a `right_hand` rule nothing sets yet), and left-hand road markings
+- Owner's call (BL-9b): the plugin route for left-hand traffic (find and patch the lane
+  offset in the exe; untried, the lane code is not reversed), needed for left-hand
+  cities denser than Cork.
+- Owner's call (BL-9c): joining plain pass-through nodes for every map (right-hand Cork's
+  busiest path file 668 to 488 navi nodes); changes every map's paths, so it needs a
+  right-hand test in game and a generator step.
 - [ ] BL-10 East African preset with its own small-building floors (Jinka)
 - [ ] BL-11 new biomes, one at a time
 - [ ] BL-12 fonts for the missing scripts, pinyin

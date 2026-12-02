@@ -74,7 +74,10 @@ Please do not attach game files or a built map. They contain material from the g
 - **Most safe house rooms were matched to city, town or country without being seen in
   the game.** A room may not suit its place.
 - **A hospital or police respawn point can end up badly placed** on a building with an
-  awkward outline.
+  awkward outline. On one city map the player came back stuck inside the front steps
+  of a police station.
+- **A parked car can stand half inside a building.** Seen at a Pay 'n' Spray: the car
+  was stuck in the wall and could not be driven out.
 
 ## The world
 

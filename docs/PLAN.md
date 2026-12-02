@@ -677,10 +677,20 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
 - [ ] PT-4 a Binco front that cannot be entered (reports 177, 178, Blackpool, (73,
       1774)). Most likely a picked clothes shop the build left without a door: Cork's
       build gave 13 picked shops "too little room, no door", one a clothes shop. The
-      game's brand front stays on such a shop; with the known issue of 2026-11-29 (the
-      next-best shop should take its place) it should also lose the brand front.
-- [ ] PT-5 a car wedged between a wall and a building in a narrow lane (reports 180,
-      181, Shandon).
+      game's brand front stays on such a shop. Owner's rule, 2026-12-02: "we don't want
+      bincos or any other game shops replacing real businesses if they cannot be
+      entered." So a game brand front goes only on a shop that gets an entrance; a pick
+      left without one keeps the business's own front and sign (and, with the known
+      issue of 2026-11-29, the next-best candidate that can get an entrance takes the
+      game shop's place).
+- [ ] PT-5 a parked car spawned half inside a Pay 'n' Spray, stuck in its wall; he got
+      in and could not drive it out (reports 180, 181, Shandon, 9 m from
+      `pay_n_spray_5` at (127, 594)).
+- [ ] PT-6 he died and came back stuck inside the stairs outside the police station
+      (report 175: the player at (-92.3, 228.7), exactly the restart point `police_1`,
+      on the station's front steps). The known issue of 2026-11-29 (respawn points on
+      awkward outlines) covers it; a restart point should not stand on steps.
+- "Cork is a difficult layout" (owner).
 - The starter house always gets a garage, forced in where none fits (recorded above
   under the known issues of 2026-11-29).
 - Seen in the report data, not raised by the owner and not checked on screen: zone
@@ -1498,7 +1508,10 @@ locations." "If the shop isn't usable then it's not a shop." In the code a shop'
 comes only from its entrance and a garage's only from its drive-in box, so the rule
 holds by construction; the one case that broke it was an entrance placed inside a
 building (fixed in 0.7.1: no usable entrance, no icon). Anything new that puts an icon
-on the radar follows the same rule.
+on the radar follows the same rule. The same goes for the game's shop brands (owner,
+2026-12-02): "we don't want bincos or any other game shops replacing real businesses if
+they cannot be entered." A Binco, Burger Shot or other game shop front means a shop the
+player can walk into.
 
 ## Parked (not in work; no order implied)
 

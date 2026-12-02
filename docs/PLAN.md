@@ -443,15 +443,18 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       (`fetch/country.py`, the same request as the Overture store's division areas),
       the build log line `country: ...` and the manifest's `country`. Read from real
       data: Lock Haven US, US-PA; Astoria US, US-OR (on the border river); Cochem DE,
-      DE-RP (43 to 81 MB read, 6 to 27 MB stored). Still to see: the log line in full
-      builds of the test towns, and Lock Haven byte for byte unchanged.
+      DE-RP (43 to 81 MB read, 6 to 27 MB stored). Lock Haven checked 2026-12-02: a full
+      build from today's code (BL-9e, BL-1, BL-2 in it) is byte for byte the 0.7.10
+      build (3,218 files), and its log and manifest name US, US-PA, locale us. Still
+      to see: the log line in full builds of the other test towns.
 - [ ] BL-2 locale table and preset choice: built 2026-12-02. `locale` lines in
       `data/locales/locales.txt` (by country, or by region where a large country is
       split; a preset per biome); the building preset is the recipe's, else the
       locale's for the biome, else the default; the biome's own only without a locale.
       The table holds the two US presets (us and default alike), so every map keeps its
-      preset; the build log names the locale and the manifest records it. Still to see:
-      Lock Haven byte for byte unchanged (with BL-1).
+      preset; the build log names the locale and the manifest records it. Lock Haven
+      byte for byte unchanged (checked with BL-1); Socorro not rebuilt (its arid
+      choice is covered by the tests).
 - [ ] BL-3 biome and locale in the app
 - [ ] BL-4 left-hand notice: built 2026-12-02. The build check shows "Driving side" (a
       warning, not required) when the country drives on the left

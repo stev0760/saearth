@@ -56,7 +56,10 @@ Order of work (``decide_props``)
    hydrants and bins, 3 park planting (value 0.65), street trees (0.6) and edge
    forest (value ``v`` at least ``FOREST_EDGE_V``), 5 interior forest. So interior
    forest goes first, then edge forest, street trees and park planting by value, then
-   street furniture, signals, and mapped features last.
+   street furniture and mapped features. Signals and stop signs (``BUDGET_FIRST``)
+   are kept before everything: they are traffic controls (an approach whose light is
+   dropped is left unlit in the path files), and a dense city's mapped trees and
+   lamps alone can fill the budget (Cork: 59,392 mapped trees, every light dropped).
 
 Determinism: features, edges and buildings are taken in ID order; jitter, keep
 choices and model choice come from SHA-256 of a quantised position or a stable ID
@@ -1788,8 +1791,12 @@ def _accept(
     return out
 
 
+BUDGET_FIRST = ("signals", "stop_signs")
+"""Rules whose placements the budget keeps before all others (module notes, step 4)."""
+
+
 def _thin(placements: list[Placement], budget: PropBudget) -> list[Placement]:
-    order = sorted(placements, key=lambda p: (p.tier, -p.value, p.id))
+    order = sorted(placements, key=lambda p: (p.rule not in BUDGET_FIRST, p.tier, -p.value, p.id))
     per_tile: dict[int, int] = {}
     dynamic = 0
     kept: list[Placement] = []

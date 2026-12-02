@@ -43,6 +43,26 @@ def test_budget_thins_least_valuable_first() -> None:
     assert {p.rule for p in small.placements} == {"mapped", "lamps"}  # street trees went first
 
 
+def test_signals_outlast_mapped_trees_when_the_budget_is_full() -> None:
+    """A dense city's mapped trees alone can fill the budget (Cork); traffic lights are
+    traffic controls and are kept first."""
+    from test_props_rules import crossroads
+
+    trees = [
+        PropPoint(f"osm:node/{100 + k}", "tree", float(x), float(y), ())
+        for k, (x, y) in enumerate((x, y) for x in range(-90, 91, 15) for y in (30.0, -30.0))
+    ]
+    feats = features([PropPoint("osm:node/9", "traffic_signals", 2.0, 1.0, ()), *trees])
+    rules = only("mapped", "signals")
+    full = decide(feats, crossroads(), rules=rules)
+    lights = [p for p in full.placements if p.rule == "signals"]
+    mapped = [p for p in full.placements if p.rule == "mapped"]
+    assert len(lights) == 4 and len(mapped) > 4
+    small = decide(feats, crossroads(), rules=rules, budget=gp.PropBudget(total=6, per_tile=6))
+    assert sum(p.rule == "signals" for p in small.placements) == 4
+    assert len(small.placements) == 6
+
+
 def test_interior_forest_goes_before_street_trees_and_mapped_trees() -> None:
     feats, g, homes = scene()
     rules = only("mapped", "street_trees", "forest")

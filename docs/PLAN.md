@@ -508,6 +508,18 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       --driving-side`. It drives the carriageway split, the path files (the BL-9 route),
       the road-sign posts, street furniture, kerbside parking and bridge lamps; a map too
       dense for left-hand paths is refused with a plain message at the paths stage.
+      Seen in game 2026-12-02 on a full left-hand Cork build through the setting
+      (`local/shots/cork-lh-e2e/`): mid-street cars 351 of 357 on the left, none on the
+      right; near junctions 112 of 122; 0.6 % of sightings off the road; the busiest
+      path file 1,010 of 1,024. Sign posts: 554 of 596 on the left of the arriving
+      traffic, a stop sign seen on the left kerb. Lights on the left kerb not seen: Cork
+      had none (below, PR-1).
+- [ ] PR-1 (found 2026-12-02 on Cork; fixed in the code, to see in game) traffic lights
+      were dropped on dense maps: the prop budget (7,000) kept mapped features first,
+      and Cork's 59,392 mapped trees and 5,923 lamps filled it, so all 593 lights went
+      and every signalled junction was unlit in the path files. The budget now keeps
+      signals and stop signs first (`props.BUDGET_FIRST`); maps under the budget (Lock
+      Haven, Cochem, Kiruna) are unchanged. GENERATOR_VERSION 22.
 - Owner's call (BL-9c): joining plain pass-through nodes for every map (right-hand Cork's
   busiest path file 668 to 488 navi nodes); changes every map's paths, so it needs a
   right-hand test in game and a generator step.

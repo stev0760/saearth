@@ -99,7 +99,7 @@ Status words: **exists**, **in work**, **planned**, **later**, **not planned**.
 | Dfa, Dfb, Dwa, Dwb, Dsa, Dsb | continental | temperate | exists, seen in game | Lock Haven |
 | Af, Am | rainforest, monsoon | tropical wet | planned | Hilo; Hoi An |
 | Aw, As | savanna | tropical savanna | planned | Jinka |
-| Dfc, Dfd, Dwc, Dwd, Dsc, Dsd | subarctic | boreal | planned | Murmansk, Kiruna |
+| Dfc, Dfd, Dwc, Dwd, Dsc, Dsd | subarctic | boreal | built on Kiruna (BL-11, spike 83), in game once | Murmansk, Kiruna |
 | Csa, Csb, Csc | Mediterranean (wet Csb coasts split off by land cover) | mediterranean | planned | San Luis Obispo; Nafplio |
 | Cfa, Cwa | humid subtropical | subtropical (temperate until then) | later | Beaufort; Yangshuo |
 | ET | tundra | tundra | later | Longyearbyen |

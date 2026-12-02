@@ -113,3 +113,22 @@ cover arid shrub     looks=desert_scrub:P_SAND_ARID:2,desert_dirt:P_SAND:1
 cover arid grassland looks=desert_grass:P_GRASS_DRY:1
 field arid crop looks=field_rows:CORNFIELD:1,field_pasture:GRASS_LONG_LUSH:1
 fields arid min=4000 max=160000 simplify=9 cut=4 clear=3 wood_clear=12 near=40 yards=4 landcover=no
+
+# --- boreal: the subarctic taiga (Koeppen Dfc, Dfd, Dwc, Dwd, Dsc, Dsd) --------------
+# Task BL-11, first tuned on Kiruna (Dfc; docs/spikes/83). A summer look: muted short
+# grass between the buildings, patches of gravel in open grassland, grey rock on steep
+# ground, conifer woods (pine and spruce), gravel and bare rock where the land cover is
+# bare, dark wet grass and peat in the bogs, low bushes on heath. No farmland rules:
+# the north farms little, and what the land cover calls cropland reads as hay meadow.
+# Lawns and mapped scrub keep the stock looks. Looks chosen from a contact sheet of
+# the user's install (stock countryside textures, whole-tile pictures only).
+# GRAVEL and MUD_WET grow nothing; P_MOUNTAIN scatters the game's own boulders.
+biome boreal climates=Dfc,Dfd,Dwc,Dwd,Dsc,Dsd preset=ne-us-small-town tested=no
+ground boreal open look=boreal_grass surface=GRASS_SHORT_LUSH
+ground boreal rock look=boreal_rock  surface=ROCK_DRY
+woods boreal mix=needleleaved
+cover boreal bare      looks=boreal_gravel:GRAVEL:2,boreal_rock:P_MOUNTAIN:1
+cover boreal shrub     looks=scrub:P_BUSHY:1
+cover boreal grassland looks=boreal_grass:GRASS_SHORT_LUSH:3,boreal_gravel:GRAVEL:1
+cover boreal cropland  looks=field_pasture:GRASS_LONG_LUSH:1
+cover boreal wetland   looks=boreal_bog:GRASS_LONG_LUSH:2,boreal_peat:MUD_WET:1

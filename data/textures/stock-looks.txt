@@ -44,6 +44,17 @@ desert_dirt     texture=des_dirt1         txd=des_n            metres=8.33
 desert_hardpan  texture=des_dirt2         txd=des_n            metres=8.33
 desert_grass    texture=grassdeadbrn256   txd=des_s            metres=8.33
 desert_rock     texture=des_rocky1        txd=des_n            metres=12.5
+# boreal biome (BL-11, docs/spikes/83): muted short grass, grey rock, grey gravel, dark
+# wet grass and peat, from the stock countryside sets (contact sheet). Whole-tile
+# pictures only: blends (one ground fading into another, such as grass10_stones256,
+# forestfloor256mudblend or rocktq128) tile as stripes in game; measured with
+# local/spikes/bl11/tileable.py (top-to-bottom drift, seams against the inside). The
+# open ground takes a 256 px grass with a full mip chain.
+boreal_grass    texture=sw_grass01        txd=ce_ground07      metres=6.25
+boreal_rock     texture=rock_country128   txd=cuntrock         metres=12.5
+boreal_gravel   texture=cw2_mountdirt     txd=ce_ground08      metres=10.42
+boreal_bog      texture=grassdeep1        txd=cuntwlandcent    metres=8.33
+boreal_peat     texture=desmud            txd=ce_ground12      metres=8.33   tint=92,78,62
 
 # --- road bases (saearth.generate.roadlook); markings are drawn on them ---
 tarmac_motorway  texture=ws_asphalt2       txd=crackdrive_sfse metres=6

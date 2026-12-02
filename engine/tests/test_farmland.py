@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
+from saearth.catalog.looks import load_look_table
 from saearth.generate import farmland as gfarm
 from saearth.generate import groundlook as gl
 from saearth.generate import kit as gkit
@@ -82,6 +83,26 @@ def test_arid_changes_open_ground_and_lawn() -> None:
     # Land-cover classes have slots of their own.
     assert {c for c, _ in arid.cover_codes("shrub")} <= {int(x) for x in FIELD_SLOTS}
     assert len(arid.cover_codes("bare")) == 2
+
+
+def test_boreal_for_the_subarctic_climates() -> None:
+    for k in ("Dfc", "Dfd", "Dwc", "Dwd", "Dsc", "Dsd"):
+        assert TABLE.for_climate(k).name == "boreal"
+    boreal = TABLE.named("boreal")
+    assert not boreal.tested and not boreal.farmland
+    table = boreal.ground_look_table()
+    assert table[Surface.FIELD] == "boreal_grass"
+    assert table[Surface.ROCK] == "boreal_rock"
+    # Lawns and mapped scrub keep the stock looks.
+    assert table[Surface.URBAN_GRASS] == gl.GROUND_LOOK[Surface.URBAN_GRASS]
+    assert table[Surface.SCRUB] == gl.GROUND_LOOK[Surface.SCRUB]
+    assert boreal.woods_mix == "needleleaved"
+    looks = load_look_table()
+    for choices in boreal.cover.values():
+        for c in choices:
+            assert c.look in looks
+    slots = boreal.slots()
+    assert len(slots) == len(set(slots)) <= len(FIELD_SLOTS)
 
 
 def test_slots_are_distinct_pairs() -> None:

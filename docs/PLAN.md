@@ -504,13 +504,13 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - [ ] BL-10 East African preset with its own small-building floors (Jinka)
 - [ ] BL-11 new biomes, one at a time. Boreal first (2026-12-02, `docs/spikes/83`):
       table and looks built on Kiruna; the first in-game look found three blend
-      textures tiling as stripes, swapped for whole-tile ones; the second found the
-      one-level 128 px grass going pale beyond about 45 m (swapped for a textured one with
-      a mip chain); to be seen again in game.
-- [ ] GL-1 (found 2026-12-02 on Kiruna, spike 83) one-level stock ground textures show
-      pale beyond about 45 m in game; the temperate open ground (`grass_field`) and lawns
-      (`grass_lawn`) are such textures, so every map is likely affected. To check on
-      Lock Haven; fix: make a mip chain when the ground dictionary is written.
+      textures tiling as stripes, swapped for whole-tile ones; seen again in game
+      (camera shots): grass, gravel, bog, peat and pine woods read right up close.
+- [ ] GL-1 (found 2026-12-02 on Kiruna, spike 83) ground stand-ins render much paler
+      than the detailed ground at noon in game, although their data is the same colour
+      (texture mean, vertex colour, unlit materials checked). Seen when a detailed tile
+      had not streamed in yet; in play they show beyond 299 m. Cause not known; every
+      map likely, to check on Lock Haven.
 - [ ] BL-12 fonts for the missing scripts, pinyin
 - [ ] BL-13 narrow streets
 - [ ] BL-14 rice paddies and terraces

@@ -25,12 +25,14 @@ split like a shell line (quotes allowed). Lines start with a keyword:
     painted in (one is picked per building); none means the wall texture's own colour.
 ``class <class> facades=<facade>:<weight>,... [roofs=<look>:<w>,...]
         [flat=<look>:<w>,...] [pitched=yes|no] [pitch=<deg>] [span=<m>] [area=<m2>]
-        [front=door|shop|garage|dock|none] [porch=<share>] [chimney=<share>]
-        [parapet=<m>] [steeple=yes] [overhang=<m>] [storeys=<n>]``
+        [attached=yes|no] [front=door|shop|garage|dock|none] [porch=<share>]
+        [chimney=<share>] [parapet=<m>] [steeple=yes] [overhang=<m>] [storeys=<n>]``
     The style of one building class (classes as in ``saearth.generate.buildings.
     CLASS_RULES``). ``roofs``: pitched-roof looks, ``flat``: flat-roof looks.
     ``pitched=yes`` lets the class have pitched roofs (with ``span`` and ``area`` the
-    largest short side and footprint that still get one); ``front``: what the ground
+    largest short side and footprint that still get one; ``attached=yes``: also on a
+    building that shares a wall with its neighbours, as in a European old town; the
+    default keeps attached rows flat-roofed); ``front``: what the ground
     floor of the street side shows; ``porch`` and ``chimney``: the share of buildings
     that get one; ``parapet``: height of a parapet round a flat roof; ``steeple``: a
     tower with a spire; ``overhang``: eaves overhang of pitched roofs; ``storeys``:
@@ -154,6 +156,8 @@ class ClassStyle:
     overhang_m: float = 0.0
     storeys: int | None = None
     """Cap on the rule's storeys (``saearth.generate.buildings.decide_heights``)."""
+    attached: bool = False
+    """Pitched roofs also on buildings that share a wall with a neighbour."""
 
 
 @dataclass(frozen=True)
@@ -381,7 +385,8 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 rest[1:],
                 at,
                 {"facades", "roofs", "flat", "pitched", "pitch", "span", "area", "front"}
-                | {"porch", "chimney", "parapet", "steeple", "overhang", "storeys"},
+                | {"porch", "chimney", "parapet", "steeple", "overhang", "storeys"}
+                | {"attached"},
             )
             if "facades" not in f:
                 raise PresetError(f"{at}: class {cls!r} needs facades=")
@@ -408,6 +413,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 _yes(f.get("steeple", "no"), at),
                 _float(f.get("overhang", "0"), at, "overhang"),
                 _storeys(f["storeys"], at) if "storeys" in f else None,
+                attached=_yes(f.get("attached", "no"), at),
             )
         elif kind == "landuse":
             if len(rest) < 2:

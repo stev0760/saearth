@@ -184,6 +184,21 @@ def test_attached_large_wide_and_non_house_stay_flat() -> None:
     assert roofed(make(cls="commercial", tag="commercial")).roof == "flat"
 
 
+def test_a_regional_rule_may_roof_attached_rows() -> None:
+    """``attached=yes`` (a European old town): an attached house gets its pitched roof
+    and the rule's pitch; without it, it stays flat."""
+    rows = gb.decide_heights([make(attached=True)]).buildings[0]
+    free = gb.decide_heights([make()]).buildings[0]
+    plain = gb.decide_roofs([rows], rules={"house": gb.RoofRule(True)}).buildings[0]
+    assert plain.roof == "flat" and plain.roof_reason == "attached"
+    rule = gb.RoofRule(True, pitch_deg=45.0, attached=True)
+    steep = gb.decide_roofs([rows], rules={"house": rule}).buildings[0]
+    loose = gb.decide_roofs([free], rules={"house": gb.RoofRule(True)}).buildings[0]
+    assert steep.roof in ("gabled", "hipped") and loose.roof == steep.roof
+    assert steep.height_m is not None and loose.height_m is not None
+    assert steep.height_m > loose.height_m  # 45 degrees against the default pitch
+
+
 def test_roof_shape_tag_is_honoured() -> None:
     assert roofed(make(cls="commercial", tag="commercial", tag_roof_shape="gabled")).roof == (
         "gabled"

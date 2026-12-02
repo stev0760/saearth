@@ -32,26 +32,28 @@ facade church_stone upper=sheet_stone_tall wall=wall_stone door=door_church bay=
 facade church_white window=win_white wall=wall_stucco door=door_church bay=3.0 sill=1.2 tints=238,236,230
 
 # --- classes ---------------------------------------------------------------------
-# Steep roofs (45 degrees), slate and clay tile; flat roofs only on large blocks.
-class house       facades=plaster:7,stone_tall:1 roofs=roof_slate:4,roof_clay:3,roof_shingle_dark:1 flat=roof_flat_tar:1 pitch=45 front=door chimney=0.4 overhang=0.3
-class residential facades=plaster:7,stone_tall:1 roofs=roof_slate:4,roof_clay:3,roof_shingle_dark:1 flat=roof_flat_tar:1 pitch=45 front=door chimney=0.4 overhang=0.3
-class terrace     facades=plaster:4,plaster_shop:1,stone_tall:1 roofs=roof_slate:3,roof_clay:2 flat=roof_flat_tar:1 pitched=yes pitch=45 front=door overhang=0.2
-class apartments  facades=plaster:4,stone_tall:1,concrete:1 roofs=roof_slate:2,roof_clay:2 flat=roof_flat_light:2,roof_flat_tar:1 front=door parapet=0.4
+# Steep roofs (45 degrees), slate and clay tile, also on houses that share a wall with
+# their neighbours (attached=yes, the old-town rows); flat roofs only where a footprint
+# is too large or irregular for one.
+class house       facades=plaster:7,stone_tall:1 roofs=roof_slate:4,roof_clay:3,roof_shingle_dark:1 flat=roof_flat_tar:1 pitch=45 pitched=yes attached=yes front=door chimney=0.4 overhang=0.15
+class residential facades=plaster:7,stone_tall:1 roofs=roof_slate:4,roof_clay:3,roof_shingle_dark:1 flat=roof_flat_tar:1 pitch=45 pitched=yes attached=yes front=door chimney=0.4 overhang=0.15
+class terrace     facades=plaster:4,plaster_shop:1,stone_tall:1 roofs=roof_slate:3,roof_clay:2 flat=roof_flat_tar:1 pitched=yes pitch=45 attached=yes front=door overhang=0.15
+class apartments  facades=plaster:4,stone_tall:1,concrete:1 roofs=roof_slate:2,roof_clay:2 flat=roof_flat_light:2,roof_flat_tar:1 pitched=yes attached=yes pitch=45 front=door parapet=0.4
 class garage      facades=plaster:3,concrete:1 roofs=roof_clay:1,roof_slate:1 flat=roof_flat_tar:1 front=garage pitched=yes span=8 area=90 overhang=0.2
 class shed        facades=farm_plaster:1,farm_stone:1 roofs=roof_metal_grey:1,roof_clay:1 flat=roof_metal_grey:1 front=none pitched=yes span=6 area=40 overhang=0.2
-class commercial  facades=plaster_shop:4,stone_tall:2,brick_arch:1 roofs=roof_slate:2,roof_clay:1 flat=roof_flat_light:1,roof_flat_tar:1 pitched=yes pitch=45 front=shop overhang=0.2
+class commercial  facades=plaster_shop:4,stone_tall:2,brick_arch:1 roofs=roof_slate:2,roof_clay:1 flat=roof_flat_light:1,roof_flat_tar:1 pitched=yes pitch=45 attached=yes front=shop overhang=0.15
 class retail      facades=plaster_shop:3,stone_tall:1,concrete:1 flat=roof_flat_light:2,roof_flat_tar:1 front=shop parapet=0.6
 class industrial  facades=metal:3,metal_ribbed:2,concrete:2 roofs=roof_metal_grey:1 flat=roof_flat_light:2,roof_flat_tar:1 front=dock parapet=0.3
 class hangar      facades=metal:2,metal_ribbed:1 flat=roof_metal_grey:1 front=dock
-class church      facades=church_stone:4,church_white:1 roofs=roof_slate:3,roof_clay:1 flat=roof_flat_tar:1 pitched=yes pitch=50 span=24 area=1200 front=door steeple=yes overhang=0.3
-class school      facades=plaster:2,stone_tall:1,concrete:1 roofs=roof_slate:1,roof_clay:1 flat=roof_flat_light:2,roof_flat_tar:1 front=door parapet=0.5
+class church      facades=church_stone:4,church_white:1 roofs=roof_slate:3,roof_clay:1 flat=roof_flat_tar:1 pitched=yes attached=yes pitch=50 span=24 area=1200 front=door steeple=yes overhang=0.3
+class school      facades=plaster:2,stone_tall:1,concrete:1 roofs=roof_slate:1,roof_clay:1 flat=roof_flat_light:2,roof_flat_tar:1 pitched=yes attached=yes pitch=45 front=door parapet=0.5
 class university  facades=stone_tall:2,plaster:2,brick_arch:1 roofs=roof_slate:1 flat=roof_flat_light:2,roof_flat_tar:1 front=door parapet=0.6
 class hospital    facades=plaster:2,concrete:1 flat=roof_flat_light:1 front=door parapet=0.6
-class civic       facades=stone_tall:3,plaster:2 roofs=roof_slate:2,roof_clay:1 flat=roof_flat_light:1,roof_flat_tar:1 pitched=yes pitch=45 front=door overhang=0.3
-class farm        facades=farm_plaster:2,farm_stone:2 roofs=roof_clay:2,roof_slate:1,roof_metal_grey:1 flat=roof_metal_grey:1 front=dock pitched=yes pitch=40 span=20 area=900 overhang=0.3
+class civic       facades=stone_tall:3,plaster:2 roofs=roof_slate:2,roof_clay:1 flat=roof_flat_light:1,roof_flat_tar:1 pitched=yes pitch=45 attached=yes front=door overhang=0.15
+class farm        facades=farm_plaster:2,farm_stone:2 roofs=roof_clay:2,roof_slate:1,roof_metal_grey:1 flat=roof_metal_grey:1 front=dock pitched=yes attached=yes pitch=40 span=20 area=900 overhang=0.3
 class stadium     facades=concrete:1 flat=roof_flat_light:1 front=none
 class canopy      facades=metal:1 flat=roof_metal_grey:1 front=none
-class default     facades=plaster:2,stone_tall:1 roofs=roof_slate:1,roof_clay:1 flat=roof_flat_light:1 front=door
+class default     facades=plaster:2,stone_tall:1 roofs=roof_slate:1,roof_clay:1 flat=roof_flat_light:1 pitched=yes attached=yes pitch=45 front=door
 
 # --- typing untyped footprints ---------------------------------------------------
 # Inside a land-use area: the class by footprint area (m2), first row that fits.

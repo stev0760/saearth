@@ -603,6 +603,9 @@ class RoofRule:
     pitch_deg: float | None = None
     span_m: float | None = None
     area_m2: float | None = None
+    attached: bool = False
+    """Pitched roofs also on attached buildings (a European old town's rows); without
+    it an attached building keeps a flat roof."""
 
 
 RIDGE_CAP_OVERRIDE_M = 12.0
@@ -631,7 +634,7 @@ def _pitched_shape(b: Building, rule: RoofRule | None = None) -> tuple[RoofForm 
         pitched = rule.pitched if rule is not None else CLASS_RULES[rule_class(b)].pitched
         if not pitched:
             return None, "class has flat roofs"
-        if b.attached:
+        if b.attached and not (rule is not None and rule.attached):
             return None, "attached"
         if b.area_m2 > max_area:
             return None, f"over {max_area:.0f} m2"

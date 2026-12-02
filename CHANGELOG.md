@@ -3,6 +3,44 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.8.0 (2026-12-02)
+
+Maps build differently in this version (generator 24): build them again. Setup offers
+to update the runtime plugin: do that before you install a map.
+
+Maps now take their look from the country they are in:
+
+- New: a map knows its country and region. A new map data source, "Country and
+  region" (Overture's division areas), gives them; the build log and the map's record
+  name them. A map made before this version has no country until its map data is
+  downloaded again, and keeps the North American look until then.
+- New: regional looks. Maps in central Europe (Germany, France, the Benelux, the Alps,
+  Poland, Czechia, Slovakia, Hungary, Slovenia) get a European town style: plastered
+  houses in pale colors, steep slate and clay-tile roofs also on attached rows, stone
+  churches. Maps in Ireland and the United Kingdom get a British Isles style: painted
+  and red-brick terraces with sash windows, pebbledash semis, grey limestone churches,
+  painted shopfronts, slate roofs with chimneys. Other places keep the North American
+  styles. The building preset you choose for a map still wins.
+- New: road markings by region. Central Europe and the British Isles get white lines
+  with a dashed center line; the Americas and everywhere else keep yellow center lines.
+- New: driving on the left. A map setting in the build settings, "Traffic drives on
+  the", puts traffic, road signs, street furniture, parked cars and the lane lines on
+  the left. The check before
+  a build says when the map's country drives on the left and the map is set to the
+  right. The default stays right.
+- New: the boreal biome for subarctic places: short muted grass, grey rock, pine and
+  spruce woods, gravel, bogs and peat.
+
+Fixes:
+
+- On a dense map, traffic lights and stop signs are kept first when there are too many
+  street objects. Before, mapped trees and lamps could crowd out every traffic light
+  of a city.
+- A landmark mapped in pieces (OpenStreetMap building parts) is drawn whole unless the
+  pieces cover it. Before, a cathedral could come out as a few small houses.
+- Building a dense city is faster: on one test city the parking step went from 35
+  minutes to about 4.
+
 ## 0.7.10 (2026-12-01)
 
 Maps build differently in this version (generator 21): build them again.

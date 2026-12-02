@@ -14,6 +14,12 @@ errors and answer sizes; 80 the game freezing near a fuel station whose canopy m
 defined twice, fixed in generator 18, not yet released; 81 the sea, first stage, in
 generator 19, not yet released).
 
+State on 2026-12-02: 0.8.0 (generator 24) gives maps a country and region and takes
+their look from it: a European town style for central Europe and a British Isles style
+for Ireland and the United Kingdom, white road markings there, driving on the left as a
+map setting, the boreal biome (spikes 82 to 86). Cork is the dense left-hand test map;
+the owner's play test of it is in `PLAN.md` (PT-1 to PT-5).
+
 State on 2026-12-01: 0.7.10 (generator 21) adds the sea (coasts and tidal estuaries at sea
 level, joined to the game's own ocean), piers, beaches on sea shores, and fixes the freeze
 of a model defined twice (spikes 80, 81); Astoria and Lunenburg are the coastal test maps.

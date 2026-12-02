@@ -560,7 +560,10 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       Lock Haven the stand-ins beyond 299 m read in their own colours
       (`local/shots/gl1-lockhaven/`). Shot lists should wait longer on their first view.
 - [ ] BL-12 fonts for the missing scripts, pinyin
-- [ ] BL-13 narrow streets
+- [x] BL-13 narrow streets: closed without doing it. Owner, 2026-12-02, after playing
+      Cork: "I DO NOT think it will actually be possible to make the streets more
+      narrow. they are already pretty narrow and traffic has problems with them
+      sometimes." Relief comes from less jank (PT-1) and slower town traffic (PT-2).
 - [ ] BL-14 rice paddies and terraces
 - [ ] BL-15 the other locale rows. British Isles first (owner, 2026-12-02, with Cork
       working left-hand): `data/presets/british-isles-town.txt`, locale `british-isles`
@@ -642,6 +645,46 @@ The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:
       Pacific coast; Lunenburg (Dfb) gets "continental". The climate class cannot tell
       Astoria from dry San Luis Obispo (both Csb), so the fix goes with the wet-Csb
       split of BL-11; changing the weather table is the owner's call.
+
+## Release 0.8.0 and the owner's Cork play test (2026-12-02, evening)
+
+The owner, after playing Cork (left-hand, British Isles preset, generator 24): "we have
+done enough sprinting and I need to work on more tests." Cork is "pretty good"; the
+issues are mostly from fitting the game to a dense European city, some general; "the
+roads are difficult, but workable." His order: no fixing yet; prepare a release with a
+version bump; log the items as known issues; he tests the maps built so far and the
+locales.
+
+- [ ] Release 0.8.0: version set in the five files, `CHANGELOG.md` entry, the items
+      below in `KNOWN_ISSUES.md`, the app's left-hand note corrected (it still said the
+      road markings stay as they are). Tag and push on the owner's word.
+
+Queue from the play test, not started (his F8 reports 175 to 182 and his words):
+
+- [ ] PT-1 guard rails and barrier ends jutting into the road, "jank" that makes the
+      narrow roads harder for traffic (reports 176 at Turner's Cross, 182 near the
+      Opera House: rail and parapet ends standing into the carriageway).
+- [ ] PT-2 town traffic too fast: "it seems like cars spawn driving highway speeds when
+      they should not be, in some cases"; "we can also reduce the speed of traffic,
+      possibly."
+- [ ] PT-3 crash walking into a Burger Shot that had no Burger Shot sign. The game's
+      own fault, read from his logs (`local/work-copy`, 18:33): reading address 0 at
+      0x005381A5, stack 0x0053303E 0x0083C931 0x004061ED 0x0040C9DF 0x0040E2CA, ModLoader
+      having just removed imported models at indexes 20000 to 20003 and 384 to 388.
+      Inferred, not checked: a model or object loaded as he went in has no model entry.
+      Which Burger Shot is not known: his last report before it (182) is at (211, 195),
+      the nearest picked Burger Shot (`burger_shot_5`) at (329, 10). Not reproduced.
+- [ ] PT-4 a Binco front that cannot be entered (reports 177, 178, Blackpool, (73,
+      1774)). Most likely a picked clothes shop the build left without a door: Cork's
+      build gave 13 picked shops "too little room, no door", one a clothes shop. The
+      game's brand front stays on such a shop; with the known issue of 2026-11-29 (the
+      next-best shop should take its place) it should also lose the brand front.
+- [ ] PT-5 a car wedged between a wall and a building in a narrow lane (reports 180,
+      181, Shandon).
+- The starter house always gets a garage, forced in where none fits (recorded above
+  under the known issues of 2026-11-29).
+- Seen in the report data, not raised by the owner and not checked on screen: zone
+  names lose their apostrophes ("Turner s Cross", "Finn s Corner").
 
 ## Decisions waiting on the owner (2026-11-28)
 

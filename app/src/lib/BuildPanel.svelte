@@ -889,7 +889,7 @@
         <p class="sub">
           Traffic, signs, signals and street furniture move to the left. Driving on the left
           takes about twice the game's traffic path points, so a dense town may not fit: the
-          build then stops near its end and says so. Road markings stay as they are for now.
+          build then stops near its end and says so. The lane lines move to match.
         </p>
       {/if}
       {#each TOGGLES as [key, label, hint] (key)}

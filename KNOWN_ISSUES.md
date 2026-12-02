@@ -25,6 +25,10 @@ Please do not attach game files or a built map. They contain material from the g
 
 ## In the game
 
+- **The game can crash when you walk into a shop.** Seen once, on a dense city map:
+  walking into a Burger Shot whose building had no Burger Shot sign closed the game
+  while it was loading. The cause is not known yet. If it happens to you, please send
+  `saearth-runtime.log` and `modloader\modloader.log` from your game copy folder.
 - **A "Respect - Lost" help box shows at the start of every new game** on a map with
   gangs switched on. It can cover the first opening box.
 - **Missions are easy.** Defend missions end after few waves and race time limits are
@@ -46,8 +50,10 @@ Please do not attach game files or a built map. They contain material from the g
 
 - **A picked shop that cannot get an entrance is not replaced.** If there is no room in
   front of its door, or the entrance would end up inside a building, that shop gets no
-  entrance and no icon, and no other shop of the same kind takes its place. Narrow
-  old-town streets lose the most shops this way.
+  entrance and no icon, and no other shop of the same kind takes its place. Its front
+  still shows the game's sign, such as Binco, so it looks like a shop you can walk
+  into. Narrow old-town streets lose the most shops this way (13 on one dense city
+  map).
 - **Storefronts without an entrance look like you could walk in.** Only the shops the
   tool picked get an entrance; the rest get a front and a sign. The radar icon marks
   the ones you can enter.
@@ -78,6 +84,19 @@ Please do not attach game files or a built map. They contain material from the g
 - **Some trees are not solid.** Trees added from satellite land cover have no collision
   away from roads.
 - **Road tunnels, narrow old-town streets and quays are weak.**
+- **Traffic struggles in narrow streets.** Cars can get stuck against walls in tight
+  streets and lanes. The streets are already about as narrow as the game's traffic can
+  use, so they will not be made narrower.
+- **Guard rails and wall ends can stick out into the road,** most of all at bridges and
+  ramps in dense towns.
+- **Traffic can be too fast in town.** Some cars appear already moving at highway
+  speed on ordinary streets.
+- **Driving on the left is new.** On a map set to drive on the left, some cars cut
+  across junctions where a divided road meets a one-way street.
+- **Regional looks are new and few.** Only central Europe and the British Isles have
+  their own building styles and road markings; other places look North American. Cars
+  and people are the game's own American mix everywhere. A map made before 0.8 needs
+  its map data downloaded again to get its country's look.
 - **Some fuel stations get no sign, or nothing at all,** when the lot has no room or a
   building stands between the station and the street.
 - **Power lines:** transmission towers appear at about 300 m, substations are sparse,

@@ -215,7 +215,8 @@ def choose_styles(
             stoop=stoop,
             chimney=chimney,
             parapet_m=cs.parapet_m if b.roof == "flat" else 0.0,
-            steeple=cs.steeple,
+            # A generated steeple stands on a whole building; a mapped tower is a part.
+            steeple=cs.steeple and b.kind == "building",
             dock=kind == "dock" and cs.front == "dock",
             overhang_m=cs.overhang_m if pitched else 0.0,
             group=group,

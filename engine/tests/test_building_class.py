@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -175,6 +176,9 @@ def test_styles_front_porch_shop_and_roofs() -> None:
     assert styles["s"].front_kind == "shop" and styles["s"].parapet_m == 0.9
     assert styles["g"].front_kind == "garage"
     assert styles["c"].steeple and styles["c"].roof_look == "r1"
+    # A part of a church (docs/spikes/86) never gets a generated steeple.
+    part = replace(make("p", 400, 30, 12, 26, cls="church"), kind="part")
+    assert not _styled(part)["p"].steeple
     counts = style_counts(styles)
     assert counts["front"]["shop"] == 1 and counts["extras"]["steeple"] == 1
     # The regional rule gives the church a steep pitched roof and the garage one too.

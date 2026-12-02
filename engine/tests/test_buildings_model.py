@@ -206,3 +206,31 @@ def test_relation_with_two_outers_gives_two_stable_ids() -> None:
     s = build_buildings(raw.build(), FRAME)
     assert [b.id for b in s.buildings] == ["osm:relation/3#0", "osm:relation/3#1"]
     assert s.buildings[0].centroid[0] == pytest.approx(5.0, abs=0.01)
+
+
+def test_parts_replace_an_outline_only_when_they_cover_it() -> None:
+    """docs/spikes/86: parts covering nine tenths of an outline draw it and take its
+    class; fewer parts would leave a hole, so the outline is drawn whole and its parts
+    are dropped and reported."""
+    raw = Raw()
+    # A church covered by two parts (the nave and the tower).
+    raw.way(1, square(0, 0, 40), building="church", name="Church")
+    raw.way(2, [(0, 0), (40, 0), (40, 30), (0, 30)], **{"building:part": "yes"})
+    raw.way(3, [(0, 30), (40, 30), (40, 40), (0, 40)], **{"building:part": "yes"})
+    # A cathedral with parts over only 60 % of it.
+    raw.way(4, square(200, 0, 40), building="cathedral")
+    raw.way(5, [(200, 0), (240, 0), (240, 24), (200, 24)], **{"building:part": "yes"})
+    # A part with a class of its own keeps it; a part outside any outline stays.
+    raw.way(6, square(400, 0, 20), building="school")
+    raw.way(7, square(400, 0, 20), **{"building:part": "retail"})
+    raw.way(8, square(600, 0, 10), **{"building:part": "yes"})
+    s = build_buildings(raw.build(), FRAME)
+    by_id = {b.id: b for b in s.buildings}
+    dropped = dict(s.dropped)
+    assert by_id["osm:way/1"].has_parts
+    assert by_id["osm:way/2"].type_class == by_id["osm:way/3"].type_class == "church"
+    assert not by_id["osm:way/4"].has_parts and by_id["osm:way/4"].type_class == "church"
+    assert "osm:way/5" not in by_id and "drawn whole" in dropped["osm:way/5"]
+    assert "osm:way/5" in s.dropped_where
+    assert by_id["osm:way/6"].has_parts and by_id["osm:way/7"].type_class == "retail"
+    assert by_id["osm:way/8"].kind == "part" and by_id["osm:way/8"].type_class == "unknown"

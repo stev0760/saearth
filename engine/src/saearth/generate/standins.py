@@ -117,7 +117,7 @@ def choose_standins(
 
     for b in sorted(buildings, key=lambda x: x.id):
         cls = classes.get(b.id)
-        if cls not in by_cls:
+        if cls not in by_cls or b.kind == "part":  # a stand-in takes a whole building
             continue
         tags = set(b.use_tags)
         cands = [r for r in by_cls[cls] if all(t in tags for t in r.tags)]

@@ -37,7 +37,11 @@ dropped silently.
 Two relations between buildings are recorded for the roof rule: ``attached`` (shares at
 least two nodes with another building) and ``has_parts`` (an outline whose
 ``building:part`` pieces cover at least ``PARTS_COVER_SHARE`` of its area; such an
-outline is not drawn, its parts are). Campus outlines (``amenity=university|college``)
+outline is not drawn, its parts are). A part belongs to the smallest outline its centre
+lies in. The parts of an outline drawn by its parts take its class when they have none
+of their own; the parts of an outline drawn whole are dropped (and reported), so a
+landmark mapped with a few pieces stays whole instead of losing the rest of its
+footprint (docs/spikes/86). Campus outlines (``amenity=university|college``)
 are kept as rings in ``BuildingSet.campuses`` and class untyped buildings inside them as
 ``university``.
 """
@@ -68,9 +72,11 @@ MIN_AREA_M2 = 12.0
 """[BNG] docs/research/beamng-earth-notes.md, buildings item 4: skip under 12 m2."""
 MIN_RING_AREA_M2 = 1.0
 """Own choice: a hole or a repaired loop smaller than this is noise."""
-PARTS_COVER_SHARE = 0.5
-"""Own choice: an outline whose parts cover at least half of it is drawn by its parts
-(Simple 3D Buildings convention: parts replace the outline)."""
+PARTS_COVER_SHARE = 0.9
+"""Own choice: an outline whose parts cover at least nine tenths of it is drawn by its
+parts (Simple 3D Buildings convention: parts replace the outline); with less, the parts
+would leave the rest of the footprint empty (docs/spikes/86: 0.5 left a cathedral and a
+city hall with holes), so the outline is drawn whole."""
 
 # Building tag value -> type class. Values not listed fall back to use tags, then to
 # "unknown" (decided by footprint area in generate.buildings).
@@ -330,6 +336,10 @@ def ring_centroid(ring: F64) -> tuple[float, float]:
     if abs(a) < 1e-12:
         return float(x.mean()), float(y.mean())
     return float(((x + xn) * cross).sum() / (6 * a)), float(((y + yn) * cross).sum() / (6 * a))
+
+
+def _ring_area(outer: F64, holes: Sequence[F64]) -> float:
+    return abs(signed_area(outer)) - sum(abs(signed_area(h)) for h in holes)
 
 
 def point_in_ring(x: float, y: float, ring: F64) -> bool:
@@ -835,20 +845,39 @@ def build_buildings(
                     shared.setdefault(a, {}).setdefault(b, 0)
                     shared[a][b] += 1
     kinds = {cand.fid: cand.kind for cand, _, _ in cleaned}
-    parts = [(cand.fid, outer, holes) for cand, outer, holes in cleaned if cand.kind == "part"]
+    # Each part belongs to the smallest outline its centre lies in.
+    outlines = [
+        (cand.fid, outer, holes) for cand, outer, holes in cleaned if cand.kind == "building"
+    ]
+    outline_area = {fid: _ring_area(outer, holes) for fid, outer, holes in outlines}
+    box_lo = np.array([outer.min(axis=0) for _, outer, _ in outlines]).reshape(-1, 2)
+    box_hi = np.array([outer.max(axis=0) for _, outer, _ in outlines]).reshape(-1, 2)
+    parent: dict[str, str] = {}
     part_area: dict[str, float] = {}
-    for _pid, p_outer, p_holes in parts:
+    for cand, p_outer, p_holes in cleaned:
+        if cand.kind != "part" or not outlines:
+            continue
         cx, cy = ring_centroid(p_outer)
-        for cand, outer, _ in cleaned:
-            if cand.kind == "building" and point_in_ring(cx, cy, outer):
-                part_area[cand.fid] = (
-                    part_area.get(cand.fid, 0.0)
-                    + abs(signed_area(p_outer))
-                    - sum(abs(signed_area(h)) for h in p_holes)
-                )
+        near = np.nonzero(
+            (box_lo[:, 0] <= cx)
+            & (cx <= box_hi[:, 0])
+            & (box_lo[:, 1] <= cy)
+            & (cy <= box_hi[:, 1])
+        )[0]
+        hits = [outlines[i][0] for i in near if point_in_ring(cx, cy, outlines[i][1])]
+        if hits:
+            smallest = min(hits, key=lambda fid: (outline_area[fid], fid))
+            parent[cand.fid] = smallest
+            part_area[smallest] = part_area.get(smallest, 0.0) + _ring_area(p_outer, p_holes)
+    by_parts = {fid for fid, a in part_area.items() if a >= PARTS_COVER_SHARE * outline_area[fid]}
 
     out: list[Building] = []
     for cand, outer, holes in cleaned:
+        owner = parent.get(cand.fid)
+        if owner is not None and owner not in by_parts:
+            dropped.append((cand.fid, f"a part of {owner}, which is drawn whole"))
+            shape_of(cand.fid, outer)
+            continue
         tags = cand.tags
         problems: list[str] = []
 
@@ -889,7 +918,7 @@ def build_buildings(
                 name=tags.get("name"),
                 use_tags=tuple((k, tags[k]) for k in _USE_KEYS if k in tags),
                 attached=attached,
-                has_parts=part_area.get(cand.fid, 0.0) >= PARTS_COVER_SHARE * area,
+                has_parts=cand.fid in by_parts,
                 on_campus=on_campus,
             )
         )
@@ -902,6 +931,12 @@ def build_buildings(
                 estimated_height_m=prov.estimated_height_m,
                 estimated_height_dataset=prov.estimated_height_dataset,
             )
+    # The parts of an outline drawn by its parts take its class when they have none.
+    whole = {bld.id: bld for bld in out if bld.kind == "building"}
+    for i, bld in enumerate(out):
+        owner = parent.get(bld.id)
+        if owner is not None and bld.type_class == "unknown":
+            out[i] = replace(bld, type_class=whole[owner].type_class)
     out.sort(key=lambda b: b.id)
     campuses.sort(key=lambda c: c.id)
     notes = (

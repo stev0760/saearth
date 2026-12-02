@@ -1038,6 +1038,22 @@ def _bays_in_rows(area: PropArea) -> list[tuple[str, float, float, float]]:
     return best
 
 
+def _inside_area(rings: Sequence[F64], xy: F64) -> NDArray[np.bool_]:
+    """Which of the points ``xy`` (n, 2) lie inside ``rings``: the even-odd test only
+    for the points inside the rings' bounding box."""
+    out = np.zeros(len(xy), dtype=bool)
+    if len(xy) == 0:
+        return out
+    allp = np.concatenate(rings)
+    lo, hi = allp.min(axis=0), allp.max(axis=0)
+    box = np.nonzero(
+        (xy[:, 0] >= lo[0]) & (xy[:, 0] <= hi[0]) & (xy[:, 1] >= lo[1]) & (xy[:, 1] <= hi[1])
+    )[0]
+    if len(box):
+        out[box] = points_inside(rings, xy[box, 0], xy[box, 1])
+    return out
+
+
 def _lots(
     features: PropFeatures,
     sites: VehicleSites,
@@ -1051,6 +1067,10 @@ def _lots(
     all_aisles = [e for e in graph.edges if e.subclass == "parking_aisle" and not e.tunnel]
     spaces = sites.areas_of("parking_space")
     space_pts = sites.points_of("parking_space")
+    # Every mapped space's centre once, tested per lot only inside the lot's box: one
+    # point at a time against every lot took 50 minutes on Cork (42.8 million tests).
+    sp_xy = np.array([sp.centroid for sp in spaces], dtype=np.float64).reshape(-1, 2)
+    pt_xy = np.array([(p.x, p.y) for p in space_pts], dtype=np.float64).reshape(-1, 2)
     for area in features.areas_of("parking"):
         if area.tag("location") in _NOT_GROUND or area.tag("covered") == "yes":
             ctx.count("lot:not at ground level")
@@ -1062,14 +1082,13 @@ def _lots(
         bays: list[tuple[str, float, float, float]] = []
         rule = "lot"
         mapped = []
-        for sp in spaces:
-            cx, cy = sp.centroid
-            if points_inside(area.rings, np.array([cx]), np.array([cy]))[0]:
-                ax = long_axis(np.concatenate(sp.rings))
-                mapped.append((sp.id, cx, cy, _deg(*ax)))
-        for p in space_pts:
-            if points_inside(area.rings, np.array([p.x]), np.array([p.y]))[0]:
-                mapped.append((p.id, p.x, p.y, -1.0))
+        for k in np.nonzero(_inside_area(area.rings, sp_xy))[0]:
+            sp = spaces[k]
+            ax = long_axis(np.concatenate(sp.rings))
+            mapped.append((sp.id, float(sp_xy[k, 0]), float(sp_xy[k, 1]), _deg(*ax)))
+        for k in np.nonzero(_inside_area(area.rings, pt_xy))[0]:
+            p = space_pts[k]
+            mapped.append((p.id, p.x, p.y, -1.0))
         if mapped:
             rule = "space"
             bays = mapped

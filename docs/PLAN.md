@@ -514,12 +514,22 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       path file 1,010 of 1,024. Sign posts: 554 of 596 on the left of the arriving
       traffic, a stop sign seen on the left kerb. Lights on the left kerb not seen: Cork
       had none (below, PR-1).
-- [ ] PR-1 (found 2026-12-02 on Cork; fixed in the code, to see in game) traffic lights
+- [x] PR-1 (found and fixed 2026-12-02 on Cork, seen in game) traffic lights
       were dropped on dense maps: the prop budget (7,000) kept mapped features first,
       and Cork's 59,392 mapped trees and 5,923 lamps filled it, so all 593 lights went
       and every signalled junction was unlit in the path files. The budget now keeps
       signals and stop signs first (`props.BUDGET_FIRST`); maps under the budget (Lock
-      Haven, Cochem, Kiruna) are unchanged. GENERATOR_VERSION 22.
+      Haven, Cochem, Kiruna) are unchanged. GENERATOR_VERSION 22. Rebuilt Cork keeps
+      all 593 lights (unlit approaches 732 -> 139, where none could be placed); in game
+      a light on the left kerb faces the arriving cars and shows red
+      (`local/shots/cork-lh-lights/light_close.png`).
+- [ ] PR-2 (found 2026-12-02: why Cork builds slower than Pittsburgh) the parked-vehicle
+      lots step tested every mapped parking space against every car park one point at a
+      time: on Cork (1,281 car parks, 32,070 mapped spaces) 42.8 million tests, about
+      50 of the build's 148 minutes (`local/spikes/cork/prof_parking.txt`). Fixed in the
+      code (centres once, each lot tests only the spaces in its box; the same spaces in
+      the same order on 321 sampled Cork lots); to confirm on a Cork build, byte for
+      byte. Smaller Cork extras not looked into: elevation 9 min, findings 7 min.
 - Owner's call (BL-9c): joining plain pass-through nodes for every map (right-hand Cork's
   busiest path file 668 to 488 navi nodes); changes every map's paths, so it needs a
   right-hand test in game and a generator step.

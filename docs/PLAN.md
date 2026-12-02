@@ -560,8 +560,10 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       research): a locale line names its style, `markings=us|white` (`roadlook.MARKINGS`):
       `us` (yellow centre lines, the Americas; the default, so every other map is
       unchanged) or `white` (every line white, a dashed centre line), given to the
-      central-europe and british-isles locales. GENERATOR_VERSION 23. To see in game on
-      Cochem and Cork; Irish yellow edge lines and the other locales' styles later.
+      central-europe and british-isles locales. GENERATOR_VERSION 23. Seen in game on
+      Cochem (white dashed centre, white edges; `docs/spikes/85`); Lock Haven unchanged
+      byte for byte. To see on Cork (mirrored on the left); Irish yellow edge lines and
+      the other locales' styles later.
 - [ ] BL-16 light per biome
 - [ ] BL-17 garage and bay looks per locale
 - [ ] BL-18 snow study, then a winter switch

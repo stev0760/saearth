@@ -576,6 +576,16 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - [ ] BL-16 light per biome
 - [ ] BL-17 garage and bay looks per locale
 - [ ] BL-18 snow study, then a winter switch
+- [ ] BL-20 people and cars per locale (owner, 2026-12-02: being considered, perhaps
+      as a control in the app). Stock models only: the game picks traffic and walkers
+      from text lists of stock names (`cargrp.dat`, `pedgrp.dat`, by the zone's
+      population type in `popcycle.dat`), which a map could carry its own copy of. A
+      European or Irish mix would lean on the stock hatchbacks, saloons and estates
+      and drop most pickups, lowriders and muscle cars; walkers the plainer townsfolk.
+      Proposed shape, for the owner to decide: a map setting in the app, "People and
+      cars: San Andreas mix (default) / local mix", the default keeping the stock game
+      (GTA first). First to check: that a map's own copy of those files loads through
+      ModLoader, and what the zones already choose. Not started.
 - Decided (owner, 2026-12-02): the agreed order stands, BL-7 (the European town) before
   BL-6 (Pacific Northwest).
 

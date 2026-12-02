@@ -445,7 +445,13 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       data: Lock Haven US, US-PA; Astoria US, US-OR (on the border river); Cochem DE,
       DE-RP (43 to 81 MB read, 6 to 27 MB stored). Still to see: the log line in full
       builds of the test towns, and Lock Haven byte for byte unchanged.
-- [ ] BL-2 locale table and preset choice
+- [ ] BL-2 locale table and preset choice: built 2026-12-02. `locale` lines in
+      `data/locales/locales.txt` (by country, or by region where a large country is
+      split; a preset per biome); the building preset is the recipe's, else the
+      locale's for the biome, else the default; the biome's own only without a locale.
+      The table holds the two US presets (us and default alike), so every map keeps its
+      preset; the build log names the locale and the manifest records it. Still to see:
+      Lock Haven byte for byte unchanged (with BL-1).
 - [ ] BL-3 biome and locale in the app
 - [ ] BL-4 left-hand notice: built 2026-12-02. The build check shows "Driving side" (a
       warning, not required) when the country drives on the left
@@ -496,7 +502,15 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
   busiest path file 668 to 488 navi nodes); changes every map's paths, so it needs a
   right-hand test in game and a generator step.
 - [ ] BL-10 East African preset with its own small-building floors (Jinka)
-- [ ] BL-11 new biomes, one at a time
+- [ ] BL-11 new biomes, one at a time. Boreal first (2026-12-02, `docs/spikes/83`):
+      table and looks built on Kiruna; the first in-game look found three blend
+      textures tiling as stripes, swapped for whole-tile ones; the second found the
+      one-level 128 px grass going pale beyond about 45 m (swapped for a textured one with
+      a mip chain); to be seen again in game.
+- [ ] GL-1 (found 2026-12-02 on Kiruna, spike 83) one-level stock ground textures show
+      pale beyond about 45 m in game; the temperate open ground (`grass_field`) and lawns
+      (`grass_lawn`) are such textures, so every map is likely affected. To check on
+      Lock Haven; fix: make a mip chain when the ground dictionary is written.
 - [ ] BL-12 fonts for the missing scripts, pinyin
 - [ ] BL-13 narrow streets
 - [ ] BL-14 rice paddies and terraces

@@ -354,25 +354,30 @@ def _world(
     # The map's biome and its farmland (docs/spikes/57-biomes-and-farmland.md).
     biome, biome_note = farmglue.choose_biome(recipe, opts)
     log.note(biome_note)
-    # The building preset: the recipe's or user's choice, else the biome's (spike 65).
-    preset_name, preset_why = farmglue.preset_for(opts, biome)
+    # The country and region (task BL-1) and the locale they pick (BL-2).
+    place = cached.country_data(Path(library) / "cache", frame, extent, *recipe.center)
+    locales = load_locales()
+    if place is None:
+        log.note("country: not downloaded for this map (download its data again to read it)")
+        locale = locales.choose(None, None)
+    else:
+        log.note(f"country: {place.describe()} ({COUNTRY_SOURCE})")
+        locale = locales.choose(place.country, place.region)
+    log.note(f"locale: {locale.name if locale is not None else 'none (no locale table)'}")
+    # The building preset: the recipe's or user's choice, else the locale's for the biome,
+    # else the default (spike 65, BL-2).
+    preset_name, preset_why = farmglue.preset_for(opts, biome, locale)
     opts = opts.model_copy(update={"building_preset": preset_name})
     log.note(f"building preset: {preset_name} ({preset_why})")
     side_set = "driving_side" in (recipe.settings or {})
     log.note(
         f"driving side: {opts.driving_side} ({'the map setting' if side_set else 'the default'})"
     )
-    # The country and region (task BL-1): information only for now.
-    place = cached.country_data(Path(library) / "cache", frame, extent, *recipe.center)
-    if place is None:
-        log.note("country: not downloaded for this map (download its data again to read it)")
-    else:
-        log.note(f"country: {place.describe()} ({COUNTRY_SOURCE})")
-        if opts.right_hand and load_locales().drives_left(place.country):
-            log.note(
-                f"country: traffic in {place.country} drives on the left, but this map's "
-                "driving side is right"
-            )
+    if place is not None and opts.right_hand and locales.drives_left(place.country):
+        log.note(
+            f"country: traffic in {place.country} drives on the left, but this map's "
+            "driving side is right"
+        )
     farm_layout = farm_layer = farm_features = None
     sites = None
     air_surface = None
@@ -2718,6 +2723,7 @@ def _finish(  # type: ignore[no-untyped-def]
     preset_name=None,
     preset_why=None,
     place=None,
+    locale=None,
     prop_features=None,
     prop_note=None,
     prop_plan=None,
@@ -3665,7 +3671,8 @@ def _finish(  # type: ignore[no-untyped-def]
         layers=layers,
         requires=requires,
         building_preset={"name": preset_name, "chosen_by": preset_why},
-        country=place.to_json() if place is not None else {},
+        country=(place.to_json() if place is not None else {})
+        | ({"locale": locale.name} if locale is not None else {}),
     )
 
 

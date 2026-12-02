@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from saearth.build.glue import farmglue
 from saearth.build.manifest import make_manifest
@@ -16,9 +17,11 @@ from saearth.generate import buildings as gb
 from saearth.generate.biome import load_biomes
 from saearth.generate.building_preset import DEFAULT_PRESET, load_building_preset
 from saearth.generate.building_style import storey_caps
+from saearth.generate.locales import LocaleError, load_locales, parse_locales
 from saearth.model.buildings import Building
 
 BIOMES = load_biomes()
+NL = chr(10)
 
 
 def test_option_is_unset_by_default() -> None:
@@ -38,6 +41,66 @@ def test_choice_then_biome_then_default() -> None:
     missing = replace(arid, preset="no-such-preset")
     name, why = farmglue.preset_for(BuildOptions(), missing)
     assert name == DEFAULT_PRESET and "missing" in why
+
+
+def test_the_locale_picks_the_preset_before_the_biome() -> None:
+    """BL-2: the recipe, then the locale (per biome), then the default; every map keeps the
+    preset it had while the table holds only the two US presets."""
+    table = load_locales()
+    arid, temperate, boreal = (BIOMES.named(n) for n in ("arid", "temperate", "boreal"))
+    us, default = table.choose("US", "US-PA"), table.choose("SE", "SE-BD")
+    assert us is not None and us.name == "us"
+    assert default is not None and default.default and table.choose(None, None) == default
+    for loc in (us, default):
+        assert farmglue.preset_for(BuildOptions(), arid, loc)[0] == "sw-us-desert-town"
+        assert farmglue.preset_for(BuildOptions(), temperate, loc)[0] == DEFAULT_PRESET
+        assert farmglue.preset_for(BuildOptions(), boreal, loc)[0] == DEFAULT_PRESET
+    name, why = farmglue.preset_for(BuildOptions(), arid, us)
+    assert why == "the us locale's preset for the arid biome"
+    assert farmglue.preset_for(BuildOptions(), temperate, us)[1] == "the us locale's preset"
+    picked = BuildOptions(building_preset="ne-us-small-town")
+    assert farmglue.preset_for(picked, arid, us)[0] == "ne-us-small-town"
+    # A locale whose preset file is missing falls back, and says so.
+    lost = parse_locales("locale x countries=XX preset=no-such-preset").choose("XX", None)
+    name, why = farmglue.preset_for(BuildOptions(), arid, lost)
+    assert name == "sw-us-desert-town" and "no-such-preset is missing" in why
+
+
+def test_locale_lines() -> None:
+    table = parse_locales(
+        "locale west countries=US regions=US-OR,US-WA preset=a desert=b\n"
+        "locale east countries=CA preset=c\n"
+        "locale rest countries=default preset=d\n"
+    )
+    west = table.choose("US", "US-OR")
+    assert west is not None and west.name == "west" and west.preset_for("desert") == "b"
+    east = table.choose("CA", "CA-NS")
+    assert east is not None and east.preset_for("desert") == "c"
+    rest = table.choose("FR", None)
+    assert rest is not None and rest.name == "rest"
+    assert parse_locales("locale a countries=US preset=a").choose("FR", None) is None
+    for bad in (
+        "locale countries=US preset=a",  # no name
+        "locale a preset=a",  # no countries
+        "locale a countries=USA preset=a",
+        "locale a countries=US preset=a" + NL + "locale b countries=US preset=b",  # US twice
+        "locale a countries=default preset=a" + NL + "locale b countries=default preset=b",
+        "locale a countries=US Preset=a",
+    ):
+        with pytest.raises(LocaleError):
+            parse_locales(bad)
+
+
+def test_shipped_locales_name_real_presets_and_biomes() -> None:
+    from saearth.generate.building_preset import default_presets_dir
+
+    folder = default_presets_dir()
+    assert folder is not None
+    biomes = set(BIOMES.biomes)
+    for loc in load_locales().locales:
+        for name in [loc.preset, *loc.by_biome.values()]:
+            assert name is not None and (folder / f"{name}.txt").is_file(), name
+        assert set(loc.by_biome) <= biomes
 
 
 def test_manifest_records_the_preset() -> None:

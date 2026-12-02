@@ -1,18 +1,32 @@
 """Locales: what a map's country decides (``data/locales/locales.txt``; tasks BL-1 to BL-4,
-docs/research/biomes-and-locales.md). For now one rule: the countries where traffic drives
-on the left. The locale lines (building preset, signs, speed units) come with BL-2.
+docs/research/biomes-and-locales.md).
 
-Names and codes only; the module holds no country. Pure: same text, same result.
+- ``traffic left``: the countries where traffic drives on the left (the build check's
+  notice, BL-4).
+- ``locale``: a group of countries (or of regions, for a large country split by state)
+  and the building preset its maps take, with a preset of its own per biome where the
+  climate changes the buildings (a desert town). The building preset is chosen in this
+  order: the recipe or the user, then the map's locale, then the default (BL-2); the
+  biome's own ``preset`` is only a fallback for a table without locales.
+
+A map's locale: the line naming its region (ISO 3166-2), else the line naming its
+country (ISO 3166-1 alpha-2), else the ``countries=default`` line. Names and codes only;
+the module holds no country. Pure: same text, same result.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shlex
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ENV_LOCALES_FILE = "SAEARTH_LOCALES_FILE"
+_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
+_COUNTRY = re.compile(r"^[A-Z]{2}$")
+_REGION = re.compile(r"^[A-Z]{2}-[A-Z0-9]{1,3}$")
 
 
 class LocaleError(ValueError):
@@ -20,16 +34,81 @@ class LocaleError(ValueError):
 
 
 @dataclass(frozen=True)
+class Locale:
+    name: str
+    countries: frozenset[str] = frozenset()
+    regions: frozenset[str] = frozenset()
+    default: bool = False
+    preset: str | None = None
+    """The building preset of the locale's maps (``data/presets/<name>.txt``)."""
+    by_biome: Mapping[str, str] = field(default_factory=dict)
+    """Biome name -> the preset of the locale's maps in that biome."""
+
+    def preset_for(self, biome: str) -> str | None:
+        return self.by_biome.get(biome, self.preset)
+
+
+@dataclass(frozen=True)
 class LocaleTable:
     left_hand: frozenset[str] = frozenset()
     """ISO 3166-1 alpha-2 codes of the countries that drive on the left."""
+    locales: tuple[Locale, ...] = ()
 
     def drives_left(self, country: str | None) -> bool:
         return country is not None and country.upper() in self.left_hand
 
+    def choose(self, country: str | None, region: str | None) -> Locale | None:
+        """The locale naming the region, else the country, else the default one (None
+        when the table has none)."""
+        if region:
+            for loc in self.locales:
+                if region.upper() in loc.regions:
+                    return loc
+        if country:
+            for loc in self.locales:
+                if country.upper() in loc.countries:
+                    return loc
+        return next((loc for loc in self.locales if loc.default), None)
+
+
+def _codes(value: str, pattern: re.Pattern[str], at: str, what: str) -> frozenset[str]:
+    codes = [c.strip().upper() for c in value.split(",") if c.strip()]
+    if not codes or any(not pattern.match(c) for c in codes):
+        raise LocaleError(f"{at}: {what} needs comma-separated codes, got {value!r}")
+    return frozenset(codes)
+
+
+def _locale(words: list[str], at: str) -> Locale:
+    if len(words) < 2 or "=" in words[1] or not _NAME.match(words[1]):
+        raise LocaleError(f"{at}: locale needs a name (lower case)")
+    keys: dict[str, str] = {}
+    for w in words[2:]:
+        if "=" not in w:
+            raise LocaleError(f"{at}: {w!r} is not key=value")
+        k, v = w.split("=", 1)
+        if k in keys:
+            raise LocaleError(f"{at}: {k} given twice")
+        keys[k] = v
+    countries: frozenset[str] = frozenset()
+    default = False
+    if keys.get("countries") == "default":
+        default = True
+    elif "countries" in keys:
+        countries = _codes(keys["countries"], _COUNTRY, at, "countries")
+    regions = _codes(keys["regions"], _REGION, at, "regions") if "regions" in keys else frozenset()
+    if not (default or countries or regions):
+        raise LocaleError(f"{at}: locale needs countries=, regions= or countries=default")
+    preset = keys.get("preset") or None
+    by_biome = {k: v for k, v in keys.items() if k not in ("countries", "regions", "preset")}
+    for k, v in by_biome.items():
+        if not _NAME.match(k) or not _NAME.match(v):
+            raise LocaleError(f"{at}: {k}={v} is not <biome>=<preset>")
+    return Locale(words[1], countries, regions, default, preset, by_biome)
+
 
 def parse_locales(text: str, where: str = "locales.txt") -> LocaleTable:
     left: set[str] = set()
+    locales: list[Locale] = []
     for n, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -38,13 +117,23 @@ def parse_locales(text: str, where: str = "locales.txt") -> LocaleTable:
         at = f"{where}:{n}"
         if words[:2] == ["traffic", "left"]:
             keys = dict(w.split("=", 1) for w in words[2:] if "=" in w)
-            codes = [c.strip().upper() for c in keys.get("countries", "").split(",") if c.strip()]
-            if not codes or any(len(c) != 2 or not c.isalpha() for c in codes):
-                raise LocaleError(f"{at}: traffic left needs countries=<two-letter codes>")
-            left.update(codes)
+            left.update(_codes(keys.get("countries", ""), _COUNTRY, at, "traffic left countries"))
+        elif words[0] == "locale":
+            locales.append(_locale(words, at))
         else:
             raise LocaleError(f"{at}: unknown line {words[0]!r}")
-    return LocaleTable(frozenset(left))
+    names = [loc.name for loc in locales]
+    if len(set(names)) != len(names):
+        raise LocaleError(f"{where}: two locales with one name")
+    if sum(loc.default for loc in locales) > 1:
+        raise LocaleError(f"{where}: more than one locale with countries=default")
+    seen: dict[str, str] = {}
+    for loc in locales:
+        for code in sorted(loc.countries | loc.regions):
+            if code in seen:
+                raise LocaleError(f"{where}: {code} is in locales {seen[code]} and {loc.name}")
+            seen[code] = loc.name
+    return LocaleTable(frozenset(left), tuple(locales))
 
 
 def default_locales_file() -> Path | None:

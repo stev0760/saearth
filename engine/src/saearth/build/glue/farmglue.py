@@ -58,27 +58,42 @@ def choose_biome(recipe, opts):  # type: ignore[no-untyped-def]
             why = f"climate class {koppen}" if koppen else "no climate class here"
         biome = table.for_climate(koppen)
     note = (
-        f"biome: {biome.name} ({why}); preset {biome.preset or '-'} (information only); "
+        f"biome: {biome.name} ({why}); preset {biome.preset or '-'} (only without a locale); "
         f"{'farmland rules' if biome.farmland else 'no farmland rules'}"
         + ("" if biome.tested else "; NOT tested in game")
     )
     return biome, note
 
 
-def preset_for(opts, biome: Biome) -> tuple[str, str]:  # type: ignore[no-untyped-def]
+def preset_for(opts, biome: Biome, locale=None) -> tuple[str, str]:  # type: ignore[no-untyped-def]
     """(building preset name, what chose it): the build option or recipe setting when
-    set, else the biome's preset when that file exists, else the default preset."""
+    set, else the locale's preset for the biome (``generate.locales``, task BL-2), else
+    the biome's preset (a table without locales), else the default preset. A preset
+    whose file is missing is passed over, and the reason says so."""
     from saearth.generate.building_preset import DEFAULT_PRESET, default_presets_dir
 
     chosen = str(getattr(opts, "building_preset", "") or "")
     if chosen:
         return chosen, "chosen by the recipe or the build options"
     folder = default_presets_dir()
+    missing = ""
+    if locale is not None:
+        name = locale.preset_for(biome.name)
+        if name and folder is not None and (folder / f"{name}.txt").is_file():
+            for_biome = f" for the {biome.name} biome" if biome.name in locale.by_biome else ""
+            return name, f"the {locale.name} locale's preset{for_biome}"
+        if name:
+            missing = f"; the {locale.name} locale's {name} is missing"
+        else:
+            missing = f"; the {locale.name} locale names no preset"
     if biome.preset and folder is not None and (folder / f"{biome.preset}.txt").is_file():
-        return biome.preset, f"the {biome.name} biome's preset"
+        return biome.preset, f"the {biome.name} biome's preset{missing}"
     if biome.preset:
-        return DEFAULT_PRESET, f"the default; the {biome.name} biome's {biome.preset} is missing"
-    return DEFAULT_PRESET, "the default"
+        return (
+            DEFAULT_PRESET,
+            f"the default; the {biome.name} biome's {biome.preset} is missing{missing}",
+        )
+    return DEFAULT_PRESET, f"the default{missing}"
 
 
 def without_fields(biome: Biome) -> Biome:

@@ -3,16 +3,16 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
-## Unreleased
+## 0.7.10 (2026-12-01)
+
+Maps build differently in this version (generator 21): build them again.
 
 - New: the sea. A map with the sea or a tidal estuary in view now has it as water at
   sea level, joined at the map's edge to the game's own ocean, with the scenic ring's
   sea lowered under that ocean. Boats float on it and you can swim in it, also past the
   map's edge on an open-sea side. The sea's outline comes from a new map data source,
   "Sea" (Overture's ocean areas, from OpenStreetMap's coastline); a map made before
-  this version needs its map data downloaded again to get it. Not done yet: beaches
-  where a swimmer could be trapped at the sea's shore, and piers and buildings standing
-  in the sea.
+  this version needs its map data downloaded again to get it.
 - New: piers. A mapped pier over the water is a wooden deck on piles that you can walk
   and drive on, and a building standing on a pier stands on its deck instead of in the
   water.

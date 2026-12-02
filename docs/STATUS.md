@@ -14,6 +14,10 @@ errors and answer sizes; 80 the game freezing near a fuel station whose canopy m
 defined twice, fixed in generator 18, not yet released; 81 the sea, first stage, in
 generator 19, not yet released).
 
+State on 2026-12-01: 0.7.10 (generator 21) adds the sea (coasts and tidal estuaries at sea
+level, joined to the game's own ocean), piers, beaches on sea shores, and fixes the freeze
+of a model defined twice (spikes 80, 81); Astoria and Lunenburg are the coastal test maps.
+
 State on 2026-11-30: the tool is packaged as a Windows application (a folder with an exe,
 no installer) and the owner has built and played maps with the packaged application.
 0.7.9 (generator 17) levels the ground at the stock Pay 'n' Spray buildings so a car

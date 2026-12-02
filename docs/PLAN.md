@@ -468,8 +468,11 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - [ ] BL-7 European town preset (Cochem). First version 2026-12-02 from existing looks
       (`data/presets/eu-central-town.txt`, locale `central-europe`): plastered houses in
       pale colours, steep slate and clay-tile roofs, no porches, stone churches, the
-      neutral (European) road signs, German, French and Dutch building names. To see on
-      Cochem in renders and in game; half-timber has no stock texture.
+      neutral (European) road signs, German, French and Dutch building names. Seen on
+      Cochem in game (camera shots, `docs/spikes/84`): the first build's roofs were two
+      thirds flat (attached rows never got a pitched roof); with the new class key
+      `attached=yes` the old town reads as steep slate and red tile. For the owner to
+      judge. Not done: half-timber (no stock texture), the kit, vineyards.
 - [ ] BL-8 Nordic and post-Soviet presets (Kiruna, Murmansk)
 - [x] BL-9 left-hand traffic research test (Cork): `docs/spikes/82-left-hand-traffic.md`
       (2026-12-02; in game on Lock Haven and Cork). The path files alone can do it:

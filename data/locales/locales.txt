@@ -28,6 +28,9 @@ locale us      countries=US      preset=ne-us-small-town arid=sw-us-desert-town
 # Western and central Europe (BL-7, first test town Cochem): Germany, France, the
 # Benelux, the Alps, Poland, Czechia, Slovakia, Hungary, Slovenia.
 locale central-europe countries=DE,FR,BE,NL,LU,AT,CH,LI,MC,PL,CZ,SK,HU,SI preset=eu-central-town
+# The British Isles (BL-15, first test town Cork): Ireland, the United Kingdom, the Isle
+# of Man and the Channel Islands.
+locale british-isles countries=GB,IE,IM,GG,JE preset=british-isles-town
 locale default countries=default preset=ne-us-small-town arid=sw-us-desert-town
 
 traffic left countries=GB,IE,IM,GG,JE,MT,CY,IN,PK,BD,LK,NP,BT,MV,JP,TH,MY,SG,BN,ID,TL,HK,MO,KE,UG,TZ,ZA,ZW,ZM,MW,MZ,BW,NA,LS,SZ,MU,SC,SH,IO,AU,NZ,PG,SB,FJ,TO,WS,KI,TV,NR,CK,NU,TK,PN,NF,CX,CC,JM,TT,BB,BS,BM,GD,LC,VC,KN,AG,DM,MS,AI,VG,VI,KY,TC,GY,SR,FK

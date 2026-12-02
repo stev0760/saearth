@@ -75,6 +75,16 @@ def test_a_central_european_map_takes_the_european_preset() -> None:
     assert preset.looks() <= set(load_look_table())
 
 
+def test_an_irish_map_takes_the_british_isles_preset() -> None:
+    for cc, region in (("IE", "IE-CO"), ("GB", "GB-WLS")):
+        loc = load_locales().choose(cc, region)
+        assert loc is not None and loc.name == "british-isles"
+        name, _ = farmglue.preset_for(BuildOptions(), BIOMES.named("temperate"), loc)
+        assert name == "british-isles-town"
+    preset = load_building_preset("british-isles-town")
+    assert preset.looks() <= set(load_look_table())
+
+
 def test_locale_lines() -> None:
     table = parse_locales(
         "locale west countries=US regions=US-OR,US-WA preset=a desert=b\n"

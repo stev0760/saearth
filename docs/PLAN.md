@@ -546,7 +546,13 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - [ ] BL-12 fonts for the missing scripts, pinyin
 - [ ] BL-13 narrow streets
 - [ ] BL-14 rice paddies and terraces
-- [ ] BL-15 the other locale rows
+- [ ] BL-15 the other locale rows. British Isles first (owner, 2026-12-02, with Cork
+      working left-hand): `data/presets/british-isles-town.txt`, locale `british-isles`
+      (GB, IE, IM, GG, JE): painted render terraces in many colours, red-brick and
+      Georgian terraces with sash windows, pebbledash semis, limestone churches and civic
+      buildings, wooden shopfronts, slate roofs at 40 degrees on attached rows, many
+      chimneys. To see on Cork; the locale's own road signs (Irish yellow diamonds,
+      British warning triangles) still to come.
 - [ ] BL-16 light per biome
 - [ ] BL-17 garage and bay looks per locale
 - [ ] BL-18 snow study, then a winter switch

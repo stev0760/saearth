@@ -563,8 +563,14 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       (GB, IE, IM, GG, JE): painted render terraces in many colours, red-brick and
       Georgian terraces with sash windows, pebbledash semis, limestone churches and civic
       buildings, wooden shopfronts, slate roofs at 40 degrees on attached rows, many
-      chimneys. To see on Cork; the locale's own road signs (Irish yellow diamonds,
-      British warning triangles) still to come.
+      chimneys. Seen on Cork in game (camera shots, `local/shots/cork-irish1/`,
+      2026-12-02): coloured rendered terraces, slate roofs (20,215) and chimneys
+      (23,246) read as an Irish town on Douglas Street, St Patrick's Hill and round
+      Bell's Field. Found: a row of narrow, deep houses gets one gable per house facing
+      the street (a sawtooth), where a British or Irish terrace runs one ridge along the
+      street; to fix with a preset key for attached rows. Still to come: the locale's
+      own road signs (Irish yellow diamonds, British warning triangles; owner's call on
+      splitting the locale).
 - [ ] BL-19 road-marking colors per locale (2026-12-02, from the locale list in the
       research): a locale line names its style, `markings=us|white` (`roadlook.MARKINGS`):
       `us` (yellow centre lines, the Americas; the default, so every other map is

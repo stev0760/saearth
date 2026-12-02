@@ -1426,6 +1426,16 @@ replaced by the next-best shop of its kind, so the map has one working shop fewe
 The fix when it is taken up: at build time the next-ranked candidate that can get an
 entrance takes its place; a shop picked by hand is kept and reported instead.
 
+Also added on his word, not to fix now (2026-12-02, playing Cork; seen before on Rural
+Test): the starter house always gets a garage, and where none fits the tool forces one
+somewhere, which is almost always awkward. The default garage choice, `auto`
+(`build/glue/houses.py`), takes a mapped garage or outbuilding, else builds one onto or
+beside a detached house, else the open pad, so every house ends up with one. In Cork a
+garage is much less common. The rule to change, for the owner to decide when it is
+taken up: when a house has no garage of its own (none mapped, no room beside it), give
+it none instead of forcing one, and perhaps let the locale or preset say how common
+garages are. A user can already set a house's garage to "No garage" in the app.
+
 ## Rules that keep this on track
 
 - One agent per goal, with a written end condition. No side investigations: a finding

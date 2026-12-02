@@ -14,7 +14,9 @@ width by one road width and lines land where they belong for any width.
 - ``JUNCTION_SUFFIX`` looks (``main_plain``) are the same tarmac without markings: the
   junction fills have planar UVs and get no markings (junction markings are not done).
 - ``MARKINGS`` is the one regional table: line colours, double centre lines, dash
-  lengths and which classes are marked. Only ``us`` exists now.
+  lengths and which classes are marked: ``us`` (yellow centre lines, as in the
+  Americas) and ``white`` (every line white). A map's locale names one; on a left-hand
+  map the lines are mirrored across the road.
 
 Pure array work on RGBA images; tests use synthetic images.
 """
@@ -156,8 +158,24 @@ MARKINGS: Mapping[str, Marking] = {
         marked_groups=frozenset({"motorway", "main"}),
         edge_lines_groups=frozenset({"motorway", "main"}),
     ),
+    # Europe, the British Isles and most of the world outside the Americas: every line
+    # white, a single dashed centre line.
+    "white": Marking(
+        centre_rgb=WHITE,
+        centre_double=False,
+        edge_rgb=WHITE,
+        left_edge_oneway_rgb=WHITE,
+        lane_rgb=WHITE,
+        line_m=0.12,
+        double_gap_m=0.12,
+        dash_on=0.3,
+        marked_groups=frozenset({"motorway", "main"}),
+        edge_lines_groups=frozenset({"motorway", "main"}),
+    ),
 }
-"""The one table of regional differences in road markings."""
+"""The one table of regional differences in road markings (a locale names one,
+``data/locales/locales.txt``)."""
+DEFAULT_MARKINGS = "us"
 
 
 @dataclass(frozen=True)
@@ -176,8 +194,20 @@ def parse_look(look: str) -> tuple[str, int, int]:
     return group, int(b), int(f)
 
 
-def look_lines(look: str, width_m: float, region: str = "us") -> list[Line]:
-    """The markings of a lane look on a road ``width_m`` wide."""
+def look_lines(
+    look: str, width_m: float, region: str = DEFAULT_MARKINGS, *, right_hand: bool = True
+) -> list[Line]:
+    """The markings of a lane look on a road ``width_m`` wide. ``right_hand``: the
+    driving side; on the left the lines are mirrored across the road (the forward lanes
+    are on the left of the centre line, the median edge of a one-way carriageway on its
+    right)."""
+    lines = _right_hand_lines(look, width_m, region)
+    if right_hand:
+        return lines
+    return [Line(1.0 - ln.u, ln.width_u, ln.rgb, ln.dashed) for ln in lines]
+
+
+def _right_hand_lines(look: str, width_m: float, region: str) -> list[Line]:
     if look.endswith(JUNCTION_SUFFIX) or look.startswith("track"):
         return []
     group, back, fwd = parse_look(look)

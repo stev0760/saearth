@@ -85,6 +85,20 @@ def test_an_irish_map_takes_the_british_isles_preset() -> None:
     assert preset.looks() <= set(load_look_table())
 
 
+def test_locales_name_the_road_markings() -> None:
+    table = load_locales()
+    us, default = table.choose("US", "US-PA"), table.choose("SE", None)
+    assert us is not None and us.markings is None
+    assert default is not None and default.markings is None
+    for cc in ("DE", "IE", "GB"):
+        loc = table.choose(cc, None)
+        assert loc is not None and loc.markings == "white", cc
+    loc = parse_locales("locale a countries=XX preset=p markings=white").choose("XX", None)
+    assert loc is not None and loc.markings == "white" and loc.by_biome == {}
+    with pytest.raises(LocaleError):
+        parse_locales("locale a countries=XX preset=p markings=purple")
+
+
 def test_locale_lines() -> None:
     table = parse_locales(
         "locale west countries=US regions=US-OR,US-WA preset=a desert=b\n"

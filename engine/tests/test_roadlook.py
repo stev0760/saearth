@@ -81,6 +81,34 @@ def test_us_lines_one_way_and_lanes() -> None:
     assert rl.look_lines("track_dirt", 4.0) == []
 
 
+def test_white_lines() -> None:
+    """Europe and the British Isles: every line white, one dashed centre line."""
+    lines = rl.look_lines("main_b1f1", 8.2, "white")
+    assert lines and all(ln.rgb == rl.WHITE for ln in lines)
+    centre = [ln for ln in lines if ln.dashed]
+    assert len(centre) == 1 and abs(centre[0].u - 0.5) < 1e-9
+    one_way = rl.look_lines("motorway_b0f2", 9.0, "white")
+    assert all(ln.rgb == rl.WHITE for ln in one_way)
+
+
+def test_left_hand_lines_are_mirrored() -> None:
+    """On the left the forward lanes are left of the centre line and the median edge of
+    a one-way carriageway is its right edge."""
+    right = rl.look_lines("main_b1f2", 11.0)
+    left = rl.look_lines("main_b1f2", 11.0, right_hand=False)
+    centre_r = [ln.u for ln in right if ln.rgb == rl.YELLOW]
+    centre_l = [ln.u for ln in left if ln.rgb == rl.YELLOW]
+    assert sum(centre_r) / 2 < 0.5 < sum(centre_l) / 2  # one lane back, two forward
+    assert sorted(1.0 - u for u in centre_r) == pytest.approx(sorted(centre_l))
+    one_way = rl.look_lines("motorway_b0f2", 9.0, right_hand=False)
+    assert max(one_way, key=lambda ln: ln.u).rgb == rl.YELLOW
+    assert min(one_way, key=lambda ln: ln.u).rgb == rl.WHITE
+    # A symmetric road reads the same both ways.
+    same = {(round(ln.u, 9), ln.rgb, ln.dashed) for ln in rl.look_lines("main_b1f1", 8.2)}
+    flip = rl.look_lines("main_b1f1", 8.2, right_hand=False)
+    assert {(round(ln.u, 9), ln.rgb, ln.dashed) for ln in flip} == same
+
+
 def test_compose_paints_lines_and_wraps() -> None:
     rng = np.random.default_rng(1)
     base = rng.integers(60, 90, size=(64, 64, 4), dtype=np.uint8)

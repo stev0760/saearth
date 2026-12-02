@@ -485,7 +485,9 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - [ ] BL-9a street furniture, signals and parked cars on the left: wired to the setting
       with BL-9e (signals keep the heading that faces the arriving cars, so on the left
       kerb they take the short-arm model); to be seen in game. Left-hand road markings
-      still to do.
+      (2026-12-02): the lane lines are mirrored across the road on a left-hand map
+      (forward lanes left of the centre line, the median edge of a one-way carriageway
+      on its right; `roadlook.look_lines`); to see in game on Cork.
 - [ ] BL-9d left-hand junctions where split roads meet one-way roads: traffic crosses
       the junction's own node (cars off the road near Cork's junction c2, and few cars
       reached it; spike 82)
@@ -554,6 +556,12 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       buildings, wooden shopfronts, slate roofs at 40 degrees on attached rows, many
       chimneys. To see on Cork; the locale's own road signs (Irish yellow diamonds,
       British warning triangles) still to come.
+- [ ] BL-19 road-marking colors per locale (2026-12-02, from the locale list in the
+      research): a locale line names its style, `markings=us|white` (`roadlook.MARKINGS`):
+      `us` (yellow centre lines, the Americas; the default, so every other map is
+      unchanged) or `white` (every line white, a dashed centre line), given to the
+      central-europe and british-isles locales. GENERATOR_VERSION 23. To see in game on
+      Cochem and Cork; Irish yellow edge lines and the other locales' styles later.
 - [ ] BL-16 light per biome
 - [ ] BL-17 garage and bay looks per locale
 - [ ] BL-18 snow study, then a winter switch

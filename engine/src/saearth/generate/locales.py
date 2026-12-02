@@ -7,7 +7,8 @@ docs/research/biomes-and-locales.md).
   and the building preset its maps take, with a preset of its own per biome where the
   climate changes the buildings (a desert town). The building preset is chosen in this
   order: the recipe or the user, then the map's locale, then the default (BL-2); the
-  biome's own ``preset`` is only a fallback for a table without locales.
+  biome's own ``preset`` is only a fallback for a table without locales. ``markings=``
+  names the road-marking style (``roadlook.MARKINGS``; ``us`` when not given).
 
 A map's locale: the line naming its region (ISO 3166-2), else the line naming its
 country (ISO 3166-1 alpha-2), else the ``countries=default`` line. Names and codes only;
@@ -23,10 +24,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from saearth.generate.roadlook import MARKINGS
+
 ENV_LOCALES_FILE = "SAEARTH_LOCALES_FILE"
 _NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
 _REGION = re.compile(r"^[A-Z]{2}-[A-Z0-9]{1,3}$")
+_KEYS = ("countries", "regions", "preset", "markings")
+"""Keys of a locale line; any other key is ``<biome>=<preset>``."""
 
 
 class LocaleError(ValueError):
@@ -43,6 +48,8 @@ class Locale:
     """The building preset of the locale's maps (``data/presets/<name>.txt``)."""
     by_biome: Mapping[str, str] = field(default_factory=dict)
     """Biome name -> the preset of the locale's maps in that biome."""
+    markings: str | None = None
+    """The road-marking style (a name in ``roadlook.MARKINGS``); None: the default."""
 
     def preset_for(self, biome: str) -> str | None:
         return self.by_biome.get(biome, self.preset)
@@ -99,11 +106,14 @@ def _locale(words: list[str], at: str) -> Locale:
     if not (default or countries or regions):
         raise LocaleError(f"{at}: locale needs countries=, regions= or countries=default")
     preset = keys.get("preset") or None
-    by_biome = {k: v for k, v in keys.items() if k not in ("countries", "regions", "preset")}
+    markings = keys.get("markings") or None
+    if markings is not None and markings not in MARKINGS:
+        raise LocaleError(f"{at}: markings={markings} is not one of {', '.join(MARKINGS)}")
+    by_biome = {k: v for k, v in keys.items() if k not in _KEYS}
     for k, v in by_biome.items():
         if not _NAME.match(k) or not _NAME.match(v):
             raise LocaleError(f"{at}: {k}={v} is not <biome>=<preset>")
-    return Locale(words[1], countries, regions, default, preset, by_biome)
+    return Locale(words[1], countries, regions, default, preset, by_biome, markings)
 
 
 def parse_locales(text: str, where: str = "locales.txt") -> LocaleTable:

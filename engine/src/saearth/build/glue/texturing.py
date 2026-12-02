@@ -85,10 +85,14 @@ def prepare(
     structure_looks=(),
     ground_look=None,
     fields=None,
+    markings=rl.DEFAULT_MARKINGS,
+    right_hand=True,
 ) -> Texturing:
     """``ground_look``: surface class -> look (the biome's table; ``GROUND_LOOK`` when
     None); ``fields``: the farmland layer per cell (``farmland``), for the classes the
-    ground is drawn as under roads."""
+    ground is drawn as under roads; ``markings``: the road-marking style
+    (``roadlook.MARKINGS``, from the locale); ``right_hand``: the driving side (the
+    markings are mirrored on the left)."""
     t0 = time.time()
     table = load_look_table()
     ground_look = dict(gl.GROUND_LOOK if ground_look is None else ground_look)
@@ -187,17 +191,19 @@ def prepare(
             textures.append(Texture(name, img.shape[1], img.shape[0], img.tobytes()))
             continue
         width = widths.get(look, 10.0)
-        lines = rl.look_lines(look, width)
+        lines = rl.look_lines(look, width, markings, right_hand=right_hand)
         size = COMPOSED_SIZE if lines else PLAIN_SIZE
         img = rl.compose_road(
-            rgba, table[base].metres, width, lines, size=size, dash_on=rl.MARKINGS["us"].dash_on
+            rgba, table[base].metres, width, lines, size=size, dash_on=rl.MARKINGS[markings].dash_on
         )
         textures.append(Texture(name, size, size, img.tobytes()))
         composed += 1
     note = (
         f"textures: {len(ground_looks)} ground looks "
         + ", ".join(f"{lk}={table[lk].texture}" for lk in ground_looks)
-        + f"; {composed} road textures composed on "
+        + f"; {composed} road textures composed ({markings} markings"
+        + ("" if right_hand else ", mirrored for the left")
+        + ") on "
         + ", ".join(sorted(f"{b}={table[b].texture}" for b in base_needed if b in table))
         + f"; airfield {table[AIRFIELD_LOOK].texture}, sides {table[rl.SKIRT_LOOK].texture}"
         + "".join(f", {lk} {table[lk].texture}" for lk in rail_looks)

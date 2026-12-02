@@ -112,6 +112,7 @@ from saearth.generate import parking as gpark
 from saearth.generate import piers as gpiers
 from saearth.generate import props as gprops
 from saearth.generate import roadcap as groadcap
+from saearth.generate import roadlook as groadlook
 from saearth.generate import sea as gsea
 from saearth.generate import surfaces as gsurfaces
 from saearth.generate import water as gwater
@@ -364,6 +365,9 @@ def _world(
         log.note(f"country: {place.describe()} ({COUNTRY_SOURCE})")
         locale = locales.choose(place.country, place.region)
     log.note(f"locale: {locale.name if locale is not None else 'none (no locale table)'}")
+    locale_markings = (locale.markings if locale is not None else None) or (
+        groadlook.DEFAULT_MARKINGS
+    )
     # The building preset: the recipe's or user's choice, else the locale's for the biome,
     # else the default (spike 65, BL-2).
     preset_name, preset_why = farmglue.preset_for(opts, biome, locale)
@@ -1497,6 +1501,8 @@ def _world(
             ),
             ground_look=biome.ground_look_table(fields=farm_layout is not None),
             fields=farmglue.cells(farm_layout, heights.shape, SPACING, farm_layer),
+            markings=locale_markings,
+            right_hand=opts.right_hand,
         )
         tex_note = tex.note
         if facade_plan is not None:

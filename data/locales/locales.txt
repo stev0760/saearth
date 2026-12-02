@@ -10,13 +10,16 @@
 #       map setting stays the user's ("driving_side", default right).
 #
 #   locale <name> countries=<codes>|default [regions=<ISO 3166-2 codes>]
-#          preset=<building preset> [<biome>=<building preset> ...]
+#          preset=<building preset> [markings=us|white] [<biome>=<building preset> ...]
 #       A group of countries (or regions of a large country, which win over their
 #       country's line) and the building preset its maps take (data/presets/), with a
 #       preset of its own per biome where the climate changes the buildings. A map takes
 #       the line naming its region, else its country, else countries=default. The
 #       building preset is chosen by the recipe or the user first, then by the locale,
 #       then the default; the biome's own preset only when there is no locale (BL-2).
+#       markings: the road-marking style (saearth.generate.roadlook): "us", yellow
+#       centre lines as in the Americas (when not given), or "white", every line white
+#       with a dashed centre line. On a left-hand map the lines are mirrored.
 #       Signs, speed units and the smallest building per locale come with their tasks.
 
 # Europe; Asia; Africa; Oceania; the Americas and the Atlantic (general reference list,
@@ -27,10 +30,10 @@
 locale us      countries=US      preset=ne-us-small-town arid=sw-us-desert-town
 # Western and central Europe (BL-7, first test town Cochem): Germany, France, the
 # Benelux, the Alps, Poland, Czechia, Slovakia, Hungary, Slovenia.
-locale central-europe countries=DE,FR,BE,NL,LU,AT,CH,LI,MC,PL,CZ,SK,HU,SI preset=eu-central-town
+locale central-europe countries=DE,FR,BE,NL,LU,AT,CH,LI,MC,PL,CZ,SK,HU,SI preset=eu-central-town markings=white
 # The British Isles (BL-15, first test town Cork): Ireland, the United Kingdom, the Isle
 # of Man and the Channel Islands.
-locale british-isles countries=GB,IE,IM,GG,JE preset=british-isles-town
+locale british-isles countries=GB,IE,IM,GG,JE preset=british-isles-town markings=white
 locale default countries=default preset=ne-us-small-town arid=sw-us-desert-town
 
 traffic left countries=GB,IE,IM,GG,JE,MT,CY,IN,PK,BD,LK,NP,BT,MV,JP,TH,MY,SG,BN,ID,TL,HK,MO,KE,UG,TZ,ZA,ZW,ZM,MW,MZ,BW,NA,LS,SZ,MU,SC,SH,IO,AU,NZ,PG,SB,FJ,TO,WS,KI,TV,NR,CK,NU,TK,PN,NF,CX,CC,JM,TT,BB,BS,BM,GD,LC,VC,KN,AG,DM,MS,AI,VG,VI,KY,TC,GY,SR,FK

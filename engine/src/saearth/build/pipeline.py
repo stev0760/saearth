@@ -408,7 +408,7 @@ def _world(
         edited = apply_road_edits(build_graph(raw, frame, extent).graph, map_edits)
         edit_orphans = edited.orphans
         graph_before_clean = edited.graph
-        road_graph = clean_graph(edited.graph).graph
+        road_graph = clean_graph(edited.graph, right_hand=not opts.left_hand_traffic).graph
         road_extra = [f"{len(edited.applied)} hand edits applied, {len(edit_orphans)} not"]
         if not opts.mapped_widths:
             # Stopgap until the plugin sets the lane spacing: roads at least as wide as
@@ -2581,22 +2581,25 @@ def _world(
         if rail_build is not None:
             rail_cuts, rail_cut_problems = railway.approach_cuts(rail_build, road_graph, graded)
         edge_path_notes: list[str] = []
-        compiled = pathnodes.compile_paths(
-            edgeglue.trim_paths(
-                edge_plan,
-                path_graph(
-                    road_graph,
-                    graded,
-                    real,
-                    datum,
-                    signal_phases=phases,
-                    centre_z=road_meshes.centre_z if road_meshes is not None else None,
-                    cuts=rail_cuts,
-                    walk_z=None if scape is None else scape.ped_z,
-                ),
-                edge_path_notes,
-            )
+        paths_in = edgeglue.trim_paths(
+            edge_plan,
+            path_graph(
+                road_graph,
+                graded,
+                real,
+                datum,
+                signal_phases=phases,
+                centre_z=road_meshes.centre_z if road_meshes is not None else None,
+                cuts=rail_cuts,
+                walk_z=None if scape is None else scape.ped_z,
+            ),
+            edge_path_notes,
         )
+        if opts.left_hand_traffic:
+            # Research (BL-9, docs/spikes/82): traffic on the left.
+            paths_in, lht_split = pathnodes.left_hand_traffic(paths_in)
+            edge_path_notes.append(f"left-hand traffic: {lht_split} two-way roads split")
+        compiled = pathnodes.compile_paths(paths_in)
         pathnodes.write_path_files(compiled, nodes_dir)
         areas = compiled.areas
         path_note = (

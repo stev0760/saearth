@@ -192,6 +192,9 @@ class BuildOptions(BaseModel):
 
     # Spike-only comparisons
     no_paths: bool = False
+    left_hand_traffic: bool = False
+    """Research (task BL-9, docs/spikes/82): traffic drives on the left. Every two-way
+    road's paths become two one-way chains, each on the left of its own direction."""
     mapped_widths: bool = False
     no_drape: bool = False
     road_section: Literal["level", "follow"] = "level"
@@ -280,6 +283,7 @@ class BuildOptions(BaseModel):
             "biome": name                    the biome (data/biomes); default by climate
             "building_preset": name          the building preset; default: the biome's
             "far_clip_m": number
+            "left_hand_traffic": true | false  research (BL-9): traffic on the left
 
         ``start_money``, ``weapon_tiers`` and ``streaming_memory_mb`` are read by the
         script and the plugin settings as before (``saearth.scm.settings``).
@@ -316,6 +320,7 @@ class BuildOptions(BaseModel):
             "power_lines": _flag(s, "power_lines", True),
             "side_jobs": _side_jobs(s),
             "building_preset": str(s.get("building_preset", "") or ""),
+            "left_hand_traffic": _flag(s, "left_hand_traffic", False),
         }
         if not update["parked"]:
             update["airfield"] = True  # the airfield surface stays; only the vehicles go
@@ -405,6 +410,7 @@ TUNING = (
 )
 SPIKE_ONLY = (
     "no_paths",
+    "left_hand_traffic",
     "mapped_widths",
     "no_drape",
     "road_section",

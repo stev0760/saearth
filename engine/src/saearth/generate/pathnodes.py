@@ -247,6 +247,231 @@ class CompiledPaths:
         return {f"nodes{a.area}.dat": fmt.write_area(a) for a in self.areas}
 
 
+HALF_LANE_M = 2.7
+"""Half a lane of the game's traffic, measured in game (docs/spikes/82): on a two-way
+link with one lane each way cars drive a median 2.64 m right of the path line; on a
+one-way link with one lane they drive on it (-0.10 m); a two-lane one-way link spreads
+its cars about 2.7 m either side."""
+LEFT_END_M = 10.0
+"""How far from a dead end a left-hand chain reaches its lane (``left_hand_traffic``);
+there the two directions meet at the node, so cars turn round."""
+JUNCTION_BACK_M = 4.0
+"""How far from a junction's node each approach's own entry and exit nodes stand
+(``left_hand_traffic``); a straight crossing is a link twice as long."""
+
+
+def _unit(dx: float, dy: float) -> tuple[float, float]:
+    length = math.hypot(dx, dy)
+    return (dx / length, dy / length) if length > 1e-9 else (1.0, 0.0)
+
+
+def _length(pts: Sequence[Point3]) -> float:
+    return sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in itertools.pairwise(pts))
+
+
+def _offset_chain(
+    pts: Sequence[Point3], left_m: float, start: float | None, end: float | None
+) -> tuple[Point3, ...]:
+    """The interior points of a chain that follows the polyline ``pts`` ``left_m`` to
+    the left of its direction. ``start``/``end``: how far along the polyline from that
+    end the chain's own end node stands (already in its lane); None: the end is the
+    shared node itself and the chain reaches its lane ``LEFT_END_M`` from it."""
+    p: list[Point3] = [(float(q[0]), float(q[1]), float(q[2])) for q in pts]
+    seg = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in itertools.pairwise(p)]
+    total = sum(seg)
+    ramp = min(LEFT_END_M, total / 3.0)
+    lo = ramp if start is None else start
+    hi = total - (ramp if end is None else end)
+
+    def at(s: float) -> tuple[Point3, tuple[float, float]]:
+        run = 0.0
+        for (a, b), length in zip(itertools.pairwise(p), seg, strict=True):
+            if run + length >= s and length > 0:
+                t = (s - run) / length
+                d = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
+                q = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+                return q, d
+            run += length
+        a, b = p[-2], p[-1]
+        return b, _unit(b[0] - a[0], b[1] - a[1])
+
+    stations: list[float] = [lo] if start is None else []
+    run = 0.0
+    for length in seg[:-1]:
+        run += length
+        if lo < run < hi:
+            stations.append(run)
+    if end is None:
+        stations.append(hi)
+    out: list[Point3] = []
+    for s in stations:
+        q, d = at(s)
+        # The left of travel (x east, y north): (-dy, dx).
+        out.append((q[0] - d[1] * left_m, q[1] + d[0] * left_m, q[2]))
+    return tuple(out)
+
+
+def left_hand_traffic(graph: PathGraph) -> tuple[PathGraph, int]:
+    """Traffic on the left (task BL-9, docs/spikes/82). The game always keeps a two-way
+    link's own lanes right of its line, but drives a one-lane one-way link on its line.
+    So every two-way road becomes two one-way chains, each ``HALF_LANE_M`` to the left
+    of its own direction (lanes clamped as the compiler clamps a two-way link):
+
+    - where exactly two such roads meet end to end, each direction passes through a
+      node of its own in its lane;
+    - at a junction each such road gets its own entry and exit nodes
+      ``JUNCTION_BACK_M`` out along it, and unlit turn links join every entry to every
+      other road's exit, so opposing traffic crosses the junction in its own lane; the
+      junction's node stays for the roads that are not split (one-way roads), joined
+      to the entries and exits as their directions need;
+    - at a dead end both directions meet at the node, so cars turn round.
+
+    Lights and their phases go with the direction they control. One-way roads (dual
+    carriageways among them, already mapped on their own side) stay as they are.
+    Returns the graph and the number of roads split."""
+    nodes: dict[int, GraphNode] = dict(graph.vehicle.nodes)
+    lanes_cap = CompileOptions().max_lanes_two_way
+    edges = list(graph.vehicle.edges)
+
+    def polyline(e: VehicleEdge) -> list[Point3]:
+        a, b = nodes[e.a], nodes[e.b]
+        return [(a.x, a.y, a.z), *e.points, (b.x, b.y, b.z)]
+
+    split_ids = {
+        i
+        for i, e in enumerate(edges)
+        if e.lanes_forward > 0
+        and e.lanes_backward > 0
+        and e.a != e.b
+        and _length(polyline(e)) >= 3.0
+    }
+    touching: dict[int, list[int]] = {}
+    for i, e in enumerate(edges):
+        touching.setdefault(e.a, []).append(i)
+        touching.setdefault(e.b, []).append(i)
+
+    def leaving(i: int, n: int) -> tuple[float, float]:
+        """Unit direction away from node ``n`` along edge ``i``."""
+        pts = polyline(edges[i])
+        if edges[i].a == n:
+            return _unit(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
+        return _unit(pts[-2][0] - pts[-1][0], pts[-2][1] - pts[-1][1])
+
+    next_id = max(nodes, default=0) + 1
+
+    def add_node(n: int, dx: float, dy: float, lit: bool) -> int:
+        nonlocal next_id
+        g = nodes[n]
+        nodes[next_id] = replace(
+            g, x=g.x + dx, y=g.y + dy, traffic_signals=lit and g.traffic_signals
+        )
+        next_id += 1
+        return next_id - 1
+
+    # Per (node, edge, arriving): (own node, its distance along the edge from the node).
+    own: dict[tuple[int, int, bool], tuple[int, float]] = {}
+    links: list[VehicleEdge] = []
+    for n in sorted(touching):
+        here = touching[n]
+        mine = [i for i in here if i in split_ids]
+        if not mine or len(here) == 1:
+            continue  # nothing split here, or a dead end (both directions meet at n)
+        w = HALF_LANE_M
+        if len(here) == 2 and len(mine) == 2 and here[0] != here[1]:
+            # Two split roads end to end: one node per direction, in its lane.
+            for e_in, e_out in ((here[0], here[1]), (here[1], here[0])):
+                din, dout = leaving(e_in, n), leaving(e_out, n)
+                # The mean of left(-din) = (din_y, -din_x) and left(dout) = (-dout_y, dout_x).
+                lx, ly = (din[1] - dout[1]) / 2.0, (-din[0] + dout[0]) / 2.0
+                node = add_node(n, lx * w, ly * w, lit=True)
+                own[(n, e_in, True)] = (node, 0.0)
+                own[(n, e_out, False)] = (node, 0.0)
+            continue
+        # A junction: an entry and an exit node per split road, joined by turn links.
+        for i in mine:
+            d = leaving(i, n)
+            back = min(JUNCTION_BACK_M, _length(polyline(edges[i])) / 4.0)
+            bx, by = d[0] * back, d[1] * back
+            entry = add_node(n, bx + d[1] * w, by - d[0] * w, lit=True)  # left of -d
+            exit_ = add_node(n, bx - d[1] * w, by + d[0] * w, lit=False)  # left of d
+            own[(n, i, True)] = (entry, back)
+            own[(n, i, False)] = (exit_, back)
+        others = [k for k in here if k not in split_ids]
+        into_n = any(
+            (edges[k].b == n and edges[k].lanes_forward > 0)
+            or (edges[k].a == n and edges[k].lanes_backward > 0)
+            for k in others
+        )
+        out_of_n = any(
+            (edges[k].a == n and edges[k].lanes_forward > 0)
+            or (edges[k].b == n and edges[k].lanes_backward > 0)
+            for k in others
+        )
+
+        def turn(src: int, a: int, b: int) -> VehicleEdge:
+            return replace(
+                edges[src],
+                a=a,
+                b=b,
+                points=(),
+                lanes_forward=1,
+                lanes_backward=0,
+                median=0.0,
+                spawn_probability=0,
+                bridge=False,
+                boats=False,
+                roadblocks=False,
+                raw_flags=None,
+                light_a=False,
+                light_b=False,
+                phase_a=None,
+                phase_b=None,
+            )
+
+        for i in mine:
+            for k in mine:
+                if k != i:
+                    links.append(turn(i, own[(n, i, True)][0], own[(n, k, False)][0]))
+            if out_of_n:
+                links.append(turn(i, own[(n, i, True)][0], n))
+            if into_n:
+                links.append(turn(i, n, own[(n, i, False)][0]))
+
+    out_edges: list[VehicleEdge] = []
+    for i, e in enumerate(edges):
+        if i not in split_ids:
+            out_edges.append(e)
+            continue
+        pts = polyline(e)
+        for a, b, lanes, chain_pts, light, phase in (
+            (e.a, e.b, e.lanes_forward, pts, e.light_b, e.phase_b),
+            (e.b, e.a, e.lanes_backward, pts[::-1], e.light_a, e.phase_a),
+        ):
+            lanes = min(lanes, lanes_cap)
+            start, end = own.get((a, i, False)), own.get((b, i, True))
+            out_edges.append(
+                replace(
+                    e,
+                    a=a if start is None else start[0],
+                    b=b if end is None else end[0],
+                    points=_offset_chain(
+                        chain_pts,
+                        HALF_LANE_M * lanes,
+                        None if start is None else start[1],
+                        None if end is None else end[1],
+                    ),
+                    lanes_forward=lanes,
+                    lanes_backward=0,
+                    light_a=False,
+                    light_b=light,
+                    phase_a=None,
+                    phase_b=phase,
+                )
+            )
+    out_edges.extend(links)
+    return replace(graph, vehicle=RoadGraph(nodes, tuple(out_edges))), len(split_ids)
+
+
 def write_path_files(compiled: CompiledPaths, folder: Path) -> list[Path]:
     """Write the 64 files into ``folder`` (which must exist) and return their paths."""
     out = []

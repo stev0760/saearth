@@ -1260,11 +1260,13 @@ std::string VehiclesNear(float x, float y, float z, float radius) {
         }
         ++count;
         parked += veh->m_nCreatedBy == 3 ? 1 : 0;
-        if (list.size() < 1600) {
-            char one[96];
-            std::snprintf(one, sizeof(one), " %d/%d/%.0fm/%.0fdeg/%+.1f",
+        if (list.size() < 3000) {
+            char one[128];
+            const CVector& v = veh->m_vecMoveSpeed;
+            const float kmh = std::sqrt(v.x * v.x + v.y * v.y) * 50.0f * 3.6f;
+            std::snprintf(one, sizeof(one), " %d/%d/%.0fm/%.0fdeg/%+.1f@%.1f,%.1f/%.0fkmh",
                           static_cast<int>(veh->m_nModelIndex), static_cast<int>(veh->m_nCreatedBy),
-                          d, veh->GetHeading() * 57.29578f, p.z - z);
+                          d, veh->GetHeading() * 57.29578f, p.z - z, p.x, p.y, kmh);
             list += one;
         }
     }

@@ -471,8 +471,10 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       neutral (European) road signs, German, French and Dutch building names. Seen on
       Cochem in game (camera shots, `docs/spikes/84`): the first build's roofs were two
       thirds flat (attached rows never got a pitched roof); with the new class key
-      `attached=yes` the old town reads as steep slate and red tile. For the owner to
-      judge. Not done: half-timber (no stock texture), the kit, vineyards.
+      `attached=yes` the old town reads as steep slate and red tile. Owner (2026-12-02,
+      from the camera shots with the white markings): "very good", clear progress since
+      the map was last played. Not done: half-timber (no stock texture), the kit,
+      vineyards; driven in game by the owner not yet.
 - [ ] BL-8 Nordic and post-Soviet presets (Kiruna, Murmansk)
 - [x] BL-9 left-hand traffic research test (Cork): `docs/spikes/82-left-hand-traffic.md`
       (2026-12-02; in game on Lock Haven and Cork). The path files alone can do it:

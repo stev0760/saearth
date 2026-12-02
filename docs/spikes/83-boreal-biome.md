@@ -60,11 +60,12 @@ the border of the next 250 m tile, and the pale ground beyond it is that tile's
 6 s the shot waits after the camera jumps there (from inside that tile, looking back,
 both tiles are olive, `flip_low.png`). The grass tufts on the pale part grow from the
 collision, which is loaded. In play the detailed ground is drawn to 299 m
-(`tile_distance`), so the stand-in shows only beyond that. Still, the stand-in renders
-much paler than the detailed ground at noon although its data is the same colour (its
-texture's mean 110, 109, 78, eight mip levels, vertex colour 128, unlit like the tiles);
-why is not explained. Earlier spikes saw pale stand-ins too (31 at night, 49 and 52
-for building stand-ins). Not a boreal matter; queued as GL-1.
+(`tile_distance`), so the stand-in shows only beyond that. The pale look is
+itself only for that moment: the same view about 20 s later shows the tile in its own
+olive (`local/shots/gl1-kiruna/open_low_w0.png`), and on Lock Haven, with longer waits,
+the stand-ins beyond 299 m read in their own colours (`local/shots/gl1-lockhaven/`).
+Not a fault of the map; a shot list's first view needs a longer wait (task GL-1,
+closed).
 
 The open ground keeps `sw_grass01`: it reads as muted short grass with tufts in game
 (`flip_low.png`, `flip_side.png`), and a mip chain is better at a distance anyway.

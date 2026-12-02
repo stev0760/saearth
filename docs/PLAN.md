@@ -513,11 +513,11 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       table and looks built on Kiruna; the first in-game look found three blend
       textures tiling as stripes, swapped for whole-tile ones; seen again in game
       (camera shots): grass, gravel, bog, peat and pine woods read right up close.
-- [ ] GL-1 (found 2026-12-02 on Kiruna, spike 83) ground stand-ins render much paler
-      than the detailed ground at noon in game, although their data is the same colour
-      (texture mean, vertex colour, unlit materials checked). Seen when a detailed tile
-      had not streamed in yet; in play they show beyond 299 m. Cause not known; every
-      map likely, to check on Lock Haven.
+- [x] GL-1 (found 2026-12-02 on Kiruna, spike 83; closed the same day, no fix needed):
+      pale ground stand-ins were a moment after a camera jump, while the detailed tile
+      streamed in (the same view 20 s later is right, `local/shots/gl1-kiruna/`); on
+      Lock Haven the stand-ins beyond 299 m read in their own colours
+      (`local/shots/gl1-lockhaven/`). Shot lists should wait longer on their first view.
 - [ ] BL-12 fonts for the missing scripts, pinyin
 - [ ] BL-13 narrow streets
 - [ ] BL-14 rice paddies and terraces

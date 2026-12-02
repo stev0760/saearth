@@ -489,7 +489,10 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       kerb they take the short-arm model); to be seen in game. Left-hand road markings
       (2026-12-02): the lane lines are mirrored across the road on a left-hand map
       (forward lanes left of the centre line, the median edge of a one-way carriageway
-      on its right; `roadlook.look_lines`); to see in game on Cork.
+      on its right; `roadlook.look_lines`). Seen on Cork (2026-12-02): every line
+      white, but the mirror makes no visible difference there, since in the white
+      style all lines look alike; it would show with the `us` style on a left-hand map,
+      none built yet (`docs/spikes/85`).
 - [ ] BL-9d left-hand junctions where split roads meet one-way roads: traffic crosses
       the junction's own node (cars off the road near Cork's junction c2, and few cars
       reached it; spike 82)
@@ -535,13 +538,14 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       Cork rebuild: output byte for byte the same as before the fix, and the zones
       stage 2,128 s -> 259 s (the build about 31 minutes shorter). Smaller Cork extras
       not looked into: elevation 8 min, findings 7 min.
-- [ ] PR-3 (found 2026-12-02 framing the owner's Cork shots) landmarks mapped with
+- [x] PR-3 (found 2026-12-02 framing the owner's Cork shots) landmarks mapped with
       building parts: St Fin Barre's Cathedral came out as a few small houses and a
       hole (its parts covered 60 % of it and replaced it, each typed on its own). Fixed
       in the code (`docs/spikes/86`: parts replace an outline only at nine tenths
       cover, else the outline is drawn whole; parts take the outline's class; no
-      steeple or stand-in on a part). GENERATOR_VERSION 24. Checked offline on Cork;
-      to see in game on the next Cork build.
+      steeple or stand-in on a part). GENERATOR_VERSION 24. Seen in game on Cork: the
+      cathedral is one stone church with a steeple; it still reads like a block with a
+      spire (plain rows of windows, one spire of three), noted, not changed.
 - Owner's call (BL-9c): joining plain pass-through nodes for every map (right-hand Cork's
   busiest path file 668 to 488 navi nodes); changes every map's paths, so it needs a
   right-hand test in game and a generator step.
@@ -578,8 +582,8 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       unchanged) or `white` (every line white, a dashed centre line), given to the
       central-europe and british-isles locales. GENERATOR_VERSION 23. Seen in game on
       Cochem (white dashed centre, white edges; `docs/spikes/85`); Lock Haven unchanged
-      byte for byte. To see on Cork (mirrored on the left); Irish yellow edge lines and
-      the other locales' styles later.
+      byte for byte. Seen on Cork (all white, the one-way yellow edge gone); Irish
+      yellow edge lines and the other locales' styles later.
 - [ ] BL-16 light per biome
 - [ ] BL-17 garage and bay looks per locale
 - [ ] BL-18 snow study, then a winter switch

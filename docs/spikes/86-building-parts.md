@@ -48,11 +48,18 @@ maps was typed `unknown` (Cork: 283 unknown, 176 university from the campus rule
 Checked offline on Cork: St Fin Barre's is now one `church` building with its name,
 drawn whole; its parts are dropped and reported.
 
+Seen in game on the next Cork build (British Isles preset, white markings,
+GENERATOR_VERSION 24; camera shot `local/shots/cork-irish2/fin_barre_high.png` against
+`cork-irish1/`): where the earlier build showed a few small houses, the cathedral now
+stands as one stone church with a steeple at its west end. It reads more like a stone
+block of flats with a spire than a cathedral: tall walls with rows of plain windows (the
+church look on a large footprint), one spire where the real one has three.
+
 ## Not done yet (said plainly)
 
-- Not yet seen in game: the next Cork build (with the British Isles preset and the
-  white markings) carries it.
 - A church drawn whole gets a generated steeple at one end, not St Fin Barre's three
-  spires; landmark shapes are not modelled.
+  spires; landmark shapes are not modelled. A large church also gets the plain rows of
+  windows of the church look rather than a few tall ones (not changed; noted for the
+  owner).
 - Parts with mapped heights (towers taller than their nave) are drawn only when the
   parts cover the outline; under that, the tower's extra height is lost with the part.

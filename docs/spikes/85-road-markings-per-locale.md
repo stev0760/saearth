@@ -33,11 +33,22 @@ show stock textures).
   preset): the yellow double centre lines, and on one-way streets (North Main Street,
   Barrack Street) the yellow edge on the side that is the median in right-hand traffic,
   which is the wrong side for the left.
+- Cork with the change (british-isles locale, GENERATOR_VERSION 24, camera shots
+  `local/shots/cork-irish2/` and `local/shots/cork-uneven1/`): the build log says "33
+  road textures composed (white markings, mirrored for the left)". In game every line is
+  white: a single dashed centre line on St Patrick's Street and St Patrick's Hill, white
+  edges on North Main Street and Barrack Street where the one-way streets had the yellow
+  edge, white lines on Union Quay. Kyrl's Quay and Lavitt's Quay (two lanes one way, one
+  the other) show two white dashed lines. Frame use after the shots is the same as the
+  build before it (building pool 12400/13000, streaming 144 MB).
 
 ## Not done yet (said plainly)
 
-- Cork with the change is not built yet: the mirrored lines on a left-hand map are
-  checked by tests only (`test_left_hand_lines_are_mirrored`), not seen in game.
+- The mirror itself cannot be seen on Cork: in the white style the centre line, the lane
+  lines and both edges look alike, so swapping sides changes nothing on screen. It shows
+  only with the `us` style on a left-hand map (a left-hand country in the default
+  locale); none was built, so there it is checked by tests only
+  (`test_left_hand_lines_are_mirrored`).
 - Irish national roads have yellow edge lines; the British Isles style is plain white
   for now. Other locales (Nordic, Asian, African) keep `us` until their tasks.
 - Junction fills still get no markings (no stop lines, no arrows), as before.

@@ -535,6 +535,13 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       Cork rebuild: output byte for byte the same as before the fix, and the zones
       stage 2,128 s -> 259 s (the build about 31 minutes shorter). Smaller Cork extras
       not looked into: elevation 8 min, findings 7 min.
+- [ ] PR-3 (found 2026-12-02 framing the owner's Cork shots) landmarks mapped with
+      building parts: St Fin Barre's Cathedral came out as a few small houses and a
+      hole (its parts covered 60 % of it and replaced it, each typed on its own). Fixed
+      in the code (`docs/spikes/86`: parts replace an outline only at nine tenths
+      cover, else the outline is drawn whole; parts take the outline's class; no
+      steeple or stand-in on a part). GENERATOR_VERSION 24. Checked offline on Cork;
+      to see in game on the next Cork build.
 - Owner's call (BL-9c): joining plain pass-through nodes for every map (right-hand Cork's
   busiest path file 668 to 488 navi nodes); changes every map's paths, so it needs a
   right-hand test in game and a generator step.

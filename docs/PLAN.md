@@ -566,7 +566,8 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       chimneys. Seen on Cork in game (camera shots, `local/shots/cork-irish1/`,
       2026-12-02): coloured rendered terraces, slate roofs (20,215) and chimneys
       (23,246) read as an Irish town on Douglas Street, St Patrick's Hill and round
-      Bell's Field. Found: a row of narrow, deep houses gets one gable per house facing
+      Bell's Field; owner (2026-12-02, from the shots): the buildings read much more
+      like Cork. Found: a row of narrow, deep houses gets one gable per house facing
       the street (a sawtooth), where a British or Irish terrace runs one ridge along the
       street; to fix with a preset key for attached rows. Still to come: the locale's
       own road signs (Irish yellow diamonds, British warning triangles; owner's call on

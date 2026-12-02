@@ -11,7 +11,8 @@ The options fall into three groups (docs/research/app-first-run.md, "build in th
   output, so it goes with a ``GENERATOR_VERSION`` bump.
 - **Spike-only** (``SPIKE_ONLY``): switches kept for comparisons in
   ``tools/spikes/realterrain.py`` (``--no-drape``, ``--mapped-widths`` and so on).
-  Recipes cannot set them.
+  Recipes cannot set them, except ``left_hand_traffic``, which a test place's recipe
+  settings may switch on for the research (task BL-9).
 
 Field names are the ``realterrain.py`` argparse names, so the spike script parses
 straight into this object. ``normalised`` applies the rules that tie options together

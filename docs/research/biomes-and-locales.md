@@ -409,7 +409,8 @@ and Cork). A two-way link cannot be swapped and the game has no setting, but the
 files can still do it: each two-way road becomes two one-way chains on the left, with
 an entry and an exit per road at junctions. It costs navi nodes. Cork fits only with
 plain pass-through nodes joined first and the compiler's thinning (busiest file 1,010
-of 1,024), so a denser left-hand centre needs the plugin route, still untried.
+of 1,024), so a denser left-hand centre would likely need the plugin route, still
+untried.
 
 Signal placement, which side signs stand on, one-way streets and kerb furniture all
 follow from the answer.

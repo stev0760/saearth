@@ -218,13 +218,21 @@ m above each street (as on Lock Haven) it did.
 - Left-hand traffic leaves Cork's junctions at least as well as right-hand does in these
   runs (few cars, so the flow numbers are rough).
 - **Off the road:** left-hand cars were seen 6.1 to 7.9 m from a road line 14 times,
-  at three places (by the junction c1, the street s2 and the junction c2, the last in
-  both runs). Two of the three sit beside the chains the compiler thinned hardest (by
-  c1 a major road's chain cut from 31 points to 2 at 3.38; by s2 from 56 to 4 at 2.25),
-  so this is most likely thinning cutting a bend; not looked into further. Right-hand:
-  3 sightings, at one place, 8 to 9 m off.
-- The pictures (`local/shots/cork-rh*`, `cork-m*`, `cork-mT`) show traffic on every
-  street and queues at the junctions; nothing stood out.
+  at three places, with two different causes, both inferred from the paths, not seen:
+  - by the junction c1 and the street s2 (one run each) the chains are among the
+    hardest thinned (a major road's chain cut from 31 points to 2 at 3.38; 56 to 4 at
+    2.25): most likely thinning cutting a bend;
+  - about 50 m from the junction c2 (both runs, slow cars, 6 to 13 km/h) the chains
+    are nearly straight (29 points to 2 within 1.5 m), so not thinning: the cars sit
+    by a junction where a split highway-class road meets one-way roads, and there the
+    third version sends traffic through the junction's own node (entry, node, exit),
+    across the middle of the junction.
+
+  Right-hand: 3 sightings, at one place, 8 to 9 m off.
+- **Not explained:** at the junction c2 the left-hand runs found almost no cars near it
+  at the start (0, 1 and 0, against 3 and 4 right-hand).
+- The pictures (`local/shots/cork-rh*`, `cork-m*`, `cork-mT`) show traffic on the
+  streets and queues at the junctions.
 
 ## Answer (BL-9)
 
@@ -244,9 +252,13 @@ plain pass-through nodes, then make every two-way road two one-way chains on the
 with an entry and an exit per road at junctions** (`left_hand_traffic`, its defaults).
 Its costs and limits:
 - **Navi nodes:** Cork's busiest file needs 1,355 unthinned and fits only after the
-  compiler thins 8,335 edges (busiest 1,010 of 1,024). There is no room left: a denser
-  left-hand centre (central London, Tokyo, Mumbai) would be refused. The data-side
-  route reaches its end there; the plugin route above is the only known way past it.
+  compiler thins 8,335 edges (busiest 1,010 of 1,024). Inferred, not measured: a denser
+  left-hand centre (central London, Tokyo, Mumbai) would need still harder thinning (the
+  turn links, about 540 in Cork's busiest file, cannot be thinned) or be refused, so the
+  plugin route above is the only known way to give such a place room.
+- **Not built end to end:** Cork's left-hand paths were compiled from the right-hand
+  build's world. A real left-hand build (the switch in the library map's own recipe,
+  the road graph cleaned for the left, then the joining) has not been run on Cork.
 - **Thinning cuts bends:** on Cork 8% of the thinned length runs more than 1 m from
   where it would, at worst 4.9 m, and left-hand cars were seen off the road slightly
   more often (0.7 to 1.1% of sightings against 0.0 to 0.4%).

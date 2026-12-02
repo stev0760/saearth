@@ -454,9 +454,14 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       plain pass-through nodes joined, then each two-way road two one-way chains on the
       left with an entry and exit per road at junctions (the spike-only switch
       `left_hand_traffic`). Cork fits only after heavy thinning (busiest file 1,010 of
-      1,024); a denser left-hand centre would be refused.
+      1,024; compiled from the right-hand build's world, no end-to-end left-hand Cork
+      build yet); a denser left-hand centre would need harder thinning or be refused
+      (inferred).
 - [ ] BL-9a street furniture, signals and parked cars on the left with the switch (each
       has a `right_hand` rule nothing sets yet), and left-hand road markings
+- [ ] BL-9d left-hand junctions where split roads meet one-way roads: traffic crosses
+      the junction's own node (cars off the road near Cork's junction c2, and few cars
+      reached it; spike 82)
 - Owner's call (BL-9b): the plugin route for left-hand traffic (find and patch the lane
   offset in the exe; untried, the lane code is not reversed), needed for left-hand
   cities denser than Cork.

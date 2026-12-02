@@ -66,6 +66,15 @@ def test_the_locale_picks_the_preset_before_the_biome() -> None:
     assert name == "sw-us-desert-town" and "no-such-preset is missing" in why
 
 
+def test_a_central_european_map_takes_the_european_preset() -> None:
+    loc = load_locales().choose("DE", "DE-RP")
+    assert loc is not None and loc.name == "central-europe"
+    name, why = farmglue.preset_for(BuildOptions(), BIOMES.named("temperate"), loc)
+    assert name == "eu-central-town" and why == "the central-europe locale's preset"
+    preset = load_building_preset("eu-central-town")
+    assert preset.looks() <= set(load_look_table())
+
+
 def test_locale_lines() -> None:
     table = parse_locales(
         "locale west countries=US regions=US-OR,US-WA preset=a desert=b\n"

@@ -1,0 +1,270 @@
+# Regional building preset: a western and central European small town (task BL-7, first
+# test town Cochem on the Moselle; docs/research/biomes-and-locales.md). Plastered
+# houses in pale colours with steep slate or clay-tile roofs and no porches, stone and
+# plaster main streets with shops on the ground floor, stone churches with slate spires,
+# farm buildings of stone and plaster. First version from the looks the tool already
+# has (stock San Fierro and county textures); half-timber has no stock texture.
+# Format: saearth.generate.building_preset. Names only (rule 1): every look is a name in
+# data/textures/stock-looks.txt; the pixels are read from the user's own install.
+
+region eu-central-town
+
+defaults foundation=wall_concrete soffit=wall_stucco chimney=wall_brick_old porch=wall_stucco dock=wall_concrete canopy=wall_metal spire=roof_slate
+
+# --- wall sets ---------------------------------------------------------------------
+# Plaster (render) in pale colours: white, cream, pale ochre, pale pink, light grey,
+# pale yellow, sand.
+facade plaster window=win_white wall=wall_stucco door=door_house garage=garage_door shop=shop_cream shopdoor=door_shop bay=2.8 sill=0.9 tints=236,232,222/232,222,196/224,206,160/226,200,190/204,204,198/232,222,170/214,200,172
+facade plaster_shop window=win_white wall=wall_stucco door=door_shop shop=shop_cream shopdoor=door_shop bay=3.2 sill=1.0 tints=232,226,210/226,212,180/222,196,170/214,214,204
+# Quarry stone and stone sheets (older town houses, civic buildings).
+facade stone_tall upper=sheet_stone_tall wall=wall_stone door=door_grand shop=shop_cream shopdoor=door_shop bay=4.0 tints=156,150,140/170,164,150/164,140,124
+# Old brick with arched windows (a few town houses, warehouses).
+facade brick_arch upper=sheet_brick_arch wall=wall_brick_old door=door_shop shop=shop_cream shopdoor=door_shop bay=4.0 tints=164,104,84/150,92,74
+# Industry: metal sheds, ribbed metal, concrete.
+facade metal upper=wall_metal wall=wall_metal dock=dock_door door=door_house bay=6.0 tints=176,178,178/152,158,162/186,182,170
+facade metal_ribbed upper=wall_metal_ribbed wall=wall_metal_ribbed dock=dock_door door=door_house bay=6.0 tints=110,140,134/150,152,150/120,124,130
+facade concrete upper=wall_concrete wall=wall_concrete dock=dock_door door=door_house bay=6.0
+# Farm buildings: plastered or stone, a wide barn door.
+facade farm_plaster upper=wall_stucco wall=wall_stucco dock=barn_door door=barn_door bay=4.0 tints=222,214,196/206,198,180
+facade farm_stone upper=wall_stone wall=wall_stone dock=barn_door door=barn_door bay=4.0 tints=160,152,140/150,140,128
+# Churches: stone, or plastered white; wooden double door.
+facade church_stone upper=sheet_stone_tall wall=wall_stone door=door_church bay=4.0 tints=160,154,144/176,170,158/168,132,116
+facade church_white window=win_white wall=wall_stucco door=door_church bay=3.0 sill=1.2 tints=238,236,230
+
+# --- classes ---------------------------------------------------------------------
+# Steep roofs (45 degrees), slate and clay tile; flat roofs only on large blocks.
+class house       facades=plaster:7,stone_tall:1 roofs=roof_slate:4,roof_clay:3,roof_shingle_dark:1 flat=roof_flat_tar:1 pitch=45 front=door chimney=0.4 overhang=0.3
+class residential facades=plaster:7,stone_tall:1 roofs=roof_slate:4,roof_clay:3,roof_shingle_dark:1 flat=roof_flat_tar:1 pitch=45 front=door chimney=0.4 overhang=0.3
+class terrace     facades=plaster:4,plaster_shop:1,stone_tall:1 roofs=roof_slate:3,roof_clay:2 flat=roof_flat_tar:1 pitched=yes pitch=45 front=door overhang=0.2
+class apartments  facades=plaster:4,stone_tall:1,concrete:1 roofs=roof_slate:2,roof_clay:2 flat=roof_flat_light:2,roof_flat_tar:1 front=door parapet=0.4
+class garage      facades=plaster:3,concrete:1 roofs=roof_clay:1,roof_slate:1 flat=roof_flat_tar:1 front=garage pitched=yes span=8 area=90 overhang=0.2
+class shed        facades=farm_plaster:1,farm_stone:1 roofs=roof_metal_grey:1,roof_clay:1 flat=roof_metal_grey:1 front=none pitched=yes span=6 area=40 overhang=0.2
+class commercial  facades=plaster_shop:4,stone_tall:2,brick_arch:1 roofs=roof_slate:2,roof_clay:1 flat=roof_flat_light:1,roof_flat_tar:1 pitched=yes pitch=45 front=shop overhang=0.2
+class retail      facades=plaster_shop:3,stone_tall:1,concrete:1 flat=roof_flat_light:2,roof_flat_tar:1 front=shop parapet=0.6
+class industrial  facades=metal:3,metal_ribbed:2,concrete:2 roofs=roof_metal_grey:1 flat=roof_flat_light:2,roof_flat_tar:1 front=dock parapet=0.3
+class hangar      facades=metal:2,metal_ribbed:1 flat=roof_metal_grey:1 front=dock
+class church      facades=church_stone:4,church_white:1 roofs=roof_slate:3,roof_clay:1 flat=roof_flat_tar:1 pitched=yes pitch=50 span=24 area=1200 front=door steeple=yes overhang=0.3
+class school      facades=plaster:2,stone_tall:1,concrete:1 roofs=roof_slate:1,roof_clay:1 flat=roof_flat_light:2,roof_flat_tar:1 front=door parapet=0.5
+class university  facades=stone_tall:2,plaster:2,brick_arch:1 roofs=roof_slate:1 flat=roof_flat_light:2,roof_flat_tar:1 front=door parapet=0.6
+class hospital    facades=plaster:2,concrete:1 flat=roof_flat_light:1 front=door parapet=0.6
+class civic       facades=stone_tall:3,plaster:2 roofs=roof_slate:2,roof_clay:1 flat=roof_flat_light:1,roof_flat_tar:1 pitched=yes pitch=45 front=door overhang=0.3
+class farm        facades=farm_plaster:2,farm_stone:2 roofs=roof_clay:2,roof_slate:1,roof_metal_grey:1 flat=roof_metal_grey:1 front=dock pitched=yes pitch=40 span=20 area=900 overhang=0.3
+class stadium     facades=concrete:1 flat=roof_flat_light:1 front=none
+class canopy      facades=metal:1 flat=roof_metal_grey:1 front=none
+class default     facades=plaster:2,stone_tall:1 roofs=roof_slate:1,roof_clay:1 flat=roof_flat_light:1 front=door
+
+# --- typing untyped footprints ---------------------------------------------------
+# Inside a land-use area: the class by footprint area (m2), first row that fits.
+landuse residential 22:shed 60:garage 400:house inf:apartments
+landuse commercial  30:shed 60:garage inf:commercial
+landuse industrial  40:shed inf:industrial
+landuse farmland    40:shed 250:house inf:farm
+landuse cemetery    60:shed inf:civic
+landuse park        60:shed inf:civic
+landuse sport       60:shed inf:civic
+landuse campus      30:shed inf:university
+# Mapped classes that vote for a land use in the neighbour rule.
+group residential house,residential,apartments,terrace
+group commercial  commercial,retail,civic
+group industrial  industrial,hangar
+group farmland    farm
+outbuilding max_area=60 near=12 ratio=1.8 garage_min=18
+neighbours radius=80 min=3 share=0.5
+mainstreet roads=primary,secondary,tertiary,trunk within=10 min_area=100 near=2 radius=60 class=commercial
+# Names (German, French, Dutch and English): whole words, any case.
+name kirche church
+name kapelle church
+name dom church
+name münster church
+name église church
+name chapelle church
+name cathédrale church
+name kerk church
+name kapel church
+name church church
+name chapel church
+name schule school
+name grundschule school
+name gymnasium school
+name realschule school
+name école school
+name collège school
+name lycée school
+name school school
+name krankenhaus hospital
+name klinik hospital
+name hôpital hospital
+name ziekenhuis hospital
+name hospital hospital
+name rathaus civic
+name feuerwehr civic
+name bibliothek civic
+name amtsgericht civic
+name mairie civic
+name "hôtel de ville" civic
+name gemeentehuis civic
+name stadhuis civic
+name "town hall" civic
+name supermarkt retail
+name supermarché retail
+name markt retail
+name lager industrial
+name fabrik industrial
+name mühle industrial
+name usine industrial
+name scheune farm
+
+# --- stock stand-ins (saearth.generate.standins) ----------------------------------
+# Stock models (names only) that take the place of an extrusion when one fits the
+# footprint: the stone chapel and fuel canopies. The stock barns and the white
+# clapboard church are North American and are not used here.
+standin church models=chapel_SFN max_error=0.3
+standin canopy models=cw_tscanopy,cw2_garagecanopy max_error=0.35 tags=amenity:fuel
+
+# --- bridges and roadside (saearth.generate.bridges) ------------------------------
+# Sizes are own choices from US practice: safety-shape concrete barriers on road
+# bridges (32 in on most roads, 42 in on motorways), steel plate parapets on rail
+# bridges, multi-column bents under a cap beam every 25 to 36 m, W-beam guardrail on
+# approaches, high fills and narrow medians (under about 10 m, 30 ft).
+bridge looks concrete=bridge_concrete barrier=bridge_barrier guardrail=guardrail steel=bridge_steel
+bridge parapet motorway kind=barrier height=1.07 width=0.5
+bridge parapet main     kind=barrier height=0.9  width=0.45
+bridge parapet minor    kind=barrier height=0.85 width=0.4
+bridge parapet service  kind=barrier height=0.8  width=0.35
+bridge parapet track    kind=barrier height=0.8  width=0.35
+bridge parapet rail     kind=steel   height=1.1  width=0.25
+bridge span motorway 36
+bridge span main 32
+bridge span rail 28
+bridge span default 26
+bridge piers max_span=45 min_height=2.0 clear=1.5 column=1.1 column_spacing=7 cap_depth=0.9 cap_width=1.4
+bridge guardrail approach=24 drop=2.0 median_max=10 approach_groups=motorway,main,minor drop_groups=motorway,main median_groups=motorway
+bridge lamps model=lamppost3 groups=main,minor spacing=36 min_length=50
+
+# --- streetscape (saearth.generate.street_style, saearth.generate.streetscape) -------
+# Walks, steps, sidewalks with kerbs, door walks, downtown paving and flood banks. Kinds
+# of street come from the buildings that front them (first match wins); a street no
+# building fronts is "rural". Sizes are own choices from US practice unless noted: a
+# 6 in (0.15 m) kerb (stock kerbs measure 0.148 m), 5 ft residential sidewalks, wide
+# downtown sidewalks, 7 in risers on 11 to 12 in treads, 34 to 38 in handrails.
+street looks walk=walk_concrete sidewalk=walk_slabs kerb=kerb steps=walk_concrete rail=bridge_steel bricks=walk_bricks asphalt=tarmac_minor gravel=track_gravel
+street widths footway=1.8 path=1.2 cycleway=2.4 pedestrian=4.0 bridleway=1.5 steps=1.8 sidewalk=1.6
+street walk lift=0.06 min_width=1.0
+street kind campus classes=university,school campus=yes
+street kind commercial groups=commercial
+street kind industrial groups=industrial
+street kind residential groups=residential
+street fronts min=2 share=0.5
+# street sidewalk <kind> <road groups> width= kerb=   (no line: no sidewalk)
+street sidewalk commercial main,minor,service width=3.0 kerb=0.15
+street sidewalk campus     main,minor width=2.0 kerb=0.15
+street sidewalk residential main,minor width=1.5 kerb=0.15
+street sidewalk industrial main width=1.5 kerb=0.15
+# A mapped sidewalk this close to the drawn kerb becomes the kerbed sidewalk.
+street join gap=1.5 max_width=5.0
+# Paved ground (the ground surface "paved") this far round the buildings of these kinds.
+street paving kinds=commercial ring=10
+street steps riser=0.17 tread=0.30 ramp=0.08 rail_rise=1.0 rail_height=0.9 rail_both=1.5 extend=4
+# Door walks: a straight stair run climbs at most flight_rise (about a storey) before a
+# landing; higher doors get a stair that switches back in front of the building; a door
+# more than move_rise over the ground moves down its wall to the ground (docs/spikes/30;
+# 5 m by the owner's decision of 2026-11-27, was 8 m: docs/spikes/38).
+street doors width=1.2 reach=30 steps_from=0.2 max_rise=1.5 long_rise=8 flight_rise=3.0 move_rise=5 kinds=residential,commercial,campus,industrial
+# Flood banks (man_made=dyke) without a mapped height: crest height above the lower
+# side (and at least above_high over the higher side), crest width, side slope
+# (metres out per metre down).
+street bank height=3.5 crest=4.0 slope=2.5 smooth=60 clear=2.0 above_high=1.5
+
+# --- forest stands (saearth.generate.forest_style, saearth.generate.stands) ----------
+# Mapped woods filled with trees built into the terrain tiles (no object budget). The
+# central Pennsylvania ridges: oak-hickory-maple woods with hemlock and white pine in
+# the hollows, mostly broadleaf. Kinds are built from stock branch cards and bark
+# (looks of data/textures/stock-looks.txt); heights are own estimates for second-growth
+# ridge forest. Card lift as the stock trees measure: elm about 50 degrees, pine 15,
+# spruce 20 below the horizontal. form=clump: the leaf look is a whole leaf mass (the
+# stock Beverly Hills tree's), which fills a crown with fewer cards than branches.
+forest kind oak    type=broadleaf form=clump  leaf=tree_leaf_oak    bark=tree_bark_oak   height=15-23 crown=0.65 spread=0.30 lift=40 trunk=0.34
+forest kind elm    type=broadleaf form=branch leaf=tree_leaf_elm    bark=tree_bark_oak   height=15-22 crown=0.65 spread=0.34 lift=45 trunk=0.32
+forest kind ash    type=broadleaf form=branch leaf=tree_leaf_ash    bark=tree_bark_oak   height=14-21 crown=0.65 spread=0.30 lift=50 trunk=0.28
+forest kind hazel  type=broadleaf form=branch leaf=tree_leaf_hazel  bark=tree_bark_oak   height=9-15 crown=0.75 spread=0.36 lift=55 trunk=0.22
+forest kind pine   type=conifer   form=branch leaf=tree_leaf_pine   bark=tree_bark_pine  height=15-24 crown=0.7  spread=0.22 lift=12 trunk=0.30
+forest kind spruce type=conifer   form=branch leaf=tree_leaf_spruce bark=tree_bark_oak   height=16-26 crown=0.8  spread=0.20 lift=-15 trunk=0.32
+forest mix broadleaved oak=3 elm=2 ash=1.5 hazel=1
+forest mix needleleaved pine=2 spruce=1.5
+forest mix mixed oak=3 elm=2 ash=1.5 hazel=1 pine=1 spruce=1
+forest default mixed
+# Mean spacing inside a wood; the edge thins over 18 m and wanders 10 m in and out.
+forest stand spacing=6 jitter=0.9 edge=18 edge_keep=0.45 ragged=10
+forest stand steep=33 steep_keep=0.5 rock_keep=0.25 scale=0.8-1.15 lean=4 variants=4 cards=6
+forest area wood density=1.0
+forest area scrub density=0.3 scale=0.6
+# Trunk to carriageway, walk, building and water edges, and to placed stock trees.
+forest clear road=2.5 path=1.5 building=3 water=2 prop=3
+# A box round each trunk, as stock trees collide; reach=all or metres from a road.
+forest collide half=0.3 height=6 reach=all
+# Where woods meet the map edge: a thicket of young trees from just inside the edge fence
+# (8 m in, its keep-out 1.2 m either side) 16 m deep, so the fence is hidden by leaves.
+forest edge spacing=2.5 start=9.5 depth=16 keep=0.9 taper=25 clear=1.2 scale=0.3-0.5 kinds=spruce:3,hazel:3,pine:1
+
+# --- businesses (saearth.generate.business; docs/spikes/26-businesses-and-signs.md) ---
+# business <kind> roof=flat|keep parapet=<m> build=<w>x<d> awning=yes|no sign=<m> tint=yes|no
+# The look of a service pick's building by the kind of its service
+# (data/services/stock-fronts.txt): food and store fronts read as a fast-food place or a
+# shop on its own lot (flat roof, parapet, painted walls); a row business keeps its
+# row's walls. build: the size of a generated building on an empty lot.
+business food  roof=flat parapet=0.7 build=16x13 awning=yes sign=6 tint=yes
+business store roof=flat parapet=0.7 build=18x14 awning=yes sign=6 tint=yes
+business row   roof=keep build=8x12 awning=yes sign=3 tint=no
+business fuel  roof=flat parapet=0.4 build=10x8 awning=no sign=3 tint=yes
+
+# --- name signs (saearth.generate.signs; docs/spikes/26) ---
+# Boards with a place's own name from the map data. Styles are plain colours (no brand
+# colours or typefaces); a kind's style is picked per place so a street varies.
+sign style navy  board=34,46,92 text=246,238,214 border=196,166,72
+sign style cream board=236,228,206 text=110,28,24 band=110,28,24
+sign style black board=24,24,24 text=240,200,70
+sign style green board=28,78,52 text=240,236,220 border=220,210,170
+sign style red   board=150,32,30 text=250,246,232
+sign style white board=244,244,240 text=30,40,60 border=30,40,60
+sign style wood  board=96,64,40 text=244,224,180 border=60,40,24
+sign kind food   styles=red,cream,black,green
+sign kind shop   styles=navy,white,cream,green,wood
+sign kind office styles=white,navy,wood
+sign kind civic  styles=white,green,wood
+sign kind health styles=white,green
+sign kind other  styles=navy,white,wood,black
+sign skip amenity=parking|bench|toilets|waste_basket|post_box|vending_machine|atm|bicycle_parking|drinking_water|fountain|shelter|recycling|charging_station|grave_yard
+sign skip shop=vacant
+sign skip overture:taxonomy=atm|park|place_of_worship|structure_and_geography
+sign match food   amenity=restaurant|fast_food|cafe|bar|pub|ice_cream|biergarten|food_court
+sign match food   overture:taxonomy=food_and_drink
+sign match health amenity=clinic|doctors|dentist|pharmacy|hospital
+sign match health healthcare=*
+sign match health overture:taxonomy=health_care
+sign match civic  amenity=townhall|fire_station|police|library|post_office|courthouse|community_centre|theatre|cinema
+sign match civic  overture:taxonomy=community_and_government|education|arts_and_entertainment
+sign match shop   shop=*
+sign match shop   overture:taxonomy=shopping
+sign match office office=*
+sign match office overture:taxonomy=services_and_business|financial_service|professional_service
+sign rule max=500 per_tile=24 board=3.2 big=12 big_area=1200 big_classes=retail,commercial,industrial,hospital main_roads=trunk,primary,secondary,tertiary downtown=commercial,retail projecting=0.35 min_confidence=0.6
+
+# --- lived-in kit (saearth.generate.kit_style, saearth.generate.kit; docs/spikes/33) ---
+# The regional choices; the models and universal defaults are in data/kit/stock-kit.txt.
+# (These are the north-eastern US choices for now; overhead lines on poles are rarer
+# in a European town: to tune with BL-7.)
+# A US small town: overhead distribution lines on wooden poles along one side of built-up
+# streets (span about 30 m where houses are close, 60 m where they thin out), a dumpster
+# behind every commercial building with bags beside every second one, yard clutter at
+# industrial buildings, a few bales at barns (3: farmland types many more barns now,
+# docs/spikes/57); a wood fence round the back yard of 12 % of houses.
+kit poles span=30 open_span=60 side=one
+kit bins share=1.0 bags=0.5
+kit clutter per_m2=400 max=6 containers=4000 back_lot=0.3
+kit farm bales=3
+kit lots share=0.12
+
+# --- road signs ---------------------------------------------------------------------
+# None: the neutral default (data/presets/road-signs.txt) is already the European
+# practice (give way as the fallback control, a red-ringed round speed sign in km/h,
+# blue one-way and dead-end boards, street names on the wall).

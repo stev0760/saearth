@@ -438,12 +438,19 @@ update a tracker row whenever its work lands.
 
 Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 
-- [ ] BL-1 country and region lookup
+- [ ] BL-1 country and region lookup (owner, 2026-12-02: from Overture's division
+      areas, option a). Built 2026-12-02: the map-data source "Country and region"
+      (`fetch/country.py`, the same request as the Overture store's division areas),
+      the build log line `country: ...` and the manifest's `country`. Read from real
+      data: Lock Haven US, US-PA; Astoria US, US-OR (on the border river); Cochem DE,
+      DE-RP (43 to 81 MB read, 6 to 27 MB stored). Still to see: the log line in full
+      builds of the test towns, and Lock Haven byte for byte unchanged.
 - [ ] BL-2 locale table and preset choice
 - [ ] BL-3 biome and locale in the app
-- [ ] BL-4 left-hand notice: with the driving-side setting (BL-9e) the notice becomes
-      "this place drives on the left; set Driving side to Left". Still needs BL-1 (the
-      country); until then the setting's default stays right everywhere.
+- [ ] BL-4 left-hand notice: built 2026-12-02. The build check shows "Driving side" (a
+      warning, not required) when the country drives on the left
+      (`data/locales/locales.txt`, `traffic left`) and the map's setting is right; the
+      default stays right. To see in the app on Cork once its country is downloaded.
 - [x] BL-5 stock region palette survey: `docs/research/stock-region-palettes.md`
       (2026-12-01; read from the catalog, no texture viewed yet: each candidate look
       needs a contact sheet before a preset uses it)
@@ -497,8 +504,8 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - [ ] BL-16 light per biome
 - [ ] BL-17 garage and bay looks per locale
 - [ ] BL-18 snow study, then a winter switch
-- Owner's call: whether BL-6 (Pacific Northwest) goes before BL-7 (the agreed first,
-  the European town).
+- Decided (owner, 2026-12-02): the agreed order stands, BL-7 (the European town) before
+  BL-6 (Pacific Northwest).
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 
@@ -551,11 +558,8 @@ The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:
   outside version control in `local/`: delete it or keep it. It must never be pushed.
 - Whether small changes that do not move the script should keep the saves (queue below).
 - The elevation data's licence note, before a public release.
-- Biomes and locales: whether the Pacific Northwest preset (BL-6) comes before the
-  European town (BL-7), which the agreed order put first.
-- Biomes and locales, BL-1: where the country and region codes come from (Overture's
-  division areas, about 65 MB more per map; their points, wrong near borders; or a
-  bundled boundary table). Measured options in `docs/research/biomes-and-locales.md`.
+- Biomes and locales: BL-7 before BL-6, and BL-1 from Overture's division areas.
+  Decided by the owner 2026-12-02.
 
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 

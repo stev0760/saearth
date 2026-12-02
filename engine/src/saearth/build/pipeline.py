@@ -101,6 +101,7 @@ from saearth.build.terrain import (
 )
 from saearth.catalog.index import Catalog
 from saearth.edits import Edit
+from saearth.fetch.country import SOURCE as COUNTRY_SOURCE
 from saearth.generate import _flatten as gflatten
 from saearth.generate import airfield as gair
 from saearth.generate import analysis, nightlook, pathnodes, plantbudget
@@ -120,6 +121,7 @@ from saearth.generate.building_losses import detect_building_losses as building_
 from saearth.generate.gradesep import SeparationPlan, plan_grade_separations
 from saearth.generate.heightgrid import datum_offset, sample_heights
 from saearth.generate.house_garages import REAL_KINDS as REAL_GARAGE_KINDS
+from saearth.generate.locales import load_locales
 from saearth.generate.road_edits import (
     BUILDINGS_LAYER,
     apply_road_edits,
@@ -189,6 +191,9 @@ class BuildResult:
     the build's manifest."""
     building_preset: dict[str, str] = field(default_factory=dict)
     """The building preset the build used and what chose it (the manifest records it)."""
+    country: dict[str, str] = field(default_factory=dict)
+    """The country and region of the map's centre (``fetch.country``), empty when its
+    data was fetched before the country was a source (the manifest records it)."""
     resumed: bool = False
     """The world came from the map's stored stage results; only the stages from the
     shops on ran."""
@@ -357,6 +362,17 @@ def _world(
     log.note(
         f"driving side: {opts.driving_side} ({'the map setting' if side_set else 'the default'})"
     )
+    # The country and region (task BL-1): information only for now.
+    place = cached.country_data(Path(library) / "cache", frame, extent, *recipe.center)
+    if place is None:
+        log.note("country: not downloaded for this map (download its data again to read it)")
+    else:
+        log.note(f"country: {place.describe()} ({COUNTRY_SOURCE})")
+        if opts.right_hand and load_locales().drives_left(place.country):
+            log.note(
+                f"country: traffic in {place.country} drives on the left, but this map's "
+                "driving side is right"
+            )
     farm_layout = farm_layer = farm_features = None
     sites = None
     air_surface = None
@@ -2701,6 +2717,7 @@ def _finish(  # type: ignore[no-untyped-def]
     pool_findings=None,
     preset_name=None,
     preset_why=None,
+    place=None,
     prop_features=None,
     prop_note=None,
     prop_plan=None,
@@ -3648,6 +3665,7 @@ def _finish(  # type: ignore[no-untyped-def]
         layers=layers,
         requires=requires,
         building_preset={"name": preset_name, "chosen_by": preset_why},
+        country=place.to_json() if place is not None else {},
     )
 
 

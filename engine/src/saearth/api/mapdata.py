@@ -299,13 +299,13 @@ def fetch_map_data(
     """Download the data a map needs into the library's cache (with progress):
     elevation (also for the scenic ring), satellite land cover, roads, water, buildings,
     land use, shops and services, car parks and airfields, railways and stations, flood
-    banks, districts. A new map reads its roads, rail, water, land use and place names
-    from the Overture files and asks the public OpenStreetMap service once for the rest;
-    a map first downloaded from that service keeps it (the source is pinned in the
-    recipe, setting map_data). Everything a build reads comes from here. Sources already
-    cached are skipped. A failed source does not stop the others; each result says why it
-    failed and whether trying again can work. only: a subset of source ids, for a
-    retry."""
+    banks, districts, and the country and region (Overture's division areas). A new map
+    reads its roads, rail, water, land use and place names from the Overture files and
+    asks the public OpenStreetMap service once for the rest; a map first downloaded from
+    that service keeps it (the source is pinned in the recipe, setting map_data).
+    Everything a build reads comes from here. Sources already cached are skipped. A
+    failed source does not stop the others; each result says why it failed and whether
+    trying again can work. only: a subset of source ids, for a retry."""
     entry = ctx.library.open_map(map_id)
     if only is not None:
         unknown = sorted(set(only) - set(mapdata.ALL_SOURCE_IDS))

@@ -1,0 +1,17 @@
+# Locales: what the country decides for a map (docs/research/biomes-and-locales.md,
+# tasks BL-1 to BL-4). Countries are ISO 3166-1 alpha-2 codes, as Overture's division
+# areas give them (saearth.fetch.country). Codes and plain words only.
+#
+# Lines (key=value pairs; "#" starts a comment):
+#
+#   traffic left countries=<codes, comma separated>
+#       The countries and territories where traffic drives on the left. A map there
+#       whose driving side is set to right gets a notice before its build (BL-4); the
+#       map setting stays the user's ("driving_side", default right).
+#
+# The locale lines (building preset, signs and speed units by country) come with task
+# BL-2.
+
+# Europe; Asia; Africa; Oceania; the Americas and the Atlantic (general reference list,
+# 2026-12-02).
+traffic left countries=GB,IE,IM,GG,JE,MT,CY,IN,PK,BD,LK,NP,BT,MV,JP,TH,MY,SG,BN,ID,TL,HK,MO,KE,UG,TZ,ZA,ZW,ZM,MW,MZ,BW,NA,LS,SZ,MU,SC,SH,IO,AU,NZ,PG,SB,FJ,TO,WS,KI,TV,NR,CK,NU,TK,PN,NF,CX,CC,JM,TT,BB,BS,BM,GD,LC,VC,KN,AG,DM,MS,AI,VG,VI,KY,TC,GY,SR,FK

@@ -24,6 +24,7 @@ from typing import Any
 from saearth.fetch import (
     banks,
     buildings,
+    country,
     dem,
     kit,
     landcover,
@@ -141,6 +142,34 @@ def sea_data(cache: Path, frame: LocalFrame, extent: Extent, ring_km: float) -> 
     except Exception:
         return None
     return sea.sea_rings(found.rows, frame)
+
+
+def country_data(
+    cache: Path, frame: LocalFrame, extent: Extent, lat: float, lon: float
+) -> country.Country | None:
+    """The country and region of the map's centre (``country.Country``), or None for a
+    map whose data was fetched before the country was a source (task BL-1)."""
+    try:
+        found = _record(
+            "country",
+            country.fetch_divisions(
+                cache, *country.country_bbox(frame, extent), get=OFFLINE.get, offline=True
+            ),
+        )
+    except Exception:
+        return None
+    return country.locate(found.data.rows, lat, lon)
+
+
+def known_country(
+    cache: Path, frame: LocalFrame, extent: Extent, lat: float, lon: float
+) -> country.Country | None:
+    """``country_data`` for the build check: the answer is kept per cached file, so a
+    repeated check reads only the cache's manifest. Records no read."""
+    try:
+        return country.country_of(cache, frame, extent, lat, lon)
+    except Exception:
+        return None
 
 
 def prop_data(cache: Path, frame: LocalFrame, extent: Extent) -> Any:

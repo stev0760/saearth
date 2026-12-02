@@ -136,6 +136,7 @@ def make_manifest(
     files: Mapping[str, list[Any]],
     requires: Mapping[str, Any] | None = None,
     building_preset: Mapping[str, str] | None = None,
+    country: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     out = {
         "format": FORMAT,
@@ -158,6 +159,9 @@ def make_manifest(
         # The preset the build used and what chose it (the options may leave it to the
         # biome, docs/spikes/65).
         out["building_preset"] = dict(sorted(building_preset.items()))
+    if country:
+        # The country and region of the map's centre (task BL-1).
+        out["country"] = dict(sorted(country.items()))
     return out
 
 

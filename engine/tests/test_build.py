@@ -435,6 +435,29 @@ def test_build_map_refuses_with_reasons(ctx: EngineContext, library: Library) ->
     assert "Map data" in caught.value.why
 
 
+def test_check_says_when_the_country_drives_on_the_left(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from saearth.fetch.country import Country
+
+    found: dict[str, Country | None] = {"answer": Country("IE", "IE-M", "Cork")}
+    monkeypatch.setattr(cached, "known_country", lambda *a, **k: found["answer"])
+    entry = _map(library)
+
+    def notice(e: Any) -> list[dict[str, Any]]:
+        items = runner.check(library, library.open_map(e.map_id), None)["items"]
+        return [i for i in items if i["id"] == "driving_side"]
+
+    shown = notice(entry)
+    assert len(shown) == 1 and "(IE)" in shown[0]["summary"] and not shown[0]["required"]
+    left = _map(library, name="Leftville", settings={"driving_side": "left"})
+    assert notice(left) == []
+    found["answer"] = Country("US", "US-PA", "Lock Haven")
+    assert notice(entry) == []
+    found["answer"] = None  # not downloaded: nothing to say
+    assert notice(entry) == []
+
+
 def test_set_build_switches(ctx: EngineContext, library: Library) -> None:
     entry = _map(library)
     out = REGISTRY.call(

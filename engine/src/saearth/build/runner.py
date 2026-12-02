@@ -46,6 +46,7 @@ from saearth.build.progress import Progress
 from saearth.edits import EditLog
 from saearth.fetch import mapdata
 from saearth.fetch.overture_buildings import DEFAULT_RELEASE
+from saearth.generate.locales import load_locales
 from saearth.library import Library, MapEntry
 from saearth.model import coords
 from saearth.setup.workcopy import free_bytes
@@ -87,7 +88,7 @@ def needed_sources(opts: BuildOptions) -> list[tuple[str, bool]]:
     """(data source id, blocking): the sources a build with these options reads. A
     missing non-blocking source has a fallback the build notes (no stations, no
     Overture places)."""
-    need: list[tuple[str, bool]] = [("elevation", True)]
+    need: list[tuple[str, bool]] = [("elevation", True), ("country", False)]
     if opts.ring_km > 0:
         need.append(("ring_elevation", True))
         if opts.far_land and opts.far_forest and opts.tree_lods:
@@ -225,9 +226,32 @@ def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, 
                 "Optional map data",
                 "warning",
                 "Not downloaded: " + ", ".join(labels[s] for s in missing_optional) + ".",
-                "The map can be built without it (no railway stations, fewer shop names); "
-                "downloading it gives a fuller map.",
+                "The map can be built without it (no railway stations, fewer shop names, "
+                "no country); downloading it gives a fuller map.",
                 action=fetch | {"only": missing_optional},
+                required=False,
+            )
+        )
+    # The side traffic drives on, against the country's (tasks BL-1, BL-4).
+    place = cached.known_country(
+        library.cache_dir,
+        coords.LocalFrame(lat, lon),
+        (-coords.CORE_HALF_M, coords.CORE_HALF_M),
+        lat,
+        lon,
+    )
+    if place is not None and opts.right_hand and load_locales().drives_left(place.country):
+        items.append(
+            _item(
+                "driving_side",
+                "Driving side",
+                "warning",
+                f"Traffic in this country ({place.country}) drives on the left; this map's "
+                "traffic will drive on the right.",
+                'To drive on the left, set "Traffic drives on the" to Left under "Settings '
+                'for the next build". Traffic on the left needs about twice the traffic '
+                "path points, so a dense town may not fit; the build then stops near its end "
+                "and says so.",
                 required=False,
             )
         )
@@ -450,6 +474,7 @@ def _build(
         files=files,
         requires=result.requires,
         building_preset=result.building_preset,
+        country=result.country,
     )
     # Swap in the new folder: the old one is moved aside first and removed last.
     old = entry.build_dir / (OUT_DIR + ".old")

@@ -326,6 +326,10 @@ box meets the box comes along: the outlines of the United States (3 MB), Canada
 Driving side needs no download either way: a short list of left-hand countries in
 `data/locales/locales.txt`. Suggestion: (a) now, (c) when a release needs it smaller.
 
+**Decided (owner, 2026-12-02): (a), Overture's division areas.** Also decided the same
+day: the agreed order stands, the European town (BL-7) before the Pacific Northwest
+(BL-6).
+
 Suggested order: BL-1, BL-2, BL-5 (done), then BL-6, since Astoria is the active test
 town and the owner asked for it; the agreed order (decision 4) put the European town
 first, so whether BL-6 goes before BL-7 is the owner's call. BL-9 and BL-11 can run

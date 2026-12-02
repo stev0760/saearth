@@ -48,6 +48,7 @@ from saearth.fetch import (
     USER_AGENT,
     banks,
     buildings,
+    country,
     dem,
     is_certificate_error,
     kit,
@@ -94,6 +95,9 @@ OVERTURE_URL = "https://docs.overturemaps.org/attribution/"
 SEA_MB_25KM = 20.0
 """What the sea's request stores for a 25 km scenic ring (measured on Astoria: every
 water row of the ring's box, of which the map keeps the ocean)."""
+COUNTRY_MB = 65.0
+"""What the country source reads for a US map (Astoria, 2026-12-01: 64.6 MB read, 19 MB
+stored), mostly the outlines of the large countries whose boxes meet the map's."""
 WIDE_ELEVATION_HALF_M = 4100.0
 """The elevation source covers the box out to this (metres from the centre): the railway
 planner follows lines a little past the map edge."""
@@ -305,6 +309,18 @@ SOURCES: tuple[Source, ...] = (
         0.5,
     ),
     Source(
+        "country",
+        "Country and region",
+        "Which country and region the map lies in (their outlines), for the side traffic "
+        "drives on and, later, the look of its buildings and signs.",
+        "Overture Maps Foundation divisions release, read by box from its public files",
+        OVERTURE_URL,
+        OSM_LICENCE,
+        "© OpenStreetMap contributors, Overture Maps Foundation",
+        False,
+        COUNTRY_MB,
+    ),
+    Source(
         "districts",
         "Districts and place names",
         "Neighbourhood and town names and their boundaries, for the map's zones.",
@@ -369,9 +385,10 @@ OVERTURE_GAPS = (
     "tracks and old lines, and small things such as masts, picnic tables and advertising"
 )
 """What a map whose data comes from Overture still asks of the public Overpass service."""
-OVERTURE_PAD_M = 500.0
+OVERTURE_PAD_M = country.PAD_M
 """The Overture rows are read once for a box this far past the core: it holds every
-stage's own box (the place names' is the widest)."""
+stage's own box (the place names' is the widest). The country source reads the same
+division-area request, so one cached answer serves both."""
 OVERTURE_PROVIDER = (
     "OpenStreetMap, read from the Overture Maps Foundation release files "
     "(details from OpenStreetMap through Overpass)"
@@ -574,6 +591,14 @@ def _run(
             get=net.get,
             offline=offline,
         )
+    elif source_id == "country":
+        country.fetch_divisions(
+            cache_dir,
+            *country.country_bbox(frame, extent),
+            release=release,
+            get=net.get,
+            offline=offline,
+        )
     elif source_id == "buildings":
         overture_buildings.fetch_overture_buildings(
             cache_dir, *buildings.buildings_bbox(frame, extent), release=release, get=net.get
@@ -648,6 +673,9 @@ def is_cached(
     *,
     ring_km: float = 0.0,
 ) -> bool:
+    if source_id == "country":
+        # The manifest says it; reading the rows (tens of MB) is not needed.
+        return country.cached_digest(cache_dir, frame, extent, release) is not None
     try:
         _run(source_id, cache_dir, frame, extent, OFFLINE, release, ring_km)
     except Exception:  # any failure offline means: not (fully) cached
@@ -668,6 +696,8 @@ def _estimate(
     if source.id == "sea":
         reach = ring_km if ring_km > 0 else (extent[1] - extent[0]) / 2000.0
         return source.estimate_mb * (reach / 25.0) ** 2
+    if source.id == "country":
+        return source.estimate_mb  # the outlines of the country, not the map's area
     if source.id == "ring_land_cover":
         # The estimate is for a 20 km ring (a 40 km box), rural land.
         return source.estimate_mb * (ring_km / 20.0) ** 2 if ring_km > 0 else 0.0

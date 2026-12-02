@@ -142,6 +142,8 @@ COLUMNS: dict[str, tuple[str, ...]] = {
         "admin_level",
         "names",
         "division_id",
+        "country",
+        "region",
         "sources",
         "geometry",
         "bbox",
@@ -239,6 +241,29 @@ def fetch_overture(
         read if isinstance(read, int) else 0,
         count if isinstance(count, int) else 0,
     )
+
+
+def cached_answer(
+    cache_dir: Path,
+    kind: str,
+    south: float,
+    west: float,
+    north: float,
+    east: float,
+    *,
+    release: str = DEFAULT_RELEASE,
+) -> tuple[Path, str] | None:
+    """(file, sha256) of the cached rows of one request, read from the manifest only
+    (the rows are not decoded), or None when they are not cached. ``release`` must be a
+    concrete release id."""
+    root = cache_dir / "overture" / kind.replace("/", "-")
+    entries: dict[str, dict[str, object]] = _load_manifest(root / "manifest.json", kind)["requests"]  # type: ignore[assignment]
+    text = request_text(release, kind, south, west, north, east)
+    entry = entries.get(hashlib.sha256(text.encode("utf-8")).hexdigest())
+    if entry is None or not _valid(root / "objects", entry):
+        return None
+    digest = str(entry["sha256"])
+    return root / "objects" / f"{digest}.json", digest
 
 
 def _candidate_files(

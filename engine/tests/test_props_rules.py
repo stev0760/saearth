@@ -3,6 +3,7 @@ lamps, street trees, commercial streets, parks, forest, and the keep-out tests."
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 import random
@@ -286,6 +287,27 @@ def test_signals_one_per_approach_on_the_right_facing_the_traffic() -> None:
         assert p.category == "traffic_light" and p.rule == "signals"
 
 
+def test_left_hand_signals_stand_on_the_left_still_facing_the_traffic() -> None:
+    feats = features([PropPoint("osm:node/9", "traffic_signals", 2.0, 1.0, ())])
+    rules = dataclasses.replace(only("signals"), right_hand=False)
+    plan = decide(feats, crossroads(), rules=rules)
+    right = decide(feats, crossroads(), rules=only("signals"))
+    lights = {p.id.rsplit("/", 1)[1]: p for p in plan.placements}
+    right_lights = {p.id.rsplit("/", 1)[1]: p for p in right.placements}
+    assert set(lights) == {"w", "e", "s", "n"}
+    for name, (dx, dy) in {"w": (1, 0), "e": (-1, 0), "s": (0, 1), "n": (0, -1)}.items():
+        p = lights[name]
+        assert p.x * dx + p.y * dy < -4.0
+        # On the left of traffic travelling (dx, dy).
+        assert p.x * dy - p.y * dx == pytest.approx(-(4.0 + gp.SIGNAL_KERB_M))
+        # The same heading as on the right (heads face the arriving cars), so the same
+        # phase; the arm would reach away from the road, so the short-arm model.
+        assert p.heading == pytest.approx(right_lights[name].heading)
+        assert unit(p.heading, "y") == pytest.approx((dx, dy), abs=1e-6)
+        assert p.model == "signal" and p.category == "traffic_light"
+    assert plan.signal_phases == right.signal_phases
+
+
 def test_signal_phases_alternate_and_match_the_light_models() -> None:
     feats = features([PropPoint("osm:node/9", "traffic_signals", 2.0, 1.0, ())])
     plan = decide(feats, crossroads(), rules=only("signals"))
@@ -342,6 +364,15 @@ def test_stop_sign_on_the_minor_approach() -> None:
     sign = plan.placements[0]
     assert sign.x == pytest.approx(3.0 + gp.STOP_KERB_M)
     assert sign.y == pytest.approx(-(7.5 / 2 + gp.SIGNAL_BACK_M))
+    assert unit(sign.heading, "y") == pytest.approx((0.0, 1.0), abs=1e-6)
+
+
+def test_left_hand_stop_sign_on_the_left_facing_the_traffic() -> None:
+    rules = dataclasses.replace(only("stop_signs"), right_hand=False)
+    plan = decide(features(), t_junction(), rules=rules, stop=True)
+    assert len(plan.placements) == 1
+    sign = plan.placements[0]
+    assert sign.x == pytest.approx(-(3.0 + gp.STOP_KERB_M))
     assert unit(sign.heading, "y") == pytest.approx((0.0, 1.0), abs=1e-6)
 
 

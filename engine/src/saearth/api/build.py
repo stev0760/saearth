@@ -30,7 +30,7 @@ from saearth.api.registry import (
 from saearth.api.setup import get_setup_status
 from saearth.build import runner
 from saearth.build.cached import MissingInput
-from saearth.build.options import APP_SWITCHES, FOREST_CHOICES
+from saearth.build.options import APP_SWITCHES, DRIVING_SIDES, FOREST_CHOICES
 from saearth.library import MapEntry, Recipe
 from saearth.library.recipe import MAX_RING_KM
 from saearth.settings import resolve
@@ -265,6 +265,7 @@ def set_build_switches(
     parked_vehicles: bool | None = None,
     trains: bool | None = None,
     name_signs: bool | None = None,
+    driving_side: str | None = None,
     ring_km: float | None = None,
     land_cover: bool | None = None,
     farmland: bool | None = None,
@@ -275,7 +276,10 @@ def set_build_switches(
     """Set the map's build switches (kept in its recipe; they take effect at the next
     build): forest (dense, normal, sparse or off: trees in mapped woods), shops (shop
     doors and garages), pickups (pickups, collectibles, stunt jumps, hidden vehicles),
-    parked_vehicles, trains, name_signs (name boards from the map data), ring_km (the
+    parked_vehicles, trains, name_signs (name boards from the map data), driving_side
+    ("right" or "left": the side traffic drives on, for the whole map; on the left the
+    traffic paths take about twice the game's path points, so a dense map may be refused
+    at the end of its build), ring_km (the
     scenic ring's reach, 0 to 30), land_cover (woods from satellite land cover where the
     map data has none), farmland (fields, fences and hedges by rule), power_lines
     (pylons on the mapped power lines and wires between the poles), side_jobs (comma
@@ -291,6 +295,8 @@ def set_build_switches(
         raise EngineError(INVALID_INPUT, f"forest must be one of {list(FOREST_CHOICES)}")
     if ring_km is not None and not 0 <= ring_km <= MAX_RING_KM:
         raise EngineError(INVALID_INPUT, f"ring_km must be 0 to {MAX_RING_KM:g}")
+    if driving_side is not None and driving_side not in DRIVING_SIDES:
+        raise EngineError(INVALID_INPUT, f"driving_side must be one of {list(DRIVING_SIDES)}")
     values = {
         "forest": forest,
         "shops": shops,
@@ -298,6 +304,7 @@ def set_build_switches(
         "parked_vehicles": parked_vehicles,
         "trains": trains,
         "name_signs": name_signs,
+        "driving_side": driving_side,
         "land_cover": land_cover,
         "farmland": farmland,
         "power_lines": power_lines,
@@ -536,6 +543,7 @@ STAGE_SWITCHES = {
     "zones": "Parked vehicles",
     "forest": "Forest in mapped woods (set it to Off)",
     "shops": "Shops and garages, or Pickups and collectibles",
+    "paths": "Driving side (set it to Right, if the map drives on the left)",
 }
 """Build stages whose work an app switch can turn off (``APP_SWITCHES``), by the
 switch's name in the app; a failure there may be got around with it."""

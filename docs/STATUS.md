@@ -231,7 +231,8 @@ junctions, and motorway exit boards whose text the game draws with its own sign 
 gym, bar, car dealer) show their real name; every matched shop keeps a front and sign
 without a door (49 more); buildings behind their car park get a sign front, which fixes
 the blank shopping centre (its pick building had no street front and blanked every
-tenant's board). Driving side is now a preset key read only by the sign stage.
+tenant's board). The driving side is the map's one setting (`driving_side`, PLAN BL-9e);
+the sign stage takes it from there, not from a preset.
 
 ## What exists in the repo
 
@@ -680,9 +681,11 @@ the app with defaults; Cork last.
   not only for Cork. A suitability report should warn about them before a build. See
   `research/road-width-and-markings.md`.
 - Left-hand traffic works from the path files alone (spike 82, in game on Lock Haven
-  and Cork), behind the research switch `left_hand_traffic`. Cork fits the game's navi
-  limit only just (paths compiled from the right-hand build's world); street furniture
-  still stands on the right (PLAN BL-9a to BL-9c).
+  and Cork). Since 2026-12-02 it is the map setting `driving_side` (app: build settings,
+  "Traffic drives on the"), which also moves signs, signals, street furniture, kerbside
+  parking and bridge lamps to the left. Cork fits the game's navi limit only just; a
+  denser town is refused at the paths stage with a plain message. Left-hand road
+  markings and the plugin route are still open (PLAN BL-9a, BL-9b).
 - A dense big-city district as a stress test of object, path and draw-distance limits.
 
 ## Notes from the owner (2026-11-25)
@@ -840,7 +843,8 @@ All agreed by the owner in one pass (numbers as put to them):
 13. Speed-limit signs wait for the stock sign search (`docs/research/stock-road-signs.md`).
 14. Street-name post cap raised to about 300.
 15. Game-drawn exit signs keep the stock navy board.
-16. Driving side becomes one map-wide setting when a left-hand test place comes.
+16. Driving side becomes one map-wide setting when a left-hand test place comes. Done
+    2026-12-02 with Cork as the place (`driving_side`, PLAN BL-9e).
 17. Deleting single kit objects from the app or MCP comes with the area editor.
 18. The climate grid (decision 0012): licence reviewed and the decision accepted by the owner on 2026-11-27.
 19. Lock Haven's weather mix is judged in play.

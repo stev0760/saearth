@@ -441,7 +441,9 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - [ ] BL-1 country and region lookup
 - [ ] BL-2 locale table and preset choice
 - [ ] BL-3 biome and locale in the app
-- [ ] BL-4 left-hand notice
+- [ ] BL-4 left-hand notice: with the driving-side setting (BL-9e) the notice becomes
+      "this place drives on the left; set Driving side to Left". Still needs BL-1 (the
+      country); until then the setting's default stays right everywhere.
 - [x] BL-5 stock region palette survey: `docs/research/stock-region-palettes.md`
       (2026-12-01; read from the catalog, no texture viewed yet: each candidate look
       needs a contact sheet before a preset uses it)
@@ -457,14 +459,32 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       1,024; compiled from the right-hand build's world, no end-to-end left-hand Cork
       build yet); a denser left-hand centre would need harder thinning or be refused
       (inferred).
-- [ ] BL-9a street furniture, signals and parked cars on the left with the switch (each
-      has a `right_hand` rule nothing sets yet), and left-hand road markings
+- [ ] BL-9a street furniture, signals and parked cars on the left: wired to the setting
+      with BL-9e (signals keep the heading that faces the arriving cars, so on the left
+      kerb they take the short-arm model); to be seen in game. Left-hand road markings
+      still to do.
 - [ ] BL-9d left-hand junctions where split roads meet one-way roads: traffic crosses
       the junction's own node (cars off the road near Cork's junction c2, and few cars
       reached it; spike 82)
-- Owner's call (BL-9b): the plugin route for left-hand traffic (find and patch the lane
-  offset in the exe; untried, the lane code is not reversed), needed for left-hand
-  cities denser than Cork.
+- [ ] BL-9b the plugin route for left-hand traffic (owner, 2026-12-02: worth researching,
+      later). The plugin would flip the side of each path line the game puts its lanes
+      on, so the path files stay ordinary two-way roads: no doubled navi nodes, no
+      thinning, no split junctions; the lights need nothing (a car stops by its link's
+      phase, a pole shows its phase by its heading; read in gta-reversed). The functions
+      that place cars in lanes (`CCarCtrl::GenerateOneRandomCar`, `PickNextNodeRandomly`,
+      `UpdateCarOnRails`, `SteerAICarWithPhysicsFollowPath`, `JoinCarWithRoadSystem`) are
+      still unreversed there, and the lane formula (`CCarPathLink::OneWayLaneOffset`) is
+      inline, so its uses are found in the machine code. Steps: set up Ghidra on a copy of
+      the 1.0 US exe (never the install's own); count the places that put a car in a lane;
+      flip the main one on Lock Haven and see whether traffic moves over; then decide: if
+      the places are few, the plugin replaces the path-file route behind the same setting;
+      if they are scattered, the path files stay.
+- [x] BL-9e driving side as one map-wide setting (owner's decision 16, 2026-11-27; built
+      2026-12-02): recipe setting `driving_side` ("right" or "left", default right), in
+      the app's build settings, `set_build_switches` and `engine switches
+      --driving-side`. It drives the carriageway split, the path files (the BL-9 route),
+      the road-sign posts, street furniture, kerbside parking and bridge lamps; a map too
+      dense for left-hand paths is refused with a plain message at the paths stage.
 - Owner's call (BL-9c): joining plain pass-through nodes for every map (right-hand Cork's
   busiest path file 668 to 488 navi nodes); changes every map's paths, so it needs a
   right-hand test in game and a generator step.

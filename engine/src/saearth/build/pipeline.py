@@ -353,6 +353,10 @@ def _world(
     preset_name, preset_why = farmglue.preset_for(opts, biome)
     opts = opts.model_copy(update={"building_preset": preset_name})
     log.note(f"building preset: {preset_name} ({preset_why})")
+    side_set = "driving_side" in (recipe.settings or {})
+    log.note(
+        f"driving side: {opts.driving_side} ({'the map setting' if side_set else 'the default'})"
+    )
     farm_layout = farm_layer = farm_features = None
     sites = None
     air_surface = None
@@ -408,7 +412,7 @@ def _world(
         edited = apply_road_edits(build_graph(raw, frame, extent).graph, map_edits)
         edit_orphans = edited.orphans
         graph_before_clean = edited.graph
-        road_graph = clean_graph(edited.graph, right_hand=not opts.left_hand_traffic).graph
+        road_graph = clean_graph(edited.graph, right_hand=opts.right_hand).graph
         road_extra = [f"{len(edited.applied)} hand edits applied, {len(edit_orphans)} not"]
         if not opts.mapped_widths:
             # Stopgap until the plugin sets the lane spacing: roads at least as wide as
@@ -611,6 +615,7 @@ def _world(
                 rail_beds=[(b.id, b.points, b.width_m) for b in struct_beds if not b.bridge],
                 rail_portals=() if rail_build is None else rail_build.plan.portals,
                 guardrails=not opts.no_guardrails,
+                right_hand=opts.right_hand,
             )
             struct_input = (road_graph, graded, road_meshes)
             structures = gbridges.build_structures(*struct_input, **struct_kwargs)
@@ -1222,9 +1227,10 @@ def _world(
             + streetglue.keep_edges(scape)
             + forecourt_keep()
             + edge_keep,
-            rules=gprops.PropRules(forest_reach_m=forest.EDGE_REACH_M)
-            if opts.stands and opts.textures
-            else None,
+            rules=gprops.PropRules(
+                forest_reach_m=forest.EDGE_REACH_M if opts.stands and opts.textures else None,
+                right_hand=opts.right_hand,
+            ),
             region=gprops.REGIONS.get(biome.name, gprops.TEMPERATE),
         )
         # Single props removed by hand (layer props, docs/spikes/60).
@@ -1270,6 +1276,7 @@ def _world(
             + services.spray_obstacles(spray_placed)
             + streetglue.keep_obstacles(scape)
             + forecourt_obstacles(),
+            right_hand=opts.right_hand,
         )
     progress.stage("kit")
     kit_plan = kit_space = None
@@ -2595,11 +2602,22 @@ def _world(
             ),
             edge_path_notes,
         )
-        if opts.left_hand_traffic:
-            # Research (BL-9, docs/spikes/82): traffic on the left.
+        if not opts.right_hand:
+            # Traffic on the left (docs/spikes/82): each two-way road two one-way chains.
             paths_in, lht_split = pathnodes.left_hand_traffic(paths_in)
             edge_path_notes.append(f"left-hand traffic: {lht_split} two-way roads split")
-        compiled = pathnodes.compile_paths(paths_in)
+        try:
+            compiled = pathnodes.compile_paths(paths_in)
+        except pathnodes.PathLimitError as exc:
+            if opts.right_hand:
+                raise
+            raise pathnodes.PathLimitError(
+                exc.problems,
+                "This map is too dense for traffic on the left: driving on the left "
+                "needs about twice the game's traffic path points, and some of the "
+                "map's path files would hold more than the game allows. Set the "
+                "driving side to right and build again (docs/spikes/82)",
+            ) from exc
         pathnodes.write_path_files(compiled, nodes_dir)
         areas = compiled.areas
         path_note = (

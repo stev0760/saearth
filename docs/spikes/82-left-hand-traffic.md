@@ -274,3 +274,18 @@ Its costs and limits:
 
 Lock Haven's in-game numbers above were measured before the joining; Lock Haven was
 not run again with it.
+
+## Afterwards: the driving-side setting (2026-12-02)
+
+The research switch `left_hand_traffic` became the map setting `driving_side`
+("right" or "left"; owner's decision 16, PLAN BL-9e). The build takes the side from
+it for the carriageway split, these path files, the road-sign posts, street furniture,
+kerbside parking and bridge lamps; the road-sign preset no longer names a side. A map
+whose left-hand paths do not fit is refused at the paths stage with a plain message.
+
+Read from the code, not yet seen in game: a traffic light keeps the heading that
+faces the arriving cars on either side, because its lamps face one way and the game
+picks its phase from its heading. On the left kerb its arm would reach away from the
+road, so a light there takes the short-arm model (as the right-hand "other kerb"
+fallback of spike 12 already does); the right kerb is its second choice. Stop signs
+keep their facing the same way.

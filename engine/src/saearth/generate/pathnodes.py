@@ -213,11 +213,13 @@ class LimitProblem:
 
 
 class PathLimitError(ValueError):
-    """The graph cannot be written without exceeding a file limit."""
+    """The graph cannot be written without exceeding a file limit. ``why``: a plain
+    sentence put before the files' details."""
 
-    def __init__(self, problems: Sequence[LimitProblem]):
+    def __init__(self, problems: Sequence[LimitProblem], why: str = ""):
         self.problems = list(problems)
-        super().__init__("; ".join(str(p) for p in self.problems))
+        details = "; ".join(str(p) for p in self.problems)
+        super().__init__(f"{why}. {details}" if why else details)
 
 
 @dataclass(frozen=True)

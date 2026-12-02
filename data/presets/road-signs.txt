@@ -8,8 +8,9 @@
 # other face is a plain generated board. No real-world agency design, shield or logo.
 
 # --- traffic -----------------------------------------------------------------------
-# side: which side traffic drives on; signs stand on that side of each approach.
-roadsign traffic side=right
+# The side traffic drives on is the map's setting (recipe "driving_side"), not a preset
+# key: the build sets "roadsign traffic side" from it, and signs stand on that side of
+# each approach.
 
 # --- where a post stands ------------------------------------------------------------
 # setback: from the carriageway edge to the post (m); back: extra distance from the

@@ -873,6 +873,25 @@
           {#each FOREST as [value, label] (value)}<option {value}>{label}</option>{/each}
         </select>
       </label>
+      <label class="row">
+        <span>Traffic drives on the</span>
+        <select
+          value={switches.driving_side ?? "right"}
+          disabled={progress !== null || building}
+          onchange={(e) =>
+            setSwitch("driving_side", (e.currentTarget as HTMLSelectElement).value)}
+        >
+          <option value="right">Right</option>
+          <option value="left">Left</option>
+        </select>
+      </label>
+      {#if switches.driving_side === "left"}
+        <p class="sub">
+          Traffic, signs, signals and street furniture move to the left. Driving on the left
+          takes about twice the game's traffic path points, so a dense town may not fit: the
+          build then stops near its end and says so. Road markings stay as they are for now.
+        </p>
+      {/if}
       {#each TOGGLES as [key, label, hint] (key)}
         <label class="row check" title={hint}>
           <input

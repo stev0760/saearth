@@ -125,7 +125,18 @@ def test_from_recipe_plain_switches() -> None:
         "parked_vehicles",
         "trains",
         "name_signs",
+        "driving_side",
     }
+
+
+def test_driving_side_is_one_map_setting() -> None:
+    assert BuildOptions.from_recipe(20.0, {}).driving_side == "right"
+    assert BuildOptions.from_recipe(20.0, {}).right_hand
+    left = BuildOptions.from_recipe(20.0, {"driving_side": "left"})
+    assert left.driving_side == "left" and not left.right_hand
+    assert "driving_side" in MAP_SETTINGS
+    with pytest.raises(ValueError, match="driving_side"):
+        BuildOptions.from_recipe(20.0, {"driving_side": "middle"})
 
 
 def test_the_spike_script_parses_into_the_app_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -445,6 +456,14 @@ def test_set_build_switches(ctx: EngineContext, library: Library) -> None:
     assert out["switches"]["land_cover"] is False and out["switches"]["farmland"] is False
     opts = runner.options_for(library.open_map(entry.map_id))
     assert not opts.land_cover and not opts.farmland
+    # The driving side: right unless set, kept in the recipe, read by the builder.
+    assert found["driving_side"] == "right"
+    out = REGISTRY.call(ctx, "set_build_switches", {"map_id": entry.map_id, "driving_side": "left"})
+    assert out["switches"]["driving_side"] == "left"
+    assert library.open_map(entry.map_id).recipe.settings["driving_side"] == "left"
+    assert not runner.options_for(library.open_map(entry.map_id)).right_hand
+    with pytest.raises(EngineError):
+        REGISTRY.call(ctx, "set_build_switches", {"map_id": entry.map_id, "driving_side": "up"})
 
 
 # --------------------------------------------------------------------------------------

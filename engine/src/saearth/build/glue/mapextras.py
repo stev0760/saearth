@@ -214,9 +214,11 @@ def build_parking(
     building_set,
     water_bodies,
     extra_obstacles=(),
+    right_hand=True,
 ):
     """The parked-vehicle plan, with vehicle ids and sizes read from the install.
-    ``extra_obstacles`` are more (x, y, radius) circles to keep clear (railway beds)."""
+    ``extra_obstacles`` are more (x, y, radius) circles to keep clear (railway beds);
+    ``right_hand``: the driving side, for cars parked at the kerb."""
     ids = read_vehicle_ids(Path(install) / "data" / "vehicles.ide")
     problems = check_vehicle_table(ids)
     names = {m.name for ms in VEHICLE_KINDS.values() for m in ms if m.model_id >= 0}
@@ -236,6 +238,7 @@ def build_parking(
         obstacles=obstacles,
         available=ids,
         sizes=sizes,
+        rules=gpark.ParkingRules(right_hand=right_hand),
     )
     note = (
         f"parked: {len(plan.generators)} generators, by rule {dict(plan.after)}, before "

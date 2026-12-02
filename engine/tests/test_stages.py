@@ -74,6 +74,11 @@ def test_the_key_moves_with_the_world_inputs_only(tmp_path: Path) -> None:
     assert _key(opts3, world)["options"] != key["options"]
     garage = _inputs(tmp_path / "d", {"side_jobs": "taxi", "safe_houses": {"garages": False}}, [])
     assert _key(opts, garage)["recipe"] != key["recipe"]
+    # The driving side shapes the world (the traffic paths are in it): a full build.
+    left = _inputs(tmp_path / "e", {"side_jobs": "taxi", "driving_side": "left"}, [])
+    opts5 = BuildOptions.from_recipe(25.0, left.recipe.settings)
+    assert _key(opts5, left)["options"] != key["options"]
+    assert _key(opts5, left)["recipe"] != key["recipe"]
 
 
 def test_watching_opens_sees_reads_of_this_thread(tmp_path: Path) -> None:

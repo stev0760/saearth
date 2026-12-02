@@ -75,6 +75,9 @@ def _build_parser() -> argparse.ArgumentParser:
     switches.add_argument("--ring-km", type=float)
     for flag in ("shops", "pickups", "parked-vehicles", "trains", "name-signs"):
         switches.add_argument(f"--{flag}", action=argparse.BooleanOptionalAction, default=None)
+    switches.add_argument(
+        "--driving-side", choices=("right", "left"), help="the side traffic drives on"
+    )
     switches.set_defaults(
         handler=_call(
             "set_build_switches",
@@ -87,6 +90,7 @@ def _build_parser() -> argparse.ArgumentParser:
                 "parked_vehicles",
                 "trains",
                 "name_signs",
+                "driving_side",
             ),
         )
     )

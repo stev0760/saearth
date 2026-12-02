@@ -284,6 +284,7 @@ def switches(entry: MapEntry) -> dict[str, Any]:
         "parked_vehicles": s.get("parked_vehicles", True),
         "trains": s.get("trains", True),
         "name_signs": s.get("name_signs", True),
+        "driving_side": s.get("driving_side", "right"),
         "ring_km": entry.recipe.ring_km,
     }
 

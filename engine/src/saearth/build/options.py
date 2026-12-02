@@ -11,8 +11,7 @@ The options fall into three groups (docs/research/app-first-run.md, "build in th
   output, so it goes with a ``GENERATOR_VERSION`` bump.
 - **Spike-only** (``SPIKE_ONLY``): switches kept for comparisons in
   ``tools/spikes/realterrain.py`` (``--no-drape``, ``--mapped-widths`` and so on).
-  Recipes cannot set them, except ``left_hand_traffic``, which a test place's recipe
-  settings may switch on for the research (task BL-9).
+  Recipes cannot set them.
 
 Field names are the ``realterrain.py`` argparse names, so the spike script parses
 straight into this object. ``normalised`` applies the rules that tie options together
@@ -64,6 +63,7 @@ FOREST_SPACING_M: dict[str, float | None] = {"dense": 4.5, "normal": None, "spar
 """Mean tree spacing in mapped woods by the plain "forest" setting (None: the regional
 preset's own spacing)."""
 FOREST_CHOICES = ("dense", "normal", "sparse", "off")
+DRIVING_SIDES = ("right", "left")
 
 
 def standin_tiles() -> str:
@@ -190,12 +190,14 @@ class BuildOptions(BaseModel):
     """Direction and exit signs with stock road-sign text (2d effects)."""
     knock_over_signs: bool = True
     """Sign posts knock over like the stock sign poles (object.dat rows, docs/spikes/44)."""
+    driving_side: Literal["right", "left"] = "right"
+    """The side traffic drives on, for the whole map (owner's decision 16; PLAN BL-9e).
+    Left: every two-way road's paths become two one-way chains, each on the left of its
+    own direction (docs/spikes/82), and divided roads, road signs, street furniture,
+    kerbside parking and bridge lamps take the left side."""
 
     # Spike-only comparisons
     no_paths: bool = False
-    left_hand_traffic: bool = False
-    """Research (task BL-9, docs/spikes/82): traffic drives on the left. Every two-way
-    road's paths become two one-way chains, each on the left of its own direction."""
     mapped_widths: bool = False
     no_drape: bool = False
     road_section: Literal["level", "follow"] = "level"
@@ -236,6 +238,11 @@ class BuildOptions(BaseModel):
 
     def to_json(self) -> dict[str, Any]:
         return dict(sorted(self.model_dump(mode="json").items()))
+
+    @property
+    def right_hand(self) -> bool:
+        """Traffic drives on the right (``driving_side``)."""
+        return self.driving_side == "right"
 
     @classmethod
     def app_defaults(cls) -> BuildOptions:
@@ -284,7 +291,7 @@ class BuildOptions(BaseModel):
             "biome": name                    the biome (data/biomes); default by climate
             "building_preset": name          the building preset; default: the biome's
             "far_clip_m": number
-            "left_hand_traffic": true | false  research (BL-9): traffic on the left
+            "driving_side": "right" | "left" traffic drives on that side (default right)
 
         ``start_money``, ``weapon_tiers`` and ``streaming_memory_mb`` are read by the
         script and the plugin settings as before (``saearth.scm.settings``).
@@ -297,6 +304,9 @@ class BuildOptions(BaseModel):
         forest = s.get("forest", "normal")
         if forest not in FOREST_CHOICES:
             raise ValueError(f"forest must be one of {FOREST_CHOICES}, got {forest!r}")
+        side = s.get("driving_side", "right")
+        if side not in DRIVING_SIDES:
+            raise ValueError(f"driving_side must be one of {DRIVING_SIDES}, got {side!r}")
         shops = _flag(s, "shops", True)
         shop_list = base.shops
         if _flag(s, "untried_shops", False):
@@ -321,7 +331,7 @@ class BuildOptions(BaseModel):
             "power_lines": _flag(s, "power_lines", True),
             "side_jobs": _side_jobs(s),
             "building_preset": str(s.get("building_preset", "") or ""),
-            "left_hand_traffic": _flag(s, "left_hand_traffic", False),
+            "driving_side": side,
         }
         if not update["parked"]:
             update["airfield"] = True  # the airfield surface stays; only the vehicles go
@@ -359,6 +369,7 @@ MAP_SETTINGS = (
     "service_restarts",
     "no_business",
     "no_signs",
+    "driving_side",
 )
 TUNING = (
     "surfaces",
@@ -411,7 +422,6 @@ TUNING = (
 )
 SPIKE_ONLY = (
     "no_paths",
-    "left_hand_traffic",
     "mapped_widths",
     "no_drape",
     "road_section",
@@ -428,7 +438,15 @@ SPIKE_ONLY = (
     "sign_test_names",
 )
 
-APP_SWITCHES = ("forest", "shops", "pickups", "parked_vehicles", "trains", "name_signs")
+APP_SWITCHES = (
+    "forest",
+    "shops",
+    "pickups",
+    "parked_vehicles",
+    "trains",
+    "name_signs",
+    "driving_side",
+)
 """The recipe settings the app shows, in this order (``from_recipe``)."""
 
 

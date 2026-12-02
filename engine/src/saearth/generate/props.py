@@ -1072,30 +1072,39 @@ def _signal_options(
     """Positions to try for an approach's light, in order of preference, each group
     with the role (model) it needs and a name for the report:
 
-    1. ``near``: the usual side (right in right-hand traffic) at the stop line, then
-       further back;
-    2. ``other_kerb``: the opposite kerb of the approach at the same distances, with the
-       short-arm model (an arm would reach away from the road there);
-    3. ``far``: across the junction on the usual side, facing the approach, with the
+    1. ``near``: the usual side at the stop line, then further back;
+    2. ``other_kerb``: the opposite kerb of the approach at the same distances;
+    3. ``far``: across the junction on the right of the approach, facing it, with the
        long-arm model so the lamp still hangs over the lanes.
 
-    All keep the same heading, so the light shows the approach's phase."""
+    All keep the same heading, the one that faces the arriving cars, so the light shows
+    the approach's phase and its lamps face the right way. A light's arm reaches over
+    the lanes only from the right kerb; on the left kerb it would reach away from the
+    road, so a light there takes the short-arm model. In right-hand traffic the usual
+    side is the right kerb; in left-hand traffic it is the left kerb, and the right
+    kerb comes second."""
     nx, ny = j.xy[node]
     dx, dy, side, backs = _approach_spot(j, node, edge, SIGNAL_KERB_M)
-    rx, ry = (dy, -dx) if right_hand else (-dy, dx)
+    rx, ry = dy, -dx  # the right of the approach
     backs_all = backs + [backs[0] + b for b in SIGNAL_EXTRA_BACK_M]
     role = "traffic_light_wide" if wide else "traffic_light"
     Opt = tuple[float, float, float | None]
-    near: list[Opt] = [
+    right: list[Opt] = [
         (nx - dx * b + rx * side, ny - dy * b + ry * side, heading) for b in backs_all
     ]
-    other: list[Opt] = [
+    left: list[Opt] = [
         (nx - dx * b - rx * side, ny - dy * b - ry * side, heading) for b in backs_all
     ]
     far: list[Opt] = [(nx + dx * b + rx * side, ny + dy * b + ry * side, heading) for b in backs]
+    if right_hand:
+        return [
+            ("near", right, role),
+            ("other_kerb", left, "traffic_light"),
+            ("far", far, "traffic_light_wide"),
+        ]
     return [
-        ("near", near, role),
-        ("other_kerb", other, "traffic_light"),
+        ("near", left, "traffic_light"),
+        ("other_kerb", right, role),
         ("far", far, "traffic_light_wide"),
     ]
 
@@ -1168,7 +1177,9 @@ def _signals(
         assigned = gsignals.assign_phases([(sp[0], sp[1]) for sp in spots])
         for edge, (dx, dy, _, _), phase in zip(approaches, spots, assigned, strict=True):
             phases.append((node, edge.id, phase))
-            rx, ry = (dy, -dx) if rules.right_hand else (-dy, dx)
+            # The right of the approach on either driving side: the heading that faces
+            # the arriving cars (``_signal_options``).
+            rx, ry = dy, -dx
             # +y of a road_neg_x light runs along the approach; turn it into the
             # window of its phase if the approach direction is outside it
             forward = _deg(dx, dy)
@@ -1230,7 +1241,9 @@ def _stop_signs(
         nx, ny = j.xy[node]
         dx, dy, side, backs = _approach_spot(j, node, edge, STOP_KERB_M)
         rx, ry = (dy, -dx) if rules.right_hand else (-dy, dx)
-        heading = _deg(rx, ry)
+        # The face looks at the arriving cars on either driving side: the heading of a
+        # sign on the right kerb.
+        heading = _deg(dy, -dx)
         options: list[tuple[float, float, float | None]] = [
             (nx - dx * b + rx * side, ny - dy * b + ry * side, heading) for b in backs
         ]

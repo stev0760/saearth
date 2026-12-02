@@ -288,6 +288,8 @@ export interface BuildSwitches {
   parked_vehicles: boolean;
   trains: boolean;
   name_signs: boolean;
+  /** The side traffic drives on, for the whole map (missing: an older engine, right). */
+  driving_side?: "right" | "left";
   ring_km: number;
   /** Woods from satellite land cover where the map data has none. */
   land_cover?: boolean;

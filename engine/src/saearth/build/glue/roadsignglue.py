@@ -179,6 +179,9 @@ def plan(  # type: ignore[no-untyped-def]
     kinds["names"] = "yes" if opts.street_names else "no"
     kinds["text"] = "yes" if opts.sign_text else "no"
     sections["kinds"] = kinds
+    # The driving side is the map's one setting (BuildOptions.driving_side), never a
+    # preset's.
+    sections["traffic"] = {**sections.get("traffic", {}), "side": opts.driving_side}
     rules = RoadSignRules(rules.faces, sections, rules.abbreviations)
     note_extra = ""
     try:

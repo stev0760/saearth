@@ -691,6 +691,13 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
       on the station's front steps). The known issue of 2026-11-29 (respawn points on
       awkward outlines) covers it; a restart point should not stand on steps.
 - "Cork is a difficult layout" (owner).
+- [ ] PT-7 a safe house garage inside another house (owner, 2026-12-02, a playthrough
+      of Rural Test on 0.7.10 on another computer, so not this build of the map; "so far
+      no real major issues besides the safe house garage spawned inside another house").
+      Not looked at: the map is not on this machine. The built garage tests its ground
+      against the buildings (`house_garages._ground_free`), so the likelier causes, not
+      checked, are a small house taken for the house's outbuilding (the 36 to 90 m2
+      rule, `OUTBUILDING_M2`) or the open pad. Goes with the forced-garage issue above.
 - The starter house always gets a garage, forced in where none fits (recorded above
   under the known issues of 2026-11-29).
 - Seen in the report data, not raised by the owner and not checked on screen: zone

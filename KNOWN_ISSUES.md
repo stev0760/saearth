@@ -59,8 +59,9 @@ Please do not attach game files or a built map. They contain material from the g
   the ones you can enter.
 - **Every safe house gets a garage, even where one does not fit.** When the map shows no
   garage beside the house, the tool builds one onto or beside it, or puts an open
-  garage spot in front, and the result often looks forced. It is most out of place
-  where houses rarely have garages, such as terraced streets and old town centers.
+  garage spot in front, and the result often looks forced; it can even end up inside
+  the house next door. It is most out of place where houses rarely have garages, such
+  as terraced streets and old town centers.
   Until this is fixed, you can turn it off per house: select the house on the map, set
   Garage to "No garage", and build again.
 - **Built garages look plain:** tinted concrete with a flat roof, not the house's own

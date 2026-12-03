@@ -65,8 +65,9 @@ __all__ = [
     "templates",
 ]
 
-GENERATOR_VERSION = 3
-"""3: chains per contact, errands, briefings, difficulty rows, story numbers
+GENERATOR_VERSION = 4
+"""4: the first gang mission gives respect, which opens recruiting (docs/spikes/88).
+3: chains per contact, errands, briefings, difficulty rows, story numbers
 (docs/spikes/73). 2: points kept out of buildings, a takeover held to one zone box
 (docs/spikes/69)."""
 SIZES = ("short", "medium", "long")
@@ -1295,7 +1296,29 @@ def generate_story(
     prices = inputs.house_prices or economy.rule_prices()
     scale = economy.fit_rewards(result.missions, [c["id"] for c in result.chain], size, prices)
     result.notes.append(f"rewards times {scale:.2f}, from {len(prices)} house prices")
+    gives = first_gang_mission(result.missions, [c["id"] for c in result.chain], table)
+    if gives is not None:
+        points = int(table["rules"]["respect"]["first_gang_mission"])
+        reward = dict(result.missions[gives].get("reward") or {})
+        reward["respect"] = points
+        result.missions[gives]["reward"] = reward
+        result.notes.append(f"respect: {points} for {gives} (opens recruiting)")
     return result
+
+
+def first_gang_mission(
+    missions: Mapping[str, Mapping[str, Any]], order: Sequence[str], table: Mapping[str, Any]
+) -> str | None:
+    """The mission whose passing opens recruiting (owner, 2026-12-02: "They should give
+    10 respect when you clear the first gang mission or something"): the first in play
+    order made from a gang template (``rules.respect.gang_templates``), else the first
+    that is not an errand; None for a story without missions."""
+    gang = set(table["rules"]["respect"]["gang_templates"])
+    ids = [m for m in order if m in missions]
+    for m in ids:
+        if missions[m].get("template") in gang:
+            return m
+    return next((m for m in ids if missions[m].get("template") != "errand"), None)
 
 
 # ---- one mission made again ------------------------------------------------------------

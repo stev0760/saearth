@@ -171,6 +171,31 @@ def test_deterministic_and_maps_differ() -> None:
     assert [d["title"] for d in a.missions.values()] != [d["title"] for d in b.missions.values()]
 
 
+def test_the_first_gang_mission_gives_the_respect_that_opens_recruiting(
+    long_story: gs.StoryResult,
+) -> None:
+    """Recruiting opens at 10 total respect and nothing else in a new game gives any
+    (owner, 2026-12-02): one mission of a story gives respect, the first gang mission
+    in chain order."""
+    order = [c["id"] for c in long_story.chain]
+    gives = [m for m in order if long_story.missions[m]["reward"].get("respect")]
+    gang = [m for m in order if long_story.missions[m]["template"] in ("takeover", "defend")]
+    assert gang and gives == [gang[0]]
+    assert long_story.missions[gives[0]]["reward"]["respect"] == 12
+    assert any(n.startswith("respect: 12 for ") for n in long_story.notes)
+    # A map without gang missions: the first mission that is not an errand.
+    bare = gs.generate_story(
+        inputs(
+            streets=(), graph=None, zones=(), places=tuple(PLACES[:2]), contacts=tuple(CONTACTS[:2])
+        ),
+        "long",
+    )
+    order = [c["id"] for c in bare.chain]
+    gives = [m for m in order if bare.missions[m]["reward"].get("respect")]
+    plain = [m for m in order if bare.missions[m]["template"] != "errand"]
+    assert plain and gives == [plain[0]]
+
+
 def test_templates_are_skipped_when_the_map_lacks_their_needs() -> None:
     bare = gs.generate_story(
         inputs(

@@ -35,7 +35,12 @@
     "money_step": 50,
     "money_per_mission_in_chain": 100,
     "near_m": 1500,
-    "far_m": 3000
+    "far_m": 3000,
+    "respect": {
+      "about": "Respect a mission gives, in points of the game's total respect (0 to 1000). The player can recruit gang members only from 10 total respect, and nothing else in a new game gives any, so the first gang mission in play order (the first made from one of gang_templates; a story without one: its first mission that is not an errand) gives first_gang_mission points. 12, not 10, to stand clear of the game's own rounding at the threshold. The other missions give none until the economy and difficulty are tuned.",
+      "first_gang_mission": 12,
+      "gang_templates": ["takeover", "defend"]
+    }
   },
   "difficulty": {
     "about": "Difficulty rises along the story by rule, the same on every map: the n-th mission that is not an errand, out of the size's planned count (contacts times per_contact), takes row n * rows / planned. Each row: time_factor and margin_s for timed missions, wanted stars when the goods are taken (collect and lose the heat), chase_speed (m/s) and escape_m for a chase, attackers, weapon and defend_s for a defend, drops for a dealing run (3 or 4), provokers for a takeover.",

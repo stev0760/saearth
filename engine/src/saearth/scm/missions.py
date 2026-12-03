@@ -483,6 +483,7 @@ class MissionScript:
         # The progress total the stats screen divides by: what this map can award
         # (MAIN set it to 0 just before; stock sets its own story total the same way).
         asm.op(OP_SET_PROGRESS_TOTAL, self.progress_total())
+        asm.op(OP_SET_MISSION_RESPECT_TOTAL, MISSION_RESPECT_TOTAL)
         for e in self.ordered():
             if 1 <= e.number <= MAX_SLOTS:
                 asm.op(OP_SET_VAR_INT, _g(job_slot(e.number)), e.number)
@@ -809,10 +810,23 @@ def mission_failed(asm: Assembler) -> None:
     asm.op(OP_PRINT_BIG, TEXT_FAILED, 5000, 1)
 
 
-def story_passed(asm: Assembler, reward: int) -> None:
+OP_SET_MISSION_RESPECT_TOTAL = 0x0997
+OP_AWARD_PLAYER_MISSION_RESPECT = 0x0998
+MISSION_RESPECT_TOTAL = 360
+"""The mission respect a map can award in all, set at a new game as the stock script sets
+its own (1,339). The game's total respect (stat 64) takes mission respect as
+``awarded * 1000 / total * 0.36`` (read from the 1.0 US exe, CStats::UpdateRespectStat at
+0x55BC50: besides it, running respect times 0.4, girlfriend, clothes and muscle times
+0.03 each, territory and money 5 % each). With 360 one point of a mission's ``respect``
+reward is one point of total respect, on every map and whatever the story's length.
+Recruiting opens at 10 total respect (CStats::FindMaxNumberOfGroupMembers)."""
+
+
+def story_passed(asm: Assembler, reward: int, respect: int = 0) -> None:
     """The end of one of our own story missions, as stock missions end: the stock
     "MISSION PASSED!" with the reward under it (no reward: the plain one), the passed
-    tune, the money."""
+    tune, the money, and the mission's respect (the stock command, as stock missions
+    award theirs)."""
     if reward:
         asm.op(OP_PRINT_WITH_NUMBER_BIG, STOCK_PASSED, int(reward), 5000, 1)
     else:
@@ -820,6 +834,8 @@ def story_passed(asm: Assembler, reward: int) -> None:
     asm.op(OP_PLAY_MISSION_PASSED_TUNE, 1)
     if reward:
         asm.op(OP_ADD_SCORE, _g(8), int(reward))
+    if respect:
+        asm.op(OP_AWARD_PLAYER_MISSION_RESPECT, int(respect))
 
 
 def story_failed(asm: Assembler) -> None:

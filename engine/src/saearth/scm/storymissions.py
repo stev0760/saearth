@@ -17,7 +17,8 @@ instructions (rule 10): it is only ever checked and printed in game.
                                              stands 2 m to its left, facing the marker)
       "unlocks_after": ["mission:..."],      missions that must be passed first
       "time_limit_s": 0,                     0: none; else the whole mission fails at 0
-      "reward": {"money": 0..1000000},
+      "reward": {"money": 0..1000000,        "respect" (optional, 0..100): points of
+                 "respect": 0..100},         total respect given when it is passed
       "fail": ["vehicle_destroyed", "time_out"],   besides wasted and busted (always)
       "objectives": [ ... 1..16, in order ... ],
       "briefing": ["..."]                    optional, 0..4 lines the contact says first
@@ -274,6 +275,9 @@ OP_SET_ZONE_FOR_GANG_WARS_TRAINING = 0x08B3
 OP_SET_SPECIFIC_ZONE_TO_TRIGGER_GANG_WAR = 0x090C
 OP_CLEAR_SPECIFIC_ZONES_TO_TRIGGER_GANG_WAR = 0x090D
 OP_REGISTER_MISSION_PASSED = 0x0318
+MAX_RESPECT = 100
+"""The most respect one mission may give: points of total respect out of 1,000
+(``missions.MISSION_RESPECT_TOTAL``); stock missions award 3 to 60 of their 1,339."""
 OP_RETURN = 0x0051
 OP_GET_AREA_VISIBLE = 0x077E
 OP_STORE_SCORE = 0x010B
@@ -433,10 +437,11 @@ def validate_mission(
             _text(line, f"briefing line {j}", problems)
     _number(doc.get("time_limit_s", 0), 0, 3600, "time_limit_s", problems)
     reward = doc.get("reward", {})
-    if not isinstance(reward, Mapping) or set(reward) - {"money"}:
-        problems.append('reward: {"money": amount}.')
+    if not isinstance(reward, Mapping) or set(reward) - {"money", "respect"}:
+        problems.append('reward: {"money": amount, "respect": points (optional)}.')
     else:
         _number(reward.get("money", 0), 0, 1_000_000, "reward.money", problems)
+        _number(reward.get("respect", 0), 0, MAX_RESPECT, "reward.respect", problems)
     fail = doc.get("fail", [])
     if not isinstance(fail, list) or not all(f in FAIL_KINDS for f in fail):
         problems.append(f"fail: a list of {', '.join(FAIL_KINDS)} (wasted and busted always fail).")
@@ -1376,7 +1381,8 @@ def compile_mission(
             _shop(k, ob, loop)
         asm.label(done)
     money = int(doc.get("reward", {}).get("money", 0) or 0)
-    m.story_passed(asm, money)
+    respect = int(doc.get("reward", {}).get("respect", 0) or 0)
+    m.story_passed(asm, money, respect)
     # The save is named after the last mission passed, as stock (the load menu shows
     # the title; gta-reversed CSimpleVariablesSaveStructure::Construct).
     asm.op(OP_REGISTER_MISSION_PASSED, title_key)

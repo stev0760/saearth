@@ -157,6 +157,29 @@ def _compiled(d: dict[str, Any], **kw: Any) -> list[Any]:
     return code
 
 
+def test_a_mission_awards_its_respect_and_a_new_game_sets_the_total() -> None:
+    """The stock commands: 0998 on passing, 0997 once at a new game with the total that
+    makes one point of a mission's respect one point of total respect."""
+    d = {**copy.deepcopy(DOC), "contact": None}
+    d["reward"] = {**d.get("reward", {}), "respect": 12}
+    code = _compiled(d)
+    assert [i.operands[0].value for i in code if i.opcode == 0x0998] == [12]
+    passed = next(k for k, i in enumerate(code) if i.opcode == 0x0318)
+    assert next(k for k, i in enumerate(code) if i.opcode == 0x0998) < passed
+    plain = _compiled({**copy.deepcopy(DOC), "contact": None})
+    assert not [i for i in plain if i.opcode == 0x0998]
+    compiled = sm.compile_mission(d, ground=lambda x, y: 0.0)
+    assert compiled.entry is not None
+    data = build_minimal_scm((0.0, 0.0, 10.0), missions=missions.MissionScript((compiled.entry,)))
+    main = walk.walk(data, _segments(data)[-1][2], parse_missions(data).main_size)
+    assert [i.operands[0].value for i in main if i.opcode == 0x0997] == [360]
+    too_much = {**d, "reward": {"money": 0, "respect": 101}}
+    assert any(
+        "reward.respect" in p
+        for p in sm.compile_mission(too_much, ground=lambda x, y: 0.0).problems
+    )
+
+
 def test_the_war_starts_only_inside_the_box_and_the_gang_stands_in_it() -> None:
     box = SimpleNamespace(id="z", label="SZ00042", x1=0, y1=0, x2=100, y2=50)
     d = {**copy.deepcopy(DOC), "contact": None, "objectives": [TAKEOVER], "template": "takeover"}

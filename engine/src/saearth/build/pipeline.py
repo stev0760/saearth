@@ -1225,12 +1225,17 @@ def _world(
     def forecourt_keep():
         from saearth.build.glue import forecourtglue
 
-        return forecourtglue.keep_edges(forecourts, biz_plan.fuel if biz_plan else ())
+        # With them, the driveways of the house garages and service bays.
+        return forecourtglue.keep_edges(
+            forecourts, biz_plan.fuel if biz_plan else ()
+        ) + housesglue.driveway_keep_edges(garage_pre)
 
     def forecourt_obstacles():
         from saearth.build.glue import forecourtglue
 
-        return forecourtglue.obstacles(forecourts, biz_plan.fuel if biz_plan else ())
+        return forecourtglue.obstacles(
+            forecourts, biz_plan.fuel if biz_plan else ()
+        ) + housesglue.driveway_obstacles(garage_pre)
 
     prop_plan = None
     prop_features = None

@@ -174,6 +174,38 @@ def built_buildings(supports: Mapping[str, Any]) -> list[Any]:
     return out
 
 
+def driveway_keep_edges(pre, margin: float = 0.5) -> tuple[Any, ...]:  # type: ignore[no-untyped-def]
+    """The driveways of the garages in ``pre`` (house garages and service bays) as
+    keep-out edges, as the forecourts' driveways are (``forecourtglue.keep_edges``):
+    no tree, bush or street object is put on the way into a garage."""
+    from saearth.generate import airfield as gair
+
+    out = []
+    for key, f in sorted((pre or {}).items()):
+        if len(f.driveway) != 4:
+            continue
+        (ax, ay), (bx, by), (cx, cy), (dx, dy) = f.driveway
+        line = (((ax + bx) / 2, (ay + by) / 2), ((cx + dx) / 2, (cy + dy) / 2))
+        width = math.hypot(bx - ax, by - ay) + 2 * margin
+        out.append(gair._keep_edge(f"garagedrive:{key}", "forecourt", line, width))
+    return tuple(out)
+
+
+def driveway_obstacles(pre, step_m: float = 2.5) -> list[tuple[float, float, float]]:  # type: ignore[no-untyped-def]
+    """(x, y, radius) circles along the same driveways: no parked vehicle on them."""
+    out: list[tuple[float, float, float]] = []
+    for _key, f in sorted((pre or {}).items()):
+        if len(f.driveway) != 4:
+            continue
+        (ax, ay), (bx, by), (cx, cy), (dx, dy) = f.driveway
+        x0, y0, x1, y1 = (ax + bx) / 2, (ay + by) / 2, (cx + dx) / 2, (cy + dy) / 2
+        steps = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / step_m))
+        for k in range(steps + 1):
+            t = k / steps
+            out.append((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, step_m))
+    return out
+
+
 BAY_PREFIX = "bay:"
 """``preselect`` keys of garage-service bays: ``bay:<pick id>``."""
 

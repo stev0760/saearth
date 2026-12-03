@@ -696,6 +696,15 @@ def test_a_mapped_garage_needs_a_driveway_and_gets_one() -> None:
     assert c[1] == pytest.approx(4.0, abs=0.5) and d[1] == pytest.approx(4.0, abs=0.5)
     assert fact.to_json()["driveway"] == [list(q) for q in fact.driveway]
 
+    # Nothing is planted or parked on it: a keep-out edge along its middle, as wide as
+    # the driveway and a margin, and circles for the parked vehicles.
+    (edge,) = glue.driveway_keep_edges({house.id: fact})
+    assert edge.points == (((a[0] + b[0]) / 2, a[1]), ((c[0] + d[0]) / 2, c[1]))
+    assert edge.width_m == pytest.approx(DRIVEWAY_W_M + 1.0)
+    spots = glue.driveway_obstacles({house.id: fact})
+    assert len(spots) >= 5 and all(c[1] - 0.01 <= y <= a[1] + 0.01 for _x, y, _r in spots)
+    assert glue.driveway_keep_edges({}) == () and glue.driveway_obstacles(None) == []
+
     # A wall in the strip beside its centre line: no driveway, so no garage here.
     def wall(x: float, y: float) -> str | None:
         return "osm:way/wall" if gx + 4.2 <= x <= gx + 4.9 and 8.0 <= y <= 11.0 else None

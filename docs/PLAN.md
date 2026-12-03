@@ -837,6 +837,23 @@ they are called ready. Not in the owner's library or game copy unless he says.
 Log (newest last):
 
 - 2026-12-03: both maps created; their data downloading.
+- 2026-12-03: both downloads complete (about a minute each, nothing missing); service
+  and pickup scans run. Found: `engine maps create <recipe>` keeps only `map_data` from
+  a recipe file's settings, so Graaff-Reinet's `driving_side` was dropped; set again
+  through `engine switches` (the app's path).
+- 2026-12-03: Nafplio built from the merge in the frozen copy (13 min): mediterranean
+  (Csa, open land 29.5 % trees), country GR (GR-J), default locale and preset
+  (ne-us-small-town), sea, whole map "Nafplio", 23 districts. 3,640 buildings, 1,048
+  dropped: about 550 on a road (the old town's narrow streets drawn wider than they
+  are; the known narrow-streets issue), 159 across the map's edge, about 300 under 20
+  m2.
+- 2026-12-03: Graaff-Reinet's left-hand build stopped at the traffic paths: one path
+  area (`nodes45.dat`) needs 1,358 navi nodes on the left, the game allows 1,024
+  (`local/spikes/stage1203/build-graaff-left-failed.log`). A small Karoo town, not a
+  dense city: the path-file route for left-hand traffic (BL-9) runs out sooner than
+  Cork suggested, which weighs for the plugin route (BL-9b). Also: the app's general
+  words for a failed build ("not handled by the builder yet ... a fault in SAndbox
+  Earth") sit oddly under this known limit. Built again on the right to stage it.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

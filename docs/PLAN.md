@@ -654,7 +654,7 @@ without the owner's word.
 | A | BL-3, and the BL-4 check | the map's biome and locale shown in the app and changeable there | Lock Haven; Cork for the left-hand notice | 92 | done, merged (89b66a9) |
 | B | BL-8 | Nordic and post-Soviet presets and locale lines; the boreal biome seen on Murmansk | Kiruna, then Murmansk | 89 | merged (0846ca7, generator 26); Murmansk seen in game; Kiruna rebuilding; zone names open |
 | C | BL-15 follow-up | one ridge along a British or Irish terrace instead of a gable per house | Cork; Cochem unchanged | 90 | started |
-| D | BL-11 (Mediterranean), BL-6 | the Mediterranean biome, wet and dry Csb told apart by land cover; the US West Coast preset and region line | San Luis Obispo, Astoria | 91 | started |
+| D | BL-11 (Mediterranean), BL-6 | the Mediterranean biome, wet and dry Csb told apart by land cover; the US West Coast preset and region line | San Luis Obispo, Astoria | 91 | merged (318c6e9, generator 27); in-game check running |
 
 Shared files, one owner each: `data/locales/locales.txt` (B adds the Nordic and
 post-Soviet lines, D the West Coast region line; the coordinator merges both); the biome
@@ -702,6 +702,24 @@ Log (newest last):
   names on non-Latin maps fall to "Unnamed" where the Overture data has an English
   name, because the Overture conversion keeps only the primary name; sent back to job
   B as a general fix.
+- 2026-12-03: Kiruna built again from the merge in the frozen copy (17 min; boreal, SE,
+  SE-BD, locale nordic, nordic-town), `local/spikes/bl1203/kiruna-lib/`.
+- 2026-12-03: job D handed back and merged (318c6e9, generator 27; check 2,245 passed,
+  app check 0 errors). Csa, Csb and Csc take the new `mediterranean` biome unless the
+  map's open land is at least 58 % trees (new biome key `wooded=<share>:<biome>`), the
+  midpoint of the measured shares: Astoria 84.6 % (wet, stays temperate), San Luis
+  Obispo 31.6 % (also measured, never built: Nafplio 29.5, Chefchaouen 24.2, Mardin
+  3.9). Region line `us-west` (US-CA, US-OR, US-WA): us-west-coast-town (San Fierro's
+  painted Victorian siding, cedar shakes), us-california-town in the mediterranean
+  biome (stucco ranch houses, Spanish revival, clay roofs), the desert town in the arid
+  biome. The agent fixed job A's app call so the automatic biome reads the land cover
+  too. Builds by the agent: Astoria (24 min; temperate, US-OR, us-west, conifers 22 to
+  71 % of stand trees) and San Luis Obispo, downloaded fresh (30 min; mediterranean,
+  US-CA, us-california-town). Open from the agent: the 58 % rests on one wet sample; a
+  green farmed Cs coast could fall under it (inferred); about half of San Luis Obispo's
+  houses have flat roofs (the general 80 %-fill rule for pitched roofs meets L-shaped
+  ranch houses); its mission is a flat block with a tower; no palms in the street props;
+  Astoria's weather (CO-9) still "mediterranean", the owner's call.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

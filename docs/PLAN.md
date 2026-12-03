@@ -205,6 +205,10 @@ story structure.
   right. Look at this class again only after the generator runs on several cores, a
   full rewrite in Rust, or both. "DO NOT DO ANY TESTS ON PITTSBURGH" until then. No
   warning in the app about dense areas: the map preview shows the density.
+  One kind named by him on 2026-12-03, from Cork's report 182: a crowded junction that
+  comes out mangled (traffic lights where no traffic can pass, sidewalks wound around
+  each other, zigzag guardrails). A known issue on dense, confusing maps, not a thing
+  to fix place by place; he does not know whether the generator can fix them.
 - New kinds of place (desert, jungle, Africa, Brazil, Japan): he will experiment
   himself. Not a directive to run jobs.
 - Built garages: tinted concrete is good for now; an attached garage takes the
@@ -686,7 +690,7 @@ locales.
 
 Queue from the play test, not started (his F8 reports 175 to 182 and his words):
 
-- [ ] PT-1 guard rails and barrier ends jutting into the road, "jank" that makes the
+- [x] PT-1 guard rails and barrier ends jutting into the road, "jank" that makes the
       narrow roads harder for traffic (reports 176 at Turner's Cross, 182 near the
       Opera House: rail and parapet ends standing into the carriageway).
       Rule built 2026-12-02, night (`docs/spikes/88`): no rail, parapet, railing or
@@ -695,9 +699,14 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
       in the junction and the wall across the South Link are gone. At 182 his picture
       is unchanged: the long guardrail in it stands on the edge of a concrete pad
       between the street and the plaza, above a step down, not across the carriageway,
-      and the rule keeps a rail at a drop. Open until he says whether that rail (or
-      the stair with handrails he stood in, a mapped stair in the plaza) is what he
-      meant at 182.
+      and the rule keeps a rail at a drop.
+      The owner on 182, 2026-12-03, shown both pictures: "That entire intersection is
+      mangled. Traffic lights when there can be no traffic. Spaghetti sidewalks. Zig
+      zag guardrails." "Tag as known issue on dense confusing maps. Pittsburgh was
+      littered with these." "I don't know if the generator will be able to fix them".
+      So 182 is not a rail to cut: it is a known issue (`KNOWN_ISSUES.md`, "Crowded
+      junctions in dense cities can come out mangled"; the dense-city item under the
+      owner's decisions above). The rail rule itself is done.
 - [x] PT-2 town traffic too fast: "it seems like cars spawn driving highway speeds when
       they should not be, in some cases"; "we can also reduce the speed of traffic,
       possibly."

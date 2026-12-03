@@ -315,9 +315,12 @@ the 0.8.0 build in `local/shots/cork-pt1-before/`, on this one in `cork-pt1-afte
   south edge of a concrete pad that lies between the street and the plaza, above a step
   down to the plaza, and the rule keeps a rail at a drop. The four short pieces the
   audit counted here stood north of it, out of his view, and are gone. The stair with
-  handrails he stood in is a mapped stair in the plaza, unchanged. Whether that rail or
-  the stair was what he meant is his to say; the cars in his picture are a queue at the
-  traffic light on the street behind the rail.
+  handrails he stood in is a mapped stair in the plaza, unchanged. The cars in his
+  picture are a queue at the traffic light on the street behind the rail.
+  The owner, shown both pictures (2026-12-03): the whole junction is mangled (traffic
+  lights where there can be no traffic, spaghetti sidewalks, zigzag guardrails), the
+  kind of place dense maps are littered with; a known issue, and he does not know
+  whether the generator can fix them. Nothing more was changed here.
 - `railaudit.py` on the built map: 0 pieces (190 before); 8 pieces over a lower road
   and the 33 footbridge slabs, as listed above.
 

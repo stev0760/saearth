@@ -85,6 +85,11 @@ Please do not attach game files or a built map. They contain material from the g
 - **Big, dense cities are experimental.** Interchanges and stacked roads come out
   broken, steep streets are rough, street furniture is thinned hard, and a build takes
   hours. Towns and small cities are what the tool does well today.
+- **Crowded junctions in dense cities can come out mangled.** Where several roads, a
+  bridge, footpaths and a plaza meet in a small space, the tool can draw traffic lights
+  where no traffic passes, sidewalks that wind around each other, and guardrails that
+  zigzag along the edges. A big, dense map has many of these. It is not known yet
+  whether the tool can get them right.
 - **Some trees are not solid.** Trees added from satellite land cover have no collision
   away from roads.
 - **Road tunnels, narrow old-town streets and quays are weak.**

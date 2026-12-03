@@ -710,6 +710,22 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
   under the known issues of 2026-11-29).
 - Seen in the report data, not raised by the owner and not checked on screen: zone
   names lose their apostrophes ("Turner s Cross", "Finn s Corner").
+- [ ] PT-8 recruiting never opens. The game lets the player recruit only from 10 total
+      respect (two followers below 60, then more, seven at most; gta-reversed
+      `CStats::FindMaxNumberOfGroupMembers`), and nothing in our generated script gives
+      respect: no mission, side job or start-up step writes a respect stat. The recruit
+      switch itself is on (the game starts with it on and our script never calls
+      `SET_PLAYER_GROUP_RECRUITMENT`, 07B4). Owner, 2026-12-02: "Below 10 respect is none.
+      That's why. They should give 10 respect when you clear the first gang mission or
+      something. None of the economics or gameplay is tuned yet." So: clearing the
+      story's first gang mission (or the like) brings respect to at least 10, which opens
+      recruiting there; the other respect rewards go with the economy and difficulty
+      tuning (section of 2026-11-29). When it is taken up: read which stats the game adds
+      into total respect (stat 64) before choosing what to raise; check the respect at a
+      new game in game, together with the "Respect - Lost ... six man gang" box (known
+      item of 2026-11-29 above), whose number does not fit a start under 10 respect and
+      is not explained; and have the early missions say how to recruit (decided in
+      `docs/research/gameplay-loop-plan.md`, not built).
 
 ## Decisions waiting on the owner (2026-11-28)
 

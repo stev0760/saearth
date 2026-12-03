@@ -854,6 +854,14 @@ Log (newest last):
   Cork suggested, which weighs for the plugin route (BL-9b). Also: the app's general
   words for a failed build ("not handled by the builder yet ... a fault in SAndbox
   Earth") sit oddly under this known limit. Built again on the right to stage it.
+- 2026-12-03: Nafplio seen in game in the smoke copy (`local/shots/stage-nafplio/`, sheet
+  `local/shots/stage-nafplio-sheet.jpg`; game state 9, no fault): the coast, the
+  Palamidi hill and the golden mediterranean ground read well from the air; districts
+  named in Latin letters (Downtown Nafplio, Psaromachalas, Vrachateika, Nafplio North).
+  With no Mediterranean Europe locale it is a US town: red-brick and clapboard
+  buildings, yellow center lines, ranch rail fences along the roads. The beige haze
+  shows in the northern aerial view. It is the clearest case yet for the Mediterranean
+  Europe locale row (BL-15).
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

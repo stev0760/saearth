@@ -48,6 +48,10 @@ The town trunk street now reads like the residential street; the expressway is a
 was. The samples are small (the same cars are seen several times), so the medians are
 a direction, the fastest car the plainest number.
 
+The night's full Cork build (generator 25, built files, not swapped ones) gives the
+same in game (`local/shots/cork-speed-after/`): MacCurtain Street 24 / 39 / 57 (30
+sightings), the residential control 27 / 40 / 54, the South Ring Road 42 / 58 / 83.
+
 Left as they are, for the owner:
 
 - A car that comes off a highway-bit road keeps its speed for a couple of seconds (the

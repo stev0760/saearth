@@ -689,6 +689,15 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
 - [ ] PT-1 guard rails and barrier ends jutting into the road, "jank" that makes the
       narrow roads harder for traffic (reports 176 at Turner's Cross, 182 near the
       Opera House: rail and parapet ends standing into the carriageway).
+      Rule built 2026-12-02, night (`docs/spikes/88`): no rail, parapet, railing or
+      abutment in or within 1 m of a driven surface, except at a drop. Seen in game on
+      Cork, 2026-12-03, from his own cameras: at 176 the parapet blocks and rail ends
+      in the junction and the wall across the South Link are gone. At 182 his picture
+      is unchanged: the long guardrail in it stands on the edge of a concrete pad
+      between the street and the plaza, above a step down, not across the carriageway,
+      and the rule keeps a rail at a drop. Open until he says whether that rail (or
+      the stair with handrails he stood in, a mapped stair in the plaza) is what he
+      meant at 182.
 - [x] PT-2 town traffic too fast: "it seems like cars spawn driving highway speeds when
       they should not be, in some cases"; "we can also reduce the speed of traffic,
       possibly."
@@ -721,13 +730,22 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
       left without one keeps the business's own front and sign (and, with the known
       issue of 2026-11-29, the next-best candidate that can get an entrance takes the
       game shop's place).
-- [ ] PT-5 a parked car spawned half inside a Pay 'n' Spray, stuck in its wall; he got
+- [x] PT-5 a parked car spawned half inside a Pay 'n' Spray, stuck in its wall; he got
       in and could not drive it out (reports 180, 181, Shandon, 9 m from
       `pay_n_spray_5` at (127, 594)).
-- [ ] PT-6 he died and came back stuck inside the stairs outside the police station
+      Fixed 2026-12-02, night (`docs/spikes/88`): no parked vehicle inside or within
+      0.3 m of a building, garage, spray bay, stair, wall or pier deck; one that would
+      be is left out. Seen in game on Cork, 2026-12-03: no parked car at the Shandon
+      bay (one at (120.0, 591.0) on 0.8.0). His to judge: Cork loses 13 of its 456
+      parked cars this way (cars are dropped, not moved).
+- [x] PT-6 he died and came back stuck inside the stairs outside the police station
       (report 175: the player at (-92.3, 228.7), exactly the restart point `police_1`,
       on the station's front steps). The known issue of 2026-11-29 (respawn points on
       awkward outlines) covers it; a restart point should not stand on steps.
+      Fixed 2026-12-02, night (`docs/spikes/88`): a restart point keeps 1 m from every
+      drawn solid, stairs included. Seen in game on Cork, 2026-12-03: busted beside
+      that station the player comes back at (-92.9, 230.6) and walks away at once (on
+      0.8.0: back at (-92.3, 228.7) and no movement in 8 seconds).
 - "Cork is a difficult layout" (owner).
 - [ ] PT-7 a safe house garage inside another house (owner, 2026-12-02, a playthrough
       of Rural Test on 0.7.10 on another computer, so not this build of the map; "so far

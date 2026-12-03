@@ -24,10 +24,14 @@ Fixes:
   become the garage. You can still ask for the open pad per house in the app.
 - A mapped garage now gets a driveway to its road and its house's wall and roof colors,
   so house and garage read as one property.
+- The shed beside a hotel is no longer turned into a garage nobody can use (a hotel
+  suite has no garage).
 - Parked cars, respawn points and the places of the place keys no longer stand inside
   or against buildings, garages, Pay 'n' Spray bays, stairs or walls. A car that would
   is left out; a respawn point moves to clear ground beside its door; a Pay 'n' Spray
   or garage place puts you in front of its door.
+- Boats at a pier are moored beside it. Before, a boat could be put under the pier's
+  deck, where it stuck through the boards.
 - Guardrails, bridge parapets, footbridge railings and bridge abutments no longer stand
   in a road: they stop 1 m short of any carriageway, junction or joining road, except
   where they guard a drop.
@@ -36,6 +40,8 @@ Fixes:
   one of its kind, so a narrow old town keeps its shops; a shop that cannot be entered
   shows its own name instead of a game sign. A shop you picked by hand is kept and
   listed in the findings instead.
+- On a hillside, where a shop's door is at the street but the building's floor is a
+  story or two higher, the shop's sign and awning now hang over the door.
 - New: clearing a story's first gang mission gives respect, enough to recruit two gang
   members (the game allows none below 10 respect, and nothing gave any). A story made
   before this version gives none until you make the story again.

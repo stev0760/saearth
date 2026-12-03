@@ -797,6 +797,11 @@ def main_code(
         # The mission flag and the mission state block (saearth.scm.missions), after
         # stat 181 so its copy holds the value the jobs see.
         missions.startup(asm)
+    else:
+        # A map with no missions sets the mission respect total too, as a map with
+        # missions does in its startup: a new game on a map that left it at 0 opened
+        # with the game's "Respect - Lost" help box (seen on Cork; docs/spikes/88).
+        asm.op(_missions.OP_SET_MISSION_RESPECT_TOTAL, _missions.MISSION_RESPECT_TOTAL)
     for label, pop_type in _zone_population(zone_population):
         asm.op(OP_SET_ZONE_POPULATION_TYPE, label, pop_type)
     for label, gang, strength in gang_zones or ():

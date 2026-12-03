@@ -3,6 +3,37 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+Maps build differently (generator 29): build them again.
+
+New:
+
+- The map's biome and locale show under "Settings for the next build", each with what
+  Automatic would pick and why, and you can choose another. The biome sets the ground,
+  plants and farmland; the locale sets the building style and road markings.
+- Towns in Sweden, Norway, Finland, Denmark, Iceland and the Baltic states get a
+  Nordic look: painted wooden houses in Falu red, ochre and white, metal and tile
+  roofs, blocks of flats.
+- Towns in Russia, Ukraine, Belarus, the Caucasus and Central Asia get a post-Soviet
+  look: concrete panel blocks of five to nine floors with flat roofs, and lower wooden
+  houses at the edge of town.
+- Places with a Mediterranean climate get golden dry grass, chaparral and oak woods,
+  unless the land around them is mostly wooded: a wet coast keeps the green look.
+- California, Oregon and Washington get West Coast houses: painted Victorian siding
+  and cedar shakes on the wet coast, one-storey stucco houses and Spanish revival with
+  clay roofs in the dry south. Their desert parts keep the desert town.
+- British and Irish terraces run one roof ridge along the street instead of a gable
+  for each house.
+
+Fixes:
+
+- A town whose names are in another script, such as Cyrillic, now takes the English
+  name OpenStreetMap has for it, so its zones are named instead of "Unnamed". This
+  works for maps downloaded from now on.
+- Zone names no longer show leftovers such as "No50" from names written in another
+  script.
+
 ## 0.8.1 (2026-12-03)
 
 Maps build differently in this version (generator 25): build them again. Setup offers

@@ -14,6 +14,13 @@ errors and answer sizes; 80 the game freezing near a fuel station whose canopy m
 defined twice, fixed in generator 18, not yet released; 81 the sea, first stage, in
 generator 19, not yet released).
 
+State on 2026-12-03, afternoon: unreleased, generator 29 (`PLAN.md`, "Biome and locale
+sessions"; `docs/spikes/89` to `92`). The map's biome and locale in the app (BL-3);
+Nordic and post-Soviet presets (BL-8); the mediterranean biome with wet and dry Cs
+places told apart by land cover, and the US West Coast locale (BL-11, BL-6); one ridge
+along British and Irish terraces; zone names for places named in another script. Seen
+in game in the smoke copy on Kiruna, Murmansk, Astoria, San Luis Obispo and Cork.
+
 State on 2026-12-03: 0.8.1 (generator 25, plugin with the larger building pool;
 `docs/spikes/87`, `88`; `CHANGELOG.md`). The Cork play
 test's queue as general rules: the shop-entry crash (the game's building pool was

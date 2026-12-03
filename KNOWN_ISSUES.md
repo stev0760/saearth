@@ -87,10 +87,24 @@ Please do not attach game files or a built map. They contain material from the g
   or overlap at slightly different heights.
 - **Driving on the left is new.** On a map set to drive on the left, some cars cut
   across junctions where a divided road meets a one-way street.
-- **Regional looks are new and few.** Only central Europe and the British Isles have
-  their own building styles and road markings; other places look North American. Cars
-  and people are the game's own American mix everywhere. A map made before 0.8 needs
-  its map data downloaded again to get its country's look.
+- **Regional looks are new and few.** Central Europe, the British Isles, the Nordic
+  countries, the former Soviet countries and the US West Coast have their own building
+  styles; other places look like the north-eastern US. Cars, people, street furniture
+  and road signs are the game's own American mix everywhere. A map made before 0.8
+  needs its map data downloaded again to get its country's look.
+- **Norway and Finland have white center lines** like the rest of the Nordic countries,
+  though theirs are yellow.
+- **A map of a place whose names are in another script, downloaded before this
+  version, keeps its unnamed districts.** The place names are made once, when the map
+  data is first downloaded, and the tool does not make them again yet. Districts with
+  no English name in OpenStreetMap stay unnamed on any map.
+- **Zone names lose letters such as ø, æ and ß:** "Tromsø" shows as "Troms".
+- **Houses with an L-shaped outline get a flat roof.** In a town of ranch houses that
+  can be half of them.
+- **In a British or Irish terrace, houses of different depth step their ridges,** and
+  a row of small houses whose outlines do not quite touch keeps a gable for each house.
+- **A beige haze can lie near the ground** in some views, over towns and valleys. It
+  was seen on two maps; the cause is not known yet.
 - **Some fuel stations get no sign, or nothing at all,** when the lot has no room or a
   building stands between the station and the street.
 - **Power lines:** transmission towers appear at about 300 m, substations are sparse,

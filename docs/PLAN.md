@@ -637,7 +637,18 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       Bell's Field; owner (2026-12-02, from the shots): the buildings read much more
       like Cork. Found: a row of narrow, deep houses gets one gable per house facing
       the street (a sawtooth), where a British or Irish terrace runs one ridge along the
-      street; to fix with a preset key for attached rows. Still to come: the locale's
+      street; to fix with a preset key for attached rows. Fixed 2026-12-03 (job C,
+      `docs/spikes/90`, generator 28): class key `ridge=along_row` in british-isles-town
+      only; an attached roof with more party wall on its long sides runs its ridge
+      across them (25,859 roofs on Cork). Seen in game (`local/shots/bl15-cork-ridges/`,
+      before and after sheets `local/shots/bl15-pairs-*.jpg`): one ridge along the rows
+      at Bell's Field, Douglas Street and St Patrick's Hill, chimneys on the party walls,
+      the end house's gable on the side street. Open: rows are not joined into one roof
+      (houses of different depth step their ridges, up to about 1.6 m apart); a row of
+      small houses whose outlines do not touch keeps a gable each (the rule is for
+      attached houses only); thin party-wall majorities turn too (222 roofs, plus 146
+      attached only to a shed or garage); one stunt jump on Cork lost to higher ridges
+      in its flight path. Still to come: the locale's
       own road signs (Irish yellow diamonds, British warning triangles; owner's call on
       splitting the locale).
 - [ ] BL-19 road-marking colors per locale (2026-12-02, from the locale list in the
@@ -676,9 +687,9 @@ without the owner's word.
 | Job | Tasks | What | Test places | Spike | State |
 |---|---|---|---|---|---|
 | A | BL-3, and the BL-4 check | the map's biome and locale shown in the app and changeable there | Lock Haven; Cork for the left-hand notice | 92 | done, merged (89b66a9) |
-| B | BL-8 | Nordic and post-Soviet presets and locale lines; the boreal biome seen on Murmansk | Kiruna, then Murmansk | 89 | merged (0846ca7, generator 26); Murmansk seen in game; Kiruna rebuilding; zone names open |
-| C | BL-15 follow-up | one ridge along a British or Irish terrace instead of a gable per house | Cork; Cochem unchanged | 90 | started |
-| D | BL-11 (Mediterranean), BL-6 | the Mediterranean biome, wet and dry Csb told apart by land cover; the US West Coast preset and region line | San Luis Obispo, Astoria | 91 | merged (318c6e9, generator 27); in-game check running |
+| B | BL-8 | Nordic and post-Soviet presets and locale lines; the boreal biome seen on Murmansk | Kiruna, then Murmansk | 89 | merged (0846ca7, generator 26; names 5a6edb7, 81f8e47 generator 29); Kiruna and Murmansk seen in game |
+| C | BL-15 follow-up | one ridge along a British or Irish terrace instead of a gable per house | Cork; Cochem unchanged | 90 | merged (0f97ba6, generator 28); seen in game on Cork |
+| D | BL-11 (Mediterranean), BL-6 | the Mediterranean biome, wet and dry Csb told apart by land cover; the US West Coast preset and region line | San Luis Obispo, Astoria | 91 | merged (318c6e9, generator 27); seen in game |
 
 Shared files, one owner each: `data/locales/locales.txt` (B adds the Nordic and
 post-Soviet lines, D the West Coast region line; the coordinator merges both); the biome
@@ -763,6 +774,19 @@ Log (newest last):
   version; for the owner); suburbs with no English name in OSM stay unnamed (no
   romanization of Cyrillic for zones). Found: five junk zone names ("No8" to "No 58",
   what is left of Cyrillic school names); sent back to job B as a general rule.
+- 2026-12-03: job C handed back (agent's Cork build 6,283 s; 880 of 2,826 files differ
+  from the night's build, all from the roofs plus the known respect line); seen in game
+  in the smoke copy (game state 9, no fault) and merged (0f97ba6, generator 28; check
+  2,257 passed). Results under BL-15.
+- 2026-12-03: job B's zone-name rule merged (81f8e47, generator 29; check 2,258
+  passed): a name whose letters are mostly outside the Latin script no longer makes a
+  zone name from its few Latin letters and symbols. Replays of Cork, Lock Haven and
+  Kiruna: no name changes. Murmansk (agent's build 4): "Murmansk", "Downtown
+  Murmansk" and 6 mapped districts plus 2 invented; the "No..." names and "GloraX"
+  gone; findings for left-out place names 23 to 1. For the owner: the zone font's
+  sanitizer drops Latin letters with no plain form (o with stroke, ae, sharp s, l with
+  stroke): "Tromso" becomes "Troms"; a fold table would fix it but changes Latin
+  maps' names (one on Kiruna today).
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

@@ -872,6 +872,11 @@ Log (newest last):
   along the river; some districts take ward names ("Camdeboo Ward 4"). Both staged maps
   are in `local/spikes/stage1203/library`, built at generator 29; the smoke copy's
   active map is Graaff-Reinet.
+- 2026-12-03: copied into the owner's library on his word ("Yes copy them over"): the
+  two map folders, and the 50 download-cache entries and 55 cache files they use merged
+  into `local/library/cache` (no existing entry changed; the owner's 25 cache indexes
+  backed up first in `local/spikes/stage1203/owner-cache-manifests-backup/`). The engine
+  reads both as built and current at generator 29. Not installed in his game copy.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

@@ -412,7 +412,14 @@ new power lines on that map and they look good.
   be generous); whether the starter house pays; the dollar icon for the job board,
   shared with dealing missions; errands paying a full mission's reward; when the next
   contact opens; the stock words in the pause map's legend.
-- [ ] Respect and recruiting (general, not one map; owner, 2026-12-02). Recruiting never
+- [x] (built and seen in game 2026-12-02, night, `docs/spikes/88`: a mission's reward may
+  carry respect; a new game sets the mission respect total to 360, so one point is one
+  point of total respect; the story generator gives 12 to the first gang mission in
+  chain order. In game on Lock Haven: total respect 0.0025 at a new game, 12.003 after
+  passing a mission that carries 12. A story made before gives none until it is made
+  again. Recruiting itself not tried in game; the other respect rewards and the
+  "Respect - Lost" box stay with the tuning below.)
+  Respect and recruiting (general, not one map; owner, 2026-12-02). Recruiting never
   opens. The game lets the player recruit only from 10 total respect (two followers
   below 60, then more, seven at most; gta-reversed `CStats::FindMaxNumberOfGroupMembers`),
   and nothing in our generated script gives respect: no mission, side job or start-up

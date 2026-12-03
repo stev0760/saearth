@@ -34,10 +34,10 @@ Rules that still hold:
 | Bellefonte, PA | 40.912, -77.777 | Dfa | US north-east | a hilly small town | played |
 | Rural Test | (outside the repo) | Dfa | US north-east; farmland | farmland, fields, fences | played |
 | Socorro, NM | 34.058, -106.878 | BSk | US south-west; arid | the desert biome and desert town | seen in game (spikes 64, 66) |
-| Astoria, OR | 46.188, -123.831 | Csb | US West Coast | a wet Csb coast, hills, a river mouth, a long bridge | built (generator 18) and seen in game, 2026-12-01; found the freeze of spike 80; the first coast (spike 81, built in a private copy) |
+| Astoria, OR | 46.188, -123.831 | Csb | US West Coast | a wet Csb coast, hills, a river mouth, a long bridge | built (generator 18) and seen in game, 2026-12-01; found the freeze of spike 80; the first coast (spike 81, built in a private copy); West Coast preset built and seen in game 2026-12-03 (spike 91) |
 | Cochem, Germany | 50.148, 7.166 | Cfb | Western and central Europe | a river valley, narrow streets, a built waterfront | played |
-| Kiruna, Sweden | 67.850, 20.306 | Dfc | Nordic and Baltic; boreal | a northern mining town | played |
-| Murmansk, Russia | 68.965, 33.069 | Dfc | Post-Soviet; boreal | a large port city, Cyrillic names | built (0.7.9); looked at briefly |
+| Kiruna, Sweden | 67.850, 20.306 | Dfc | Nordic and Baltic; boreal | a northern mining town | played; Nordic preset built and seen in game 2026-12-03 (spike 89) |
+| Murmansk, Russia | 68.965, 33.069 | Dfc | Post-Soviet; boreal | a large port city, Cyrillic names | built (0.7.9); looked at briefly; post-Soviet preset and zone names built and seen in game 2026-12-03 (spike 89) |
 | Jinka, Ethiopia | 5.769, 36.569 | Aw | East Africa; tropical savanna | thin data, many small houses | seen in game (2026-12-01) |
 | Cork, Ireland | 51.899, -8.476 | Cfb | British Isles | left-hand traffic, narrow streets, quay walls | golden recipe; built and played (left-hand, 0.8.0; the night's rules at generator 25, spike 88) |
 
@@ -50,7 +50,7 @@ otherwise.
 |---|---|---|---|---|---|
 | Beaufort, SC | 32.432, -80.670 | Cfa | US South and Gulf coast; subtropical | tidal marsh and coast, live oaks | |
 | Dodge City, KS | 37.753, -100.017 | Cfa | US Midwest and Plains | a flat prairie grid, grain elevators, rail | |
-| San Luis Obispo, CA | 35.283, -120.660 | Csb | US West Coast; mediterranean | dry Csb beside wet Csb Astoria: the land-cover split | |
+| San Luis Obispo, CA | 35.283, -120.660 | Csb | US West Coast; mediterranean | dry Csb beside wet Csb Astoria: the land-cover split (built and seen in game 2026-12-03, spike 91: the mediterranean biome) | |
 | Durango, CO | 37.275, -107.880 | Dfb | US Mountain West | a mountain valley, a river, a narrow-gauge railway | |
 | Lunenburg, NS | 44.377, -64.309 | Dfb | Canada | a harbor of painted wooden houses; the open-sea edge (built and seen in game 2026-12-01, spike 81: the sea, piers) | |
 | Hilo, HI | 19.707, -155.090 | Af | tropical wet (biome only) | the tropical biome on well-mapped data | |

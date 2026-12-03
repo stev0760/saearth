@@ -94,17 +94,19 @@ Please do not attach game files or a built map. They contain material from the g
   needs its map data downloaded again to get its country's look.
 - **Norway and Finland have white center lines** like the rest of the Nordic countries,
   though theirs are yellow.
-- **A map of a place whose names are in another script, downloaded before this
-  version, keeps its unnamed districts.** The place names are made once, when the map
-  data is first downloaded, and the tool does not make them again yet. Districts with
-  no English name in OpenStreetMap stay unnamed on any map.
+- **An area whose names are in another script and whose map data was downloaded before
+  this version keeps its unnamed districts,** even in a new map of the same area. The
+  place names are made once, when the area's data is first downloaded, and the tool
+  does not make them again yet. Districts with no English name in OpenStreetMap stay
+  unnamed on any map.
 - **Zone names lose letters such as ø, æ and ß:** "Tromsø" shows as "Troms".
 - **Houses with an L-shaped outline get a flat roof.** In a town of ranch houses that
   can be half of them.
 - **In a British or Irish terrace, houses of different depth step their ridges,** and
   a row of small houses whose outlines do not quite touch keeps a gable for each house.
-- **A beige haze can lie near the ground** in some views, over towns and valleys. It
-  was seen on two maps; the cause is not known yet.
+- **A beige haze or puffs of fog can lie near the ground** in some views, over towns,
+  valleys and water. It shows in pictures from earlier versions too; the cause is not
+  known yet.
 - **Some fuel stations get no sign, or nothing at all,** when the lot has no room or a
   building stands between the station and the street.
 - **Power lines:** transmission towers appear at about 300 m, substations are sparse,

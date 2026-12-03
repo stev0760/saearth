@@ -613,8 +613,13 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       (2026-12-03, job D, `docs/spikes/91`, generator 27): Csa, Csb, Csc unless
       the open land is at least 58 % trees (wet coasts keep temperate). Seen in game on
       San Luis Obispo (`local/shots/bl11-slo/`): golden grass hills, chaparral, oak woods,
-      dried fields with rail fences. Open: the 58 % rests on one wet sample; no palms in
-      the street props. Still to come: tropical (savanna, wet), subtropical, tundra.
+      dried fields with rail fences. Open: the 58 % rests on one wet sample; it holds
+      because every map's box is 6 km (San Luis Obispo's first kilometre alone is 86.6 %
+      trees), so smaller boxes, if they come, need the split looked at again; no palms in
+      the street props; `biomes.txt` marks boreal, mediterranean and arid `tested=no`
+      though each was seen in game, so the app says "not tested in game yet": whether
+      the flag means seen in game or played by the owner is the owner's call. Still to
+      come: tropical (savanna, wet), subtropical, tundra.
 - [x] GL-1 (found 2026-12-02 on Kiruna, spike 83; closed the same day, no fix needed):
       pale ground stand-ins were a moment after a camera jump, while the detailed tile
       streamed in (the same view 20 s later is right, `local/shots/gl1-kiruna/`); on
@@ -800,6 +805,16 @@ Log (newest last):
   same and 8 different, all logs, the manifest, stage keys and the findings files,
   whose only change is the generator number (25 to 29). Every game file is byte for
   byte the same. The sessions are done; nothing is pushed.
+- 2026-12-03: the beige haze is older than today: yesterday's Kiruna shots
+  (`local/shots/kiruna-boreal-2/`, `grassland`, `bog`) and the Astoria shots of
+  2026-12-01 (`astoria-final/air_bridge`) show the same puffs near the ground and over
+  water (sheet `local/shots/haze-before-today.jpg`). Cause not known; it looks like an
+  effect the game draws, not a model of the build. Which build each of today's in-game
+  checks came from: Kiruna 0846ca7; Murmansk job B's branches (generator 26 and 27
+  plus the name rules); Astoria and San Luis Obispo job D's branch (generator 25 code
+  numbering, D's rules); Cork job C's branch. None was built from the final merge; the
+  later merges touch other locales, climates or only names, which the replays and the
+  Lock Haven check support but do not prove for those maps.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

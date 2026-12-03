@@ -30,7 +30,7 @@ Fixes:
 
 - A town whose names are in another script, such as Cyrillic, now takes the English
   name OpenStreetMap has for it, so its zones are named instead of "Unnamed". This
-  works for maps downloaded from now on.
+  works for an area downloaded for the first time; see Known issues.
 - Zone names no longer show leftovers such as "No50" from names written in another
   script.
 

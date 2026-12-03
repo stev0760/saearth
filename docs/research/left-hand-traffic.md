@@ -137,12 +137,20 @@ Other side rules found:
 
 Searched for and not found: 5.4 as a double, 1/5.4, and 5.4 or its half as an
 instruction immediate. Copies of 5.4 and 2.7 in `.data` (0x8D2954, 0x8D2208) have no
-references.
+references. A check that does not rely on Ghidra's disassembly: a scan of the raw
+bytes of every executable section of the exe for the four constant addresses (0x858C50,
+0x859010, 0x858EEC, 0x859AA8) and for the bit patterns of 5.4 and 2.7 finds exactly the
+instructions listed above (the address is the operand 2 bytes into each) and nothing
+else.
 
 ## 6. The plugin route this points to (not built)
 
 1. Path files for a left-hand map stay ordinary two-way roads, as on a right-hand map:
    no doubled navi nodes, no 1,024 limit beyond the stock one, no split junctions.
+   This assumes the path line sits where it would for right-hand traffic with nothing
+   shifted toward one side; a first look found no such shift in our path writer
+   (outside the left-hand split itself) for roads with unequal lanes each way. The
+   prototype confirms it.
 2. At start, if the active map is left-hand, the plugin points the 26 car-control reads
    of 0x858C50 at its own float holding -5.4, and the 6 reads of 0x859010 at -1.458.
    Each read is a 4-byte address inside an instruction; before changing one, the plugin

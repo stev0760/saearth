@@ -484,11 +484,19 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       preset; the build log names the locale and the manifest records it. Lock Haven
       byte for byte unchanged (checked with BL-1); Socorro not rebuilt (its arid
       choice is covered by the tests).
-- [ ] BL-3 biome and locale in the app
-- [ ] BL-4 left-hand notice: built 2026-12-02. The build check shows "Driving side" (a
+- [x] BL-3 biome and locale in the app (job A, 2026-12-03, `docs/spikes/92`): the recipe
+      setting `locale` wins over the country's; the app's "Settings for the next build"
+      shows Biome and Locale, each with the automatic value and why, and the next
+      build's building style. Proven on Lock Haven: locale set to central-europe in the
+      app, the build used it (log: "the map setting; automatic would be us"); set back
+      to automatic, the build was byte for byte the generator-25 build. The app's
+      automatic biome reads the climate class only.
+- [x] BL-4 left-hand notice: built 2026-12-02. The build check shows "Driving side" (a
       warning, not required) when the country drives on the left
       (`data/locales/locales.txt`, `traffic left`) and the map's setting is right; the
-      default stays right. To see in the app on Cork once its country is downloaded.
+      default stays right. Seen in the app on Cork (2026-12-03, job A, spike 92): "Traffic
+      in this country (IE) drives on the left; this map's traffic will drive on the
+      right."
 - [x] BL-5 stock region palette survey: `docs/research/stock-region-palettes.md`
       (2026-12-01; read from the catalog, no texture viewed yet: each candidate look
       needs a contact sheet before a preset uses it)
@@ -643,7 +651,7 @@ without the owner's word.
 
 | Job | Tasks | What | Test places | Spike | State |
 |---|---|---|---|---|---|
-| A | BL-3, and the BL-4 check | the map's biome and locale shown in the app and changeable there | Lock Haven; Cork for the left-hand notice | 92 | started |
+| A | BL-3, and the BL-4 check | the map's biome and locale shown in the app and changeable there | Lock Haven; Cork for the left-hand notice | 92 | done, merged (89b66a9) |
 | B | BL-8 | Nordic and post-Soviet presets and locale lines; the boreal biome seen on Murmansk | Kiruna, then Murmansk | 89 | started |
 | C | BL-15 follow-up | one ridge along a British or Irish terrace instead of a gable per house | Cork; Cochem unchanged | 90 | started |
 | D | BL-11 (Mediterranean), BL-6 | the Mediterranean biome, wet and dry Csb told apart by land cover; the US West Coast preset and region line | San Luis Obispo, Astoria | 91 | started |
@@ -667,6 +675,15 @@ Log (newest last):
   frozen copy (`local/spikes/bl1203/lh-base/`, 18 minutes, generator 25). Against the
   night's Lock Haven build (from 7b406a4): 6,074 files the same, 6 differ, all logs,
   the manifest and stage keys; the game files are identical.
+- 2026-12-03: job A handed back and merged (89b66a9; check 2,219 passed, app check 0
+  errors). Two Lock Haven builds by the agent: locale central-europe set in the app
+  (21 min; eu-central-town, white markings, 1,908 files differ) and set back to
+  automatic (20 min; all 3,219 files identical to the generator-25 build). No in-game
+  check needed: nothing the game loads changed for a map without the setting. For D's
+  merge: `build/mapstyle.py` calls `farmglue.choose_biome` and `preset_for`, so a
+  land-cover biome choice must reach the app's automatic value too. Open: `biomes.txt`
+  still marks boreal `tested=no` though it was seen in game on Kiruna, so the app
+  labels it "not tested in game yet".
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

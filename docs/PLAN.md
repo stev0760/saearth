@@ -671,9 +671,11 @@ roads are difficult, but workable." His order: no fixing yet; prepare a release 
 version bump; log the items as known issues; he tests the maps built so far and the
 locales.
 
-- [ ] Release 0.8.0: version set in the five files, `CHANGELOG.md` entry, the items
+- [x] Release 0.8.0: version set in the five files, `CHANGELOG.md` entry, the items
       below in `KNOWN_ISSUES.md`, the app's left-hand note corrected (it still said the
-      road markings stay as they are). Tag and push on the owner's word.
+      road markings stay as they are). Tagged `v0.8.0` and pushed on the owner's word
+      (2026-12-02, night; both checks passed first: 2,146 tests, the app's type check).
+      The workflow makes a draft release; he publishes it by hand.
 
 Queue from the play test, not started (his F8 reports 175 to 182 and his words):
 
@@ -726,6 +728,35 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
   under the known issues of 2026-11-29).
 - Seen in the report data, not raised by the owner and not checked on screen: zone
   names lose their apostrophes ("Turner s Cross", "Finn s Corner").
+
+## Night of 2026-12-02: the play-test queue as general rules (owner's word)
+
+The owner, the same night: ready for deeper work overnight, with Opus agents beside the
+coordinator. What he chose:
+
+- Four agents, one goal each, each in its own worktree with a written end condition,
+  proving its rule offline against the stored builds (Cork, Lock Haven, Jinka). No agent
+  starts the game; the coordinator runs every in-game check, merges, and sets the
+  generator version once.
+  1. PT-4: a game shop front only on a shop that gets an entrance; the next-ranked
+     candidate takes the place of a pick with no door (hand picks kept and reported).
+  2. PT-5, PT-6 and the Jinka bay place point: parked cars, restart points and place
+     points never inside a solid thing; one offline audit over the stored maps.
+  3. PT-1: no rail, parapet or barrier end in a carriageway.
+  4. PT-2: why town traffic is too fast, read from gta-reversed and the path files; the
+     path-file part fixed, anything for the plugin written as a proposal for him.
+- The coordinator: PT-3 (the shop-entry crash, to reproduce by walking into every
+  enterable shop on Cork unattended in the smoke copy), PT-8 (respect for the first
+  gang mission), and the garage rule below.
+- Safe house garages, decided (PT-7 and the forced-garage known issue): no garage when
+  none fits. A house keeps a mapped garage, or gets a built one only where it clears
+  every neighbour; otherwise it gets none, the starter house included. How common
+  garages are per locale comes later.
+- Left-hand traffic: he asked whether that was not already figured out. It is (BL-9 and
+  BL-9e, seen on Cork in his play test); BL-9b, the plugin route, stays "later" and is
+  not part of this night.
+- The night ends with one Cork rebuild with everything merged, a Lock Haven build
+  checked as unchanged or explained, and camera shots at his F8 report places.
 
 ## Decisions waiting on the owner (2026-11-28)
 

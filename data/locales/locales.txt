@@ -28,6 +28,12 @@
 # north-eastern US small town, and the desert town in the arid biome. The European,
 # Nordic, post-Soviet and East African presets (BL-7, BL-8, BL-10) add their lines.
 locale us      countries=US      preset=ne-us-small-town arid=sw-us-desert-town
+# The US West Coast and Pacific Northwest (BL-6, first test towns Astoria and San Luis
+# Obispo): California, Oregon and Washington. Painted wooden towns from San Fierro's
+# palette; dry-summer California and southern Oregon (the mediterranean biome) take
+# the stucco and Spanish-revival town of the same palette and Los Santos's; the desert
+# and the dry east of Oregon and Washington (the arid biome) keep the desert town.
+locale us-west regions=US-CA,US-OR,US-WA preset=us-west-coast-town arid=sw-us-desert-town mediterranean=us-california-town
 # Western and central Europe (BL-7, first test town Cochem): Germany, France, the
 # Benelux, the Alps, Poland, Czechia, Slovakia, Hungary, Slovenia.
 locale central-europe countries=DE,FR,BE,NL,LU,AT,CH,LI,MC,PL,CZ,SK,HU,SI preset=eu-central-town markings=white

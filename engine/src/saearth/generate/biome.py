@@ -2,7 +2,11 @@
 
 A map gets one biome from its climate class, the Koeppen-Geiger class that already
 picks its weather (``saearth.model.weather.koppen_class``); a recipe may name one
-(``"biome"`` setting). The biome says:
+(``"biome"`` setting). A biome may hand a map of its classes to another biome when the
+map's land cover is wooded (``wooded=<share>:<biome>``): the wet coasts of a dry-summer
+class (Csb on the Pacific Northwest coast) keep the temperate look, told apart by the
+share of trees on the core's open land (``landcover.LandCoverLayer.open_share``). The
+biome says:
 
 - the default open ground and the lawn round buildings (look and SA surface), when
   they differ from the stock tables (``ground`` lines);
@@ -124,6 +128,10 @@ class Biome:
     default: bool = False
     preset: str = ""
     tested: bool = True
+    wooded_share: float | None = None
+    """A map of this biome's classes whose open land is at least this share trees takes
+    ``wooded_biome`` instead (None: no such rule)."""
+    wooded_biome: str = ""
     ground: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     """``open`` / ``lawn`` -> (look, SA surface name)."""
     woods_mix: str | None = None
@@ -210,12 +218,25 @@ class BiomeTable:
 
     def for_climate(self, koppen: str | None) -> Biome:
         """The biome of a Koeppen-Geiger class (``None``: no class known): the biome that
-        names the class, else the default biome."""
+        names the class, else the default biome. A biome with a ``wooded`` rule is
+        returned as it is; ``for_cover`` applies the rule."""
         if koppen:
             for b in sorted(self.biomes.values(), key=lambda b: b.name):
                 if koppen in b.climates:
                     return b
         return self.default()
+
+    def for_cover(self, biome: Biome, wooded: float | None) -> Biome:
+        """The biome a map takes after the ``wooded`` rule of its climate's biome.
+        ``wooded`` is the share of trees on the core's open land (None: no land cover to
+        tell). At or above the rule's share, or with no land cover, the rule's other
+        biome (the look such maps had before the rule); else the biome itself. A biome
+        without the rule is returned as it is."""
+        if biome.wooded_share is None:
+            return biome
+        if wooded is None or wooded >= biome.wooded_share:
+            return self.named(biome.wooded_biome)
+        return biome
 
 
 def _pairs(rest: Sequence[str], where: str, allowed: set[str]) -> dict[str, str]:
@@ -292,13 +313,22 @@ def parse_biomes(text: str, where: str = "biomes") -> BiomeTable:
             name = words[1]
             if name in raw:
                 raise BiomeError(f"{at}: biome {name!r} given twice")
-            kv = _pairs(words[2:], at, {"climates", "preset", "tested"})
+            kv = _pairs(words[2:], at, {"climates", "preset", "tested", "wooded"})
             climates = tuple(c for c in kv.get("climates", "").split(",") if c)
+            wooded_share: float | None = None
+            wooded_biome = ""
+            if "wooded" in kv:
+                share, sep, wooded_biome = kv["wooded"].partition(":")
+                wooded_share = _num(share, at)
+                if not sep or not wooded_biome or not 0.0 < wooded_share <= 1.0:
+                    raise BiomeError(f"{at}: wooded=<share 0..1>:<biome>, got {kv['wooded']!r}")
             raw[name] = {
                 "climates": tuple(c for c in climates if c != "default"),
                 "default": "default" in climates,
                 "preset": kv.get("preset", ""),
                 "tested": kv.get("tested", "yes") != "no",
+                "wooded_share": wooded_share,
+                "wooded_biome": wooded_biome,
                 "ground": {},
                 "woods": None,
                 "woods_scrub": True,
@@ -403,6 +433,8 @@ def parse_biomes(text: str, where: str = "biomes") -> BiomeTable:
             default=bool(r["default"]),
             preset=str(r["preset"]),
             tested=bool(r["tested"]),
+            wooded_share=r["wooded_share"],  # type: ignore[arg-type]
+            wooded_biome=str(r["wooded_biome"]),
             ground=dict(r["ground"]),  # type: ignore[call-overload]
             woods_mix=r["woods"],  # type: ignore[arg-type]
             woods_scrub=bool(r["woods_scrub"]),
@@ -422,6 +454,20 @@ def parse_biomes(text: str, where: str = "biomes") -> BiomeTable:
                 raise BiomeError(f"{where}: biome {name!r} bounds {use!r} with no field line")
         biomes[name] = biome
     table = BiomeTable(biomes)
+    for one in biomes.values():
+        if not one.wooded_biome:
+            continue
+        other = biomes.get(one.wooded_biome)
+        if other is None or other is one:
+            raise BiomeError(
+                f"{where}: biome {one.name!r} hands wooded maps to {one.wooded_biome!r}, "
+                "which is not another biome of the table"
+            )
+        if other.wooded_biome:
+            raise BiomeError(
+                f"{where}: biome {one.name!r} hands wooded maps to {other.name!r}, which has "
+                "a wooded rule of its own"
+            )
     seen: dict[str, str] = {}
     for one in biomes.values():
         for c in one.climates:

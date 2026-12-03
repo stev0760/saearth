@@ -118,6 +118,19 @@ class LandCoverLayer:
             hit &= ~self.mapped
         return float(hit.mean()) if hit.size else 0.0
 
+    def open_share(self, *classes: Cover) -> tuple[float | None, int]:
+        """(share, open cells): the share of the open land that is of these classes, and
+        how many cells are open land. Open land is every cell that is not water, built-up
+        ground or no data, mapped or not (the satellite's own reading of the whole
+        core); the share is None when there is no open land."""
+        not_open = [int(Cover.WATER), int(Cover.BUILT), int(Cover.NODATA)]
+        open_land = ~np.isin(self.classes, not_open)
+        n = int(open_land.sum())
+        if n == 0:
+            return None, 0
+        hit = np.isin(self.classes, [int(c) for c in classes]) & open_land
+        return float(hit.sum()) / n, n
+
     def cell_of(self, x: F64, y: F64) -> tuple[NDArray[np.int64], NDArray[np.int64], BOOL]:
         """(rows, cols, inside) of local points."""
         c = np.floor((np.asarray(x) - self.origin[0]) / self.spacing_m).astype(np.int64)

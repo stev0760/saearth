@@ -35,9 +35,26 @@ from saearth.model import coords
 ORIGIN = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
 
 
-def choose_biome(recipe, opts):  # type: ignore[no-untyped-def]
+def wooded_share(library, frame, extent) -> tuple[float | None, int]:  # type: ignore[no-untyped-def]
+    """(share, open cells): the share of trees on the core's open land, from the cached
+    satellite land cover (``landcover.LandCoverLayer.open_share``); (None, 0) when the
+    land cover is not downloaded. Every cell of the core counts, mapped land use or not."""
+    if library is None or frame is None or extent is None:
+        return None, 0
+    found = cached.core_land_cover(Path(library) / "cache", frame, extent)
+    if found is None:
+        return None, 0
+    from saearth.generate import landcover
+
+    layer = landcover.core_layer(found.data, frame, extent, ())
+    return layer.open_share(landcover.Cover.WOODED)
+
+
+def choose_biome(recipe, opts, *, library=None, frame=None, extent=None):  # type: ignore[no-untyped-def]
     """(biome, note). ``opts.biome`` or the recipe's ``"biome"`` setting wins; else the
-    climate class of the map's centre."""
+    climate class of the map's centre, and where that class's biome has a ``wooded`` rule
+    (``data/biomes/biomes.txt``), the share of trees on the core's open land read from
+    the library's cached land cover. Other maps never read the land cover here."""
     try:
         table = load_biomes()
     except (BiomeError, OSError) as exc:  # no table: the stock look, no farmland
@@ -57,6 +74,24 @@ def choose_biome(recipe, opts):  # type: ignore[no-untyped-def]
         else:
             why = f"climate class {koppen}" if koppen else "no climate class here"
         biome = table.for_climate(koppen)
+        if biome.wooded_share is not None:
+            rule = biome
+            share, cells = wooded_share(library, frame, extent)
+            biome = table.for_cover(rule, share)
+            limit = f"the {rule.name} biome's wooded limit {rule.wooded_share:.0%}"
+            if share is None:
+                why += (
+                    "; no land cover to tell wet from dry places of the class (not "
+                    f"downloaded, or no open land): {biome.name}, as before the {rule.name} "
+                    "biome"
+                )
+            elif biome is rule:
+                why += f"; open land {share:.1%} wooded ({cells} cells of 10 m), under {limit}"
+            else:
+                why += (
+                    f"; open land {share:.1%} wooded ({cells} cells of 10 m), at or over "
+                    f"{limit}: a wet place, {biome.name}"
+                )
     note = (
         f"biome: {biome.name} ({why}); preset {biome.preset or '-'} (only without a locale); "
         f"{'farmland rules' if biome.farmland else 'no farmland rules'}"

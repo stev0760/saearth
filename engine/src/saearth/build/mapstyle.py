@@ -100,23 +100,32 @@ def setting_problems(settings: Mapping[str, Any] | None) -> dict[str, str]:
     return out
 
 
-def automatic_biome(recipe: Recipe) -> tuple[Biome, str, str | None]:
+def automatic_biome(
+    recipe: Recipe, library: Library | None = None
+) -> tuple[Biome, str, str | None]:
     """(biome, why, climate class): the biome the build picks when the map names none.
     The choice itself is the build's own (``farmglue.choose_biome`` on the recipe
-    without its biome setting); the climate class is read for the words."""
+    without its biome setting, with the library's cached land cover for a dry-summer
+    class, docs/spikes/91); the climate class is read for the words."""
     from saearth.build.glue import farmglue
     from saearth.build.options import BuildOptions
     from saearth.model.weather import koppen_class
 
     settings = {k: v for k, v in (recipe.settings or {}).items() if k != BIOME_SETTING}
-    biome, _note = farmglue.choose_biome(  # type: ignore[no-untyped-call]
-        recipe.model_copy(update={"settings": settings}), BuildOptions()
+    biome, note = farmglue.choose_biome(  # type: ignore[no-untyped-call]
+        recipe.model_copy(update={"settings": settings}),
+        BuildOptions(),
+        library=library.root if library is not None else None,
+        frame=coords.LocalFrame(*recipe.center),
+        extent=(-coords.CORE_HALF_M, coords.CORE_HALF_M),
     )
     try:
         climate = koppen_class(*recipe.center)
     except Exception:  # the climate grid is missing: the build takes the default biome
         climate = None
     why = f"from the climate ({climate})" if climate else "no climate class at the map's center"
+    if climate and "% wooded" in note:  # a dry-summer class told wet or dry by its trees
+        why += " and the land cover"
     return biome, why, climate
 
 
@@ -160,7 +169,7 @@ def describe(library: Library, entry: MapEntry) -> dict[str, Any]:
     problems = setting_problems(settings)
     # The biome: the map's setting when usable, else the automatic one.
     table = _biomes()
-    auto_biome, biome_why, climate = automatic_biome(recipe)
+    auto_biome, biome_why, climate = automatic_biome(recipe, library)
     biome_set = biome_setting(settings)
     biome = auto_biome
     if biome_set and "biome" not in problems and table is not None:

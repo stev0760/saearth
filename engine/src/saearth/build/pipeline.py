@@ -354,7 +354,9 @@ def _world(
             sea_rings = found_sea.rings
             log.note(f"sea: {found_sea.count} ocean pieces, {len(sea_rings)} rings")
     # The map's biome and its farmland (docs/spikes/57-biomes-and-farmland.md).
-    biome, biome_note = farmglue.choose_biome(recipe, opts)
+    biome, biome_note = farmglue.choose_biome(
+        recipe, opts, library=library, frame=frame, extent=extent
+    )
     log.note(biome_note)
     # The country and region (task BL-1) and the locale they pick (BL-2).
     place = cached.country_data(Path(library) / "cache", frame, extent, *recipe.center)

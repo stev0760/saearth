@@ -11,11 +11,16 @@
 # Lines (key=value pairs; "#" starts a comment):
 #
 #   biome <name> climates=<Koeppen classes, comma separated>|default preset=<preset>
-#         [tested=yes|no]
+#         [tested=yes|no] [wooded=<share>:<biome>]
 #       climates: the classes that select the biome; "default" is the biome of every
 #       class no biome names (and of a place with no class). preset: the regional
-#       building preset this biome is meant for (information only tonight: the build
-#       keeps its own building_preset option).
+#       building preset this biome is meant for (only used when there is no locale
+#       table, data/locales/locales.txt). wooded: a map of these classes whose open
+#       land is at least <share> trees takes <biome> instead, so a wet place of a
+#       dry-summer class keeps its green look. Open land is every 10 m cell of the
+#       core's satellite land cover (ESA WorldCover) that is not water, built-up or no
+#       data, mapped land use or not; the build log gives the share. Without land cover
+#       the map takes <biome>. <biome> must be another biome without a wooded rule.
 #   ground <biome> <open|lawn|rock|scrub> look=<look> surface=<SA surface>
 #       The default open ground (no land use: the FIELD class), the lawn round
 #       buildings (URBAN_GRASS), steep rock and mapped scrub. A biome without a ground
@@ -132,3 +137,41 @@ cover boreal shrub     looks=scrub:P_BUSHY:1
 cover boreal grassland looks=boreal_grass:GRASS_SHORT_LUSH:3,boreal_gravel:GRAVEL:1
 cover boreal cropland  looks=field_pasture:GRASS_LONG_LUSH:1
 cover boreal wetland   looks=boreal_bog:GRASS_LONG_LUSH:2,boreal_peat:MUD_WET:1
+
+# --- mediterranean: the dry-summer climates (Koeppen Csa, Csb, Csc) -----------------
+# Task BL-11, first tuned on San Luis Obispo, California (Csb; docs/spikes/91). The
+# stock game's own Californian palette (Red County and the Los Santos hills): golden
+# dry grass on open ground and grassland, chaparral as the stock scrub look with the
+# game's own bushes (P_BUSHY), stony dirt where the land cover is bare, oak woods. Lawns,
+# parks, mapped scrub and steep rock keep the stock looks (the stock rock is Red
+# County's, which the Los Santos hills use too). Farmland: golden pasture and the stock
+# crop looks, rail fences, no hedges, a few oaks along field edges. Looks chosen from a
+# contact sheet of the user's install (whole-tile pictures only, spike 83's check).
+# GRASS_SHORT_DRY grows the stock dry-grass plants (plants.dat slot 1), no objects;
+# P_GRASS_DRY adds tall grass, flowers and rubble (seen in game in the arid biome).
+# wooded: the dry-summer classes also cover wet coasts (Astoria, Oregon, is Csb). Share
+# of trees on the open land of the 6 km core, measured on each test map's cached land
+# cover: Astoria 84.6 % (wet; the only wet sample), San Luis Obispo 31.6 %, Nafplio
+# 29.5 %, Chefchaouen 24.2 %, Mardin 3.9 % (dry). The limit, 58 %, is the midpoint
+# between Astoria and the highest dry place. A wet place keeps the temperate look, as
+# does a map whose land cover is not downloaded.
+biome mediterranean climates=Csa,Csb,Csc preset=us-california-town tested=no wooded=0.58:temperate
+ground mediterranean open look=desert_grass surface=GRASS_SHORT_DRY
+woods mediterranean mix=broadleaved
+cover mediterranean bare      looks=dry_stones:DIRT:1
+cover mediterranean shrub     looks=scrub:P_BUSHY:1
+cover mediterranean grassland looks=desert_grass:GRASS_SHORT_DRY:3,desert_grass:P_GRASS_DRY:1
+cover mediterranean cropland  looks=field_stubble:GRASS_SHORT_DRY:1
+cover mediterranean wetland   looks=field_pasture:GRASS_LONG_LUSH:1
+field mediterranean crop    looks=field_rows:CORNFIELD:3,field_ploughed:DIRT:2,field_stubble:GRASS_SHORT_DRY:2
+field mediterranean pasture looks=desert_grass:GRASS_SHORT_DRY:1
+field mediterranean meadow  looks=desert_grass:GRASS_SHORT_DRY:1
+field mediterranean orchard looks=field_pasture:GRASS_LONG_LUSH:1
+bound mediterranean pasture fence=1.0 fence_look=rails height=1.2
+bound mediterranean crop    fence=0.3 trees=0.1 fence_look=rails height=1.2
+bound mediterranean meadow  fence=0.3 fence_look=rails height=1.2
+bound mediterranean orchard fence=0.5 fence_look=rails height=1.2
+# Field-edge oaks, far apart (a valley oak or two along a fence), and orchard rows.
+trees mediterranean hedgerow kinds=oak:3,hazel:1 spacing=18 scale=0.5-1.0 jitter=0.8 offset=3
+trees mediterranean orchard  kinds=hazel:1 spacing=5 row=6 scale=0.3-0.4 inset=4
+fields mediterranean min=4000 max=160000 simplify=9 cut=4 clear=3 wood_clear=12 pasture_min=20000 pasture_clear=30 near=40 track_share=0.6 yards=8

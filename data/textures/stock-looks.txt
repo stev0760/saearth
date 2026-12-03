@@ -55,6 +55,10 @@ boreal_rock     texture=rock_country128   txd=cuntrock         metres=12.5
 boreal_gravel   texture=cw2_mountdirt     txd=ce_ground08      metres=10.42
 boreal_bog      texture=grassdeep1        txd=cuntwlandcent    metres=8.33
 boreal_peat     texture=desmud            txd=ce_ground12      metres=8.33   tint=92,78,62
+# mediterranean biome (BL-11, docs/spikes/91): stony brown dirt of the Los Santos hills
+# and Red County (desertstones256, a whole-tile picture by spike 83's check). The golden
+# grass is desert_grass above; the stock models draw it about 8 to 9 m a repeat.
+dry_stones      texture=desertstones256   txd=ce_ground07      metres=10.42
 
 # --- road bases (saearth.generate.roadlook); markings are drawn on them ---
 tarmac_motorway  texture=ws_asphalt2       txd=crackdrive_sfse metres=6
@@ -180,6 +184,31 @@ roof_clay          texture=sl_clayroof01       txd=presidio01_sfn     metres=2.5
 roof_tin           texture=des_oldtinroof      txd=oldwest            metres=3.0
 roof_corr          texture=corr_roof1          txd=des_ntown          metres=2.0
 roof_flat_adobe    texture=sw_flatroof01       txd=desn2_stud         metres=6.0  tint=150,134,112
+
+# --- West Coast buildings (data/presets/us-west-coast-town.txt and
+# us-california-town.txt; task BL-6, docs/spikes/91) ----------------------------------
+# Chosen 2026-12-03 from contact sheets of the user's gta3.img: San Fierro's Victorian
+# rows (vict_sfw, sfvictorian, slapart01sfe: lap siding, sash windows, the front door
+# with its transom and the paneled garage door under the house), the presidio houses
+# of northern San Fierro (presidio01_sfn: white plaster, multi-pane windows, a door
+# behind an iron grille) and a wood-shake roof of the county motels (cw_motel1). The
+# Victorian and presidio walls are pale grey; the presets' tints give the paint. A
+# sheet is drawn one bay wide and one 3 m storey tall: the stock rows draw the
+# Victorian sheets about 5.6 m tall, so their boards and windows come out shorter than
+# in San Fierro. Glass panes measured on a 5 % grid (rows from the top). Every wall,
+# sheet and roof here passes spike 83's whole-tile check across its width (the seam
+# between its first and last column no larger than the steps inside it).
+wall_vic_siding     texture=gz_vic2c            txd=vict_sfw           metres=2.0
+sheet_vic           texture=gz_vic2b            txd=vict_sfw           metres=2.8  height=3.0  glass=0.30,0.19,0.69,0.56
+sheet_vic_trim      texture=gz_vic5d            txd=vict_sfw           metres=2.8  height=3.0  glass=0.34,0.15,0.63,0.57
+sheet_vic_tall      texture=gz_vic4b            txd=slapart01sfe       metres=3.0  height=3.0  glass=0.31,0.12,0.70,0.60
+door_vic            texture=gz_vicdoor2         txd=sfvictorian        metres=1.3  height=2.6
+garage_vic          texture=gz_vicdoor1         txd=sfvictorian        metres=2.6  height=2.4
+wall_plaster_white  texture=sl_whitewood01      txd=presidio01_sfn     metres=2.0
+sheet_presidio      texture=sl_preswin06        txd=presidio01_sfn     metres=3.4  height=3.0  glass=0.37,0.11,0.61,0.56
+sheet_presidio_pair texture=sl_preswin04        txd=presidio01_sfn     metres=3.4  height=3.0  glass=0.21,0.11,0.46,0.56/0.54,0.11,0.79,0.56
+door_spanish        texture=sl_presdoor02       txd=presidio01_sfn     metres=1.3  height=2.6
+roof_shake          texture=rooftiles1          txd=cw_motel1          metres=3.0
 
 # --- northern towns (data/presets/nordic-town.txt, post-soviet-town.txt; docs/spikes/89) ---
 # Chosen 2026-12-03 from contact sheets of the user's gta3.img and facade mock-ups made

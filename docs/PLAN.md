@@ -816,6 +816,28 @@ Log (newest last):
   later merges touch other locales, climates or only names, which the replays and the
   Lock Haven check support but do not prove for those maps.
 
+## Two new test areas staged (owner, 2026-12-03)
+
+Owner, 2026-12-03: "Stage a couple of new areas to test that we haven't done yet." Two
+places from `docs/test-places.md` never built before, chosen to try today's rules
+somewhere new:
+
+- Nafplio, Greece (37.567, 22.802; Csa; Mediterranean Europe): the mediterranean biome
+  outside the US (its open land measured 29.5 % trees, so it should take it), Greek
+  place names (the font is bundled), a coast and an old town. No locale for
+  Mediterranean Europe yet, so it shows the default (north-eastern US) buildings.
+- Graaff-Reinet, South Africa (-32.252, 24.531; BSk; Southern Africa): the list's
+  first left-hand map after Cork, the arid biome in the southern hemisphere, a Karoo
+  town. No Southern Africa locale yet (default buildings). Driving side set to left.
+
+Staged in a private library (`local/spikes/stage1203/library`, Overture map data,
+6 km box, 25 km ring); built from the frozen copy and seen in the smoke copy before
+they are called ready. Not in the owner's library or game copy unless he says.
+
+Log (newest last):
+
+- 2026-12-03: both maps created; their data downloading.
+
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 
 The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:

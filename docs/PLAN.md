@@ -700,7 +700,12 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
       its driveway up the hill), and its ground check against the buildings
       (`_ground_free`, `BUILT_CLEAR_M` round it) let it through, or the garage or its
       ground was moved after the check. Not looked at: the map is not on this machine.
-      Goes with the forced-garage issue above.
+      Goes with the forced-garage issue above. Not reproduced on our Rural Test rebuilt
+      at 0.8.0 (generator 24, same downloaded data, 2026-12-02): of 11 safe houses, 10
+      get a garage built onto the house and one the open pad; no garage box or driveway
+      overlaps another drawn building (checked offline from the build's stored state;
+      the same check finds each box fully inside its own garage building, so it does
+      see an overlap). Not seen in game.
 - The starter house always gets a garage, forced in where none fits (recorded above
   under the known issues of 2026-11-29).
 - Seen in the report data, not raised by the owner and not checked on screen: zone

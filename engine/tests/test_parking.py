@@ -326,6 +326,46 @@ def test_boat_beside_slipway_stands_in_water() -> None:
     assert not dry.generators and dry.rejected["boats:no water data"] == 1
 
 
+def test_boats_at_a_pier_lie_beside_its_deck() -> None:
+    """The water under a pier deck is water, and the best spot by distance is the
+    pier's own line: under the deck. With the drawn decks given, every boat's hull
+    keeps clear of them, so the build's last check (``clearance``) drops none."""
+    from saearth.generate import clearance as cl
+    from saearth.generate.piers import PierRect
+    from saearth.generate.vehicles import sized_kinds
+
+    els = [node(1, 0, 0), node(2, 0, -50)]
+    els.append(way(10, [1, 2], {"man_made": "pier"}))
+    sites = gp.build_vehicle_sites(overpass(els), FRAME, EXTENT)
+    water = pond(-60, -80, 60, -4)
+    deck = PierRect(-1.5, -50.0, 1.5, -4.0, 1.2)
+    index = cl.SolidIndex(cl.pier_solids([deck]))
+
+    def clashes(plan: gp.ParkingPlan) -> list[cl.Clash]:
+        boats = [g for g in plan.generators if g.rule == "boats"]
+        assert len(boats) == 2  # one, and one more per 40 m of pier
+        sizes = {m.name: m for m in sized_kinds(None)["boat"]}
+        spots = [
+            cl.Spot(
+                cl.VEHICLE,
+                g.id,
+                g.x,
+                g.y,
+                g.heading,
+                sizes[g.model].half_length,
+                sizes[g.model].half_width,
+            )
+            for g in boats
+        ]
+        return list(cl.audit(spots, index))
+
+    assert clashes(gp.decide_parking(features(), sites, water=water, extent=EXTENT))
+    beside = gp.decide_parking(features(), sites, water=water, extent=EXTENT, decks=[deck])
+    assert not clashes(beside)
+    for g in (g for g in beside.generators if g.rule == "boats"):
+        assert 1.5 < abs(g.x) <= gp.PIER_REACH_M and g.surface == "water"
+
+
 # --------------------------------------------------------------------------------------
 # Budget, heights, vehicle table
 # --------------------------------------------------------------------------------------

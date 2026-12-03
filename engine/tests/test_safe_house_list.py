@@ -253,3 +253,24 @@ def test_a_pad_choice_skips_every_built_garage() -> None:
     assert auto["osm:way/1"].kind == "built_on" and auto["osm:way/1"].driveway
     assert choose_garages([p], [house], street(), {p.id: "pad"}, rules) == {}
     assert choose_garages([p], [house], street(), {p.id: "mapped"}, rules) == {}
+
+
+def test_a_hotel_has_no_footprint_turned_into_a_garage() -> None:
+    """A hotel suite has no garage, so the garage mapped beside a hotel keeps its own
+    walls: the build does not turn it into a drive-in garage nobody can use."""
+    import dataclasses
+
+    from saearth.build.glue.houses import choose_garages
+    from saearth.generate.safe_houses import load_house_rules
+    from test_house_garages import make as gmake
+    from test_restarts import pick, street
+
+    house = gmake("osm:way/1", -6, 15, 12, 20, "house", "house")
+    garage = gmake("osm:way/g", 8.0, 16.0, 6.0, 8.0, "garage", "garage")
+    p = pick("safe_house", "osm:way/1", 0.0, 20.0, "osm:way/1")
+    rules = load_house_rules()
+    mapped = choose_garages([p], [house, garage], street(), {}, rules)
+    assert mapped["osm:way/1"].kind == "tagged" and mapped["osm:way/1"].driveway
+    assert p.candidate is not None
+    hotel = dataclasses.replace(p, candidate=dataclasses.replace(p.candidate, rule="tourism=hotel"))
+    assert choose_garages([hotel], [house, garage], street(), {}, rules) == {}

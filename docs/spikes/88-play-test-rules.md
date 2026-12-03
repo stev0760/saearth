@@ -248,7 +248,27 @@ The owner's to judge:
 - Footbridge slabs still lie in or just over roads in 33 places on Cork (free
   footbridges are drawn 0.3 m over the ground); their railings are now gone there.
 
-Not seen in game yet.
+Seen in game on Cork (2026-12-03, a full build at generator 25; the same cameras on
+the 0.8.0 build in `local/shots/cork-pt1-before/`, on this one in `cork-pt1-after/` and
+`cork-r182-after/`; no fault in either run):
+
+- Report 176, the owner's own camera: the parapet blocks and rail ends that stood in
+  the junction are gone and the parapet ends before the side road (before, two cars
+  were jammed against them). Below, the abutment wall that stood across the South Link
+  is gone and the road is free under the stub. One pier of the stub still stands on the
+  South Link's edge line; piers are not part of this rule.
+- A parapet that ran diagonally across a carriageway beside The Friary (`w3`) is gone;
+  the other four worst cases show no rail or parapet in a road.
+- Report 182, the owner's own camera: the picture is the same as before. The long
+  guardrail in it is still there. It does not cross the carriageway: it runs along the
+  south edge of a concrete pad that lies between the street and the plaza, above a step
+  down to the plaza, and the rule keeps a rail at a drop. The four short pieces the
+  audit counted here stood north of it, out of his view, and are gone. The stair with
+  handrails he stood in is a mapped stair in the plaza, unchanged. Whether that rail or
+  the stair was what he meant is his to say; the cars in his picture are a queue at the
+  traffic light on the street behind the rail.
+- `railaudit.py` on the built map: 0 pieces (190 before); 8 pieces over a lower road
+  and the 33 footbridge slabs, as listed above.
 
 ## PT-4: a game shop front only where the player can walk in
 

@@ -1318,6 +1318,7 @@ def _world(
             + streetglue.keep_obstacles(scape)
             + forecourt_obstacles(),
             right_hand=opts.right_hand,
+            decks=pier_plan.rects if pier_plan is not None else (),
         )
     progress.stage("kit")
     kit_plan = kit_space = None

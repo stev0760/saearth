@@ -73,6 +73,7 @@ import itertools
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -168,6 +169,11 @@ TAXIWAY_DEFAULT_WIDTH_M = 10.5
 """US taxiway design group 2 is 35 ft; a GA runway like Lock Haven's is 75..100 ft."""
 
 BOAT_INSET_M = 1.0
+DECK_CLEAR_M = 0.5
+"""A moored boat's hull keeps this far from every pier deck: a boat lies beside a pier,
+never under its deck (the water under a deck is water, but the deck stands about a
+metre over it and is solid). More than the clearance the build's last check asks of a
+vehicle (``clearance.VEHICLE_CLEAR_M``), so that check never drops a moored boat."""
 SLIPWAY_REACH_M = 35.0
 PIER_REACH_M = 15.0
 PIER_M_PER_BOAT = 40.0
@@ -778,6 +784,8 @@ class _Ctx:
     wet: _WetMask
     rejected: dict[str, int]
     kinds: Mapping[str, tuple[SizedVehicle, ...]] = field(default_factory=dict)
+    decks: F64 | None = None
+    """Pier decks as (n, 4) rows x0, y0, x1, y1; None where the map has none."""
 
     @property
     def random_car(self) -> SizedVehicle:
@@ -1282,6 +1290,32 @@ SPOT_SHORTLIST = 400
 """Best-scoring grid points tested per place (the footprint test is vectorised)."""
 
 
+def _on_deck(ctx: _Ctx, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
+    """True where a point is on a pier deck or within ``margin`` of one."""
+    d = ctx.decks
+    if d is None or len(d) == 0:
+        return np.zeros(len(x), dtype=np.bool_)
+    xx, yy = np.asarray(x)[:, None], np.asarray(y)[:, None]
+    hit = (
+        (xx >= d[:, 0] - margin)
+        & (xx <= d[:, 2] + margin)
+        & (yy >= d[:, 1] - margin)
+        & (yy <= d[:, 3] + margin)
+    )
+    return np.asarray(hit.any(axis=1), dtype=np.bool_)
+
+
+def _hull_on_deck(ctx: _Ctx, x: float, y: float, heading: float, model: SizedVehicle) -> bool:
+    """Whether any part of a boat's hull is on a pier deck or within ``DECK_CLEAR_M``
+    of one: the points the build's last check tests (``clearance.box_points``)."""
+    if ctx.decks is None or len(ctx.decks) == 0:
+        return False
+    from saearth.generate.clearance import box_points
+
+    hx, hy = box_points(x, y, heading, model.half_length, model.half_width)
+    return bool(_on_deck(ctx, hx, hy, DECK_CLEAR_M).any())
+
+
 def _choose_spots(
     ctx: _Ctx,
     rule: str,
@@ -1314,6 +1348,7 @@ def _choose_spots(
     free = ctx.roads.clearance(x, y) >= ROAD_MARGIN_M + smallest
     if water:
         free &= ctx.wet.wet(x, y)
+        free &= ~_on_deck(ctx, x, y, DECK_CLEAR_M + smallest)
     else:
         free &= ~ctx.buildings.blocked(x, y, BUILDING_MARGIN_M + smallest)
         free &= ~ctx.water.wet(x, y)
@@ -1351,6 +1386,8 @@ def _choose_spots(
             continue
         cx, cy = float(px[i]), float(py[i])
         if any(math.hypot(cx - c.x, cy - c.y) < model.radius + c.model.radius for c in chosen):
+            continue
+        if water and _hull_on_deck(ctx, cx, cy, float(hd[i]), model):
             continue
         chosen.append(
             _Cand(
@@ -1843,6 +1880,7 @@ def decide_parking(
     rules: ParkingRules = ParkingRules(),
     budget: ParkingBudget = ParkingBudget(),
     sizes: Mapping[str, VehicleSize] | None = None,
+    decks: Sequence[Any] = (),
 ) -> ParkingPlan:
     """Generators for the map (see the module docstring for the method).
 
@@ -1853,12 +1891,19 @@ def decide_parking(
     ``available`` the install's vehicle ids (``vehicles.read_vehicle_ids``): fixed
     models it does not define are not used. ``sizes`` are the vehicles' sizes by model
     name (``vehicles.read_vehicle_sizes`` on the install); a model without one takes
-    its kind's ``vehicles.DEFAULT_SIZES`` entry.
+    its kind's ``vehicles.DEFAULT_SIZES`` entry. ``decks`` are the pier decks that are
+    drawn (``piers.PierRect``: ``x0``, ``y0``, ``x1``, ``y1``): a boat is moored beside
+    them, its hull ``DECK_CLEAR_M`` clear.
     """
     graph = graph if graph is not None else RoadGraph((), ())
     air = airfield_surface(sites)
     ctx = _space(graph, buildings, water, air, extent)
     ctx.kinds = sized_kinds(sizes)
+    if decks:
+        ctx.decks = np.array(
+            [(float(r.x0), float(r.y0), float(r.x1), float(r.y1)) for r in decks],
+            dtype=np.float64,
+        )
     notes: list[str] = []
     cands: list[_Cand] = []
     if rules.lots:

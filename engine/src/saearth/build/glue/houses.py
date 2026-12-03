@@ -299,9 +299,10 @@ def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ig
 def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) -> dict[str, Any]:  # type: ignore[no-untyped-def]
     """``preselect_garages`` for given picks: house building id -> ``GarageSupport``.
     Preference per house: a mapped garage, an outbuilding beside it, a garage built
-    onto or beside a detached house (not for a hotel), else nothing: the house then has
-    no garage, unless the user asked for the open pad, which the house planner makes;
-    a user's ``garage_choice`` narrows it."""
+    onto or beside a detached house, else nothing: the house then has no garage, unless
+    the user asked for the open pad, which the house planner makes; a user's
+    ``garage_choice`` narrows it. A hotel gets none of them: its suite has no garage,
+    so no footprint beside it is turned into one."""
     from saearth.generate.house_garages import built_garage, find_garage
     from saearth.generate.poi_doors import building_at, buildings_index
     from saearth.generate.restarts import DoorFinder
@@ -331,6 +332,11 @@ def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) 
         choice = garage_choice.get(p.id, garage_choice.get(house_id(p.id), True))
         if choice in (False, "none", "pad"):
             continue
+        rule = (p.candidate.rule if p.candidate is not None else "") or ""
+        if any(w in rule for w in rules.suite_when):
+            # A hotel suite has no garage (the house planner's rule): the garage or
+            # outbuilding mapped beside a hotel keeps its own walls.
+            continue
         door, _ = finder.find(p)
         house = by_id.get(door.building) if door is not None and door.building else None
         if house is None or house.id in out:
@@ -346,9 +352,7 @@ def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) 
                 building_at=at,
                 taken=frozenset(taken),
             )
-        rule = (p.candidate.rule if p.candidate is not None else "") or ""
-        hotel = any(w in rule for w in rules.suite_when)
-        if (fact is None or not fact.supported) and choice != "mapped" and not hotel:
+        if (fact is None or not fact.supported) and choice != "mapped":
             hx, hy = house.centroid
             near = [
                 b

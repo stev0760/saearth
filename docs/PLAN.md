@@ -721,7 +721,15 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
       Inferred, not checked: a model or object loaded as he went in has no model entry.
       Which Burger Shot is not known: his last report before it (182) is at (211, 195),
       the nearest picked Burger Shot (`burger_shot_5`) at (329, 10). Not reproduced.
-- [ ] PT-4 a Binco front that cannot be entered (reports 177, 178, Blackpool, (73,
+- [x] PT-4 (fixed 2026-12-02, night, `docs/spikes/88`: a game shop front only on a
+      shop that gets an entrance; a pick with no room for a door gives way to the
+      next-ranked candidate; a shop that cannot be entered shows its own name or the
+      plain label of its kind. Seen in game on Cork, 2026-12-03: from his camera of
+      report 177 the board reads "Clothes" where it read "binco"; the replacement
+      Binco, 24/7 and Ammu-Nation and a Burger Shot were each walked into with no
+      fault. His to judge: the reported shop keeps its yellow board and awning, now
+      as a plain clothes shop; "the same kind" was read as the same service.)
+      A Binco front that cannot be entered (reports 177, 178, Blackpool, (73,
       1774)). Most likely a picked clothes shop the build left without a door: Cork's
       build gave 13 picked shops "too little room, no door", one a clothes shop. The
       game's brand front stays on such a shop. Owner's rule, 2026-12-02: "we don't want
@@ -823,6 +831,33 @@ look plain").
 
 Also his, the same night: the plugin route for left-hand traffic (BL-9b) "can be a
 later project".
+
+
+What the night's first full Cork build showed that the offline proofs had not
+(2026-12-03, all in `docs/spikes/88`; rules added, in the night's last build):
+
+- The clearance rule dropped 21 boats at Cork's piers: the boat rule put them under
+  the pier decks. Boats now lie beside the deck, their hull 0.5 m clear.
+- A hotel's outbuilding was drawn as a garage with a shut door and a driveway, though
+  a hotel suite has no garage. Garage footprints are no longer chosen for hotels. Left:
+  a pick that turns out to have no reachable door (not a house) keeps the shut garage
+  chosen for it before its doors were drawn; one on Cork.
+- A 24/7 the player walks into at the street had its awning two storeys above the
+  door and its board on the roof (a building on a slope). Board and awning now hang
+  over a street door drawn 1.5 m or more under the floor.
+- The "Respect - Lost" box (known item of 2026-11-29): still at the start of a new
+  game on Cork, built with no story. Tried: MAIN sets the mission respect total on a
+  map without missions too. Result with the last build, in spike 88.
+
+Seen on the way and not changed, for the owner:
+
+- At report 176 one pier of the bridge stub stands on the South Link's edge line, and
+  with the abutment gone the stub is open underneath towards the bank.
+- Lock Haven has a Burger Shot and a 24/7 that share one door, at (542.5, -194.7)
+  (also in 0.8.0; the only such pair found on five maps).
+- The owner-call choices the agents made, listed in spike 88 under each rule (the
+  three clearances, cars dropped not moved, the open twin-deck slots, the rail kept
+  at a drop, "the same kind" as the same service).
 
 ## Decisions waiting on the owner (2026-11-28)
 

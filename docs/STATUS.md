@@ -14,6 +14,17 @@ errors and answer sizes; 80 the game freezing near a fuel station whose canopy m
 defined twice, fixed in generator 18, not yet released; 81 the sea, first stage, in
 generator 19, not yet released).
 
+State on 2026-12-03: after 0.8.0, not released (generator 25, plugin with the larger
+building pool; `docs/spikes/87`, `88`; `CHANGELOG.md` under Unreleased). The Cork play
+test's queue as general rules: the shop-entry crash (the game's building pool was
+full; the plugin raises it), town traffic speed, respect for the first gang mission,
+garages only where one fits and with a driveway, nothing put inside a solid thing
+(parked cars, restart points, place points, boats at piers), no rail or parapet in a
+carriageway, a game shop front only on a shop with an entrance. Each was seen in game
+on Cork in the smoke copy except report 182's rail, which the owner has to judge, and
+recruiting itself, not tried. What is open: `PLAN.md`, the play-test queue and "Night
+of 2026-12-02".
+
 State on 2026-12-02: 0.8.0 (generator 24) gives maps a country and region and takes
 their look from it: a European town style for central Europe and a British Isles style
 for Ireland and the United Kingdom, white road markings there, driving on the left as a

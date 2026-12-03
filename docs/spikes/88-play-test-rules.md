@@ -106,6 +106,14 @@ takeover itself, which awards through the same lines of script. The other respec
 rewards wait for the economy and difficulty tuning, as the owner said. The "Respect -
 Lost" box at the start of a new game with gangs on is still not explained.
 
+A new game on Cork opens with the game's help box "Respect - Lost. You can now only
+run a six man gang!" (also on 0.8.0), and Lock Haven's does not. Measured at the start
+(`local/shots/cork-respect/`): total respect 0.0025 on both, but the mission respect
+total (stat 228) is 0 on Cork and 360 on Lock Haven. The test Cork has no story, and
+only the missions' startup set the total. MAIN now sets it on a map without missions
+too (`scm/minimal.py`). Why a total of 0 brings the box up was not read from the exe;
+whether the box is gone is checked on the last build, below.
+
 ## Safe house garages
 
 The owner chose the rule that night: no garage when none fits, the starter house
@@ -356,7 +364,27 @@ Lock Haven's build also differs in about 270 terrain tiles, which the agent puts
 to the texture atlas being packed again after the fronts changed (sampled tiles differ
 only in texture coordinates; inferred, not proven file by file).
 
-Not seen in game yet.
+Seen in game on Cork (2026-12-03, the full build at generator 25;
+`local/shots/cork-shops-after/`, `cork-follow/`, `cork-shop-binco/`, `cork-shop-247/`,
+`cork-shop-ammu/`, `cork-start-after/`):
+
+- The reported shop, from the owner's own camera of report 177: the board reads
+  "Clothes" where it read "binco"; the awning and the drawn door are as before
+  (`binco177.png`).
+- The old Binco pick with no door, at (-232, 200): no game board on it.
+- The replacement Binco at (-90, -363) has its board at the top of its wall and its
+  awning over the door (`binco_roof.png`). The player was walked into it, into the
+  replacement 24/7 at (-204, 359), the replacement Ammu-Nation at (186, 1662) and a
+  Burger Shot at (332, 11), each from a new game: inside every time, no fault. The
+  building pool stood between 13,094 and 14,001 of 18,000 inside them, over the
+  stock 13,000 (spike 87).
+
+Seen on that build and changed afterwards: that 24/7 is in a building on a slope whose
+floor is 5.5 m above its street door. The board and awning hang from the floor, so the
+awning was two storeys above the door and the board on the roof
+(`shop247_wide.png`). A business's board and awning now hang over the street door when
+it is drawn 1.5 m or more under the floor (`bizfronts.LOW_DOOR_M`); 3% of Cork's
+buildings have such a door. Seen in game: with the last build, below.
 
 ## Lock Haven at generator 25: what changed, and the smoke test
 

@@ -409,6 +409,15 @@ the ground, the Pay 'n' Spray place in front of the bay door facing it
 (`place_pay_n_spray_4.png`); a Burger Shot is walked into (area 10, building pool
 11,706 of 18,000).
 
+Built once more after the last rules (boats beside decks, no garage footprint for a
+hotel, fronts over a lowered door; 2026-12-03): 3,205 of 3,219 files are the same as
+in the build before, and 14 differ, 13 tile models and `terrain.col`, each the same
+size as before. They are the boards and awnings of businesses whose street door is
+drawn below the floor. Seen in game (`local/shots/lh-lowfronts/`, cameras only, no
+fault): a recreation centre's name board and awning now sit directly over its street
+door, two storeys under the shop-window floor (`low3_front.png`). The script and the
+places file are byte for byte the same, so the walk-in test was not repeated.
+
 On the 0.8.0 Cork build, before the rules, the same test lists show the owner's
 reports (`local/shots/cork-pt56-before/`, `cork-pt1-before/`): a parked car at (120.0,
 591.0) inside the Shandon spray bay; busted beside the police station, the player

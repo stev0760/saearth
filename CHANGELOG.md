@@ -3,6 +3,31 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+Maps build differently (the generator version is raised): build them again. Setup offers
+to update the runtime plugin: do that before you play, it carries the first fix below.
+
+Fixes:
+
+- The game no longer closes when you walk into a shop on a big, dense map. A dense map
+  fills one of the game's fixed lists almost to the top, and a shop's interior needs
+  more room in it than was left. The runtime plugin now makes that list larger. This
+  needs the new plugin; a map does not have to be built again for it.
+- Traffic no longer drives at freeway speed on main roads through a town. National
+  roads and US routes with a town speed limit were marked as freeways, which makes the
+  game's traffic appear at, and hold, more than twice its normal speed.
+- A safe house gets a garage only where one fits: a mapped garage or shed a car can be
+  driven to, or one built onto or beside a detached house with room for it. Otherwise
+  it has none, the starter house too. Before, an open parking pad was put in front of
+  the door as a last resort, and a mapped shed in a back yard with no way to it could
+  become the garage. You can still ask for the open pad per house in the app.
+- A mapped garage now gets a driveway to its road and its house's wall and roof colors,
+  so house and garage read as one property.
+- New: clearing a story's first gang mission gives respect, enough to recruit two gang
+  members (the game allows none below 10 respect, and nothing gave any). A story made
+  before this version gives none until you make the story again.
+
 ## 0.8.0 (2026-12-02)
 
 Maps build differently in this version (generator 24): build them again. Setup offers

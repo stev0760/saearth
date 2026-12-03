@@ -663,6 +663,50 @@ def test_the_user_switches_a_house_garage_off_by_its_stable_id() -> None:
     )["garage_choice"] == {"safe_house/osm:way/0": False}
 
 
+def test_a_mapped_garage_needs_a_driveway_and_gets_one() -> None:
+    """A mapped garage is a house's garage only where a car can be driven to it: the
+    driveway from its open side to the road's edge is part of the fact, and the build
+    draws it (owner, 2026-12-02: "what is missing clearly is the driveway")."""
+    from saearth.generate.house_garages import DRIVEWAY_W_M, NO_DRIVEWAY, find_garage
+    from saearth.generate.poi_doors import StreetIndex
+
+    blds = _houses(1, depth=20.0)
+    house = blds[0]
+    gx = float(house.outer[:, 0].max()) + 2.0
+    garage = dataclasses.replace(
+        make("osm:way/g", gx, 16.0, 6.0, 8.0), type_class="garage", building_tag="garage"
+    )
+    near = StreetIndex(street()).nearest
+    width, depth = RULES.garage_width, RULES.garage_depth
+    fact = find_garage(
+        house,
+        [house, garage],
+        width=width,
+        depth=depth,
+        road_near=near,
+        building_at=lambda x, y: None,
+    )
+    assert fact.supported and fact.kind == "tagged"
+    a, b, c, d = fact.driveway
+    # From the open side (the south wall, y 16) to the street's edge (y 4), 3.2 m wide,
+    # in front of the middle of the garage.
+    assert a[1] == pytest.approx(16.0) and b[1] == pytest.approx(16.0)
+    assert (a[0] + b[0]) / 2 == pytest.approx(gx + 3.0)
+    assert abs(b[0] - a[0]) == pytest.approx(DRIVEWAY_W_M)
+    assert c[1] == pytest.approx(4.0, abs=0.5) and d[1] == pytest.approx(4.0, abs=0.5)
+    assert fact.to_json()["driveway"] == [list(q) for q in fact.driveway]
+
+    # A wall in the strip beside its centre line: no driveway, so no garage here.
+    def wall(x: float, y: float) -> str | None:
+        return "osm:way/wall" if gx + 4.2 <= x <= gx + 4.9 and 8.0 <= y <= 11.0 else None
+
+    blocked = find_garage(
+        house, [house, garage], width=width, depth=depth, road_near=near, building_at=wall
+    )
+    assert not blocked.supported and blocked.reason == NO_DRIVEWAY
+    assert blocked.footprint == garage.id and blocked.driveway == ()
+
+
 def test_a_house_with_a_garage_uses_it_the_rest_get_none_and_a_pad_is_reported() -> None:
     from saearth.generate import analysis
     from saearth.generate.house_garages import find_garage

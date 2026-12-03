@@ -45,6 +45,7 @@ ACCESS_M = 40.0
 """Own choice: the longest way from the garage's open side to a vehicle road."""
 STEP_M = 1.0
 NEARER_OTHER = "the garage building is nearer another house"
+NO_DRIVEWAY = "no way for a driveway from the garage to its road"
 NONE_NEAR = "no garage or outbuilding beside the house"
 
 
@@ -95,8 +96,10 @@ class GarageSupport:
     """The garage building's walls: the footprint's enclosing rectangle, open side first
     (left, right as seen from outside), then the back (right, left)."""
     driveway: tuple[tuple[float, float], ...] = ()
-    """A built garage's driveway: four corners from the open side to the road's edge
-    (open side left, right, then road side right, left); empty for other kinds."""
+    """The garage's driveway: four corners from the open side to the road's edge (open
+    side left, right, then road side right, left). Every real garage of a house has
+    one, mapped or built (owner, 2026-12-02: without it a garage reads as forced);
+    empty for a pad and for none."""
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -175,10 +178,75 @@ def find_garage(
                 continue
             fact = _fit(g, house, width, depth, road_near, building_at)
             if fact.supported:
-                return replace(fact, kind=kind)
+                # A garage a car cannot be driven to is no garage: it needs a driveway
+                # to its road, which the build then draws.
+                drive = mapped_driveway(fact, g.id, road_near, building_at)
+                if drive is not None:
+                    return replace(fact, kind=kind, driveway=drive)
+                fact = GarageSupport(False, g.id, NO_DRIVEWAY, inside_m=fact.inside_m)
             if last is None or last.reason == NEARER_OTHER:
                 last = fact
     return last or GarageSupport(False, None, NONE_NEAR)
+
+
+DRIVEWAY_TURN_DEG = 60.0
+"""Own choice: the most a mapped garage's driveway may turn away from straight out of
+its door towards the nearest point of its road."""
+
+
+def mapped_driveway(
+    fact: GarageSupport, garage_id: str, road_near: Any, building_at: Any
+) -> tuple[tuple[float, float], ...] | None:
+    """The driveway of a mapped garage or outbuilding: a strip ``DRIVEWAY_W_M`` wide
+    from its open side to the edge of its road, straight out of the door where that
+    reaches the road, else towards the nearest point of the road when that is within
+    ``DRIVEWAY_TURN_DEG`` of straight out. Its centre line and both edges must be free
+    of every building but the garage itself, the house included (a built garage's
+    driveway, ``_driveway``, tests its centre line only and may pass its own house's
+    wall, which it adjoins). Four corners as ``GarageSupport.driveway``, or None."""
+    left, right, _, back_l = (np.array(p, dtype=np.float64) for p in fact.shell)
+    mid = (left + right) / 2
+    inward = back_l - left
+    out = -inward / max(float(np.linalg.norm(inward)), 1e-9)
+    along = right - left
+    along = along / max(float(np.linalg.norm(along)), 1e-9)
+    w = DRIVEWAY_W_M / 2
+    ways = [out]
+    hit = road_near(float(mid[0]), float(mid[1]), ACCESS_M)
+    if hit is not None:
+        to_road = np.array([hit[1], hit[2]]) - mid
+        far = float(np.linalg.norm(to_road))
+        if far > 1e-6 and float(to_road @ out) / far >= math.cos(math.radians(DRIVEWAY_TURN_DEG)):
+            ways.append(to_road / far)
+    for way in ways:
+        length = _clear_run(mid, way, along, w, garage_id, road_near, building_at)
+        if length is None:
+            continue
+        a, b = mid - along * w, mid + along * w
+        pts = (a, b, b + way * length, a + way * length)
+        return tuple((round(float(p[0]), 3), round(float(p[1]), 3)) for p in pts)
+    return None
+
+
+def _clear_run(
+    mid: Any, way: Any, along: Any, w: float, garage_id: str, road_near: Any, building_at: Any
+) -> float | None:
+    """How far a strip of half width ``w`` runs from ``mid`` along ``way`` before its
+    centre reaches a carriageway's edge, or None when a building stands in it first or
+    no road comes within ``DRIVEWAY_MAX_M``."""
+    k = 0.5
+    while k <= DRIVEWAY_MAX_M:
+        for s in (-w, 0.0, w):
+            q = mid + along * s + way * k
+            hit = building_at(float(q[0]), float(q[1]))
+            if hit is not None and hit != garage_id:
+                return None
+        q = mid + way * k
+        near = road_near(float(q[0]), float(q[1]), 30.0)
+        if near is not None and near[3] <= near[0].width_m / 2.0:
+            return k if k >= 1.0 else None
+        k += 0.5
+    return None
 
 
 def outline_distance(b: Building, x: float, y: float) -> float:

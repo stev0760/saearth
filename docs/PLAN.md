@@ -682,10 +682,23 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
 - [ ] PT-1 guard rails and barrier ends jutting into the road, "jank" that makes the
       narrow roads harder for traffic (reports 176 at Turner's Cross, 182 near the
       Opera House: rail and parapet ends standing into the carriageway).
-- [ ] PT-2 town traffic too fast: "it seems like cars spawn driving highway speeds when
+- [x] PT-2 town traffic too fast: "it seems like cars spawn driving highway speeds when
       they should not be, in some cases"; "we can also reduce the speed of traffic,
       possibly."
-- [ ] PT-3 crash walking into a Burger Shot that had no Burger Shot sign. The game's
+      Fixed 2026-12-02, night (`docs/spikes/88`): the game reads a path node's highway
+      bit as 2.3 times the cruise speed, also for a car just created, and our files
+      gave the bit to every trunk road; Cork's national roads run through the centre.
+      Now a trunk road keeps the bit only above 65 km/h. Seen in game on Cork: the
+      fastest car on MacCurtain Street 119 km/h before, 49 after; the expressway and a
+      residential street unchanged. Lock Haven's path files byte for byte the same.
+      His to decide, not built: a map setting that scales traffic speed (one small
+      plugin hook).
+- [x] PT-3 (fixed 2026-12-02, night, `docs/spikes/87`: the game's Buildings pool was
+      full; a dense map starts at 12,400 of 13,000 and a Burger Shot's interior takes
+      1,601. The plugin raises the pool to 18,000. Reproduced in the smoke copy with
+      the 0.8.0 plugin; with the new one, one entrance of each of the nine kinds of
+      interior on Cork entered with no fault. Needs the new plugin, not a rebuild.)
+      Crash walking into a Burger Shot that had no Burger Shot sign. The game's
       own fault, read from his logs (`local/work-copy`, 18:33): reading address 0 at
       0x005381A5, stack 0x0053303E 0x0083C931 0x004061ED 0x0040C9DF 0x0040E2CA, ModLoader
       having just removed imported models at indexes 20000 to 20003 and 384 to 388.
@@ -757,6 +770,34 @@ coordinator. What he chose:
   not part of this night.
 - The night ends with one Cork rebuild with everything merged, a Lock Haven build
   checked as unchanged or explained, and camera shots at his F8 report places.
+
+Found that night, for the owner to decide (pictures in `local/shots/cork-garages/`):
+on Cork the garages that read as forced are mapped ones, which the rule above keeps.
+The starter's is a shed in the back yard between two houses, 20 m from the door, grass
+in front and no driveway; another stands alone in a yard 24 m from its house. A mapped
+garage was taken when it is within 35 m of the house, nearer to it than to any other
+dwelling, and one line from its open side to a road within 40 m is free of buildings;
+no driveway was drawn for it.
+
+Decided by the owner the same night, from those pictures: "what is missing clearly is
+the driveway. Make the house and garage more integrated and the forced feeling goes
+away." Built (`house_garages.mapped_driveway`): a mapped garage or outbuilding is a
+house's garage only where a driveway 3.2 m wide runs from its door to its road's edge
+with no building in it, straight out of the door or turned at most 60 degrees towards
+the road; that driveway is drawn, as a built garage's is, and the garage takes its
+house's wall and roof colours, as a built one does. Where there is no way for a
+driveway the house gets a garage built onto it if it is detached, else none. Checked
+offline on the stored worlds (`local/spikes/night1202/garages_offline.py`): Cork, four
+garages gain driveways of 3 to 10 m and the starter's back-yard shed is no longer a
+garage; Lock Haven, its one outbuilding gains a 22.5 m driveway; Cochem, two driveways;
+Kiruna, one driveway and one garage gone; Astoria, one driveway and one mapped garage
+replaced by a built one. Not built that night: keeping trees and street objects off a
+house garage's driveway (the forecourt driveways have that, these do not), and the
+garage in the house's own wall texture and roof shape (the known issue "built garages
+look plain").
+
+Also his, the same night: the plugin route for left-hand traffic (BL-9b) "can be a
+later project".
 
 ## Decisions waiting on the owner (2026-11-28)
 

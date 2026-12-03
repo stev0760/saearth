@@ -2955,20 +2955,21 @@ def _finish(  # type: ignore[no-untyped-def]
             plan_driveways,
             plan_shells,
         )
-        from saearth.generate.house_garages import BUILT_KINDS
+        from saearth.generate.house_garages import REAL_KINDS
 
         def shell_ground(x: float, y: float) -> float:
             xs = np.clip(np.array([x]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
             ys = np.clip(np.array([y]), -coords.CORE_HALF_M, coords.CORE_HALF_M)
             return float(terrain_height(heights, SPACING, core_origin, xs, ys)[0])
 
-        # Every replaced footprint gets its garage, used by a house or not; a garage
-        # built onto a house takes the house's wall and roof colours (docs/spikes/74).
+        # Every replaced footprint gets its garage, used by a house or not; a house's
+        # garage, mapped or built, takes the house's wall and roof colours, so the two
+        # read as one property (docs/spikes/74, 88).
         colours = building_meshes.colours if building_meshes is not None else {}
         tints = {
             str(f.footprint): colours[hid]
             for hid, f in (garage_pre or {}).items()
-            if f.kind in BUILT_KINDS and hid in colours
+            if f.kind in REAL_KINDS and hid in colours
         }
         # A garage service whose stock building does not fit gets a drive-in bay built
         # onto its business, round its garage box (docs/spikes/74): never invisible.

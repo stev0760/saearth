@@ -295,6 +295,28 @@ def test_sanitize_keeps_names_as_plain_text() -> None:
     assert len(fit_name([long]) or "") <= MAX_NAME_LEN
 
 
+def test_a_name_mostly_in_another_script_is_not_a_latin_name() -> None:
+    """docs/spikes/89: sanitizing "Средняя школа №50" left "No50" (the number sign folds to
+    "No"); a name is judged by its original letters, so it falls to name:en or is left
+    out. Digits and symbols are not letters."""
+    assert sanitize_name("Средняя школа №50") is None
+    assert sanitize_name("№1") is None  # no letters at all
+    assert sanitize_name("Корпус M") is None
+    assert fit_name(["Мурманск", "Murmansk"]) == "Murmansk"
+    assert fit_name(["Гимназия №8", None]) is None
+    # Mostly Latin, with a little of another script: the Latin part stays.
+    assert sanitize_name("ТЦ Mall") == "Mall"
+    # Latin names with accents and letters of the Nordic, Sami and Irish alphabets.
+    for name, shown in (
+        ("Jukkasj" + chr(0xE4) + "rvi", "Jukkasjarvi"),
+        (chr(0x10C) + "ohkkiras", "Cohkkiras"),
+        ("Baile " + chr(0xC1) + "tha Cliath", "Baile Atha Cliath"),
+        ("Rua 1" + chr(0xAA), "Rua 1a"),
+        ("No 58", "No 58"),
+    ):
+        assert sanitize_name(name) == shown, name
+
+
 def test_build_place_features_from_raw() -> None:
     frame = LocalFrame(41.1378, -77.4508)
 

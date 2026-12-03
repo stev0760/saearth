@@ -212,13 +212,35 @@ DROPPABLE = frozenset(
 """Descriptive words a too-long name may lose (after abbreviation)."""
 
 
+def _latin_letter(ch: str) -> bool:
+    """A Latin letter: its Unicode name says so, or its compatibility form (``ª``,
+    ``ﬁ``, a full-width letter) is Latin letters."""
+    if "LATIN" in unicodedata.name(ch, ""):
+        return True
+    folded = [c for c in unicodedata.normalize("NFKC", ch) if c.isalpha()]
+    return bool(folded) and all("LATIN" in unicodedata.name(c, "") for c in folded)
+
+
+def mostly_latin(text: str) -> bool:
+    """Whether the original text has letters and at least half of them are Latin letters
+    (accents allowed). Only letters count: digits, spaces, punctuation and symbols such
+    as ``№`` do not, so a text with no letters fails (it used to pass when a symbol
+    folds into letters, ``№`` into "No"). A name mostly in another script is not usable
+    as a Latin name: sanitizing it would leave only its few Latin letters and symbols,
+    such as "No50" from "Школа №50" (docs/spikes/89)."""
+    letters = [c for c in text if unicodedata.category(c).startswith("L")]
+    return bool(letters) and 2 * sum(1 for c in letters if _latin_letter(c)) >= len(letters)
+
+
 def sanitize_name(text: str | None) -> str | None:
     """Third-party text to characters the game's zone font is known to show, or None.
 
-    Accents are folded (NFKD), dashes and quotes made plain, ``&`` spelt out, every
-    other character (including ``~``, which starts a game formatting code, ``#`` and
-    control characters) dropped, and spaces collapsed."""
-    if text is None:
+    None when the text's letters are mostly outside the Latin script (``mostly_latin``),
+    so the caller falls back to the next name (``name:en`` and the like) or leaves the
+    feature out. Otherwise accents are folded (NFKD), dashes and quotes made plain,
+    ``&`` spelt out, every other character (including ``~``, which starts a game
+    formatting code, ``#`` and control characters) dropped, and spaces collapsed."""
+    if text is None or not mostly_latin(text):
         return None
     value = unicodedata.normalize("NFKC", text).translate(_DASHES).translate(_QUOTES)
     value = re.sub(r"~[^~\s]{0,3}~", " ", value)  # game formatting codes such as ~r~

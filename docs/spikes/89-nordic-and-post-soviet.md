@@ -500,3 +500,90 @@ Latin). "No1" was there before; the others show now because the finer 100 m grid
 room for them. A rule that a sanitized name must keep most of its letters (or not be
 only a number sign) would drop them; that changes zone names on other maps too, so it is
 the owner's call.
+
+## Follow-up: zone names left over from another script (branch `bl8-zone-junk`)
+
+After the place-name fix, Murmansk showed zone names such as "No50", "No 58" and "No1".
+They are what `generate/zones.py` `sanitize_name` leaves of names in Cyrillic: it folds
+"№" to "No" (a compatibility fold), drops every letter it cannot write in ASCII, and
+then accepts any result with a Latin letter left.
+
+**The rule:** a name is judged by its original letters before it is sanitized
+(`zones.mostly_latin`). It is usable as a Latin name only when it has letters and at
+least half of them are Latin letters (accents allowed; a letter whose compatibility form
+is Latin, such as "ª" or a full-width letter, counts as Latin). Digits, spaces,
+punctuation and symbols such as "№" are not letters. Otherwise `sanitize_name` gives
+None, so `fit_name` takes the next name (`name:en`, `short_name`, `alt_name`) or the
+feature is left out. Every user of the zone names goes through it: districts and the
+whole-map name, water names, street names (`street_names`). Tests:
+`test_a_name_mostly_in_another_script_is_not_a_latin_name`.
+
+**Maps named in Latin** (replayed from their stored builds, read only,
+`local/b/zonecheck.py`: every name list the zone stage fits, from the cached place
+names with all their name keys, the cached water names, the road graph's street names
+and the stored districts' originals, through `fit_name` with the rule off and on):
+
+| Map (library) | Name lists fitted | Changed |
+|---|---|---|
+| Cork (`local/spikes/night1202/cork-library`) | 973 places, 179 water, 1,446 streets, 138 districts | none |
+| Lock Haven (`local/spikes/bl1203/lh-base`) | 110 places, 46 water, 359 streets, 42 districts | none |
+| Kiruna (`local/spikes/bl1203/kiruna-lib`) | 85 places, 40 water, 205 streets, 27 districts | none (the Swedish, Finnish and Sami names with accents stay) |
+
+The replay without the rule gives the stored district names for 42 of 42 (Lock Haven),
+27 of 27 (Kiruna) and 136 of 138 (Cork; the other two are shown by their `short_name`,
+"Cork Con" and "CSN College", which the district replay of the original alone does not
+try; the place-name lists that carry it are unchanged).
+
+On Murmansk (`local/lib-b`, the stored world of the build before this change) 87 name
+lists change, every one to no name: 79 places and 8 stored districts. They are the
+"No…" leftovers of schools, sports schools, garage cooperatives, piers and a trolleybus
+depot ("Средняя школа №50", "ГСК №28", "Причал №3" ...), "Корпус M" ("M") and
+"GloraX Кольский" ("GloraX": 6 Latin letters against 8 Cyrillic, so it is dropped too).
+No street or water name changes.
+
+**Found, not changed (it would change Latin maps):** `sanitize_name` drops Latin letters
+that have no ASCII decomposition: ø, æ, ß, ł, đ, ŋ, ŧ, þ, ð. "Tromsø" becomes "Troms",
+"Straße" "Strae", "Łódź" "odz", "Æbeltoft" "beltoft". Measured on the stored builds:
+Kiruna 1 of 286 names ("Treriksrøysa" in the three-country cairn's long name), Cork 0 of
+2,113, Lock Haven 0 of 421 (`local/b/droppedletters.py`). A fold table (ø to o, æ to ae,
+ß to ss ...) would fix it but changes those names, so it is the owner's call.
+
+**Murmansk rebuilt with the rule** (`bl8-zone-junk` at `9d173c2`: main at `5a6edb7`,
+generator 27, plus the rule; `engine build murmansk --full`, 995 s, library
+`local/lib-b`; the place names as fetched again in the previous follow-up). From the
+build's own files:
+
+| | build 3 (place-name fix) | build 4 (this rule) |
+|---|---|---|
+| whole map | Murmansk | Murmansk |
+| districts | 16 (14 mapped, 2 invented) | 8 (6 mapped, 2 invented) |
+| features dropped (no usable name) | 126 | 137 |
+| findings "place names left out of the zones" | 23 | 1 |
+
+Zone names now (`out/text/saearth_zones.fxt`): Murmansk (the whole map), Downtown
+Murmansk, Leninsky Administrative, Murmansk, Murmansk Northwest (invented), Murmansk
+State Technical, Oktyabrsky Administrative, Pervomaysky Administrative, Regional
+hospital. Gone: No 58, No1, No36, No49, No50, No8 and GloraX. The rest of the log is the
+same as build 3 but for the build fingerprint and the findings count.
+
+Shot list for the zone names in the HUD (`local/b/murmansk-zones.shots.txt`, made from
+the stored zone plan by `local/b/zoneshots.py`: the player stood in the largest land box
+of each district, HUD on; zone_06 is Pervomaysky's largest land box, its largest box
+being the bay):
+
+    hud 1
+    hold zone_00 100.4 550.4 ground 6
+    hold zone_01 1050.4 2350.4 ground 6
+    hold zone_02 1050.4 650.4 ground 6
+    hold zone_03 -2499.6 2650.4 ground 6
+    hold zone_04 -199.6 -1299.6 ground 6
+    hold zone_05 2800.4 -699.6 ground 6
+    hold zone_06 2500.4 -2599.6 ground 6
+    hold zone_07 1400.4 -1349.6 ground 6
+    hold zone_outside 3040.0 0.4 300 6 freeze
+    hud 0
+
+Expected names: zone_00 Downtown Murmansk, zone_01 Leninsky Administrative, zone_02
+Murmansk, zone_03 Murmansk Northwest, zone_04 Murmansk State Technical, zone_05
+Oktyabrsky Administrative, zone_06 Pervomaysky Administrative, zone_07 Regional
+hospital, zone_outside Murmansk (the whole-map name).

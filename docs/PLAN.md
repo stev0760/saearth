@@ -659,6 +659,10 @@ and each changed test map seen in game.
 Log (newest last):
 
 - 2026-12-03: sessions planned; tracking entry written before the agents started.
+- 2026-12-03: the four agents started, each in its own worktree from 35b05cb, with
+  private copies of the test maps' data (none writes to the owner's library or game
+  copy; none starts the game). Kiruna, Astoria and Lock Haven are copied from earlier
+  libraries; Murmansk and San Luis Obispo are downloaded fresh.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

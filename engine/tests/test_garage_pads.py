@@ -29,7 +29,11 @@ from test_safe_houses import ROOMS, RULES, _houses
 def _plan() -> HousePlan:
     blds = _houses()
     picks = [pick("safe_house", b.id, b.centroid[0], b.centroid[1], b.id) for b in blds]
-    return plan_safe_houses(picks, blds, street(), flat, RULES, ROOMS, [], start=(0.0, 0.0))
+    # The open pad is only made where the user asks for it.
+    pads = {p.id: "pad" for p in picks}
+    return plan_safe_houses(
+        picks, blds, street(), flat, RULES, ROOMS, [], start=(0.0, 0.0), garage_choice=pads
+    )
 
 
 def _slope(x: float, y: float) -> float:

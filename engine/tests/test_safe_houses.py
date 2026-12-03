@@ -221,14 +221,41 @@ def test_houses_get_doors_prices_rooms_and_a_starter() -> None:
             assert h.room == same.room
 
 
-def test_garage_only_where_the_front_yard_takes_one() -> None:
+def test_a_house_without_a_garage_of_its_own_gets_none() -> None:
+    """No garage when none fits (owner, 2026-12-02): a house with no mapped garage and
+    no built one has no garage, the starter included; no pad is forced in front."""
+    blds = _houses(2, depth=20.0)
+    picks = [pick("safe_house", b.id, b.centroid[0], b.centroid[1], b.id) for b in blds]
+    plan = plan_safe_houses(picks, blds, street(), flat, RULES, ROOMS, [], start=(0.0, 0.0))
+    assert plan.starter is not None and len(plan.houses) == 2
+    for h in plan.houses:
+        assert h.garage is None and h.garage_note
+        assert h.garage_support is not None and h.garage_support.kind == "none"
+        assert h.garage_chosen  # not switched off by the user: there is just no room
+    for kind in ("auto", True, "mapped", "built"):
+        same = plan_safe_houses(
+            picks, blds, street(), flat, RULES, ROOMS, [], garage_choice={picks[0].id: kind}
+        )
+        assert all(h.garage is None for h in same.houses)
+
+
+def test_a_pad_only_where_asked_and_where_the_front_yard_takes_one() -> None:
     deep = _houses(1, depth=20.0)
     shallow = [make("osm:way/9", 0, 7.5, 10, 9)]
     picks = [
         pick("safe_house", "osm:way/0", deep[0].centroid[0], deep[0].centroid[1], "osm:way/0"),
         pick("safe_house", "osm:way/9", 5, 12, "osm:way/9"),
     ]
-    plan = plan_safe_houses(picks, deep + shallow, street(), flat, RULES, ROOMS, [])
+    plan = plan_safe_houses(
+        picks,
+        deep + shallow,
+        street(),
+        flat,
+        RULES,
+        ROOMS,
+        [],
+        garage_choice={p.id: "pad" for p in picks},
+    )
     by = {h.building: h for h in plan.houses}
     g = by["osm:way/0"].garage
     assert g is not None and g.garage_type in RULES.garage_types and len(g.name) == 7
@@ -620,7 +647,9 @@ def test_every_house_says_whether_a_mapped_garage_takes_the_box() -> None:
 def test_the_user_switches_a_house_garage_off_by_its_stable_id() -> None:
     blds = _houses(1, depth=20.0)
     picks = [pick("safe_house", b.id, b.centroid[0], b.centroid[1], b.id) for b in blds]
-    on = plan_safe_houses(picks, blds, street(), flat, RULES, ROOMS, [])
+    on = plan_safe_houses(
+        picks, blds, street(), flat, RULES, ROOMS, [], garage_choice={picks[0].id: "pad"}
+    )
     assert on.houses[0].garage is not None and on.houses[0].garage_chosen
     for key in (picks[0].id, on.houses[0].id):
         off = plan_safe_houses(
@@ -634,7 +663,7 @@ def test_the_user_switches_a_house_garage_off_by_its_stable_id() -> None:
     )["garage_choice"] == {"safe_house/osm:way/0": False}
 
 
-def test_a_house_with_a_built_garage_uses_it_and_the_rest_get_a_pad() -> None:
+def test_a_house_with_a_garage_uses_it_the_rest_get_none_and_a_pad_is_reported() -> None:
     from saearth.generate import analysis
     from saearth.generate.house_garages import find_garage
     from saearth.generate.poi_doors import StreetIndex
@@ -663,6 +692,20 @@ def test_a_house_with_a_built_garage_uses_it_and_the_rest_get_a_pad() -> None:
     real, other = by[house.id], by[blds[1].id]
     assert real.garage is not None and real.garage_support.kind == "tagged"  # type: ignore[union-attr]
     assert (real.garage.corner[0], real.garage.corner[1]) == fact.box[0]
+    assert other.garage is None and other.garage_support.kind == "none"  # type: ignore[union-attr]
+    assert analysis.detect_open_pads(plan) == []
+    plan = plan_safe_houses(
+        picks,
+        [*blds, garage],
+        street(),
+        flat,
+        RULES,
+        ROOMS,
+        [],
+        garage_supports={house.id: fact},
+        garage_choice={picks[1].id: "pad"},
+    )
+    other = {h.building: h for h in plan.houses}[blds[1].id]
     assert other.garage is not None and other.garage_support.kind == "pad"  # type: ignore[union-attr]
     found = analysis.detect_open_pads(plan)
     assert [f.features for f in found] == [tuple(sorted((other.id, other.pick_id)))]

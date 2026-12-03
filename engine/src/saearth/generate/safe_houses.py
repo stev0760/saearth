@@ -12,9 +12,11 @@ the map's own buildings:
   class's reference area and by the district's factor (the population type of the zone
   it stands in), rounded; the starter house is free;
 - the **for-sale sign** a little way out of the door, and the **radar icon**;
-- a **garage** (a hide-out box, one game type per house) beside the door where the
-  front yard is deep enough and clear of buildings and of the carriageway; a house
-  without room for one has none;
+- a **garage** (a hide-out box, one game type per house): a mapped garage or outbuilding
+  of the house, else one built onto or beside a detached house where it clears every
+  other building; a house with neither has none, the starter house included (owner,
+  2026-12-02). The open pad in front of the door is only made where the user asks for
+  it;
 - the **starter**: the house nearest the new-game start (or the one named by the
   ``safe_houses.starter`` setting) is owned from the start.
 
@@ -73,6 +75,8 @@ __all__ = [
 SAFE_HOUSE_SERVICE = "safe_house"
 DEFAULT_RULES = "safe-houses"
 HAND_ORIGINS = frozenset({"chosen", "moved", "added"})
+NO_GARAGE_FITS = "no garage or outbuilding beside the house, and no room to build one"
+"""Why a house has no garage when the garage finder gave no reason of its own."""
 HAND_REACH_M = 15.0
 """Own choice: a spot placed by hand that is not on a building takes the building whose
 outline is nearest within this distance (a click in the front yard means the house)."""
@@ -870,7 +874,8 @@ def plan_safe_houses(
         if cheap:
             starter["room"] = cheap[_hash(starter["pick"].id) % len(cheap)]
     # Garages: one hide-out type per house, in house-id order. Preference per house: a
-    # tagged garage, a small outbuilding beside it, a marked pad, none (docs/spikes/46).
+    # tagged garage, a small outbuilding beside it, a built garage, none; a marked pad
+    # only by the user's choice (docs/spikes/46, 74, 87).
     types = list(rules.garage_types) if garages else []
     taken: set[str] = set()
     out: list[SafeHouse] = []
@@ -926,7 +931,10 @@ def plan_safe_houses(
                 (rx, ry),
                 (bx, by, round(max(zs) - 0.5 + rules.garage_height, 3)),
             )
-        else:
+        elif choice == "pad":
+            # The open pad only where the user asks for it (owner, 2026-12-02: no
+            # garage when none fits; a pad forced in front of a house with no room for
+            # a garage was almost always awkward).
             box, why = _garage_box(finder, h["found"], ground, rules, buildings, grid)
             if box is None:
                 gnote = why
@@ -934,6 +942,9 @@ def plan_safe_houses(
             else:
                 garage = HouseGarage("s" + hid[2:8], types.pop(0), *box)
                 support = dataclasses.replace(support, kind="pad")
+        else:
+            gnote = support.reason or NO_GARAGE_FITS
+            support = dataclasses.replace(support, kind="none")
         if garage is None and support.kind != "none" and not support.supported:
             support = dataclasses.replace(support, kind="none")
         out.append(

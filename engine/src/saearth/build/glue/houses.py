@@ -19,7 +19,7 @@ Recipe settings (all optional), ``settings.safe_houses``:
 ``garage_choice`` sets the garage of one house; keyed by the house's stable pick id
 or house id, so it survives rebuilds: ``false`` or ``"none"`` (no garage), ``true`` or
 ``"auto"`` (the default: a mapped garage or outbuilding, else one built onto or beside
-a detached house, else the pad), ``"mapped"`` (only a mapped garage or outbuilding),
+a detached house, else none), ``"mapped"`` (only a mapped garage or outbuilding),
 ``"built"`` (only a garage built onto or beside the house), ``"pad"`` (the open pad).
 
 ``saving`` defaults to ``SAVING_DEFAULT`` (on since spike 37 proved it in game): save points only
@@ -267,8 +267,9 @@ def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ig
 def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) -> dict[str, Any]:  # type: ignore[no-untyped-def]
     """``preselect_garages`` for given picks: house building id -> ``GarageSupport``.
     Preference per house: a mapped garage, an outbuilding beside it, a garage built
-    onto or beside a detached house (not for a hotel), else nothing here (the house
-    planner then tries the pad); a user's ``garage_choice`` narrows it."""
+    onto or beside a detached house (not for a hotel), else nothing: the house then has
+    no garage, unless the user asked for the open pad, which the house planner makes;
+    a user's ``garage_choice`` narrows it."""
     from saearth.generate.house_garages import built_garage, find_garage
     from saearth.generate.poi_doors import building_at, buildings_index
     from saearth.generate.restarts import DoorFinder

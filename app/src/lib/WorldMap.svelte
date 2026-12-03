@@ -1217,8 +1217,8 @@
           <p class="hint small">
             The starter is the house you own and wake up at in a new game. Drag the marker
             onto another building to move the house. "Best the lot allows" means a mapped
-            garage or shed, else a garage built onto or beside a detached house, else the
-            open pad. {NEXT_BUILD}
+            garage or shed, else a garage built onto or beside a detached house, else no
+            garage. {NEXT_BUILD}
           </p>
         {:else if editable(selected)}
           <div class="actions">

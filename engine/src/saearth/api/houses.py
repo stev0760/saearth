@@ -319,7 +319,7 @@ def set_house_garage(
     """Set the garage of one safe house, by the house's pick id from list_safe_houses:
     garage false switches it off; kind chooses what it is: "auto" (the default: a mapped
     garage or outbuilding, else a garage built onto or beside a detached house, else
-    the open pad), "mapped" (only a mapped garage or outbuilding), "built" (a garage
+    no garage), "mapped" (only a mapped garage or outbuilding), "built" (a garage
     built onto or beside the house), "pad" (the open pad) or "none". Kept in the map's
     recipe; it takes effect at the next build, which builds the whole map again (a
     garage changes a building) and starts from a new game."""

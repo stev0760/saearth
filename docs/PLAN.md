@@ -663,6 +663,10 @@ Log (newest last):
   private copies of the test maps' data (none writes to the owner's library or game
   copy; none starts the game). Kiruna, Astoria and Lock Haven are copied from earlier
   libraries; Murmansk and San Luis Obispo are downloaded fresh.
+- 2026-12-03: the Lock Haven reference for the end check, built from `v0.8.1` in the
+  frozen copy (`local/spikes/bl1203/lh-base/`, 18 minutes, generator 25). Against the
+  night's Lock Haven build (from 7b406a4): 6,074 files the same, 6 differ, all logs,
+  the manifest and stage keys; the game files are identical.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

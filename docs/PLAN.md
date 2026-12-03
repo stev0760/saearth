@@ -698,6 +698,8 @@ choice in the pipeline and `build/glue/farmglue.py` (D); the recipe's locale ove
 
 Done when: all four merged, one Lock Haven build checked byte for byte against 0.8.1,
 and each changed test map seen in game.
+Done 2026-12-03: all four merged, Lock Haven unchanged, each changed test map seen in
+game. What stays open is in the log below and under BL-6, BL-8, BL-11 and BL-15.
 
 Log (newest last):
 
@@ -787,6 +789,17 @@ Log (newest last):
   sanitizer drops Latin letters with no plain form (o with stroke, ae, sharp s, l with
   stroke): "Tromso" becomes "Troms"; a fold table would fix it but changes Latin
   maps' names (one on Kiruna today).
+- 2026-12-03: Murmansk build 4 (the zone-name rule) seen in game, HUD on
+  (`local/shots/bl8-murmansk-zones/`, game state 9, no fault): standing in each district
+  the game names Downtown Murmansk, Leninsky Administrative, Murmansk, Murmansk
+  Northwest, Murmansk State Technical, Oktyabrsky Administrative, Pervomaysky
+  Administrative and Regional hospital, as built. The whole-map name outside the
+  districts was not seen: the shot list's last stand did not move the player.
+- 2026-12-03: the end check. Lock Haven built from the full merge (81f8e47, generator
+  29) in the frozen copy, 17 minutes: against the `v0.8.1` reference, 6,072 files the
+  same and 8 different, all logs, the manifest, stage keys and the findings files,
+  whose only change is the generator number (25 to 29). Every game file is byte for
+  byte the same. The sessions are done; nothing is pushed.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

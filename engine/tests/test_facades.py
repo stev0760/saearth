@@ -41,8 +41,7 @@ flat_a texture=fa txd=t metres=6 tint=120,120,120
 conc texture=co txd=t metres=3
 """
 )
-PRESET = parse_building_preset(
-    """
+PRESET_TEXT = """
 region t
 defaults foundation=conc soffit=wall_a chimney=wall_a porch=wall_a dock=conc canopy=conc
 defaults spire=roof_a
@@ -53,7 +52,7 @@ class commercial facades=comp flat=flat_a front=shop parapet=0.9
 class church facades=sheet roofs=roof_a pitched=yes pitch=45 span=24 area=1200 steeple=yes
 class default facades=sheet flat=flat_a
 """
-)
+PRESET = parse_building_preset(PRESET_TEXT)
 
 
 def solid(rgb: tuple[int, int, int], h: int = 32, w: int = 32) -> np.ndarray:
@@ -292,6 +291,84 @@ def test_walkout_storey_on_a_slope() -> None:
     )
     assert steep.extras.get("basement", 0) > 0
     assert flat.extras.get("basement", 0) == 0 and flat.extras.get("foundation", 0) > 0
+
+
+ROW_CLASS = (
+    "class house facades=sheet roofs=roof_a flat=flat_a front=door chimney=1 overhang=0.4 "
+    "pitched=yes pitch=40 attached=yes"
+)
+
+
+def _row_meshes(ridge: str) -> tuple[gb.BuildingMeshes, list[Building], gb.RoofResult]:
+    """A terrace of three narrow, deep houses facing the road, textured, with the
+    house class saying ``ridge=<ridge>``."""
+    text = PRESET_TEXT.replace(
+        "class house facades=sheet roofs=roof_a flat=flat_a front=door porch=1 chimney=1 "
+        "overhang=0.4",
+        f"{ROW_CLASS} ridge={ridge}",
+    )
+    preset = parse_building_preset(text)
+    row = [_house(f"r{k}", 5.0 * k, 12, 5, 10, attached=True) for k in range(3)]
+    decided = gb.decide_heights(row).buildings
+    result = gb.decide_roofs(decided, rules=roof_rules(preset))
+    roofed = list(result.buildings)
+    fronts = bc.road_fronts(roofed, _graph())
+    styles = choose_styles(roofed, preset, fronts, bc.attached_groups(roofed))
+    keys = needed_keys(
+        {b.id: b for b in roofed}, styles, {b.id: gb.ground_band_m(b) for b in roofed}
+    )
+    looks, _ = build_facade_looks(preset, TABLE, images(), keys)
+    grid = np.full((481, 481), 100.0, dtype=np.float32)
+    meshes = gb.build_building_meshes(
+        roofed, grid, 12.5, (-3000.0, -3000.0), styles=styles, looks=looks
+    )
+    return meshes, roofed, result
+
+
+def _faces(meshes: gb.BuildingMeshes, look: str) -> np.ndarray:
+    tile = next(iter(meshes.tiles.values()))
+    idx = list(meshes.look_names).index(look)
+    assert tile.face_looks is not None
+    tris = tile.triangles[tile.face_looks == idx]
+    pts = tile.positions[tris].reshape(len(tris), 9)
+    return np.asarray(pts[np.lexsort(pts.T[::-1])])
+
+
+def test_terrace_roof_meshes_run_along_the_row() -> None:
+    """With ``ridge=along_row`` the drawn roofs of a terrace run one ridge along the
+    row (docs/spikes/90): the ridge at the middle of the houses' depth for the row's
+    whole length, the roofs flush with the end walls (no overhang into a neighbour),
+    a chimney on a party wall; the walls with their windows and doors are the same
+    as without the key."""
+    keyed, _, result = _row_meshes("along_row")
+    plain, _, plain_result = _row_meshes("long_side")
+    assert result.rows["turned across the party walls"] == 3 and plain_result.rows == {}
+    roof = _faces(keyed, "r/roof_a").reshape(-1, 3)
+    top = roof[np.isclose(roof[:, 2], roof[:, 2].max())]
+    assert np.allclose(top[:, 1], 17.0)  # the ridge: 12 + 10 / 2, one line
+    assert top[:, 0].min() == pytest.approx(0.0) and top[:, 0].max() == pytest.approx(15.0)
+    assert roof[:, 0].min() >= -1e-9 and roof[:, 0].max() <= 15.0 + 1e-9  # flush ends
+    assert roof[:, 1].min() == pytest.approx(12.0 - 0.4)  # the eaves still overhang
+    # Without the key each house's ridge runs back from the road (y), one per house.
+    flat_top = _faces(plain, "r/roof_a").reshape(-1, 3)
+    ridges = flat_top[np.isclose(flat_top[:, 2], flat_top[:, 2].max())]
+    assert sorted(set(np.round(ridges[:, 0], 6))) == [2.5, 7.5, 12.5]
+    # The chimney of each house stands just inside its + end, on the party wall.
+    chim = _faces(keyed, "x/chimney").reshape(-1, 3)
+    from saearth.generate._facademesh import CHIMNEY_M, CHIMNEY_PARTY_GAP_M
+
+    right = 5.0 - CHIMNEY_PARTY_GAP_M
+    for k in range(3):
+        xs = chim[(chim[:, 0] > 5.0 * k - 0.01) & (chim[:, 0] < 5.0 * k + 5.01), 0]
+        assert xs.max() == pytest.approx(5.0 * k + right)
+        assert xs.min() == pytest.approx(5.0 * k + right - CHIMNEY_M)
+    # Walls: every bay, door and storey band is the same; only the gable triangles
+    # (plain wall) moved from the road side to the party walls.
+    for look in keyed.look_names:
+        if look.startswith("f/") and not look.endswith("/plain"):
+            assert np.array_equal(_faces(keyed, look), _faces(plain, look)), look
+    assert keyed.extras["walls"] == plain.extras["walls"]
+    assert [d.__dict__ for d in keyed.doors] == [d.__dict__ for d in plain.doors]
 
 
 def test_church_steeple_in_collision() -> None:

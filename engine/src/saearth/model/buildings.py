@@ -257,6 +257,16 @@ class Building:
     """For ``height_source == "rule"``: which row of the default table decided it."""
     roof: RoofForm | None = None
     roof_reason: str | None = None
+    ridge_across: bool = False
+    """The pitched roof's ridge runs across the long side of the footprint's oriented
+    rectangle instead of along it (an attached house of a terrace whose preset says
+    ``ridge=along_row``; ``saearth.generate.buildings.roof_frame``)."""
+    row_trim: tuple[float, float] | None = None
+    """Set for a roof whose gables stand on party walls under ``ridge=along_row``: how
+    far the roof is cut back at the - and + ends of its ridge (metres) so it meets each
+    neighbour's roof on one line where their drawn rectangles overlap. Such a roof also
+    ends flush on its gables and has its chimney on a party wall. None for every other
+    roof."""
     # Matched by saearth.generate.entrances (None until then, or when none is mapped):
     entrance: tuple[float, float] | None = None
     """The main mapped entrance (``entrance=*`` node) on the outline, local metres: the

@@ -25,14 +25,19 @@ split like a shell line (quotes allowed). Lines start with a keyword:
     painted in (one is picked per building); none means the wall texture's own colour.
 ``class <class> facades=<facade>:<weight>,... [roofs=<look>:<w>,...]
         [flat=<look>:<w>,...] [pitched=yes|no] [pitch=<deg>] [span=<m>] [area=<m2>]
-        [attached=yes|no] [front=door|shop|garage|dock|none] [porch=<share>]
-        [chimney=<share>] [parapet=<m>] [steeple=yes] [overhang=<m>] [storeys=<n>]``
+        [attached=yes|no] [ridge=long_side|along_row] [front=door|shop|garage|dock|none]
+        [porch=<share>] [chimney=<share>] [parapet=<m>] [steeple=yes] [overhang=<m>]
+        [storeys=<n>]``
     The style of one building class (classes as in ``saearth.generate.buildings.
     CLASS_RULES``). ``roofs``: pitched-roof looks, ``flat``: flat-roof looks.
     ``pitched=yes`` lets the class have pitched roofs (with ``span`` and ``area`` the
     largest short side and footprint that still get one; ``attached=yes``: also on a
     building that shares a wall with its neighbours, as in a European old town; the
-    default keeps attached rows flat-roofed); ``front``: what the ground
+    default keeps attached rows flat-roofed); ``ridge``: which way the ridge of an
+    attached building's pitched roof runs, ``long_side`` (the default: along the
+    footprint's long side, so a row of narrow, deep houses shows a gable each to the
+    street) or ``along_row`` (across its party walls, so the ridges of a terrace line
+    up along the street; ``saearth.generate.buildings.decide_roofs``); ``front``: what the ground
     floor of the street side shows; ``porch`` and ``chimney``: the share of buildings
     that get one; ``parapet``: height of a parapet round a flat roof; ``steeple``: a
     tower with a spire; ``overhang``: eaves overhang of pitched roofs; ``storeys``:
@@ -102,6 +107,8 @@ REST_KIND = "rest"
 """The ``landuse`` kind for untyped footprints no other typing rule reached
 (``saearth.generate.building_class``, rule ``rest``)."""
 FRONT_KINDS = ("door", "shop", "garage", "dock", "none")
+RIDGE_KINDS = ("long_side", "along_row")
+"""``ridge=`` values of a class line: the default ``long_side``, or ``along_row``."""
 OTHER_ENTRIES = frozenset({"bridge", "street", "forest", "business", "sign", "kit", "roadsign"})
 """Entries of the same regional preset read by other stages (``bridge``:
 ``saearth.generate.bridges.parse_structure_style``; ``street``:
@@ -164,6 +171,9 @@ class ClassStyle:
     """Cap on the rule's storeys (``saearth.generate.buildings.decide_heights``)."""
     attached: bool = False
     """Pitched roofs also on buildings that share a wall with a neighbour."""
+    ridge_along_row: bool = False
+    """``ridge=along_row``: an attached building's ridge runs across its party walls
+    (one ridge along a terrace) instead of along its long side."""
 
 
 @dataclass(frozen=True)
@@ -392,13 +402,16 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 at,
                 {"facades", "roofs", "flat", "pitched", "pitch", "span", "area", "front"}
                 | {"porch", "chimney", "parapet", "steeple", "overhang", "storeys"}
-                | {"attached"},
+                | {"attached", "ridge"},
             )
             if "facades" not in f:
                 raise PresetError(f"{at}: class {cls!r} needs facades=")
             front = f.get("front", "door")
             if front not in FRONT_KINDS:
                 raise PresetError(f"{at}: front must be one of {', '.join(FRONT_KINDS)}")
+            ridge = f.get("ridge", "long_side")
+            if ridge not in RIDGE_KINDS:
+                raise PresetError(f"{at}: ridge must be one of {', '.join(RIDGE_KINDS)}")
             porch = _float(f.get("porch", "0"), at, "porch")
             chimney = _float(f.get("chimney", "0"), at, "chimney")
             if porch > 1 or chimney > 1:
@@ -420,6 +433,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 _float(f.get("overhang", "0"), at, "overhang"),
                 _storeys(f["storeys"], at) if "storeys" in f else None,
                 attached=_yes(f.get("attached", "no"), at),
+                ridge_along_row=ridge == "along_row",
             )
         elif kind == "landuse":
             if len(rest) < 2:

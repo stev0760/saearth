@@ -37,13 +37,16 @@ facade church_white window=win_white wall=wall_stucco door=door_church bay=3.0 s
 # --- classes ---------------------------------------------------------------------
 # Grey slate and concrete-tile roofs at 40 degrees, also on attached rows (terraces);
 # flat roofs only where a footprint is too large or irregular for one. Many chimneys.
-class house       facades=render:4,pebbledash:3,brick_terrace:2 roofs=roof_slate:5,roof_shingle_dark:3,roof_shingle_grey:1 flat=roof_flat_tar:1 pitch=40 pitched=yes attached=yes front=door chimney=0.7 overhang=0.15
-class residential facades=render:4,pebbledash:3,brick_terrace:2 roofs=roof_slate:5,roof_shingle_dark:3,roof_shingle_grey:1 flat=roof_flat_tar:1 pitch=40 pitched=yes attached=yes front=door chimney=0.7 overhang=0.15
-class terrace     facades=render:4,brick_terrace:3,georgian:1 roofs=roof_slate:4,roof_shingle_dark:1 flat=roof_flat_tar:1 pitched=yes pitch=40 attached=yes front=door chimney=0.7 overhang=0.1
-class apartments  facades=render:2,brick_terrace:2,concrete:1 roofs=roof_slate:2,roof_shingle_dark:1 flat=roof_flat_light:2,roof_flat_tar:1 pitched=yes attached=yes pitch=35 front=door parapet=0.4
+# ridge=along_row: a terrace runs one ridge along the street, across its houses' party
+# walls, not a gable per house facing the street (docs/spikes/90-terrace-ridges.md);
+# civic buildings, churches, schools and farms keep the ridge along their long side.
+class house       facades=render:4,pebbledash:3,brick_terrace:2 roofs=roof_slate:5,roof_shingle_dark:3,roof_shingle_grey:1 flat=roof_flat_tar:1 pitch=40 pitched=yes attached=yes ridge=along_row front=door chimney=0.7 overhang=0.15
+class residential facades=render:4,pebbledash:3,brick_terrace:2 roofs=roof_slate:5,roof_shingle_dark:3,roof_shingle_grey:1 flat=roof_flat_tar:1 pitch=40 pitched=yes attached=yes ridge=along_row front=door chimney=0.7 overhang=0.15
+class terrace     facades=render:4,brick_terrace:3,georgian:1 roofs=roof_slate:4,roof_shingle_dark:1 flat=roof_flat_tar:1 pitched=yes pitch=40 attached=yes ridge=along_row front=door chimney=0.7 overhang=0.1
+class apartments  facades=render:2,brick_terrace:2,concrete:1 roofs=roof_slate:2,roof_shingle_dark:1 flat=roof_flat_light:2,roof_flat_tar:1 pitched=yes attached=yes ridge=along_row pitch=35 front=door parapet=0.4
 class garage      facades=pebbledash:2,concrete:1 roofs=roof_shingle_dark:1,roof_slate:1 flat=roof_flat_tar:1 front=garage pitched=yes span=8 area=90 overhang=0.2
 class shed        facades=farm_render:1,metal:1 roofs=roof_metal_grey:1 flat=roof_metal_grey:1 front=none pitched=yes span=6 area=40 overhang=0.2
-class commercial  facades=render_shop:4,georgian:2,limestone:1,brick_terrace:1 roofs=roof_slate:3,roof_shingle_dark:1 flat=roof_flat_light:1,roof_flat_tar:1 pitched=yes pitch=40 attached=yes front=shop chimney=0.4 overhang=0.1
+class commercial  facades=render_shop:4,georgian:2,limestone:1,brick_terrace:1 roofs=roof_slate:3,roof_shingle_dark:1 flat=roof_flat_light:1,roof_flat_tar:1 pitched=yes pitch=40 attached=yes ridge=along_row front=shop chimney=0.4 overhang=0.1
 class retail      facades=render_shop:2,concrete:1,brick_terrace:1 flat=roof_flat_light:2,roof_flat_tar:1 front=shop parapet=0.6
 class industrial  facades=metal:3,metal_ribbed:2,concrete:2 roofs=roof_metal_grey:1 flat=roof_flat_light:2,roof_flat_tar:1 front=dock parapet=0.3
 class hangar      facades=metal:2,metal_ribbed:1 flat=roof_metal_grey:1 front=dock

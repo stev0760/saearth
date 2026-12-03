@@ -76,12 +76,31 @@ def test_class_by_area_and_names() -> None:
         ("facade x wall=a upper=b bay=0.1", "bay"),
         ("bogus thing", "unknown entry"),
         ("class house facades=plain_f colour=red", "bad field"),
+        ("class house facades=plain_f ridge=across", "ridge must be"),
     ],
 )
 def test_errors(line: str, message: str) -> None:
     base = MINIMAL.replace("class house facades=plain_f:3", "class housex facades=plain_f:3")
     with pytest.raises(PresetError, match=message):
         parse_building_preset(base + "\n" + line + "\n")
+
+
+def test_ridge_key_is_off_unless_a_class_says_along_row() -> None:
+    """``ridge=along_row`` (docs/spikes/90): off by default and with ``long_side``; only
+    the British Isles preset sets it, on its row classes, so every other preset (the
+    European town's gable-to-street houses, the US presets) keeps its roofs."""
+    p = parse_building_preset(
+        MINIMAL
+        + "class terrace facades=plain_f pitched=yes attached=yes ridge=along_row\n"
+        + "class civic facades=plain_f pitched=yes attached=yes ridge=long_side\n"
+    )
+    assert p.style("terrace").ridge_along_row
+    assert not p.style("civic").ridge_along_row and not p.style("house").ridge_along_row
+    british = load_building_preset("british-isles-town")
+    rows = {c for c, s in british.classes.items() if s.ridge_along_row}
+    assert rows == {"house", "residential", "terrace", "apartments", "commercial"}
+    for name in ("eu-central-town", "ne-us-small-town"):
+        assert not any(s.ridge_along_row for s in load_building_preset(name).classes.values())
 
 
 def test_needs_region_default_and_defaults() -> None:

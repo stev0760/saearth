@@ -199,6 +199,160 @@ def test_a_regional_rule_may_roof_attached_rows() -> None:
     assert steep.height_m > loose.height_m  # 45 degrees against the default pitch
 
 
+# ``ridge=along_row`` (docs/spikes/90-terrace-ridges.md)
+ROWS_OFF = gb.RoofRule(True, pitch_deg=40.0, attached=True)
+ROWS_ON = gb.RoofRule(True, pitch_deg=40.0, attached=True, ridge_along_row=True)
+
+
+def terrace(n: int, w: float, d: float, step: float | None = None, **kw: Any) -> list[Building]:
+    """``n`` attached houses ``w`` wide along x and ``d`` deep along y, side by side
+    ``step`` apart (``w`` by default: sharing their party walls)."""
+    step = w if step is None else step
+    return list(
+        gb.decide_heights(
+            [
+                make(
+                    f"osm:way/{k + 1}",
+                    [(k * step, 0), (k * step + w, 0), (k * step + w, d), (k * step, d)],
+                    attached=True,
+                    **kw,
+                )
+                for k in range(n)
+            ]
+        ).buildings
+    )
+
+
+def roofs(bs: Sequence[Building], rule: gb.RoofRule) -> gb.RoofResult:
+    return gb.decide_roofs(bs, rules={"house": rule})
+
+
+def same_roof(a: Building, b: Building) -> bool:
+    return (a.roof, a.roof_reason, a.eave_m, a.height_m, a.ridge_across, a.row_trim) == (
+        b.roof,
+        b.roof_reason,
+        b.eave_m,
+        b.height_m,
+        b.ridge_across,
+        b.row_trim,
+    )
+
+
+def test_a_terrace_runs_one_ridge_along_the_row() -> None:
+    """Narrow, deep houses in a row: without the key each gets a gable to the street
+    (its ridge along its long side, across the row); with it the ridges turn across
+    the party walls and line up into one ridge along the row, each house's roof
+    spanning its depth at the rule's pitch."""
+    row = terrace(4, 5.0, 10.0)
+    off = roofs(row, ROWS_OFF)
+    on = roofs(row, ROWS_ON)
+    assert off.rows == {}
+    for b in off.buildings:
+        _, axis, half_l, half_w = gb.roof_frame(b)
+        assert b.roof == "gabled" and not b.ridge_across and b.row_trim is None
+        assert abs(axis[1]) == pytest.approx(1.0) and half_w == pytest.approx(2.5)
+    assert on.rows == {"turned across the party walls": 4}
+    for k, b in enumerate(on.buildings):
+        centre, axis, half_l, half_w = gb.roof_frame(b)
+        assert b.roof == "gabled" and b.ridge_across and b.row_trim == (0.0, 0.0)
+        assert axis == pytest.approx([1.0, 0.0])
+        assert centre == pytest.approx([2.5 + 5.0 * k, 5.0])  # one line along the row
+        assert (half_l, half_w) == pytest.approx((2.5, 5.0))
+        assert b.height_m is not None and b.eave_m is not None
+        assert b.height_m - b.eave_m == pytest.approx(5.0 * math.tan(math.radians(40.0)))
+        assert b.eave_m == off.buildings[k].eave_m  # the walls keep their height
+    assert gb.decide_roofs(row).rows == {}  # no rules at all: no key either
+
+
+def test_without_the_key_roofs_are_as_before() -> None:
+    """A preset without ``ridge=along_row`` (Cochem's European town, every US preset)
+    and every building the key does not reach keep the roofs they had: the same form,
+    reason, eave and top, nothing turned or cut back."""
+    mixed = [
+        *terrace(3, 5.0, 10.0),
+        *gb.decide_heights([make("osm:way/9", [(40, 0), (52, 0), (52, 8), (40, 8)])]).buildings,
+    ]
+    off = roofs(mixed, ROWS_OFF)
+    explicit = roofs(mixed, gb.RoofRule(True, 40.0, None, None, True, False))
+    for a, b in zip(off.buildings, explicit.buildings, strict=True):
+        assert same_roof(a, b)
+    on = roofs(mixed, ROWS_ON)
+    assert same_roof(off.buildings[3], on.buildings[3])  # the detached house
+    other = gb.decide_roofs(mixed, rules={"civic": ROWS_ON, "house": ROWS_OFF})
+    for a, b in zip(off.buildings, other.buildings, strict=True):
+        assert same_roof(a, b)  # the key on another class reaches no house
+
+
+def test_row_roofs_whose_ridge_already_runs_along_the_row() -> None:
+    """Wide, shallow houses in a row already have their ridge along the row: it stays,
+    with its gables on the party walls; a near-square house's hip, which would slope
+    down to its party walls, becomes a gable; a mapped hip stays a hip."""
+    wide = roofs(terrace(3, 10.0, 6.0), ROWS_ON)
+    assert wide.rows == {"already along the row": 3}
+    assert all(b.roof == "gabled" and not b.ridge_across for b in wide.buildings)
+    assert all(b.row_trim == (0.0, 0.0) for b in wide.buildings)
+    square = terrace(3, 7.0, 6.5)
+    assert {b.roof for b in roofs(square, ROWS_OFF).buildings} == {"hipped"}
+    gabled = roofs(square, ROWS_ON)
+    assert gabled.rows == {"hip made a gable on the party walls": 3}
+    assert {b.roof for b in gabled.buildings} == {"gabled"}
+    mapped = roofs(terrace(3, 5.0, 10.0, tag_roof_shape="hipped"), ROWS_ON)
+    assert mapped.rows == {"mapped hip kept": 3}
+    assert all(b.roof == "hipped" and b.row_trim is None for b in mapped.buildings)
+
+
+def test_a_house_with_no_party_wall_found_keeps_its_roof() -> None:
+    """Marked attached but with no neighbour's wall within reach (a corner touch, a
+    gap): the street side cannot be told, so the roof stays as without the key."""
+    lone = terrace(1, 5.0, 10.0)
+    on = roofs(lone, ROWS_ON)
+    assert on.rows == {"no party wall found": 1}
+    assert same_roof(on.buildings[0], roofs(lone, ROWS_OFF).buildings[0])
+
+
+def test_a_deep_terraced_house_has_its_rise_capped() -> None:
+    """The span of a turned roof is the house's depth; the rise is capped at
+    ``ROW_RIDGE_MAX_M`` so deep houses do not tower over their neighbours."""
+    deep = roofs(terrace(3, 5.0, 16.0), ROWS_ON)
+    assert deep.rows["turned, rise capped"] == 3
+    for b in deep.buildings:
+        assert b.height_m is not None and b.eave_m is not None
+        assert b.height_m - b.eave_m == pytest.approx(gb.ROW_RIDGE_MAX_M)
+    # A mapped roof height wins over the cap.
+    tagged = roofs(terrace(2, 5.0, 16.0, tag_roof_height_m=6.0, tag_height_m=12.0), ROWS_ON)
+    for b in tagged.buildings:
+        assert b.ridge_across
+        assert b.height_m == pytest.approx(12.0) and b.eave_m == pytest.approx(6.0)
+
+
+def test_a_mapped_height_keeps_its_walls_under_a_turned_roof() -> None:
+    """A building with a mapped height keeps its top and its walls: the turned roof
+    keeps the rise it had (a lower pitch over the depth) instead of lowering the walls
+    under a larger roof, which would squeeze the mapped storeys."""
+    row = terrace(3, 5.0, 10.0, tag_height_m=9.0, tag_levels=2.0)
+    off = roofs(row, ROWS_OFF)
+    on = roofs(row, ROWS_ON)
+    assert on.rows["turned, mapped height kept"] == 3
+    for a, b in zip(off.buildings, on.buildings, strict=True):
+        assert b.ridge_across and not a.ridge_across
+        assert (b.eave_m, b.height_m) == (a.eave_m, a.height_m)
+
+
+def test_overlapping_row_roofs_meet_on_one_line() -> None:
+    """Drawn rectangles of neighbours that overlap along the row (0.2 m here) would
+    put two roofs in nearly one plane, which flickers: each gives up half."""
+    row = roofs(terrace(3, 5.0, 10.0, step=4.8), ROWS_ON).buildings
+    trims = [t for b in row for t in (b.row_trim or (math.nan, math.nan))]
+    assert trims == pytest.approx([0.0, 0.1, 0.1, 0.1, 0.1, 0.0])
+    ends = []
+    for b in row:
+        centre, _, half_l, _ = gb.roof_frame(b)
+        ends.append((centre[0] - half_l, centre[0] + half_l))
+    assert ends[0][1] == pytest.approx(ends[1][0]) == pytest.approx(4.9)
+    assert ends[1][1] == pytest.approx(ends[2][0]) == pytest.approx(9.7)
+    assert ends[0][0] == pytest.approx(0.0) and ends[2][1] == pytest.approx(14.6)
+
+
 def test_roof_shape_tag_is_honoured() -> None:
     assert roofed(make(cls="commercial", tag="commercial", tag_roof_shape="gabled")).roof == (
         "gabled"

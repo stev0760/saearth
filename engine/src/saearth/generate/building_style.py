@@ -138,7 +138,12 @@ def roof_rules(preset: BuildingPreset) -> dict[str, RoofRule]:
         if style.pitched is None:
             continue
         out[cls] = RoofRule(
-            style.pitched, style.pitch_deg, style.span_m, style.area_m2, style.attached
+            style.pitched,
+            style.pitch_deg,
+            style.span_m,
+            style.area_m2,
+            style.attached,
+            style.ridge_along_row,
         )
     return out
 

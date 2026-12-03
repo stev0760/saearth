@@ -168,6 +168,15 @@ GABLE_MIN_ASPECT = 1.25
 """Own choice: rectangles at least this elongated get a gable along the long side,
 squarer ones a hip (US houses: gable is the common form; near-square plans read
 better hipped)."""
+ROW_RIDGE_MAX_M = 4.5
+"""Own choice: the rise of a roof whose ridge runs along a terrace (``ridge=along_row``)
+is capped at the module's ``MAX_RIDGE_M``. Its span is the house's depth (median 10 m
+on Cork's terraces, a tenth of them over 14 m), so at a terrace's 40 degrees a deep
+house would otherwise rise 6 m or more; with the cap, every house deeper than about
+10.7 m rises the same, and the ridges of a row of deep houses line up in height."""
+PARTY_SIDE_COS = math.cos(math.radians(45.0))
+"""A party-wall edge lies along the long sides of the footprint's oriented rectangle
+when it is within 45 degrees of the rectangle's long axis, else across its ends."""
 GABLE_SHAPES = frozenset({"gabled", "gambrel", "saltbox", "half-hipped", "side_hipped"})
 HIP_SHAPES = frozenset({"hipped", "pyramidal", "mansard"})
 """``roof:shape`` values drawn as a gable or a hip; any other value is drawn flat."""
@@ -606,6 +615,10 @@ class RoofRule:
     attached: bool = False
     """Pitched roofs also on attached buildings (a European old town's rows); without
     it an attached building keeps a flat roof."""
+    ridge_along_row: bool = False
+    """``ridge=along_row`` (a British or Irish terrace): an attached building's roof is
+    gabled with its ridge across its party walls, so a row's ridges line up along the
+    street (``_along_row``); without it the ridge runs along the long side."""
 
 
 RIDGE_CAP_OVERRIDE_M = 12.0
@@ -618,6 +631,148 @@ class RoofResult:
     by_form: Mapping[str, int]
     reasons: Mapping[str, int]
     """Why houses that could have had a pitched roof kept a flat one."""
+    rows: Mapping[str, int] = field(default_factory=dict)
+    """``ridge=along_row``: what the rule did with the pitched roofs of attached
+    buildings in classes that have it (``_along_row``), and how many turned roofs met
+    ``ROW_RIDGE_MAX_M``; empty without the key."""
+
+
+def roof_frame(b: Building) -> tuple[F64, F64, float, float]:
+    """The frame of a pitched roof: (centre, unit ridge direction, half the ridge's
+    length, half the span). The footprint's oriented rectangle, its axes swapped when
+    ``b.ridge_across`` (the turned direction made canonical as ``oriented_rectangle``
+    makes its axis: pointing into x > 0, or +y), its ridge ends cut back by
+    ``b.row_trim``."""
+    centre, axis, half_l, half_w = oriented_rectangle(b.outer)
+    if b.ridge_across:
+        turned = np.array([-axis[1], axis[0]])
+        if turned[0] < -1e-9 or (abs(turned[0]) <= 1e-9 and turned[1] < 0):
+            turned = -turned
+        axis, half_l, half_w = turned, half_w, half_l
+    if b.row_trim is not None and b.row_trim != (0.0, 0.0):
+        lo, hi = b.row_trim
+        centre = centre + axis * ((lo - hi) / 2.0)
+        half_l = half_l - (lo + hi) / 2.0
+    return centre, axis, half_l, half_w
+
+
+ROW_TRIM_MAX_SHARE = 0.25
+"""Own choice: a row roof is cut back at one end by at most this share of its half
+length; a deeper overlap is two outlines drawn over each other, not neighbours end to
+end, and is left as it is."""
+ROW_PARALLEL_COS = math.cos(math.radians(5.0))
+"""Neighbouring row roofs meet on one line only when their ridges are within 5 degrees
+of parallel."""
+ROW_SIDE_BY_SIDE_M = 0.5
+"""Own choice: two row roofs lie end to end when their spans overlap by more than this."""
+
+
+def _row_trims(roofs: Sequence[Building]) -> dict[str, tuple[float, float]]:
+    """How far each row roof (``row_trim`` set) is cut back at its ridge ends: where
+    the drawn rectangles of two neighbouring row roofs with parallel ridges overlap
+    along the ridge, each gives up half the overlap, so the two roofs meet on its middle
+    line instead of lying over each other in nearly one plane (which flickers). An
+    end next to several neighbours takes the largest cut."""
+    rows = sorted((b for b in roofs if b.row_trim is not None), key=lambda x: x.id)
+    frames = [roof_frame(replace(b, row_trim=None)) for b in rows]
+    cell = 20.0
+    grid: dict[tuple[int, int], list[int]] = {}
+    corners: list[F64] = []
+    for i, (c, ax, hl, hw) in enumerate(frames):
+        ring = rectangle_ring(c, ax, hl, hw)
+        corners.append(ring)
+        lo, hi = ring.min(axis=0), ring.max(axis=0)
+        for cx in range(math.floor(lo[0] / cell), math.floor(hi[0] / cell) + 1):
+            for cy in range(math.floor(lo[1] / cell), math.floor(hi[1] / cell) + 1):
+                grid.setdefault((cx, cy), []).append(i)
+    pairs: set[tuple[int, int]] = set()
+    for key in sorted(grid):
+        members = grid[key]
+        for p in range(len(members)):
+            for q in range(p + 1, len(members)):
+                i, j = sorted((members[p], members[q]))
+                pairs.add((i, j))
+    cut = [[0.0, 0.0] for _ in rows]
+    for i, j in sorted(pairs):
+        ca, xa, la, wa = frames[i]
+        cb, xb, lb, _ = frames[j]
+        if abs(float(xa @ xb)) < ROW_PARALLEL_COS:
+            continue
+        na = np.array([-xa[1], xa[0]])
+        s = (corners[j] - ca) @ xa
+        t = (corners[j] - ca) @ na
+        across = min(wa, float(t.max())) - max(-wa, float(t.min()))
+        along = min(la, float(s.max())) - max(-la, float(s.min()))
+        if across <= ROW_SIDE_BY_SIDE_M or along <= 0.0:
+            continue
+        half = along / 2.0
+        if half > ROW_TRIM_MAX_SHARE * la or half > ROW_TRIM_MAX_SHARE * lb:
+            continue
+        end_a = 1 if float((cb - ca) @ xa) > 0 else 0
+        end_b = 1 if float((ca - cb) @ xb) > 0 else 0
+        cut[i][end_a] = max(cut[i][end_a], half)
+        cut[j][end_b] = max(cut[j][end_b], half)
+    return {b.id: (cut[i][0], cut[i][1]) for i, b in enumerate(rows)}
+
+
+ROW_TURNED = "turned across the party walls"
+ROW_ALONG = "already along the row"
+ROW_HIP_GABLED = "hip made a gable on the party walls"
+ROW_NO_PARTY = "no party wall found"
+ROW_TIE = "party walls on both axes alike"
+ROW_MAPPED_HIP = "mapped hip kept"
+ROW_MAPPED_HEIGHT = "turned, mapped height kept"
+"""A turned roof on a building with a mapped height keeps the rise it had (so its walls
+and top stay where they were), at a lower pitch over its larger span."""
+_GABLES_ON_PARTY_WALLS = frozenset({ROW_ALONG, ROW_HIP_GABLED})
+"""Branches of ``_along_row`` that leave the ridge as it was but its gables on party
+walls (with ``ROW_TURNED``: the roofs ``row_trim`` is set for)."""
+
+
+def _along_row(
+    b: Building, shape: RoofForm, party: Callable[[str, F64, F64], bool]
+) -> tuple[bool, RoofForm, str]:
+    """(ridge across, form, what was done) for the pitched roof of an attached building
+    under ``ridge=along_row``.
+
+    The outline's party walls (``_party_test``) are summed by the side of the oriented
+    rectangle they lie along: the long sides or the ends. The roof is gabled with its
+    ridge running across the side that has more party wall, so its gables stand on the
+    party walls and the ridge continues the neighbours' ridges:
+
+    - more party wall on the long sides (a narrow, deep terraced house): the ridge
+      turns to run across them (``ridge_across``);
+    - more on the ends (a wide, shallow house in a row): the ridge stays along the long
+      side; a near-square house's hip, which would slope down to its party walls,
+      becomes a gable;
+    - none found, or as much on both (corner houses whose street side cannot be told):
+      the roof stays as without the key;
+    - a hip mapped as ``roof:shape`` stays a hip along the long side.
+    """
+    if b.tag_roof_shape is not None and b.tag_roof_shape in HIP_SHAPES:
+        return False, shape, ROW_MAPPED_HIP
+    _, axis, _, _ = oriented_rectangle(b.outer)
+    sides = 0.0
+    ends = 0.0
+    n = len(b.outer)
+    for k in range(n):
+        a, c = b.outer[k], b.outer[(k + 1) % n]
+        length = float(np.hypot(*(c - a)))
+        if length < 1e-6 or not party(b.id, a, c):
+            continue
+        if abs(float((c - a) @ axis)) / length >= PARTY_SIDE_COS:
+            sides += length
+        else:
+            ends += length
+    if sides == 0.0 and ends == 0.0:
+        return False, shape, ROW_NO_PARTY
+    if abs(sides - ends) <= 1e-6:
+        return False, shape, ROW_TIE
+    if sides > ends:
+        return True, "gabled", ROW_TURNED
+    if shape == "hipped":
+        return False, "gabled", ROW_HIP_GABLED
+    return False, shape, ROW_ALONG
 
 
 def _pitched_shape(b: Building, rule: RoofRule | None = None) -> tuple[RoofForm | None, str]:
@@ -655,11 +810,20 @@ def _pitched_shape(b: Building, rule: RoofRule | None = None) -> tuple[RoofForm 
     return "hipped", "near-square house"
 
 
-def _ridge_m(b: Building, half_w: float, rule: RoofRule | None = None) -> float:
+def _ridge_m(
+    b: Building, half_w: float, rule: RoofRule | None = None, cap: float | None = None
+) -> float:
+    """The roof's rise: ``roof:height``, else ``roof:levels`` storeys, else the pitch
+    (the rule's or ``ROOF_PITCH_DEG``) over ``half_w``, capped at ``cap`` when given,
+    else at ``RIDGE_CAP_OVERRIDE_M`` for a rule's pitch and ``MAX_RIDGE_M`` otherwise."""
     if b.tag_roof_height_m is not None and 0.3 <= b.tag_roof_height_m <= 3 * half_w:
         return float(b.tag_roof_height_m)
     if b.tag_roof_levels is not None and 0 < b.tag_roof_levels <= 3:
         return float(b.tag_roof_levels) * CLASS_RULES[rule_class(b)].storey_m
+    if cap is not None:
+        pitch = rule.pitch_deg if rule is not None and rule.pitch_deg is not None else None
+        rise = half_w * math.tan(math.radians(ROOF_PITCH_DEG if pitch is None else pitch))
+        return min(rise, cap)
     if rule is not None and rule.pitch_deg is not None:
         rise = half_w * math.tan(math.radians(rule.pitch_deg))
         return min(rise, RIDGE_CAP_OVERRIDE_M)
@@ -691,10 +855,21 @@ def decide_roofs(
 
     ``rules`` (class -> ``RoofRule``, from a regional preset) replaces, for the classes
     it lists, whether pitched roofs are allowed and the pitch, span and area limits.
+
+    A rule with ``ridge_along_row`` (``ridge=along_row``) turns the pitched roofs of its
+    attached buildings so their ridges run across their party walls (``_along_row``;
+    whether a roof is pitched at all is decided as without it). A turned roof spans
+    the house's depth and its rise is capped at ``ROW_RIDGE_MAX_M``; on a building with
+    a mapped height it keeps the rise it had, so its walls and top stay where they were.
+    Row roofs that overlap a neighbour are cut back to meet it (``_row_trims``).
     """
     out: list[Building] = []
     by_form: dict[str, int] = {}
     reasons: dict[str, int] = {}
+    rows: dict[str, int] = {}
+    party = (
+        _party_test(buildings) if any(r.ridge_along_row for r in (rules or {}).values()) else None
+    )
     for b in buildings:
         if b.eave_m is None or b.height_m is None:
             raise ValueError(f"{b.id}: decide_heights must run before decide_roofs")
@@ -710,6 +885,33 @@ def decide_roofs(
                 if rule.pitched if rule is not None else CLASS_RULES[rule_class(b)].pitched:
                     reasons[why] = reasons.get(why, 0) + 1
                 out_b = replace(b, roof=form, roof_reason=why)
+            elif party is not None and rule is not None and rule.ridge_along_row and b.attached:
+                across, form, done = _along_row(b, shape, party)
+                rows[done] = rows.get(done, 0) + 1
+                on_party = across or done in _GABLES_ON_PARTY_WALLS
+                row_b = replace(b, ridge_across=across, row_trim=(0.0, 0.0) if on_party else None)
+                _, _, _, half_w = roof_frame(row_b)
+                if across and b.height_source == "tag":
+                    # A mapped height keeps its walls and its top: the turned roof
+                    # keeps the rise it had, over its larger span.
+                    _, _, _, long_side_w = oriented_rectangle(b.outer)
+                    ridge = _ridge_m(b, long_side_w, rule)
+                    rows[ROW_MAPPED_HEIGHT] = rows.get(ROW_MAPPED_HEIGHT, 0) + 1
+                elif across:
+                    ridge = _ridge_m(b, half_w, rule, cap=ROW_RIDGE_MAX_M)
+                    if ridge < _ridge_m(b, half_w, rule, cap=math.inf):
+                        rows["turned, rise capped"] = rows.get("turned, rise capped", 0) + 1
+                else:
+                    ridge = _ridge_m(b, half_w, rule)
+                if b.height_source == "tag":
+                    eave = max(b.height_m - ridge, 2.0)
+                    height = eave + ridge
+                else:
+                    eave = b.eave_m
+                    height = eave + ridge
+                if across or form != shape:
+                    why = f"{why}; {done}"
+                out_b = replace(row_b, roof=form, roof_reason=why, eave_m=eave, height_m=height)
             else:
                 form = shape
                 _, _, _, half_w = oriented_rectangle(b.outer)
@@ -723,7 +925,22 @@ def decide_roofs(
                 out_b = replace(b, roof=form, roof_reason=why, eave_m=eave, height_m=height)
         by_form[form] = by_form.get(form, 0) + 1
         out.append(out_b)
-    return RoofResult(tuple(out), dict(sorted(by_form.items())), dict(sorted(reasons.items())))
+    if party is not None:
+        trims = _row_trims(out)
+        cut = 0
+        for k, b in enumerate(out):
+            trim = trims.get(b.id)
+            if trim is not None and trim != (0.0, 0.0):
+                out[k] = replace(b, row_trim=trim)
+                cut += 1
+        if cut:
+            rows["row roofs cut back to meet a neighbour"] = cut
+    return RoofResult(
+        tuple(out),
+        dict(sorted(by_form.items())),
+        dict(sorted(reasons.items())),
+        dict(sorted(rows.items())),
+    )
 
 
 # --------------------------------------------------------------------------------------
@@ -1083,16 +1300,19 @@ def pitched_roof_collision(
     eave: float,
     top: float,
     overhang: float = 0.0,
+    verge: float | None = None,
 ) -> tuple[F64, I64]:
     """Collision of a pitched roof as drawn (``_facademesh``: the roof planes out over
     the eaves overhang, the gable triangles in the end walls), so a player on the roof
     stands on its slopes, not on a flat lid at the eaves (docs/spikes/30). Gabled: two
-    quads and two gables (6 triangles); hipped: two quads and two hips (6 triangles)."""
+    quads and two gables (6 triangles); hipped: two quads and two hips (6 triangles).
+    ``verge``: the overhang past the ends of the ridge, when it differs from the eaves'
+    (a terrace's roof ends flush on its party walls)."""
     centre = rect.mean(axis=0)
     ridge = top - eave
     o = max(overhang, 0.0)
     slope = ridge / max(half_w, 1e-6)
-    e_l, e_w = half_l + o, half_w + o
+    e_l, e_w = half_l + (o if verge is None else max(verge, 0.0)), half_w + o
     ez = eave - o * slope
     inset = 0.0 if form == "gabled" else e_w
     width_axis = np.array([-axis[1], axis[0]])
@@ -1387,6 +1607,12 @@ def build_building_meshes(
             centre, axis, half_l, half_w = oriented_rectangle(b.outer)
             rect = rectangle_ring(centre, axis, half_l, half_w)
             rect_info = (rect, axis, half_l, half_w)
+            if b.ridge_across or b.row_trim is not None:
+                # The roof's own frame (``roof_frame``): the same rectangle with its
+                # ridge across the long side, its ends cut back to meet the
+                # neighbours' roofs. The walls stay on ``rect`` as drawn.
+                _, r_axis, r_l, r_w = roof_frame(b)
+                rect_info = (rectangle_ring(centre, r_axis, r_l, r_w), r_axis, r_l, r_w)
             drawn: tuple[F64, ...] = (rect,)
             squared.append((b.id, 100.0 * (4 * half_l * half_w - b.area_m2) / b.area_m2))
         else:
@@ -1614,6 +1840,7 @@ def build_building_meshes(
                             eave_z,
                             top_z,
                             style.overhang_m if (textured and style is not None) else 0.0,
+                            verge=0.0 if b.row_trim is not None else None,
                         )
                     )
                 else:

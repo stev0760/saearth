@@ -760,7 +760,11 @@ def _world(
             max_storeys=facades.storey_caps(typing.preset) if typing is not None else None,
         )
         roof_override = facades.roof_rules(typing.preset) if typing is not None else None
-        roofed = gbuildings.decide_roofs(decided.buildings, rules=roof_override).buildings
+        roof_result = gbuildings.decide_roofs(decided.buildings, rules=roof_override)
+        roofed = roof_result.buildings
+        if roof_result.rows:
+            # ridge=along_row (docs/spikes/90-terrace-ridges.md).
+            log.note(f"attached pitched roofs under ridge=along_row: {dict(roof_result.rows)}")
         removed = deleted_features(map_edits, BUILDINGS_LAYER)  # hand edits (findings fixes)
         roofed = [
             b

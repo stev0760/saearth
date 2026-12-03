@@ -63,6 +63,9 @@ PANE_OUT_M = 0.04
 does, 0.03 m), drawn only."""
 CHIMNEY_M = 0.75
 CHIMNEY_ABOVE_M = 0.9
+CHIMNEY_PARTY_GAP_M = 0.05
+"""Own choice: a terrace's chimney stands this far inside its own gable, so its face
+never lies in the gable's plane (the two would flicker)."""
 PORCH_DECK_M = 0.35
 PORCH_ROOF_M = 2.7
 POST_M = 0.2
@@ -837,6 +840,10 @@ def facade_building(
         o = style.overhang_m
         slope = ridge / max(half_w, 1e-6)
         e_l, e_w = half_l + o, half_w + o
+        if b.row_trim is not None:
+            # A terrace's roof ends flush on its party walls: an overhang there would
+            # lie in the neighbour's roof plane and flicker against it.
+            e_l = half_l
         ez = eave_z - o * slope
         if form == "gabled":
             # Gable triangles in the wall planes (plain wall).
@@ -882,6 +889,11 @@ def facade_building(
         if style.chimney:
             p.what = "chimney"
             pos = centre + axis * (half_l * 0.6)
+            if b.row_trim is not None:
+                # On a terrace the stack stands on the party wall at the ridge: here
+                # at the ridge's + end, just inside the house's own gable, so each
+                # house of a row puts its stack on a different party wall.
+                pos = centre + axis * (half_l - CHIMNEY_M / 2 - CHIMNEY_PARTY_GAP_M)
             sq = _rect(pos, axis, CHIMNEY_M / 2, CHIMNEY_M / 2)
             p.box(sq, eave_z, top_z + CHIMNEY_ABOVE_M, "x/chimney", "x/chimney")
     else:

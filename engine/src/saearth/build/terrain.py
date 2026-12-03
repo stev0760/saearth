@@ -30,6 +30,7 @@ from saearth.generate.roads import terrain_height
 from saearth.heartbeat import beat
 from saearth.model import coords
 from saearth.model.pins import effective_pins
+from saearth.model.roadgraph import CLASS_DEFAULTS
 from saearth.writers.ipl import IplInst, quaternion_from_heading, write_ipl
 from saearth.writers.mesh import Material, TriMesh
 
@@ -362,6 +363,31 @@ TRAFFIC_CLASSES = frozenset(ROAD_CLASS) - {"service", "track"} | {
     "living_street",
 }
 
+TOWN_SPEED_KMH = 65.0
+"""A trunk road at or below this speed limit runs through a built-up area (urban
+limits: 50 or 60 km/h, 25 to 40 mph) and gets the not-highway bit (PT-2)."""
+
+
+def highway_bit(edge) -> bool:
+    """Whether a road's traffic path nodes get the game's highway bit (PT-2).
+
+    The game reads a node's two highway bits as a speed setting for cruising traffic
+    (``CCarCtrl::FindSpeedMultiplierWithSpeedFromNodes``): highway 2.3 times the car's
+    cruise speed, not-highway 1.0, and a car created on a highway node starts at the
+    2.3 times speed. The stock files set the highway bit on freeways only, never on a
+    town street (measured from the stock files, PT-2). So motorways and their slip
+    roads always get it; a trunk road (a national or US route, which often runs
+    through a town as its main street) only when its speed limit is above
+    ``TOWN_SPEED_KMH``; a trunk slip road with no mapped limit (its speed is the class
+    default) keeps it, as its through road usually does."""
+    if edge.highway in ("motorway", "motorway_link"):
+        return True
+    if edge.highway not in ("trunk", "trunk_link"):
+        return False
+    if edge.highway == "trunk_link" and edge.speed_kmh == CLASS_DEFAULTS["trunk_link"].speed_kmh:
+        return True
+    return edge.speed_kmh > TOWN_SPEED_KMH
+
 
 def merge_meshes(parts: list[TriMesh]) -> TriMesh:
     """One vertex-coloured mesh from several."""
@@ -473,6 +499,7 @@ def path_graph(
                         lanes_backward=0 if edge.oneway else max(edge.lanes_backward, 0),
                         width=float(edge.width_m),
                         road_class=ROAD_CLASS.get(edge.highway, pathnodes.RoadClass.LOCAL),
+                        highway=highway_bit(edge),
                         bridge=edge.bridge,
                         light_a=first and (edge.start, edge.id) in phases,
                         light_b=last and (edge.end, edge.id) in phases,

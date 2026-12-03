@@ -940,7 +940,10 @@ class _Builder:
             gnodes = self.g.vehicle.nodes
             light_a = gnodes[e.a].traffic_signals and bwd > 0 if e.light_a is None else e.light_a
             light_b = gnodes[e.b].traffic_signals and fwd > 0 if e.light_b is None else e.light_b
-            base = o.highway_spacing if highway else o.vehicle_spacing
+            # Spacing follows the class, not the bit: a trunk through a town keeps the
+            # highway spacing, so taking its bit off adds no nodes (PT-2).
+            wide = highway or e.road_class is RoadClass.HIGHWAY
+            base = o.highway_spacing if wide else o.vehicle_spacing
             spacing, tol = self._spacing(base, o.vehicle_tolerance, (0, ei))
             pts = resample_polyline(
                 self._polyline(self.g.vehicle.nodes, e), spacing, tol, o.min_spacing

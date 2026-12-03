@@ -249,3 +249,33 @@ The owner's to judge:
   footbridges are drawn 0.3 m over the ground); their railings are now gone there.
 
 Not seen in game yet.
+
+## Lock Haven at generator 25: what changed, and the smoke test
+
+A full build of Lock Haven with everything above except the shop-entrance work, from a
+frozen copy of the code (commit cf6e578), compared file by file with the 0.8.0 build
+(`local/spikes/pt1/rails/lh-before-outhash.json`): of 3,218 files 3,188 are byte for
+byte the same, 29 changed, one is gone and two are new, each from a rule of the night:
+
+- the rail rule: 12 structure tiles, their 3 stand-ins and `terrain.col`;
+- the garage rules: the safe house files, the garage pad, shell and driveway files (the
+  forced pad's model gone, a driveway model new, the outbuilding's shell recoloured);
+- the driveway keep-out: one object tile;
+- the clearance rules, the respect award and the story made again: the script and its
+  text, the places file, the findings, the build fingerprint, and the new
+  `clearance.json`.
+
+No path file changed (Lock Haven has no trunk roads).
+
+Seen in game (the smoke copy, `local/shots/lh-g25-smoke/`): a new game starts with no
+fault; the Pay 'n' Spray, house garage, police and hospital places put the player on
+the ground, the Pay 'n' Spray place in front of the bay door facing it
+(`place_pay_n_spray_4.png`); a Burger Shot is walked into (area 10, building pool
+11,706 of 18,000).
+
+On the 0.8.0 Cork build, before the rules, the same test lists show the owner's
+reports (`local/shots/cork-pt56-before/`, `cork-pt1-before/`): a parked car at (120.0,
+591.0) inside the Shandon spray bay; busted beside the police station, the player
+comes back at (-92.3, 228.7), report 175's spot, and the walk task does not move him
+for 8 seconds; parapet blocks and rail ends stand in the junction at report 176 with
+cars jammed against them, and rails run across the junction at report 182.

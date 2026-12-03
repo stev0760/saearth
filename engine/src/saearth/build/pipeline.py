@@ -383,6 +383,11 @@ def _world(
     side_set = "driving_side" in (recipe.settings or {})
     log.note(
         f"driving side: {opts.driving_side} ({'the map setting' if side_set else 'the default'})"
+        + (
+            "; lanes mirrored by the plugin, paths two-way (lane_mirror, prototype BL-9b)"
+            if opts.lane_mirror and not opts.right_hand
+            else ""
+        )
     )
     if place is not None and opts.right_hand and locales.drives_left(place.country):
         log.note(
@@ -2557,6 +2562,9 @@ def _world(
         if edge_ipl:
             ipl_names.append(edge_ipl)
     rail_files_note = "no railway files"
+    # Left-hand lanes by the plugin (prototype BL-9b): the paths stay two-way.
+    mirror_lanes = opts.lane_mirror and not opts.right_hand
+    traffic_settings = mapsettings.TrafficSettings(mirror_lanes=mirror_lanes)
     if rail_build is not None:
 
         def rail_ground(x, y):
@@ -2583,6 +2591,7 @@ def _world(
             ),
             streaming_settings,
             edge=edge_settings,
+            traffic=traffic_settings,
         )
         rail_files_note = railway.write_files(out, rail_build, datum, settings)
         rail_files_note += f"; {len(barriers)} barrier models in rail.ipl"
@@ -2590,7 +2599,9 @@ def _world(
         # No railway: the map settings still carry the streaming budget.
         mapsettings.write_settings(
             out / mapsettings.FILE_NAME,
-            mapsettings.MapSettings(streaming=streaming_settings, edge=edge_settings),
+            mapsettings.MapSettings(
+                streaming=streaming_settings, edge=edge_settings, traffic=traffic_settings
+            ),
         )
     script_generators = None
     if parking_plan is not None:
@@ -2657,14 +2668,20 @@ def _world(
             ),
             edge_path_notes,
         )
-        if not opts.right_hand:
+        split_left = not opts.right_hand and not mirror_lanes
+        if split_left:
             # Traffic on the left (docs/spikes/82): each two-way road two one-way chains.
             paths_in, lht_split = pathnodes.left_hand_traffic(paths_in)
             edge_path_notes.append(f"left-hand traffic: {lht_split} two-way roads split")
+        elif mirror_lanes:
+            edge_path_notes.append(
+                "left-hand traffic: two-way paths, lanes mirrored by the plugin "
+                "([traffic] mirror_lanes=1, prototype BL-9b)"
+            )
         try:
             compiled = pathnodes.compile_paths(paths_in)
         except pathnodes.PathLimitError as exc:
-            if opts.right_hand:
+            if not split_left:
                 raise
             raise pathnodes.PathLimitError(
                 exc.problems,

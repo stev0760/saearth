@@ -34,6 +34,10 @@ the game behaves as stock. Sections and keys today:
     dummy_pool=<int>        the Dummys pool size the map was built for
     dummies=<int>           the dummies the map places (estimate at game start); the
                             plugin logs a problem when its running pool is smaller
+    [traffic]               (only when the plugin mirrors the lanes; prototype BL-9b)
+    mirror_lanes=0|1        traffic keeps left of each path line: the plugin points the
+                            game's lane-width reads at a negated copy and swaps its
+                            left and right turn codes (docs/research/left-hand-traffic.md)
 
 The build writes it into the map folder; ``tools/workcopy.py spike`` puts it next to
 the exe (it is not a ModLoader file). Plain ASCII, ``key=value``, ``#`` comments,
@@ -135,6 +139,12 @@ class LimitSettings:
 
 
 @dataclass(frozen=True)
+class TrafficSettings:
+    mirror_lanes: bool = False
+    """The plugin puts the lanes left of each path line (left-hand traffic, BL-9b)."""
+
+
+@dataclass(frozen=True)
 class MapSettings:
     trains: TrainSettings = TrainSettings()
     streaming: StreamingSettings = StreamingSettings()
@@ -142,6 +152,7 @@ class MapSettings:
     saves: SaveSettings = SaveSettings()
     edge: EdgeSettings = EdgeSettings()
     limits: LimitSettings = LimitSettings()
+    traffic: TrafficSettings = TrafficSettings()
 
     @property
     def is_stock(self) -> bool:
@@ -205,6 +216,8 @@ def settings_text(settings: MapSettings) -> str:
                 f"limits: dummies {lim.dummies} must fit the pool {lim.dummy_pool} (1..65535)"
             )
         lines += ["[limits]", f"dummy_pool={lim.dummy_pool}", f"dummies={lim.dummies}"]
+    if settings.traffic.mirror_lanes:
+        lines += ["[traffic]", "mirror_lanes=1"]
     return "\n".join(lines) + "\n"
 
 
@@ -285,6 +298,7 @@ def read_settings(text: str) -> MapSettings:
     saves: dict[str, str] = {}
     edge: dict[str, str] = {}
     limits: dict[str, str] = {}
+    mirror_lanes = False
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -309,6 +323,15 @@ def read_settings(text: str) -> MapSettings:
             continue
         if section == "limits":
             limits[key] = value
+            continue
+        if section == "traffic":
+            if key == "mirror_lanes":
+                try:
+                    mirror_lanes = int(value) != 0
+                except ValueError:
+                    raise MapSettingsError(
+                        f"line {number}: bad value {value!r} for {key}"
+                    ) from None
             continue
         if section == "streaming":
             try:
@@ -346,6 +369,7 @@ def read_settings(text: str) -> MapSettings:
         save,
         _read_edge(edge),
         _read_limits(limits),
+        TrafficSettings(mirror_lanes),
     )
 
 

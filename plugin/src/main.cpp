@@ -91,6 +91,13 @@ std::string ForceAttack(float x, float y);
 std::string AttackSoon();
 }  // namespace saearth_gangwars
 
+// Left-hand traffic by mirroring the lanes (lanes.cpp, prototype BL-9b).
+namespace saearth_lanes {
+std::string Install(const std::string& iniPath);
+std::string Recheck();
+std::string Status();
+}  // namespace saearth_lanes
+
 // The map edge guard (mapedge.cpp, docs/spikes/34).
 namespace saearth_edge {
 std::string Load(const std::string& iniPath, const std::string& gameFolder);
@@ -3335,7 +3342,7 @@ public:
                                                 "menu", "carat", "tofire", "extinguish", "blips", "toblip",
                                                 "killblip", "loadblip", "setglobal", "peds",
                                                 "gwstate", "gwnodes", "gwforce", "gwattack",
-                                                "gwguard", "killgang", "holdattack"};
+                                                "gwguard", "killgang", "holdattack", "lanes"};
         bool known = false;
         for (const char* command : kCommands) {
             known = known || word == command;
@@ -3457,6 +3464,10 @@ public:
         } else if (word == "gwguard") {
             // gwguard <0|1>: test only: the gang-war guard acts or not (docs/spikes/69)
             ok = static_cast<bool>(fields >> shot.value);
+        } else if (word == "lanes") {
+            // lanes <name>: log whether the lanes are mirrored and the turn choices seen
+            // (lanes.cpp, prototype BL-9b; read only)
+            ok = static_cast<bool>(fields >> shot.name);
         } else if (word == "killgang") {
             // killgang <name> <r>: test only: a pistol hit from the player on every gang
             // member (ped types 7 to 16) and attack-wave ped within r m of the player
@@ -3741,6 +3752,8 @@ public:
             } else if (c == "gwguard") {
                 saearth_gangwars::SetOn(shot.value != 0);
                 LogCommand(shot, saearth_gangwars::Status().c_str());
+            } else if (c == "lanes") {
+                LogCommand(shot, saearth_lanes::Status().c_str());
             } else if (c == "killgang") {
                 const CVector me = player->GetPosition();
                 int acted = 0;
@@ -5516,6 +5529,7 @@ public:
         if (gMap.present) {
             Log(KeepCarsStickingOutOfGarages(GameFolder() + kMapSettingsFile).c_str());
             Log(saearth_gangwars::Install().c_str());
+            Log(saearth_lanes::Install(GameFolder() + kMapSettingsFile).c_str());
         }
         Log(saearth_map::ApplyWeather(GameFolder() + kMapSettingsFile).c_str());
         Log(saearth_map::RedirectUserFolder(GameFolder(), gMap.present).c_str());
@@ -5554,6 +5568,12 @@ public:
                 Log(calls);
                 Log(("user files: callers " + saearth_map::UserFolderCallers()).c_str());
                 Log(saearth_map::UserFolderEntryNote().c_str());
+            }
+            {
+                const std::string lanes = saearth_lanes::Recheck();
+                if (!lanes.empty()) {
+                    Log(lanes.c_str());
+                }
             }
             LogPools("at game init");
             LogTracks("at game init");

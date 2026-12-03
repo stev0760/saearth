@@ -220,6 +220,28 @@ def test_fuel_canopy_on_the_forecourt() -> None:
     assert (ring[:, 1] >= 4.0).all() and (ring[:, 1] < 30.0).all()
 
 
+def test_map_settings_traffic_round_trip(tmp_path: Path) -> None:
+    """[traffic] mirror_lanes (prototype BL-9b) survives the later read, replace and
+    write of the build's own steps (saves, limits)."""
+    import dataclasses
+
+    path = tmp_path / mapsettings.FILE_NAME
+    on = mapsettings.MapSettings(traffic=mapsettings.TrafficSettings(mirror_lanes=True))
+    mapsettings.write_settings(path, on)
+    text = path.read_text(encoding="ascii")
+    assert "[traffic]\nmirror_lanes=1\n" in text
+    read = mapsettings.read_settings(text)
+    assert read == on
+    later = dataclasses.replace(read, limits=mapsettings.LimitSettings(20000, 9000))
+    mapsettings.write_settings(path, later)
+    assert mapsettings.read_settings(path.read_text(encoding="ascii")).traffic.mirror_lanes
+    # Off: no section at all, as before the prototype.
+    assert "[traffic]" not in mapsettings.settings_text(mapsettings.MapSettings())
+    assert not mapsettings.read_settings("[trains]\nfreight_only=1\n").traffic.mirror_lanes
+    with pytest.raises(mapsettings.MapSettingsError):
+        mapsettings.read_settings("[traffic]\nmirror_lanes=left\n")
+
+
 def test_map_settings_streaming_round_trip(tmp_path: Path) -> None:
     s = mapsettings.MapSettings(
         mapsettings.TrainSettings(freight_only=True, boxcars=False, max_speed_mps=12.0),

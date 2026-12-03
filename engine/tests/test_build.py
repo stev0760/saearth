@@ -139,6 +139,18 @@ def test_driving_side_is_one_map_setting() -> None:
         BuildOptions.from_recipe(20.0, {"driving_side": "middle"})
 
 
+def test_lane_mirror_is_a_recipe_setting_left_out_of_the_options_while_off() -> None:
+    """Prototype BL-9b: read from the recipe, not an app switch; a build made before it
+    existed keeps the same options dict (``manifest.outdated`` compares it)."""
+    off = BuildOptions.from_recipe(20.0, {"driving_side": "left"})
+    assert not off.lane_mirror and "lane_mirror" not in off.to_json()
+    on = BuildOptions.from_recipe(20.0, {"driving_side": "left", "lane_mirror": True})
+    assert on.lane_mirror and on.to_json()["lane_mirror"] is True
+    assert "lane_mirror" in MAP_SETTINGS and "lane_mirror" not in APP_SWITCHES
+    with pytest.raises(ValueError, match="lane_mirror"):
+        BuildOptions.from_recipe(20.0, {"lane_mirror": "yes"})
+
+
 def test_the_spike_script_parses_into_the_app_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     """``realterrain.py`` with the full flags builds exactly what the app builds."""
     monkeypatch.syspath_prepend(str(ROOT / "tools" / "spikes"))

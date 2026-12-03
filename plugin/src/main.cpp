@@ -531,6 +531,9 @@ std::string AddressSpaceText() {
     return text;
 }
 
+// Buildings-pool slots all the stock interior files take together (4,434, counted from
+// the stock files; docs/spikes/87), rounded up: free slots the game should start with.
+constexpr unsigned kInteriorBuildings = 4500;
 void LogPools(const char* when) {
     unsigned singleUsed, doubleUsed, entryUsed;
     int singleSize, doubleSize, entrySize;
@@ -550,6 +553,18 @@ void LogPools(const char* when) {
         CPools::ms_pVehiclePool->GetNoOfUsedSpaces(), CPools::ms_pVehiclePool->m_nSize,
         singleUsed, singleSize, doubleUsed, doubleSize, entryUsed, entrySize);
     Log(line);
+    const int buildingsFree = CPools::ms_pBuildingPool->m_nSize -
+                              static_cast<int>(CPools::ms_pBuildingPool->GetNoOfUsedSpaces());
+    // At game init only: later the interiors themselves hold some of the slots.
+    if (std::strcmp(when, "at game init") == 0 &&
+        buildingsFree < static_cast<int>(kInteriorBuildings)) {
+        std::snprintf(line, sizeof(line),
+                      "pools %s: PROBLEM: %d building slots free, and the shop interiors "
+                      "can need up to %u; walking into a shop may close the game (install "
+                      "the runtime plugin that comes with the app)",
+                      when, buildingsFree, kInteriorBuildings);
+        Log(line);
+    }
     std::snprintf(line, sizeof(line),
                   "pools %s: txd %u/%d streaming memory %.1f/%.1f MB models requested %u "
                   "lod multiplier %.2f %s",
@@ -621,6 +636,20 @@ constexpr unsigned kPtrSinglePool = 140000;
 // indices are stored as int16 in places, so it must stay below 32,768.
 constexpr unsigned kDummyPoolStock = 2500;
 constexpr unsigned kDummyPool = 8000;
+// Buildings pool (every static placement whose model has no object.dat row). Stock
+// 13,000, CPools::Initialise. The build lets a map's own placements fill 12,400 of it
+// (poolguard.BUILDING_BUDGET in the engine), and a dense city is thinned to exactly
+// that. The stock interiors' static pieces are buildings too and arrive several files
+// at a time: every interior file whose box holds the door's point loads at once
+// (CIplStore::SetIplsRequired). With 12,400 of 13,000 used at game start, walking into
+// a Burger Shot left no slot and the game faulted in CFileLoader::LoadObjectInstance
+// (0x5381A5, a null new CBuilding); with room, the same walk took 1,601 slots
+// (docs/spikes/87). All 26 interior files of the stock game together hold 4,434
+// buildings, so a pool of 18,000 has room for every one of them above the build's
+// budget, whatever the game loads together. IplDef stores building indices as int16,
+// so the pool must stay below 32,768.
+constexpr unsigned kBuildingPoolStock = 13000;
+constexpr unsigned kBuildingPool = 18000;
 // Double-link pointer nodes: each dummy, object, vehicle and ped in a world sector list
 // takes one (gta-reversed PtrNodeDoubleLink). Stock 3200; a map with 2,900 dummies left
 // fewer than 100 at game init, before any car or ped streamed in (docs/spikes/49).
@@ -5390,6 +5419,9 @@ void RaiseLimits() {
         // 1.0 US exe; gta-reversed Pools.cpp). The pool's arrays are allocated from it;
         // dummy indices are stored as int16 (IplDef) and int32 (script saves).
         {0x5510CF, kDummyPoolStock, kDummyPool},
+        // push 13000 before new CBuildingPool in CPools::Initialise (0x55105E, read from
+        // the 1.0 US exe: the only dword 13000 in its code section).
+        {0x55105F, kBuildingPoolStock, kBuildingPool},
         {0x5534F5, 0xB748F8u, lods},
         {0x553923, 0xB748F8u, lods},
         {0x553CB3, 0xB748F8u, lods},
@@ -5417,13 +5449,13 @@ void RaiseLimits() {
         }
     }
     gLimitsRaised = true;
-    char line[200];
+    char line[260];
     std::snprintf(line, sizeof(line),
                   "limits: pointer node pool %u (stock 70000), double-link nodes %u (stock "
-                  "%u), dummy pool %u (stock %u), visible entity and stand-in lists %u each "
-                  "(stock 1000)",
+                  "%u), dummy pool %u (stock %u), building pool %u (stock %u), visible "
+                  "entity and stand-in lists %u each (stock 1000)",
                   kPtrSinglePool, kPtrDoublePool, kPtrDoublePoolStock, kDummyPool,
-                  kDummyPoolStock, kRenderListSize);
+                  kDummyPoolStock, kBuildingPool, kBuildingPoolStock, kRenderListSize);
     Log(line);
 }
 

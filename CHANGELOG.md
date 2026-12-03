@@ -31,6 +31,11 @@ Fixes:
 - Guardrails, bridge parapets, footbridge railings and bridge abutments no longer stand
   in a road: they stop 1 m short of any carriageway, junction or joining road, except
   where they guard a drop.
+- A game shop front (Binco, Burger Shot, 24/7 and the others) now only stands on a shop
+  you can walk into. A picked shop with no room for a door gives way to the next-best
+  one of its kind, so a narrow old town keeps its shops; a shop that cannot be entered
+  shows its own name instead of a game sign. A shop you picked by hand is kept and
+  listed in the findings instead.
 - New: clearing a story's first gang mission gives respect, enough to recruit two gang
   members (the game allows none below 10 respect, and nothing gave any). A story made
   before this version gives none until you make the story again.

@@ -250,6 +250,56 @@ The owner's to judge:
 
 Not seen in game yet.
 
+## PT-4: a game shop front only where the player can walk in
+
+The owner on Cork: a Binco front that cannot be entered (reports 177, 178, Blackpool).
+His rule: "we don't want bincos or any other game shops replacing real businesses if
+they cannot be entered."
+
+Found (an agent, from the stored Cork build):
+
+- The reported Binco, at (86, 1778), was not a pick at all. It is a charity shop with
+  no name in the map data, matched as the Binco kind of clothes shop; a matched shop
+  with no door and no name fell back to the stock Binco board.
+- Separately, 13 of Cork's 37 door picks had too little room for an entrance and kept
+  their game fronts (one a Binco, at (-232, 200)); with the boards on nameless shops,
+  14 game boards stood on shops without a door.
+
+Rules as built (`generate/shop_doors.py`, `poi_selection.py`, `build/glue/services.py`,
+`bizfronts.py`, `shopnames.py`):
+
+- Entrances are settled in the world stage, before any front is chosen or drawn, with
+  the shop doors' own test (door found, no roof on posts, room in front, marker and
+  exit outside every building, the interior kept in the map).
+- A default pick that fails is replaced at build time by the next-ranked candidate of
+  its service that passes, following the selection's own rules (real matches first, the
+  same spacing, nothing rejected, no place another pick holds). A pick made by hand is
+  never replaced: it is kept without the game front and listed as a finding, as is a
+  pick with no candidate left. Stored picks and the override log are not touched; the
+  replacement is named in the build log.
+- A shop that cannot be entered never shows a game sign: its own name, else the
+  service's generic label ("Clothes"), else no board.
+
+| | Door picks | Doors before | Doors after | Game boards on doorless shops |
+|---|---|---|---|---|
+| Cork (a full build) | 37 | 24 | 37 | 14 to 0 |
+| Lock Haven | 35 | 32 | 35 | 1 to 0 |
+
+All 13 of Cork's no-door picks found a replacement; none was by hand. Lock Haven's
+three: a barber, and two 24/7 (one now a real fuel station shop, one a variety store).
+
+The owner's to judge: "the same kind" was read as the same service, so a Binco may give
+way to any clothes shop; a doorless shop with no name and no generic label loses its
+board and awning (four on Cork); a former pick keeps the awning colour of its kind
+under its own name; the app's markers still show the stored picks, not the build's
+replacements; the betting shop is not covered (its door is made later).
+
+Lock Haven's build also differs in about 270 terrain tiles, which the agent puts down
+to the texture atlas being packed again after the fronts changed (sampled tiles differ
+only in texture coordinates; inferred, not proven file by file).
+
+Not seen in game yet.
+
 ## Lock Haven at generator 25: what changed, and the smoke test
 
 A full build of Lock Haven with everything above except the shop-entrance work, from a

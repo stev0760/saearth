@@ -99,8 +99,8 @@ Status words: **exists**, **in work**, **planned**, **later**, **not planned**.
 | Dfa, Dfb, Dwa, Dwb, Dsa, Dsb | continental | temperate | exists, seen in game | Lock Haven |
 | Af, Am | rainforest, monsoon | tropical wet | planned | Hilo; Hoi An |
 | Aw, As | savanna | tropical savanna | planned | Jinka |
-| Dfc, Dfd, Dwc, Dwd, Dsc, Dsd | subarctic | boreal | built on Kiruna (BL-11, spike 83), in game once | Murmansk, Kiruna |
-| Csa, Csb, Csc | Mediterranean (wet Csb coasts split off by land cover) | mediterranean | planned | San Luis Obispo; Nafplio |
+| Dfc, Dfd, Dwc, Dwd, Dsc, Dsd | subarctic | boreal | first version, seen in game on Kiruna and Murmansk (BL-11, spikes 83, 89) | Murmansk, Kiruna |
+| Csa, Csb, Csc | Mediterranean (wet Csb coasts split off by land cover) | mediterranean | first version, seen in game on San Luis Obispo; a Cs place with 58 % or more trees on its open land keeps temperate (BL-11, spike 91) | San Luis Obispo; Nafplio |
 | Cfa, Cwa | humid subtropical | subtropical (temperate until then) | later | Beaufort; Yangshuo |
 | ET | tundra | tundra | later | Longyearbyen |
 | EF | ice cap | none (no towns) | not planned | none |
@@ -119,15 +119,15 @@ traffic.
 | US south-west | Arizona, New Mexico, Nevada, desert California, west Texas | right | Latin | exists (`sw-us-desert-town`, today by the arid biome) | Socorro |
 | US South and Gulf coast | the south-east, Florida, Texas, Louisiana | right | Latin | planned | Beaufort |
 | US Midwest and Great Plains | the Great Lakes states, the Plains | right | Latin | planned | Dodge City |
-| US West Coast and Pacific Northwest | California outside the desert, Oregon, Washington | right | Latin | planned (BL-6; from San Fierro's palette) | Astoria, San Luis Obispo |
+| US West Coast and Pacific Northwest | California outside the desert, Oregon, Washington | right | Latin | first version (`us-west-coast-town`; `us-california-town` in the mediterranean biome; BL-6, spike 91), seen in game | Astoria, San Luis Obispo |
 | US Mountain West | Colorado, Utah, Idaho, Montana, Wyoming | right | Latin | planned | Durango |
 | Canada | Canada (Quebec may split off) | right | Latin | planned (north-east US until then) | Lunenburg |
-| Western and central Europe | Germany, France, Benelux, Alps, Poland, Czechia and neighbors | right | Latin | planned, first | Cochem |
-| Nordic and Baltic | Sweden, Norway, Finland, Denmark, Iceland, the Baltic states | right | Latin | planned, second | Kiruna |
-| Post-Soviet and eastern Europe | Russia, Ukraine, Belarus, the Caucasus, Central Asia | right | Cyrillic (bundled), Georgian (romanized), Armenian (to check) | planned, second | Murmansk |
+| Western and central Europe | Germany, France, Benelux, Alps, Poland, Czechia and neighbors | right | Latin | first version (`eu-central-town`, BL-7, spike 84), seen in game | Cochem |
+| Nordic and Baltic | Sweden, Norway, Finland, Denmark, Iceland, the Baltic states | right | Latin | first version (`nordic-town`, BL-8, spike 89), seen in game; Norway and Finland drawn with white center lines (owner's call) | Kiruna |
+| Post-Soviet and eastern Europe | Russia, Ukraine, Belarus, the Caucasus, Central Asia | right | Cyrillic (bundled), Georgian (romanized), Armenian (to check) | first version (`post-soviet-town`, BL-8, spike 89), seen in game; zone names on Overture data being fixed | Murmansk |
 | East Africa | Ethiopia, Kenya, Tanzania, Uganda, Rwanda and neighbors | Ethiopia right; Kenya, Tanzania, Uganda left | Latin; Ethiopic has no font | planned, third | Jinka |
 | Mediterranean Europe | Spain, Portugal, Italy, Greece, the Balkan coast | right (Malta, Cyprus left) | Latin, Greek (bundled) | planned | Nafplio |
-| British Isles | United Kingdom, Ireland | left | Latin | planned, needs left-hand | Cork |
+| British Isles | United Kingdom, Ireland | left | Latin | first version (`british-isles-town`, BL-15), seen in game; left-hand traffic works (BL-9e) | Cork |
 | Mexico, Central America, Caribbean | Mexico to Panama, the Caribbean | right (Jamaica, Bahamas, Barbados, Trinidad left) | Latin | planned | Antigua Guatemala |
 | Andean South America | Colombia, Venezuela, Ecuador, Peru, Bolivia | right | Latin | planned | Salento |
 | Southern Cone and Brazil | Argentina, Chile, Uruguay, Paraguay, Brazil | right (Guyana, Suriname left) | Latin | planned | Ouro Preto |

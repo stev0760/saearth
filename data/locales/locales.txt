@@ -34,6 +34,16 @@ locale central-europe countries=DE,FR,BE,NL,LU,AT,CH,LI,MC,PL,CZ,SK,HU,SI preset
 # The British Isles (BL-15, first test town Cork): Ireland, the United Kingdom, the Isle
 # of Man and the Channel Islands.
 locale british-isles countries=GB,IE,IM,GG,JE preset=british-isles-town markings=white
+# The Nordic and Baltic countries (BL-8, first test town Kiruna): Sweden, Norway,
+# Finland, Denmark, Iceland, Estonia, Latvia, Lithuania. White markings, as most of them
+# draw: Norway separates the two directions with yellow lines and Finland draws its
+# no-passing lines yellow (docs/spikes/89); both get white here for now.
+locale nordic countries=SE,NO,FI,DK,IS,EE,LV,LT preset=nordic-town markings=white
+# Post-Soviet countries (BL-8, first test town Murmansk): Russia, Ukraine, Belarus, the
+# Caucasus (Georgia, Armenia, Azerbaijan) and Central Asia (Kazakhstan, Kyrgyzstan,
+# Tajikistan, Turkmenistan, Uzbekistan). White markings (GOST R 51256 in Russia;
+# docs/spikes/89). The same preset in every biome, the arid one too.
+locale post-soviet countries=RU,UA,BY,GE,AM,AZ,KZ,KG,TJ,TM,UZ preset=post-soviet-town markings=white
 locale default countries=default preset=ne-us-small-town arid=sw-us-desert-town
 
 traffic left countries=GB,IE,IM,GG,JE,MT,CY,IN,PK,BD,LK,NP,BT,MV,JP,TH,MY,SG,BN,ID,TL,HK,MO,KE,UG,TZ,ZA,ZW,ZM,MW,MZ,BW,NA,LS,SZ,MU,SC,SH,IO,AU,NZ,PG,SB,FJ,TO,WS,KI,TV,NR,CK,NU,TK,PN,NF,CX,CC,JM,TT,BB,BS,BM,GD,LC,VC,KN,AG,DM,MS,AI,VG,VI,KY,TC,GY,SR,FK

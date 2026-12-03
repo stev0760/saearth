@@ -269,25 +269,30 @@ def test_lines_added_to_the_data_files_show_up_without_code(
     locales = tmp_path / "locales.txt"
     locales.write_text(
         (DATA / "locales" / "locales.txt").read_text(encoding="utf-8")
-        + "\nlocale nordic countries=SE,NO,FI preset=ne-us-small-town\n",
+        + "\nlocale added-by-test countries=ZZ preset=ne-us-small-town\n",
         encoding="utf-8",
     )
     biomes = tmp_path / "biomes.txt"
     biomes.write_text(
         (DATA / "biomes" / "biomes.txt").read_text(encoding="utf-8")
-        + "\nbiome tundra climates=ET preset=ne-us-small-town tested=no\n",
+        + "\nbiome added-by-test climates=EF preset=ne-us-small-town tested=no\n",
         encoding="utf-8",
     )
     monkeypatch.setenv(glocales.ENV_LOCALES_FILE, str(locales))
     monkeypatch.setenv(gbiome.ENV_BIOMES_FILE, str(biomes))
     entry = _map(library)
     out = REGISTRY.call(ctx, "get_map_biome_and_locale", {"map_id": entry.map_id})
-    assert "nordic" in [c["name"] for c in out["locale"]["choices"]]
-    assert "tundra" in [c["name"] for c in out["biome"]["choices"]]
+    assert "added-by-test" in [c["name"] for c in out["locale"]["choices"]]
+    assert "added-by-test" in [c["name"] for c in out["biome"]["choices"]]
     out = REGISTRY.call(
-        ctx, "set_build_switches", {"map_id": entry.map_id, "locale": "nordic", "biome": "tundra"}
+        ctx,
+        "set_build_switches",
+        {"map_id": entry.map_id, "locale": "added-by-test", "biome": "added-by-test"},
     )
-    assert (out["switches"]["locale"], out["switches"]["biome"]) == ("nordic", "tundra")
+    assert (out["switches"]["locale"], out["switches"]["biome"]) == (
+        "added-by-test",
+        "added-by-test",
+    )
     assert mapstyle.setting_problems(library.open_map(entry.map_id).recipe.settings) == {}
 
 

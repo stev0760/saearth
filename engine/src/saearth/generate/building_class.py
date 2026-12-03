@@ -15,7 +15,10 @@ and the rule is recorded on the building (``Building.class_reason``):
    commercial neighbours is a main-street block.
 5. ``neighbours:<kind>``: outside any land-use area, the land use most typed neighbours
    (mapped, or typed by 1 to 3) vote for, by area as in 3.
-6. ``size``: nothing else applied; ``saearth.generate.buildings.rule_class`` falls back
+6. ``rest``: only when the preset has a ``landuse rest`` line (opt-in, docs/spikes/89):
+   an untyped footprint no rule above typed (outside land use with no neighbour vote,
+   or in an area kind with no row) takes that line's class by footprint area.
+7. ``size``: nothing else applied; ``saearth.generate.buildings.rule_class`` falls back
    to the class by footprint area.
 
 Mapped classes (``type_class``) are never changed; ``inferred_class`` is set only for
@@ -37,7 +40,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 from numpy.typing import NDArray
 
-from saearth.generate.building_preset import BuildingPreset
+from saearth.generate.building_preset import REST_KIND, BuildingPreset
 from saearth.model.buildings import Building, Campus, points_in_rings, signed_area
 from saearth.model.roadgraph import RoadGraph
 
@@ -387,6 +390,14 @@ def classify_buildings(
             by_area = preset.class_by_area(vote, b.area_m2)
             if by_area is not None:
                 cls[i], reason[i] = by_area, f"neighbours:{vote}"
+    # The rest: the preset's own rows (``landuse rest``) for what no rule typed; a preset
+    # without that line leaves them to the class by footprint area (``size``).
+    for i, b in enumerate(blds):
+        if known[i] or cls[i] is not None:
+            continue
+        by_area = preset.class_by_area(REST_KIND, b.area_m2)
+        if by_area is not None:
+            cls[i], reason[i] = by_area, "rest"
     out: list[Building] = []
     by_reason: dict[str, int] = {}
     by_class: dict[str, int] = {}

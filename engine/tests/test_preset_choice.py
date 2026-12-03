@@ -48,7 +48,7 @@ def test_the_locale_picks_the_preset_before_the_biome() -> None:
     preset it had while the table holds only the two US presets."""
     table = load_locales()
     arid, temperate, boreal = (BIOMES.named(n) for n in ("arid", "temperate", "boreal"))
-    us, default = table.choose("US", "US-PA"), table.choose("SE", "SE-BD")
+    us, default = table.choose("US", "US-PA"), table.choose("XX", "XX-YY")
     assert us is not None and us.name == "us"
     assert default is not None and default.default and table.choose(None, None) == default
     for loc in (us, default):
@@ -87,7 +87,7 @@ def test_an_irish_map_takes_the_british_isles_preset() -> None:
 
 def test_locales_name_the_road_markings() -> None:
     table = load_locales()
-    us, default = table.choose("US", "US-PA"), table.choose("SE", None)
+    us, default = table.choose("US", "US-PA"), table.choose("XX", None)
     assert us is not None and us.markings is None
     assert default is not None and default.markings is None
     for cc in ("DE", "IE", "GB"):

@@ -14,8 +14,7 @@ from saearth.generate.building_style import choose_styles, roof_rules, style_cou
 from saearth.model.buildings import Building, Campus, ring_centroid, signed_area
 from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
 
-PRESET = parse_building_preset(
-    """
+PRESET_TEXT = """
 region t
 defaults foundation=a soffit=a chimney=a porch=a dock=a canopy=a spire=a
 facade sid wall=a upper=b door=d garage=g shop=s bay=3 tints=200,200,200/100,100,100/150,150,150
@@ -36,7 +35,7 @@ neighbours radius=80 min=3 share=0.5
 mainstreet roads=primary within=10 min_area=100 near=2 radius=60 class=commercial
 name church church
 """
-)
+PRESET = parse_building_preset(PRESET_TEXT)
 
 
 def make(
@@ -103,6 +102,32 @@ def test_landuse_and_outbuilding_and_size() -> None:
     mapped = make("m1", 0, 0, 10, 12, cls="church")
     out = bc.classify_buildings([mapped], PRESET, areas=areas).buildings[0]
     assert out.inferred_class is None and out.type_class == "church"
+
+
+def test_rest_rows_are_opt_in() -> None:
+    """``landuse rest`` (docs/spikes/89) types what no rule reached, by area; a preset
+    without it leaves those footprints to the class by footprint area, as before."""
+    lone_small = make("b3", 200, 200, 5, 9)  # 45 m2, nothing around, no land use
+    lone_mid = make("b6", 900, 900, 14, 16)  # 224 m2, nothing around
+    in_park = make("b7", 1500, 0, 6, 8)  # 48 m2 in a park: no row for parks here
+    house = make("b1", 0, 0, 10, 12)  # in residential land: the land-use row wins
+    areas = [
+        bc.LandUseArea("lu1", "residential", square_area(-20, -20, 120, 120)),
+        bc.LandUseArea("lu3", "park", square_area(1480, -20, 1560, 60)),
+    ]
+    blds = [lone_small, lone_mid, in_park, house]
+    before = bc.classify_buildings(blds, PRESET, areas=areas)
+    got = {b.id: (b.inferred_class, b.class_reason) for b in before.buildings}
+    assert got["b3"] == got["b6"] == got["b7"] == (None, "size")
+    assert [gb.rule_class(b) for b in before.buildings[:3]] == ["garage", "house", "garage"]
+    text = PRESET_TEXT + "landuse rest 60:shed 150:house inf:residential" + chr(10)
+    rest = bc.classify_buildings(blds, parse_building_preset(text), areas=areas)
+    got = {b.id: (b.inferred_class, b.class_reason) for b in rest.buildings}
+    assert got["b3"] == ("shed", "rest")
+    assert got["b6"] == ("residential", "rest")
+    assert got["b7"] == ("shed", "rest")
+    assert got["b1"] == ("house", "landuse:residential")
+    assert rest.by_reason == {"landuse:residential": 1, "rest": 3}
 
 
 def test_neighbours_name_campus_and_mainstreet() -> None:

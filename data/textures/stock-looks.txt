@@ -181,6 +181,20 @@ roof_tin           texture=des_oldtinroof      txd=oldwest            metres=3.0
 roof_corr          texture=corr_roof1          txd=des_ntown          metres=2.0
 roof_flat_adobe    texture=sw_flatroof01       txd=desn2_stud         metres=6.0  tint=150,134,112
 
+# --- northern towns (data/presets/nordic-town.txt, post-soviet-town.txt; docs/spikes/89) ---
+# Chosen 2026-12-03 from contact sheets of the user's gta3.img and facade mock-ups made
+# with the build's own bay composer. wall_panel: pale precast concrete panels in slightly
+# different shades, a joint band at the top and bottom of the picture and two upright
+# joints inside, so each storey of a composed bay reads as a row of panels (the panel
+# blocks); its seams are those joints (tileable.py: drift 1.8/5.4, seams 9.1/10.5).
+# win_wide: the plain white window of win_white drawn at the wide, square size of a
+# block of flats' window (same glass). The two metal roofs: the grey corrugated roof of
+# roof_metal_grey painted black-grey and red, as northern sheet-metal roofs are.
+wall_panel         texture=sl_concretewall1    txd=civic01_lan        metres=3.0
+win_wide           texture=des_whitewin1       txd=des_nstuff         metres=1.4  height=1.5  glass=0.14,0.10,0.84,0.92
+roof_metal_dark    texture=sw_corrugtile       txd=des_byoffice       metres=3.0  tint=62,64,68
+roof_metal_red     texture=sw_corrugtile       txd=des_byoffice       metres=3.0  tint=128,48,40
+
 # --- trees of forest stands (saearth.generate.treekit) ------------------------------
 # Branch cards, leaf masses and bark of the stock trees (names only; read from the
 # user's gta3.img). The light stock barks (birch-like) read as white poles in a stand

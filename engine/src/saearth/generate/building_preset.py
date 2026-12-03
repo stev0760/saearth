@@ -43,7 +43,9 @@ split like a shell line (quotes allowed). Lines start with a keyword:
     Untyped footprints inside a land-use area of ``kind`` take the class of the first
     row whose ``max_area`` (m2, ``inf`` allowed) is above their footprint area.
     ``kind`` is an area kind of ``saearth.generate.props`` (residential, commercial,
-    industrial, farmland, cemetery, park, sport, ...) or ``campus``.
+    industrial, farmland, cemetery, park, sport, ...) or ``campus``; or ``rest``
+    (``REST_KIND``, opt-in): the untyped footprints no other typing rule reached, which
+    without that line take ``saearth.generate.buildings.UNKNOWN_BY_AREA``.
 ``group <kind> <class>,<class>,...``
     Which mapped classes count as a vote for land-use ``kind`` in the neighbour rule.
 ``outbuilding max_area=<m2> near=<m> ratio=<x> garage_min=<m2>``
@@ -80,6 +82,7 @@ from pathlib import Path
 __all__ = [
     "DEFAULT_PRESET",
     "ENV_PRESETS_DIR",
+    "REST_KIND",
     "BuildingPreset",
     "ClassStyle",
     "Facade",
@@ -95,6 +98,9 @@ __all__ = [
 
 ENV_PRESETS_DIR = "SAEARTH_PRESETS_DIR"
 DEFAULT_PRESET = "ne-us-small-town"
+REST_KIND = "rest"
+"""The ``landuse`` kind for untyped footprints no other typing rule reached
+(``saearth.generate.building_class``, rule ``rest``)."""
 FRONT_KINDS = ("door", "shop", "garage", "dock", "none")
 OTHER_ENTRIES = frozenset({"bridge", "street", "forest", "business", "sign", "kit", "roadsign"})
 """Entries of the same regional preset read by other stages (``bridge``:

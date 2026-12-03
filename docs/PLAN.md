@@ -728,7 +728,11 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
       report 177 the board reads "Clothes" where it read "binco"; the replacement
       Binco, 24/7 and Ammu-Nation and a Burger Shot were each walked into with no
       fault. His to judge: the reported shop keeps its yellow board and awning, now
-      as a plain clothes shop; "the same kind" was read as the same service.)
+      as a plain clothes shop; "the same kind" was read as the same service.
+      The owner, 2026-12-03, on why it reads "Clothes": the shop has no name in the
+      map data (its only tag is `shop=charity`), so it shows the plain word of its
+      kind. "That's fine for now." Other ways, if it comes up again: a word nearer the
+      tag ("Charity Shop"), no board, or an invented name.)
       A Binco front that cannot be entered (reports 177, 178, Blackpool, (73,
       1774)). Most likely a picked clothes shop the build left without a door: Cork's
       build gave 13 picked shops "too little room, no door", one a clothes shop. The

@@ -875,7 +875,7 @@ def plan_safe_houses(
             starter["room"] = cheap[_hash(starter["pick"].id) % len(cheap)]
     # Garages: one hide-out type per house, in house-id order. Preference per house: a
     # tagged garage, a small outbuilding beside it, a built garage, none; a marked pad
-    # only by the user's choice (docs/spikes/46, 74, 87).
+    # only by the user's choice (docs/spikes/46, 74, 88).
     types = list(rules.garage_types) if garages else []
     taken: set[str] = set()
     out: list[SafeHouse] = []

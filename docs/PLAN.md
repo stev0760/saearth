@@ -502,6 +502,16 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       needs a contact sheet before a preset uses it)
 - [ ] BL-6 US West Coast and Pacific Northwest preset from San Fierro's palette (owner,
       2026-12-01: the Pacific Northwest must not look like the north-east; Astoria)
+      First version 2026-12-03 (job D, `docs/spikes/91`, generator 27): region line
+      `us-west` (US-CA, US-OR, US-WA) with `us-west-coast-town` (San Fierro's painted
+      Victorian siding, cedar shakes, brick and stucco downtown, conifer-led woods),
+      `us-california-town` in the mediterranean biome, the desert town in the arid
+      biome. Seen in game (`local/shots/bl6-astoria/`, `bl11-slo/`): Astoria's pastel
+      siding houses on the hills, brick downtown, conifers; San Luis Obispo's stucco
+      and brick downtown. Open: about half of San Luis Obispo's houses have flat
+      roofs (the general 80 %-fill rule for a pitched roof meets L-shaped ranch
+      houses); its mission is a white flat block with a spired tower; Astoria's
+      weather (CO-9).
 - [ ] BL-7 European town preset (Cochem). First version 2026-12-02 from existing looks
       (`data/presets/eu-central-town.txt`, locale `central-europe`): plastered houses in
       pale colours, steep slate and clay-tile roofs, no porches, stone churches, the
@@ -512,7 +522,15 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       from the camera shots with the white markings): "very good", clear progress since
       the map was last played. Not done: half-timber (no stock texture), the kit,
       vineyards; driven in game by the owner not yet.
-- [ ] BL-8 Nordic and post-Soviet presets (Kiruna, Murmansk)
+- [ ] BL-8 Nordic and post-Soviet presets (Kiruna, Murmansk). First version 2026-12-03
+      (job B, `docs/spikes/89`, generator 26): locales `nordic` and `post-soviet`, presets
+      `nordic-town` and `post-soviet-town`, white markings. Seen in game (camera shots,
+      `local/shots/bl8-kiruna/`, `bl8-murmansk/`): Kiruna's Falu red, ochre and white
+      wooden houses; Murmansk's panel blocks of five to nine floors, wooden houses at the
+      edge, Cyrillic boards. Open: zone names on Overture maps lose the English name
+      (being fixed); Norway's and Finland's yellow center lines and the codes left on
+      the default locale (owner's calls); the kit and road signs are still the US ones;
+      no log walls, standing-seam roofs, balconies or onion domes in the stock set.
 - [x] BL-9 left-hand traffic research test (Cork): `docs/spikes/82-left-hand-traffic.md`
       (2026-12-02; in game on Lock Haven and Cork). The path files alone can do it:
       plain pass-through nodes joined, then each two-way road two one-way chains on the
@@ -591,6 +609,12 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       table and looks built on Kiruna; the first in-game look found three blend
       textures tiling as stripes, swapped for whole-tile ones; seen again in game
       (camera shots): grass, gravel, bog, peat and pine woods read right up close.
+      Boreal seen on Murmansk too (2026-12-03, spike 89). Mediterranean second
+      (2026-12-03, job D, `docs/spikes/91`, generator 27): Csa, Csb, Csc unless
+      the open land is at least 58 % trees (wet coasts keep temperate). Seen in game on
+      San Luis Obispo (`local/shots/bl11-slo/`): golden grass hills, chaparral, oak woods,
+      dried fields with rail fences. Open: the 58 % rests on one wet sample; no palms in
+      the street props. Still to come: tropical (savanna, wet), subtropical, tundra.
 - [x] GL-1 (found 2026-12-02 on Kiruna, spike 83; closed the same day, no fix needed):
       pale ground stand-ins were a moment after a camera jump, while the detailed tile
       streamed in (the same view 20 s later is right, `local/shots/gl1-kiruna/`); on
@@ -720,6 +744,12 @@ Log (newest last):
   houses have flat roofs (the general 80 %-fill rule for pitched roofs meets L-shaped
   ranch houses); its mission is a flat block with a tower; no palms in the street props;
   Astoria's weather (CO-9) still "mediterranean", the owner's call.
+- 2026-12-03: in game in the smoke copy (game state 9, no fault in any): Kiruna from
+  the merge (`local/shots/bl8-kiruna/`), Astoria and San Luis Obispo from the agent's
+  builds (`bl6-astoria/`, `bl11-slo/`). What each shows is under BL-6, BL-8 and
+  BL-11. Seen, cause not known: the beige haze near the ground again, in San Luis
+  Obispo's `oak_woods` shot (weather forced to 0, noon), so it is not the boreal
+  biome's. The "Respect - Lost" box shows on Kiruna (the known issue).
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

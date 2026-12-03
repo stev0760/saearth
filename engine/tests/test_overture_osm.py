@@ -274,6 +274,95 @@ def test_details_put_osm_tags_on_the_rebuilt_ways_and_add_missing_ones() -> None
     assert ways["osm:way/50"].node_refs[0] == "osm:node/2"
 
 
+def _place_details(nodes: list[tuple[int, tuple[float, float], dict[str, str]]]) -> bytes:
+    return json.dumps(
+        {
+            "elements": [
+                {"type": "node", "id": nid, "lat": p[1], "lon": p[0], "tags": tags}
+                for nid, p, tags in nodes
+            ]
+        },
+        ensure_ascii=False,
+    ).encode()
+
+
+def _two_places() -> overture_osm.OsmStore:
+    rows = [
+        *division_rows(),
+        {
+            "id": "d2",
+            "subtype": "locality",
+            "class": "suburb",
+            "names": {"primary": "Мурманск"},
+            "geometry": wkb_point(pt(800, 800)),
+            "sources": [osm("n902@5")],
+        },
+    ]
+    built, _ = overture_osm.build_store({"divisions/division": rows})
+    return built
+
+
+def test_a_place_named_in_another_script_takes_osm_other_names() -> None:
+    """docs/spikes/89: a division keeps only Overture's primary name, so a place named in
+    Cyrillic lost its English name; the details give OpenStreetMap's own names back."""
+    s = _two_places()
+    osm_tags = {
+        "place": "suburb",
+        "name": "Мурманск",
+        "name:en": "Murmansk",
+        "name:ru": "Мурманск",
+        "int_name": "Murmansk",
+        "alt_name": "Murman",
+        "population": "270000",
+        "wikidata": "Q1",
+    }
+    details = _place_details([(902, pt(800, 800), osm_tags)])
+    overture_osm.overlay_tags(s, details)
+    assert s.node_tags[902] == {
+        "place": "suburb",
+        "name": "Мурманск",
+        "name:en": "Murmansk",
+        "name:ru": "Мурманск",
+        "int_name": "Murmansk",
+        "alt_name": "Murman",
+    }
+    raw = places.parse_places_overpass(
+        overture_osm.answer(s, places.overpass_places_query(*places.places_bbox(FRAME, EXT)), "r")
+    )
+    got = {p.feature_id: dict(p.tags) for p in raw.points}
+    # The places stage keeps the keys it reads: name:en and alt_name, not name:ru.
+    assert got["osm:node/902"]["name:en"] == "Murmansk"
+    assert "name:ru" not in got["osm:node/902"]
+
+
+def test_a_place_named_in_latin_keeps_exactly_its_tags() -> None:
+    """A map whose names are Latin gets the same answers as before the rule."""
+    plain = _two_places()
+    s = _two_places()
+    osm_tags = {
+        "place": "city",
+        "name": "Sample City",
+        "name:en": "Sample",
+        "short_name": "SC",
+        "alt_name": "Old Sample",
+    }
+    before = overture_osm.answer(
+        plain, places.overpass_places_query(*places.places_bbox(FRAME, EXT)), "r"
+    )
+    overture_osm.overlay_tags(s, _place_details([(901, pt(10, 10), osm_tags)]))
+    assert s.node_tags[901] == {"place": "city", "name": "Sample City"}
+    query = places.overpass_places_query(*places.places_bbox(FRAME, EXT))
+    assert overture_osm.answer(s, query, "r") == before
+    # Accents are Latin too; a name with no letters is left alone.
+    assert overture_osm.other_names({"name": "Zürich"}, {"name:en": "Zurich"}) == {}
+    assert overture_osm.other_names({"name": "146"}, {"name:en": "x"}) == {}
+    assert overture_osm.other_names({}, {"name:en": "x"}) == {}
+    # Only names, never other keys, and never over a key the element has.
+    assert overture_osm.other_names(
+        {"name": "Тбилиси", "alt_name": "own"}, {"alt_name": "osm", "name:en": "Tbilisi", "x": "y"}
+    ) == {"name:en": "Tbilisi"}
+
+
 def test_details_query_is_one_combinable_request() -> None:
     query = osm_details.overpass_details_query(*BOX)
     assert overpass_batch.parse_query(query) is not None

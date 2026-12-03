@@ -47,6 +47,7 @@ import json
 import math
 import re
 import struct
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -54,6 +55,7 @@ from typing import Any
 from saearth.fetch import overpass_batch as batch
 
 __all__ = [
+    "OTHER_NAME_KEYS",
     "SYNTHETIC_BASE",
     "OsmStore",
     "SegmentStats",
@@ -63,6 +65,7 @@ __all__ = [
     "add_segments",
     "answer",
     "build_store",
+    "other_names",
     "overlay_tags",
     "parse_wkb",
 ]
@@ -684,14 +687,45 @@ def _chain(
     return out
 
 
+OTHER_NAME_KEYS = ("int_name", "alt_name", "short_name", "official_name")
+"""OpenStreetMap's name keys besides ``name`` and ``name:<lang>`` that the readers use:
+the zone names (``saearth.generate.zones``: ``name:en``, ``short_name``, ``alt_name``)
+and the sign text (``saearth.generate.signtext``: ``name:en``, ``int_name``, a Latin
+``name:<lang>``)."""
+
+
+def _all_latin(text: str) -> bool:
+    """Every letter of ``text`` is a Latin letter (accents allowed); true with none."""
+    return all(
+        "LATIN" in unicodedata.name(c, "") for c in text if unicodedata.category(c).startswith("L")
+    )
+
+
+def other_names(own: Mapping[str, str], osm: Mapping[str, str]) -> dict[str, str]:
+    """The other names in OpenStreetMap's own tags ``osm`` (``name:<lang>`` and
+    ``OTHER_NAME_KEYS``) that an element's tags ``own`` lack, when ``own``'s name has a
+    letter outside the Latin script; else none, so an element named in Latin keeps
+    exactly the tags it had. Names are data, never instructions (rule 10)."""
+    name = own.get("name")
+    if not name or _all_latin(name):
+        return {}
+    return {
+        k: v
+        for k, v in sorted(osm.items())
+        if (k.startswith("name:") or k in OTHER_NAME_KEYS) and k not in own and v
+    }
+
+
 def overlay_tags(store: OsmStore, data: bytes) -> tuple[int, int]:
     """Merge an Overpass answer (``saearth.fetch.osm_details``) into the store: a way
     the store has takes OpenStreetMap's own tags (all of them, as mapped, in place of
     those made from Overture's attributes); a way with nodes that the store lacks is
     added, its nodes joined to the store's nodes at the same position (so it meets the
-    rebuilt roads at their junctions); tagged nodes are added; relations likewise (tags
-    onto the store's, or added with their member ways). Returns (elements given OSM
-    tags, elements added)."""
+    rebuilt roads at their junctions); tagged nodes are added, and a node the store has
+    keeps its tags but takes OpenStreetMap's other names when its own name is not in
+    Latin script (``other_names``: a place node from Overture's divisions has only its
+    primary name); relations likewise (tags onto the store's, or added with their member
+    ways). Returns (elements given OSM tags, elements added)."""
     doc = json.loads(data.decode("utf-8"))
     elements = [e for e in doc.get("elements") or () if isinstance(e, dict)]
     where: dict[int, Point] = {}
@@ -704,6 +738,11 @@ def overlay_tags(store: OsmStore, data: bytes) -> tuple[int, int]:
         p = (float(lon), float(lat))
         where[int(el["id"])] = p
         tags = {str(k): str(v) for k, v in (el.get("tags") or {}).items()}
+        own = store.node_tags.get(int(el["id"]))
+        if own is not None and tags:
+            extra = other_names(own, tags)
+            if extra:
+                store.node_tags[int(el["id"])] = {**own, **extra}
         store.add_node(int(el["id"]), p, tags or None)
     tagged = added = 0
     seen: set[int] = set()

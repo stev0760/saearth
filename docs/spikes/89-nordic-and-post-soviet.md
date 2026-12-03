@@ -402,3 +402,101 @@ Murmansk (`local/b/murmansk.shots.txt`):
     mur_church 1100.0 2380.0 143.5 990.0 2480.0 105.0 6000
     mur_rest -60.0 -1180.0 108.2 -230.0 -1040.0 48.6 6000
     mur_ground_west -1500.0 300.0 66.0 -2400.0 600.0 114.1 8000
+
+## Follow-up: place names on maps read from Overture (branch `bl8-names`)
+
+Murmansk's zones came out "Unnamed". Read in the code and measured on Murmansk's cache.
+
+**Who reads the other name keys** (read in the code):
+
+| Reader | Keys, in order | Fed by | What other names change |
+|---|---|---|---|
+| `generate/zones.py`, `_tag_names` and `fit_name` | `name`, `name:en`, `short_name`, `alt_name`: the first that has Latin letters once accents are folded and that fits | the places stage (`fetch/places.py`, which keeps only `PLACE_TAG_KEYS`: `name`, `short_name`, `alt_name`, `official_name`, `name:en` ...; other `name:<lang>` are dropped there) | a place whose `name` has no Latin letters is named by `name:en` instead of being dropped; it can also become the whole map's name and the Downtown |
+| `generate/signtext.py`, `sign_name` | `name` when a bundled font draws it, then `name:en`, `int_name`, a Latin `name:<lang>`, a built-in romanization (Hangul, kana, Georgian) | name boards (`generate/signs.py`: shops and services from Overpass and Overture places, not from the converter), street-name posts (`generate/roadsigns.py` with `build/glue/roadsignglue.py`: way tags `name:*`, `int_name` of the roads answer), shop and garage-bay boards (`build/glue/shopnames.py`, `generate/garagepads.py`), sign edits | nothing for a name a bundled font draws (Cyrillic is bundled); a name in a script with no font (Ethiopic, Khmer ...) gets its English or Latin name |
+| `build/glue/roadsignglue.py`, `extra_tags` | keeps `name:*` and `int_name` of road ways | the roads answer | roads on an Overture map already take OpenStreetMap's own tags from the details request, so nothing |
+
+(`build/glue/shopnames.py` and `generate/kit.py` also build keys that start with "name:";
+those are their own lookup keys, not tags.)
+
+**Where the names were lost:**
+
+- At download, `fetch/overture.py` (`_read`) keeps only `names.primary` of every row it
+  caches. Murmansk's cached rows: 0 of the named rows of any type carry `names.common`
+  (measured). So Overture's other names are not in any cache; carrying them needs a
+  change of the cached rows and a new download (below).
+- The details request (Overpass, one per map, cached) does bring OpenStreetMap's own
+  tags of the place nodes, the administrative boundaries and named campuses. Its
+  overlay (`fetch/overture_osm.py`, `overlay_tags`) gives ways and relations those
+  tags, but a node the store already has keeps its Overture tags (`add_node` keeps the
+  first tags it gets). Murmansk's city node (osm node 269342417, `place=city`) is in its
+  cached details with `name:en=Murmansk`, and the converted answer had `name` only.
+  The three okrug boundaries (relations) got their English names; that is why three
+  districts were named before.
+
+**The change (names only, no new download):** `overlay_tags` now gives a node the
+store already has OpenStreetMap's other names that it lacks (`name:<lang>`, `int_name`,
+`alt_name`, `short_name`, `official_name`; `overture_osm.other_names`), only when the
+node's own name has a letter outside the Latin script. Nothing else of the node changes.
+A node named in Latin keeps exactly its tags (`test_a_place_named_in_latin_keeps_exactly
+_its_tags`; `test_a_place_named_in_another_script_takes_osm_other_names`).
+
+**When the conversion happens:** at download time. The converted answer is stored under
+the stage's own cache key (`osm/overpass-places`, labelled `overture:<release>`), and a
+build reads only that. Making it again needs no network (the Overture rows and the
+details are cached), but the tool does not redo a converted answer by itself: for
+Murmansk the entry was dropped by hand (`local/b/dropplaces.py`) and made again with
+`engine maps fetch murmansk --only districts`, which read only the cache (the Overture
+and details manifests kept their times; only the places manifest changed). An existing
+map gets the names only when its place-names answer is made again.
+
+**Maps with Latin names** (replayed offline from their own caches with the rule off and
+on, `local/b/convcheck.py`, read only):
+
+| Map | Data | Result |
+|---|---|---|
+| Cochem, Lock Haven | Overpass | the converter is not used |
+| Cork (`local/spikes/night1202/cork-library`) | Overture, with details | all six converted answers byte for byte the same with and without the rule, and the same as the cache; 0 of 647 named nodes in its details are outside the Latin script |
+| Astoria (`local/library`) | Overture, converted without details (that request had failed) | the overlay never runs; replay the same as the cache, rule on and off |
+| Lunenburg (`local/spikes/lunenburg`, `rel0710`) | Overture, downloaded before the division areas were read | cannot be replayed with today's code (no division-area rows cached); 0 of its 12 named detail nodes are outside the Latin script, so the rule has nothing to act on (inferred) |
+| Murmansk (`local/lib-b`) | Overture, with details | kit, lines, props, roads and water the same; places differ in 2 nodes: the city node gains `int_name` and 75 `name:<lang>` keys, `name:en` Murmansk among them; Skalny gains `alt_name` (Cyrillic, so no effect) |
+
+**Not done (needs more than names; for the coordinator):** Overture's own other names
+(`names.common`, `names.rules`) for the rows the details do not cover: water, land use,
+land and divisions with no OpenStreetMap node in the details. Carrying them needs
+`fetch/overture.py` to keep them in the cached rows, which changes the cached data under
+the same request key, or needs a new key and so a new download of every Overture type
+for each map. The OpenStreetMap suburbs of Murmansk have no English name at all
+(measured in its details: 1 of 12 place nodes has `name:en`, the city), so even then
+they would stay unnamed unless zones learn to romanize Cyrillic, which they do not
+(`signtext.romanize` has no Cyrillic, and zones do not call it).
+
+**Murmansk rebuilt with the change** (from `bl8-names` at `2a4025c`, which is main at
+`9ea8b42`, generator 26, plus the change; the place names fetched again from the cache as
+above; `engine build murmansk --full`, 1,035 s, library `local/lib-b`). From the build's
+own files (`build/out/text/saearth_zones.fxt`, the log's `zones:` line, `findings.json`):
+
+| | build 2 (before) | build 3 (after) |
+|---|---|---|
+| whole map | Unnamed | Murmansk |
+| districts | 8 (7 mapped, 1 invented) on a 150 m grid | 16 (14 mapped, 2 invented) on a 100 m grid |
+| Downtown | none ("no town node") | Downtown Murmansk |
+| features dropped | 132 | 126 |
+| findings "place names left out of the zones" | 28 | 23 |
+
+Names before: Unnamed, GloraX, Leninsky Administrative, Murmansk State Technical, No1,
+Oktyabrsky Administrative, Pervomaysky Administrative, Regional hospital, Unnamed
+Northwest. After: Murmansk, Downtown Murmansk, GloraX, Leninsky Administrative,
+Murmansk, Murmansk Northwest (was "Unnamed Northwest"), Murmansk State Technical,
+No 58, No1, No36, No49, No50, No8, Oktyabrsky Administrative, Pervomaysky
+Administrative, Regional hospital. The rest of the log is the same as build 2 but for
+the build fingerprint, the findings count and the locale line's new wording (from job
+A's merge, not this change).
+
+**A fault seen, not fixed (zones, not the converter):** "No1", "No8", "No36", "No49",
+"No50" and "No 58" are what is left of Cyrillic school names such as "Средняя школа
+№50" once the zone font's sanitizing has folded "№" to "No" and dropped the Cyrillic
+(`generate/zones.py`, `sanitize_name`: a name with any Latin letter left counts as
+Latin). "No1" was there before; the others show now because the finer 100 m grid has
+room for them. A rule that a sanitized name must keep most of its letters (or not be
+only a number sign) would drop them; that changes zone names on other maps too, so it is
+the owner's call.

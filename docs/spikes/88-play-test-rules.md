@@ -110,9 +110,14 @@ A new game on Cork opens with the game's help box "Respect - Lost. You can now o
 run a six man gang!" (also on 0.8.0), and Lock Haven's does not. Measured at the start
 (`local/shots/cork-respect/`): total respect 0.0025 on both, but the mission respect
 total (stat 228) is 0 on Cork and 360 on Lock Haven. The test Cork has no story, and
-only the missions' startup set the total. MAIN now sets it on a map without missions
-too (`scm/minimal.py`). Why a total of 0 brings the box up was not read from the exe;
-whether the box is gone is checked on the last build, below.
+only the missions' startup set the total. Tried: MAIN set the total on a map without
+missions too. On the night's last Cork build the total is 360 at a new game and the box
+is still there three seconds in (`local/shots/cork-final-respect/t2.png`; gone six
+seconds later, `t8.png`). So the total is not the cause, and the change was taken out
+again. Read, not tried: the game raises no stat box while a help box is up
+(`CStats::DisplayScriptStatUpdateMessage`), and Lock Haven's new game opens with a help
+box of its own, which would be why the box does not show there. What brings it up on a
+plain map is still open (the known item of 2026-11-29 in `PLAN.md`).
 
 ## Safe house garages
 
@@ -251,8 +256,8 @@ clashes: the boat rule took the wet point nearest a pier's line, and that point 
 under the deck, which stands about a metre over the water. Dropping them would have
 emptied Cork's piers, so the boat rule changed instead: a moored boat keeps its whole
 hull 0.5 m clear of every drawn deck (`parking.DECK_CLEAR_M`), which is more than the
-last check asks, so boats lie beside their pier and none is dropped. Not yet seen in
-game.
+last check asks, so boats lie beside their pier and none is dropped. Seen in game on
+the night's last build (below).
 
 ## PT-1: rails, parapets and wall ends in the road
 
@@ -384,7 +389,8 @@ floor is 5.5 m above its street door. The board and awning hang from the floor, 
 awning was two storeys above the door and the board on the roof
 (`shop247_wide.png`). A business's board and awning now hang over the street door when
 it is drawn 1.5 m or more under the floor (`bizfronts.LOW_DOOR_M`); 3% of Cork's
-buildings have such a door. Seen in game: with the last build, below.
+buildings have such a door. Seen in game on the night's last build (below): the awning
+moved; the board moves only where the wall over the door has room for it.
 
 ## Lock Haven at generator 25: what changed, and the smoke test
 
@@ -424,3 +430,54 @@ reports (`local/shots/cork-pt56-before/`, `cork-pt1-before/`): a parked car at (
 comes back at (-92.3, 228.7), report 175's spot, and the walk task does not move him
 for 8 seconds; parapet blocks and rail ends stand in the junction at report 176 with
 cars jammed against them, and rails run across the junction at report 182.
+## Cork at generator 25: the night's last build
+
+A second full build of Cork, from a frozen copy of the code at commit 7b406a4, with the
+three rules the first full build forced (boats beside decks, no garage footprint for a
+hotel, fronts over a lowered door) and the respect total tried above. 6,034 seconds.
+
+Compared file by file with the first full build: of 2,826 files 2,749 are byte for byte
+the same, 77 changed, two are gone (the door and shell models of the hotel's garage)
+and none is new. Changed: 62 tile models and `terrain.col` (boards and awnings moved
+down to street doors, the hotel's outbuilding with its own walls again), the garage pad
+files, two kit files, one object file and the road sign files, the script, the places
+file, the findings, `clearance.json` and the build fingerprint. The changed files were
+not traced one by one.
+
+From the build's own reports:
+
+- `clearance.json`: 13 parked vehicles left out of 456 (twelve lot and dealer cars and
+  one hidden pickup vehicle), none of them a boat; three restart points and 15 places
+  moved; nothing left clashing. The game's log counts 443 car generators.
+- All 30 boats are in: the 26 at piers lie with their middle 2 to 7 m from the nearest
+  deck; the other four are at boat places with no drawn deck.
+- `railaudit.py`: 0 pieces in a carriageway, as on the first full build.
+
+Seen in game (the smoke copy, four unattended runs, no fault;
+`local/shots/cork-final-respect/`, `cork-final-start/`, `cork-final-piers/`,
+`cork-final-cams/`):
+
+- Boats float beside the decks at the three piers looked at, none through the boards:
+  four at (908, 23), four at (2110, 337), five at (1964, 417) (`pier1_low.png`,
+  `pier3_above.png`). One listed boat, a Reefer at (912, 18), was not there in this
+  run; not followed up.
+- The 24/7 at (-204, 359): its awning is over the street door (`shop247_front.png`).
+  Its board is still on the roof edge, at the top of a tall building
+  (`shop247_wide.png`). Read from the code, not measured on this building: the wall
+  between that door and the band over it has less than the 0.6 m a board needs, and a
+  board with no room goes to the roof edge, as on any low wall. So the rule moves the
+  awning everywhere and the board only where the wall over the door has room (as on
+  Lock Haven's recreation centre, below). A board for a street door under a tall wall
+  is the owner's to decide (a smaller board over the awning, or a sign that sticks out
+  from the wall).
+- The outbuilding beside the hotel, at (548, -84), has its own walls and door again,
+  no garage door and no driveway (`shell_hotel_a.png`, `shell_hotel_b.png`).
+- A house garage with its driveway and its house's colours, and report 176's
+  junction, are as on the first full build (`d_1c7247_tagged_in.png`, `r176.png`).
+- A new game, then the walk into the Burger Shot at (332, 11): inside, no fault
+  (`bs5_inside.png`).
+- The "Respect - Lost" box is still there at a new game (above).
+
+One difference between this build and the code as committed after it: the build's
+script sets the mission respect total (one instruction in MAIN), and the code no longer
+does on a map without missions. Nothing else differs.

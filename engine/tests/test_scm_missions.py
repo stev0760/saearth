@@ -533,18 +533,6 @@ def test_progress_total_counts_the_jobs_on_the_map() -> None:
     assert totals == [0, 1]  # MAIN's stock-style reset, then the map's own total
 
 
-def test_the_mission_respect_total_is_set_once_with_or_without_missions() -> None:
-    """0997 once at a new game, whether the map has missions or not: a map that left
-    the total at 0 opened with the game's "Respect - Lost" help box."""
-    plain = build_minimal_scm(START)
-    main = walk.walk(plain, _code_start(plain), parse_missions(plain).main_size)
-    assert [i.operands[0].value for i in main if i.opcode == 0x0997] == [360]
-    job = _synthetic_job()
-    data = build_minimal_scm(START, missions=missions.MissionScript((job,)))
-    main = walk.walk(data, _code_start(data), parse_missions(data).main_size)
-    assert [i.operands[0].value for i in main if i.opcode == 0x0997] == [360]
-
-
 def test_every_job_lifts_from_the_users_script(sa_install: Path) -> None:
     data = (sa_install / "data" / "script" / "main.scm").read_bytes()
     try:

@@ -41,7 +41,8 @@ Fixes:
   shows its own name instead of a game sign. A shop you picked by hand is kept and
   listed in the findings instead.
 - On a hillside, where a shop's door is at the street but the building's floor is a
-  story or two higher, the shop's sign and awning now hang over the door.
+  story or two higher, the shop's awning now hangs over the door, and its sign too
+  where the wall over the door has room for it.
 - New: clearing a story's first gang mission gives respect, enough to recruit two gang
   members (the game allows none below 10 respect, and nothing gave any). A story made
   before this version gives none until you make the story again.

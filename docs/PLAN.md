@@ -843,11 +843,19 @@ What the night's first full Cork build showed that the offline proofs had not
   a pick that turns out to have no reachable door (not a house) keeps the shut garage
   chosen for it before its doors were drawn; one on Cork.
 - A 24/7 the player walks into at the street had its awning two storeys above the
-  door and its board on the roof (a building on a slope). Board and awning now hang
-  over a street door drawn 1.5 m or more under the floor.
+  door and its board on the roof (a building on a slope). The awning now hangs over a
+  street door drawn 1.5 m or more under the floor, and the board too where the wall
+  over the door has room for it.
 - The "Respect - Lost" box (known item of 2026-11-29): still at the start of a new
-  game on Cork, built with no story. Tried: MAIN sets the mission respect total on a
-  map without missions too. Result with the last build, in spike 88.
+  game on Cork, built with no story. Tried: MAIN set the mission respect total on a
+  map without missions too. Seen on the last build: the total is set and the box is
+  still there, so that was not the cause; the change was taken out again. Still open.
+
+The night's last Cork build (spike 88, "Cork at generator 25"), seen in game in the
+smoke copy with no fault: boats float beside their piers and none is left out; the
+24/7's awning is over its street door (its board stays on the roof); the hotel's
+outbuilding has its own walls again; a new game and the walk into a Burger Shot work.
+Thirteen of 456 parked vehicles are left out, none a boat.
 
 Seen on the way and not changed, for the owner:
 
@@ -855,6 +863,10 @@ Seen on the way and not changed, for the owner:
   with the abutment gone the stub is open underneath towards the bank.
 - Lock Haven has a Burger Shot and a 24/7 that share one door, at (542.5, -194.7)
   (also in 0.8.0; the only such pair found on five maps).
+- A shop with its street door under a tall wall (Cork's 24/7 at (-204, 359)): the
+  awning is over the door, but the wall over the door has no room for the board, so
+  the board stays on the roof edge, far above. A smaller board over the awning or a
+  sign that sticks out from the wall would be a new rule.
 - The owner-call choices the agents made, listed in spike 88 under each rule (the
   three clearances, cars dropped not moved, the open twin-deck slots, the rail kept
   at a drop, "the same kind" as the same service).

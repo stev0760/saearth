@@ -750,6 +750,19 @@ Log (newest last):
   BL-11. Seen, cause not known: the beige haze near the ground again, in San Luis
   Obispo's `oak_woods` shot (weather forced to 0, noon), so it is not the boreal
   biome's. The "Respect - Lost" box shows on Kiruna (the known issue).
+- 2026-12-03: job B's place-name fix merged (5a6edb7; check 2,247 passed). Taking
+  Overture's `names.common` would have meant new cache contents and every Overture map
+  downloading its rows again, so the agent stopped and built a narrower rule: a place
+  node whose name has a letter outside the Latin script takes OpenStreetMap's other
+  names (`name:<lang>`, `int_name`, `alt_name`, `short_name`, `official_name`) from the
+  details answer already cached. Cork's conversion replayed byte for byte; Lock Haven
+  and Cochem read Overpass and never use the converter. Murmansk rebuilt (generator
+  26 plus the fix): whole map "Murmansk", "Downtown Murmansk", 16 districts instead of
+  8. Open: an existing map gets the names only when its place-names answer is made
+  again, which the tool never does by itself (converted answers carry no converter
+  version; for the owner); suburbs with no English name in OSM stay unnamed (no
+  romanization of Cyrillic for zones). Found: five junk zone names ("No8" to "No 58",
+  what is left of Cyrillic school names); sent back to job B as a general rule.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

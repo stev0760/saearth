@@ -652,7 +652,7 @@ without the owner's word.
 | Job | Tasks | What | Test places | Spike | State |
 |---|---|---|---|---|---|
 | A | BL-3, and the BL-4 check | the map's biome and locale shown in the app and changeable there | Lock Haven; Cork for the left-hand notice | 92 | done, merged (89b66a9) |
-| B | BL-8 | Nordic and post-Soviet presets and locale lines; the boreal biome seen on Murmansk | Kiruna, then Murmansk | 89 | started |
+| B | BL-8 | Nordic and post-Soviet presets and locale lines; the boreal biome seen on Murmansk | Kiruna, then Murmansk | 89 | merged (0846ca7, generator 26); Murmansk seen in game; Kiruna rebuilding; zone names open |
 | C | BL-15 follow-up | one ridge along a British or Irish terrace instead of a gable per house | Cork; Cochem unchanged | 90 | started |
 | D | BL-11 (Mediterranean), BL-6 | the Mediterranean biome, wet and dry Csb told apart by land cover; the US West Coast preset and region line | San Luis Obispo, Astoria | 91 | started |
 
@@ -684,6 +684,24 @@ Log (newest last):
   land-cover biome choice must reach the app's automatic value too. Open: `biomes.txt`
   still marks boreal `tested=no` though it was seen in game on Kiruna, so the app
   labels it "not tested in game yet".
+- 2026-12-03: job B handed back and merged (0846ca7, generator 26; check 2,225 passed
+  after one of job A's tests was changed to add names no real line uses). Locales
+  `nordic` (SE, NO, FI, DK, IS, EE, LV, LT; nordic-town) and `post-soviet` (RU, UA, BY,
+  the Caucasus, Central Asia; post-soviet-town), both with white markings; an opt-in
+  `landuse rest` preset line types the buildings no other rule reached (only
+  post-soviet-town has it). Murmansk downloaded fresh and built by the agent from the
+  final code (1,041 s; boreal, RU, RU-MUR, post-soviet); seen in game in the smoke copy
+  (`local/shots/bl8-murmansk/`, game state 9, no fault): panel blocks of five to nine
+  floors in beige, grey and brick, wooden houses at the edge, Cyrillic name boards,
+  the boreal woods and the bay. Seen, cause not known yet: a beige haze near the
+  ground in two of nine shots (`mur_blocks9`, `mur_small`; weather type 13, northern
+  profile). Kiruna was built by the agent before its last changes, so it is being
+  built again from the merge in the frozen copy. For the owner: Norway and Finland use
+  yellow center lines but are drawn white with the rest of the locale (split or not);
+  AX, FO, GL, SJ and MD stay on the default locale (where they belong). Found: zone
+  names on non-Latin maps fall to "Unnamed" where the Overture data has an English
+  name, because the Overture conversion keeps only the primary name; sent back to job
+  B as a general fix.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

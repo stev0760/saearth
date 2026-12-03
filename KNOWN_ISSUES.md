@@ -25,12 +25,12 @@ Please do not attach game files or a built map. They contain material from the g
 
 ## In the game
 
-- **The game can crash when you walk into a shop.** Seen once, on a dense city map:
-  walking into a Burger Shot whose building had no Burger Shot sign closed the game
-  while it was loading. The cause is not known yet. If it happens to you, please send
-  `saearth-runtime.log` and `modloader\modloader.log` from your game copy folder.
-- **A "Respect - Lost" help box shows at the start of every new game** on a map with
-  gangs switched on. It can cover the first opening box.
+- **A "Respect - Lost" help box can show at the start of a new game,** with or without
+  gangs switched on. It goes away by itself after a few seconds and can cover the
+  first opening box.
+- **Recruiting gang members has not been tried.** Clearing a story's first gang mission
+  gives the respect the game asks for before you can recruit; recruiting itself is
+  untested. Please report what you see.
 - **Missions are easy.** Defend missions end after few waves and race time limits are
   generous. Difficulty rises along a contact's chain but has not been tuned by play.
 - **"Mission failed" does not show when you die or are arrested** during a mission. The
@@ -48,22 +48,14 @@ Please do not attach game files or a built map. They contain material from the g
 
 ## Shops and safe houses
 
-- **A picked shop that cannot get an entrance is not replaced.** If there is no room in
-  front of its door, or the entrance would end up inside a building, that shop gets no
-  entrance and no icon, and no other shop of the same kind takes its place. Its front
-  still shows the game's sign, such as Binco, so it looks like a shop you can walk
-  into. Narrow old-town streets lose the most shops this way (13 on one dense city
-  map).
 - **Storefronts without an entrance look like you could walk in.** Only the shops the
-  tool picked get an entrance; the rest get a front and a sign. The radar icon marks
-  the ones you can enter.
-- **Every safe house gets a garage, even where one does not fit.** When the map shows no
-  garage beside the house, the tool builds one onto or beside it, or puts an open
-  garage spot in front, and the result often looks forced; it can even end up inside
-  the house next door. It is most out of place where houses rarely have garages, such
-  as terraced streets and old town centers.
-  Until this is fixed, you can turn it off per house: select the house on the map, set
-  Garage to "No garage", and build again.
+  tool picked get an entrance; the rest get a front and a sign with their own name. The
+  radar icon marks the ones you can enter.
+- **A shop with no name in the map data shows a plain word,** such as "Clothes".
+- **On a hillside a shop's sign can end up on the roof,** far above its street door,
+  when the wall over the door has no room for it.
+- **A shed can be drawn as a garage with a shut door and a driveway** beside a building
+  that was picked as a safe house but has no door you can reach. Rare.
 - **Built garages look plain:** tinted concrete with a flat roof, not the house's own
   walls and roof.
 - **A Pay 'n' Spray can be a simple bay instead of the stock garage building.** Where
@@ -74,11 +66,6 @@ Please do not attach game files or a built map. They contain material from the g
   it.
 - **Most safe house rooms were matched to city, town or country without being seen in
   the game.** A room may not suit its place.
-- **A hospital or police respawn point can end up badly placed** on a building with an
-  awkward outline. On one city map the player came back stuck inside the front steps
-  of a police station.
-- **A parked car can stand half inside a building.** Seen at a Pay 'n' Spray: the car
-  was stuck in the wall and could not be driven out.
 
 ## The world
 
@@ -96,10 +83,8 @@ Please do not attach game files or a built map. They contain material from the g
 - **Traffic struggles in narrow streets.** Cars can get stuck against walls in tight
   streets and lanes. The streets are already about as narrow as the game's traffic can
   use, so they will not be made narrower.
-- **Guard rails and wall ends can stick out into the road,** most of all at bridges and
-  ramps in dense towns.
-- **Traffic can be too fast in town.** Some cars appear already moving at highway
-  speed on ordinary streets.
+- **Some bridge edges have no parapet,** where two bridge decks run close side by side
+  or overlap at slightly different heights.
 - **Driving on the left is new.** On a map set to drive on the left, some cars cut
   across junctions where a divided road meets a one-way street.
 - **Regional looks are new and few.** Only central Europe and the British Isles have

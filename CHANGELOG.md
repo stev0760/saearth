@@ -3,7 +3,7 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
-## Unreleased
+## 0.8.1 (2026-12-03)
 
 Maps build differently in this version (generator 25): build them again. Setup offers
 to update the runtime plugin: do that before you play, it carries the first fix below.

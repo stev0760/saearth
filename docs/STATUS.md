@@ -14,8 +14,8 @@ errors and answer sizes; 80 the game freezing near a fuel station whose canopy m
 defined twice, fixed in generator 18, not yet released; 81 the sea, first stage, in
 generator 19, not yet released).
 
-State on 2026-12-03: after 0.8.0, not released (generator 25, plugin with the larger
-building pool; `docs/spikes/87`, `88`; `CHANGELOG.md` under Unreleased). The Cork play
+State on 2026-12-03: 0.8.1 (generator 25, plugin with the larger building pool;
+`docs/spikes/87`, `88`; `CHANGELOG.md`). The Cork play
 test's queue as general rules: the shop-entry crash (the game's building pool was
 full; the plugin raises it), town traffic speed, respect for the first gang mission,
 garages only where one fits and with a driveway, nothing put inside a solid thing

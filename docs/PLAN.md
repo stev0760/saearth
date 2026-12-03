@@ -870,6 +870,10 @@ smoke copy with no fault: boats float beside their piers and none is left out; t
 outbuilding has its own walls again; a new game and the walk into a Burger Shot work.
 Thirteen of 456 parked vehicles are left out, none a boat.
 
+Released as 0.8.1 on the owner's word, 2026-12-03 ("Release and remove the
+worktrees"): version set, `KNOWN_ISSUES.md` brought up to date, tagged `v0.8.1` and
+pushed. The four agent worktrees and their branches are removed; their work is in main.
+
 Seen on the way and not changed, for the owner:
 
 - At report 176 one pier of the bridge stub stands on the South Link's edge line, and

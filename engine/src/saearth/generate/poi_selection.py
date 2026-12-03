@@ -20,6 +20,10 @@ From the ranked candidates of ``saearth.generate.poi_candidates``:
    never gets a building supplier as an Ammu-Nation.
 4. A service with candidates that got no pick (every one taken by earlier services)
    takes its best candidate anyway, sharing the building; the pick says so.
+5. At build time (``replace_unenterable``, called by the build with the shop doors'
+   own entrance test): a default pick that cannot get an entrance gives way to the
+   next-ranked candidate of its service that can, found as in rule 3; a pick made by
+   hand is kept and reported. The stored picks and the override log are not changed.
 
 The scan's candidates are matched against the mapping file as it was at scan time.
 ``select_spots`` applies the current mapping (``rules``, by default the default
@@ -47,7 +51,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -67,9 +71,12 @@ __all__ = [
     "MIN_SPACING_M",
     "SERVICE_LAYER",
     "Pick",
+    "Replacement",
     "Selection",
     "ServiceSelection",
+    "replace_unenterable",
     "select_spots",
+    "swap_picks",
     "target_count",
 ]
 
@@ -128,6 +135,9 @@ class ServiceSelection:
     picks: tuple[Pick, ...]
     real_candidates: int
     substitute_candidates: int
+    ranked: tuple[Candidate, ...] = ()
+    """The candidates the picks were filled from, best first (rejected ones and, under
+    ``fill=real``, substitutes left out): where a replacement is looked for."""
 
     @property
     def status(self) -> str:
@@ -363,30 +373,7 @@ def select_spots(
         target = target_count(s, scale, area_km2, building_count, len(ranked))
         picks = list(hand[s.id])
         chosen_ids = {p.id for p in picks}
-        spacing = s.spacing_m
-        levels = [spacing]
-        while spacing / 2 >= MIN_SPACING_M:
-            spacing /= 2
-            levels.append(spacing)
-            if len(levels) == 3:
-                break
-        # Real matches first at every spacing level, then substitutes at the full spacing
-        # only, so a substitute never takes the place of a real one (docs/spikes/54).
-        passes = [(level, "real") for level in levels] + [(s.spacing_m, "substitute")]
-        for level, kind in passes:
-            if len(picks) >= target:
-                break
-            for c in ranked:
-                if len(picks) >= target:
-                    break
-                if c.id in chosen_ids or c.anchor in used or c.match != kind:
-                    continue
-                cx, cy = _spot(c)
-                if any(math.hypot(p.x - cx, p.y - cy) < level for p in picks):
-                    continue
-                picks.append(_default_pick(c, level))
-                chosen_ids.add(c.id)
-                used.add(c.anchor)
+        _fill_picks(s, ranked, picks, target, chosen_ids, used)
         if not picks and ranked:
             c = ranked[0]
             picks.append(_default_pick(c, None, shared=True))
@@ -398,9 +385,167 @@ def select_spots(
                 tuple(picks),
                 sum(c.match == "real" for c in ranked),
                 sum(c.match == "substitute" for c in ranked),
+                tuple(ranked),
             )
         )
     return Selection(tuple(out), tuple(orphans))
+
+
+@dataclass(frozen=True)
+class Replacement:
+    """A pick that cannot get an entrance, and what the build does about it
+    (``replace_unenterable``)."""
+
+    old: Pick
+    why: str
+    """Why it gets no entrance (engine text)."""
+    new: Pick | None
+    """The candidate that takes its place, or None: the pick was made by hand and is
+    kept, or no candidate of its service that gets an entrance is left."""
+
+    @property
+    def by_hand(self) -> bool:
+        return self.old.origin != "default"
+
+
+def replace_unenterable(
+    selection: Selection,
+    why_not: Callable[[Pick], str | None],
+    services: Iterable[str] | None = None,
+) -> tuple[Selection, tuple[Replacement, ...]]:
+    """The selection with every default pick that cannot get an entrance replaced by
+    the next-ranked candidate of its service that can (owner, 2026-11-29 and
+    2026-12-02). ``why_not(pick)`` is None when the pick gets an entrance, else why
+    not; ``services`` limits the services checked (None: all).
+
+    A replacement is looked for as the picks were made (rule 3 of the module
+    docstring): from the service's ranked candidates, real matches first, the same
+    spacing levels from the service's other picks, never a rejected candidate and
+    never a building or place another pick (of any service) already has, the failed
+    pick's own included, so no other pick moves. A pick made by hand (chosen, moved or
+    added) is kept as it is and only reported. Each replacement takes the failed
+    pick's place in the order of the picks. A build-time result: the stored picks and
+    the override log are not touched."""
+    wanted = None if services is None else set(services)
+    used = {p.candidate.anchor for sel in selection.services for p in sel.picks if p.candidate}
+    out: list[ServiceSelection] = []
+    found: list[Replacement] = []
+    for sel in selection.services:
+        if wanted is not None and sel.service.id not in wanted:
+            out.append(sel)
+            continue
+        failed: dict[str, str] = {}
+        for p in sel.picks:
+            why = why_not(p)
+            if why is not None:
+                failed[p.id] = why
+        if not failed:
+            out.append(sel)
+            continue
+        keep = [p for p in sel.picks if p.id not in failed or p.origin != "default"]
+        gone = [p for p in sel.picks if p.id in failed and p.origin == "default"]
+        chosen_ids = {p.id for p in sel.picks}
+
+        def fits(c: Candidate) -> bool:
+            return why_not(_default_pick(c, None)) is None
+
+        added = _fill_picks(
+            sel.service,
+            sel.ranked,
+            list(keep),
+            len(keep) + len(gone),
+            chosen_ids,
+            used,
+            fits,
+        )
+        new_of: dict[str, Pick] = {}
+        for old, new in zip(gone, added, strict=False):
+            new_of[old.id] = dataclasses.replace(new, note=f"replaces {old.id}: {failed[old.id]}")
+        picks: list[Pick] = []
+        for p in sel.picks:
+            if p.id not in failed:
+                picks.append(p)
+            elif p.origin != "default":
+                picks.append(p)
+                found.append(Replacement(p, failed[p.id], None))
+            else:
+                taker = new_of.get(p.id)
+                found.append(Replacement(p, failed[p.id], taker))
+                if taker is not None:
+                    picks.append(taker)
+        out.append(dataclasses.replace(sel, picks=tuple(picks)))
+    return Selection(tuple(out), selection.orphans), tuple(found)
+
+
+def swap_picks(selection: Selection, swaps: Mapping[str, Sequence[str]]) -> Selection:
+    """The selection with stored replacements applied again: pick ID -> (candidate ID,
+    why), as ``replace_unenterable`` found them. The candidate is looked up among its
+    service's ranked candidates; a swap whose candidate is not there leaves the pick."""
+    out: list[ServiceSelection] = []
+    for sel in selection.services:
+        if not any(p.id in swaps for p in sel.picks):
+            out.append(sel)
+            continue
+        by_id = {c.id: c for c in sel.ranked}
+        picks: list[Pick] = []
+        for p in sel.picks:
+            swap = swaps.get(p.id)
+            c = by_id.get(swap[0]) if swap else None
+            if swap is None or c is None:
+                picks.append(p)
+                continue
+            new = _default_pick(c, None)
+            picks.append(dataclasses.replace(new, note=f"replaces {p.id}: {swap[1]}"))
+        out.append(dataclasses.replace(sel, picks=tuple(picks)))
+    return Selection(tuple(out), selection.orphans)
+
+
+def _passes(s: ServiceDef) -> list[tuple[float, str]]:
+    """(spacing, match kind) in the order picks are filled (rule 3 of the docstring)."""
+    spacing = s.spacing_m
+    levels = [spacing]
+    while spacing / 2 >= MIN_SPACING_M:
+        spacing /= 2
+        levels.append(spacing)
+        if len(levels) == 3:
+            break
+    # Real matches first at every spacing level, then substitutes at the full spacing
+    # only, so a substitute never takes the place of a real one (docs/spikes/54).
+    return [(level, "real") for level in levels] + [(s.spacing_m, "substitute")]
+
+
+def _fill_picks(
+    s: ServiceDef,
+    ranked: Sequence[Candidate],
+    picks: list[Pick],
+    target: int,
+    chosen_ids: set[str],
+    used: set[str],
+    fits: Callable[[Candidate], bool] | None = None,
+) -> list[Pick]:
+    """Add default picks from ``ranked`` to ``picks`` until there are ``target``
+    (rule 3 of the docstring); ``chosen_ids`` and ``used`` (anchors) grow with them.
+    ``fits``: a candidate it refuses is passed over. Returns the picks added."""
+    added: list[Pick] = []
+    for level, kind in _passes(s):
+        if len(picks) >= target:
+            break
+        for c in ranked:
+            if len(picks) >= target:
+                break
+            if c.id in chosen_ids or c.anchor in used or c.match != kind:
+                continue
+            cx, cy = _spot(c)
+            if any(math.hypot(p.x - cx, p.y - cy) < level for p in picks):
+                continue
+            if fits is not None and not fits(c):
+                continue
+            pick = _default_pick(c, level)
+            picks.append(pick)
+            added.append(pick)
+            chosen_ids.add(c.id)
+            used.add(c.anchor)
+    return added
 
 
 def _spot(c: Candidate) -> tuple[float, float]:

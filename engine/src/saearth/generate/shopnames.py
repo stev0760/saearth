@@ -51,6 +51,8 @@ PARKING_TOUCH_M = 25.0
 SIGN_FRONT_SKIP = frozenset({"motorway", "motorway_link", "track", "path", "footway"})
 FRONT_ONLY_KINDS = frozenset({"food", "store", "row"})
 """Front kinds a matched shop without a door may take (no fuel forecourt or canopy)."""
+NO_BOARD = "none:"
+"""``BusinessSite.look`` of a front with no board at all (``board_look``)."""
 
 
 class CandidateLike(Protocol):
@@ -143,20 +145,37 @@ def front_only_sites(
 
 
 def board_look(
-    site: BusinessSite, names: Mapping[str, str], door_services: Iterable[str] | None = None
+    site: BusinessSite,
+    names: Mapping[str, str],
+    door_services: Iterable[str] | None = None,
+    table: FrontTable | None = None,
 ) -> str | None:
     """The texture key of a site whose board shows the place's own name, else None
     (the rule's stock sign or label). A generic service (``names == "real"``) always
     shows the name; a chain-style service shows its stock parody brand only where the
-    shop can be entered: a matched shop without a door (``front_only``) or a pick of a
-    service the build gives no doors to (not in ``door_services``; None: every pick has
-    one) shows its own name instead (the owner's decision of 2026-11-27, docs/spikes/38).
-    Without a name the stock board stays."""
+    shop can be entered: a matched shop without a door (``front_only``, which is also a
+    pick left without an entrance) or a pick of a service the build gives no doors to
+    (not in ``door_services``; None: every pick has one) shows its own name instead (the
+    owner's decisions of 2026-11-27, docs/spikes/38, and 2026-12-02).
+
+    Without a name, a shop that can be entered keeps the stock board. One that cannot
+    never shows a game sign or brand (owner, 2026-12-02: no game shop on a business the
+    player cannot walk into): it takes the generic label of its service (``table``'s
+    rule without a variant, when that rule is a drawn label and not a stock sign, such
+    as "Clothes"), else no board (``NO_BOARD``). A generic service's drawn label (a
+    rule with ``names == "real"`` and no stock sign, such as "Gym") stays."""
     entered = not site.front_only and (door_services is None or site.service in door_services)
     if site.rule.names != "real" and entered:
         return None
     name = names.get(site.pick_id)
-    return None if name is None else "name:" + name
+    if name is not None:
+        return "name:" + name
+    if entered or (site.rule.names == "real" and site.rule.sign is None):
+        return None
+    generic = table.front_for(site.service, None) if table is not None else None
+    if generic is not None and generic.sign is None and generic.label:
+        return "name:" + generic.label
+    return NO_BOARD
 
 
 # --------------------------------------------------------------------------------------

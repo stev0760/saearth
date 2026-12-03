@@ -27,7 +27,7 @@ def add_front_only(  # type: ignore[no-untyped-def]
     for the name signs."""
     from saearth.api.services import service_state
     from saearth.generate import buildings as gbuildings
-    from saearth.generate.shopnames import board_look, front_only_sites
+    from saearth.generate.shopnames import NO_BOARD, board_look, front_only_sites
     from saearth.text.shape import clean_name
 
     plan.names = {}
@@ -49,7 +49,11 @@ def add_front_only(  # type: ignore[no-untyped-def]
         plan.site_sources[p.id] = tuple(sorted(set(c.sources) | {c.feature}))
     added: tuple[Any, ...] = ()
     if enabled:
-        picked = {p.id for sel in state.selection.services for p in sel.picks}
+        from saearth.build.glue import services
+
+        # This build's picks: a pick replaced for want of an entrance is a matched
+        # shop like any other that is not picked (``services.settle_entrances``).
+        picked = {p.id for sel in services.selection(state).services for p in sel.picks}
         # Mapped fuel stations that are not picks are built as stations by the business
         # stage, with every candidate of the station (docs/spikes/75).
         from saearth.build.glue import fuelglue
@@ -71,19 +75,27 @@ def add_front_only(  # type: ignore[no-untyped-def]
         plan.front_only_left = res.left_out
     sites = []
     for s in list(plan.sites) + list(added):
-        look = board_look(s, plan.names, door_services) if real_names else None
+        # Without real names a shop that cannot be entered still shows no game brand.
+        look = board_look(s, plan.names if real_names else {}, door_services, plan.table)
         sites.append(dataclasses.replace(s, look=look) if look else s)
     plan.sites = sites
+    plan.unentered = {
+        s.pick_id
+        for s in sites
+        if s.front_only or (door_services is not None and s.service not in door_services)
+    }
     by_service: dict[str, int] = {}
     for s in added:
         by_service[s.service] = by_service.get(s.service, 0) + 1
-    named = sum(1 for s in sites if s.look)
-    chains_named = sum(1 for s in sites if s.look and s.rule.names != "real")
+    named = sum(1 for s in sites if s.look and s.look != NO_BOARD)
+    no_board = sum(1 for s in sites if s.look == NO_BOARD)
+    chains_named = sum(1 for s in sites if s.look and s.look != NO_BOARD and s.rule.names != "real")
     note = (
         f"matched shops: {len(added)} fronts without a door {dict(sorted(by_service.items()))}"
         f"; left out {plan.front_only_left}; {named} of {len(sites)} boards show the place's "
         f"own name ({sum(1 for s in sites if s.rule.names == 'real')} sites of real-name services, "
-        f"{chains_named} chain-style shops without a door)"
+        f"{chains_named} chain-style shops without a door); {no_board} without an entrance "
+        "or a name have no board (no game sign)"
     )
     return sites, note
 
@@ -122,9 +134,22 @@ def name_textures(plan, fonts, textures: list, looks: dict) -> int:  # type: ign
         textures.append(Texture(tex, NAME_W, NAME_H, img.tobytes()))
         looks[key] = (tex, NAME_W / NAME_H)
         drawn += 1
-    # Sites whose name could not be drawn fall back to the rule's own board.
+    # Sites whose name could not be drawn fall back to the rule's own board, unless
+    # that board is a game sign on a shop that cannot be entered: then none.
+    from saearth.generate.shopnames import NO_BOARD
+
+    unentered = getattr(plan, "unentered", set())
+
+    def fallback(s):  # type: ignore[no-untyped-def]
+        if getattr(s, "pick_id", None) not in unentered:
+            return None
+        game_board = s.rule.sign is not None or s.rule.names != "real"
+        return NO_BOARD if game_board else None
+
     plan.sites = [
-        dataclasses.replace(s, look=None) if s.look and s.look not in looks else s
+        dataclasses.replace(s, look=fallback(s))
+        if s.look and s.look != NO_BOARD and s.look not in looks
+        else s
         for s in plan.sites
     ]
     plan.name_stand_ins = dict(sorted(stand_ins.items()))

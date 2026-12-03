@@ -28,9 +28,10 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from saearth.generate.buildings import roof_only
 from saearth.generate.poi_rules import default_services_dir
 from saearth.generate.poi_selection import Pick
-from saearth.generate.restarts import KERB_M, DoorFinder
+from saearth.generate.restarts import KERB_M, DoorFinder, FoundDoor
 from saearth.model.buildings import Building
 from saearth.model.roadgraph import RoadGraph
 
@@ -40,11 +41,13 @@ __all__ = [
     "DoorRule",
     "DoorTable",
     "DoorTableError",
+    "EntranceSpot",
     "GaragePlan",
     "GarageRule",
     "ShopDoor",
     "ShopRule",
     "StockExpect",
+    "entrance_spot",
     "load_door_table",
     "parse_door_table",
     "plan_garages",
@@ -348,6 +351,47 @@ class GaragePlan:
     sprite: int = 0
 
 
+@dataclass(frozen=True)
+class EntranceSpot:
+    """Where a pick's door marker and its exit stand (``entrance_spot``)."""
+
+    found: FoundDoor
+    marker: tuple[float, float]
+    exit: tuple[float, float]
+
+
+def entrance_spot(
+    finder: DoorFinder, pick: Pick
+) -> tuple[EntranceSpot | None, str | None, str | None]:
+    """(spot, why, note): the marker and exit of the pick's entrance on the finder's
+    footprints and roads, or None and why the pick cannot get one (engine text, the
+    reason the build log gives; None when the finder found no door at all, and its note
+    says why). ``note`` is the finder's own remark (a building not in
+    the build, a door moved off a roof on posts), or None. The one entrance test: the
+    shop doors (``plan_shop_doors``) and the business stage, which keeps a game brand
+    front off a shop without an entrance and finds the next-ranked candidate in its
+    place (``saearth.generate.poi_selection.replace_unenterable``), both call it."""
+    found, note = finder.find(pick)
+    if found is None:
+        # The finder's note says why (no street near enough).
+        return None, None, note
+    at_building = finder.by_id.get(found.building) if found.building is not None else None
+    if at_building is not None and roof_only(finder.buildings[at_building]):
+        # A roof on posts has no wall to hold a door (docs/spikes/47).
+        return None, "its building is a roof on posts, no door", note
+    mx, my, at = finder.step_out(found, MARKER_OUT_M)
+    ex, ey, used = finder.step_out(found, EXIT_OUT_M)
+    if used - at < MIN_EXIT_GAP_M:
+        # Leaving would put the player back on the marker: no room in front.
+        return None, f"{used:.1f} m in front of the door, too little room, no door", note
+    if not finder.clear(mx, my) or not finder.clear(ex, ey):
+        # A marker inside a building is not drawn and cannot be walked into: the
+        # shop would show its radar icon and a door on the wall, and no way in
+        # (owner, 2026-11-29, a clothes shop in an old town center).
+        return None, "the door's marker would stand inside a building, no door", note
+    return EntranceSpot(found, (mx, my), (ex, ey)), None, note
+
+
 def plan_shop_doors(
     picks: Sequence[Pick],
     buildings: Sequence[Building],
@@ -381,23 +425,14 @@ def plan_shop_doors(
         if len(out) >= room:
             notes.append(f"{p.id}: door marker pool full ({MAX_ENEX}), no door")
             continue
-        found, note = finder.find(p)
+        spot, why, note = entrance_spot(finder, p)
         if note is not None:
             notes.append(note)
-        if found is None:
+        if spot is None:
+            if why is not None:
+                notes.append(f"{p.id}: {why}")
             continue
-        mx, my, at = finder.step_out(found, MARKER_OUT_M)
-        ex, ey, used = finder.step_out(found, EXIT_OUT_M)
-        if used - at < MIN_EXIT_GAP_M:
-            # Leaving would put the player back on the marker: no room in front.
-            notes.append(f"{p.id}: {used:.1f} m in front of the door, too little room, no door")
-            continue
-        if not finder.clear(mx, my) or not finder.clear(ex, ey):
-            # A marker inside a building is not drawn and cannot be walked into: the
-            # shop would show its radar icon and a door on the wall, and no way in
-            # (owner, 2026-11-29, a clothes shop in an old town center).
-            notes.append(f"{p.id}: the door's marker would stand inside a building, no door")
-            continue
+        found, (mx, my), (ex, ey) = spot.found, spot.marker, spot.exit
         out.append(
             ShopDoor(
                 p.id,

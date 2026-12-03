@@ -16,7 +16,13 @@ from saearth.generate.business import (
     parse_business_styles,
     parse_front_table,
 )
-from saearth.generate.shopnames import board_look, front_only_sites, is_matched, sign_fronts
+from saearth.generate.shopnames import (
+    NO_BOARD,
+    board_look,
+    front_only_sites,
+    is_matched,
+    sign_fronts,
+)
 from saearth.generate.signs import wall_slots
 from saearth.model.buildings import Building, ring_centroid, signed_area
 from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
@@ -152,8 +158,51 @@ def test_matched_shops_get_fronts_without_doors() -> None:
     assert board_look(pick, res.names) is None  # a pick with a door keeps the brand
     assert board_look(pick, res.names, {"burger_shot"}) is None
     assert board_look(pick, res.names, {"gym"}) == "name:Bun Stop"  # no door for it
-    assert board_look(pick, {}, {"gym"}) is None  # no name: the stock board stays
+    # No name and no door: never the game's sign (owner, 2026-12-02); the generic
+    # label of the service where the table has one, else no board.
+    assert board_look(pick, {}, {"gym"}) == NO_BOARD
+    assert board_look(pick, {}, {"burger_shot"}) is None  # a door: the stock board stays
     assert is_matched(cands["barber"][1], ()) is False
+
+
+def test_no_entrance_never_shows_a_game_sign() -> None:
+    """A shop that cannot be entered and has no name of its own takes its service's
+    generic label, else no board; a generic service's own drawn label stays."""
+    table = parse_front_table(
+        """
+front clothes_shop/binco kind=store sign=sign_binco
+front clothes_shop/suburban kind=store label="SubUrban"
+front clothes_shop kind=store label="Clothes"
+front burger_shot kind=food sign=sign_b
+front barber kind=row sign=sign_x name=real
+front gym kind=row label="Gym" name=real
+"""
+    )
+
+    def site(service: str, variant: str | None, *, front_only: bool) -> BusinessSite:
+        rule = table.front_for(service, variant)
+        assert rule is not None
+        return BusinessSite(
+            f"{service}/x",
+            service,
+            "b1",
+            rule,
+            STYLES.get(rule.kind) or STYLES["row"],
+            front_only=front_only,
+        )
+
+    binco = site("clothes_shop", "binco", front_only=True)
+    assert board_look(binco, {}, None, table) == "name:Clothes"
+    assert board_look(binco, {"clothes_shop/x": "Thread Hall"}, None, table) == "name:Thread Hall"
+    # The game's own drawn label of a brand (SubUrban) is a game brand too.
+    suburban = site("clothes_shop", "suburban", front_only=True)
+    assert board_look(suburban, {}, None, table) == "name:Clothes"
+    assert board_look(site("burger_shot", None, front_only=True), {}, None, table) == NO_BOARD
+    assert board_look(site("barber", None, front_only=True), {}, None, table) == NO_BOARD
+    assert board_look(site("gym", None, front_only=True), {}, None, table) is None
+    # With an entrance every stock board stays.
+    assert board_look(site("clothes_shop", "binco", front_only=False), {}, None, table) is None
+    assert board_look(site("barber", None, front_only=False), {}, None, table) is None
 
 
 def test_sign_front_faces_the_car_park_of_a_set_back_mall() -> None:

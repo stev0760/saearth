@@ -261,8 +261,7 @@ def _run(
         if reads is not None:
             for source_id, digests in restored.reads.items():
                 reads.setdefault(source_id, []).extend(digests)
-        services.PICK_BUILDINGS.clear()
-        services.PICK_BUILDINGS.update(restored.extra.get("pick_buildings") or {})
+        services.restore_state(restored.extra)
     else:
         mark = len(log.entries)
         with gstages.watching_opens() as opened:
@@ -281,7 +280,7 @@ def _run(
                     opened=opened,
                     log_entries=log.entries[mark:],
                     reads={k: sorted(set(v)) for k, v in (reads or {}).items()},
-                    extra={"pick_buildings": dict(services.PICK_BUILDINGS)},
+                    extra=services.state_extra(),
                 )
                 # The later stages run on the stored state, as a build that takes the
                 # world from the store does: both give the same bytes.
@@ -321,8 +320,9 @@ def _world(
     library = str(inputs.library)
     recipe = inputs.recipe
     # Module state of the glue from an earlier build in this process (generated
-    # buildings of service picks) must not leak into this one.
-    services.PICK_BUILDINGS.clear()
+    # buildings of service picks, replacements of picks without an entrance) must not
+    # leak into this one.
+    services.clear_state()
     progress.stage("elevation")
     # The plugin's streaming budget: a per-map setting (docs/spikes/26).
     streaming_settings = mapsettings.StreamingSettings(
@@ -765,6 +765,17 @@ def _world(
             roofed, entrance_note = streetglue.match_entrances(
                 roofed, typing.fronts, frame, extent, library
             )
+        if opts.shops:
+            # A game shop goes only where the player can walk in (owner, 2026-12-02): a
+            # pick with no room for an entrance gives way to the next-ranked candidate
+            # of its service, or keeps the business's own front. Decided here, before
+            # the fronts are drawn, with the shop doors' own test.
+            _settled, settle_note = services.settle_entrances(
+                map_entry, install, roofed, road_graph, {v for v in opts.shops.split(",") if v}
+            )
+            log.note(settle_note)
+            if biz_plan is not None:
+                log.note(bizfronts.apply_entrances(biz_plan, map_entry, roofed, road_graph))
         if typing is not None and biz_plan is not None:
             from saearth.generate.business import flat_roofs
 
@@ -2799,6 +2810,7 @@ def _finish(  # type: ignore[no-untyped-def]
         stock, tree_note = groundcover.retune_tree_ides(stock, install, out, MAP_DIR, prop_plan)
         canopy_note += f"; {tree_note}"
     shop_doors, shop_garages, shop_table, shop_notes, shop_inside = (), (), None, [], {}
+    entrance_findings: list[str] = []  # picks without an entrance (findings)
     bay_garages: tuple = ()
     shop_services = {v for v in opts.shops.split(",") if v}
     if shop_services or opts.garages:
@@ -2862,6 +2874,24 @@ def _finish(  # type: ignore[no-untyped-def]
             + ", ".join(sorted({f"{d.service} {d.marker}" for d in shop_doors}))
             + f"), {len(shop_garages)} garages"
         )
+        # The business stage settled which picks get an entrance before the fronts were
+        # drawn (``services.settle_entrances``). A pick it let through that still has no
+        # door here (a garage or bay built after the fronts took its room) would carry
+        # a game shop's front without a way in: never expected, a finding if it happens.
+        if shop_table is not None:
+            door_ids = {d.pick_id for d in shop_doors}
+            for p in services.picks(map_entry)[0]:
+                if (
+                    ("all" in shop_services or p.service in shop_services)
+                    and shop_table.door_for(p.service, p.variant) is not None
+                    and p.id not in door_ids
+                    and p.id not in services.NO_ENTRANCE
+                ):
+                    entrance_findings.append(
+                        f"{p.id}: no entrance in the final door plan, though the business "
+                        "stage found room for one; it may carry a game shop's front"
+                    )
+    entrance_findings += list(services.NO_ENTRANCE.values())
     # Safe houses from the safe_house picks (docs/spikes/32-weather-and-safe-houses.md).
     house_plan, house_rooms, house_rules, house_note = None, {}, None, "safe houses: off"
     garage_pads: tuple = ()
@@ -3535,6 +3565,8 @@ def _finish(  # type: ignore[no-untyped-def]
     stage_notes += [("parked", n) for n in (parking_plan.notes if parking_plan else ())]
     stage_notes += [("models", n) for n in limit_findings]
     stage_notes += [("shops", n) for n in shop_notes if "roof on posts" in n and "left out" in n]
+    # Picks kept without an entrance (by hand, or no candidate left) and any late miss.
+    stage_notes += [("shops", n) for n in entrance_findings]
     # Every mapped fuel station not built with a canopy and pumps (docs/spikes/75).
     stage_notes += [("fuel", n) for n in (fuel_findings or ())]
     if restarts is not None:

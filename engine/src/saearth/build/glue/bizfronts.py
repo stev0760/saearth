@@ -40,6 +40,8 @@ class BusinessPlan:
         self.fascia = {}
         # docs/spikes/47: picks whose building is a roof on posts (no front).
         self.roof_only = []  # (pick id, why or building id)
+        # Picks left without an entrance (pick id -> why): no game shop front.
+        self.no_entrance = {}
 
 
 def _preset_text(preset_name):
@@ -131,8 +133,11 @@ def business_sites(plan, roofed):
     building two picks share). A roof on posts (a fuel canopy, a carport) has no walls
     and gets no front: a fuel pick there keeps its pumps under it (``plan_fuel``), the
     shop beside it keeps its own front (docs/spikes/47)."""
+    import dataclasses
+
     from saearth.generate.buildings import roof_only
     from saearth.generate.business import BusinessSite
+    from saearth.generate.shopnames import FRONT_ONLY_KINDS, is_matched
 
     by_id = {b.id: b for b in roofed}
     gen = {g.pick_id: g.building.id for g in plan.generated}
@@ -148,10 +153,67 @@ def business_sites(plan, roofed):
         style = plan.styles.get(rule.kind)
         if style is None:
             continue
+        if p.id in getattr(plan, "no_entrance", {}):
+            # No entrance: no game shop front. The business keeps its own front and
+            # name, as a matched shop that is not a pick does (owner, 2026-12-02).
+            c = p.candidate
+            if rule.kind not in FRONT_ONLY_KINDS or (
+                c is not None and not is_matched(c, rule.also)
+            ):
+                continue
+            taken.add(bid)
+            style = dataclasses.replace(style, roof="keep", tint_walls=False)
+            out.append(BusinessSite(p.id, p.service, bid, rule, style, front_only=True))
+            continue
         taken.add(bid)
         out.append(BusinessSite(p.id, p.service, bid, rule, style))
     plan.sites = out
     return out
+
+
+def apply_entrances(plan, map_entry, roofed, road_graph):
+    """The business stage's picks after ``services.settle_entrances``: a pick replaced
+    for want of an entrance gives way to its replacement (whose door is found as
+    ``plan_business`` finds doors, on the build's footprints with their entrances); a
+    pick left without one is marked, so ``business_sites`` gives it the business's own
+    front. Returns a note."""
+    from saearth.build.glue import services
+    from saearth.generate.buildings import roof_only
+    from saearth.generate.restarts import DoorFinder
+
+    plan.no_entrance = dict(services.NO_ENTRANCE)
+    if not services.PICK_SWAPS:
+        return f"business: {len(plan.no_entrance)} picks keep their own front (no entrance)"
+    found, _ = services.picks(map_entry)
+    by_id = {p.id: p for p in found}
+    finder = DoorFinder([b for b in roofed if not roof_only(b)], road_graph)
+    swapped = {}
+    dropped = []
+    for old, (new_id, _why) in services.PICK_SWAPS.items():
+        new = by_id.get(new_id)
+        rule = plan.table.front_for(new.service, new.variant) if new is not None else None
+        door = finder.find(new)[0] if rule is not None else None
+        if door is None:
+            dropped.append(new_id)
+            swapped[old] = None
+        else:
+            swapped[old] = (new, rule, door)
+    resolved = []
+    for p, rule, door in plan.resolved:
+        if p.id not in swapped:
+            resolved.append((p, rule, door))
+        elif swapped[p.id] is not None:
+            resolved.append(swapped.pop(p.id))
+        else:
+            swapped.pop(p.id)
+    # Replacements of picks the business stage could not place at all go last.
+    resolved += [v for v in swapped.values() if v is not None]
+    plan.resolved = resolved
+    return (
+        f"business: {len(services.PICK_SWAPS)} picks replaced for want of an entrance, "
+        f"{len(plan.no_entrance)} keep their own front; replacements without a front "
+        f"rule or door: {dropped}"
+    )
 
 
 def style_hook(plan, preset):
@@ -227,6 +289,7 @@ def front_textures(plan, install, fonts):
 def front_parts(plan, roofed, meshes, fronts, looks):
     """Per tile BoardFaces: the fascia board and the awning of each business site."""
     from saearth.generate import buildings as gbuildings
+    from saearth.generate.shopnames import NO_BOARD
     from saearth.generate.signs import Board, BoardFaces, board_faces, wall_front
 
     by_id = {b.id: b for b in roofed}
@@ -259,6 +322,10 @@ def front_parts(plan, roofed, meshes, fronts, looks):
         d = doors.get(s.building)
         t = float((np.array([d.x, d.y]) - a) @ along) if d is not None else length / 2
         key = s.look or s.rule.sign or ("label:" + s.rule.label if s.rule.label else None)
+        if key == NO_BOARD:
+            # No entrance and no name: no game sign (shopnames.board_look).
+            skipped.append((s.pick_id, "no entrance and no name, no board"))
+            continue
         if key is None or key not in looks:
             skipped.append((s.pick_id, "no sign texture"))
             continue
@@ -964,7 +1031,8 @@ def plan_exteriors(
     site_of = {s.pick_id: s for s in plan.sites}
     for p, _rule, _ in plan.resolved:
         s = site_of.get(p.id)
-        if s is None or p.service not in sets:
+        if s is None or s.front_only or p.service not in sets:
+            # A shop without an entrance never gets the game's own shop building.
             continue
         found, _ = finder.find(p)
         if found is None or found.building != s.building:

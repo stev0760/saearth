@@ -20,9 +20,54 @@ PICK_BUILDINGS: dict = {}
 """Pick ID -> a building the build made for it (a generated building on an empty lot,
 docs/spikes/26): later stages (shop doors, restarts) find the pick's door on it."""
 
+PICK_SWAPS: dict = {}
+"""Pick ID -> [candidate ID, why]: a pick that cannot get an entrance and the
+next-ranked candidate of its service that takes its place in this build
+(``settle_entrances``). Build-time only: the stored picks and the override log keep
+the pick."""
+
+NO_ENTRANCE: dict = {}
+"""Pick ID -> the line that says why (``entrance_line``): picks this build gives no
+entrance (made by hand, or no candidate of the service that gets one is left). They
+keep the business's own front and name, and each is a finding."""
+
+
+def clear_state() -> None:
+    """Forget the module state of an earlier build in this process."""
+    PICK_BUILDINGS.clear()
+    PICK_SWAPS.clear()
+    NO_ENTRANCE.clear()
+
+
+def restore_state(extra) -> None:
+    """The module state as a stored world left it (``state_extra``)."""
+    clear_state()
+    PICK_BUILDINGS.update(extra.get("pick_buildings") or {})
+    PICK_SWAPS.update(extra.get("pick_swaps") or {})
+    NO_ENTRANCE.update(extra.get("no_entrance") or {})
+
+
+def state_extra() -> dict:
+    """The module state a stored world keeps (JSON)."""
+    return {
+        "pick_buildings": dict(PICK_BUILDINGS),
+        "pick_swaps": {k: list(v) for k, v in PICK_SWAPS.items()},
+        "no_entrance": dict(NO_ENTRANCE),
+    }
+
+
+def selection(state):
+    """The library map's selection with this build's replacements applied."""
+    from saearth.generate.poi_selection import swap_picks
+
+    if not PICK_SWAPS:
+        return state.selection
+    return swap_picks(state.selection, {k: tuple(v) for k, v in PICK_SWAPS.items()})
+
 
 def picks(map_entry, services=None):
-    """Every pick of the library map (hand choices applied), or (), note."""
+    """Every pick of the library map (hand choices applied, and this build's
+    replacements of picks that cannot get an entrance), or (), note."""
     if map_entry is None:
         return (), "no library map for the recipe: no service picks"
     try:
@@ -30,7 +75,7 @@ def picks(map_entry, services=None):
     except EngineError as exc:
         return (), f"no service picks ({exc.message if hasattr(exc, 'message') else exc})"
     out = []
-    for sel in state.selection.services:
+    for sel in selection(state).services:
         if services is None or sel.service.id in services:
             for p in sel.picks:
                 bid = PICK_BUILDINGS.get(p.id)
@@ -40,6 +85,92 @@ def picks(map_entry, services=None):
                     )
                 out.append(p)
     return tuple(out), f"{len(out)} service picks from {map_entry.map_id}"
+
+
+def settle_entrances(map_entry, install, buildings, road_graph, wanted):
+    """Find which picks of the door services ``wanted`` (``"all"``: every one) cannot
+    get an entrance on the build's footprints and roads, and the next-ranked candidate
+    of the same service that can take each one's place (owner, 2026-11-29 and
+    2026-12-02: a game shop goes only where the player can walk in). Fills
+    ``PICK_SWAPS`` and ``NO_ENTRANCE``; returns (replacements, note).
+
+    The test is the shop doors' own (``shop_doors.entrance_spot``) plus the interior
+    being kept in the map. A replacement must stand in a walled building the build
+    draws: no building is generated for it at this stage. A pick made by hand is never
+    replaced, only reported."""
+    from saearth.build.glue import stock as gstock
+    from saearth.generate.poi_selection import replace_unenterable
+    from saearth.generate.restarts import DoorFinder
+    from saearth.generate.shop_doors import entrance_spot, load_door_table
+
+    PICK_SWAPS.clear()
+    NO_ENTRANCE.clear()
+    if map_entry is None or not wanted:
+        return (), "entrances: no door services"
+    try:
+        state = service_state(map_entry)
+    except EngineError:
+        return (), "entrances: no service picks"
+    table = load_door_table()
+    stock_lines = gstock.filtered_stock_lines(Path(install), False, set(), ())
+    links, _count, _where = kept_interior_markers(install, stock_lines)
+    finder = DoorFinder(list(buildings), road_graph)
+    drawn = {b.id for b in buildings}
+    original = {p.id for sel in state.selection.services for p in sel.picks}
+    door_services = sorted(
+        {d.service for d in table.doors if "all" in wanted or d.service in wanted}
+    )
+
+    def why_not(p):
+        rule = table.door_for(p.service, p.variant)
+        if rule is None:
+            return None  # no door is made for it: nothing to replace
+        if rule.marker not in links:
+            return f"interior {rule.marker} is not kept in this map"
+        bid = PICK_BUILDINGS.get(p.id)
+        if bid is not None and p.candidate is not None:
+            p = dataclasses.replace(p, candidate=dataclasses.replace(p.candidate, building=bid))
+        spot, why, note = entrance_spot(finder, p)
+        if spot is None:
+            return why or note or "no door"
+        if p.id not in original and spot.found.building not in drawn:
+            return "not in a building the build draws"
+        return None
+
+    _sel, found = replace_unenterable(state.selection, why_not, door_services)
+    for r in found:
+        if r.new is not None and r.new.candidate is not None:
+            PICK_SWAPS[r.old.id] = [r.new.candidate.id, r.why]
+        else:
+            NO_ENTRANCE[r.old.id] = entrance_line(r)
+    by_service: dict = {}
+    for r in found:
+        n = by_service.setdefault(r.old.service, [0, 0, 0])
+        n[0 if r.new is not None else (1 if r.by_hand else 2)] += 1
+    head = (
+        f"{len(found)} picks cannot get an entrance ("
+        + ", ".join(
+            f"{sid} {a} replaced, {b} kept by hand, {c} with no candidate left"
+            for sid, (a, b, c) in sorted(by_service.items())
+        )
+        + ")"
+    )
+    return found, "entrances: " + "; ".join([head, *(entrance_line(r) for r in found)])
+
+
+def entrance_line(r) -> str:
+    """One build-log line for a pick without an entrance (``settle_entrances``)."""
+    if r.new is not None:
+        return f"{r.old.id} ({r.why}) is replaced by {r.new.id} at {r.new.x:.0f},{r.new.y:.0f}"
+    if r.by_hand:
+        return (
+            f"{r.old.id} ({r.why}) was picked by hand: kept, without an entrance and "
+            "without the game shop's front"
+        )
+    return (
+        f"{r.old.id} ({r.why}): no other candidate of {r.old.service} gets an entrance, "
+        "kept without one and without the game shop's front"
+    )
 
 
 def restart_plan(map_entry, buildings, road_graph, ground, start_ground, solids=None):

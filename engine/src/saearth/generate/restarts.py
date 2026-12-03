@@ -17,7 +17,7 @@ picks into those points, on the map the build actually builds:
   carriageway and outside every other footprint (attached rows). Height: the ground
   there (the game adds 1 m when it puts the player down).
 - Drawn solids (``saearth.generate.clearance``, given as ``solids``): the point keeps
-  ``clearance.POINT_CLEAR_M`` from every solid a restart point keeps clear of (the
+  ``clearance.RESTART_CLEAR_M`` from every solid a restart point keeps clear of (the
   building, its door stair and handrails, a garage, a wall), so the player comes back
   on clear ground and can walk away (owner's play test of Cork, report 175: the
   player came back inside the front steps of a police station). Where the stepped-out

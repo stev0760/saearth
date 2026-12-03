@@ -226,6 +226,7 @@ def write_report(
     data = {
         "rules": {
             "vehicle_clear_m": cl.VEHICLE_CLEAR_M,
+            "restart_clear_m": cl.RESTART_CLEAR_M,
             "point_clear_m": cl.POINT_CLEAR_M,
             "stair_min_height_m": cl.STAIR_MIN_HEIGHT_M,
             "apron_m": cl.APRON_M,

@@ -163,7 +163,7 @@ def test_without_solids_the_restart_point_stands_in_the_door_stair() -> None:
         [pick("police", "osm:way/1", 0, 27, "osm:way/1")], [b], street(), flat, START
     )
     s = plan.police[0]
-    assert not idx.clear(s.x, s.y, cl.POINT_CLEAR_M, cl.SOLIDS_FOR[cl.RESTART])
+    assert not idx.clear(s.x, s.y, cl.RESTART_CLEAR_M, cl.SOLIDS_FOR[cl.RESTART])
 
 
 def test_the_restart_point_moves_past_the_stair_onto_clear_ground() -> None:
@@ -173,7 +173,7 @@ def test_the_restart_point_moves_past_the_stair_onto_clear_ground() -> None:
         [pick("police", "osm:way/1", 0, 27, "osm:way/1")], [b], street(), flat, START, solids=idx
     )
     s = plan.police[0]
-    assert idx.clear(s.x, s.y, cl.POINT_CLEAR_M, cl.SOLIDS_FOR[cl.RESTART])
+    assert idx.clear(s.x, s.y, cl.RESTART_CLEAR_M, cl.SOLIDS_FOR[cl.RESTART])
     assert s.y >= 4.0 + KERB_M - 1e-6  # off the carriageway (half width 4 m)
     assert s.y < 20.0  # in front of the building
     assert s.heading_deg == pytest.approx(180.0)  # still facing the street

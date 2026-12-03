@@ -14,7 +14,8 @@ Three parts, all plain geometry in the plan (x, y in local metres):
 - **Spots.** What must stand clear (``Spot``): a parked vehicle is its plan box (the
   model's half length and width), a restart point or a teleport place is a point.
 - **Rules.** Which kinds a spot must keep clear of (``SOLIDS_FOR``) and by how much:
-  ``VEHICLE_CLEAR_M`` round a vehicle's box, ``POINT_CLEAR_M`` round a point.
+  ``VEHICLE_CLEAR_M`` round a vehicle's box, ``RESTART_CLEAR_M`` round a restart
+  point, ``POINT_CLEAR_M`` round a teleport place.
 
   - A parked vehicle stands on the ground (or a boat on the water) at the spot: it keeps
     clear of every kind but ``roof`` (a car under a fuel canopy or a carport is where it
@@ -62,8 +63,13 @@ VEHICLE_CLEAR_M = 0.3
 """Own choice: a parked vehicle's plan box keeps this far from every solid it must keep
 clear of (the parking stage keeps 0.4 m from building walls at the box's corners)."""
 POINT_CLEAR_M = 0.5
-"""Own choice: a restart point or a teleport place keeps this far from every solid (the
-player is about 1 m across)."""
+"""Own choice: a teleport place keeps this far from every solid (the player is about
+1 m across)."""
+RESTART_CLEAR_M = 1.0
+"""Own choice: a restart point keeps this far from every solid: the game puts the player
+down there on the ground with no say, so he must have room round him to walk away (at
+``POINT_CLEAR_M`` a point at the foot of a door stair stood half a metre from its
+handrails)."""
 STAIR_MIN_HEIGHT_M = 0.35
 """Own choice: a drawn stair piece counts as solid where its top stands more than this
 over the ground (two risers of 0.17 m are stepped up, as at a kerb)."""
@@ -481,7 +487,8 @@ def box_points(
 
 
 def margin_for(kind: str) -> float:
-    return VEHICLE_CLEAR_M if kind == VEHICLE else POINT_CLEAR_M
+    """The clearance a kind of spot keeps."""
+    return {VEHICLE: VEHICLE_CLEAR_M, RESTART: RESTART_CLEAR_M}.get(kind, POINT_CLEAR_M)
 
 
 @dataclass(frozen=True)

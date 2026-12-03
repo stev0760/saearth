@@ -28,9 +28,11 @@ from saearth.api.registry import (
     engine_function,
 )
 from saearth.api.setup import get_setup_status
-from saearth.build import runner
+from saearth.build import mapstyle, runner
 from saearth.build.cached import MissingInput
 from saearth.build.options import APP_SWITCHES, DRIVING_SIDES, FOREST_CHOICES
+from saearth.generate.biome import BiomeError
+from saearth.generate.locales import LocaleError
 from saearth.library import MapEntry, Recipe
 from saearth.library.recipe import MAX_RING_KM
 from saearth.settings import resolve
@@ -220,6 +222,29 @@ def check_build(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     return out
 
 
+@engine_function(read_only=True)
+def get_map_biome_and_locale(ctx: EngineContext, map_id: str) -> dict[str, Any]:
+    """A map's biome (the ground, plants and farmland) and locale (the building style and
+    road markings), each with: the names to choose from (choices, read from the data
+    files), the automatic value and why (the biome from the climate class at the map's
+    center; the locale from the map's downloaded country and region, or a note that the
+    country is not downloaded), the map's own setting ("" when automatic), what the next
+    build uses, and a problem sentence when the setting names something this version does
+    not have. Also the building preset the next build takes from them and why. Change
+    them with set_build_switches (biome, locale). Reads only the map and the cache."""
+    entry = ctx.library.open_map(map_id)
+    try:
+        return mapstyle.describe(ctx.library, entry)
+    except (LocaleError, BiomeError, OSError) as exc:
+        raise EngineError(
+            INVALID_INPUT,
+            "The biome or locale table cannot be read",
+            why="The data folder of SAndbox Earth is missing or damaged.",
+            fix="Reinstall SAndbox Earth.",
+            detail=str(exc),
+        ) from exc
+
+
 def _rebuild_plan(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
     """How much the next build redoes (``runner.plan``), with the time to expect."""
     try:
@@ -272,9 +297,14 @@ def set_build_switches(
     power_lines: bool | None = None,
     side_jobs: str | None = None,
     untried_shops: bool | None = None,
+    biome: str | None = None,
+    locale: str | None = None,
 ) -> dict[str, Any]:
     """Set the map's build switches (kept in its recipe; they take effect at the next
-    build): forest (dense, normal, sparse or off: trees in mapped woods), shops (shop
+    build): biome and locale (a name from get_map_biome_and_locale's choices; "" sets
+    it back to automatic: the biome from the climate, the locale from the country; the
+    locale picks the building style and road markings, the biome the ground, plants and
+    farmland), forest (dense, normal, sparse or off: trees in mapped woods), shops (shop
     doors and garages), pickups (pickups, collectibles, stunt jumps, hidden vehicles),
     parked_vehicles, trains, name_signs (name boards from the map data), driving_side
     ("right" or "left": the side traffic drives on, for the whole map; on the left the
@@ -297,6 +327,22 @@ def set_build_switches(
         raise EngineError(INVALID_INPUT, f"ring_km must be 0 to {MAX_RING_KM:g}")
     if driving_side is not None and driving_side not in DRIVING_SIDES:
         raise EngineError(INVALID_INPUT, f"driving_side must be one of {list(DRIVING_SIDES)}")
+    named: dict[str, str] = {}
+    for key, value, check in (
+        (mapstyle.BIOME_SETTING, biome, mapstyle.check_biome),
+        (mapstyle.LOCALE_SETTING, locale, mapstyle.check_locale),
+    ):
+        if value is None:
+            continue
+        try:
+            named[key] = check(value)
+        except (ValueError, LocaleError) as exc:
+            raise EngineError(
+                INVALID_INPUT,
+                str(exc),
+                fix="Choose one of them (get_map_biome_and_locale lists them), or leave it "
+                "on automatic.",
+            ) from exc
     values = {
         "forest": forest,
         "shops": shops,
@@ -316,6 +362,13 @@ def set_build_switches(
             settings[key] = values[key]
     if untried_shops is not None:
         settings["untried_shops"] = bool(untried_shops)
+    # Biome and locale: a name is kept; automatic removes the setting, so the recipe is
+    # the same as one never set (and the build takes the same path as before BL-3).
+    for key, name in named.items():
+        if name:
+            settings[key] = name
+        else:
+            settings.pop(key, None)
     if side_jobs is not None:
         from saearth.build.glue.sidejobs import wanted_jobs
 

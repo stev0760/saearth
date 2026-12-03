@@ -25,7 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from saearth.build import cached
+from saearth.build import cached, mapstyle
 from saearth.build import stages as gstages
 from saearth.build.log import LOG_FILE, BuildLog, logging_to, read_log
 from saearth.build.manifest import (
@@ -255,6 +255,19 @@ def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, 
                 required=False,
             )
         )
+    # The map's own biome and locale (task BL-3): a name the tables do not have stops the
+    # build here, in plain words, not at its first stage.
+    style_problems = mapstyle.setting_problems(recipe.settings)
+    if style_problems:
+        items.append(
+            _item(
+                "biome_locale",
+                "Biome and locale",
+                "problem",
+                " ".join(style_problems.values()),
+                'Choose another under "Settings for the next build", or Automatic.',
+            )
+        )
     # The scans of the map's shops, services and pickups.
     scans = []
     if opts.shop_services() or opts.garages or opts.service_restarts or not opts.no_business:
@@ -309,6 +322,9 @@ def switches(entry: MapEntry) -> dict[str, Any]:
         "trains": s.get("trains", True),
         "name_signs": s.get("name_signs", True),
         "driving_side": s.get("driving_side", "right"),
+        # The map's biome and locale by name; "" is automatic (``mapstyle``, BL-3).
+        "biome": mapstyle.biome_setting(s),
+        "locale": str(s.get(mapstyle.LOCALE_SETTING) or "").strip(),
         "ring_km": entry.recipe.ring_km,
     }
 

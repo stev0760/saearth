@@ -78,6 +78,12 @@ def _build_parser() -> argparse.ArgumentParser:
     switches.add_argument(
         "--driving-side", choices=("right", "left"), help="the side traffic drives on"
     )
+    switches.add_argument(
+        "--biome", help='the biome by name (saearth biome-locale lists them; "" for automatic)'
+    )
+    switches.add_argument(
+        "--locale", help='the locale by name (saearth biome-locale lists them; "" for automatic)'
+    )
     switches.set_defaults(
         handler=_call(
             "set_build_switches",
@@ -91,9 +97,17 @@ def _build_parser() -> argparse.ArgumentParser:
                 "trains",
                 "name_signs",
                 "driving_side",
+                "biome",
+                "locale",
             ),
         )
     )
+    style = commands.add_parser(
+        "biome-locale",
+        help="a map's biome and locale: the choices, the automatic values and its settings",
+    )
+    style.add_argument("map_id")
+    style.set_defaults(handler=_call("get_map_biome_and_locale", ("map_id",)))
     install = commands.add_parser("install", help="install a built map into the game copy")
     install.add_argument("map_id")
     install.add_argument(

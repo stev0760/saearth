@@ -89,6 +89,7 @@ TOOL_NAMES = (
     "describe_data_sources",
     "fetch_map_data",
     "check_build",
+    "get_map_biome_and_locale",
     "set_build_switches",
     "build_map",
     "get_build_status",

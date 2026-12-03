@@ -123,6 +123,7 @@ from saearth.generate.gradesep import SeparationPlan, plan_grade_separations
 from saearth.generate.heightgrid import datum_offset, sample_heights
 from saearth.generate.house_garages import REAL_KINDS as REAL_GARAGE_KINDS
 from saearth.generate.locales import load_locales
+from saearth.generate.locales import map_setting as map_locale
 from saearth.generate.road_edits import (
     BUILDINGS_LAYER,
     apply_road_edits,
@@ -360,11 +361,15 @@ def _world(
     locales = load_locales()
     if place is None:
         log.note("country: not downloaded for this map (download its data again to read it)")
-        locale = locales.choose(None, None)
     else:
         log.note(f"country: {place.describe()} ({COUNTRY_SOURCE})")
-        locale = locales.choose(place.country, place.region)
-    log.note(f"locale: {locale.name if locale is not None else 'none (no locale table)'}")
+    # The map's own locale setting wins (BL-3); without it the choice is as before.
+    locale, locale_why = locales.for_map(map_locale(recipe.settings), place)
+    log.note(
+        f"locale: {locale.name} ({locale_why})"
+        if locale is not None
+        else "locale: none (no locale table)"
+    )
     locale_markings = (locale.markings if locale is not None else None) or (
         groadlook.DEFAULT_MARKINGS
     )
@@ -2748,6 +2753,7 @@ def _finish(  # type: ignore[no-untyped-def]
     preset_why=None,
     place=None,
     locale=None,
+    locale_why=None,
     prop_features=None,
     prop_note=None,
     prop_plan=None,
@@ -3772,7 +3778,8 @@ def _finish(  # type: ignore[no-untyped-def]
         requires=requires,
         building_preset={"name": preset_name, "chosen_by": preset_why},
         country=(place.to_json() if place is not None else {})
-        | ({"locale": locale.name} if locale is not None else {}),
+        | ({"locale": locale.name} if locale is not None else {})
+        | ({"locale_chosen_by": locale_why} if locale is not None and locale_why else {}),
     )
 
 

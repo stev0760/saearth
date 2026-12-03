@@ -16,6 +16,7 @@
     BuildStatus,
     BuildSwitches,
     LiveBuild,
+    MapBiomeLocale,
     RuntimeLog,
     MapWeather,
     SafeHouses,
@@ -70,6 +71,9 @@
   let weather = $state<MapWeather | null>(null);
   let weatherError = $state<unknown>(null);
   let weatherBusy = $state(false);
+  // The map's biome and locale: the choices come from the engine's data files.
+  let style = $state<MapBiomeLocale | null>(null);
+  let styleError = $state<unknown>(null);
 
   // While a build of this map runs (started here, in another window, or before this
   // panel was opened), the engine's status carries its stage, times and estimate.
@@ -177,6 +181,30 @@
     } catch (e) {
       weatherError = e;
     }
+    await loadStyle();
+  }
+
+  async function loadStyle() {
+    try {
+      style = await engine.call<MapBiomeLocale>("get_map_biome_and_locale", { map_id: mapId });
+      styleError = null;
+    } catch (e) {
+      styleError = e;
+    }
+  }
+
+  // "Automatic: boreal, from the climate (Dfc)"; a reason that is not a source goes in
+  // brackets ("Automatic: default (the country is not downloaded)").
+  const automatic = (auto: { name: string; why: string }) =>
+    auto.why.startsWith("from ")
+      ? `Automatic: ${auto.name}, ${auto.why}`
+      : `Automatic: ${auto.name} (${auto.why})`;
+
+  // Biome and locale are kept in the recipe like the other switches; the next build
+  // uses them. "" goes back to automatic.
+  async function setStyle(key: "biome" | "locale", value: string) {
+    await setSwitch(key, value);
+    await loadStyle();
   }
 
   // How much the next build makes again changes with every setting: ask again.
@@ -892,6 +920,65 @@
           build then stops near its end and says so. The lane lines move to match.
         </p>
       {/if}
+      {#if style}
+        <label class="row stack">
+          <span>Biome</span>
+          <select
+            value={style.biome.setting}
+            disabled={progress !== null || building}
+            onchange={(e) => setStyle("biome", (e.currentTarget as HTMLSelectElement).value)}
+          >
+            <option value="">{automatic(style.biome.automatic)}</option>
+            {#each style.biome.choices as b (b.name)}
+              <option value={b.name}>{b.name}{b.tested ? "" : " (not tested in game yet)"}</option>
+            {/each}
+            {#if style.biome.problem}
+              <option value={style.biome.setting}>{style.biome.setting} (not available)</option>
+            {/if}
+          </select>
+        </label>
+        <label class="row stack">
+          <span>Locale</span>
+          <select
+            value={style.locale.setting}
+            disabled={progress !== null || building}
+            onchange={(e) => setStyle("locale", (e.currentTarget as HTMLSelectElement).value)}
+          >
+            <option value="">{automatic(style.locale.automatic)}</option>
+            {#each style.locale.choices as loc (loc.name)}
+              <option value={loc.name}
+                >{loc.name}{loc.default ? " (for countries no other locale names)" : ""}</option
+              >
+            {/each}
+            {#if style.locale.problem}
+              <option value={style.locale.setting}>{style.locale.setting} (not available)</option>
+            {/if}
+          </select>
+        </label>
+        <p class="sub">
+          The biome sets the ground, plants and farmland; the locale sets the building style and
+          road markings.
+          {#if style.building_preset.name}
+            The next build uses the {style.biome.next_build} biome and the {style.locale
+              .next_build} locale: buildings in the {style.building_preset.name} style.
+          {/if}
+          {#if style.biome.setting}
+            Automatic would be the {style.biome.automatic.name} biome ({style.biome.automatic
+              .why}).
+          {/if}
+          {#if style.locale.setting}
+            Automatic would be the {style.locale.automatic.name} locale ({style.locale.automatic
+              .why}).
+          {/if}
+          {#if !style.locale.automatic.downloaded}
+            The map's country is not downloaded yet, so the automatic locale is the default one;
+            download the map's data again to read it.
+          {/if}
+        </p>
+        {#if style.biome.problem}<p class="note warn">{style.biome.problem}</p>{/if}
+        {#if style.locale.problem}<p class="note warn">{style.locale.problem}</p>{/if}
+      {/if}
+      {#if styleError}<ErrorBox error={styleError} onDismiss={() => (styleError = null)} />{/if}
       {#each TOGGLES as [key, label, hint] (key)}
         <label class="row check" title={hint}>
           <input
@@ -1098,6 +1185,16 @@
   .row.check {
     justify-content: flex-start;
     align-items: flex-start;
+  }
+  /* A label over a long list (Biome, Locale): the list takes the panel's width. */
+  .row.stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .row.stack select {
+    width: 100%;
+    min-width: 0;
   }
   .row.check input {
     width: auto;

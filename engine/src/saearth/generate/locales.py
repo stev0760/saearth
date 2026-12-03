@@ -10,9 +10,10 @@ docs/research/biomes-and-locales.md).
   biome's own ``preset`` is only a fallback for a table without locales. ``markings=``
   names the road-marking style (``roadlook.MARKINGS``; ``us`` when not given).
 
-A map's locale: the line naming its region (ISO 3166-2), else the line naming its
-country (ISO 3166-1 alpha-2), else the ``countries=default`` line. Names and codes only;
-the module holds no country. Pure: same text, same result.
+A map's locale: the map's own ``locale`` setting when it names one (task BL-3, set in
+the app), else the line naming its region (ISO 3166-2), else the line naming its country
+(ISO 3166-1 alpha-2), else the ``countries=default`` line. Names and codes only; the
+module holds no country. Pure: same text, same result.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, Protocol
 
 from saearth.generate.roadlook import MARKINGS
 
@@ -32,10 +34,23 @@ _COUNTRY = re.compile(r"^[A-Z]{2}$")
 _REGION = re.compile(r"^[A-Z]{2}-[A-Z0-9]{1,3}$")
 _KEYS = ("countries", "regions", "preset", "markings")
 """Keys of a locale line; any other key is ``<biome>=<preset>``."""
+SETTING = "locale"
+"""The recipe setting that names the map's locale (task BL-3); missing or empty: the
+locale the map's country and region pick."""
 
 
 class LocaleError(ValueError):
     pass
+
+
+class Place(Protocol):
+    """Where the map's center lies (``saearth.fetch.country.Country``)."""
+
+    @property
+    def country(self) -> str | None: ...
+
+    @property
+    def region(self) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -76,6 +91,57 @@ class LocaleTable:
                 if country.upper() in loc.countries:
                     return loc
         return next((loc for loc in self.locales if loc.default), None)
+
+    def names(self) -> tuple[str, ...]:
+        """The locale names in file order."""
+        return tuple(loc.name for loc in self.locales)
+
+    def named(self, name: str) -> Locale:
+        """The locale of that name; LocaleError in plain words when there is none."""
+        for loc in self.locales:
+            if loc.name == name:
+                return loc
+        known = ", ".join(self.names()) or "none"
+        raise LocaleError(f"there is no locale {name!r} (the locales are: {known})")
+
+    def automatic(self, place: Place | None) -> tuple[Locale | None, str]:
+        """(locale, why): the locale the map's country and region pick (``choose``) and
+        what picked it, in words. ``place`` None: the country is not downloaded."""
+        if place is None:
+            return self.choose(None, None), "the country is not downloaded"
+        loc = self.choose(place.country, place.region)
+        if loc is None:
+            return None, "no locale table"
+        if place.region and place.region.upper() in loc.regions:
+            return loc, f"from the region {place.region}"
+        if place.country and place.country.upper() in loc.countries:
+            return loc, f"from the country {place.country}"
+        if place.country is None:
+            return loc, "no country holds the map's center"
+        return loc, f"no locale names the country {place.country}"
+
+    def for_map(self, setting: str, place: Place | None) -> tuple[Locale | None, str]:
+        """(locale, what chose it) for a build: the map's setting when it names a locale
+        (LocaleError when the table has none of that name), else ``automatic``. An empty
+        setting takes exactly the path of a map without one."""
+        if not setting:
+            return self.automatic(place)
+        chosen = self.named(setting)
+        auto, _why = self.automatic(place)
+        if auto is not None and auto.name != chosen.name:
+            return chosen, f"the map setting; automatic would be {auto.name}"
+        return chosen, "the map setting"
+
+
+def map_setting(settings: Mapping[str, Any] | None) -> str:
+    """The recipe's ``locale`` setting: a locale name, or "" (automatic) when it is
+    missing or empty. LocaleError when it is not text."""
+    value = (settings or {}).get(SETTING)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise LocaleError(f"the map's locale setting must be a locale name, got {value!r}")
+    return value.strip()
 
 
 def _codes(value: str, pattern: re.Pattern[str], at: str, what: str) -> frozenset[str]:

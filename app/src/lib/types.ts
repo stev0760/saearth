@@ -299,6 +299,47 @@ export interface BuildSwitches {
   power_lines?: boolean;
   /** Barbers and clothes shops: ready, not proven in game yet. */
   untried_shops?: boolean;
+  /** The map's biome by name; "" (or missing, an older engine): automatic. */
+  biome?: string;
+  /** The map's locale by name; "" (or missing, an older engine): automatic. */
+  locale?: string;
+}
+
+/** get_map_biome_and_locale: a map's biome and locale, what to choose from, the
+ *  automatic value and why, the map's setting ("" when automatic) and what the next
+ *  build uses. Names are plain strings: the data files can add more. */
+export interface MapBiomeLocale {
+  map_id: string;
+  biome: {
+    setting: string;
+    automatic: { name: string; why: string; climate: string | null };
+    next_build: string;
+    tested: boolean;
+    choices: { name: string; climates: string[]; default: boolean; tested: boolean }[];
+    problem: string;
+  };
+  locale: {
+    setting: string;
+    automatic: {
+      name: string;
+      why: string;
+      downloaded: boolean;
+      country: string | null;
+      region: string | null;
+    };
+    next_build: string;
+    chosen_by: string;
+    choices: {
+      name: string;
+      countries: string[];
+      regions: string[];
+      default: boolean;
+      preset: string;
+    }[];
+    problem: string;
+  };
+  building_preset: { name: string; why: string };
+  note: string;
 }
 
 export interface BuildCheck {

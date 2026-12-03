@@ -289,7 +289,8 @@ class BuildOptions(BaseModel):
             "farmland": true | false         fields, fences, hedges by rule (spike 57)
             "power_lines": true | false      pylons and wires (spike 76)
             "biome": name                    the biome (data/biomes); default by climate
-            "building_preset": name          the building preset; default: the biome's
+            "locale": name                   the locale (data/locales); default by country
+            "building_preset": name          the building preset; default: the locale's
             "far_clip_m": number
             "driving_side": "right" | "left" traffic drives on that side (default right)
 

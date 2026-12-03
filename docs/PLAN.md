@@ -564,6 +564,10 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       flip the main one on Lock Haven and see whether traffic moves over; then decide: if
       the places are few, the plugin replaces the path-file route behind the same setting;
       if they are scattered, the path files stay.
+      Census taken 2026-12-03 (`docs/research/left-hand-traffic.md`, reading only): the
+      places are few and alike (26 reads of one lane-width constant in 8 functions, plus
+      a bicycle nudge, a turn-by-lane preference and the siren pull-over to check). No
+      prior art. Prototype waits on the owner's word.
 - [x] BL-9e driving side as one map-wide setting (owner's decision 16, 2026-11-27; built
       2026-12-02): recipe setting `driving_side` ("right" or "left", default right), in
       the app's build settings, `set_build_switches` and `engine switches
@@ -877,6 +881,61 @@ Log (newest last):
   into `local/library/cache` (no existing entry changed; the owner's 25 cache indexes
   backed up first in `local/spikes/stage1203/owner-cache-manifests-backup/`). The engine
   reads both as built and current at generator 29. Not installed in his game copy.
+
+## Left-hand traffic: prior art and the first look in Ghidra (owner, 2026-12-03)
+
+Owner, 2026-12-03, after the Graaff-Reinet finding: "Start the prior art research on
+left hand driving for this game. You have my ok to download and use a portable ghidra
+for windows." This is the start of BL-9b: find out whether anyone has made the game's
+traffic keep left before, and count the places in the exe that put a car in a lane.
+No plugin code and no game runs in this job. Findings go to
+`docs/research/left-hand-traffic.md`.
+
+Ground rules for the reverse engineering (from the project rules): Ghidra works on a
+copy of the 1.0 US exe in `local/re/` (never the install's own file); the Ghidra
+project, the decompiled text and any bytes from the game stay in `local/` and are never
+committed or shipped; tracked files may hold addresses, struct offsets and plain
+descriptions of what the code does, like gta-reversed and plugin-sdk do. gta-reversed
+stays documentation only.
+
+Log (newest last):
+
+- 2026-12-03: Ghidra 12.2 (Apache 2.0) and the Java it needs (Eclipse Temurin JDK 25,
+  GPL with the classpath exception; a separate program, not part of the tool) downloaded
+  into `local/re/`, each checked against its published SHA-256. Ghidra keeps its
+  settings in `local/re/ghidra-user/`, not in the user profile. The exe copied from the
+  install to `local/re/exe/` (14,383,616 bytes, same SHA-256 as the install's and the
+  smoke copy's). Auto-analysis started headless.
+- 2026-12-03: gta-reversed fetched to its newest commit: nothing newer than our copy
+  (2026-11-24) touches car control (`CarCtrl`, `CarAI`, `PathFind`, `AutoPilot`). In
+  its source the lane formula (`CCarPathLink::OneWayLaneOffset`) is declared but used
+  by no decoded function; the decoded lane-count readers are route finding (whether a
+  link has lanes in a direction) and road blocks (how many cars span the road), and
+  neither picks a side. All the functions that place cars sideways are still
+  undecoded. Tools added: `tools/re/gta_reversed_names.py` (9,686 names and
+  addresses from gta-reversed's hook list), `tools/re/ghidra/ApplyNames.java` and
+  `LaneCensus.java` (labels the program, then lists every read of the lane-width
+  constants and of a car's lane bytes, and decompiles those functions into `local/re/`).
+- 2026-12-03: prior art (`docs/research/left-hand-traffic.md` section 2): nobody has
+  made SA, III or VC traffic keep left, and no IV or V mod did either; forum answers
+  call it "hardcoded". Closest code: Real Traffic Fix (MIT) hooks lane indices inside
+  `GenerateOneRandomCar` and `PickNextNodeRandomly`, without changing the side. The
+  fastman92 path format would lift the 1,024 limit but is closed source and changes the
+  structures our plugin reads (not pursued). re3 not read (taken down). gta-reversed's
+  open PR #1540 corrects `OneWayLaneOffset` and matches our own reading of the exe.
+- 2026-12-03: the exe labeled and the lane census taken (sections 3 to 5). The 1.0 US
+  exe splits many functions into pieces joined by jumps, so plain analysis showed
+  `GenerateOneRandomCar` as a stub; fixed by naming before analysis, switching off the
+  function-start searches and joining 535 pieces (`SetupAnalysis.java`,
+  `MergeSplitChunks.java`). Found: a car's place across the road is (lane offset +
+  lane) x 5.4 to the right of travel everywhere; the 26 car-control reads of the lane
+  width share one constant (0x858C50) in 8 functions; one more read is the clouds. Also
+  a bicycle nudge (6 reads), a turn-by-lane preference (`FindPathDirection`, one
+  caller) and the siren pull-over (to look at in game). By BL-9b's rule this is the
+  "few, similar places" case: the plugin would point those reads at -5.4 when the map
+  is left-hand and the path files would stay two-way. Reading only; nothing patched or
+  run in game. Next, on the owner's word: a prototype on Lock Haven, measured as in
+  BL-9e.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

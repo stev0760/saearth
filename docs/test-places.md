@@ -39,7 +39,7 @@ Rules that still hold:
 | Kiruna, Sweden | 67.850, 20.306 | Dfc | Nordic and Baltic; boreal | a northern mining town | played |
 | Murmansk, Russia | 68.965, 33.069 | Dfc | Post-Soviet; boreal | a large port city, Cyrillic names | built (0.7.9); looked at briefly |
 | Jinka, Ethiopia | 5.769, 36.569 | Aw | East Africa; tropical savanna | thin data, many small houses | seen in game (2026-12-01) |
-| Cork, Ireland | 51.899, -8.476 | Cfb | British Isles | left-hand traffic, narrow streets, quay walls | golden recipe; not built |
+| Cork, Ireland | 51.899, -8.476 | Cfb | British Isles | left-hand traffic, narrow streets, quay walls | golden recipe; built and played (left-hand, 0.8.0; the night's rules at generator 25, spike 88) |
 
 ## New test places (agreed 2026-12-01; not built yet)
 

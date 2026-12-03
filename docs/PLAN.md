@@ -18,6 +18,8 @@ same loop of scripted work with some randomisation.
 
 ## Now (the only two things in work)
 
+In work on 2026-12-03: the biome and locale sessions A to D (section below).
+
 Order (owner, 2026-11-28): gang territories and the gang editor first, then the MCP
 test, then the rest of goal B.
 
@@ -629,6 +631,34 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       ModLoader, and what the zones already choose. Not started.
 - Decided (owner, 2026-12-02): the agreed order stands, BL-7 (the European town) before
   BL-6 (Pacific Northwest).
+
+## Biome and locale sessions (owner, 2026-12-03)
+
+Owner, 2026-12-03: "Proceed with A, B, C, and D as suggested. Be sure to log and track
+all progress." Four Opus agents, each in its own worktree. The coordinator merges, owns
+the shared files (this plan, `docs/STATUS.md`, `CHANGELOG.md`, `KNOWN_ISSUES.md`, the
+trackers in `docs/research/biomes-and-locales.md`, `docs/test-places.md` and
+`GENERATOR_VERSION`) and runs every in-game check in the smoke copy. Nothing is pushed
+without the owner's word.
+
+| Job | Tasks | What | Test places | Spike | State |
+|---|---|---|---|---|---|
+| A | BL-3, and the BL-4 check | the map's biome and locale shown in the app and changeable there | Lock Haven; Cork for the left-hand notice | 92 | started |
+| B | BL-8 | Nordic and post-Soviet presets and locale lines; the boreal biome seen on Murmansk | Kiruna, then Murmansk | 89 | started |
+| C | BL-15 follow-up | one ridge along a British or Irish terrace instead of a gable per house | Cork; Cochem unchanged | 90 | started |
+| D | BL-11 (Mediterranean), BL-6 | the Mediterranean biome, wet and dry Csb told apart by land cover; the US West Coast preset and region line | San Luis Obispo, Astoria | 91 | started |
+
+Shared files, one owner each: `data/locales/locales.txt` (B adds the Nordic and
+post-Soviet lines, D the West Coast region line; the coordinator merges both); the biome
+choice in the pipeline and `build/glue/farmglue.py` (D); the recipe's locale override
+(A).
+
+Done when: all four merged, one Lock Haven build checked byte for byte against 0.8.1,
+and each changed test map seen in game.
+
+Log (newest last):
+
+- 2026-12-03: sessions planned; tracking entry written before the agents started.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 
@@ -1751,7 +1781,7 @@ Tool
 |---|---|
 | World generation, temperate towns | Works on six maps, played by the owner |
 | Desert biome and building style | First version, seen in game on one town |
-| Biomes and locales for the whole world | Plan approved; trackers in `docs/research/biomes-and-locales.md` |
+| Biomes and locales for the whole world | Country, locale table and left-hand notice built; European and British Isles presets and the boreal biome in a first version, seen in game; trackers in `docs/research/biomes-and-locales.md` |
 | Farmland | Fields, hedges, barns, stock ranch fences with stock behaviour |
 | Side jobs | Four proven in game on Lock Haven, off by default |
 | Missions as data | Two sample missions proven in game |

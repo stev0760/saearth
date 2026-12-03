@@ -5,7 +5,7 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
-Maps build differently (the generator version is raised): build them again. Setup offers
+Maps build differently in this version (generator 25): build them again. Setup offers
 to update the runtime plugin: do that before you play, it carries the first fix below.
 
 Fixes:
@@ -24,6 +24,13 @@ Fixes:
   become the garage. You can still ask for the open pad per house in the app.
 - A mapped garage now gets a driveway to its road and its house's wall and roof colors,
   so house and garage read as one property.
+- Parked cars, respawn points and the places of the place keys no longer stand inside
+  or against buildings, garages, Pay 'n' Spray bays, stairs or walls. A car that would
+  is left out; a respawn point moves to clear ground beside its door; a Pay 'n' Spray
+  or garage place puts you in front of its door.
+- Guardrails, bridge parapets, footbridge railings and bridge abutments no longer stand
+  in a road: they stop 1 m short of any carriageway, junction or joining road, except
+  where they guard a drop.
 - New: clearing a story's first gang mission gives respect, enough to recruit two gang
   members (the game allows none below 10 respect, and nothing gave any). A story made
   before this version gives none until you make the story again.

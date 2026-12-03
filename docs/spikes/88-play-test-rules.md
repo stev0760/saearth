@@ -133,5 +133,119 @@ starter's back-yard shed is no longer a garage; Lock Haven, the one outbuilding 
 driveway and one garage gone; Astoria, one driveway and one mapped garage replaced by a
 built one.
 
-Not seen in game yet: a Cork build with these rules was running when this was
-written. A new game on Lock Haven with the pad rule alone started with no fault.
+Seen in game on Lock Haven (a build from the frozen code of that hour, the smoke copy;
+`local/shots/lh-drives/`): the one mapped garage, an outbuilding behind its house, has
+a paved driveway 22.5 m long beside the house from the street to its door, and stands
+in the house's cream siding colour with the game's garage door
+(`d_e7eeb4_outbuilding_in.png`); the five built garages are as before; a new game
+starts with no fault. Cork's garages: with the night's last build, below.
+
+Also built: the driveways of house garages and service bays are keep-out edges for
+trees, bushes and street objects and obstacles for parked vehicles, as the forecourts'
+driveways are.
+
+## PT-5, PT-6 and the Jinka bay place: nothing put inside a solid thing
+
+The owner on Cork: a parked car half inside a Pay 'n' Spray, stuck in its wall (reports
+180, 181); and he died and came back stuck inside the front steps of the police station
+(report 175). Found on Jinka before: the place of a Pay 'n' Spray bay put the player on
+its roof.
+
+Causes (an agent, offline, from the stored builds):
+
+- The parking stage only knew the mapped footprints. The drive-in bay built onto the
+  side of a business is added to the build's own list before parking runs but was
+  never passed to it, so the same business's forecourt dealer car was planned inside
+  the bay. The bays built in front of a business exist only later still.
+- A restart point was stepped 2.5 m out from the building's outline and kept clear of
+  footprints only. Cork's police station has a door stair 5.9 m long that rises 2.2 m,
+  and the point landed in it.
+- A garage's place was the middle of its door line; the plugin looks down from high
+  above and finds the roof or the door header first.
+
+Rules as built (`generate/clearance.py`, `build/glue/clearglue.py`):
+
+- Solids are the drawn footprints, garage shells (safe house garages and both kinds of
+  bay), the stock spray sets, stair and handrail parts more than 0.35 m above the
+  ground, kit fences and walls at least 0.5 m high, and pier decks.
+- Parking sees the garages and bays the build adds. After that, any parked car (hidden
+  pickup vehicles included) whose box comes within 0.3 m of a solid is dropped.
+- A restart point keeps 1 m: it moves further out along its door's heading, past the
+  foot of the stair, as far as the kerb allows; else to the nearest clear ground within
+  25 m that is off the carriageway.
+- A bay's or garage's place is its apron, 3 m out from the middle of the door, facing
+  it. Every other place with height `ground` that is inside or within 0.5 m of a solid
+  moves to the nearest clear point. Pinned places are the user's and stay.
+- Every build writes `clearance.json`, a log line, and a finding for anything left.
+  `tools/spikes/clearance_audit.py` runs the same check on a stored world.
+
+Clashes found by the audit, of the spots checked:
+
+| Map | Parked cars | Restart points | Places |
+|---|---|---|---|
+| Cork at 0.8.0 | 14 of 456 | 2 of 6 | 23 of 158 |
+| Cork with the rules | 0 of 442 | 0 of 6 | 0 of 158 |
+| Lock Haven at 0.8.0 | 3 of 459 | 0 of 4 | 19 of 156 |
+| Lock Haven with the rules | 0 of 456 | 0 of 4 | 0 of 156 |
+| Jinka at generator 24 | 0 of 17 | 0 of 2 | 18 of 77 |
+| Jinka with the rules | 0 of 17 | 0 of 2 | 0 of 77 |
+
+The audit sees all three reported cases before the rules. Lock Haven's files differ
+from 0.8.0 only in the script (three lot cars dropped, each within 0.3 m of a
+building), the places file (19 places moved, 11 of them to a garage apron), the build
+fingerprint and the new report.
+
+The owner's to judge: the three clearances (0.3 m, 1 m, 0.5 m); a clashing car is
+dropped, not moved; ten of Cork's fourteen dropped cars were near a wall, not in it;
+one of them is a hidden pickup vehicle inside a building, which the pickup count still
+includes.
+
+About "inside a stair": the audit also put Jinka's new-game start, at the starter
+house's door, inside that door's stair. Tried in game on the Jinka build in the smoke
+copy (`local/shots/jinka-start2/`): the player stands on the stair and walks off it in
+every direction. So a low door stair holds the player up; it was the long, high police
+stair that swallowed him. The start is left where it is.
+
+Not seen in game yet.
+
+## PT-1: rails, parapets and wall ends in the road
+
+The owner on Cork: guard rails and barrier ends jutting into the road (reports 176 at
+Turner's Cross, 182 near the Opera House).
+
+Causes (an agent, from Cork's stored build):
+
+- At 176 a 4 m bridge stub over the South Link overlapped the ground junction instead
+  of sharing its edges. Its deck edge counted as an outer edge, so parapets stood in
+  the junction, and its abutment wall stood in the South Link below.
+- At 182 a bridge lands in a junction that holds a small one-way loop. Approach
+  guardrails never opened at junction mouths, so they traced the junction's outline
+  round corners and ran between the loop's two halves.
+- Across Cork, 190 such pieces: parapets in an overlapping or joining road or deck,
+  approach rails round junction corners and across mouths, footbridge railings in
+  roads, rails squeezed between carriageways.
+
+Rule (`generate/railclear.py`, `bridges.py`): every parapet, walkway railing and
+guardrail run is cut into parts of at most 1 m, and a part is left out when its body is
+in a driven surface at its level, or within 1 m of one, unless a drop lies between;
+each remaining end keeps 1 m free beyond it; an abutment that would stand in a road is
+left out. Collision follows. A preset key (`bridge guardrail road_clear=<m>`) sets the
+clearance; 0 gives the old geometry exactly.
+
+Counted by `tools/spikes/railaudit.py` on stored builds: Cork 190 pieces before, 0
+after (the structures stage replayed, not a build); Lock Haven 29 before, 0 after a
+full build, with sixteen files changed, all structure tiles, their stand-ins and
+`terrain.col`. About 350 m of parapet and 225 m of approach rail go on Cork, 60 m and
+30 m on Lock Haven; drop and median rails are unchanged.
+
+The owner's to judge:
+
+- Not every bridge keeps its edges closed: 61 of Cork's 82 spans with a drop beside
+  them do (31 of 32 on Lock Haven). The open stretches are slots between twin decks
+  narrower than a parapet (about 48 m on Cork) and places where overlapping decks sit
+  0.4 to 0.8 m apart in height (30 m). A narrowed parapet in a slot is not built.
+- The clearance of 1 m, and that a rail stub under 2 m left by a cut is dropped.
+- Footbridge slabs still lie in or just over roads in 33 places on Cork (free
+  footbridges are drawn 0.3 m over the ground); their railings are now gone there.
+
+Not seen in game yet.

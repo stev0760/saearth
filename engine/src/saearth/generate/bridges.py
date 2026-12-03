@@ -54,6 +54,7 @@ from typing import Literal, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate import railclear
 from saearth.generate._roadgrade import GradeResult, GridSpec, sample_triangles
 from saearth.generate._roadmesh import DECK_DEPTH_M, RoadMeshes
 from saearth.generate._vec import cross3
@@ -70,6 +71,20 @@ ParapetKind = Literal["barrier", "steel", "none"]
 
 ROLES = ("concrete", "barrier", "guardrail", "steel")
 """Look roles; the style maps each to a look name of ``stock-looks.txt``."""
+PARTS = (
+    "other",
+    "parapet",
+    "guardrail",
+    "railing",
+    "pier",
+    "abutment",
+    "walkway",
+    "rail_deck",
+    "portal",
+)
+"""What each drawn triangle is part of (``Structures.face_parts``): a road deck's
+parapet (its faces of every look), a guardrail, a walkway's railing, a pier, an
+abutment, a walkway slab, a rail deck (with its parapets), a portal wall."""
 
 LIFT_M = 0.05
 """Road surface above its profile (``_roaddrape.DRAPE_LIFT_M``)."""
@@ -124,6 +139,10 @@ class StructureStyle:
     offset_m: float = 0.6
     min_run_m: float = 12.0
     gap_fill_m: float = 8.0
+    road_clear_m: float = railclear.CLEAR_M
+    """No parapet, railing or guardrail within this of a driven surface other than the
+    edge it runs along (``railclear``): cut back where it would run into a road. 0
+    turns the rule off (they are drawn as before it, for comparison)."""
     lamp_model: str = ""
     """Stock lamp model (a name; empty: no lamps) stood on the parapets of long decks."""
     lamp_groups: frozenset[str] = frozenset({"main", "minor"})
@@ -188,6 +207,7 @@ _STYLE_FLOATS = {
     "offset": "offset_m",
     "min_run": "min_run_m",
     "gap_fill": "gap_fill_m",
+    "road_clear": "road_clear_m",
     "spacing": "lamp_spacing_m",
     "min_length": "lamp_min_length_m",
 }
@@ -221,8 +241,8 @@ def parse_structure_style(
                      cap_width= end_clear= abutment= rail_deck_depth=
         bridge guardrail approach= drop= probe= median_max= median_edge_open=
                          height= below= offset=
-                         min_run= gap_fill= approach_groups=a,b drop_groups=
-                         median_groups=
+                         min_run= gap_fill= road_clear= approach_groups=a,b
+                         drop_groups= median_groups=
         bridge looks concrete=<look> barrier=<look> guardrail=<look> steel=<look>
         bridge lamps model=<stock model> groups=a,b spacing=<m> min_length=<m>
     """
@@ -386,6 +406,10 @@ class Structures:
     lamps: tuple[Lamp, ...] = ()
     lamp_model: str = ""
     notes: tuple[StructureNote, ...] = ()
+    face_parts: Mapping[int, NDArray[np.uint8]] = field(default_factory=dict)
+    """Per tile: for the first triangles of its render mesh (the ones built here; tiles
+    merged in later append theirs after them), an index into ``PARTS``. For audits
+    (``railclear``); nothing is written from it."""
 
     @property
     def triangles(self) -> int:
@@ -408,6 +432,9 @@ class _Builder:
         self.per_side = round((self.hi - self.lo) / tile_m)
         self.render: dict[int, tuple[list[F64], list[F64], list[int]]] = {}
         self.coll: dict[int, tuple[list[F64], list[int]]] = {}
+        self.parts: dict[int, list[int]] = {}
+        self.part = 0
+        """Index into ``PARTS`` of what is being built (set by the caller)."""
 
     def tile_of(self, x: float, y: float) -> int:
         c = min(max(math.floor((x - self.lo) / self.tile_m), 0), self.per_side - 1)
@@ -457,14 +484,20 @@ class _Builder:
             pos.append(tris.reshape(-1, 3))
             uvs.append(tuv.reshape(-1, 2))
             looks.extend([look] * tris.shape[0])
+            parts = self.parts.setdefault(tile, [])
+            parts.extend([self.part] * tris.shape[0])
             if both_sides:
                 pos.append(tris[:, [0, 2, 1]].reshape(-1, 3))
                 uvs.append(tuv[:, [0, 2, 1]].reshape(-1, 2))
                 looks.extend([look] * tris.shape[0])
+                parts.extend([self.part] * tris.shape[0])
         if collide is not None:
             cpos, surf = self.coll.setdefault(tile, ([], []))
             cpos.append(tris.reshape(-1, 3))
             surf.extend([int(collide)] * tris.shape[0])
+
+    def face_parts(self) -> dict[int, NDArray[np.uint8]]:
+        return {k: np.array(self.parts[k], dtype=np.uint8) for k in sorted(self.parts)}
 
     def finish(self) -> tuple[dict[int, StructureTile], dict[int, CollisionTile]]:
         tiles: dict[int, StructureTile] = {}
@@ -580,6 +613,204 @@ def _on_map_edge(seg: F64, half: float) -> bool:
 
 
 # --------------------------------------------------------------------------------------
+# Out of the carriageway (PT-1)
+# --------------------------------------------------------------------------------------
+
+MARGIN_M = 0.1
+"""The rule looks this much further down for a surface at a piece's level than the audit
+(``railclear.audit``) does, so that where the two sample a piece differently the audit
+never finds what the rule let through."""
+CLEAR_STEP_M = 1.0
+"""Pieces of a parapet or guardrail are tested and left out this long at most."""
+CUT_MIN_M = 2.0
+"""Own choice: a piece of guardrail left between two cuts shorter than this is dropped
+(a stub, not a rail)."""
+
+
+@dataclass(frozen=True)
+class _Clear:
+    """What a parapet or guardrail keeps clear of (``railclear.blocked``)."""
+
+    sampler: SurfaceSampler
+    clear_m: float = railclear.CLEAR_M
+    ground: railclear.GroundFn | None = None
+    """The ground (for drops between a piece and another carriageway)."""
+
+
+Part = tuple[int, float, float]
+"""A part of a polyline: segment index, start and end fraction along it."""
+
+
+def _clear_parts(
+    pts: F64,
+    off: F64,
+    laterals: Sequence[float],
+    rise: float,
+    sink: float,
+    clear: _Clear,
+    step: float = CLEAR_STEP_M,
+) -> tuple[list[Part], NDArray[np.bool_]]:
+    """The polyline ``pts`` (the road edge, the road on the left; ``off`` its outward
+    offsets) cut into parts at most ``step`` long, and which parts break the rule: the
+    piece (its faces ``laterals`` outside the edge, its top ``rise`` above it and its
+    bottom ``sink`` below) at the start, middle or end of the part is in a driven
+    surface at its level or within ``clear.clear_m`` of one away from the road or along
+    it (``railclear.blocked``)."""
+    parts: list[Part] = []
+    for i in range(pts.shape[0] - 1):
+        length = float(np.hypot(*(pts[i + 1, :2] - pts[i, :2])))
+        k = max(1, math.ceil(length / step - 1e-9))
+        parts += [(i, j / k, (j + 1) / k) for j in range(k)]
+    if not parts:
+        return parts, np.zeros(0, dtype=bool)
+    xy: list[F64] = []
+    zs: list[float] = []
+    inward: list[F64] = []
+    for i, t0, t1 in parts:
+        # inward: the part's own segment's (at a corner, each side of it is tested with
+        # its own segment, the mitred body point shared)
+        d = pts[i + 1, :2] - pts[i, :2]
+        n = np.array([d[1], -d[0]]) / max(float(np.hypot(*d)), 1e-9)
+        for t in (t0, (t0 + t1) / 2, t1):
+            p, o = _at_part(pts, off, i, t)
+            for lateral in laterals:
+                xy.append(p[:2] + o * lateral)
+                zs.append(float(p[2]))
+                inward.append(-n)
+    base = np.array(zs)
+    bad = railclear.blocked(
+        clear.sampler,
+        np.array(xy),
+        base + rise,
+        base - sink - MARGIN_M,
+        np.array(inward),
+        clear_m=clear.clear_m,
+        ground=clear.ground,
+        base=base,
+    )
+    return parts, bad.reshape(len(parts), -1).any(axis=1)
+
+
+def _at_part(pts: F64, off: F64, i: int, t: float) -> tuple[F64, F64]:
+    """Point and outward offset at fraction ``t`` of segment ``i``: the mitred offsets
+    at its ends, the segment's own normal between them."""
+    if t <= 0.0:
+        return pts[i], off[i]
+    if t >= 1.0:
+        return pts[i + 1], off[i + 1]
+    d = pts[i + 1, :2] - pts[i, :2]
+    length = max(float(np.hypot(*d)), 1e-9)
+    return pts[i] + (pts[i + 1] - pts[i]) * t, np.array([d[1], -d[0]]) / length
+
+
+def _clear_runs(parts: Sequence[Part], bad: NDArray[np.bool_], closed: bool) -> list[list[Part]]:
+    """Runs of consecutive good parts, in order (a closed line's run across its start
+    joined up)."""
+    runs: list[list[Part]] = []
+    cur: list[Part] = []
+    for part, b_ in zip(parts, bad, strict=True):
+        if b_:
+            if cur:
+                runs.append(cur)
+            cur = []
+        else:
+            cur.append(part)
+    if cur:
+        if closed and runs and not bad[0]:
+            runs[0] = cur + runs[0]
+        else:
+            runs.append(cur)
+    return runs
+
+
+def _end_clear(
+    pts: F64,
+    off: F64,
+    run: Sequence[Part],
+    at_end: bool,
+    laterals: Sequence[float],
+    rise: float,
+    sink: float,
+    clear: _Clear,
+) -> bool:
+    """Whether the end of a run (its end, or with ``at_end`` false its start) keeps
+    ``clear.clear_m`` free of driven surface on beyond it (``railclear.ahead``), on in
+    the direction of every segment its last ``CLEAR_STEP_M`` runs along (a short last
+    segment round a corner does not hide the way the run was going)."""
+    end = run[-1] if at_end else run[0]
+    p, o = _at_part(pts, off, end[0], end[2] if at_end else end[1])
+    seen: list[int] = []
+    length = 0.0
+    for i, t0, t1 in reversed(run) if at_end else run:
+        if i not in seen:
+            seen.append(i)
+        length += float(np.hypot(*(pts[i + 1, :2] - pts[i, :2]))) * (t1 - t0)
+        if length >= CLEAR_STEP_M:
+            break
+    xy = np.array([p[:2] + o * lateral for lateral in laterals])
+    k = len(laterals)
+    for i in seen:
+        d = pts[i + 1, :2] - pts[i, :2]
+        d = d / max(float(np.hypot(*d)), 1e-9)
+        n = np.array([d[1], -d[0]])
+        hit = railclear.ahead(
+            clear.sampler,
+            xy,
+            np.full(k, float(p[2]) + rise),
+            np.full(k, float(p[2]) - sink - MARGIN_M - railclear.LEVEL_M),
+            np.tile(d * (1.0 if at_end else -1.0), (k, 1)),
+            np.tile(n, (k, 1)),
+            clear_m=clear.clear_m,
+        )
+        if hit.any():
+            return False
+    return True
+
+
+def _clear_pieces(
+    pts: F64,
+    off: F64,
+    closed: bool,
+    laterals: Sequence[float],
+    rise: float,
+    sink: float,
+    clear: _Clear,
+) -> list[list[Part]] | None:
+    """The runs of a parapet or guardrail along ``pts`` that keep the rule: the parts
+    that break it along their length left out (``_clear_parts``), then each run's ends
+    shortened, a part at a time, until nothing driven lies within ``clear.clear_m`` on
+    beyond them. None when the whole line keeps the rule as it is."""
+    parts, bad = _clear_parts(pts, off, laterals, rise, sink, clear)
+    if not parts:
+        return None
+    runs = _clear_runs(parts, bad, closed)
+    whole_ring = closed and not bad.any()
+    out: list[list[Part]] = []
+    for run in runs:
+        if not whole_ring:
+            while run and not _end_clear(pts, off, run, False, laterals, rise, sink, clear):
+                run = run[1:]
+            while run and not _end_clear(pts, off, run, True, laterals, rise, sink, clear):
+                run = run[:-1]
+        if run:
+            out.append(run)
+    if not bad.any() and len(out) == 1 and len(out[0]) == len(parts):
+        return None
+    return out
+
+
+def _run_line(pts: F64, off: F64, run: Sequence[Part]) -> tuple[F64, F64]:
+    """Points and outward offsets of a run of parts."""
+    p0, o0 = _at_part(pts, off, run[0][0], run[0][1])
+    out_p, out_o = [p0], [o0]
+    for i, _, t1 in run:
+        p, o = _at_part(pts, off, i, t1)
+        out_p.append(p)
+        out_o.append(o)
+    return np.array(out_p), np.array(out_o)
+
+
+# --------------------------------------------------------------------------------------
 # Parapets
 # --------------------------------------------------------------------------------------
 
@@ -593,11 +824,22 @@ def _parapet(
     depth: float,
     closed: bool,
     u0: float = 0.0,
+    clear: _Clear | None = None,
 ) -> float:
     """A solid parapet along ``pts`` (the deck on the left), its outer face running down
-    ``depth`` below the edge (the fascia). Returns its length."""
+    ``depth`` below the edge (the fascia). Returns its length. With ``clear``, the
+    parts that would stand in or too near a driven surface (``_clear_parts``) are left
+    out and the rest drawn as open runs, each with its end faces."""
     if style.kind == "none":
         return 0.0
+    if clear is not None and pts.shape[0] >= 2:
+        runs = _clear_pieces(pts, off, closed, (0.0, style.width_m), style.height_m, depth, clear)
+        if runs is not None:
+            total = 0.0
+            for run in runs:
+                r_pts, r_off = _run_line(pts, off, run)
+                total += _parapet(b, r_pts, r_off, style, depth=depth, closed=False)
+            return total
     h, w = style.height_m, style.width_m
     face = LOOK_INDEX["barrier"] if style.kind == "barrier" else LOOK_INDEX["steel"]
     side = LOOK_INDEX["concrete"] if style.kind == "barrier" else LOOK_INDEX["steel"]
@@ -890,8 +1132,10 @@ def _support(
     style: StructureStyle,
     ground: _Ground,
     obstacles: _Obstacles,
+    road_clear: _Clear | None = None,
 ) -> tuple[list[Pier], int, list[StructureNote]]:
-    """Piers and abutments under one span."""
+    """Piers and abutments under one span. With ``road_clear``, no abutment where its wall
+    would stand in a driven surface (a road passing under the deck's end, PT-1)."""
     s_all = _stations(span.xy)
     length = float(s_all[-1])
     piers: list[Pier] = []
@@ -987,6 +1231,7 @@ def _support(
         p, t, n, cols = bent_points(s)
         top = soffit(s)
         cap_bottom = top - style.cap_depth_m
+        b.part = PARTS.index("pier")
         _box(b, p, t, style.cap_width_m / 2, half_w - 0.2, cap_bottom, top, concrete, bottom=True)
         radius = style.column_m / 2
         if len(cols) == 1:
@@ -1017,6 +1262,20 @@ def _support(
         g = ground.at(pts[:, 0], pts[:, 1])
         if top - float(g.min()) < style.abutment_min_m:
             continue
+        if road_clear is not None:
+            wall_at = np.concatenate(
+                [pts + t * d for d in (-style.abutment_m / 2, 0.0, style.abutment_m / 2)]
+            )
+            k = wall_at.shape[0]
+            if railclear.inside(
+                road_clear.sampler,
+                wall_at[:, 0],
+                wall_at[:, 1],
+                np.full(k, top - railclear.RISE_M),
+                np.full(k, float(g.min()) - 0.5),
+            ).any():
+                continue
+        b.part = PARTS.index("abutment")
         _box(b, p, t, style.abutment_m / 2, half_w, float(g.min()) - 0.5, top + 0.02, concrete)
         abut += 1
     return piers, abut, notes
@@ -1184,11 +1443,14 @@ def _guardrails(
     surface: SurfaceSampler,
     ground_road: SurfaceSampler | None = None,
     openings: Sequence[F64] = (),
+    clear: _Clear | None = None,
 ) -> tuple[float, dict[str, float]]:
     """Guardrails along the outer edges of the ground road. ``deck_ends``: (point,
     direction away from the deck, height, half width) per deck end. ``openings``: paved
     rings that meet the road and are not road surface (forecourt pads and driveways):
-    mouths like a side road (docs/spikes/47)."""
+    mouths like a side road (docs/spikes/47). With ``clear``, a run is cut where the
+    rail would stand in or too near a driven surface (``_clear_parts``), approach rails
+    too; a piece left shorter than ``CUT_MIN_M`` is dropped."""
     segs = meshes.road_outline
     if segs.shape[0] == 0:
         return 0.0, {}
@@ -1292,9 +1554,31 @@ def _guardrails(
             if run_len >= style.min_run_m or (kinds == 1).any():
                 pts = np.concatenate([segs[run, 0], segs[run[-1:], 1]])
                 off = offsets(pts, False)
-                total += _rail(b, pts, off, style, look)
-                for r_, v in label.items():
-                    by_rule[v] += float(seg_len[k:j][kinds == r_].sum())
+                pieces = None
+                if clear is not None:
+                    pieces = _clear_pieces(
+                        pts,
+                        off,
+                        False,
+                        (style.offset_m,),
+                        style.guardrail_height_m,
+                        style.guardrail_below_m,
+                        clear,
+                    )
+                if pieces is None:
+                    total += _rail(b, pts, off, style, look)
+                    for r_, v in label.items():
+                        by_rule[v] += float(seg_len[k:j][kinds == r_].sum())
+                else:
+                    for piece in pieces:
+                        p_len = [float(seg_len[k + si]) * (t1 - t0) for si, t0, t1 in piece]
+                        if sum(p_len) < CUT_MIN_M:
+                            continue
+                        r_pts, r_off = _run_line(pts, off, piece)
+                        total += _rail(b, r_pts, r_off, style, look)
+                        for (si, _, _), part_len in zip(piece, p_len, strict=True):
+                            if int(kinds[si]) in label:
+                                by_rule[label[int(kinds[si])]] += part_len
             k = j
     return total, {k: round(v, 1) for k, v in by_rule.items()}
 
@@ -1427,7 +1711,9 @@ class RailBridge:
     width_m: float
 
 
-def _rail_deck(b: _Builder, bridge: RailBridge, style: StructureStyle) -> float:
+def _rail_deck(
+    b: _Builder, bridge: RailBridge, style: StructureStyle, clear: _Clear | None = None
+) -> float:
     pts = np.asarray(bridge.points, dtype=np.float64)
     if pts.shape[0] < 2:
         return 0.0
@@ -1480,8 +1766,8 @@ def _rail_deck(b: _Builder, bridge: RailBridge, style: StructureStyle) -> float:
     # steel parapets on both edges (the deck on their left)
     right = pts + np.column_stack([off * half, np.zeros(pts.shape[0])]) - zv * top_off
     left = pts - np.column_stack([off * half, np.zeros(pts.shape[0])]) - zv * top_off
-    _parapet(b, right, offsets(right, False), par, depth=0.0, closed=False)
-    _parapet(b, left[::-1], offsets(left[::-1], False), par, depth=0.0, closed=False)
+    _parapet(b, right, offsets(right, False), par, depth=0.0, closed=False, clear=clear)
+    _parapet(b, left[::-1], offsets(left[::-1], False), par, depth=0.0, closed=False, clear=clear)
     return float(s[-1])
 
 
@@ -1527,6 +1813,7 @@ def _walkways(
     spans: Sequence[Span],
     style: StructureStyle,
     ground: _Ground,
+    clear: _Clear | None = None,
 ) -> tuple[int, int]:
     """Footway and cycleway bridges: (drawn, left out as crossings on a deck). A
     footway that touches a road deck's surface with no run off it ``FOOT_MIN_RUN_M``
@@ -1575,12 +1862,22 @@ def _walkways(
             top = dz[k_a]
             p_in = np.column_stack([dxy[k_a] + u * dhalf[k_a][:, None], top])
             p_out = np.column_stack([xy_a + u * half_w, top])
+            b.part = PARTS.index("walkway")
             _slab(b, p_in, p_out, WALK_DEPTH_M)
+            b.part = PARTS.index("railing")
             # The railing on the outer edge, with the walkway on its left.
             seg = np.append(p_out[-1, :2] - p_out[0, :2], 0.0)
             side = float(np.cross(seg, np.append(u.mean(axis=0), 0.0))[2])
             line = p_out if side < 0 else p_out[::-1]
-            _parapet(b, line, offsets(line, False), railing, depth=WALK_DEPTH_M, closed=False)
+            _parapet(
+                b,
+                line,
+                offsets(line, False),
+                railing,
+                depth=WALK_DEPTH_M,
+                closed=False,
+                clear=clear,
+            )
             built += 1
             continue
         g = ground.at(xy[:, 0], xy[:, 1])
@@ -1589,10 +1886,20 @@ def _walkways(
         line = np.column_stack([xy, top])
         off = np.column_stack([offsets(line, False) * half_w, np.zeros(line.shape[0])])
         right, left = line + off, line - off
+        b.part = PARTS.index("walkway")
         _slab(b, left, right, WALK_DEPTH_M)
-        _parapet(b, right, offsets(right, False), railing, depth=WALK_DEPTH_M, closed=False)
+        b.part = PARTS.index("railing")
         rev = left[::-1]
-        _parapet(b, rev, offsets(rev, False), railing, depth=WALK_DEPTH_M, closed=False)
+        for line in (right, rev):
+            _parapet(
+                b,
+                line,
+                offsets(line, False),
+                railing,
+                depth=WALK_DEPTH_M,
+                closed=False,
+                clear=clear,
+            )
         built += 1
     return built, crossings
 
@@ -1650,6 +1957,30 @@ def _lamps(
     return out
 
 
+def _clear_lamps(
+    lamps: Sequence[Lamp], spans: Sequence[Span], style: StructureStyle, clear: _Clear
+) -> list[Lamp]:
+    """The lamps whose foot (on the parapet's line) keeps the rule as the parapet does:
+    where the parapet was left out for a road, its lamp goes too."""
+    group = {sp.id: sp.group for sp in spans}
+    xy = np.array([[lp.x, lp.y] for lp in lamps])
+    rad = np.radians([lp.heading_deg for lp in lamps])
+    inward = -np.column_stack([np.cos(rad), np.sin(rad)])
+    h = np.array([style.parapet(group.get(lp.bridge, "default")).height_m for lp in lamps])
+    z = np.array([lp.z for lp in lamps])
+    bad = railclear.blocked(
+        clear.sampler,
+        xy,
+        z,
+        z - h - DECK_DEPTH_M,
+        inward,
+        clear_m=clear.clear_m,
+        ground=clear.ground,
+        base=z - h,
+    )
+    return [lp for lp, b_ in zip(lamps, bad, strict=True) if not b_]
+
+
 # --------------------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------------------
@@ -1685,8 +2016,12 @@ def build_structures(
     spec = GridSpec(grade.spacing, grade.origin[0], grade.origin[1], h.shape[0], h.shape[1])
     ground = _Ground(h, spec)
     half_map = min(abs(extent[0]), abs(extent[1]))
+    # Nothing along a road edge stands in or too near a driven surface (PT-1).
+    driven = _road_sampler(meshes)
+    clear = _Clear(driven, style.road_clear_m, ground.at) if style.road_clear_m > 0 else None
 
     # Parapets on the outer deck edges.
+    b.part = PARTS.index("parapet")
     parapet_m = 0.0
     segs = meshes.deck_outline
     names = meshes.look_names
@@ -1700,7 +2035,7 @@ def build_structures(
             group = names[k].split("_", 1)[0] if k < len(names) else "default"
             par = style.parapet(group)
             parapet_m += _parapet(
-                b, pts, offsets(pts, closed), par, depth=DECK_DEPTH_M, closed=closed
+                b, pts, offsets(pts, closed), par, depth=DECK_DEPTH_M, closed=closed, clear=clear
             )
 
     # Piers and abutments under road decks and rail decks.
@@ -1741,20 +2076,23 @@ def build_structures(
                 items.append((f"rail:{bed_id}", arr[:, :2], arr[:, 2], bed_w / 2 + 1.0))
         obstacles = _Obstacles.build(items)
         for span in sorted(spans, key=lambda sp: sp.id):
-            p_, a_, n_ = _support(b, span, style, ground, obstacles)
+            p_, a_, n_ = _support(b, span, style, ground, obstacles, clear)
             piers += p_
             abutments += a_
             notes += n_
 
     lamps = _lamps(graph, spans, style, right_hand)
+    if clear is not None and lamps:
+        lamps = _clear_lamps(lamps, spans, style, clear)
 
     # Footway bridges: sidewalks along road decks, small footbridges.
-    walkways, deck_crossings = _walkways(b, graph, spans, style, ground)
+    walkways, deck_crossings = _walkways(b, graph, spans, style, ground, clear)
 
     # Rail decks.
     rail_decks = 0
     for rb in sorted(rail_bridges, key=lambda r: r.id):
-        if _rail_deck(b, rb, style) > 0:
+        b.part = PARTS.index("rail_deck")
+        if _rail_deck(b, rb, style, clear) > 0:
             rail_decks += 1
 
     # Guardrails.
@@ -1774,6 +2112,7 @@ def build_structures(
                 if nd < 1e-9:
                     continue
                 ends.append((p, dirn / nd, float(span.z_top[k]), span.width_m / 2))
+        b.part = PARTS.index("guardrail")
         guard_m, by_rule = _guardrails(
             b,
             meshes,
@@ -1783,11 +2122,13 @@ def build_structures(
             style,
             ends,
             extent,
-            _road_sampler(meshes),
+            driven,
             _road_sampler(meshes, decks=False),
             openings,
+            clear,
         )
 
+    b.part = PARTS.index("portal")
     _portal_walls(b, rail_portals, ground)
 
     tiles, coll = b.finish()
@@ -1807,6 +2148,7 @@ def build_structures(
         lamps=tuple(lamps),
         lamp_model=style.lamp_model,
         notes=tuple(notes),
+        face_parts=b.face_parts(),
     )
 
 

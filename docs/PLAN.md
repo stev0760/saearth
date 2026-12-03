@@ -694,10 +694,13 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
 - [ ] PT-7 a safe house garage inside another house (owner, 2026-12-02, a playthrough
       of Rural Test on 0.7.10 on another computer, so not this build of the map; "so far
       no real major issues besides the safe house garage spawned inside another house").
-      Not looked at: the map is not on this machine. The built garage tests its ground
-      against the buildings (`house_garages._ground_free`), so the likelier causes, not
-      checked, are a small house taken for the house's outbuilding (the 36 to 90 m2
-      rule, `OUTBUILDING_M2`) or the open pad. Goes with the forced-garage issue above.
+      He then said which: "It's definitely a generated garage. It has the slope leading
+      up to it since it's on a hill. But it generated halfway inside the house next
+      door and is unusable." So it is a built garage (`house_garages.built_garage`, with
+      its driveway up the hill), and its ground check against the buildings
+      (`_ground_free`, `BUILT_CLEAR_M` round it) let it through, or the garage or its
+      ground was moved after the check. Not looked at: the map is not on this machine.
+      Goes with the forced-garage issue above.
 - The starter house always gets a garage, forced in where none fits (recorded above
   under the known issues of 2026-11-29).
 - Seen in the report data, not raised by the owner and not checked on screen: zone

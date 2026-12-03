@@ -68,6 +68,7 @@ KIND_TITLES = {
     "building_replaced": "Buildings drawn as a stock model",
     "garage_open_pad": "Safe house garages on an open pad",
     "garage_door_step": "Garages a car cannot drive into",
+    "spot_in_solid": "Parked cars, respawn points or places inside something solid",
     "named_area_dropped": "Place names left out of the zones",
     "parked_site_emptied": "Car parks left empty",
     "pickup_not_written": "Pickups and collectibles left out",
@@ -113,6 +114,11 @@ KIND_EXPLAIN = {
         "The garage's floor stands above or below the ground in front of its door by more "
         "than a car drives over, so you cannot drive in. Moving the spot or choosing "
         "another one fixes it at the next build."
+    ),
+    "spot_in_solid": (
+        "A parked car, a respawn point or a teleport place stands inside or against a "
+        "building, garage, stair or wall, and the build found no clear ground near it: "
+        "the player could be stuck there."
     ),
     "road_grade_capped": (
         "Shaping the ground for a road would have cut or filled more than the limit, so a "

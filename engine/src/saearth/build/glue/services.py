@@ -42,10 +42,11 @@ def picks(map_entry, services=None):
     return tuple(out), f"{len(out)} service picks from {map_entry.map_id}"
 
 
-def restart_plan(map_entry, buildings, road_graph, ground, start_ground):
-    """(plan, note) with the build's footprints and roads."""
+def restart_plan(map_entry, buildings, road_graph, ground, start_ground, solids=None):
+    """(plan, note) with the build's footprints and roads; ``solids`` (a
+    ``clearance.SolidIndex``): the drawn solid things the points keep clear of."""
     found, note = picks(map_entry, {HOSPITAL_SERVICE, POLICE_SERVICE})
-    plan = plan_restarts(found, buildings or (), road_graph, ground, start_ground)
+    plan = plan_restarts(found, buildings or (), road_graph, ground, start_ground, solids=solids)
     parts = [note]
     for kind, sites in (("hospital", plan.hospitals), ("police", plan.police)):
         parts.append(
@@ -285,15 +286,29 @@ def write_shop_ipl(doors, garages, path):
 
 
 def shop_places(doors, garages) -> list[str]:
-    """Teleport places in front of each door and garage, facing it."""
+    """Teleport places in front of each door and garage, facing it. A garage's place is
+    its apron: ``clearance.APRON_M`` out from the middle of its door, facing the door
+    (the middle of the door itself is under the door's header, and the plugin puts a
+    ``ground`` place on the first thing drawn there: the roof)."""
+    from saearth.generate import clearance
+
     lines = []
     for k, d in enumerate(doors):
         face = (d.heading_deg + 180) % 360
         lines.append(f"{d.service}_{k} {d.exit_x:.1f} {d.exit_y:.1f} ground {face:.0f}")
     for k, g in enumerate(garages):
-        x = (g.corner[0] + g.front[0]) / 2
-        y = (g.corner[1] + g.front[1]) / 2
-        lines.append(f"{g.service}_{k} {x:.1f} {y:.1f} ground")
+        box = clearance.garage_solid(
+            "garage", g.name, clearance.box_corners(g.corner, g.front, g.back)
+        )
+        out = clearance.apron(box)
+        if out is None:
+            x = (g.corner[0] + g.front[0]) / 2
+            y = (g.corner[1] + g.front[1]) / 2
+            lines.append(f"{g.service}_{k} {x:.1f} {y:.1f} ground")
+            continue
+        x, y, ux, uy = out
+        face = math.degrees(math.atan2(ux, -uy)) % 360.0  # towards the door (-u)
+        lines.append(f"{g.service}_{k} {x:.1f} {y:.1f} ground {face:.0f}")
     return lines
 
 

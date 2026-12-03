@@ -1300,7 +1300,7 @@ def _world(
             prop_features,
             prop_plan,
             road_graph,
-            building_set,
+            _with_built_garages(building_set, built),
             water_bodies,
             extra_obstacles=(railway.obstacles(rail_build) if rail_build is not None else [])
             + services.spray_obstacles(spray_placed)
@@ -2714,6 +2714,7 @@ def _finish(  # type: ignore[no-untyped-def]
     fuel_note=None,
     fuel_findings=None,
     garage_pre=None,
+    pier_plan=None,
     graded=None,
     graph_before_clean=None,
     heights=None,
@@ -3280,6 +3281,38 @@ def _finish(  # type: ignore[no-untyped-def]
         top = float(ride[1].top(np.array([x]), np.array([y]))[0]) - datum
         return max(g, top - (graded.lift_m or 0.0)) if np.isfinite(top) else g
 
+    # Drawn solid things (footprints, garages, stairs, walls, pier decks): parked
+    # vehicles, restart points and teleport places keep clear of them (owner's play
+    # test of Cork, reports 175, 180, 181).
+    from saearth.build.glue import clearglue
+    from saearth.generate import clearance as gclear
+
+    solids = clearglue.solid_index(
+        built,
+        skipped=[bid for bid, _ in (building_meshes.skipped if building_meshes else ())],
+        spray_placed=spray_placed or (),
+        garage_pre=garage_pre,
+        bay_garages=bay_garages,
+        scape=scape,
+        kit_plan=kit_plan,
+        pier_plan=pier_plan,
+        ground=clearglue.terrain_ground(real, SPACING, core_origin, coords.CORE_HALF_M),
+    )
+    clear_changed: dict[str, list[str]] = {}
+    car_sizes: dict[int, Any] = {}
+    car_labels: list[str] = []
+    if script_generators:
+        parked_ids = [g.id for g in parking_plan.generators] if parking_plan is not None else []
+        car_labels = [
+            parked_ids[k] if k < len(parked_ids) else f"hidden_vehicle_{k - len(parked_ids)}"
+            for k in range(len(script_generators))
+        ]
+        car_sizes = clearglue.vehicle_sizes(install, [g.model_id for g in script_generators])
+        script_generators, car_labels, cars_dropped = clearglue.keep_cars_clear(
+            script_generators, car_labels, solids, car_sizes
+        )
+        clear_changed["vehicle"] = [f"dropped {c.line()}" for c in cars_dropped]
+
     # The new-game start: outside the starter house, else beside a road near the centre,
     # never inside a footprint, water or a keep-out (docs/spikes/54, fault 4).
     from saearth.generate.start_point import choose_start
@@ -3307,8 +3340,14 @@ def _finish(  # type: ignore[no-untyped-def]
     restart_note = "restarts: the player start (--no-service-restarts)"
     if opts.service_restarts:
         restarts, restart_note = services.restart_plan(
-            map_entry, built, road_graph, standing_ground, (start[0], start[1], start_pick.z)
+            map_entry,
+            built,
+            road_graph,
+            standing_ground,
+            (start[0], start[1], start_pick.z),
+            solids=solids,
         )
+        clear_changed["restart"] = [n for n in restarts.notes if "drawn solid" in n]
     stock_tables = None
     script_shops = None
     houses_on = house_plan is not None and bool(house_plan.houses)
@@ -3473,6 +3512,21 @@ def _finish(  # type: ignore[no-untyped-def]
     if rail_build is not None and rail_build.plan.route is not None:
         places += railway.places(rail_build, graded)
     places += edge_place_lines
+    # No teleport place inside a drawn solid: the plugin puts a "ground" place on the
+    # first thing drawn there (a roof); the owner's pinned places stay as he set them.
+    pinned_names = [ln.split()[0] for ln in pinned_place_lines(recipe.settings, map_edits) if ln]
+    places, place_moves = clearglue.keep_places_clear(places, solids, skip=pinned_names)
+    clear_changed["place"] = place_moves
+    clear_spots = [
+        *(
+            clearglue.car_spot(g, lb, car_sizes)
+            for g, lb in zip(script_generators or (), car_labels, strict=True)
+        ),
+        *clearglue.restart_spots(restarts),
+        *clearglue.place_spots(places, skip=pinned_names),
+    ]
+    clear_left = gclear.audit(clear_spots, solids)
+    log.note(clearglue.write_report(out, solids, clear_spots, clear_left, clear_changed))
     (out / PLACES_FILE).write_text("\n".join(places) + "\n", encoding="ascii", newline="\n")
 
     progress.stage("findings")
@@ -3570,6 +3624,7 @@ def _finish(  # type: ignore[no-untyped-def]
             tuple(railway.findings(rail_build, building_set) if rail_build is not None else ())
             + pickup_findings
             + tuple(analysis.detect_open_pads(house_plan))
+            + tuple(clearglue.findings(clear_left))
             + tuple(
                 analysis.detect_door_steps(
                     services.door_step_items(real, spray_placed or (), SPACING, core_origin)
@@ -3729,6 +3784,20 @@ def _write_item_report(path: Path, placements: Any) -> None:
         for p in sorted(placements, key=lambda q: q.id)
     ]
     path.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def _with_built_garages(building_set: Any, built: Any) -> Any:
+    """The building set the parking stage keeps clear of, with the garages the build
+    adds to the footprints (safe houses' garages built onto or beside a house, service
+    bays built onto a business): a parked car never stands inside one (owner's play
+    test of Cork, reports 180, 181: a car half inside a Pay 'n' Spray bay)."""
+    if building_set is None or not built:
+        return building_set
+    have = {b.id for b in building_set.buildings}
+    extra = tuple(b for b in built if b.id not in have and b.type_class == "garage")
+    if not extra:
+        return building_set
+    return dataclasses.replace(building_set, buildings=(*building_set.buildings, *extra))
 
 
 def publish_reports(out: Path, entry: MapEntry | None) -> None:

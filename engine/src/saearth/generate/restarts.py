@@ -16,6 +16,15 @@ picks into those points, on the map the build actually builds:
   player is not put inside the (solid) building, but stays ``KERB_M`` short of the
   carriageway and outside every other footprint (attached rows). Height: the ground
   there (the game adds 1 m when it puts the player down).
+- Drawn solids (``saearth.generate.clearance``, given as ``solids``): the point keeps
+  ``clearance.POINT_CLEAR_M`` from every solid a restart point keeps clear of (the
+  building, its door stair and handrails, a garage, a wall), so the player comes back
+  on clear ground and can walk away (owner's play test of Cork, report 175: the
+  player came back inside the front steps of a police station). Where the stepped-out
+  point is not clear, it moves further out along the door heading (past the foot of
+  the door's stair) as far as the kerb allows, else to the nearest clear point within
+  ``SOLID_REACH_M`` that is ``KERB_M`` off the carriageway; the heading stays the
+  door's.
 - Heading: the door heading (the way the player looks stepping out, towards the
   street). The game turns it into the player's heading in degrees, 0 north,
   counter-clockwise (gta-reversed ``CGameLogic::RestorePlayerStuffDuringResurrection``),
@@ -42,6 +51,7 @@ import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from saearth.generate import clearance
 from saearth.generate.building_class import Front, road_fronts
 from saearth.generate.buildings import roof_only
 from saearth.generate.poi_doors import (
@@ -101,6 +111,8 @@ CENTRAL_MIN_AREA_M2 = 100.0
 shed or a garage is no landmark to wake up at)."""
 CENTRAL_REACH_M = 1500.0
 """Own choice: how far from the player start the central building may be."""
+SOLID_REACH_M = 25.0
+"""Own choice: how far a restart point may move to stand clear of drawn solids."""
 _ATTACH_M = 3.0
 """A place within this distance of a footprint belongs to it (own choice)."""
 _CLEAR_M = 0.4
@@ -321,6 +333,41 @@ class DoorFinder:
                 return x, y, d + base
         return door.x, door.y, base
 
+    def off_carriageway(self, x: float, y: float) -> bool:
+        """True when the point stands at least ``KERB_M`` off the nearest carriageway."""
+        near = self.streets.nearest(x, y, 30.0)
+        return near is None or near[3] >= near[0].width_m / 2.0 + KERB_M
+
+    def clear_of(
+        self, found: FoundDoor, x: float, y: float, solids: clearance.SolidIndex
+    ) -> tuple[float, float, str | None]:
+        """(x, y, how): the point moved clear of the drawn ``solids`` (module docstring),
+        how it moved (``out``, ``near``) or None when it was clear; the point unchanged
+        and ``blocked`` when no clear point is within reach."""
+        kind = clearance.RESTART
+        margin = clearance.margin_for(kind)
+        kinds = clearance.SOLIDS_FOR[kind]
+        if solids.clear(x, y, margin, kinds):
+            return x, y, None
+        door = found.door
+        ux, uy = _unit(door.heading_deg)
+        # Further out along the door heading: past the foot of the door's own stair.
+        d0 = (x - door.x) * ux + (y - door.y) * uy
+        d = d0 + 0.25
+        while d <= d0 + SOLID_REACH_M:
+            px, py = round(door.x + ux * d, 1), round(door.y + uy * d, 1)
+            if not self.off_carriageway(px, py):
+                break
+            if solids.clear(px, py, margin, kinds):
+                return px, py, "out"
+            d += 0.25
+        spot = clearance.clear_spot(
+            solids, x, y, kind, reach_m=SOLID_REACH_M, toward=(ux, uy), ok=self.off_carriageway
+        )
+        if spot is None:
+            return x, y, "blocked"
+        return spot[0], spot[1], "near"
+
 
 def plan_restarts(
     picks: Sequence[Pick],
@@ -330,11 +377,13 @@ def plan_restarts(
     start: tuple[float, float, float],
     *,
     limit: int = MAX_RESTART_POINTS,
+    solids: clearance.SolidIndex | None = None,
 ) -> RestartPlan:
     """Hospital and police restart points for the picks of those two services (other
     picks are ignored), on the build's own footprints and roads. Each kind falls back
     to the player start (heading 0) when none of its picks gives a point; ``start`` is
-    a point on the ground."""
+    a point on the ground. With ``solids`` every point stands clear of the drawn solid
+    things (module docstring)."""
     if not 1 <= limit <= 10:
         raise ValueError("the game holds 1 to 10 restart points of each kind")
     finder = DoorFinder(buildings, roads)
@@ -361,6 +410,10 @@ def plan_restarts(
             if found is None:
                 continue
             x, y, _ = finder.step_out(found, STEP_OUT_M)
+            if solids is not None:
+                x, y, moved = finder.clear_of(found, x, y, solids)
+                if moved is not None:
+                    notes.append(_moved_note(kind, p.id, moved))
             sites.append(
                 RestartSite(
                     kind,
@@ -379,6 +432,10 @@ def plan_restarts(
             found = finder.central(sx, sy)
             if found is not None:
                 x, y, _ = finder.step_out(found, STEP_OUT_M)
+                if solids is not None:
+                    x, y, moved = finder.clear_of(found, x, y, solids)
+                    if moved is not None:
+                        notes.append(_moved_note(kind, "central", moved))
                 sites.append(
                     RestartSite(
                         kind,
@@ -401,3 +458,13 @@ def plan_restarts(
                 notes.append(f"{kind}: no usable pick, the player start is the restart point")
         out[kind] = tuple(sites)
     return RestartPlan(out[HOSPITAL_SERVICE], out[POLICE_SERVICE], tuple(notes))
+
+
+def _moved_note(kind: str, pick_id: str, how: str) -> str:
+    if how == "blocked":
+        return (
+            f"{kind} pick {pick_id}: no clear ground within {SOLID_REACH_M:.0f} m of its "
+            "door, the point stays by a drawn solid"
+        )
+    where = "further out from its door" if how == "out" else "to the nearest clear ground"
+    return f"{kind} pick {pick_id}: the point was by a drawn solid (a stair, a wall), moved {where}"

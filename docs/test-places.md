@@ -55,7 +55,7 @@ otherwise.
 | Lunenburg, NS | 44.377, -64.309 | Dfb | Canada | a harbor of painted wooden houses; the open-sea edge (built and seen in game 2026-12-01, spike 81: the sea, piers) | |
 | Hilo, HI | 19.707, -155.090 | Af | tropical wet (biome only) | the tropical biome on well-mapped data | |
 | Longyearbyen, Svalbard | 78.223, 15.647 | ET | tundra | no trees, permafrost, a very small town | |
-| Nafplio, Greece | 37.567, 22.802 | Csa | Mediterranean Europe | Greek script, a coast, an old town | Ronda, Spain (36.742, -5.166): a gorge and its bridge |
+| Nafplio, Greece | 37.567, 22.802 | Csa | Mediterranean Europe | Greek script, a coast, an old town (built and seen in game 2026-12-03: mediterranean biome, default buildings) | Ronda, Spain (36.742, -5.166): a gorge and its bridge |
 | Antigua Guatemala | 14.557, -90.733 | Cwb | Mexico, Central America, Caribbean | a colonial grid under volcanoes | |
 | Salento, Colombia | 4.637, -75.570 | Cfb | Andean South America | mountain coffee country | Cusco, Peru (-13.532, -71.968): 3,400 m, the altitude test |
 | Ouro Preto, Brazil | -20.385, -43.503 | Cwb | Southern Cone and Brazil | steep colonial streets, Portuguese names | |
@@ -63,7 +63,7 @@ otherwise.
 | Nizwa, Oman | 22.933, 57.533 | BWh | Arabian Peninsula and the Levant | a desert oasis, a fort, date palms, flat roofs | |
 | Mardin, Turkey | 37.313, 40.735 | Csa | Turkey and Iran | a stone town stacked on a hillside | Khiva, Uzbekistan (41.378, 60.364, BWk): Central Asia |
 | Saint-Louis, Senegal | 16.030, -16.490 | BWh | West and central Africa | an island town, a long bridge, French names | |
-| Graaff-Reinet, South Africa | -32.252, 24.531 | BSk | Southern Africa | a Karoo town; the first left-hand map after Cork | |
+| Graaff-Reinet, South Africa | -32.252, 24.531 | BSk | Southern Africa | a Karoo town; the first left-hand map after Cork (2026-12-03: too dense for left-hand path files, one area 1,358 navi nodes of 1,024; built on the right and seen in game) | |
 | Darjeeling, India | 27.036, 88.263 | Cwb | South Asia | very steep hills, a railway in the street, Devanagari | Pushkar, India (26.490, 74.551, BSh): a lake town in dry country |
 | Takayama, Japan | 36.146, 137.252 | Dfa | Japan | a mountain old town, rural valleys, rice fields | |
 | Yangshuo, China | 24.778, 110.496 | Cfa | China | rural karst hills, a river, rice paddies, village houses | |

@@ -862,6 +862,16 @@ Log (newest last):
   buildings, yellow center lines, ranch rail fences along the roads. The beige haze
   shows in the northern aerial view. It is the clearest case yet for the Mediterranean
   Europe locale row (BL-15).
+- 2026-12-03: Graaff-Reinet built on the right from the merge (19 min): arid (BSk),
+  country ZA (ZA-EC), default locale, the desert town preset, 1,585 buildings (267
+  dropped), 30 districts. The whole map is named "Robert Sobukwe Town": that is the
+  only town node in the downloaded data (the town's new official name, as far as known;
+  the tool follows the data). Seen in game (`local/shots/stage-graaff/`, sheet
+  `local/shots/stage-graaff-sheet.jpg`; game state 9, no fault): a desert town in a
+  Karoo valley, flat-roofed adobe-style buildings, sandy ground, bare mountains, trees
+  along the river; some districts take ward names ("Camdeboo Ward 4"). Both staged maps
+  are in `local/spikes/stage1203/library`, built at generator 29; the smoke copy's
+  active map is Graaff-Reinet.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

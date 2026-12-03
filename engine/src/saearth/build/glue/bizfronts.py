@@ -12,6 +12,10 @@ from pathlib import Path
 import numpy as np
 
 AWNING_TEXTURE = "svc_awning"
+LOW_DOOR_M = 1.5
+"""A front door drawn this far or more under its building's floor was moved down its
+wall to the ground (a building on a slope). The board and awning of a business then
+hang over that door, where the player walks in, not over the floor above it."""
 LABEL_PREFIX = "svcl_"
 SIGN_PREFIX = "svc_"
 
@@ -338,6 +342,13 @@ def front_parts(plan, roofed, meshes, fronts, looks):
         else:
             t = length / 2
         floor = st.floor_z
+        if (
+            d is not None
+            and floor - d.floor >= LOW_DOOR_M
+            and abs(float((np.array([d.x, d.y]) - a) @ normal)) < 0.6
+            and 0.0 <= float((np.array([d.x, d.y]) - a) @ along) <= length
+        ):
+            floor = float(d.floor)  # the door on this wall, moved down to the ground
         band_top = floor + gbuildings.ground_band_m(b)
         top = min(band_top, st.eave_z) - 0.2
         room = top - (floor + 2.6)

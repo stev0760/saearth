@@ -138,7 +138,24 @@ Seen in game on Lock Haven (a build from the frozen code of that hour, the smoke
 a paved driveway 22.5 m long beside the house from the street to its door, and stands
 in the house's cream siding colour with the game's garage door
 (`d_e7eeb4_outbuilding_in.png`); the five built garages are as before; a new game
-starts with no fault. Cork's garages: with the night's last build, below.
+starts with no fault.
+
+Seen in game on Cork (2026-12-03, the full build at generator 25,
+`local/shots/cork-garages-after/`): two houses have garages, both mapped ones. One is
+a garage against a brick house, in the house's brick and roof, with the game's garage
+door, a concrete apron and a paved driveway across the pavement to the street
+(`d_1c7247_tagged_in.png`); the other stands 24 m from its house in the house's
+blue-grey, with its driveway to the street (`d_2bb4d6_tagged_in.png`). The starter
+house has no garage: its only candidate is the back-yard shed, which no driveway
+reaches. The four hotels have none.
+
+That build also showed a gap, closed afterwards: the build chose garage footprints for
+every safe house pick, also for a hotel, whose suite has no garage. So the outbuilding
+beside one hotel was drawn as a garage with a shut door and a driveway
+(`shell_hotel_b.png`). Garage footprints are no longer chosen for hotels
+(`glue/houses.choose_garages`). One case stays: a pick that turns out to have no
+reachable door is not a house, but the garage footprint was chosen before its doors
+were drawn; on Cork one such outbuilding is drawn as a shut garage with a driveway.
 
 Also built: the driveways of house garages and service bays are keep-out edges for
 trees, bushes and street objects and obstacles for parked vehicles, as the forecourts'
@@ -206,7 +223,24 @@ copy (`local/shots/jinka-start2/`): the player stands on the stair and walks off
 every direction. So a low door stair holds the player up; it was the long, high police
 stair that swallowed him. The start is left where it is.
 
-Not seen in game yet.
+Seen in game on Cork (2026-12-03, the full build at generator 25,
+`local/shots/cork-pt56-after/`, the same test list as on 0.8.0):
+
+- PT-5: no parked vehicle within 25 m of the Shandon spray bay (on 0.8.0 one stood at
+  (120.0, 591.0), inside the bay).
+- PT-6: busted beside the police station, the player comes back at (-92.9, 230.6),
+  clear of the stair, and walks 7 m away on the first try (on 0.8.0: back at (-92.3,
+  228.7), report 175's spot, and no movement in 8 seconds).
+
+The full build's own count differs from the offline one above, because the stored
+world the audit read has no piers: the build dropped 34 vehicles, not 14 (456 car
+generators on 0.8.0, 422 now). Twenty-one of them were boats at piers. They were real
+clashes: the boat rule took the wet point nearest a pier's line, and that point is
+under the deck, which stands about a metre over the water. Dropping them would have
+emptied Cork's piers, so the boat rule changed instead: a moored boat keeps its whole
+hull 0.5 m clear of every drawn deck (`parking.DECK_CLEAR_M`), which is more than the
+last check asks, so boats lie beside their pier and none is dropped. Not yet seen in
+game.
 
 ## PT-1: rails, parapets and wall ends in the road
 

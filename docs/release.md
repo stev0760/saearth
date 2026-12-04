@@ -91,14 +91,18 @@ Proven since, on 2026-11-30: the GitHub workflow builds the release (v0.7.6 and
 v0.7.7, about 10 minutes each, plugin included). The v0.7.7 zip it attached was
 downloaded and started on the developer's computer with a test library and settings:
 the app starts its engine, shows the library and the map, and stops the engine when
-closed; its map tiles go out with the app's own User-Agent.
+closed; its map tiles go out with the app's own User-Agent. The workflow has built
+every tag since, to v0.8.1. The v0.8.0 and v0.8.1 releases are drafts on GitHub until
+the owner publishes them; on 2026-12-04 the newest published one was v0.7.10.
 
 Not proven:
 
-- A computer that has never had the developer tools. The build environment and the
-  test were the same machine; the test only removed the project's settings.
-- First-run Setup clicked through by a person in the packaged app (choosing the game
-  folder, making the game copy, the add-on downloads), then build, install and play.
+- First-run Setup from nothing (choosing the game folder, making the game copy, the
+  add-on downloads) clicked through by a person on a computer that never had the
+  developer tools. What is known: a tester ran 0.7.7 on another computer and made a
+  map, whose downloads failed (spike 78; fixed in 0.7.8, not retested there); the
+  owner built and played maps with the packaged app, on his own computer and on
+  another.
 
 ## Rough edges a player will meet
 

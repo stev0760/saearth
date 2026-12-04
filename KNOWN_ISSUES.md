@@ -28,9 +28,6 @@ Please do not attach game files or a built map. They contain material from the g
 - **A "Respect - Lost" help box can show at the start of a new game,** with or without
   gangs switched on. It goes away by itself after a few seconds and can cover the
   first opening box.
-- **Recruiting gang members has not been tried.** Clearing a story's first gang mission
-  gives the respect the game asks for before you can recruit; recruiting itself is
-  untested. Please report what you see.
 - **Missions are easy.** Defend missions end after few waves and race time limits are
   generous. Difficulty rises along a contact's chain but has not been tuned by play.
 - **"Mission failed" does not show when you die or are arrested** during a mission. The
@@ -87,11 +84,23 @@ Please do not attach game files or a built map. They contain material from the g
   or overlap at slightly different heights.
 - **Driving on the left is new.** On a map set to drive on the left, some cars cut
   across junctions where a divided road meets a one-way street.
+- **A map set to drive on the left can fail to build as too dense,** even a small
+  town: traffic on the left needs about twice the game's traffic path points. The
+  app then speaks of a fault in SAndbox Earth; the build log says why. Set the
+  driving side to right and build again.
 - **Regional looks are new and few.** Central Europe, the British Isles, the Nordic
   countries, the former Soviet countries and the US West Coast have their own building
-  styles; other places look like the north-eastern US. Cars, people, street furniture
-  and road signs are the game's own American mix everywhere. A map made before 0.8
-  needs its map data downloaded again to get its country's look.
+  styles, and dry places get a desert town; other places look like the north-eastern
+  US. Cars, people and street furniture are the game's own American mix everywhere;
+  road signs are a plain European set in those European regions and American
+  elsewhere. A map made before 0.8 needs its map data downloaded again to get its
+  country's look.
+- **Tropical, humid subtropical and tundra places get the temperate look:** the ground
+  and plants of the north-eastern US. There is no snow.
+- **The app marks the desert, boreal and Mediterranean biomes "not tested in game
+  yet".** Each has been seen in game.
+- **Flat cloud sheets can lie on high ground,** as on Mount Chiliad in the original
+  game. Towns and most roads stay clear.
 - **Norway and Finland have white center lines** like the rest of the Nordic countries,
   though theirs are yellow.
 - **An area whose names are in another script and whose map data was downloaded before

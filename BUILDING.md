@@ -65,7 +65,8 @@ folder, why it is laid out the way it is, and how a release is made on GitHub.
     python tools/dev.py check        lint, type check and tests of the engine (about 3 minutes)
     python tools/dev.py app check    type check of the app's screens
 
-Both must pass before a commit. The same checks run on GitHub for every push.
+Both must pass before a commit. The same checks run on GitHub for every push to main
+and every pull request.
 
 ## 5. Work on it without packaging
 
@@ -94,9 +95,10 @@ For development the game folder and the library are set in `local/dev.env`; see
 
 ## Linux
 
-The engine, the command line, the MCP server and the app in development mode run on
-Linux with the same commands. The runtime plugin, the packaged application and the game
-itself are Windows only.
+The engine, the command line and the MCP server run on Linux with the same commands
+(CI checks the engine and the app's type check there); the desktop app on Linux has
+not been tried. The runtime plugin, the packaged application and the game itself are
+Windows only.
 
 ## Rules that hold while you build
 

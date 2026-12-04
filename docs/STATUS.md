@@ -1,18 +1,17 @@
 # Project status
 
-**Start here (2026-11-30, version 0.7.8).** What is in work, in what order, and what is
-parked: `docs/PLAN.md`. To build from a fresh clone: `BUILDING.md`. How a release is
-made: `docs/release.md`. What is known to be wrong or missing, for users:
-`KNOWN_ISSUES.md`; what each version changed: `CHANGELOG.md`. This page is the record of
-what works and of every decision, oldest first below; the newest decisions are at the
-end. Write-ups of what was run and seen: `docs/spikes/` (69 to 76 cover 0.7.0: missions
-that cannot break, fast and durable builds, Overture downloads, the economy and betting,
-story structure, safe houses, fuel stations, power lines; 77 covers 0.7.2 to 0.7.6:
-garage doors, built garages and Pay 'n' Spray bays; 78 the certificate check of 0.7.8;
-79 a Pay 'n' Spray standing a metre above its forecourt, and the assistant connection's
-errors and answer sizes; 80 the game freezing near a fuel station whose canopy model was
-defined twice, fixed in generator 18, not yet released; 81 the sea, first stage, in
-generator 19, not yet released).
+**Start here (2026-12-04).** Released: 0.8.1 (generator 25), tagged and pushed on
+2026-12-03; its GitHub release is still a draft, so the newest download is 0.7.10.
+In `main`, not released and not pushed: generator 30 (the "State on" notes below,
+newest first). What is in work, in what order, and what is parked: `docs/PLAN.md`.
+To build from a fresh clone: `BUILDING.md`. How a release is made: `docs/release.md`.
+For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are: the
+tracker in `docs/research/biomes-and-locales.md`, written from
+`data/locales/coverage.txt`. What was run and seen: `docs/spikes/` (69 to 76 cover
+0.7.0; 77 0.7.2 to 0.7.6; 78 0.7.8; 79 0.7.9; 80 and 81 0.7.10; 82 to 86 0.8.0; 87 and
+88 0.8.1; 89 to 94 unreleased). Decisions up to 2026-11-28 are recorded below, oldest
+first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
+dated records of their day, not the current state.
 
 State on 2026-12-04: unreleased, generator 30 (`docs/spikes/94`). The beige haze seen
 on many maps was the game's own bottom clouds, flat sheets at 160 to 190 m that on the
@@ -21,6 +20,13 @@ as the stock map does (142.8 m over the median road; the build writes the height
 plugin moves the band), so towns stay clear and mountains reach into them. Seen in
 game on a rural map and Graaff-Reinet; Lock Haven's game files unchanged. Needs the
 new plugin and a rebuild.
+
+State on 2026-12-03, evening: unreleased, generator 29. Left-hand traffic by the
+plugin (BL-9b, `docs/spikes/93`): the recipe setting `lane_mirror` (not in the app)
+keeps the paths two-way and the plugin mirrors the lanes. Seen in game on Lock
+Haven, Graaff-Reinet and Cork; open: a jam at one Graaff-Reinet junction, lane 0
+off its side more often, turns by lane not measured. The owner's call: whether it
+replaces the split route.
 
 State on 2026-12-03, afternoon: unreleased, generator 29 (`PLAN.md`, "Biome and locale
 sessions"; `docs/spikes/89` to `92`). The map's biome and locale in the app (BL-3);
@@ -70,12 +76,7 @@ stdio against a copy of his map, not yet used by him. The
 release workflow (`.github/workflows/release.yml`) built v0.7.6 and v0.7.7; the v0.7.7
 zip it made was started by the assistant with a test library (app, engine, map view).
 
-Last updated: 2026-11-26 (spike 28, the town's frame time, collision face groups,
-crowns and stand-ins; before it spike 27, performance and distance; spike 26 and
-map assembly moved into the engine, see below). This is the page to read first. It says what works, what
-does not, and where the details are.
-
-## Where things stand
+## Where things stood on 2026-11-26 and 27
 
 **Build in the app (2026-11-26 afternoon).** Map assembly is in the engine
 (`saearth.build`); `tools/spikes/realterrain.py` is a thin wrapper over it and builds
@@ -85,12 +86,13 @@ Lock Haven built through the engine path equals the spike build byte for byte (a
 from the findings file's `source` line); details, the second place and what is still
 missing in `research/app-first-run.md`, last section.
 
-The project is in a viability study. The test case is Lock Haven, PA. The goal of the
-study is a finished recreation of that town that proves the tool works, then other
-places. Nothing has been announced or released.
+The project was then in a viability study, with Lock Haven, PA as the test case. It is
+now an early alpha: the repository is public on GitHub, with pre-releases since 0.7.x.
+Lock Haven is the first test place for every feature; the others are in
+`docs/test-places.md`.
 
-Lock Haven currently runs in the stock San Andreas 1.0 US executable, with no limit
-adjuster and no Sanny Builder, as:
+On 2026-11-26 Lock Haven ran in the stock San Andreas 1.0 US executable with the
+project's runtime plugin (which raises the game's pools) and no Sanny Builder, as:
 
 - real terrain for the 6 x 6 km core from Copernicus elevation data, with collision;
 - a scenic ring of real terrain out to 20 km;
@@ -184,7 +186,7 @@ adjuster and no Sanny Builder, as:
 All of it was built and checked through an unattended, muted test harness that starts
 the game, takes pictures and reports crashes.
 
-Installed in the work copy on 2026-11-26 (latest, spike 27, run `p27-final`): the full
+Installed in the work copy on 2026-11-26 (spike 27, run `p27-final`): the full
 build through the engine path (models by kind, textured stand-ins, draw distance by
 kind) and the plugin with the raised limits; start a new game. Before that (spike 26,
 run `m26-final`): the full
@@ -252,7 +254,8 @@ price by rule, icons, the stock wardrobe, a hide-out garage where the front yard
 one, a free starter house (Lock Haven: 12 houses, 6 with a garage, $15,000 to $67,000;
 a hand-chosen house is the starter). Saves go to a folder per map and
 build inside the work copy through the plugin; save points stay off by default until
-the game checks in the spike pass. Nothing of it has been run in the game yet.
+the game checks in the spike pass. Nothing of it had been run in the game yet (since
+proven in game: weather, safe houses, saving; see PLAN).
 
 **Road signs, street names and real business names (2026-11-27, `spikes/35`, offline
 only).** Sign posts from the map data and per-region rules (`data/presets/road-signs.txt`
@@ -260,7 +263,7 @@ and the preset's `roadsign` lines): stop and give way (13 mapped, the rest by a 
 rule on minor arms at major roads), one way and no entry, dead ends, railway advance
 warnings, pedestrian crossings, stock junction warnings, street name blades at named
 junctions, and motorway exit boards whose text the game draws with its own sign font
-(the 2d-effect mechanism, world coordinates, unproven in game). Lock Haven: 493 posts,
+(the 2d-effect mechanism, world coordinates; seen in game in spike 36). Lock Haven: 493 posts,
 165 street names, 3 exit boards, none in a keep-out. Generic businesses (barber, tattoo,
 gym, bar, car dealer) show their real name; every matched shop keeps a front and sign
 without a door (49 more); buildings behind their car park get a sign front, which fixes
@@ -268,7 +271,10 @@ the blank shopping centre (its pick building had no street front and blanked eve
 tenant's board). The driving side is the map's one setting (`driving_side`, PLAN BL-9e);
 the sign stage takes it from there, not from a preset.
 
-## What exists in the repo
+## What existed in the repo on 2026-11-26
+
+Not kept current; what is built now: the "State on" notes above, `docs/PLAN.md`
+and `CHANGELOG.md`.
 
 | Area | State |
 |---|---|
@@ -293,25 +299,19 @@ the sign stage takes it from there, not from a preset.
 
 ## Not built yet
 
-- Map assembly is in the engine now, but the glue it carries (`saearth.build.glue`,
-  `saearth.build.pipeline`) is untyped and still mixes computing and writing in places
-  (the tile loop, the radar, the tree IDEs, the findings); preflight checks are not
-  written. Maps are built 6 x 6 km only (a smaller box is refused by `check_build`).
-- A second regional building preset (only `ne-us-small-town` exists); stock
-  stand-ins beyond barns, small churches and fuel canopies; interiors behind doors.
-- Timecyc presets. Zone names cannot be edited yet: they are to be
-  hand-editable in the wizard later, keyed on the stable district ID
-  (`zone:osm:relation/...`); historic or nostalgic naming is a wizard job too.
+- The map assembly glue (`saearth.build.glue`, `pipeline`, `terrain`) is untyped (mypy
+  skips it) and still mixes computing and writing in places. Maps are built 6 x 6 km
+  only (`check_build` refuses a smaller box).
+- Timecyc and light per biome (PLAN BL-16). Zone names cannot be edited yet; they are
+  to be hand-editable, keyed on the stable district ID (`zone:osm:...`).
 - Population: stock GTA population behaviour is kept by default (stock population
   types per zone, stock popcycle, including the night-time street life); a calmer
   population would only ever be an optional setting.
-- Shops beyond the ones proven in `spikes/20` (barber and clothes purchases, casinos,
-  bars, minigames, schools, safe houses and save points), Pay 'n' Spray bays inside
-  generated buildings, missions, gang territory.
-- Editor, previews, suitability report.
-- The switch from Overpass to Overture and our own tag files (decision 0008); buildings
-  are done (`spikes/15`), roads, water and land use are not.
-- Linux has not been tried at all. CI has never run (nothing is pushed).
+- The casino; a "how well will this place play" report when picking an area.
+- Biomes and locales: what is built is in the tracker
+  (`docs/research/biomes-and-locales.md`), not restated here.
+- Linux: the engine's checks run on Linux in CI; the desktop app on Linux has not been
+  tried.
 
 ## Findings that changed the plan
 
@@ -337,146 +337,13 @@ Details and evidence are in the linked documents.
 
 ## Known problems
 
-- (2026-11-26) Fixed in `spikes/27`: a crowded old-town tile passed the game's 65,535
-  vertices per model (Cochem). Models are now split by kind and by sub-tile; Cochem
-  builds and runs. What is broken there (roads too wide for the old town, rail beds cut
-  into the hill, natural banks along the built waterfront) is in `spikes/27`. A scenic
-  ring that crosses a Copernicus latitude band edge (50, 60, 70, 80 degrees) works (the
-  DEM mosaic resamples; `generate.heightgrid`).
-- (2026-11-26, `spikes/27`) The town frame rate (76 to 82 fps in the town sweep against
-  113 to 130 elsewhere) is draw calls: about 700 materials in the town working set,
-  mostly facade and roof textures. Fewer triangles did not help. A facade atlas is the
-  likely fix; not started.
+For users: `KNOWN_ISSUES.md`. Open faults from play tests: `docs/PLAN.md` ("Parked" and
+the play-test queues). Engine notes still true:
 
 - A long-range stand-in on the north-west corner tile crashes the game; cause unknown.
-  The build leaves that one out. (`spikes/03`)
-- Fixed cameras above about 600 m photograph only sky. Unexplained.
-- Thin bright slivers show at some tile seams.
-- Two main roads (High Street, Hogan Boulevard) cross water as causeways because the
-  map data lacks a bridge tag; 45 buildings overlap a carriageway (43 at mapped
-  widths). Both are now on the "needs a look" list (`findings.json`, 189 entries for
-  Lock Haven, `saearth findings list` and the MCP tools), each with fixes that are
-  override-log edits; nothing is fixed automatically. (`spikes/14`)
-- Widening roads to the game's lanes makes close carriageways overlap (unconnected
-  pairs 195 to 533, crossings included); split one-way pairs a few metres apart need
-  a rule. (`spikes/10`)
-- Traffic lights: a light now tries the other kerb, further back and the far side
-  before giving up, and an approach without a light is left unlit in the path files
-  too: 61 lights for 61 lit approaches (4 approaches unlit). The shot list is split
-  into groups (`--shots`) and the harness timeout follows from it. (`spikes/12`)
-- The game has no stop-sign model. (`spikes/07-props.md`)
-- Woods are filled with stand trees within 300 m of the camera (`spikes/24`); beyond,
-  the long-range crowns are still stylised blobs and end with the tile stand-ins at
-  1500 m (`spikes/09`, `spikes/16`). The map folder grew from 185 to 678 MB with the
-  stands at 6 m.
-- Cars queue at red lights about 15 m back from the junction centre: the stop node
-  sits 16 m out (stock-like) and the game stops cars in the 12 m before the link's
-  midpoint. A shorter stop link is untried. (`spikes/08-traffic-lights.md`)
-- Fifteen small water pieces were dropped to stay inside the stock water limit.
-- Coverage of buildings in OpenStreetMap is thin for Lock Haven, and no building has a
-  mapped height. Overture adds 4271 Microsoft footprints (the owner's missing
-  neighbourhoods south of North Fairview Street and towards Flemington); Overture has
-  no mapped heights either, and Microsoft's are low, so they only raise the class rule
-  (`spikes/15`). The default source switches after an in-game check.
-
-### Reported by the owner after the first play session (2026-11-24)
-
-- Roads stood above the ground behind vertical edges and were hard to drive on and
-  off. Fixed: roads are now draped on the graded terrain 5 cm above it, and roads
-  that run close together at different heights keep their own beds. Edge samples
-  more than 30 cm proud went from 11.4% to 0.30%, and skirts from 188k triangles to
-  2.4k. Left: retaining faces 3 to 7.7 m tall where two roads are stacked on a
-  hillside 12 to 25 m apart. (`spikes/10-drivable-roads.md`)
-- Roads were narrower than the game's lanes, so traffic hung off the edge. The game
-  spaces lanes 5.4 m apart (read from the executable). Routed roads are now drawn at
-  least 8.2 m wide for 1 + 1 and one-way two-lane roads; the mapped width is kept in
-  the model. This is a stopgap until the plugin sets the lane spacing. In the pictures
-  traffic stays on the tarmac. (`spikes/10`, `research/road-width-and-markings.md`)
-- No respawn point and a 4-star wanted level when heading west past the university
-  (stock locked-city rule). Fixed in the script and checked unattended in game: no
-  stars with stat 181 = 4 (4 stars with it at 0), wasted and busted both respawn at
-  the player start. Stock Area 69 and naval-base footprints give no stars or SAMs on
-  our map. (`spikes/11-play-testing-aids.md`)
-- Floating flat pieces in the university courtyard and near the Jay Street bridge:
-  these were canopies (`building=roof`, shelters) drawn as slabs with no supports,
-  not bridge decks. They now stand on posts, seen in game. Bridges with nothing under
-  them (no drop, and no road or water crossing beneath) are now built as road.
-  (`spikes/10`)
-- Hills turn transparent for a moment where nearby terrain and its distant stand-in
-  hand over. Distant tree crowns are plainly triangles. Cause found on 2026-11-25:
-  the stock 50 MB streaming memory fills, the streamer throws stand-ins out and each
-  one fades back in from transparent; the plugin now raises the memory to 256 MB and
-  keeps every long-range model loaded. Crowns are round now. (`spikes/16`)
-- Each respawn moves the clock on 12 hours (stock behaviour, confirmed in game).
-- For play-testing, the plugin now has teleport (F7/F6), report (F8) and "what is
-  ahead" (F9) keys (`plugin/README.md`).
-- Zones, parked vehicles and the airfield were added after this session and checked
-  unattended in game (`spikes/12-zones-parked-airfield.md`). Car parks are still drawn
-  as grass; a paved surface for them is next.
-
-### Reported by the owner after the second play session (2026-11-24, 58 reports)
-
-- **Invisible walls** (42 of the 58 reports). Cause, proven with the game's own line
-  test: zero-area faces in the draped road surface's collision. The game turns such a
-  face into an endless north-south plane across its whole 250 m tile (our tiles have no
-  face groups). Fixed in the collision writer, which now leaves zero-area faces out
-  (1513 in this build); after the rebuild no line test at any report spot hits a wall.
-  (`spikes/13-invisible-walls.md`)
-- **Falling through the ground** was the map edge: past +-3000 there is no collision and
-  a vehicle drops about 40 m into an invisible sea at z 0 (air meter shown). The
-  motorway runs straight off the map at both ends, so normal highway driving gets there. How the
-  edge should be guarded is the owner's choice; options are listed in spike 13.
-- A vertical line exactly on a tile seam found no ground (spike 11's puzzle): the game
-  treats a collision box as open at its faces. Collision boxes are now padded by 5 cm;
-  seam lines find the ground. The player never fell through a seam, and the motorway
-  has no holes.
-- Bumpy roads (3 reports): hillside roads whose draped surface steps 0.2 to 0.5 m and
-  tilts up to 0.9 m across the carriageway. Fixed on 2026-11-25 (`spikes/19`): the drape
-  followed the 12.5 m grid where it could not hold the road's bed; roads are now level
-  across on their smoothed profile with verges to the ground, overlapping carriageways
-  share a height, and a ride detector lists what is still rough (`rough_road` findings,
-  98 for Lock Haven). Map-wide, cross-fall over 5% went from 3.0% to 0.06% of road
-  stations and grade change over 1% per metre from 5.2% to 0.36%; in game a car on the
-  reported Renovo Road stretch rolls at most 2.3 degrees instead of 17.9 and keeps four
-  wheels down. At level crossings the road follows the rail bed. Follow-up the same
-  day: verges take the look of the ground they meet; roads side by side at different
-  heights get a bank instead of a wall; the measured drive on two detector-chosen
-  curves had been cutting corners off the road, and with a lane-following route rolls
-  at most 2.6 degrees at 6 m/s. Barrier arms dropped through the world in both
-  section rules (a car touching the arm frees it: the arm has no object.dat entry, so
-  its uproot limit is 0); the plugin now holds arms and poles fixed, and no arm fell in
-  three runs with trains. Left: a car already on the tracks when the lights come on
-  stops there (stock rule; one was hit by a train), and corner-cutters drop onto the
-  verge (`spikes/19`).
-- **The highway "bridge" that was a jank intersection** (reports 28 and 29): South
-  Hanna Street ran into the slab of the Appalachian Throughway decks (-0.24 and 0.59 m
-  of free height). The bridge had not been flattened. Every deck was a straight line
-  between ground-level ends, and 19 of 25 deck crossings over roads and paths had
-  under 2.8 m. Decks now get 5 m headroom over roads and railways (2.5 m over paths),
-  on ramps of at most 4 to 8% and graded embankments (36 crossings, all solved).
-  Railways and drains are loaded as lines and count as beneath a bridge, so the two
-  70 m motorway bridges over the railway are decks again. Built and measured, **not
-  yet seen in game**; shot list in `spikes/14-bridges-and-findings.md`.
-- The plugin has a new F9 key: a report plus the game's line test straight ahead, with
-  the model hit and whether it is drawn, on screen and in the reports file; and test
-  commands `rays`, `near`, `vscan`, `push`, `ahead` (`plugin/README.md`).
-
-### Bridges and motorways (2026-11-25, `spikes/21`)
-
-- Decks were bare slabs with no supports, their undersides showing road markings from
-  below. They now have barrier parapets, a concrete fascia and underside, piers,
-  abutment walls and lamps on long town bridges; rail beds on bridges have plate-girder
-  decks; sidewalks mapped beside decks are drawn. Seen in game.
-- A parapet stood across the motorway at four deck ends in the first structures run (a
-  car at 29 m/s flipped on it). Cause: a road piece split at a grid line beside an
-  unsplit one made their shared edge look like an outer edge. Fixed in the road
-  surface; the same fix removed verges and faces hung from those joints.
-- Cars launched at 25 m/s into a parapet or the median guardrail stop and stay on the
-  road; drives at 18 to 29 m/s over and under every motorway overpass and over the river
-  bridge keep four wheels down. Trains and level crossings as before.
-- Still open: no motorway shoulders, gore markings or signs; every bridge a beam bridge;
-  bridges are not in the long-range stand-ins; one lamp pole that seems to reach below a
-  deck from the side, unexplained.
+  The build leaves that one out (`build/options.py`, `spikes/03`).
+- The game has no stop-sign model; stop, yield and speed signs are generated plates
+  (`research/stock-road-signs.md`).
 
 ## Decisions made
 
@@ -487,12 +354,12 @@ Details and evidence are in the linked documents.
 - 0007: users can add their own models and textures.
 - 0008: data sources for production; Overpass is a development tool only.
 
-Early open questions that are now settled: whether a limit adjuster may be
-used (yes, when needed); whether Sanny Builder is required for a basic map (no).
-Still open: which limit adjuster and when; how shops get their scripts (`spikes/20`
-answers it technically: our own script plus the user's script.img, with the user's
-script tables copied at build time; the owner's questions are listed there); a legal read
-on the map-data licence before any release. The name is settled (decision 0009).
+Early open questions that are now settled: whether a limit adjuster may be used (yes;
+none is used, the runtime plugin raises the pools a map needs, spikes 27 and 87);
+whether Sanny Builder is required (no); how shops get their scripts (`spikes/20`,
+settled 2026-11-25). Still open: a legal read on the map-data licences (`NOTICE.md`:
+the Copernicus DEM licence has no decision note yet), though pre-releases have
+shipped. The name is settled (decision 0009).
 
 Settled by the owner on 2026-11-25:
 
@@ -686,24 +553,10 @@ Test places: Lock Haven; Cochem, Germany (second, kept as a standing test: simil
 valley terrain, narrow streets, built waterfront); Kiruna, Sweden built and ran from
 the app with defaults; Cork last.
 
-## Next steps, in order
+## Next steps
 
-0. In hand after 2026-11-25: service spot scan (`research/service-spots.md`), the
-   world map view in the app, level hillside roads (`spikes/19`). Queue: the build
-   writes the places file and script into the library so the world map's place and
-   respawn layers fill without a hand copy; pickups and collectibles as
-   the next candidate layer on the same pattern as service spots; a fuel station and
-   a 24/7 may share one site, and fuel stations of convenience-store brands should
-   score higher as a 24/7; fuel picks drive the stock canopy and pump stand-ins.
-
-1. The owner's look at the textured town (`spikes/18`, "what still looks wrong").
-   (Facades are done: `spikes/18`. The railway is done: `spikes/17`; open for the
-   owner: freight only and the speed cap are on in the test map only as a comparison;
-   rail bridges and stations with real stops are untested.)
-2. Zone name editing in the wizard. (Radar, paved car parks and ground and road
-   textures are done: `spikes/16`.)
-3. (Done 2026-11-26: map assembly is in the engine; the app builds, installs and plays.)
-4. A second, different place.
+The order of work is kept in `docs/PLAN.md` only ("Now", the queues, "Parked"); this
+page no longer keeps its own list.
 
 ## Deferred ideas
 
@@ -718,14 +571,16 @@ the app with defaults; Cork last.
   and Cork). Since 2026-12-02 it is the map setting `driving_side` (app: build settings,
   "Traffic drives on the"), which also moves signs, signals, street furniture, kerbside
   parking and bridge lamps to the left. Cork fits the game's navi limit only just; a
-  denser town is refused at the paths stage with a plain message. Left-hand road
-  markings are still open (PLAN BL-9a). The plugin route (BL-9b) is a working
+  denser town is refused at the paths stage with a plain message. Left-hand lane
+  lines are mirrored; seen only in the white style, where the mirror makes no
+  visible difference (PLAN BL-9a). The plugin route (BL-9b) is a working
   prototype behind the recipe setting `lane_mirror` (spike 93, in game on Lock Haven,
   Graaff-Reinet and Cork): the plugin mirrors the game's lanes, so the paths stay
   two-way and no map is refused. Open: a jam seen at one Graaff-Reinet junction with
   the mirror on, not explained; turns by lane not yet measured. Whether it replaces the
   split route is the owner's call.
-- A dense big-city district as a stress test of object, path and draw-distance limits.
+- A dense big-city district as a stress test: done 2026-11-28 (PLAN, "Dense city
+  test"); dense cities stay experimental.
 
 ## Notes from the owner (2026-11-25)
 

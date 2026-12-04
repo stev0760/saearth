@@ -1,6 +1,6 @@
 # Test places: the one list
 
-Date: 2026-12-01. Agreed by the owner on 2026-12-01 ("your suggestions are good for
+Date: 2026-12-01, rows updated to 2026-12-04. Agreed by the owner on 2026-12-01 ("your suggestions are good for
 now").
 
 Every map built to test the tool comes from this list, so that testing covers every
@@ -23,7 +23,9 @@ and names before its first build.
 Rules that still hold:
 - Lock Haven comes first for every new feature.
 - No tests on Pittsburgh (the owner's rule; its golden recipe stays as it is).
-- Left-hand places wait for the left-hand traffic research test.
+- Left-hand places: the research test is done (spike 82). The path-file route refuses
+  a dense town (Graaff-Reinet was refused); the plugin route (the lane mirror, spike
+  93) is a prototype, the owner's call.
 
 ## Test places in use
 
@@ -39,9 +41,9 @@ Rules that still hold:
 | Kiruna, Sweden | 67.850, 20.306 | Dfc | Nordic and Baltic; boreal | a northern mining town | played; Nordic preset built and seen in game 2026-12-03 (spike 89) |
 | Murmansk, Russia | 68.965, 33.069 | Dfc | Post-Soviet; boreal | a large port city, Cyrillic names | built (0.7.9); looked at briefly; post-Soviet preset and zone names built and seen in game 2026-12-03 (spike 89) |
 | Jinka, Ethiopia | 5.769, 36.569 | Aw | East Africa; tropical savanna | thin data, many small houses | seen in game (2026-12-01) |
-| Cork, Ireland | 51.899, -8.476 | Cfb | British Isles | left-hand traffic, narrow streets, quay walls | golden recipe; built and played (left-hand, 0.8.0; the night's rules at generator 25, spike 88) |
+| Cork, Ireland | 51.899, -8.476 | Cfb | British Isles | left-hand traffic, narrow streets, quay walls | golden recipe; built and played (left-hand, 0.8.0; the night's rules at generator 25, spike 88); terrace ridges (spike 90) and the lane mirror (spike 93) seen in game |
 
-## New test places (agreed 2026-12-01; not built yet)
+## New test places (agreed 2026-12-01; most not built yet, see each row)
 
 Alternatives are in the "Or" column; a row uses its first town unless the owner says
 otherwise.
@@ -63,7 +65,7 @@ otherwise.
 | Nizwa, Oman | 22.933, 57.533 | BWh | Arabian Peninsula and the Levant | a desert oasis, a fort, date palms, flat roofs | |
 | Mardin, Turkey | 37.313, 40.735 | Csa | Turkey and Iran | a stone town stacked on a hillside | Khiva, Uzbekistan (41.378, 60.364, BWk): Central Asia |
 | Saint-Louis, Senegal | 16.030, -16.490 | BWh | West and central Africa | an island town, a long bridge, French names | |
-| Graaff-Reinet, South Africa | -32.252, 24.531 | BSk | Southern Africa | a Karoo town; the first left-hand map after Cork (2026-12-03: too dense for left-hand path files, one area 1,358 navi nodes of 1,024; built on the right and seen in game) | |
+| Graaff-Reinet, South Africa | -32.252, 24.531 | BSk | Southern Africa | a Karoo town; the first left-hand map after Cork (2026-12-03: too dense for left-hand path files, one area 1,358 navi nodes of 1,024; built on the right and seen in game; built on the left with the lane mirror (prototype) and seen in game, spike 93; the clouds at generator 30, spike 94) | |
 | Darjeeling, India | 27.036, 88.263 | Cwb | South Asia | very steep hills, a railway in the street, Devanagari | Pushkar, India (26.490, 74.551, BSh): a lake town in dry country |
 | Takayama, Japan | 36.146, 137.252 | Dfa | Japan | a mountain old town, rural valleys, rice fields | |
 | Yangshuo, China | 24.778, 110.496 | Cfa | China | rural karst hills, a river, rice paddies, village houses | |

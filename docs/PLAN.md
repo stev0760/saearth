@@ -1,7 +1,7 @@
 # Development plan
 
-Written 2026-11-28, revised the same day. This is the one place that says what is being
-worked on, in what order, and what is not to be touched. If work is not on this page,
+Written 2026-11-28; revised through 2026-12-04. This is the one place that says what is
+being worked on, in what order, and what is not to be touched. If work is not on this page,
 it does not start without the owner's word. `docs/STATUS.md` records what works and
 every decision; `docs/research/gameplay-loop-plan.md` holds the agreed gameplay design;
 `docs/spikes/` holds what was run and seen.
@@ -16,9 +16,16 @@ already know what they are doing and build larger hand-crafted mods on top. Beca
 content is generated, the player must always have something to do, even if it is the
 same loop of scripted work with some randomisation.
 
-## Now (the only two things in work)
+## Now
 
-In work on 2026-12-03: the biome and locale sessions A to D (section below).
+Nothing is in work on 2026-12-04. Finished last: the biome and locale sessions A to D
+(2026-12-03, section below), the bottom-cloud fix (generator 30, `docs/spikes/94`) and
+the biome and locale coverage tracker as data (2026-12-04). Local main is ahead of
+GitHub: nothing since v0.8.1 is pushed. What waits on the owner is under "Decisions
+waiting on the owner". Planned, not started: BL-9f, the 2 + 2 lanes test.
+
+The two goals below were "the only two things in work" from 2026-11-28; neither is
+finished, and the biome and locale work has gone first since 2026-12-01.
 
 Order (owner, 2026-11-28): gang territories and the gang editor first, then the MCP
 test, then the rest of goal B.
@@ -37,6 +44,10 @@ Lock Haven is the test map.
 
 Done when: each candidate was tried, what worked and what did not is listed in spike
 60, and only the gaps the owner says matter are fixed.
+
+State (2026-12-04): his first use, 2026-11-30, lost the server (`docs/spikes/79`); fixed
+in 0.7.9 and replayed over stdio on a copy of his map; not used by him since. Spike 60
+has no results from him yet.
 
 ### B. Missions generated for any map
 
@@ -63,6 +74,12 @@ Done when: a generated chain plays start to finish on the test map with no fault
 same generator gives sensible chains on two other maps, and it is all reachable from
 the app.
 
+State (2026-12-04): 1 built (`docs/spikes/68`); a takeover and a defend played through
+in game (spike 69). 2 built and seen in game, contacts at their markers with icons
+(spike 73). 3 built, the first two opening boxes seen (spike 73). 4 built (spikes 68,
+73). 5 and 6 built (56a08b0, 8ab66d8, the story panel); no click-through of the gang
+editor is recorded. 7 parked ("Parked", Gameplay).
+
 ## Toward an alpha to show (owner, night of 2026-11-28)
 
 The owner wants an alpha he can show. What he named for it: fast downloads (Overture),
@@ -73,8 +90,8 @@ barbers. His weekly usage resets 2026-11-29 09:00; that night only light work wa
 Done that night (all in the check; none of it seen in game or clicked through yet):
 
 - A build with missions switched on and no missions makes a medium story first and
-  says so in its result (`_story_for_build` in `api/build.py`). The app does not show
-  that note yet.
+  says so in its result (`_story_for_build` in `api/build.py`). The app shows that note
+  since 2026-11-29 (d7d1ad7).
 - Mission rewards times 4 (`money_scale` in `data/story/templates.json`): a mission pays
   about 4,000 to 11,000, so a medium story pays for a first house. An interim fixed
   number, not yet following each map's house prices. Stories made earlier keep their
@@ -100,8 +117,10 @@ Left for the alpha, in the order proposed to the owner (he decides):
    the crash reproduced and the plugin guard proven in game; a takeover and a defend
    played through in game with their markers going as each enemy died.
 3. Only rebuild what changed, and builds that survive an interruption: every other
-   item is tested through builds.
-4. Overture for roads and the rest, so a new map downloads in seconds.
+   item is tested through builds. Done 2026-11-29 (docs/spikes/70): script-only
+   rebuilds and builds that survive a dropped connection; per-tile rebuilds not.
+4. Overture for roads and the rest, so a new map downloads in seconds. Done
+   2026-11-29 (docs/spikes/71).
 5. Economy proper: rewards that follow the map's house prices, income from held
    districts and owned property, the endless paid jobs.
    With it: the betting shop and the casino (section below).
@@ -119,6 +138,8 @@ Left for the alpha, in the order proposed to the owner (he decides):
    last mission, the premise said in the opening. Built 2026-11-29 (docs/spikes/73):
    see the end of "Story structure" below.
 8. Trees that are solid everywhere; the stock machines and food stands.
+
+The alpha shipped as 0.7.7 (2026-11-30); item 8 is still open.
 
 ## Money without cheats: casinos and horse-race betting (owner, 2026-11-28; plan approved)
 
@@ -176,7 +197,7 @@ side jobs' code was (`scm/lift.py`): more work, and the reason the casino is sec
   The engine is not kept alive after the window closes. No change wanted.
 - A build lost to putting the PC to sleep: he counts it as his own mistake; nice to
   fix, not a priority. (A dropped connection or a page reload no longer stops a build:
-  f75ce3b, docs/spikes/70.)
+  a9dbee3, docs/spikes/70.)
 - The stored world of the fast rebuild costs about 1.5 GB of disk per map, and a new
   version of the tool means one full build per map: both understood and accepted.
 - Fast downloads: a few minutes of waiting is fine; ship with OpenStreetMap through
@@ -236,7 +257,8 @@ the script is the first suspect) and set it the way the stock start does, so the
 does not show and does not cover the opening boxes.
 
 Not proven for 0.7.0: first-run Setup clicked through in the packaged app by a person,
-then build, install and play; the GitHub workflow (it cannot run before a push).
+then build, install and play; the GitHub workflow (it cannot run before a push). The
+workflow was proven on 2026-11-30 (`docs/release.md`).
 
 ## Patches from the owner's run of the packaged 0.7.0 (2026-11-29, evening)
 
@@ -426,7 +448,9 @@ new power lines on that map and they look good.
   again. Recruiting: confirmed working by the owner on 0.7.10, 2026-12-03 (a three-man
   gang). The other respect rewards and the
   "Respect - Lost" box stay with the tuning below.)
-  Respect and recruiting (general, not one map; owner, 2026-12-02). Recruiting never
+  Respect and recruiting (general, not one map; owner, 2026-12-02; the premise below
+  did not hold: on 0.7.10, before any respect reward existed, the owner recruited a
+  three-man gang, and where that respect came from is not known). Recruiting never
   opens. The game lets the player recruit only from 10 total respect (two followers
   below 60, then more, seven at most; gta-reversed `CStats::FindMaxNumberOfGroupMembers`),
   and nothing in our generated script gives respect: no mission, side job or start-up
@@ -458,7 +482,8 @@ work is is said there only, not restated in this plan or in STATUS.
   for left-hand traffic; the European town first, then Nordic and post-Soviet, then
   East African; Asia (East, Southeast, South) and Latin America added.
 - Large countries are split by state or province (owner's question): a state's style
-  wins over its country's; the US starts as six regions, Canada as one.
+  wins over its country's; the US is split by state (the tracker's rows), Canada is
+  one row.
 - Reference: how the base game's map artists styled each region by hand (Los Santos,
   San Fierro, Las Venturas, the counties); the plan has a section on it, and a survey
   of each stock region's palette comes before the first preset.
@@ -478,8 +503,9 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       data: Lock Haven US, US-PA; Astoria US, US-OR (on the border river); Cochem DE,
       DE-RP (43 to 81 MB read, 6 to 27 MB stored). Lock Haven checked 2026-12-02: a full
       build from today's code (BL-9e, BL-1, BL-2 in it) is byte for byte the 0.7.10
-      build (3,218 files), and its log and manifest name US, US-PA, locale us. Still
-      to see: the log line in full builds of the other test towns.
+      build (3,218 files), and its log and manifest name US, US-PA, locale us. Seen
+      since in full builds: Murmansk, Kiruna, Astoria, San Luis Obispo, Nafplio,
+      Graaff-Reinet; Jinka not built since.
 - [ ] BL-2 locale table and preset choice: built 2026-12-02. `locale` lines in
       `data/locales/locales.txt` (by country, or by region where a large country is
       split; a preset per biome); the building preset is the recipe's, else the
@@ -531,21 +557,24 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       `nordic-town` and `post-soviet-town`, white markings. Seen in game (camera shots,
       `local/shots/bl8-kiruna/`, `bl8-murmansk/`): Kiruna's Falu red, ochre and white
       wooden houses; Murmansk's panel blocks of five to nine floors, wooden houses at the
-      edge, Cyrillic boards. Open: zone names on Overture maps lose the English name
-      (being fixed); Norway's and Finland's yellow center lines and the codes left on
-      the default locale (owner's calls); the kit and road signs are still the US ones;
+      edge, Cyrillic boards. Open: zone names on maps downloaded before 5a6edb7 stay
+      unnamed until their place names are made again (owner's call; the fix itself is
+      in, generator 29); Norway's and Finland's yellow center lines and the codes left
+      on the default locale (owner's calls); the kit is still the north-eastern US one
+      and the road signs the neutral default (spike 89);
       no log walls, standing-seam roofs, balconies or onion domes in the stock set.
 - [x] BL-9 left-hand traffic research test (Cork): `docs/spikes/82-left-hand-traffic.md`
       (2026-12-02; in game on Lock Haven and Cork). The path files alone can do it:
       plain pass-through nodes joined, then each two-way road two one-way chains on the
       left with an entry and exit per road at junctions (the spike-only switch
       `left_hand_traffic`). Cork fits only after heavy thinning (busiest file 1,010 of
-      1,024; compiled from the right-hand build's world, no end-to-end left-hand Cork
-      build yet); a denser left-hand centre would need harder thinning or be refused
-      (inferred).
+      1,024; compiled from the right-hand build's world; an end-to-end left-hand Cork
+      build followed the same day under BL-9e); a denser left-hand centre would need
+      harder thinning or be refused (inferred; Graaff-Reinet was refused, 2026-12-03).
 - [ ] BL-9a street furniture, signals and parked cars on the left: wired to the setting
       with BL-9e (signals keep the heading that faces the arriving cars, so on the left
-      kerb they take the short-arm model); to be seen in game. Left-hand road markings
+      kerb they take the short-arm model); signals and sign posts seen in game on Cork
+      (BL-9e, PR-1), kerbside parking on the left not yet looked at. Left-hand road markings
       (2026-12-02): the lane lines are mirrored across the road on a left-hand map
       (forward lanes left of the centre line, the median edge of a one-way carriageway
       on its right; `roadlook.look_lines`). Seen on Cork (2026-12-02): every line
@@ -736,7 +765,7 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
   in agreed rows but on the default look today; 88 placed by the gap check for the
   owner to agree; 7 with no towns. Biomes: 4 of 8 built; 23 of 31 climate classes have a
   biome of their own, the other 8 (rainforest, savanna, humid subtropical, tundra, ice
-  cap) take temperate. So biomes are not done apart from tundra: the tropical and
+  cap) take temperate. So biomes are not done: besides tundra, the tropical and
   subtropical ones are not built either. The gap check (UN M49 subregions against the
   ISO list): about 30 countries the plan named nowhere, more it named only vaguely
   ("the Balkan coast", "and neighbors"), 88 placed by proposal in all; new rows:
@@ -886,8 +915,8 @@ Log (newest last):
   that", then "Elevation related? The base game has fog like that on my Chiliad
   sometimes" and "It almost looks like clouds intersecting with the ground". Not the
   weather: before every camera picture the plugin's shot mode forces weather 1 (a shot
-  list's `weather <id>` line holds only for `hold` shots; this corrects "weather type
-  13" and "weather forced to 0" in the entries of 2026-12-03 above), and in the game's
+  list's `weather <id>` line holds only for `hold` shots; the entries of 2026-12-03
+  above were corrected to match), and in the game's
   code fog comes only with weather 9 and sandstorm with 19. It is the game's bottom
   clouds (`CClouds::RenderBottomFromHeight`, 0x7154B0): flat cloud sheets at 160 to 190
   m above the game's sea level (higher when the camera is above 200 m), which on the
@@ -1072,8 +1101,9 @@ The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:
 - [x] CO-4 piers and the buildings on them (done 2026-12-01, docs/spikes/81 stage 3;
       seen in game on Astoria and Lunenburg; generator 21): mapped piers (`man_made=pier`) drawn as
       decks at pier height with supports; a building over the sea stands on its pier
-      deck, its floor out of the water (today its floor follows the carved sea bed; 28
-      such buildings on Astoria, among them the Cannery Pier Hotel, Buoy Beer and the
+      deck, its floor out of the water (before CO-4 its floor followed the carved sea
+      bed; 28 such buildings on Astoria, among them the Cannery Pier Hotel, Buoy Beer
+      and the
       Columbia House flats). Everything that reads a building's floor (doors, stairs,
       entrances) must read the deck.
 - [x] CO-5 Lunenburg, the second coast: built and seen in game; its broken coast made
@@ -1096,8 +1126,9 @@ The sea, first met on Astoria (docs/spikes/80, 81). Done and still to do:
       the rule works but only Cfb has a coastal profile in `data/weather/profiles.txt`.
       Astoria (Csb) gets "mediterranean" (sunny 45 of 64 hours), wrong for a wet, foggy
       Pacific coast; Lunenburg (Dfb) gets "continental". The climate class cannot tell
-      Astoria from dry San Luis Obispo (both Csb), so the fix goes with the wet-Csb
-      split of BL-11; changing the weather table is the owner's call.
+      Astoria from dry San Luis Obispo (both Csb). The wet-Csb split is built (BL-11,
+      generator 27) but the weather table reads the climate class only, so Astoria is
+      still "mediterranean"; changing the weather table is the owner's call.
 
 ## Release 0.8.0 and the owner's Cork play test (2026-12-02, evening)
 
@@ -1114,7 +1145,8 @@ locales.
       (2026-12-02, night; both checks passed first: 2,146 tests, the app's type check).
       The workflow makes a draft release; he publishes it by hand.
 
-Queue from the play test, not started (his F8 reports 175 to 182 and his words):
+Queue from the play test (his F8 reports 175 to 182 and his words; PT-1 to PT-6 done
+in 0.8.1, PT-7 open):
 
 - [x] PT-1 guard rails and barrier ends jutting into the road, "jank" that makes the
       narrow roads harder for traffic (reports 176 at Turner's Cross, 182 near the
@@ -1209,8 +1241,8 @@ Queue from the play test, not started (his F8 reports 175 to 182 and his words):
       overlaps another drawn building (checked offline from the build's stored state;
       the same check finds each box fully inside its own garage building, so it does
       see an overlap). Not seen in game.
-- The starter house always gets a garage, forced in where none fits (recorded above
-  under the known issues of 2026-11-29).
+- The starter house always got a garage, forced in where none fits. Fixed in 0.8.1:
+  no garage where none fits, the starter included (spike 88).
 - Seen in the report data, not raised by the owner and not checked on screen: zone
   names lose their apostrophes ("Turner s Cross", "Finn s Corner").
 
@@ -1299,6 +1331,8 @@ Thirteen of 456 parked vehicles are left out, none a boat.
 Released as 0.8.1 on the owner's word, 2026-12-03 ("Release and remove the
 worktrees"): version set, `KNOWN_ISSUES.md` brought up to date, tagged `v0.8.1` and
 pushed. The four agent worktrees and their branches are removed; their work is in main.
+The GitHub releases of 0.8.0 and 0.8.1 are drafts until he publishes them (on
+2026-12-04 both still were, so the newest download was 0.7.10).
 
 Seen on the way and not changed, for the owner:
 
@@ -1314,23 +1348,37 @@ Seen on the way and not changed, for the owner:
   three clearances, cars dropped not moved, the open twin-deck slots, the rail kept
   at a drop, "the same kind" as the same service).
 
-## Decisions waiting on the owner (2026-11-28)
+## Decisions waiting on the owner (updated 2026-12-04)
 
-- The order of the work in "Toward an alpha to show" above.
-- Whether to push: everything since the last push is local only, with the tag `v0.6.1`.
-- The backup of the history from before personal place names were removed, kept
-  outside version control in `local/`: delete it or keep it. It must never be pushed.
+- Push and release the work since v0.8.1 (generator 30; needs the new plugin). The
+  GitHub releases of 0.8.0 and 0.8.1 are still drafts.
+- BL-9b: the lane mirror as the left-hand route for every map (the split route and its
+  refusal then go). BL-9c: joining pass-through nodes on every map.
+- The tracker's proposed placements and proposed rows, with a test place for each new
+  row (`docs/research/biomes-and-locales.md`).
+- What `tested=` means in `biomes.txt` (BL-11); Norway's and Finland's center lines
+  and AX, FO, GL, SJ (BL-8); the zone-name fold table; making place names again for
+  existing maps; Astoria's weather (CO-9).
 - Whether small changes that do not move the script should keep the saves (queue below).
-- The elevation data's licence note, before a public release.
-- Biomes and locales: BL-7 before BL-6, and BL-1 from Overture's division areas.
-  Decided by the owner 2026-12-02.
+- The backups of the history from before personal place names were removed (two
+  bundles in `local/`): delete them or keep them. They must never be pushed.
+- The elevation data's licence: `NOTICE.md` says the text was not re-read and has no
+  decision note; the repository and its pre-releases are already public.
+- Recorded where they arise: the default fuel sign, the pause map's legend words, a
+  traffic-speed setting (PT-2), the spike 88 clearances, the second Overpass server
+  and TomTom-only roads.
+
+Settled since 2026-11-28: the alpha's order (it shipped as 0.7.7); pushing (releases
+since 0.7.7 are pushed on his word); BL-7 before BL-6 and BL-1 from Overture's
+division areas (2026-12-02).
 
 ## Queue for the next work session (from the owner's play test, 2026-11-28)
 
 The owner tested the app and the generated missions by hand and asked for all of this to
 be queued. Nothing here is started unless it says so. He picks the order.
 
-Found 2026-12-01 (my Jinka tour, not yet fixed): the place point of a drive-in Pay 'n'
+Found 2026-12-01 (my Jinka tour; fixed in 0.8.1, docs/spikes/88, checked offline on
+Jinka): the place point of a drive-in Pay 'n'
 Spray bay (F7 places, `pay_n_spray_1` on Jinka) puts the player on the building's roof,
 not in front of the bay door. A general rule for every map: the place point of a bay is
 its apron.
@@ -1345,7 +1393,8 @@ Found 2026-12-01 on Astoria (my tour, not yet looked into; pictures in
   sea level from Overture's ocean areas, the datum 0 with the sea in view, the ring
   under the game's ocean, open-sea sides; seen in game on Astoria (water, swimming, a
   boat, past the edge). Next stages, in order: a fast way-out check that covers the
-  sea; buildings and piers in the sea; Lunenburg as the second coast.
+  sea; buildings and piers in the sea; Lunenburg as the second coast. All three done
+  (CO-3, CO-4, CO-5).
 - Two tall towers stand beside the long bridge, and a high-rise stands in line with
   the road at its end. Not explained yet; Astoria has no high-rises. With the sea in
   (spike 81) the two beside the bridge stand in the water: they are among the 35
@@ -1363,19 +1412,20 @@ Found 2026-12-01 on Astoria (my tour, not yet looked into; pictures in
 
 Waiting to be finished (work done, not yet in his game):
 
-- Install the plugin built on 2026-11-28 (`plugin/build`, commit 2db0804: no "This map
-  was rebuilt" box in game). Not installed because the game was running.
-- The opening's boxes now stay up 14 s each (opcode 0512, then 03E6). Not seen in game
-  yet: needs a build, an install and a new game, then a look.
-- The app fixes of f33344e and 2db0804 pass the type check only; click through them:
+- The plugin built on 2026-11-28 (4655783: no "This map was rebuilt" box in game) is in
+  every release since 0.7.0.
+- The opening's boxes now stay up 14 s each (opcode 0512, then 03E6). Boxes 1 and 2
+  seen in game (spike 73); boxes 4 and 5 not.
+- The app fixes of feb1b6d and 4655783 pass the type check only; whether he clicked
+  through them is not recorded:
   story switched on by itself, "Build again" before "Play", the wizard coming back to
   its step after the world map, the older-saves note at install.
 
 To do:
 
 - American spelling everywhere a person reads (owner: "american spelling only"). Done
-  for the story text and the app's labels. Left: "the neighbourhood" in generated
-  mission lines (`generate/story.py`), the engine's messages shown in the app (findings,
+  for the story text and the app's labels; "the neighbourhood" in the mission lines
+  done (092ad45). Left: the engine's messages shown in the app (findings,
   build notes: kerb, centre, metres and the like), and a check of every text file the
   game shows. Code names and data keys stay as they are unless he asks.
 - Some woodland trees have no collision. Report 141 in the game copy (Castanea, map
@@ -1420,7 +1470,8 @@ To do:
   dies, and the cleanup takes off every marker a mission made, passed or not.
   Seen in game (Lock Haven, build m69b): takeover and defend markers went the moment
   each enemy died; no marker left after a failed defend (m69a).
-- A Pay n Spray that is not drawn (owner, rural test map, in the shopping centre): the
+- Done (docs/spikes/74, 77): A Pay n Spray that is not drawn (owner, rural test map,
+  in the shopping centre): the
   service is there but nothing shows it, where an earlier build removed the whole
   building instead. Neither is right. A Pay n Spray picked at a large building needs a
   visible garage: a stock garage front set against the wall that faces the lot, or the
@@ -1509,7 +1560,8 @@ To do:
   place too (a city starter wakes up in the hotel suite). Garages: the scan now puts
   houses with their own garage or outbuilding first (offline: Lock Haven 1 to 7 real
   garages, York 0 to 8).
-- A map built with missions switched on but no story made (owner, dense city test: a
+- Done (d7d1ad7; the build makes a story itself and the panels say so): A map built
+  with missions switched on but no story made (owner, dense city test: a
   114-minute build came out with side jobs and gang districts and no missions, because
   the box was ticked and "Make a story" was never pressed; the app said nothing). The
   build must not let this pass silently. Wanted: when missions are switched on and the
@@ -1522,14 +1574,15 @@ To do:
 - Saves and rebuilds, said clearly in the app (owner). Every build has its own saves;
   the saves of older builds stay on disk but the game never offers them, so to the
   player they are simply gone. The app says this only in the install confirmation
-  (2db0804). Wanted: wherever the user changes something that needs a build, the app
+  (4655783). Wanted: wherever the user changes something that needs a build, the app
   says before the build that the map will start from a new game and current saves will
   not carry over. Question for the owner with it: should small changes that do not move
   the script (a shop pick, a building look) keep the saves? Today any change drops them.
   Done 2026-11-29 (docs/spikes/74): the Build panel says it beside the rebuild estimate
   whenever the map is out of date, and the world map and the house table with every
   house change. The question to the owner stays open.
-- The story says plainly what is going on (owner): the opening states that gangs have
+- Done (spike 73: "Gangs have taken over Lock Haven" seen in game): The story says
+  plainly what is going on (owner): the opening states that gangs have
   taken over the city, by name, with the name of the place the player chose (a new
   {city} blank in `data/story/opening.json`, filled from the map's own name, never a
   fixed place). The first mission lines should fit that premise.
@@ -1617,9 +1670,8 @@ Haven still has its old story: "Make the story again" in the app (the panel says
 - Each mission opens with its title in the stock story-mission style (bottom right)
   and ends with the stock "MISSION PASSED!" and the reward, or "MISSION FAILED!".
 - Errands in the first contact's chain (short 1, medium 2, long 3): eat, a haircut,
-  clothes, a tattoo, at the map's own shops, only kinds the build makes doors for. By
-  default that is eating and a tattoo: barbers and clothes shops stay off until the
-  owner has tried them by hand.
+  clothes, a tattoo, at the map's own shops, only kinds the build makes doors for. All
+  four kinds by default since 0.7.1 (barbers and clothes shops are ordinary shops).
 - Difficulty rises along the story by six rows of rules (timers, attackers and their
   weapons, wanted stars, chase speed, drops), the same on every map; the first row is
   already a little harder than before.
@@ -1632,8 +1684,8 @@ Haven still has its old story: "Make the story again" in the app (the panel says
 
 Icons for missions and contacts. The owner first chose letter icons drawn by the tool,
 then (same night) preferred generic stock icons for now, with letters only where there
-is no other option, and asked for a look at what the game has before settling. Not
-settled; the proposal below is for him to accept or change. Built 2026-11-29 as the
+is no other option, and asked for a look at what the game has before settling.
+Settled: the table below (owner, 2026-11-28). Built 2026-11-29 as the
 table below (docs/spikes/69, part 4; `ICONS` in `scm/storymissions.py`). Seen in game:
 every icon of the table except the yellow man and the question mark.
 
@@ -1849,7 +1901,7 @@ Done (engine, in the check):
   grouped and marked when they change things, the read-only variant, and the engine
   functions that are not offered to assistants.
 - The safe-house tools (`list_safe_houses`, `set_house_garage`) are offered to
-  assistants now; they were missing. 89 tools.
+  assistants now; they were missing. 89 tools then.
 - Found and fixed: the app's engine and an assistant's engine write the same edit log,
   and two appends at the same moment could give two entries the same number and make
   the map's hand edits unreadable. Appends now take a lock between processes.
@@ -1889,8 +1941,9 @@ State (2026-11-29, `docs/spikes/71-overture-downloads.md`, decision 0014 addendu
   and services, car parks and airfields, flood banks, stations, and a small details part
   for lanes, sidewalks and the like). With a free slot it takes about a minute; tonight
   the server was busy and it took 150 to 310 s.
-- Not done: no game test; the one build from converted data stopped at 76 % (low memory,
-  not an error) and must be run again;
+- Not done then: no game test; the one build from converted data stopped at 76 % (low
+  memory, not an error). Done since: every map made after 2026-11-29 is on Overture
+  with the WorldCover ring, many seen in game (Murmansk, Nafplio, Graaff-Reinet);
   the remaining Overpass request still blocks a map when the service is busy.
 
 For the owner to decide:
@@ -1909,8 +1962,8 @@ need to be buildable before it arrives. Shipping with OpenStreetMap through Over
 the fallback and as the source of the details Overture lacks is fine. This job is no
 longer a release blocker. Still open for him: whether to keep the second public server
 (slow, and its data was months old), and whether to include roads that only Overture's
-commercial source has. Still to do: finish one build from the converted data and look
-at it in the game, the scenic ring from land cover included.
+commercial source has. The build from converted data, the scenic ring from land cover
+included, has since been seen in game on many maps.
 
 Comparison the owner asked for (2026-11-29): BeamNG.Earth, the only similar tool he
 knows, a streamed whole-Earth map for another driving game (MIT, on GitHub). Read from
@@ -2061,13 +2114,12 @@ dev app is every save of a page file. Wanted:
 
 Where this stands after the night of 2026-11-29 (docs/spikes/70-fast-and-durable-builds.md):
 
-- Interruption: done in the engine and app (f75ce3b). Builds, downloads, scans and
+- Interruption: done in the engine and app (a9dbee3). Builds, downloads, scans and
   installs keep running when the app's connection drops or its page reloads; the app
   connects again and picks the running build up; Stop still stops; the panel says how
   a build that did not finish ended (`last_run`). Not tested with a real sleep and
-  wake. Open, owner to decide: closing the app window still stops the engine and a
-  running build with it.
-- Script-only rebuild: done for Lock Haven (73c9464). The world (everything before
+  wake. Decided (owner, 2026-11-29): closing the app stops the engine and the build.
+- Script-only rebuild: done for Lock Haven (2c9085a). The world (everything before
   the shops stage) is stored per map (about 1.5 GB) and reused when nothing it read
   has changed; weather, pins, missions, gangs, contacts, side jobs, the starter house
   and start money then rebuild in 47 s, output equal to a full build (see the spike
@@ -2076,7 +2128,7 @@ Where this stands after the night of 2026-11-29 (docs/spikes/70-fast-and-durable
   findings stages); safe-house picks and garages rebuild in full; more cut points so
   a stopped build keeps more; per-tile rebuilds.
 - Full-build speed, step A: profiled; two fixes kept with byte-identical output
-  (910813e: door spacing in the streets stage, cross products). York's buildings and
+  (4fcded4: door spacing in the streets stage, cross products). York's buildings and
   streets stages went from 1264 s to 770 s (measured with other work on the machine).
   A third fix (water-exit search) was slower and was taken back out. Step B (several
   cores) not started: the tile loop must first become a function of each tile's own
@@ -2091,21 +2143,9 @@ it current: an item leaves when it is fixed and released, and a new known fault 
 the same day. This plan stays the working record with the detail. The owner expects
 users to file issues on GitHub or to tell him directly.
 
-Added to that list on his word instead of fixing now: a picked shop that cannot get an
-entrance (no room in front, or the entrance would be inside a building) is not
-replaced by the next-best shop of its kind, so the map has one working shop fewer.
-The fix when it is taken up: at build time the next-ranked candidate that can get an
-entrance takes its place; a shop picked by hand is kept and reported instead.
-
-Also added on his word, not to fix now (2026-12-02, playing Cork; seen before on Rural
-Test): the starter house always gets a garage, and where none fits the tool forces one
-somewhere, which is almost always awkward. The default garage choice, `auto`
-(`build/glue/houses.py`), takes a mapped garage or outbuilding, else builds one onto or
-beside a detached house, else the open pad, so every house ends up with one. In Cork a
-garage is much less common. The rule to change, for the owner to decide when it is
-taken up: when a house has no garage of its own (none mapped, no room beside it), give
-it none instead of forcing one, and perhaps let the locale or preset say how common
-garages are. A user can already set a house's garage to "No garage" in the app.
+Fixed in 0.8.1 (docs/spikes/88), both first added to that list on his word: a picked
+shop with no room for a door gives way to the next-ranked candidate (PT-4); a house
+gets a garage only where one fits, the starter house too (2026-12-02 decision).
 
 ## Rules that keep this on track
 
@@ -2116,8 +2156,14 @@ garages are. A user can already set a house's garage to "No garage" in the app.
   run, before changing anything.
 - A question that is the owner's to answer is asked before work starts, not explored.
 - Before any in-game work: the owner is not at the machine, or has said go.
-- Usage: the week's remaining budget on 2026-11-28 goes to A and B only.
 - Nothing ties a place to the owner in any tracked file.
+- The plan and the docs say what is true now (owner, 2026-12-04: "The plan needs to be
+  accurate and docs need to be accurate"). A section that states the current state
+  ("Now", "Decisions waiting", "Where things stand", the queues, "Parked",
+  `STATUS.md`'s opening, `KNOWN_ISSUES.md`) is corrected the day it stops being true;
+  dated log entries stay as records and are corrected only where they were wrong on
+  their day. How far biomes and locales are is said only by the tracker (data and a
+  test). Audited against git, the code and the spikes on 2026-12-04.
 
 A rule for the game itself (owner, 2026-11-29): an icon on the radar means a place the
 player can use, there and then. "Icons are only something we should place for usable
@@ -2138,26 +2184,20 @@ World generation
   returns out of place; far tree crowns seen close from the air; dropped-building
   counts on the small-city and northern maps; desert scrub hills without bushes; green
   far trees on the desert map.
-- Narrow streets, quays and road tunnels.
-- Region by country for road signs and building styles; more building styles.
+- Quays and road tunnels (narrow streets closed by the owner, BL-13).
+- Road signs per locale (the building styles are the BL work).
 - Yard objects for the desert style. (Cables between the poles: done, spike 76.)
 - Power lines (spike 76): a stand-in for the stock pylon (it pops in at 299 m);
   substations seen in game.
-- Build speed: stage caching and parallel stages.
+- Build speed: several cores (step B) and per-tile rebuilds (stage caching done, spike 70).
 
 Gameplay, next after the MCP test (owner, 2026-11-28)
-- A reliable way to make money (decided by the owner): a generated chain of ten
-  missions pays about $14,000 while safe houses cost $15,000 to $67,000.
-  1. Mission rewards scaled to the map's house prices: a contact's missions buy a
-     modest house, the full chain a good one.
-  2. Income from what the player holds: a regular payout per held district and per
-     owned property or business, as the stock game pays out from assets.
-  3. An endless loop of paid work: repeatable generated jobs (deliveries, dealing
-     runs, races, chases and the like) offered again and again with some
-     randomisation of places, targets, routes and pay, so there is always something
-     to do after the story ends. The four stock side jobs stay as they are.
+- A reliable way to make money: done 2026-11-29 (docs/spikes/72: rewards scaled to
+  house prices, income from held districts and houses, the job board, the betting
+  shop); the casino not started.
 - The in-game proof run of the generated missions (build and test scripts are ready
-  in `local/spikes/m68/`; it needs six test-only plugin commands).
+  in `local/spikes/m68/`; the test commands were built for spike 69, 41c866c: check
+  the m68 lists against them first).
 
 Gameplay, later
 - Collectibles counted toward completion as in the stock game.
@@ -2166,8 +2206,8 @@ Gameplay, later
 
 Tool
 - A "how well will this place play" read when picking an area.
-- An installer; a licence note for the elevation data; then a public release.
-  Version 0.6.1 is prepared as a source release and is not pushed.
+- The elevation licence decision note (`NOTICE.md`: the text was not re-read). No
+  installer (the owner does not want one).
 - A world larger than 6 x 6 km: research first, no scale shrinking.
 - Co-op: last.
 
@@ -2176,12 +2216,12 @@ Tool
 | Area | State |
 |---|---|
 | World generation, temperate towns | Works on six maps, played by the owner |
-| Desert biome and building style | First version, seen in game on one town |
 | Biomes and locales for the whole world | Not restated here: the counts are in the tracker's summary, `docs/research/biomes-and-locales.md`, written from `data/locales/coverage.txt` and checked by a test |
 | Farmland | Fields, hedges, barns, stock ranch fences with stock behaviour |
 | Side jobs | Four proven in game on Lock Haven, off by default |
-| Missions as data | Two sample missions proven in game |
-| Story places and contacts | Picked by rule (Lock Haven: 24 places, 8 contacts); not in the world yet |
-| MCP hand edits | Built and driven offline; not yet used by the owner |
-| App | One flow per map, Setup with add-ons, findings, safe-house list |
+| Missions | Generated chains (spikes 68, 73); a takeover, a defend and an errand passed in unattended runs (spikes 69, 73); the full-chain proof run parked |
+| Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
+| MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since |
+| App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
+| Releases | 0.8.1 tagged and pushed 2026-12-03 (its GitHub release a draft); main ahead at generator 30, not pushed |
 | Saving, garages, SilentPatch | Proven in game |

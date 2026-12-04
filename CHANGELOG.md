@@ -29,7 +29,7 @@ New:
 
 Fixes:
 
-- Flat sheets of beige cloud no longer lie on fields and streets in hilly places. The
+- Flat sheets of beige cloud no longer lie on fields and streets on many inland maps. The
   game draws a layer of low clouds at a fixed height, which on the original map only
   Mount Chiliad reaches. Each map now puts that layer as high over its own roads as
   the original map does over its roads, so towns stay clear and only mountains reach
@@ -106,9 +106,8 @@ Maps now take their look from the country they are in:
   with a dashed center line; the Americas and everywhere else keep yellow center lines.
 - New: driving on the left. A map setting in the build settings, "Traffic drives on
   the", puts traffic, road signs, street furniture, parked cars and the lane lines on
-  the left. The check before
-  a build says when the map's country drives on the left and the map is set to the
-  right. The default stays right.
+  the left. The check before a build says when the map's country drives on the left
+  and the map is set to the right. The default stays right.
 - New: the boreal biome for subarctic places: short muted grass, grey rock, pine and
   spruce woods, gravel, bogs and peat.
 

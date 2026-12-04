@@ -106,7 +106,8 @@ to do when a step fails. In short:
 | Desktop app | Node.js 22+, pnpm, Rust (stable), and the Tauri 2 system prerequisites |
 | Runtime plugin, running the game | Windows, Visual Studio 2022 or newer with the C++ x86 tools |
 
-Every command is the same on Windows and Linux.
+The commands are the same on Windows and Linux; the plugin and the package are
+Windows only.
 
     python tools/dev.py setup --app    # engine + app dependencies
     python tools/dev.py check          # lint, type-check and tests (what CI runs)

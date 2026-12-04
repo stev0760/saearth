@@ -136,8 +136,9 @@ certain maps". Built in f04306c:
 
 The bases the builds chose: Kiruna 444 m (the highest ground in reach 423 m, a ring hill
 past the north-west corner; inside the box the highest ground is 299 m), Lock Haven
-431 m (411 m), a rural map from the owner's library 290 m (269 m). Cork stays stock in
-the measure above (ground up to 145 m gives 165 m, a lift of 5 m; not built).
+431 m (411 m), a rural map from the owner's library 290 m (269 m). Cork was not built:
+its core ground reaches 145 m, so the rule gives it at least 165 m (more if a ring hill
+within reach is higher).
 
 **In game, smoke copy:**
 
@@ -158,6 +159,12 @@ of 2026-12-03): of 3,219 output files two differ, `saearth-map.ini` (the two lin
 file is byte for byte the same.
 
 For the owner to judge: the 20 m clearance. Where the highest ground in reach is inside
-the box, a player standing on it has the lowest sheets 20 to 50 m overhead (seen from
-below they read as soft white clouds in the sky; not pictured on a map where that is the
-case, since Kiruna's highest point is past its corner).
+the box, a player standing on it has the lowest sheets 20 to 50 m overhead. The rural
+map is that case: its top (269 m) is inside the box near the north edge, a wooded hill
+with a service road 93 m off. Run `haze-nf-top` from the top and from that road
+(251 m): clear sky through the trees from the top; from the road, looking up the hill,
+one faint soft white patch in the sky, the lowest sheet seen from below, reading as a
+light cloud; nothing on the ground or in the trees. Not pictured: tree tops or a tall
+building on the highest ground reaching up to the sheets (a 20 m tree on a 269 m top
+reaches 289 m, the band starts at 290 m); a larger clearance (40 m, say) would keep
+them out at no cost seen so far.

@@ -77,8 +77,11 @@ the app.
 State (2026-12-04): 1 built (`docs/spikes/68`); a takeover and a defend played through
 in game (spike 69). 2 built and seen in game, contacts at their markers with icons
 (spike 73). 3 built, the first two opening boxes seen (spike 73). 4 built (spikes 68,
-73). 5 and 6 built (56a08b0, 8ab66d8, the story panel); no click-through of the gang
-editor is recorded. 7 parked ("Parked", Gameplay).
+73). 5 and 6 built (56a08b0, 8ab66d8, the story panel). The owner has never tried the
+gang editor and did not know it was built or how to use it (2026-12-04): it is the
+folded section "Gangs and their districts" under a map's Build panel in the Library,
+shut by default. Whether it needs to be easier to find is his call. 7 parked
+("Parked", Gameplay).
 
 ## Toward an alpha to show (owner, night of 2026-11-28)
 
@@ -450,8 +453,8 @@ new power lines on that map and they look good.
   "Respect - Lost" box stay with the tuning below.)
   Respect and recruiting (general, not one map; owner, 2026-12-02; the premise below
   did not hold: on 0.7.10, before any respect reward existed, the owner recruited a
-  three-man gang, and where that respect came from is not known). Recruiting never
-  opens. The game lets the player recruit only from 10 total respect (two followers
+  three-man gang with respect earned in normal gameplay (owner, 2026-12-04); only the
+  generated missions gave none). Recruiting never opens. The game lets the player recruit only from 10 total respect (two followers
   below 60, then more, seven at most; gta-reversed `CStats::FindMaxNumberOfGroupMembers`),
   and nothing in our generated script gives respect: no mission, side job or start-up
   step writes a respect stat. The recruit switch itself is on (the game starts with it on

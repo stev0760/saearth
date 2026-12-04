@@ -81,7 +81,8 @@ Fixes:
   story or two higher, the shop's awning now hangs over the door, and its sign too
   where the wall over the door has room for it.
 - New: clearing a story's first gang mission gives respect, enough to recruit two gang
-  members (the game allows none below 10 respect, and nothing gave any). A story made
+  members (the game allows none below 10 respect, and no generated mission gave any;
+  normal play earns respect too, as in the original game). A story made
   before this version gives none until you make the story again.
 
 ## 0.8.0 (2026-12-02)

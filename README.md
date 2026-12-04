@@ -72,7 +72,7 @@ page, unzip it and run `SAndbox Earth.exe`. There is no installer. The app is no
 signed, so Windows SmartScreen will ask before the first run.
 
 You need Windows 10 or 11 (64-bit), your own copy of San Andreas for PC version 1.0 US,
-about 6 GB of free disk space for the game copy plus 1 to 3 GB per map, an internet
+about 6 GB of free disk space for the game copy plus 1 to 3.5 GB per map, an internet
 connection, and the Microsoft Edge WebView2 Runtime, which Windows 11 and most
 Windows 10 computers already have.
 

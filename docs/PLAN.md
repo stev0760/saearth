@@ -854,6 +854,24 @@ Log (newest last):
   numbering, D's rules); Cork job C's branch. None was built from the final merge; the
   later merges touch other locales, climates or only names, which the replays and the
   Lock Haven check support but do not prove for those maps.
+- 2026-12-04: owner: "The beige haze is stock weather patterns. Either fog or sandstorm
+  I think", then "You need to fact check me on that". Checked against the run logs and
+  gta-reversed (read as documentation), not in game: the low fog puffs the game draws
+  (`CClouds::MovingFogRender`) come only with weather 9 (foggy San Fierro), and the
+  sandstorm only with weather 19; both follow the current and next weather type, which
+  the plugin's shot command `weather <id>` sets together (`ForceWeatherNow`). Three of
+  the five runs with the haze forced weather 0 at the start of the shot list (San Luis
+  Obispo `oak_woods`, Kiruna `grassland` and `bog`, Nafplio `air_n`), so neither fog nor
+  sandstorm was on in them. Astoria and Murmansk ran on the map's own list, whose
+  weather their logs do not record, so fog is not ruled out there. The haze is a
+  patch in one part of the view, not a tint over all of it, so a weather's sky and fog
+  colors do not explain it either. One stock effect is drawn in any weather: the
+  volumetric clouds (puffs within 600 m, about the camera's height). By the same
+  reading they fade out while the camera is below 220 m (the switch at 0x8D538C is on
+  in the exe), and the Kiruna and Murmansk cameras were at 171 to 202 m; San Luis
+  Obispo's was at 231 m and Nafplio's at 300 m. Cause still not known. A cheap test:
+  one haze spot shot twice in one run, the camera below and above 220 m, weather
+  forced.
 
 ## Two new test areas staged (owner, 2026-12-03)
 

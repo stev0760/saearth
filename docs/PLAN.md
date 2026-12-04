@@ -578,6 +578,23 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       and drives on the left (291 of 292). Not tested: turns by lane on multi-lane
       roads, sirens, racing, Cork. Owner's call: make it the left-hand route for every
       map (then the split route and its refusal go).
+- [ ] BL-9f two-way roads with more than one lane each way (owner, 2026-12-03: "Add the
+      2+2 lanes test to the plan"). Today the path compiler writes every two-way road
+      as 1 + 1 and every one-way road with at most 2 lanes
+      (`CompileOptions.max_lanes_two_way`, `max_lanes_per_direction`), because no stock
+      two-way link has more than one lane each way: the stock game's multi-lane roads
+      are pairs of one-way carriageways (`docs/research/path-nodes-format.md`, open
+      test 4, never run). Mapped two-way roads with more lanes drive as 1 + 1: Cork 347
+      roads, 10.4 km (136 of them 2 + 2, 4.6 km), Lock Haven 12 roads, 0.6 km (8 of them
+      2 + 2). The game puts lanes 5.4 m apart (lane centres 2.7 and 8.1 m either side
+      of the line on a 2 + 2 link), so a 2 + 2 link needs about 19 m of drawn road
+      (`game_min_width_m`, docs/spikes/10) or the outer lanes run onto the kerb.
+      Test: compile 2 + 2 and 2 + 1 links with the cap raised, first on a right-hand
+      map (Lock Haven), and see in game lane use, cars off the road, junctions and turns
+      by lane; then on a left-hand map with the lane mirror (BL-9b). Then decide:
+      raise the cap (with or without widening), or turn such roads into pairs of
+      one-way carriageways as stock does. It changes every map's traffic paths, so it
+      needs a generator step and the owner's word before it is on by default.
 - [x] BL-9e driving side as one map-wide setting (owner's decision 16, 2026-11-27; built
       2026-12-02): recipe setting `driving_side` ("right" or "left", default right), in
       the app's build settings, `set_build_switches` and `engine switches

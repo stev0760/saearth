@@ -1,9 +1,10 @@
 # Left-hand traffic: prior art and the exe's lane code
 
-Research for BL-9b (`docs/PLAN.md`), 2026-12-03. **Reading only: nothing has been
-patched and nothing was run in game.** Everything below about what the exe does comes
-from reading a decompiled copy of the 1.0 US exe in Ghidra; it is a plan to test, not a
-result. Tags as in `prior-art-and-limits.md`: [P] the author's own page or code, [S] a
+Research for BL-9b (`docs/PLAN.md`), 2026-12-03. **Sections 1 to 5 are reading only:
+nothing was patched or run in game for them.** Everything there about what the exe does
+comes from reading a decompiled copy of the 1.0 US exe in Ghidra. The prototype built
+from it the same day, and what it did in game, is in
+`docs/spikes/93-left-hand-lanes-in-the-plugin.md`. Tags as in `prior-art-and-limits.md`: [P] the author's own page or code, [S] a
 forum post or article about it, [R] read in gta-reversed or plugin-sdk, [M] read in the
 exe by us.
 
@@ -143,7 +144,11 @@ bytes of every executable section of the exe for the four constant addresses (0x
 instructions listed above (the address is the operand 2 bytes into each) and nothing
 else.
 
-## 6. The plugin route this points to (not built)
+## 6. The plugin route this points to
+
+Built as a prototype and seen in game on Lock Haven and Graaff-Reinet on 2026-12-03
+(`docs/spikes/93-left-hand-lanes-in-the-plugin.md`): steps 1 to 3 below as written,
+step 4 and the multi-lane turns not tested yet.
 
 1. Path files for a left-hand map stay ordinary two-way roads, as on a right-hand map:
    no doubled navi nodes, no 1,024 limit beyond the stock one, no split junctions.
@@ -170,8 +175,7 @@ measurements catch.
 
 ## 7. Open questions for the owner
 
-- Go ahead with the prototype (one or two sessions: the patch behind the map's driving
-  side, a path mode that writes two-way roads for left-hand maps, the Lock Haven test)?
+- Go ahead with the prototype? Yes (owner, 2026-12-03); built, spike 93.
 - re3 stays unread (recommended: it was taken down and settled out of court).
 - The fastman92 path format is not pursued (recommended: closed source, a tool users
   must install, and it changes the structures our plugin reads).

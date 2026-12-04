@@ -568,6 +568,15 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       places are few and alike (26 reads of one lane-width constant in 8 functions, plus
       a bicycle nudge, a turn-by-lane preference and the siren pull-over to check). No
       prior art. Prototype waits on the owner's word.
+      Prototype built 2026-12-03 on the owner's word ("Yes. Build the prototype"; commit
+      629eb0d, `docs/spikes/93`): the recipe setting `lane_mirror` (with `driving_side`
+      left; not an app switch) keeps the paths two-way and has the plugin mirror the
+      lanes. Seen in game in the smoke copy: Lock Haven 365 of 366 mid-street sightings
+      on the left (mirror off, same files: 0 of 426), busiest path file 381 navi nodes
+      (split: 974); Graaff-Reinet, refused by the split route, builds (busiest file 612)
+      and drives on the left (291 of 292). Not tested: turns by lane on multi-lane
+      roads, sirens, racing, Cork. Owner's call: make it the left-hand route for every
+      map (then the split route and its refusal go).
 - [x] BL-9e driving side as one map-wide setting (owner's decision 16, 2026-11-27; built
       2026-12-02): recipe setting `driving_side` ("right" or "left", default right), in
       the app's build settings, `set_build_switches` and `engine switches
@@ -936,6 +945,16 @@ Log (newest last):
   is left-hand and the path files would stay two-way. Reading only; nothing patched or
   run in game. Next, on the owner's word: a prototype on Lock Haven, measured as in
   BL-9e.
+- 2026-12-03: owner: "Yes. Build the prototype". Built (commit 629eb0d): engine setting
+  `lane_mirror`, plugin `lanes.cpp` (33 places checked, then patched all at once;
+  re-checked at game init). Before writing it, every one of the 26 reads was read in
+  its function: each builds a point beside the line or picks a road edge by distance,
+  so the negated width is an exact mirror. Lock Haven and Graaff-Reinet built in test
+  libraries of their own from a frozen copy, run muted in the smoke copy with the
+  mirror on and off on the same files (`docs/spikes/93`): traffic keeps left with it,
+  right without it, 2.68 to 2.69 m from the line either way; off-road sightings no
+  more than with it off; Graaff-Reinet builds left-hand (busiest file 612 of 1,024,
+  the split needed 1,358). Not tested: turns by lane, sirens, racing, Cork.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

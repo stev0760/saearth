@@ -51,6 +51,14 @@ A C++ ASI plugin loaded into the game. It will later read a map's runtime JSON
   (after checking it is the exe's own) that puts the point on the ground, else on
   the nearest car node, and lets the stock routine run only once the three nodes are
   there (`src/gangwars.cpp`, `docs/spikes/69-missions-that-cannot-break.md`);
+- with a map whose `saearth-map.ini` says `[traffic] mirror_lanes=1` (prototype, PLAN
+  BL-9b), keeps traffic on the left of each path line (`src/lanes.cpp`,
+  `docs/research/left-hand-traffic.md`): the 26 reads of the lane width (0x858C50) in
+  the car-control code and the 6 reads of the BMX nudge (0x859010) are pointed at
+  negated copies, and the one call of `FindPathDirection` (0x42E0C9) goes through a
+  wrapper that swaps the two turn codes; every instruction is checked first and nothing
+  changes unless all are the stock ones, re-checked at game init (the test command
+  `lanes <name>` logs the state);
 - runs the unattended test mode when the marker file `saearth-autostart` is present.
 
 Windows only: the game is a 32-bit Windows program, so the plugin is built with MSVC
@@ -231,6 +239,8 @@ player is not frozen):
     gwattack <name>                 test only: wars on, the next enemy attack now
     gwguard <0|1>                   test only: the gang-war guard acts or not
     holdattack <name> <dist> <s>    as hold, dist m east of the attack point
+    lanes <name>                    whether the lanes are mirrored (BL-9b) and the turn
+                                    choices seen and swapped so far
     loadblip <name> <r>             test only: the nearest blipped ped on foot within r m
                                     gets into the player's vehicle as a passenger
     extinguish <name> <r>           test only: log the fires and put out every fire

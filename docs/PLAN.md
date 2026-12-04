@@ -779,10 +779,10 @@ Log (newest last):
   picture: see 2026-12-04). Kiruna was built by the agent before its last changes, so
   it is being built again from the merge in the frozen copy. For the owner: Norway and
   Finland use yellow center lines but are drawn white with the rest of the locale
-  (split or not); AX, FO, GL, SJ and MD stay on the default locale (where they belong). Found: zone
-  names on non-Latin maps fall to "Unnamed" where the Overture data has an English
-  name, because the Overture conversion keeps only the primary name; sent back to job
-  B as a general fix.
+  (split or not); AX, FO, GL, SJ and MD stay on the default locale (where they belong).
+  Found: zone names on non-Latin maps fall to "Unnamed" where the Overture data has an
+  English name, because the Overture conversion keeps only the primary name; sent back
+  to job B as a general fix.
 - 2026-12-03: Kiruna built again from the merge in the frozen copy (17 min; boreal, SE,
   SE-BD, locale nordic, nordic-town), `local/spikes/bl1203/kiruna-lib/`.
 - 2026-12-03: job D handed back and merged (318c6e9, generator 27; check 2,245 passed,

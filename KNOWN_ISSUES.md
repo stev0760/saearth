@@ -86,8 +86,8 @@ Please do not attach game files or a built map. They contain material from the g
   across junctions where a divided road meets a one-way street.
 - **A map set to drive on the left can fail to build as too dense,** even a small
   town: traffic on the left needs about twice the game's traffic path points. The
-  app then speaks of a fault in SAndbox Earth; the build log says why. Set the
-  driving side to right and build again.
+  app then speaks of a fault in SAndbox Earth; the reason is under the error's
+  Details. Set the driving side to right and build again.
 - **Regional looks are new and few.** Central Europe, the British Isles, the Nordic
   countries, the former Soviet countries and the US West Coast have their own building
   styles, and dry places get a desert town; other places look like the north-eastern

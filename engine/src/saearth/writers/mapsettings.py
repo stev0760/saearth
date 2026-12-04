@@ -38,6 +38,11 @@ the game behaves as stock. Sections and keys today:
     mirror_lanes=0|1        traffic keeps left of each path line: the plugin points the
                             game's lane-width reads at a negated copy and swaps its
                             left and right turn codes (docs/research/left-hand-traffic.md)
+    [clouds]                (only when the map's ground reaches the stock band)
+    bottom_base=<float>     the lowest height of the game's bottom clouds, game Z (stock
+                            160 m, the band 30 m deep); the plugin moves the band there
+                            so it stays off the ground (saearth.generate.clouds,
+                            docs/spikes/94)
 
 The build writes it into the map folder; ``tools/workcopy.py spike`` puts it next to
 the exe (it is not a ModLoader file). Plain ASCII, ``key=value``, ``#`` comments,
@@ -145,6 +150,15 @@ class TrafficSettings:
 
 
 @dataclass(frozen=True)
+class CloudSettings:
+    bottom_base_m: float = 0.0
+    """The lowest height of the bottom clouds' band (game Z); 0 keeps the stock 160 m."""
+
+
+MIN_CLOUD_BASE_M, MAX_CLOUD_BASE_M = 160.0, 3000.0
+
+
+@dataclass(frozen=True)
 class MapSettings:
     trains: TrainSettings = TrainSettings()
     streaming: StreamingSettings = StreamingSettings()
@@ -153,6 +167,7 @@ class MapSettings:
     edge: EdgeSettings = EdgeSettings()
     limits: LimitSettings = LimitSettings()
     traffic: TrafficSettings = TrafficSettings()
+    clouds: CloudSettings = CloudSettings()
 
     @property
     def is_stock(self) -> bool:
@@ -218,6 +233,14 @@ def settings_text(settings: MapSettings) -> str:
         lines += ["[limits]", f"dummy_pool={lim.dummy_pool}", f"dummies={lim.dummies}"]
     if settings.traffic.mirror_lanes:
         lines += ["[traffic]", "mirror_lanes=1"]
+    base = settings.clouds.bottom_base_m
+    if base:
+        if not (math.isfinite(base) and MIN_CLOUD_BASE_M < base <= MAX_CLOUD_BASE_M):
+            raise MapSettingsError(
+                f"clouds bottom_base must be 0 or above {MIN_CLOUD_BASE_M:.0f} up to "
+                f"{MAX_CLOUD_BASE_M:.0f}: {base}"
+            )
+        lines += ["[clouds]", f"bottom_base={_num(base)}"]
     return "\n".join(lines) + "\n"
 
 
@@ -299,6 +322,7 @@ def read_settings(text: str) -> MapSettings:
     edge: dict[str, str] = {}
     limits: dict[str, str] = {}
     mirror_lanes = False
+    cloud_base = 0.0
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -328,6 +352,15 @@ def read_settings(text: str) -> MapSettings:
             if key == "mirror_lanes":
                 try:
                     mirror_lanes = int(value) != 0
+                except ValueError:
+                    raise MapSettingsError(
+                        f"line {number}: bad value {value!r} for {key}"
+                    ) from None
+            continue
+        if section == "clouds":
+            if key == "bottom_base":
+                try:
+                    cloud_base = float(value)
                 except ValueError:
                     raise MapSettingsError(
                         f"line {number}: bad value {value!r} for {key}"
@@ -370,6 +403,7 @@ def read_settings(text: str) -> MapSettings:
         _read_edge(edge),
         _read_limits(limits),
         TrafficSettings(mirror_lanes),
+        CloudSettings(cloud_base),
     )
 
 

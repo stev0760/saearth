@@ -107,6 +107,7 @@ from saearth.generate import airfield as gair
 from saearth.generate import analysis, nightlook, pathnodes, plantbudget
 from saearth.generate import bridges as gbridges
 from saearth.generate import buildings as gbuildings
+from saearth.generate import clouds as gclouds
 from saearth.generate import junctioncontrol as gjunctions
 from saearth.generate import parking as gpark
 from saearth.generate import piers as gpiers
@@ -2565,6 +2566,19 @@ def _world(
     # Left-hand lanes by the plugin (prototype BL-9b): the paths stay two-way.
     mirror_lanes = opts.lane_mirror and not opts.right_hand
     traffic_settings = mapsettings.TrafficSettings(mirror_lanes=mirror_lanes)
+    # The game's bottom clouds off the ground (docs/spikes/94): the plugin lifts their
+    # band above the highest ground the sheets can reach.
+    clouds = gclouds.bottom_clouds(
+        heights,
+        extent,
+        SPACING,
+        None if ring_real is None else ring_real - datum,
+        ring_extent if ring_real is not None else None,
+        RING_SPACING if ring_real is not None else None,
+        air_margin_m=edge_settings.air_margin_m,
+    )
+    log.note(clouds.note())
+    cloud_settings = mapsettings.CloudSettings(bottom_base_m=clouds.base_m)
     if rail_build is not None:
 
         def rail_ground(x, y):
@@ -2592,6 +2606,7 @@ def _world(
             streaming_settings,
             edge=edge_settings,
             traffic=traffic_settings,
+            clouds=cloud_settings,
         )
         rail_files_note = railway.write_files(out, rail_build, datum, settings)
         rail_files_note += f"; {len(barriers)} barrier models in rail.ipl"
@@ -2600,7 +2615,10 @@ def _world(
         mapsettings.write_settings(
             out / mapsettings.FILE_NAME,
             mapsettings.MapSettings(
-                streaming=streaming_settings, edge=edge_settings, traffic=traffic_settings
+                streaming=streaming_settings,
+                edge=edge_settings,
+                traffic=traffic_settings,
+                clouds=cloud_settings,
             ),
         )
     script_generators = None

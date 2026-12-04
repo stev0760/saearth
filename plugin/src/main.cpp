@@ -98,6 +98,12 @@ std::string Recheck();
 std::string Status();
 }  // namespace saearth_lanes
 
+// The game's bottom clouds kept off the map's ground (clouds.cpp, docs/spikes/94).
+namespace saearth_clouds {
+std::string Install(const std::string& iniPath);
+std::string Recheck();
+}  // namespace saearth_clouds
+
 // The map edge guard (mapedge.cpp, docs/spikes/34).
 namespace saearth_edge {
 std::string Load(const std::string& iniPath, const std::string& gameFolder);
@@ -5553,6 +5559,7 @@ public:
             Log(KeepCarsStickingOutOfGarages(GameFolder() + kMapSettingsFile).c_str());
             Log(saearth_gangwars::Install().c_str());
             Log(saearth_lanes::Install(GameFolder() + kMapSettingsFile).c_str());
+            Log(saearth_clouds::Install(GameFolder() + kMapSettingsFile).c_str());
         }
         Log(saearth_map::ApplyWeather(GameFolder() + kMapSettingsFile).c_str());
         Log(saearth_map::RedirectUserFolder(GameFolder(), gMap.present).c_str());
@@ -5596,6 +5603,10 @@ public:
                 const std::string lanes = saearth_lanes::Recheck();
                 if (!lanes.empty()) {
                     Log(lanes.c_str());
+                }
+                const std::string clouds = saearth_clouds::Recheck();
+                if (!clouds.empty()) {
+                    Log(clouds.c_str());
                 }
             }
             LogPools("at game init");

@@ -3333,7 +3333,7 @@ public:
         }
         static const char* const kCommands[] = {"place", "hold",  "kill",   "arrest", "vehicle",
                                                 "leave", "stat",  "wanted", "report", "wait",
-                                                "hud",   "clock", "cars", "profile", "limiter", "weather",  "newgame", "zonescan", "gens",
+                                                "hud",   "clock", "cars", "profile", "limiter", "bottomclouds", "weather",  "newgame", "zonescan", "gens",
                                                 "rays",  "near",  "vscan",  "push", "walk",
                                                 "ahead", "sweep", "bench", "pausemap", "zline",
                                                 "drive",
@@ -3529,7 +3529,7 @@ public:
             shot.picture = (fields >> option) && option == "picture";
         } else if (word == "vehicle" || word == "wanted" || word == "wait" || word == "hud" ||
                    word == "clock" || word == "profile" || word == "limiter" || word == "weather" ||
-                   word == "zonescan") {
+                   word == "zonescan" || word == "bottomclouds") {
             ok = static_cast<bool>(fields >> shot.value);
         } else if (word == "cars") {
             ok = static_cast<bool>(fields >> shot.name >> shot.radius);
@@ -4341,6 +4341,26 @@ public:
                     }
                     Log(("limiter: Idle bytes in memory " + hex).c_str());
                     std::snprintf(what, sizeof(what), "wait loop not found, nothing changed");
+                }
+                LogCommand(shot, what);
+            } else if (c == "bottomclouds") {
+                // bottomclouds <0|1>: test only (the beige haze, PLAN 2026-12-04): 0 skips the
+                // game's bottom clouds (the call to CClouds::RenderBottomFromHeight, 0x7154B0,
+                // from RenderScene at 0x53E121), 1 puts the call back. The five bytes are
+                // checked before they are changed.
+                unsigned char* at = reinterpret_cast<unsigned char*>(0x53E121);
+                static const unsigned char kCall[5] = {0xE8, 0x8A, 0x73, 0x1D, 0x00};
+                static const unsigned char kNops[5] = {0x90, 0x90, 0x90, 0x90, 0x90};
+                const bool isCall = std::memcmp(at, kCall, 5) == 0;
+                const bool isNops = std::memcmp(at, kNops, 5) == 0;
+                const char* what = "call not found, nothing changed";
+                if (isCall || isNops) {
+                    DWORD old = 0;
+                    VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old);
+                    std::memcpy(at, shot.value != 0 ? kCall : kNops, 5);
+                    VirtualProtect(at, 5, old, &old);
+                    FlushInstructionCache(GetCurrentProcess(), at, 5);
+                    what = shot.value != 0 ? "bottom clouds on" : "bottom clouds off";
                 }
                 LogCommand(shot, what);
             } else if (c == "profile") {

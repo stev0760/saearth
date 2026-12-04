@@ -855,27 +855,24 @@ Log (newest last):
   numbering, D's rules); Cork job C's branch. None was built from the final merge; the
   later merges touch other locales, climates or only names, which the replays and the
   Lock Haven check support but do not prove for those maps.
-- 2026-12-04: owner: "The beige haze is stock weather patterns. Either fog or sandstorm
-  I think", then "You need to fact check me on that". Checked against the plugin's shot
-  code, the run logs and gta-reversed (read as documentation); nothing run in game.
-  Before every camera picture the plugin's shot mode sets the shot hour and forces
-  weather 1, sunny of the Los Angeles kind (`main.cpp`, the picture's prepare step,
-  there since 2026-11-24); forcing sets the current and next weather type together
-  (`ForceWeatherNow`). So every haze picture in the five runs (Kiruna `grassland` and
-  `bog`, Astoria `air_bridge`, Murmansk `mur_blocks9` and `mur_small`, San Luis Obispo
-  `oak_woods`, Nafplio `air_n`) was taken in weather 1, and a shot list's `weather
-  <id>` line holds only for `hold` shots, as spike 64's sandstorm was (this corrects
-  "weather type 13" and "weather forced to 0" in the entries of 2026-12-03 above). In
-  the game's code the low fog puffs (`CClouds::MovingFogRender`) come only with weather
-  9 (foggy San Fierro), the sandstorm only with 19, and the heat haze with 0, 11, 17
-  and 18, not 1. So the haze is not fog, sandstorm or heat haze. It is a patch in one
-  part of the view, not a tint over all of it, so the weather's sky and fog colors do
-  not explain it either. One stock effect is drawn in any weather: the volumetric
-  clouds (puffs about the camera's height, within 600 m). By the same reading they fade
-  out while the camera is below 220 m (the switch at 0x8D538C is on in the exe), and
-  the Kiruna, Murmansk and Astoria `air_bridge` cameras were at 160 to 202 m; San Luis
-  Obispo's was at 231 m, Nafplio's at 300 m. Cause still not known. A cheap test: the
-  Kiruna `bog` spot shot twice in one run, the camera below and above 220 m.
+- 2026-12-04: the beige haze found (`docs/spikes/94`). Owner: "The beige haze is stock
+  weather patterns. Either fog or sandstorm I think", "You need to fact check me on
+  that", then "Elevation related? The base game has fog like that on my Chiliad
+  sometimes" and "It almost looks like clouds intersecting with the ground". Not the
+  weather: before every camera picture the plugin's shot mode forces weather 1 (a shot
+  list's `weather <id>` line holds only for `hold` shots; this corrects "weather type
+  13" and "weather forced to 0" in the entries of 2026-12-03 above), and in the game's
+  code fog comes only with weather 9 and sandstorm with 19. It is the game's bottom
+  clouds (`CClouds::RenderBottomFromHeight`, 0x7154B0): flat cloud sheets at 160 to 190
+  m above the game's sea level (higher when the camera is above 200 m), which on the
+  stock map touch the ground only on Mount Chiliad. Our inland maps often have ground
+  at that height (the datum puts the lowest ground 20 m up): Kiruna 27 % of the ground,
+  Graaff-Reinet 18 %, Cochem 5 %, Lock Haven 4 %, Cork none. Seen in game on Kiruna in
+  the smoke copy with a new test command, `bottomclouds <0|1>`: the haze is there with
+  them on and gone with them off, in each pair of views. A tester on Rural Test saw "a
+  lot of Mount Chiliad fog" driving round. Owner's call: leave it (stock), switch the
+  bottom clouds off on generated maps, or lift their band above the map's highest
+  ground (keeps them seen from above, as over most of the stock map).
 
 ## Two new test areas staged (owner, 2026-12-03)
 

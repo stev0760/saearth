@@ -775,11 +775,11 @@ Log (newest last):
   (`local/shots/bl8-murmansk/`, game state 9, no fault): panel blocks of five to nine
   floors in beige, grey and brick, wooden houses at the edge, Cyrillic name boards,
   the boreal woods and the bay. Seen, cause not known yet: a beige haze near the
-  ground in two of nine shots (`mur_blocks9`, `mur_small`; weather type 13, northern
-  profile). Kiruna was built by the agent before its last changes, so it is being
-  built again from the merge in the frozen copy. For the owner: Norway and Finland use
-  yellow center lines but are drawn white with the rest of the locale (split or not);
-  AX, FO, GL, SJ and MD stay on the default locale (where they belong). Found: zone
+  ground in two of nine shots (`mur_blocks9`, `mur_small`; weather 1, forced for each
+  picture: see 2026-12-04). Kiruna was built by the agent before its last changes, so
+  it is being built again from the merge in the frozen copy. For the owner: Norway and
+  Finland use yellow center lines but are drawn white with the rest of the locale
+  (split or not); AX, FO, GL, SJ and MD stay on the default locale (where they belong). Found: zone
   names on non-Latin maps fall to "Unnamed" where the Overture data has an English
   name, because the Overture conversion keeps only the primary name; sent back to job
   B as a general fix.
@@ -805,8 +805,9 @@ Log (newest last):
   the merge (`local/shots/bl8-kiruna/`), Astoria and San Luis Obispo from the agent's
   builds (`bl6-astoria/`, `bl11-slo/`). What each shows is under BL-6, BL-8 and
   BL-11. Seen, cause not known: the beige haze near the ground again, in San Luis
-  Obispo's `oak_woods` shot (weather forced to 0, noon), so it is not the boreal
-  biome's. The "Respect - Lost" box shows on Kiruna (the known issue).
+  Obispo's `oak_woods` shot (weather 1, forced for each picture, noon: see
+  2026-12-04), so it is not the boreal biome's. The "Respect - Lost" box shows on
+  Kiruna (the known issue).
 - 2026-12-03: job B's place-name fix merged (5a6edb7; check 2,247 passed). Taking
   Overture's `names.common` would have meant new cache contents and every Overture map
   downloading its rows again, so the agent stopped and built a narrower rule: a place
@@ -855,23 +856,26 @@ Log (newest last):
   later merges touch other locales, climates or only names, which the replays and the
   Lock Haven check support but do not prove for those maps.
 - 2026-12-04: owner: "The beige haze is stock weather patterns. Either fog or sandstorm
-  I think", then "You need to fact check me on that". Checked against the run logs and
-  gta-reversed (read as documentation), not in game: the low fog puffs the game draws
-  (`CClouds::MovingFogRender`) come only with weather 9 (foggy San Fierro), and the
-  sandstorm only with weather 19; both follow the current and next weather type, which
-  the plugin's shot command `weather <id>` sets together (`ForceWeatherNow`). Three of
-  the five runs with the haze forced weather 0 at the start of the shot list (San Luis
-  Obispo `oak_woods`, Kiruna `grassland` and `bog`, Nafplio `air_n`), so neither fog nor
-  sandstorm was on in them. Astoria and Murmansk ran on the map's own list, whose
-  weather their logs do not record, so fog is not ruled out there. The haze is a
-  patch in one part of the view, not a tint over all of it, so a weather's sky and fog
-  colors do not explain it either. One stock effect is drawn in any weather: the
-  volumetric clouds (puffs within 600 m, about the camera's height). By the same
-  reading they fade out while the camera is below 220 m (the switch at 0x8D538C is on
-  in the exe), and the Kiruna and Murmansk cameras were at 171 to 202 m; San Luis
-  Obispo's was at 231 m and Nafplio's at 300 m. Cause still not known. A cheap test:
-  one haze spot shot twice in one run, the camera below and above 220 m, weather
-  forced.
+  I think", then "You need to fact check me on that". Checked against the plugin's shot
+  code, the run logs and gta-reversed (read as documentation); nothing run in game.
+  Before every camera picture the plugin's shot mode sets the shot hour and forces
+  weather 1, sunny of the Los Angeles kind (`main.cpp`, the picture's prepare step,
+  there since 2026-11-24); forcing sets the current and next weather type together
+  (`ForceWeatherNow`). So every haze picture in the five runs (Kiruna `grassland` and
+  `bog`, Astoria `air_bridge`, Murmansk `mur_blocks9` and `mur_small`, San Luis Obispo
+  `oak_woods`, Nafplio `air_n`) was taken in weather 1, and a shot list's `weather
+  <id>` line holds only for `hold` shots, as spike 64's sandstorm was (this corrects
+  "weather type 13" and "weather forced to 0" in the entries of 2026-12-03 above). In
+  the game's code the low fog puffs (`CClouds::MovingFogRender`) come only with weather
+  9 (foggy San Fierro), the sandstorm only with 19, and the heat haze with 0, 11, 17
+  and 18, not 1. So the haze is not fog, sandstorm or heat haze. It is a patch in one
+  part of the view, not a tint over all of it, so the weather's sky and fog colors do
+  not explain it either. One stock effect is drawn in any weather: the volumetric
+  clouds (puffs about the camera's height, within 600 m). By the same reading they fade
+  out while the camera is below 220 m (the switch at 0x8D538C is on in the exe), and
+  the Kiruna, Murmansk and Astoria `air_bridge` cameras were at 160 to 202 m; San Luis
+  Obispo's was at 231 m, Nafplio's at 300 m. Cause still not known. A cheap test: the
+  Kiruna `bog` spot shot twice in one run, the camera below and above 220 m.
 
 ## Two new test areas staged (owner, 2026-12-03)
 

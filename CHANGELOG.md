@@ -31,8 +31,9 @@ Fixes:
 
 - Flat sheets of beige cloud no longer lie on fields and streets in hilly places. The
   game draws a layer of low clouds at a fixed height, which on the original map only
-  Mount Chiliad reaches; each map now lifts it above its own highest ground, so the
-  clouds are seen from above, as over the rest of the original map.
+  Mount Chiliad reaches. Each map now puts that layer as high over its own roads as
+  the original map does over its roads, so towns stay clear and only mountains reach
+  into the clouds.
 - A town whose names are in another script, such as Cyrillic, now takes the English
   name OpenStreetMap has for it, so its zones are named instead of "Unnamed". This
   works for an area downloaded for the first time; see Known issues.

@@ -168,3 +168,49 @@ light cloud; nothing on the ground or in the trees. Not pictured: tree tops or a
 building on the highest ground reaching up to the sheets (a 20 m tree on a 269 m top
 reaches 289 m, the band starts at 290 m); a larger clearance (40 m, say) would keep
 them out at no cost seen so far.
+
+## The rule changed: the stock height over the map's roads (399ac6e)
+
+Owner, the same day, after the results above: "the cloud sheets are SUPPOSED to exist
+very high up, such as tall trees or mountains". Asked which way (over everything, or
+high but with mountains reaching them), he chose: high, but mountains reach them, as
+Chiliad does; towns and ordinary roads clear.
+
+**The stock map's own clearance**, read once from the install's path files (all 64
+`nodes*.dat`, car nodes only, boats and interiors left out, 28,408 nodes): the median
+car node lies at 17.2 m (Los Santos 13.8, San Fierro 31.2, Las Venturas 9.6, the
+countryside 27.4), so the stock band starts 142.8 m over where the roads mostly are;
+2.2 % of the stock car nodes lie at or above 160 m (Chiliad and a few high roads).
+
+**The rule now** (`saearth.generate.clouds`): the band starts 142.8 m over the map's
+length-weighted median road height (vehicle roads, sampled every 10 m on the graded
+ground), never below the stock 160 m. The ring, the reach of the sheets and the 20 m
+clearance are gone. What the stored builds give:
+
+| Map | Median road | Band | Road length in the band | Highest ground |
+|---|---|---|---|---|
+| Rural map (owner's library) | 214 m | 357 to 387 m | 0 | 269 m |
+| Kiruna | 208 m | 351 to 381 m | 0 | 376 m |
+| Graaff-Reinet | 161 m | 305 to 335 m | 0 | 747 m |
+| Cochem | 251 m | 394 to 424 m | 0 | 375 m |
+| Lock Haven | 47 m | 190 to 220 m | 0.1 % | 407 m |
+| Astoria | 22 m | 165 to 195 m | 1.1 % | 189 m |
+| Cork | 23 m | 166 to 196 m | 0 | 145 m |
+| Nafplio | 11 m | stock 160 to 190 m | 0.6 % | 291 m |
+
+The sheets are drawn only within about 420 m of the camera (each centre within 256 m of
+it on a 512 m grid, half size at most 160 m), so a mountain shows them when the player
+is on or near it, not from the town below, as on Chiliad.
+
+**In game, smoke copy, builds from the frozen copy at 399ac6e:**
+
+| Run | What | Seen |
+|---|---|---|
+| `haze-nf-roads` | the rural map, base 357 | the three road spots clear, twice; from 400 m the cloud layer below the camera over the town |
+| `haze-gr-clouds` | Graaff-Reinet, base 305 (lane mirror on, still mirrored) | a town street clear (its roads sat in the stock band); from a slope at 304 m a beige patch at eye level; from 380 m flat sheets cutting the mountainside; from a road below, the mountain clear and soft white clouds in the sky |
+
+Both runs took every picture with no fault; the plugin logged the band moved and still
+in place at game init. Lock Haven rebuilt at 399ac6e: of 3,219 output files the same two
+differ from the generator-29 build (`saearth-map.ini` gains `bottom_base=190`,
+`findings.json` the generator number); every game file is byte for byte the same. Kiruna
+was not rebuilt at this rule (351 m; its earlier build at 444 m is superseded).

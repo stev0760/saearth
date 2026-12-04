@@ -16,10 +16,11 @@ generator 19, not yet released).
 
 State on 2026-12-04: unreleased, generator 30 (`docs/spikes/94`). The beige haze seen
 on many maps was the game's own bottom clouds, flat sheets at 160 to 190 m that on the
-stock map touch only Mount Chiliad; each map now lifts them 20 m above the highest
-ground they can reach (the build writes the height, the plugin moves the band). Seen in
-game on Kiruna and a rural map; Lock Haven's game files unchanged. Needs the new plugin
-and a rebuild.
+stock map touch only Mount Chiliad; each map now puts them as high over its own roads
+as the stock map does (142.8 m over the median road; the build writes the height, the
+plugin moves the band), so towns stay clear and mountains reach into them. Seen in
+game on a rural map and Graaff-Reinet; Lock Haven's game files unchanged. Needs the
+new plugin and a rebuild.
 
 State on 2026-12-03, afternoon: unreleased, generator 29 (`PLAN.md`, "Biome and locale
 sessions"; `docs/spikes/89` to `92`). The map's biome and locale in the app (BL-3);

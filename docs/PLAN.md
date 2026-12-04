@@ -885,6 +885,13 @@ Log (newest last):
   and clear after (generator 30, base 290 m). Lock Haven at generator
   30: every game file the same as at 29, its `saearth-map.ini` gains `bottom_base=431`.
   For the owner: the 20 m clearance over the highest ground in reach.
+- 2026-12-04: owner: "the cloud sheets are SUPPOSED to exist very high up, such as
+  tall trees or mountains"; asked, he chose "High, but mountains reach them". The
+  rule changed (399ac6e, still generator 30): the band starts 142.8 m over the map's
+  median road height, the stock map's own clearance (its median car path node lies
+  at 17.2 m), never below 160 m. Seen in game (`docs/spikes/94`): the rural map's road
+  spots clear (base 357 m); Graaff-Reinet's town clear and the sheets cutting its
+  mountainsides (base 305 m). Lock Haven: game files the same, `bottom_base=190`.
 
 ## Two new test areas staged (owner, 2026-12-03)
 

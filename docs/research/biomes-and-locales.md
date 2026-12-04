@@ -11,10 +11,11 @@ of an earlier session that left gaps out: "We do not want drift across sessions.
 
 One key, the place's climate class, chooses both the natural look of a map and the
 style of its town. Only two answers exist, so almost every place outside the US
-south-west gets a north-eastern US small town. Measured with
-`saearth.model.weather.koppen_class` and `data/biomes/biomes.txt` on the test places:
+south-west gets a north-eastern US small town. Measured on 2026-12-01, before any of
+the work below, with `saearth.model.weather.koppen_class` and `data/biomes/biomes.txt`
+on the test places (what a map gets now is in the coverage tracker):
 
-| Place | Climate class | Biome today | Building preset today |
+| Place | Climate class | Biome on 2026-12-01 | Building preset on 2026-12-01 |
 |---|---|---|---|
 | Lock Haven, York, Bellefonte | Dfa | temperate | ne-us-small-town |
 | Denver | Dfa | temperate | ne-us-small-town |
@@ -147,6 +148,11 @@ How it works (since 2026-12-04):
 Not a climate class: winter (snow on the ground and roofs in the C, D and E climates) is
 a per-map switch for later, after the study of the existing winter mods (decision 2,
 BL-18). The tundra biome waits on it.
+
+The app labels the arid, boreal and mediterranean biomes "not tested in game yet",
+because `data/biomes/biomes.txt` marks them `tested=no`, though each has been seen in
+game (the spikes in the table). Whether `tested` means seen in game or played by the
+owner is his call (PLAN, BL-11); until then the two say different things on purpose.
 
 ### Locales
 

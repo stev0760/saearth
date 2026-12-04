@@ -21,16 +21,16 @@ same loop of scripted work with some randomisation.
 Nothing is in work at the end of 2026-12-04. Finished last: the biome and locale
 sessions A to D (2026-12-03, section below), the bottom-cloud fix (generator 30,
 `docs/spikes/94`), the biome and locale coverage tracker as data, and an audit of the
-plan and the docs against git, the code and the spikes (2026-12-04). Local main is
-ahead of GitHub: nothing since v0.8.1 is pushed.
+plan and the docs against git, the code and the spikes (2026-12-04). 0.8.1 is
+published as a pre-release and everything is pushed (2026-12-04, owner: "Make 0.8.1
+downloadable. As we have done so before. Everything pushed").
 
 Next, as the owner left it on 2026-12-04 ("Let's just get the docs up to speed and we
 will tag a release for 0.8.1 ... I will start a new session with fresh context"):
 
-1. The release. v0.8.1 is already tagged and pushed (2026-12-03) and its GitHub release
-   is a draft; the work since (generator 30) would be a new version. Which of the two
-   he means (publish the 0.8.1 draft, or tag main as the next version) is his to say;
-   nothing is tagged or pushed without it. `docs/release.md` has the steps. Before any
+1. The next release: the work since 0.8.1 (generator 30, in main, pushed) becomes a
+   new version when he says; nothing is tagged without it. `docs/release.md` has the
+   steps. Before any
    push, the check of the first push (this plan, "Before the first push of this work"):
    no game or binary assets, no secrets, no mail address, commits under the owner's
    no-reply address, no private place name (searched with line breaks allowed inside a
@@ -1368,7 +1368,8 @@ Released as 0.8.1 on the owner's word, 2026-12-03 ("Release and remove the
 worktrees"): version set, `KNOWN_ISSUES.md` brought up to date, tagged `v0.8.1` and
 pushed. The four agent worktrees and their branches are removed; their work is in main.
 The GitHub releases of 0.8.0 and 0.8.1 are drafts until he publishes them (on
-2026-12-04 both still were, so the newest download was 0.7.10).
+2026-12-04 both still were, so the newest download was 0.7.10). 0.8.1 was published
+as a pre-release on 2026-12-04 on his word; 0.8.0 stays a draft.
 
 Seen on the way and not changed, for the owner:
 
@@ -1386,10 +1387,8 @@ Seen on the way and not changed, for the owner:
 
 ## Decisions waiting on the owner (updated 2026-12-04)
 
-- The release: publish the v0.8.1 GitHub draft, or tag main (generator 30) as the next
-  version ("we will tag a release for 0.8.1", 2026-12-04; v0.8.1 already exists).
-- Push the work since v0.8.1 (generator 30; needs the new plugin). The GitHub
-  releases of 0.8.0 and 0.8.1 are still drafts.
+- When to release the work since 0.8.1 (generator 30, pushed) as the next version.
+- The 0.8.0 GitHub release is still a draft; 0.8.1 superseded it (publish or delete).
 - BL-9b: the lane mirror as the left-hand route for every map (the split route and its
   refusal then go), after the tests listed under BL-9b. BL-9c: joining pass-through
   nodes on every map.
@@ -2264,5 +2263,5 @@ Tool
 | Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
 | MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since |
 | App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
-| Releases | 0.8.1 tagged and pushed 2026-12-03 (its GitHub release a draft); main ahead at generator 30, not pushed |
+| Releases | 0.8.1 published 2026-12-04 (pre-release, the newest download); main at generator 30, pushed, not released |
 | Saving, garages, SilentPatch | Proven in game |

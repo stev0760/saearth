@@ -147,7 +147,7 @@ within reach is higher).
 | `haze-kiruna-lift` | Kiruna (generator 29) with `bottom_base=397` set by hand | the bog view clear; the plugin logs the band moved, still in place at game init |
 | `haze-kiruna-lift2` | over the inner summit from 470 m, the clouds on, off, on | on: beige sheets between the camera and the ground; off: clear. Lifted, not removed |
 | `haze-kiruna-g30` | Kiruna built at generator 30 (base 444) | bog and field clear, twice; from 560 m the sheets below the camera; from the inner summit a clear sky |
-| `haze-nf-before`, `haze-nf-after` | the owner's rural map, three road spots in the old band, before (generator 24, stock band) and after (generator 30, base 290) | before: a beige sheet over a field, haze over trees and down two roads; after: all three spots clear |
+| `haze-rural-before`, `haze-rural-after` | the owner's rural map, three road spots in the old band, before (generator 24, stock band) and after (generator 30, base 290) | before: a beige sheet over a field, haze over trees and down two roads; after: all three spots clear |
 
 Every run took all its pictures with no fault in the log. The "before" of the rural map
 is an older build (generator 24), so other things differ too; the Kiruna on and off
@@ -163,7 +163,7 @@ of the first rule. For the owner to judge, then: the 20 m clearance. Where the h
 ground in reach is inside
 the box, a player standing on it has the lowest sheets 20 to 50 m overhead. The rural
 map is that case: its top (269 m) is inside the box near the north edge, a wooded hill
-with a service road 93 m off. Run `haze-nf-top` from the top and from that road
+with a service road 93 m off. Run `haze-rural-top` from the top and from that road
 (251 m): clear sky through the trees from the top; from the road, looking up the hill,
 one faint soft white patch in the sky, the lowest sheet seen from below, reading as a
 light cloud; nothing on the ground or in the trees. Not pictured: tree tops or a tall
@@ -208,7 +208,7 @@ is on or near it, not from the town below, as on Chiliad.
 
 | Run | What | Seen |
 |---|---|---|
-| `haze-nf-roads` | the rural map, base 357 | the three road spots clear, twice; from 400 m the cloud layer below the camera over the town |
+| `haze-rural-roads` | the rural map, base 357 | the three road spots clear, twice; from 400 m the cloud layer below the camera over the town |
 | `haze-gr-clouds` | Graaff-Reinet, base 305 (lane mirror on, still mirrored) | a town street clear (its roads sat in the stock band); from a slope at 304 m a beige patch at eye level; from 380 m flat sheets cutting the mountainside; from a road below, the mountain clear and soft white clouds in the sky |
 
 Both runs took every picture with no fault; the plugin logged the band moved and still

@@ -1,9 +1,9 @@
 # Project status
 
-**Start here (2026-12-04).** Released: 0.8.1 (generator 25), tagged and pushed on
-2026-12-03; its GitHub release is still a draft, so the newest download is 0.7.10.
-In `main`, not released and not pushed: generator 30 (the "State on" notes below,
-newest first). What is in work, in what order, and what is parked: `docs/PLAN.md`.
+**Start here (2026-12-04).** Released: 0.8.1 (generator 25), tagged on 2026-12-03 and
+published on GitHub as a pre-release on 2026-12-04, the newest download (the 0.8.0
+draft was never published). In `main`, pushed but not released: generator 30 (the
+"State on" notes below, newest first). What is in work, in what order, and what is parked: `docs/PLAN.md`.
 To build from a fresh clone: `BUILDING.md`. How a release is made: `docs/release.md`.
 For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are: the
 tracker in `docs/research/biomes-and-locales.md`, written from

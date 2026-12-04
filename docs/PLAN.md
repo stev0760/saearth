@@ -22,13 +22,15 @@ In work on 2026-12-04, by the owner's word the same day ("tag 0.8.2 and release 
 as the other ones, and then let's get to work on the lane fix. Then I think we go back
 to biomes and locales work"):
 
-1. Release 0.8.2: the work since 0.8.1 (generator 30). Version set and tagged `v0.8.2`
-   on 2026-12-04; the workflow builds the zip and a draft, which is then published as
-   a pre-release the way 0.8.1 was. Before the push, the check of the first push (this
-   plan, "Before the first push of this work"): no game or binary assets, no secrets,
-   no mail address, commits under the owner's no-reply address, no private place name
-   (searched with line breaks allowed inside a name). The two pre-scrub bundles in
-   `local/` are never pushed.
+1. Release 0.8.2: done. The work since 0.8.1 (generator 30), tagged `v0.8.2` and
+   published on GitHub as a pre-release on 2026-12-04, the newest download. The zip
+   the workflow built was downloaded first: its engine reports 0.8.2 and answers an
+   assistant's handshake (98 tools); it was not started in game (generator 30 and
+   its plugin were, spike 94). Before any later push, the check of the first push
+   (this plan, "Before the first push of this work"): no game or binary assets, no
+   secrets, no mail address, commits under the owner's no-reply address, no private
+   place name (searched with line breaks allowed inside a name). The two pre-scrub
+   bundles in `local/` are never pushed.
 2. The lane mirror's remaining tests (the list under BL-9b), in the smoke copy,
    unattended and muted. They decide whether the mirror becomes the left-hand route.
 3. Then back to the biome and locale work (the tracker,
@@ -71,8 +73,8 @@ in 0.7.9 and replayed over stdio on a copy of his map; not used by him since. Sp
 has no results from him yet. On 2026-12-04 his own assistant connection (the
 `sandbox-earth` server in his Claude Code user settings, made from the app's Assistant
 screen) was found pointing at a 0.7.8 application folder that no longer exists, so it
-could not start; it was pointed at an application folder that exists and answered a
-handshake (97 tools, `list_maps`). A new application folder is a new path, so the
+could not start; it now points at the unpacked 0.8.2 application folder and answers a
+handshake (98 tools, `list_maps`). A new application folder is a new path, so the
 connection has to be set again from the Assistant screen after each update. He will
 test it from a fresh assistant session in a folder of its own ("to really stress test
 it properly at some point").
@@ -2269,5 +2271,5 @@ Tool
 | Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
 | MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since |
 | App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
-| Releases | 0.8.2 (generator 30) tagged 2026-12-04; 0.8.1 published 2026-12-04 (pre-release) |
+| Releases | 0.8.2 (generator 30) published 2026-12-04 (pre-release, the newest download) |
 | Saving, garages, SilentPatch | Proven in game |

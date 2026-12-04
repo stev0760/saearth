@@ -19,7 +19,9 @@ stock map touch only Mount Chiliad; each map now puts them as high over its own 
 as the stock map does (142.8 m over the median road; the build writes the height, the
 plugin moves the band), so towns stay clear and mountains reach into them. Seen in
 game on a rural map and Graaff-Reinet; Lock Haven's game files unchanged. Needs the
-new plugin and a rebuild.
+new plugin and a rebuild. Also on 2026-12-04: the biome and locale coverage tracker
+became data checked by a test (`data/locales/coverage.txt`), and the plan and the
+docs were audited against git, the code and the spikes. Next: `docs/PLAN.md`, "Now".
 
 State on 2026-12-03, evening: unreleased, generator 29. Left-hand traffic by the
 plugin (BL-9b, `docs/spikes/93`): the recipe setting `lane_mirror` (not in the app)

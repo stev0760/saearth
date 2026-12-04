@@ -158,7 +158,9 @@ of 2026-12-03): of 3,219 output files two differ, `saearth-map.ini` (the two lin
 `[clouds]`, `bottom_base=431`) and `findings.json` (the generator number); every game
 file is byte for byte the same.
 
-For the owner to judge: the 20 m clearance. Where the highest ground in reach is inside
+Superseded the same day by the rule over the roads (next section); kept as the record
+of the first rule. For the owner to judge, then: the 20 m clearance. Where the highest
+ground in reach is inside
 the box, a player standing on it has the lowest sheets 20 to 50 m overhead. The rural
 map is that case: its top (269 m) is inside the box near the north edge, a wooded hill
 with a service road 93 m off. Run `haze-nf-top` from the top and from that road

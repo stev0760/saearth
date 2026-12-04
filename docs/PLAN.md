@@ -18,11 +18,26 @@ same loop of scripted work with some randomisation.
 
 ## Now
 
-Nothing is in work on 2026-12-04. Finished last: the biome and locale sessions A to D
-(2026-12-03, section below), the bottom-cloud fix (generator 30, `docs/spikes/94`) and
-the biome and locale coverage tracker as data (2026-12-04). Local main is ahead of
-GitHub: nothing since v0.8.1 is pushed. What waits on the owner is under "Decisions
-waiting on the owner". Planned, not started: BL-9f, the 2 + 2 lanes test.
+Nothing is in work at the end of 2026-12-04. Finished last: the biome and locale
+sessions A to D (2026-12-03, section below), the bottom-cloud fix (generator 30,
+`docs/spikes/94`), the biome and locale coverage tracker as data, and an audit of the
+plan and the docs against git, the code and the spikes (2026-12-04). Local main is
+ahead of GitHub: nothing since v0.8.1 is pushed.
+
+Next, as the owner left it on 2026-12-04 ("Let's just get the docs up to speed and we
+will tag a release for 0.8.1 ... I will start a new session with fresh context"):
+
+1. The release. v0.8.1 is already tagged and pushed (2026-12-03) and its GitHub release
+   is a draft; the work since (generator 30) would be a new version. Which of the two
+   he means (publish the 0.8.1 draft, or tag main as the next version) is his to say;
+   nothing is tagged or pushed without it. `docs/release.md` has the steps.
+2. More testing of the left-hand lane mirror before it can become the left-hand route
+   (owner: "Sounds like we need to do more testing still"): the list under BL-9b.
+3. Planned, not started: BL-9f, the 2 + 2 lanes test.
+
+What waits on the owner is under "Decisions waiting on the owner". The smoke copy
+(`local/spikes/smoke/work-copy`) has Graaff-Reinet active at generator 30 with the
+lane mirror on and the plugin of f04306c (with the test command `bottomclouds`).
 
 The two goals below were "the only two things in work" from 2026-11-28; neither is
 finished, and the biome and locale work has gone first since 2026-12-01.
@@ -621,6 +636,17 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       7%). Turns by lane could not be measured from 2 s logs (needs a direct count).
       Not tested: sirens, racing. Owner's call: make it the left-hand route for every
       map (then the split route and its refusal go).
+      Owner, 2026-12-04, after asking whether the plugin had fixed the too-dense
+      refusal: "Sounds like we need to do more testing still." It has, on the maps
+      that use it, but `lane_mirror` is off by default and only a recipe file can set
+      it (no app switch, no engine function), so an app user who picks the left still
+      gets the split route and its refusal (`KNOWN_ISSUES.md`). Tests still to run
+      before the decision: the Graaff-Reinet t1 junction later in the shot list (was
+      the jam the first traffic of a new game?); a direct count of turns by lane (a
+      plugin counter in `PickNextNodeRandomly`, or 0.5 s logs); why lane 0 strays
+      more with the mirror on; a car pulling over for a siren; a street race. Then:
+      "left" takes the mirror by default (an app and engine switch), Cork and
+      Graaff-Reinet rebuilt and seen in game, the docs and the known issue updated.
 - [ ] BL-9f two-way roads with more than one lane each way (owner, 2026-12-03: "Add the
       2+2 lanes test to the plan"). Today the path compiler writes every two-way road
       as 1 + 1 and every one-way road with at most 2 lanes
@@ -942,7 +968,8 @@ Log (newest last):
   library, which he asked to have tested, three road spots hazed before (generator 24)
   and clear after (generator 30, base 290 m). Lock Haven at generator
   30: every game file the same as at 29, its `saearth-map.ini` gains `bottom_base=431`.
-  For the owner: the 20 m clearance over the highest ground in reach.
+  For the owner: the 20 m clearance over the highest ground in reach (superseded the
+  same day by the rule over the roads, next entry).
 - 2026-12-04: owner: "the cloud sheets are SUPPOSED to exist very high up, such as
   tall trees or mountains"; asked, he chose "High, but mountains reach them". The
   rule changed (399ac6e, still generator 30): the band starts 142.8 m over the map's
@@ -1353,10 +1380,15 @@ Seen on the way and not changed, for the owner:
 
 ## Decisions waiting on the owner (updated 2026-12-04)
 
-- Push and release the work since v0.8.1 (generator 30; needs the new plugin). The
-  GitHub releases of 0.8.0 and 0.8.1 are still drafts.
+- The release: publish the v0.8.1 GitHub draft, or tag main (generator 30) as the next
+  version ("we will tag a release for 0.8.1", 2026-12-04; v0.8.1 already exists).
+- Push the work since v0.8.1 (generator 30; needs the new plugin). The GitHub
+  releases of 0.8.0 and 0.8.1 are still drafts.
 - BL-9b: the lane mirror as the left-hand route for every map (the split route and its
-  refusal then go). BL-9c: joining pass-through nodes on every map.
+  refusal then go), after the tests listed under BL-9b. BL-9c: joining pass-through
+  nodes on every map.
+- The gang editor: he has never tried it and did not know it was there (a folded
+  section under the Build panel); whether it should be easier to find.
 - The tracker's proposed placements and proposed rows, with a test place for each new
   row (`docs/research/biomes-and-locales.md`).
 - What `tested=` means in `biomes.txt` (BL-11); Norway's and Finland's center lines

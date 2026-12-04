@@ -18,28 +18,28 @@ same loop of scripted work with some randomisation.
 
 ## Now
 
-Nothing is in work at the end of 2026-12-04. Finished last: the biome and locale
-sessions A to D (2026-12-03, section below), the bottom-cloud fix (generator 30,
-`docs/spikes/94`), the biome and locale coverage tracker as data, and an audit of the
-plan and the docs against git, the code and the spikes (2026-12-04). 0.8.1 is
-published as a pre-release and everything is pushed (2026-12-04, owner: "Make 0.8.1
-downloadable. As we have done so before. Everything pushed").
+In work on 2026-12-04, by the owner's word the same day ("tag 0.8.2 and release it same
+as the other ones, and then let's get to work on the lane fix. Then I think we go back
+to biomes and locales work"):
 
-Next, as the owner left it on 2026-12-04 ("Let's just get the docs up to speed and we
-will tag a release for 0.8.1 ... I will start a new session with fresh context"):
+1. Release 0.8.2: the work since 0.8.1 (generator 30). Version set and tagged `v0.8.2`
+   on 2026-12-04; the workflow builds the zip and a draft, which is then published as
+   a pre-release the way 0.8.1 was. Before the push, the check of the first push (this
+   plan, "Before the first push of this work"): no game or binary assets, no secrets,
+   no mail address, commits under the owner's no-reply address, no private place name
+   (searched with line breaks allowed inside a name). The two pre-scrub bundles in
+   `local/` are never pushed.
+2. The lane mirror's remaining tests (the list under BL-9b), in the smoke copy,
+   unattended and muted. They decide whether the mirror becomes the left-hand route.
+3. Then back to the biome and locale work (the tracker,
+   `docs/research/biomes-and-locales.md`; "Biomes and locales" below).
 
-1. The next release: the work since 0.8.1 (generator 30, in main, pushed) becomes a
-   new version when he says; nothing is tagged without it. `docs/release.md` has the
-   steps. Before any
-   push, the check of the first push (this plan, "Before the first push of this work"):
-   no game or binary assets, no secrets, no mail address, commits under the owner's
-   no-reply address, no private place name (searched with line breaks allowed inside a
-   name). The two pre-scrub bundles in `local/` are never pushed. Checked 2026-12-04: no
-   open GitHub issues; Setup offers the plugin update by file digest, so a plugin
-   change without a version bump is offered.
-2. More testing of the left-hand lane mirror before it can become the left-hand route
-   (owner: "Sounds like we need to do more testing still"): the list under BL-9b.
-3. Planned, not started: BL-9f, the 2 + 2 lanes test.
+Planned, not started: BL-9f, the 2 + 2 lanes test.
+
+Finished before this: the biome and locale sessions A to D (2026-12-03, section
+below), the bottom-cloud fix (generator 30, `docs/spikes/94`), the biome and locale
+coverage tracker as data, and an audit of the plan and the docs against git, the code
+and the spikes (2026-12-04). 0.8.1 was published as a pre-release on 2026-12-04.
 
 What waits on the owner is under "Decisions waiting on the owner". The smoke copy
 (`local/spikes/smoke/work-copy`) has Graaff-Reinet active at generator 30 with the
@@ -68,7 +68,14 @@ Done when: each candidate was tried, what worked and what did not is listed in s
 
 State (2026-12-04): his first use, 2026-11-30, lost the server (`docs/spikes/79`); fixed
 in 0.7.9 and replayed over stdio on a copy of his map; not used by him since. Spike 60
-has no results from him yet.
+has no results from him yet. On 2026-12-04 his own assistant connection (the
+`sandbox-earth` server in his Claude Code user settings, made from the app's Assistant
+screen) was found pointing at a 0.7.8 application folder that no longer exists, so it
+could not start; it was pointed at an application folder that exists and answered a
+handshake (97 tools, `list_maps`). A new application folder is a new path, so the
+connection has to be set again from the Assistant screen after each update. He will
+test it from a fresh assistant session in a folder of its own ("to really stress test
+it properly at some point").
 
 ### B. Missions generated for any map
 
@@ -1387,7 +1394,6 @@ Seen on the way and not changed, for the owner:
 
 ## Decisions waiting on the owner (updated 2026-12-04)
 
-- When to release the work since 0.8.1 (generator 30, pushed) as the next version.
 - The 0.8.0 GitHub release is still a draft; 0.8.1 superseded it (publish or delete).
 - BL-9b: the lane mirror as the left-hand route for every map (the split route and its
   refusal then go), after the tests listed under BL-9b. BL-9c: joining pass-through
@@ -2263,5 +2269,5 @@ Tool
 | Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
 | MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since |
 | App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
-| Releases | 0.8.1 published 2026-12-04 (pre-release, the newest download); main at generator 30, pushed, not released |
+| Releases | 0.8.2 (generator 30) tagged 2026-12-04; 0.8.1 published 2026-12-04 (pre-release) |
 | Saving, garages, SilentPatch | Proven in game |

@@ -1,19 +1,19 @@
 # Project status
 
-**Start here (2026-12-04).** Released: 0.8.1 (generator 25), tagged on 2026-12-03 and
-published on GitHub as a pre-release on 2026-12-04, the newest download (the 0.8.0
-draft was never published). In `main`, pushed but not released: generator 30 (the
-"State on" notes below, newest first). What is in work, in what order, and what is parked: `docs/PLAN.md`.
+**Start here (2026-12-04).** Released: 0.8.2 (generator 30), tagged on 2026-12-04;
+before it 0.8.1 (generator 25), published on GitHub as a pre-release on 2026-12-04
+(the 0.8.0 draft was never published). The "State on" notes below are newest first.
+What is in work, in what order, and what is parked: `docs/PLAN.md`.
 To build from a fresh clone: `BUILDING.md`. How a release is made: `docs/release.md`.
 For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are: the
 tracker in `docs/research/biomes-and-locales.md`, written from
 `data/locales/coverage.txt`. What was run and seen: `docs/spikes/` (69 to 76 cover
 0.7.0; 77 0.7.2 to 0.7.6; 78 0.7.8; 79 0.7.9; 80 and 81 0.7.10; 82 to 86 0.8.0; 87 and
-88 0.8.1; 89 to 94 unreleased). Decisions up to 2026-11-28 are recorded below, oldest
+88 0.8.1; 89 to 94 0.8.2). Decisions up to 2026-11-28 are recorded below, oldest
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
 
-State on 2026-12-04: unreleased, generator 30 (`docs/spikes/94`). The beige haze seen
+State on 2026-12-04: 0.8.2, generator 30 (`docs/spikes/94`). The beige haze seen
 on many maps was the game's own bottom clouds, flat sheets at 160 to 190 m that on the
 stock map touch only Mount Chiliad; each map now puts them as high over its own roads
 as the stock map does (142.8 m over the median road; the build writes the height, the
@@ -23,14 +23,14 @@ new plugin and a rebuild. Also on 2026-12-04: the biome and locale coverage trac
 became data checked by a test (`data/locales/coverage.txt`), and the plan and the
 docs were audited against git, the code and the spikes. Next: `docs/PLAN.md`, "Now".
 
-State on 2026-12-03, evening: unreleased, generator 29. Left-hand traffic by the
+State on 2026-12-03, evening: generator 29 (in 0.8.2). Left-hand traffic by the
 plugin (BL-9b, `docs/spikes/93`): the recipe setting `lane_mirror` (not in the app)
 keeps the paths two-way and the plugin mirrors the lanes. Seen in game on Lock
 Haven, Graaff-Reinet and Cork; open: a jam at one Graaff-Reinet junction, lane 0
 off its side more often, turns by lane not measured. The owner's call: whether it
 replaces the split route.
 
-State on 2026-12-03, afternoon: unreleased, generator 29 (`PLAN.md`, "Biome and locale
+State on 2026-12-03, afternoon: generator 29, in 0.8.2 (`PLAN.md`, "Biome and locale
 sessions"; `docs/spikes/89` to `92`). The map's biome and locale in the app (BL-3);
 Nordic and post-Soviet presets (BL-8); the mediterranean biome with wet and dry Cs
 places told apart by land cover, and the US West Coast locale (BL-11, BL-6); one ridge

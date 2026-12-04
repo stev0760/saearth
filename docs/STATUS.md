@@ -14,6 +14,13 @@ errors and answer sizes; 80 the game freezing near a fuel station whose canopy m
 defined twice, fixed in generator 18, not yet released; 81 the sea, first stage, in
 generator 19, not yet released).
 
+State on 2026-12-04: unreleased, generator 30 (`docs/spikes/94`). The beige haze seen
+on many maps was the game's own bottom clouds, flat sheets at 160 to 190 m that on the
+stock map touch only Mount Chiliad; each map now lifts them 20 m above the highest
+ground they can reach (the build writes the height, the plugin moves the band). Seen in
+game on Kiruna and a rural map; Lock Haven's game files unchanged. Needs the new plugin
+and a rebuild.
+
 State on 2026-12-03, afternoon: unreleased, generator 29 (`PLAN.md`, "Biome and locale
 sessions"; `docs/spikes/89` to `92`). The map's biome and locale in the app (BL-3);
 Nordic and post-Soviet presets (BL-8); the mediterranean biome with wet and dry Cs

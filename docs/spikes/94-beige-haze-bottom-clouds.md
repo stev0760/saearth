@@ -112,5 +112,52 @@ owner's call:
    of shared constants at its own copies, as `lanes.cpp` does). The clouds would then
    only be seen from above, as over most of the stock map.
 
-Not changed: nothing in the build or the shipped plugin's behavior; the test command
-does nothing unless a shot list uses it.
+The test command does nothing unless a shot list uses it.
+
+## The fix: the band lifted above the map's ground (owner's choice 3, generator 30)
+
+Owner, 2026-12-04: "3 is a good idea. That might help some of the weird feeling on
+certain maps". Built in f04306c:
+
+- **Engine** (`saearth.generate.clouds`): the lowest sheet height is 20 m (own choice)
+  above the highest ground the sheets can reach: the whole core grid, and the ring grid
+  within 420 m (256 m to a sheet's centre on the 512 m grid, plus at most 160 m of half
+  size, read from the instructions) past the box plus the edge's 150 m aircraft margin.
+  Where that stays under 160 m the stock band is kept and nothing is written. The build
+  logs the choice (`bottom clouds: lifted to ...`) and writes `[clouds] bottom_base` into
+  `saearth-map.ini`. GENERATOR_VERSION 30.
+- **Plugin** (`plugin/src/clouds.cpp`): the band is set in five instructions of
+  `RenderBottomFromHeight`, the only places in its 766 that hold the two heights (the
+  two immediates at 0x71557D and 0x715585; reads of the shared constants 160.0 at
+  0x858970 and 190.0 at 0x858A20 at 0x71559A, 0x7155B9, 0x7155C5). The immediates take
+  the base and base + 30, the three reads point at the plugin's own copies; every
+  instruction is checked first, and the log says what was done, again at game init. The
+  band then rises with the camera from the new base as the stock one does from 160 m.
+
+The bases the builds chose: Kiruna 444 m (the highest ground in reach 423 m, a ring hill
+past the north-west corner; inside the box the highest ground is 299 m), Lock Haven
+431 m (411 m), a rural map from the owner's library 290 m (269 m). Cork stays stock in
+the measure above (ground up to 145 m gives 165 m, a lift of 5 m; not built).
+
+**In game, smoke copy:**
+
+| Run | What | Seen |
+|---|---|---|
+| `haze-kiruna-lift` | Kiruna (generator 29) with `bottom_base=397` set by hand | the bog view clear; the plugin logs the band moved, still in place at game init |
+| `haze-kiruna-lift2` | over the inner summit from 470 m, the clouds on, off, on | on: beige sheets between the camera and the ground; off: clear. Lifted, not removed |
+| `haze-kiruna-g30` | Kiruna built at generator 30 (base 444) | bog and field clear, twice; from 560 m the sheets below the camera; from the inner summit a clear sky |
+| `haze-nf-before`, `haze-nf-after` | the owner's rural map, three road spots in the old band, before (generator 24, stock band) and after (generator 30, base 290) | before: a beige sheet over a field, haze over trees and down two roads; after: all three spots clear |
+
+Every run took all its pictures with no fault in the log. The "before" of the rural map
+is an older build (generator 24), so other things differ too; the Kiruna on and off
+pairs are what tie the haze to the clouds.
+
+**Lock Haven at generator 30** (frozen copy at f04306c, against the generator-29 build
+of 2026-12-03): of 3,219 output files two differ, `saearth-map.ini` (the two lines
+`[clouds]`, `bottom_base=431`) and `findings.json` (the generator number); every game
+file is byte for byte the same.
+
+For the owner to judge: the 20 m clearance. Where the highest ground in reach is inside
+the box, a player standing on it has the lowest sheets 20 to 50 m overhead (seen from
+below they read as soft white clouds in the sky; not pictured on a map where that is the
+case, since Kiruna's highest point is past its corner).

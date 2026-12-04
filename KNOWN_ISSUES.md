@@ -104,10 +104,6 @@ Please do not attach game files or a built map. They contain material from the g
   can be half of them.
 - **In a British or Irish terrace, houses of different depth step their ridges,** and
   a row of small houses whose outlines do not quite touch keeps a gable for each house.
-- **Flat sheets of beige cloud can lie on the ground** in hilly places, like the fog on
-  Mount Chiliad. The game draws a layer of clouds at a fixed height (160 to 190 m above
-  its sea level), and on many maps the ground sits at that height, so the clouds cut
-  through it.
 - **Some fuel stations get no sign, or nothing at all,** when the lot has no room or a
   building stands between the station and the street.
 - **Power lines:** transmission towers appear at about 300 m, substations are sparse,

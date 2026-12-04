@@ -5,7 +5,8 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
-Maps build differently (generator 29): build them again.
+Maps build differently (generator 30): build them again. Setup offers to update the
+runtime plugin: do that too, it carries the cloud fix below.
 
 New:
 
@@ -28,6 +29,10 @@ New:
 
 Fixes:
 
+- Flat sheets of beige cloud no longer lie on fields and streets in hilly places. The
+  game draws a layer of low clouds at a fixed height, which on the original map only
+  Mount Chiliad reaches; each map now lifts it above its own highest ground, so the
+  clouds are seen from above, as over the rest of the original map.
 - A town whose names are in another script, such as Cyrillic, now takes the English
   name OpenStreetMap has for it, so its zones are named instead of "Unnamed". This
   works for an area downloaded for the first time; see Known issues.

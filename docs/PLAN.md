@@ -873,6 +873,18 @@ Log (newest last):
   lot of Mount Chiliad fog" driving round. Owner's call: leave it (stock), switch the
   bottom clouds off on generated maps, or lift their band above the map's highest
   ground (keeps them seen from above, as over most of the stock map).
+- 2026-12-04: owner: "3 is a good idea. That might help some of the weird feeling on
+  certain maps". Built (f04306c, generator 30): the build writes `[clouds]
+  bottom_base` into `saearth-map.ini`, 20 m above the highest ground the sheets can
+  reach (the core, and the ring within reach of the box plus the aircraft margin), or
+  nothing when that stays under 160 m; the plugin (`clouds.cpp`) moves the band there,
+  each of its five instructions checked first. Seen in game in the smoke copy
+  (`docs/spikes/94`): Kiruna built at generator 30 (base 444 m) has its bog and field
+  views clear and the sheets below a camera at 560 m; a rural map from the owner's
+  library, which he asked to have tested, three road spots hazed before (generator 24)
+  and clear after (generator 30, base 290 m). Lock Haven at generator
+  30: every game file the same as at 29, its `saearth-map.ini` gains `bottom_base=431`.
+  For the owner: the 20 m clearance over the highest ground in reach.
 
 ## Two new test areas staged (owner, 2026-12-03)
 

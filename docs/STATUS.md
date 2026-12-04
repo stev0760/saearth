@@ -28,7 +28,8 @@ full; the plugin raises it), town traffic speed, respect for the first gang miss
 garages only where one fits and with a driveway, nothing put inside a solid thing
 (parked cars, restart points, place points, boats at piers), no rail or parapet in a
 carriageway, a game shop front only on a shop with an entrance. Each was seen in game
-on Cork in the smoke copy except recruiting itself, not tried. Report 182's junction
+on Cork in the smoke copy except recruiting itself, which the owner saw working on
+0.7.10 (with GInput's IV-style controls: aim, hold A, D-pad Up). Report 182's junction
 is a known issue (crowded junctions on dense maps come out mangled; the owner,
 2026-12-03). What is open: `PLAN.md`, the play-test queue and "Night
 of 2026-12-02".

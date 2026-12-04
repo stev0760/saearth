@@ -100,7 +100,9 @@ gives 12 respect and 100 dollars, `local/spikes/night1202/respect-test.json`, sh
 | New game | 0.0025 | 0 | 360 | 500 |
 | After passing the mission | 12.003 | 12 | 360 | 600 |
 
-Not done in game: recruiting a gang member with that respect (the game's own rule,
+Recruiting seen working by the owner on 0.7.10 (2026-12-03, his own play test with a controller): a three-man gang; with GInput's IV-style controls it takes aim at the member, hold A, then D-pad Up (aim and D-pad Up alone do nothing).
+
+Not done in game by me: recruiting a gang member with that respect (the game's own rule,
 `CStats::FindMaxNumberOfGroupMembers`, gives two followers from 10), and the generated
 takeover itself, which awards through the same lines of script. The other respect
 rewards wait for the economy and difficulty tuning, as the owner said. The "Respect -

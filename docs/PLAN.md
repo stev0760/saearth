@@ -423,8 +423,8 @@ new power lines on that map and they look good.
   point of total respect; the story generator gives 12 to the first gang mission in
   chain order. In game on Lock Haven: total respect 0.0025 at a new game, 12.003 after
   passing a mission that carries 12. A story made before gives none until it is made
-  again. Recruiting: seen working by the owner on 0.7.10, 2026-12-03 (a three-man gang;
-  with GInput's IV-style controls: aim, hold A, D-pad Up). The other respect rewards and the
+  again. Recruiting: confirmed working by the owner on 0.7.10, 2026-12-03 (a three-man
+  gang). The other respect rewards and the
   "Respect - Lost" box stay with the tuning below.)
   Respect and recruiting (general, not one map; owner, 2026-12-02). Recruiting never
   opens. The game lets the player recruit only from 10 total respect (two followers

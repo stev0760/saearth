@@ -127,6 +127,14 @@ Other side rules found:
   gta-reversed [R]) picks a "swerve left, stop" or a "wait" for cars ahead of an
   emergency vehicle. Which way the swerve actually moves a car is not clear from the
   names; to be looked at in game before deciding.
+  Read and seen on 2026-12-04 (`docs/spikes/95-lane-mirror-remaining-tests.md`) [M]:
+  the action the stock code lets through (20) steers to the right, with the sign of
+  the "turn right" action in `CCarCtrl::SteerAICarWithPhysics`; gta-reversed names
+  the two actions the other way round. Cars to the right of the siren car's line
+  swerve right and stop, cars to its left wait, oncoming cars the other way round. A
+  side rule after all: the mirror turns the other action into the wait (the operand
+  of one compare, 0x41D9A3). In game: every swerve steers left with the mirror on,
+  right with it off.
 - **Not side rules:** the lane helper itself (distances only); the two helper calls in
   `CCarCtrl::PickNextNodeToChaseCar` (0x427704, 0x427727), whose results are thrown
   away; lane resets to 0 in `JoinCarWithRoadSystem`, `CreateCarForScript`, the road
@@ -147,8 +155,9 @@ else.
 ## 6. The plugin route this points to
 
 Built as a prototype and seen in game on Lock Haven and Graaff-Reinet on 2026-12-03
-(`docs/spikes/93-left-hand-lanes-in-the-plugin.md`): steps 1 to 3 below as written,
-step 4 and the multi-lane turns not tested yet.
+(`docs/spikes/93-left-hand-lanes-in-the-plugin.md`): steps 1 to 3 below as written.
+Step 4 and the multi-lane turns followed on 2026-12-04 (`docs/spikes/95`): the siren
+rule is mirrored too, and the turns by lane were counted and are mirrored.
 
 1. Path files for a left-hand map stay ordinary two-way roads, as on a right-hand map:
    no doubled navi nodes, no 1,024 limit beyond the stock one, no split junctions.

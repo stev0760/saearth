@@ -48,6 +48,8 @@ COMMAND_S = {
     "newgame": 60.0,
     "cars": 0.5,
     "hud": 0.5,
+    "siren": 0.5,
+    "traffic": 0.5,
     "clock": 0.5,
     "zonescan": 2.0,
     "gens": 0.5,
@@ -94,6 +96,8 @@ def shots_timeout(path: Path) -> float:
             total += float(fields[5]) + 4.0
         elif word == "push" and len(fields) >= 5:
             total += float(fields[4]) + 8.0
+        elif word == "racer" and len(fields) >= 9:
+            total += float(fields[8]) + 10.0
         elif word == "drive" and len(fields) >= 7:
             pts = [float(v) for v in fields[3:]]
             xy = list(zip(pts[0::2], pts[1::2], strict=False))

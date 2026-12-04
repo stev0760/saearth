@@ -55,10 +55,13 @@ A C++ ASI plugin loaded into the game. It will later read a map's runtime JSON
   BL-9b), keeps traffic on the left of each path line (`src/lanes.cpp`,
   `docs/research/left-hand-traffic.md`): the 26 reads of the lane width (0x858C50) in
   the car-control code and the 6 reads of the BMX nudge (0x859010) are pointed at
-  negated copies, and the one call of `FindPathDirection` (0x42E0C9) goes through a
-  wrapper that swaps the two turn codes; every instruction is checked first and nothing
-  changes unless all are the stock ones, re-checked at game init (the test command
-  `lanes <name>` logs the state);
+  negated copies, the one call of `FindPathDirection` (0x42E0C9) goes through a
+  wrapper that swaps the two turn codes, and cars make way for a siren to the left
+  (`CCarAI::MakeWayForCarWithSiren` turns "swerve right, then stop" into a wait and
+  lets "swerve left, then stop" through: one operand at 0x41D9A3;
+  `docs/spikes/95-lane-mirror-remaining-tests.md`); every instruction is checked first
+  and nothing changes unless all are the stock ones, re-checked at game init (the test
+  command `lanes <name>` logs the state);
 - runs the unattended test mode when the marker file `saearth-autostart` is present.
 
 Windows only: the game is a 32-bit Windows program, so the plugin is built with MSVC
@@ -240,7 +243,26 @@ player is not frozen):
     gwguard <0|1>                   test only: the gang-war guard acts or not
     holdattack <name> <dist> <s>    as hold, dist m east of the attack point
     lanes <name>                    whether the lanes are mirrored (BL-9b) and the turn
-                                    choices seen and swapped so far
+                                    choices seen and swapped so far; then what the
+                                    test mode counted since the start, reading only:
+                                    each turn a cruising traffic car was given at a
+                                    junction, by the lanes of its road, its lane, the
+                                    exits open and the exit taken (the game's turn codes:
+                                    4 is a left turn on the map, 2 a right turn), and
+                                    each swerve for a siren (actions 20 and 21) with the
+                                    side of the siren car it began on and how far the
+                                    car moved to the side
+    siren <0|1>                     test only: the siren of the vehicle the player is in
+    traffic <multiplier>            test only: the game's car density (script 01EB; 0:
+                                    no new traffic)
+    racer <name> <0|1> <heading> <speed> <x> <y> <z> <seconds>
+                                    test only: a car (model 560) with a driver at the
+                                    player, the player beside the driver; the driver is
+                                    sent to x y z along the roads (0: script 00A7, the
+                                    plain kind; 1: script 0704, the racing kind) at
+                                    that cruise speed; logs the car every 0.5 s (place,
+                                    heading, speed, lane, mission, metres to go) until
+                                    it is within 20 m or the seconds are up
     loadblip <name> <r>             test only: the nearest blipped ped on foot within r m
                                     gets into the player's vehicle as a passenger
     extinguish <name> <r>           test only: log the fires and put out every fire
@@ -258,7 +280,12 @@ player is not frozen):
     cars <name> <radius> [x y]      log the vehicles near the player (or x y) and the generators
                                     (per vehicle: model/created by/distance/heading/
                                     height above the point@x,y/speed in km/h/#pool
-                                    slot/L lane of its autopilot, 0 next to the path line)
+                                    slot/L lane of its autopilot, 0 next to the path
+                                    line; within half a link of a node this is already
+                                    the lane on the next link/A temporary action (1
+                                    wait, 19 head-on collision, 20 and 21 the siren
+                                    swerves)/M mission (1 cruise)/S entity status/D
+                                    1 with a driver)
     gens                            every car generator in range spawns now (as after a respawn)
     newgame                         a second new game, as the menu starts one; then log generators
     zonescan <step>                 the zone and name the game reports every step metres

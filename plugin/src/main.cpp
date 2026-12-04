@@ -96,6 +96,8 @@ namespace saearth_lanes {
 std::string Install(const std::string& iniPath);
 std::string Recheck();
 std::string Status();
+void Watch();
+std::vector<std::string> TurnsReport();
 }  // namespace saearth_lanes
 
 // The game's bottom clouds kept off the map's ground (clouds.cpp, docs/spikes/94).
@@ -349,6 +351,12 @@ enum : int {
     kTaskGoStraightToCoord = 0x05D3,
     kExplodeCharHead = 0x0321,
     kWarpCharIntoCarAsPassenger = 0x0430,
+    kCarGotoCoordinates = 0x00A7,
+    kSetCarCruiseSpeed = 0x00AD,
+    kSetCarDrivingStyle = 0x00AE,
+    kCreateCharInsideCar = 0x0129,
+    kCarGotoCoordinatesRacing = 0x0704,
+    kSetCarDensityMultiplier = 0x01EB,
 };
 
 // A place to put the player: x y, and z either as given or, with `ground`, that many
@@ -1302,16 +1310,23 @@ std::string VehiclesNear(float x, float y, float z, float radius) {
         }
         ++count;
         parked += veh->m_nCreatedBy == 3 ? 1 : 0;
-        if (list.size() < 3000) {
-            char one[128];
+        if (list.size() < 4200) {
+            char one[160];
             const CVector& v = veh->m_vecMoveSpeed;
             const float kmh = std::sqrt(v.x * v.x + v.y * v.y) * 50.0f * 3.6f;
-            // Then the pool slot (to follow one car from log to log) and the lane its
-            // autopilot drives in (0 next to the path line; BL-9b).
-            std::snprintf(one, sizeof(one), " %d/%d/%.0fm/%.0fdeg/%+.1f@%.1f,%.1f/%.0fkmh/#%d/L%d",
+            // Then the pool slot (to follow one car from log to log), the lane its
+            // autopilot drives in (0 next to the path line; BL-9b), its temporary action
+            // (0 none, 1 wait, 12 stuck in traffic, 19 head-on collision, 20 and 21 the
+            // swerves for a siren), its mission (1 cruise), its status (the entity's: 3
+            // simple, 4 physics, 5 abandoned, 6 wrecked) and whether it has a driver.
+            std::snprintf(one, sizeof(one),
+                          " %d/%d/%.0fm/%.0fdeg/%+.1f@%.1f,%.1f/%.0fkmh/#%d/L%d/A%d/M%d/S%d/D%d",
                           static_cast<int>(veh->m_nModelIndex), static_cast<int>(veh->m_nCreatedBy),
                           d, veh->GetHeading() * 57.29578f, p.z - z, p.x, p.y, kmh, i,
-                          static_cast<int>(veh->m_autoPilot.m_nCurrentLane));
+                          static_cast<int>(veh->m_autoPilot.m_nCurrentLane),
+                          static_cast<int>(veh->m_autoPilot.m_nTempAction),
+                          static_cast<int>(veh->m_autoPilot.m_nCarMission),
+                          static_cast<int>(veh->m_nStatus), veh->m_pDriver != nullptr ? 1 : 0);
             list += one;
         }
     }
@@ -3351,7 +3366,8 @@ public:
                                                 "menu", "carat", "tofire", "extinguish", "blips", "toblip",
                                                 "killblip", "loadblip", "setglobal", "peds",
                                                 "gwstate", "gwnodes", "gwforce", "gwattack",
-                                                "gwguard", "killgang", "holdattack", "lanes"};
+                                                "gwguard", "killgang", "holdattack", "lanes",
+                                                "siren", "racer", "traffic"};
         bool known = false;
         for (const char* command : kCommands) {
             known = known || word == command;
@@ -3535,7 +3551,8 @@ public:
             shot.picture = (fields >> option) && option == "picture";
         } else if (word == "vehicle" || word == "wanted" || word == "wait" || word == "hud" ||
                    word == "clock" || word == "profile" || word == "limiter" || word == "weather" ||
-                   word == "zonescan" || word == "bottomclouds") {
+                   word == "zonescan" || word == "bottomclouds" || word == "siren") {
+            // siren <0|1>: test only: the siren of the vehicle the player is in, off or on
             ok = static_cast<bool>(fields >> shot.value);
         } else if (word == "cars") {
             ok = static_cast<bool>(fields >> shot.name >> shot.radius);
@@ -3631,6 +3648,16 @@ public:
         } else if (word == "push") {
             // push <name> <heading> <metres per second> <seconds>
             ok = static_cast<bool>(fields >> shot.name >> shot.a >> shot.b >> shot.c);
+            shot.picture = true;
+        } else if (word == "traffic") {
+            // traffic <multiplier>: test only: the game's car density (script 01EB; 0 none)
+            ok = static_cast<bool>(fields >> shot.a);
+        } else if (word == "racer") {
+            // racer <name> <0|1> <heading> <speed> <x> <y> <z> <seconds>: test only: a car
+            // with a driver at the player, the player beside the driver; the driver is
+            // sent to x y z along the roads (0: CAR_GOTO_COORDINATES, 1: the racing kind)
+            ok = static_cast<bool>(fields >> shot.name >> shot.value >> shot.a >> shot.b >>
+                                   shot.place.x >> shot.place.y >> shot.place.z >> shot.c);
             shot.picture = true;
         } else if (word == "trainwait") {
             // trainwait <name> <x> <y> <z|ground|ground+N> <seconds> <pictures> <every_ms>
@@ -3763,6 +3790,20 @@ public:
                 LogCommand(shot, saearth_gangwars::Status().c_str());
             } else if (c == "lanes") {
                 LogCommand(shot, saearth_lanes::Status().c_str());
+                for (const std::string& line : saearth_lanes::TurnsReport()) {
+                    Log(line.c_str());
+                }
+            } else if (c == "traffic") {
+                plugin::Command<kSetCarDensityMultiplier>(shot.a);
+                char what[48];
+                std::snprintf(what, sizeof(what), "car density x%.2f", shot.a);
+                LogCommand(shot, what);
+            } else if (c == "siren") {
+                CVehicle* mine = player->bInVehicle ? player->m_pVehicle : nullptr;
+                if (mine != nullptr) {
+                    mine->bSirenOrAlarm = shot.value != 0;
+                }
+                LogCommand(shot, mine == nullptr ? "no vehicle" : (shot.value != 0 ? "on" : "off"));
             } else if (c == "killgang") {
                 const CVector me = player->GetPosition();
                 int acted = 0;
@@ -3908,6 +3949,39 @@ public:
                                                          static_cast<int>(shot.d * 1000.0f));
                 nextLog_ = now;
                 LogCommand(shot, "start");
+            } else if (c == "racer") {
+                // The car model 560 and the driver model 7 are stock ids every map has.
+                const int kCar = 560, kDriver = 7;
+                plugin::Command<kFreezeCharPosition>(handle, false);
+                plugin::Command<kRequestModel>(kCar);
+                plugin::Command<kRequestModel>(kDriver);
+                plugin::Command<kLoadAllModelsNow>();
+                racer_ = nullptr;
+                if (CStreaming::ms_aInfoForModel[kCar].m_nLoadState == 1 &&
+                    CStreaming::ms_aInfoForModel[kDriver].m_nLoadState == 1) {
+                    const CVector p = player->GetPosition();
+                    int car = 0, driver = 0;
+                    plugin::Command<kCreateCar>(kCar, p.x, p.y, p.z + 1.0f, &car);
+                    plugin::Command<kSetCarHeading>(car, shot.a);
+                    plugin::Command<kCreateCharInsideCar>(car, 4, kDriver, &driver);
+                    plugin::Command<kWarpCharIntoCarAsPassenger>(handle, car, 0);
+                    plugin::Command<kSetCarCruiseSpeed>(car, shot.b);
+                    plugin::Command<kSetCarDrivingStyle>(car, 2);
+                    if (shot.value != 0) {
+                        plugin::Command<kCarGotoCoordinatesRacing>(car, shot.place.x, shot.place.y,
+                                                                   shot.place.z);
+                    } else {
+                        plugin::Command<kCarGotoCoordinates>(car, shot.place.x, shot.place.y,
+                                                             shot.place.z);
+                    }
+                    plugin::Command<kMarkModelAsNoLongerNeeded>(kCar);
+                    plugin::Command<kMarkModelAsNoLongerNeeded>(kDriver);
+                    racer_ = CPools::GetVehicle(car);
+                }
+                plugin::Command<kRestoreCameraJumpcut>();
+                plugin::Command<kSetCameraBehindPlayer>();
+                nextLog_ = now;
+                LogCommand(shot, racer_ != nullptr ? "start" : "MODELS NOT LOADED");
             } else if (c == "push") {
                 plugin::Command<kFreezeCharPosition>(handle, false);
                 if (player->bInVehicle && player->m_pVehicle != nullptr) {
@@ -4669,6 +4743,36 @@ public:
             const float dy = p.y - shot.b;
             done = elapsed >= static_cast<unsigned>(shot.d * 1000.0f) ||
                    (elapsed > 1000 && dx * dx + dy * dy < 0.8f * 0.8f);
+        } else if (c == "racer") {
+            CVehicle* car = racer_;
+            bool alive = false;
+            for (int i = 0; car != nullptr && i < CPools::ms_pVehiclePool->m_nSize; ++i) {
+                alive = alive || CPools::ms_pVehiclePool->GetAt(i) == car;
+            }
+            if (!alive) {
+                LogCommand(shot, "no car");
+                done = true;
+            } else {
+                const CVector p = car->GetPosition();
+                const float left = std::sqrt((p.x - shot.place.x) * (p.x - shot.place.x) +
+                                             (p.y - shot.place.y) * (p.y - shot.place.y));
+                const bool arrived = left < 20.0f;
+                done = arrived || elapsed >= static_cast<unsigned>(shot.c * 1000.0f);
+                if (now >= nextLog_ || done) {
+                    const CVector& v = car->m_vecMoveSpeed;
+                    char what[200];
+                    std::snprintf(what, sizeof(what),
+                                  "t=%.1f at (%.1f, %.1f, %.1f) %.0fdeg %.0fkmh L%d mission %d, %.0f m "
+                                  "to go%s",
+                                  elapsed / 1000.0f, p.x, p.y, p.z, car->GetHeading() * 57.29578f,
+                                  std::sqrt(v.x * v.x + v.y * v.y) * 50.0f * 3.6f,
+                                  static_cast<int>(car->m_autoPilot.m_nCurrentLane),
+                                  static_cast<int>(car->m_autoPilot.m_nCarMission), left,
+                                  arrived ? " ARRIVED" : (done ? " TIME UP" : ""));
+                    LogCommand(shot, what);
+                    nextLog_ = now + 500;
+                }
+            }
         } else if (c == "push") {
             // Drive or walk the player along a heading at a set speed (map edge tests).
             // A negative speed launches: the speed is set for the first 250 ms only, then
@@ -5040,6 +5144,7 @@ private:
     bool started_ = false;
     unsigned startTime_ = 0;
     unsigned nextLog_ = 0;
+    CVehicle* racer_ = nullptr;  // racer: the car made for the test
     unsigned long long pauseMapStart_ = 0;  // pausemap: wall clock at the start
     std::string sweepPicture_;  // sweep: save this picture at the next draw
     RenderCounts sweepMost_;    // sweep: the largest render list counts seen
@@ -5640,6 +5745,8 @@ public:
         if (AutostartRequested()) {
             shotRunner.Load();
             plugin::Events::gameProcessEvent += [] { shotRunner.OnProcess(); };
+            // Counts of what the traffic does (turns by lane, swerves for a siren); reads only.
+            plugin::Events::gameProcessEvent += [] { saearth_lanes::Watch(); };
             // Several mods patch the same call sites, so listen at more than one point
             // of the frame; whichever comes first after a shot is ready takes it.
             plugin::Events::drawingEvent += [] { shotRunner.OnDraw("drawing"); };

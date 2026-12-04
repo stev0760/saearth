@@ -31,8 +31,12 @@ to biomes and locales work"):
    secrets, no mail address, commits under the owner's no-reply address, no private
    place name (searched with line breaks allowed inside a name). The two pre-scrub
    bundles in `local/` are never pushed.
-2. The lane mirror's remaining tests (the list under BL-9b), in the smoke copy,
-   unattended and muted. They decide whether the mirror becomes the left-hand route.
+2. The lane mirror's remaining tests (the list under BL-9b): run on 2026-12-04 in
+   the smoke copy, unattended and muted (`docs/spikes/95`). Four find nothing wrong
+   with the mirror; cars now make way for a siren to the left; the jam at one
+   Graaff-Reinet junction is fast trunk-road traffic at a level junction, not the
+   lanes. Two calls are the owner's before it goes further ("Decisions waiting"):
+   the highway-speed rule at level junctions, and the mirror as the left-hand route.
 3. Then back to the biome and locale work (the tracker,
    `docs/research/biomes-and-locales.md`; "Biomes and locales" below).
 
@@ -45,7 +49,7 @@ and the spikes (2026-12-04). 0.8.1 was published as a pre-release on 2026-12-04.
 
 What waits on the owner is under "Decisions waiting on the owner". The smoke copy
 (`local/spikes/smoke/work-copy`) has Graaff-Reinet active at generator 30 with the
-lane mirror on and the plugin of f04306c (with the test command `bottomclouds`).
+lane mirror on and the plugin of spike 95 (the siren rule and the test counts).
 
 The two goals below were "the only two things in work" from 2026-11-28; neither is
 finished, and the biome and locale work has gone first since 2026-12-01.
@@ -662,6 +666,22 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       more with the mirror on; a car pulling over for a siren; a street race. Then:
       "left" takes the mirror by default (an app and engine switch), Cork and
       Graaff-Reinet rebuilt and seen in game, the docs and the known issue updated.
+      Tests run 2026-12-04 on the owner's word ("let's get to work on the lane fix";
+      `docs/spikes/95`, Graaff-Reinet, in game): the t1 jam comes back when t1 is
+      not the first look point, and goes when the highway bit is taken off the path
+      nodes round it (cars standing within 25 m: 373 of 510 sightings, then 59 of
+      340; fastest car 130 km/h, then 60), so it is trunk-road traffic at 2.3 times
+      the cruise speed meeting a level junction, which the left-hand tight turn makes
+      worse; a rule for every map, not built. Turns by lane counted in the plugin:
+      mirrored (the left-hand lane turns left about three times in four either way).
+      Lane 0's strays: cars about to turn left from the left-hand lane, logged with
+      the lane of their next road. Sirens: the stock rule swerves cars to the right;
+      the plugin now mirrors it with the rest (99 swerves, all steering left; mirror
+      off 101, all right). A computer-driven car with no other traffic: the plain
+      kind keeps left in 124 of 125 logs and arrives, the racing kind arrives as fast
+      as with the mirror off. Not tested: a race of several cars, road blocks, a
+      person driving, Cork and Lock Haven with the new plugin. Still the owner's
+      call: the mirror as the route for every left-hand map.
 - [ ] BL-9f two-way roads with more than one lane each way (owner, 2026-12-03: "Add the
       2+2 lanes test to the plan"). Today the path compiler writes every two-way road
       as 1 + 1 and every one-way road with at most 2 lanes
@@ -1398,8 +1418,20 @@ Seen on the way and not changed, for the owner:
 
 - The 0.8.0 GitHub release is still a draft; 0.8.1 superseded it (publish or delete).
 - BL-9b: the lane mirror as the left-hand route for every map (the split route and its
-  refusal then go), after the tests listed under BL-9b. BL-9c: joining pass-through
-  nodes on every map.
+  refusal then go). The tests listed under BL-9b are run (`docs/spikes/95`,
+  2026-12-04); what is left is his word, then the app and engine switch, Cork and
+  Graaff-Reinet rebuilt and seen in game. BL-9c: joining pass-through nodes on every
+  map.
+- Highway speed at level junctions (found 2026-12-04, `docs/spikes/95`): a trunk road
+  mapped above 65 km/h gets the game's highway bit (2.3 times the cruise speed, PT-2),
+  also where side roads join it at a level junction; cars arrive at up to 130 km/h,
+  crash and block the junction (seen on Graaff-Reinet, left-hand; such junctions:
+  Graaff-Reinet 27, Cork 38, Lock Haven 9). The stock files set the bit on freeways
+  only. A rule to choose, for every map and both driving sides: no highway bit within
+  some distance of a junction that a road without the bit joins (keeps expressways
+  fast between junctions), or no highway bit on any trunk road with level junctions.
+  It changes traffic speed on every map with such roads, so it needs a generator
+  step.
 - The gang editor: he has never tried it and did not know it was there (a folded
   section under the Build panel); whether it should be easier to find.
 - The tracker's proposed placements and proposed rows, with a test place for each new

@@ -712,9 +712,11 @@ the app with defaults; Cork last.
   parking and bridge lamps to the left. Cork fits the game's navi limit only just; a
   denser town is refused at the paths stage with a plain message. Left-hand road
   markings are still open (PLAN BL-9a). The plugin route (BL-9b) is a working
-  prototype behind the recipe setting `lane_mirror` (spike 93, in game on Lock Haven
-  and Graaff-Reinet): the plugin mirrors the game's lanes, so the paths stay two-way
-  and no map is refused; whether it replaces the split route is the owner's call.
+  prototype behind the recipe setting `lane_mirror` (spike 93, in game on Lock Haven,
+  Graaff-Reinet and Cork): the plugin mirrors the game's lanes, so the paths stay
+  two-way and no map is refused. Open: a jam seen at one Graaff-Reinet junction with
+  the mirror on, not explained; turns by lane not yet measured. Whether it replaces the
+  split route is the owner's call.
 - A dense big-city district as a stress test of object, path and draw-distance limits.
 
 ## Notes from the owner (2026-11-25)

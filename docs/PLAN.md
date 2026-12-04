@@ -575,9 +575,16 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       lanes. Seen in game in the smoke copy: Lock Haven 365 of 366 mid-street sightings
       on the left (mirror off, same files: 0 of 426), busiest path file 381 navi nodes
       (split: 974); Graaff-Reinet, refused by the split route, builds (busiest file 612)
-      and drives on the left (291 of 292). Not tested: turns by lane on multi-lane
-      roads, sirens, racing, Cork. Owner's call: make it the left-hand route for every
-      map (then the split route and its refusal go).
+      and drives on the left (291 of 292). Cork, same day: builds with its busiest
+      file at 673 (split: 1,355 before thinning), 380 of 381 mid-street sightings on
+      the left (mirror off: 0 of 362), 78 of 78 on roads mapped 2 + 2 (driven as
+      1 + 1); on one-way two-lane roads the two lanes swap sides. Open, seen but not
+      explained: a jam at one Graaff-Reinet junction where a two-way road joins a
+      divided road, on both first visits with the mirror on and never with it off;
+      lane 0 off its side more often with the mirror on (19% against 7%). Turns by
+      lane could not be measured from 2 s logs (needs a direct count). Not tested:
+      sirens, racing. Owner's call: make it the left-hand route for every map (then the
+      split route and its refusal go).
 - [ ] BL-9f two-way roads with more than one lane each way (owner, 2026-12-03: "Add the
       2+2 lanes test to the plan"). Today the path compiler writes every two-way road
       as 1 + 1 and every one-way road with at most 2 lanes
@@ -973,6 +980,15 @@ Log (newest last):
   right without it, 2.68 to 2.69 m from the line either way; off-road sightings no
   more than with it off; Graaff-Reinet builds left-hand (busiest file 612 of 1,024,
   the split needed 1,358). Not tested: turns by lane, sirens, racing, Cork.
+- 2026-12-03, later: owner: "As for cork; we should be able to test multiple roads
+  here", "Multiple lane roads". Cork built with the lane mirror (busiest path file
+  673), and the plugin's cars log now gives each car's slot and lane (d994e54).
+  Measured in the smoke copy, mirror on and off (`docs/spikes/93`): Cork keeps left on
+  every two-way road, 2 + 2 roads included (driven as 1 + 1); one-way two-lane roads
+  swap lanes on Graaff-Reinet and Cork. Off-road no worse with the mirror on on any of
+  the three maps. Open: a jam at Graaff-Reinet's t1, repeated on both first visits
+  with the mirror on and never off, not explained; lane 0 strays more with the
+  mirror on. Turns by lane not measurable from 2 s logs.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

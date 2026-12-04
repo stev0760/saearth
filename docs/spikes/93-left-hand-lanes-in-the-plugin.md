@@ -25,7 +25,7 @@ no longer runs out of navi nodes?
 - **Read before writing it:** every one of the 26 reads only builds a point beside the
   path line (a spawn point, a steering target, the ends of the curve between links) or
   picks the road edge nearer the next link by distance (racing line, heading clip), so
-  the negated width gives the mirror image of the stock behaviour; none uses the two
+  the negated width gives the mirror image of the stock behavior; none uses the two
   edges as an ordered low and high pair (read in the decompiled code, local only).
 
 ## Lock Haven, seen in game (2026-12-03)
@@ -72,7 +72,7 @@ no longer runs out of navi nodes?
   them at j1: with the mirror on, southbound cars are east of the north-south road's
   line (x -80 and -79, the line near -84) and westbound cars south of the east-west
   line; with it off, the reverse. In the pictures the cars sit on the other side of
-  the yellow centre line in the two runs.
+  the yellow center line in the two runs.
 
 ## Graaff-Reinet, seen in game (2026-12-03)
 
@@ -109,24 +109,163 @@ needed 1,358 navi nodes, the game allows 1,024).
 - No pass-through nodes are in the measured streets (Overture data joins its segments
   differently), so that row is empty.
 
+## Two-lane one-way roads: Graaff-Reinet and Cork (2026-12-03, later the same day)
+
+The plugin's `cars` log now also gives each car's pool slot and lane number (commit
+d994e54), so a car can be followed from log to log and its lane read.
+
+- **Why one-way roads:** the path compiler writes every two-way road as 1 + 1 and
+  one-way roads with at most two lanes (PLAN BL-9f), so the only links with two lanes
+  in one direction are one-way. On them the game puts lane 0 2.7 m left of the line
+  and lane 1 2.7 m right; with the mirror lane 0 goes right and lane 1 left, and the
+  turn wrapper moves each lane's turn preference with it. Roads mapped with two lanes
+  each way still drive as one lane each way; the 2 + 2 test is BL-9f.
+- **Look points:** junctions where a one-way road of two lanes, 40 m or longer, ends
+  with an exit more than 66 degrees to each side (the game's straight test is
+  cos > 0.4), 120 m apart, picked from each build
+  (`local/spikes/bl9b/pick_lane_spots.py`); 20 logs 2 s apart, camera 22 m above.
+  Graaff-Reinet: four (`gr-lanes.shots.txt`). Cork: six of the eight in the whole map
+  (`cork.shots.txt`, after spike 82's four streets and four junctions).
+- **Cork build:** copied to a test library of its own (`local/spikes/bl9b/library-cork`),
+  recipe settings `driving_side` left and `lane_mirror` true, built through the engine
+  from the frozen copy of 629eb0d: 21,811 vehicle nodes, busiest path file 673 navi
+  nodes (spike 82's split needed 1,355 there and fitted only after thinning).
+- **Runs:** mirror on and off on the same files, as before (`bl9b-gr-lanes-on`/`-off`,
+  `bl9b-cork-on`/`-off`). Game state 9 and no fault in each; with the mirror on,
+  `still mirrored at game init`, and the wrapper answered 6,787 turn choices (3,498
+  swapped) on Graaff-Reinet and 18,966 (9,994 swapped) on Cork.
+
+### Which side each lane is on
+
+Moving cars within 7 m of a one-way two-lane road, travelling its way (offset from the
+line, negative left of travel; `lane_sides.py`):
+
+| | lane 0, mirror on | lane 1, mirror on | lane 0, mirror off | lane 1, mirror off |
+|---|---|---|---|---|
+| Graaff-Reinet | +2.46 m, 64 of 89 right | -2.60 m, 61 of 64 left | -2.66 m, 139 of 145 left | +2.74 m, 61 of 68 right |
+| Graaff-Reinet, repeat (below) | +2.70 m, 81 of 96 right | -2.54 m, 37 of 37 left | -2.56 m, 85 of 91 left | +2.85 m, 44 of 46 right |
+| Cork | +2.52 m, 54 of 73 right | -2.64 m, 54 of 58 left | -2.48 m, 57 of 65 left | +2.51 m, 46 of 52 right |
+
+- The mirror swaps the two lanes, as built.
+- Lane 0 is off its side more often with the mirror on: 44 of 233 sightings (19%) left
+  of the line or within 1 m of it, against 20 of 299 (7%) with it off; lane 1 does not
+  show it. They are spread along the roads, not bunched where cars come onto them
+  (`lane0_strays.py`). Not explained.
+
+### Cork, the rest
+
+Spike 82's four streets and four junctions, measured as there:
+
+| | mirror on | mirror off (same files) | spike 82 split `m` (2 runs) | spike 82 right-hand (2 runs) |
+|---|---|---|---|---|
+| two-way mid-street, left of travel | 380 of 381, median 2.59 m left | 0 of 362, 2.72 m right | 717 of 725 | 1 of 664 |
+| near a pass-through node, left | 87 of 88 | 1 of 279 | 222 of 228 | 0 of 224 |
+| near a junction, left / within 1 m of the line | 97 / 7 of 106 | 0 / 5 of 323 | 246 / 15 of 265 | 2 / 13 of 307 |
+| cars near a junction at the start that moved on in about 22 s | 11 of 19 | 15 of 22 | 25 of 39 | 21 of 56 |
+| cars that never moved | 1 | 2 | 1 | 7 |
+| sightings more than 6 m from a road line | 1 of 724 (0.1%) | 8 of 804 (1.0%) | 0.7%, 1.1% | 0.0%, 0.4% |
+
+- On roads mapped with two or more lanes each way (all look points): 78 of 78
+  sightings left of travel with the mirror on (median 2.48 m), 0 of 76 with it off.
+  They drive as one lane each way.
+- At the six lane junctions, cars near the junction at the start that moved on: 25 of
+  33 with the mirror on, 25 of 35 off; none stood still all through.
+- **Off the road**, judged by each road's own drawn width (`offsurface.py`: more than
+  2 m beyond the edge of every road): 8 of 1,562 sightings with the mirror on (0.5%),
+  46 of 1,596 off (2.9%); 7 and 20 of them at t6, 50 to 85 m from the map's south
+  edge, where the build cuts the paths 70 m inside it. The same measure on the other
+  runs: Lock Haven 0.5% on and off; Graaff-Reinet 3.1% on, 2.0% off; its lane
+  junctions 2.5% and 2.4%; the repeat below 0.7% and 2.2%.
+- Cars standing still within 25 m of a look point: 750 of 1,251 sightings on, 797 of
+  1,317 off.
+- Pictures looked at: `t4_view`, `t4_end` and `t6_end` with the mirror on, `t4_end`
+  off. `t4_end` with the mirror on shows cars bunched in the junction at angles, with
+  smoke; off, an ordinary queue. The logs at t4 do not single it out (8 of 14 moved on
+  with the mirror on, 6 of 11 off), so it is one picture.
+
+### A jam at one Graaff-Reinet junction (seen, not explained)
+
+At Graaff-Reinet's t1 (391, 228) one carriageway of a divided trunk road (one-way,
+two lanes, westbound) passes a node where a two-way trunk road (1 + 1) joins from the
+south-south-east. On a left-hand map both of its turns are left turns: westbound cars
+onto the two-way road, and cars coming north on it onto the carriageway.
+
+- First run (`bl9b-gr-lanes-on`): of the 9 cars near the junction at the start, 6
+  moved on and 1 never moved; with the mirror off 8 of 8 moved on. `t1_end` with the
+  mirror on shows cars over the sand of the inside (south-east) corner, with smoke;
+  off, the junction is clear.
+- **Repeat**, to tell noise from effect (`gr-repeat.shots.txt`): t1, the street r2 of
+  the first Graaff-Reinet runs and the lane junction t3, each visited twice in one
+  run, 15 logs with a picture in the middle; mirror on (`bl9b-grr-on`) and off
+  (`bl9b-grr-off`). Cars near the look point at the start that moved on (never
+  moved):
+
+| | mirror on | mirror off |
+|---|---|---|
+| t1, first visit | 2 of 8 (2) | 8 of 11 (0) |
+| t1, second visit | 7 of 8 (0) | 6 of 9 (0) |
+| r2, first / second visit | 8 of 9 / 6 of 7 | 8 of 9 / 2 of 8 (1) |
+| t3, first / second visit | 5 of 5 / 3 of 4 | 5 of 5 / 4 of 4 |
+| all | 31 of 41 (2) | 33 of 46 (1) |
+
+- r2's drop in the first Graaff-Reinet runs (1 of 8 moved on with the mirror on, 7 of
+  8 off) did not come back; the repeat had its slow visit with the mirror off. Noise.
+- t1's did come back. On its first visit with the mirror on, 10 to 12 cars within
+  30 m of the node stood still (0 to 1 km/h) from the first log through the middle
+  one, and two were moving by the last (`a1_mid.png`, `a1_end.png`). By their logged
+  headings and places: westbound cars turning left, stopped in the junction and over
+  the inside corner, and northbound cars on the two-way road, each on the left of its
+  own travel; the first of each about 4 m apart by the node. Second visit: 7 of 8
+  moved on, and `a2_mid.png` shows tire marks over the sand of that corner. With the
+  mirror off traffic moved on both visits (`a1_mid.png` off: a queue).
+- Not explained. Things it could be, none tested: the player is held in the air
+  above the node at every look point; the two left turns cross by the node; a lane
+  rule the mirror does not cover. The mirror-off run is not the right-hand case of
+  this junction either: the map's divided roads are laid out for the left, so with
+  the mirror off the same junction has crossing turns. Cork's six lane junctions show
+  no such difference.
+
+### Turns by lane: not measurable from these logs
+
+If the swap is right, the rule on the road is the same with the mirror on and off:
+turn left from the left-hand lane and right from the right-hand lane; only the lane
+numbers trade places. With the mirror on, lane 0 (now the right-hand lane) should be
+the one turning right.
+
+`turns.py` follows each car from a one-way two-lane road through its end junction and
+judges the turn by its heading off the road a few logs later. The logs are 2 s apart
+and few cars turn: 27 and 23 cars followed on Cork (mirror on, off), 29 and 48 on
+Graaff-Reinet. The counts change with how the turn is judged (the first heading off
+the road or the last), and the mirror-off runs do not show the stock preference
+clearly either (pooled, last heading: left-hand lane 10 left turns and 8 right,
+right-hand lane 4 and 9). So these logs cannot tell whether the swap works. A direct
+count could: a plugin counter of each turn chosen in `PickNextNodeRandomly` by the
+car's lane, or logs every half second at the lane junctions.
+
 ## Answer
 
-The plugin route works in game on both test maps: with one setting the game's own
+The plugin route works in game on the three test maps: with one setting the game's own
 traffic keeps left of ordinary two-way path lines, as exactly as it keeps right
 without it (2.68 to 2.69 m from the line either way), the path files are the
 right-hand ones (no doubling, no thinning, no refusal), and Graaff-Reinet, refused by
-the path-file route, builds and drives on the left.
+the path-file route, builds and drives on the left. Cork, the densest test town, builds
+with its busiest path file at 673 navi nodes and keeps left on every kind of two-way
+road, including those mapped with two lanes each way (driven as one); on two-lane
+one-way roads the two lanes swap sides.
+
+Open from the runs: the jam at Graaff-Reinet's t1 (seen on both first visits with the
+mirror on, never with it off) and lane 0 off its side more often with the mirror on;
+neither explained.
 
 Not tested yet:
-- **Turns by lane:** on roads with two or more lanes each way the swapped turn codes
-  should send right turns from the lane next to the centre line and left turns from
-  the kerb lane. The wrapper is in use (433 and 300 swaps in the runs), but neither
-  map's measured streets have two lanes each way, so the effect was not seen.
+- **Turns by lane:** on one-way two-lane roads the swapped turn codes should send left
+  turns from the left-hand lane and right turns from the right-hand lane, as stock
+  does on the right. The wrapper is in use (thousands of swaps per run), but the logs
+  cannot show the effect (above); it needs a direct count.
 - **Sirens:** which way cars pull over for an emergency vehicle
   (`CCarAI::MakeWayForCarWithSiren`); needs a test with a siren behind traffic.
 - **Racing lines, road blocks, a long drive:** not exercised (the racing reads are
   mirrored with the rest; road blocks span every lane).
-- **Cork:** not built with the mirror yet.
 - **Other mods:** Project2DFX draws its distant car lights by its own copy of the
   lane rule, so with it installed they would stay on the right (read, not tried).
 

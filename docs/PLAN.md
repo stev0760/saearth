@@ -30,7 +30,13 @@ will tag a release for 0.8.1 ... I will start a new session with fresh context")
 1. The release. v0.8.1 is already tagged and pushed (2026-12-03) and its GitHub release
    is a draft; the work since (generator 30) would be a new version. Which of the two
    he means (publish the 0.8.1 draft, or tag main as the next version) is his to say;
-   nothing is tagged or pushed without it. `docs/release.md` has the steps.
+   nothing is tagged or pushed without it. `docs/release.md` has the steps. Before any
+   push, the check of the first push (this plan, "Before the first push of this work"):
+   no game or binary assets, no secrets, no mail address, commits under the owner's
+   no-reply address, no private place name (searched with line breaks allowed inside a
+   name). The two pre-scrub bundles in `local/` are never pushed. Checked 2026-12-04: no
+   open GitHub issues; Setup offers the plugin update by file digest, so a plugin
+   change without a version bump is offered.
 2. More testing of the left-hand lane mirror before it can become the left-hand route
    (owner: "Sounds like we need to do more testing still"): the list under BL-9b.
 3. Planned, not started: BL-9f, the 2 + 2 lanes test.

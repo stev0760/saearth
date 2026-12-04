@@ -1300,9 +1300,12 @@ std::string VehiclesNear(float x, float y, float z, float radius) {
             char one[128];
             const CVector& v = veh->m_vecMoveSpeed;
             const float kmh = std::sqrt(v.x * v.x + v.y * v.y) * 50.0f * 3.6f;
-            std::snprintf(one, sizeof(one), " %d/%d/%.0fm/%.0fdeg/%+.1f@%.1f,%.1f/%.0fkmh",
+            // Then the pool slot (to follow one car from log to log) and the lane its
+            // autopilot drives in (0 next to the path line; BL-9b).
+            std::snprintf(one, sizeof(one), " %d/%d/%.0fm/%.0fdeg/%+.1f@%.1f,%.1f/%.0fkmh/#%d/L%d",
                           static_cast<int>(veh->m_nModelIndex), static_cast<int>(veh->m_nCreatedBy),
-                          d, veh->GetHeading() * 57.29578f, p.z - z, p.x, p.y, kmh);
+                          d, veh->GetHeading() * 57.29578f, p.z - z, p.x, p.y, kmh, i,
+                          static_cast<int>(veh->m_autoPilot.m_nCurrentLane));
             list += one;
         }
     }

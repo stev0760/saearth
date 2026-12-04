@@ -257,7 +257,8 @@ player is not frozen):
                                     (default 12; 22 for night views)
     cars <name> <radius> [x y]      log the vehicles near the player (or x y) and the generators
                                     (per vehicle: model/created by/distance/heading/
-                                    height above the point@x,y/speed in km/h)
+                                    height above the point@x,y/speed in km/h/#pool
+                                    slot/L lane of its autopilot, 0 next to the path line)
     gens                            every car generator in range spawns now (as after a respawn)
     newgame                         a second new game, as the menu starts one; then log generators
     zonescan <step>                 the zone and name the game reports every step metres

@@ -1,82 +1,86 @@
-"""The game's bottom clouds kept off the ground (saearth.generate.clouds, docs/spikes/94)."""
+"""The game's bottom clouds at the stock height over the map's roads
+(saearth.generate.clouds, docs/spikes/94)."""
 
 from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from saearth.generate import clouds
+from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
 from saearth.writers import mapsettings
 
-CORE = (-3000.0, 3000.0)
+
+def test_the_stock_clearance_is_the_stock_map_s() -> None:
+    clearance = clouds.CLEARANCE_OVER_ROADS_M
+    assert abs(clearance - 142.8) < 1e-9
 
 
-def _core(top: float, spacing: float = 500.0) -> np.ndarray:
-    n = int((CORE[1] - CORE[0]) / spacing) + 1
-    grid = np.full((n, n), 50.0, dtype=np.float32)
-    grid[n // 2, n // 2] = top
-    return grid
-
-
-def test_low_ground_keeps_the_stock_band() -> None:
-    # Cork-like: the highest ground 120 m, + 20 m clearance stays under the stock 160 m.
-    result = clouds.bottom_clouds(_core(120.0), CORE, 500.0)
+def test_low_roads_keep_the_stock_band() -> None:
+    # A coastal town: roads round 15 m, like the stock map's.
+    result = clouds.bottom_clouds(np.array([5.0, 15.0, 17.0, 40.0]), np.ones(4))
     assert result.base_m == 0.0
-    assert result.highest_ground_m == 120.0
     assert "stock band" in result.note()
 
 
-def test_high_ground_lifts_the_band_above_it() -> None:
-    # Kiruna-like: ground up to 376 m in the box.
-    result = clouds.bottom_clouds(_core(376.2), CORE, 500.0)
-    assert result.base_m == 397.0  # ceil(376.2 + 20)
-    assert "lifted to 397 to 427 m" in result.note()
+def test_high_roads_lift_the_band_over_their_median() -> None:
+    # An inland town at 200 m with one road up a 380 m hill.
+    z = np.array([190.0, 200.0, 205.0, 210.0, 380.0])
+    result = clouds.bottom_clouds(z, np.ones(5))
+    assert result.median_road_m == 205.0
+    assert result.base_m == 348.0  # ceil(205 + 142.8)
+    assert result.roads_in_band == pytest.approx(0.2)  # the hill road reaches the clouds
+    assert "348 to 378 m" in result.note()
 
 
-def test_just_over_the_stock_band_still_lifts() -> None:
-    assert clouds.bottom_clouds(_core(145.0), CORE, 500.0).base_m == 165.0
-    assert clouds.bottom_clouds(_core(140.0), CORE, 500.0).base_m == 0.0
+def test_the_median_is_by_road_length() -> None:
+    # One long road at 300 m outweighs four short ones at 100 m.
+    z = np.array([100.0, 100.0, 100.0, 100.0, 300.0])
+    w = np.array([10.0, 10.0, 10.0, 10.0, 100.0])
+    assert clouds.bottom_clouds(z, w).median_road_m == 300.0
 
 
-def test_ring_counts_only_within_reach_of_the_box() -> None:
-    ring_extent = (-25000.0, 25000.0)
-    spacing = 250.0
-    n = int((ring_extent[1] - ring_extent[0]) / spacing) + 1
-    ring = np.full((n, n), 60.0, dtype=np.float32)
-    lo = ring_extent[0]
+def test_no_roads_keep_the_stock_band() -> None:
+    result = clouds.bottom_clouds(np.zeros(0), np.zeros(0))
+    assert result.base_m == 0.0 and result.roads_in_band == 0.0
 
-    def at(x: float, y: float, z: float) -> None:
-        ring[round((y - lo) / spacing), round((x - lo) / spacing)] = z
 
-    # A far mountain does not lift the clouds; a ridge just past the box does.
-    at(15000.0, 0.0, 1800.0)
-    far = clouds.bottom_clouds(_core(120.0), CORE, 500.0, ring, ring_extent, spacing)
-    assert far.base_m == 0.0
-    reach = CORE[1] + 150.0 + clouds.REACH_M
-    at(reach - 100.0, 0.0, 300.0)
-    near = clouds.bottom_clouds(_core(120.0), CORE, 500.0, ring, ring_extent, spacing)
-    assert near.highest_ground_m == 300.0 and near.base_m == 320.0
-    at(reach - 100.0, 0.0, 60.0)
-    at(reach + 300.0, 0.0, 300.0)
-    assert clouds.bottom_clouds(_core(120.0), CORE, 500.0, ring, ring_extent, spacing).base_m == 0.0
+def test_road_samples_follow_vehicle_roads_only() -> None:
+    nodes = (RoadNode("a", 0.0, 0.0), RoadNode("b", 100.0, 0.0), RoadNode("c", 0.0, 50.0))
+    common: dict[str, Any] = {
+        "lanes_forward": 1,
+        "lanes_backward": 1,
+        "width_m": 8.2,
+        "width_source": "default",
+        "oneway": False,
+        "speed_kmh": 40.0,
+    }
+    car = RoadEdge("e1", "a", "b", ((0.0, 0.0), (100.0, 0.0)), "residential", "vehicle", **common)
+    foot = RoadEdge("e2", "a", "c", ((0.0, 0.0), (0.0, 50.0)), "footway", "pedestrian", **common)
+    graph = RoadGraph(nodes, (car, foot))
+    assert car.for_vehicles and not foot.for_vehicles
+    z, w = clouds.road_samples(graph, lambda xs, ys: 200.0 + xs, step_m=10.0)
+    assert len(z) == 10 and w.sum() == pytest.approx(100.0)
+    assert z[0] == pytest.approx(205.0) and z[-1] == pytest.approx(295.0)
 
 
 def test_map_settings_clouds_round_trip(tmp_path: Path) -> None:
     path = tmp_path / mapsettings.FILE_NAME
-    lifted = mapsettings.MapSettings(clouds=mapsettings.CloudSettings(bottom_base_m=397.0))
+    lifted = mapsettings.MapSettings(clouds=mapsettings.CloudSettings(bottom_base_m=348.0))
     mapsettings.write_settings(path, lifted)
     text = path.read_text(encoding="ascii")
-    assert "[clouds]\nbottom_base=397\n" in text
+    assert "[clouds]\nbottom_base=348\n" in text
     read = mapsettings.read_settings(text)
     assert read == lifted
     # Survives the later read, replace and write of the build's own steps.
     later = dataclasses.replace(read, limits=mapsettings.LimitSettings(20000, 9000))
     mapsettings.write_settings(path, later)
     again = mapsettings.read_settings(path.read_text(encoding="ascii"))
-    assert again.clouds.bottom_base_m == 397.0
+    assert again.clouds.bottom_base_m == 348.0
     # Stock: no section at all, so maps that stay stock keep their file as before.
     assert "[clouds]" not in mapsettings.settings_text(mapsettings.MapSettings())
     assert mapsettings.read_settings("[trains]\nfreight_only=1\n").clouds.bottom_base_m == 0.0

@@ -2566,17 +2566,13 @@ def _world(
     # Left-hand lanes by the plugin (prototype BL-9b): the paths stay two-way.
     mirror_lanes = opts.lane_mirror and not opts.right_hand
     traffic_settings = mapsettings.TrafficSettings(mirror_lanes=mirror_lanes)
-    # The game's bottom clouds off the ground (docs/spikes/94): the plugin lifts their
-    # band above the highest ground the sheets can reach.
-    clouds = gclouds.bottom_clouds(
-        heights,
-        extent,
-        SPACING,
-        None if ring_real is None else ring_real - datum,
-        ring_extent if ring_real is not None else None,
-        RING_SPACING if ring_real is not None else None,
-        air_margin_m=edge_settings.air_margin_m,
+    # The game's bottom clouds at the stock height over the map's roads
+    # (docs/spikes/94): the plugin moves their band where the build says.
+    road_z, road_lengths = gclouds.road_samples(
+        road_graph or RoadGraph((), ()),
+        lambda xs, ys: terrain_height(heights, SPACING, core_origin, xs, ys),
     )
+    clouds = gclouds.bottom_clouds(road_z, road_lengths)
     log.note(clouds.note())
     cloud_settings = mapsettings.CloudSettings(bottom_base_m=clouds.base_m)
     if rail_build is not None:

@@ -580,11 +580,12 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       the left (mirror off: 0 of 362), 78 of 78 on roads mapped 2 + 2 (driven as
       1 + 1); on one-way two-lane roads the two lanes swap sides. Open, seen but not
       explained: a jam at one Graaff-Reinet junction where a two-way road joins a
-      divided road, on both first visits with the mirror on and never with it off;
-      lane 0 off its side more often with the mirror on (19% against 7%). Turns by
-      lane could not be measured from 2 s logs (needs a direct count). Not tested:
-      sirens, racing. Owner's call: make it the left-hand route for every map (then the
-      split route and its refusal go).
+      divided road, on both first visits with the mirror on and never with it off
+      (each time the first look point of a new game, so next: the same junction later
+      in the list); lane 0 off its side more often with the mirror on (19% against
+      7%). Turns by lane could not be measured from 2 s logs (needs a direct count).
+      Not tested: sirens, racing. Owner's call: make it the left-hand route for every
+      map (then the split route and its refusal go).
 - [ ] BL-9f two-way roads with more than one lane each way (owner, 2026-12-03: "Add the
       2+2 lanes test to the plan"). Today the path compiler writes every two-way road
       as 1 + 1 and every one-way road with at most 2 lanes
@@ -985,10 +986,11 @@ Log (newest last):
   673), and the plugin's cars log now gives each car's slot and lane (d994e54).
   Measured in the smoke copy, mirror on and off (`docs/spikes/93`): Cork keeps left on
   every two-way road, 2 + 2 roads included (driven as 1 + 1); one-way two-lane roads
-  swap lanes on Graaff-Reinet and Cork. Off-road no worse with the mirror on on any of
-  the three maps. Open: a jam at Graaff-Reinet's t1, repeated on both first visits
-  with the mirror on and never off, not explained; lane 0 strays more with the
-  mirror on. Turns by lane not measurable from 2 s logs.
+  swap lanes on Graaff-Reinet and Cork. Off-road: no consistent difference with the
+  mirror on across the three maps. Open: a jam at Graaff-Reinet's t1, repeated on both
+  first visits with the mirror on and never off (each time the first look point of a
+  new game), not explained; lane 0 strays more with the mirror on (no lead to a missed
+  read). Turns by lane not measurable from 2 s logs.
 
 ## Coasts (owner, 2026-12-01: "work on that fix now")
 

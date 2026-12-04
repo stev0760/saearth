@@ -150,7 +150,11 @@ line, negative left of travel; `lane_sides.py`):
 - Lane 0 is off its side more often with the mirror on: 44 of 233 sightings (19%) left
   of the line or within 1 m of it, against 20 of 299 (7%) with it off; lane 1 does not
   show it. They are spread along the roads, not bunched where cars come onto them
-  (`lane0_strays.py`). Not explained.
+  (`lane0_strays.py`). Followed by slot (`lane0_follow.py`, 35 cars): their offsets are
+  scattered from -5.1 to +1.0 m, not bunched at -2.7 m where a lane-0 car placed
+  without the mirror would sit; many are slow cars by a junction, and several are on
+  the right of the next road by the next log. So no lead to a read the mirror missed.
+  Not explained.
 
 ### Cork, the rest
 
@@ -218,9 +222,13 @@ onto the two-way road, and cars coming north on it onto the carriageway.
   own travel; the first of each about 4 m apart by the node. Second visit: 7 of 8
   moved on, and `a2_mid.png` shows tire marks over the sand of that corner. With the
   mirror off traffic moved on both visits (`a1_mid.png` off: a queue).
-- Not explained. Things it could be, none tested: the player is held in the air
-  above the node at every look point; the two left turns cross by the node; a lane
-  rule the mirror does not cover. The mirror-off run is not the right-hand case of
+- t1 was the first look point after the game started in all four of these runs, on
+  and off (`gr-lanes.shots.txt` and `gr-repeat.shots.txt` both open with it), so "first
+  visit" is also "the first traffic the game makes in a new game". The cheapest next
+  test: the same junction later in the list, or another spot first.
+- Not explained. Things it could be, none tested: the start of the game; the player
+  held in the air above the node at every look point; the two left turns crossing by
+  the node; a lane rule the mirror does not cover. The mirror-off run is not the right-hand case of
   this junction either: the map's divided roads are laid out for the left, so with
   the mirror off the same junction has crossing turns. Cork's six lane junctions show
   no such difference.
@@ -254,8 +262,8 @@ road, including those mapped with two lanes each way (driven as one); on two-lan
 one-way roads the two lanes swap sides.
 
 Open from the runs: the jam at Graaff-Reinet's t1 (seen on both first visits with the
-mirror on, never with it off) and lane 0 off its side more often with the mirror on;
-neither explained.
+mirror on, never with it off; each time the first look point of a new game) and lane 0
+off its side more often with the mirror on; neither explained.
 
 Not tested yet:
 - **Turns by lane:** on one-way two-lane roads the swapped turn codes should send left

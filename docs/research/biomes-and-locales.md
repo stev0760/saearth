@@ -1,9 +1,11 @@
 # Biomes and locales: the plan and the coverage tracker
 
 Date: 2026-12-01. Status: the owner approved the plan on 2026-12-01 (his answers are in
-"Decided"). Nothing is built yet. The two coverage tables below track the work: update a
-row's status when its work lands, so this file always shows how much of the world the
-tool covers.
+"Decided"). Since then six locales and three new biomes have first versions (the BL
+tasks in `docs/PLAN.md`). How far the work is lives in one place: the coverage tracker
+below, written from `data/locales/coverage.txt` and checked by a test against the tables
+a build reads. That rule dates from 2026-12-04, after the owner found a completion claim
+of an earlier session that left gaps out: "We do not want drift across sessions."
 
 ## The problem
 
@@ -88,63 +90,161 @@ What does not change (GTA first): stock art only, stock peds and cars, the stock
 parody brands, English story text, stock gameplay. A locale changes how generated
 buildings, streets and signs look, not how the game plays.
 
-## Coverage tracker: biomes (every climate class)
+## Coverage tracker
 
-Status words: **exists**, **in work**, **planned**, **later**, **not planned**.
+How it works (since 2026-12-04):
 
-| Climate classes | What they are | Biome | Status | Test place |
-|---|---|---|---|---|
-| BWh, BWk, BSh, BSk | hot and cold deserts, steppes | arid | exists, seen in game | Socorro |
-| Cfb, Cfc, Cwb, Cwc | oceanic, subtropical highland | temperate | exists | Cochem |
-| Dfa, Dfb, Dwa, Dwb, Dsa, Dsb | continental | temperate | exists, seen in game | Lock Haven |
-| Af, Am | rainforest, monsoon | tropical wet | planned | Hilo; Hoi An |
-| Aw, As | savanna | tropical savanna | planned | Jinka |
-| Dfc, Dfd, Dwc, Dwd, Dsc, Dsd | subarctic | boreal | first version, seen in game on Kiruna and Murmansk (BL-11, spikes 83, 89) | Murmansk, Kiruna |
-| Csa, Csb, Csc | Mediterranean (wet Csb coasts split off by land cover) | mediterranean | first version, seen in game on San Luis Obispo; a Cs place with 58 % or more trees on its open land keeps temperate (BL-11, spike 91) | San Luis Obispo; Nafplio |
-| Cfa, Cwa | humid subtropical | subtropical (temperate until then) | later | Beaufort; Yangshuo |
-| ET | tundra | tundra | later | Longyearbyen |
-| EF | ice cap | none (no towns) | not planned | none |
-| winter in C, D and E | snow on the ground and roofs | a winter switch per map | later (decision 2) | to pick (with the snow work) |
+- The rows are data: `data/locales/coverage.txt`. Every country and territory
+  (`data/locales/countries.txt`: the 249 ISO 3166-1 codes as the Java runtime lists them,
+  plus Kosovo) sits in exactly one locale row, and every Koeppen-Geiger class in exactly
+  one biome row.
+- The summary and the two tables below are written from that file by
+  `python tools/dev.py py tools/coverage_tables.py`; do not edit them by hand.
+  `engine/tests/test_coverage_tracker.py` fails when the document and the data disagree,
+  when a country or a class sits in no row or in two, or when a row's status does not
+  match the tables a build reads (`data/locales/locales.txt`, `data/biomes/biomes.txt`,
+  through the build's own loaders).
+- "built" means the build has the line and a spike shows it seen in game (`seen=`; the
+  file must exist). It does not mean finished: each built row's open items are under its
+  task in `docs/PLAN.md` (BL-6, BL-7, BL-8, BL-11, BL-15).
+- Only the countries of a built locale line have a locale of their own. Countries in a
+  planned row, and a built row's pending ones, get the default look today. Proposed
+  placements come from the gap check of 2026-12-04 and are the owner's to agree; they do
+  not count as covered.
+- The counts are of countries and climate classes. They say nothing about population,
+  land area or how well a place plays: a count is not a share of the world done.
+- When work lands: change the row in `coverage.txt` (with the locale or biome line), run
+  the tool, and commit both.
 
-## Coverage tracker: locales (every country)
+### Summary
 
-The country comes from the map data. Driving side and the scripts are listed so the
-blockers are visible. Driving side comes from the map data (Overture
-`norms.driving_side`); the column below only shows which locales need left-hand
-traffic.
+<!-- coverage:summary (written from data/locales/coverage.txt) -->
+- Countries and territories: 250 (the ISO 3166-1 codes and Kosovo).
+- With a locale of their own: 39.
+- In an agreed row, but on the default look today: 116.
+- Placed by the gap check of 2026-12-04, for the owner to agree: 88.
+- Not planned (no towns): 7.
+- Locale rows: 6 built, 20 planned, 6 proposed, 1 not planned.
+- Biomes: 4 built of 8 with towns (2 planned, 2 later); 23 of 31 climate classes have a biome of their own, the other 8 take temperate.
+<!-- /coverage:summary -->
 
-| Locale | Covers | Driving | Scripts | Status | Test place |
-|---|---|---|---|---|---|
-| US north-east and mid-Atlantic | New England, New York, Pennsylvania, New Jersey, Maryland and neighbors | right | Latin | exists (`ne-us-small-town`) | Lock Haven |
-| US south-west | Arizona, New Mexico, Nevada, desert California, west Texas | right | Latin | exists (`sw-us-desert-town`, today by the arid biome) | Socorro |
-| US South and Gulf coast | the south-east, Florida, Texas, Louisiana | right | Latin | planned | Beaufort |
-| US Midwest and Great Plains | the Great Lakes states, the Plains | right | Latin | planned | Dodge City |
-| US West Coast and Pacific Northwest | California outside the desert, Oregon, Washington | right | Latin | first version (`us-west-coast-town`; `us-california-town` in the mediterranean biome; BL-6, spike 91), seen in game | Astoria, San Luis Obispo |
-| US Mountain West | Colorado, Utah, Idaho, Montana, Wyoming | right | Latin | planned | Durango |
-| Canada | Canada (Quebec may split off) | right | Latin | planned (north-east US until then) | Lunenburg |
-| Western and central Europe | Germany, France, Benelux, Alps, Poland, Czechia and neighbors | right | Latin | first version (`eu-central-town`, BL-7, spike 84), seen in game | Cochem |
-| Nordic and Baltic | Sweden, Norway, Finland, Denmark, Iceland, the Baltic states | right | Latin | first version (`nordic-town`, BL-8, spike 89), seen in game; Norway and Finland drawn with white center lines (owner's call) | Kiruna |
-| Post-Soviet and eastern Europe | Russia, Ukraine, Belarus, the Caucasus, Central Asia | right | Cyrillic (bundled), Georgian (romanized), Armenian (to check) | first version (`post-soviet-town`, BL-8, spike 89), seen in game; zone names on Overture data being fixed | Murmansk |
-| East Africa | Ethiopia, Kenya, Tanzania, Uganda, Rwanda and neighbors | Ethiopia right; Kenya, Tanzania, Uganda left | Latin; Ethiopic has no font | planned, third | Jinka |
-| Mediterranean Europe | Spain, Portugal, Italy, Greece, the Balkan coast | right (Malta, Cyprus left) | Latin, Greek (bundled) | planned | Nafplio |
-| British Isles | United Kingdom, Ireland | left | Latin | first version (`british-isles-town`, BL-15), seen in game; left-hand traffic works (BL-9e) | Cork |
-| Mexico, Central America, Caribbean | Mexico to Panama, the Caribbean | right (Jamaica, Bahamas, Barbados, Trinidad left) | Latin | planned | Antigua Guatemala |
-| Andean South America | Colombia, Venezuela, Ecuador, Peru, Bolivia | right | Latin | planned | Salento |
-| Southern Cone and Brazil | Argentina, Chile, Uruguay, Paraguay, Brazil | right (Guyana, Suriname left) | Latin | planned | Ouro Preto |
-| South Asia | India, Pakistan, Bangladesh, Sri Lanka, Nepal, Bhutan | left | Devanagari, Arabic (bundled); Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala have no font | planned, needs left-hand and fonts | Darjeeling |
-| Japan | Japan | left | CJK (download, STATUS decision 22); kana romanized | planned, needs left-hand and the CJK font | Takayama |
-| China | China, Hong Kong, Macau | right (Hong Kong, Macau left) | CJK (download); Han names need pinyin for zone names | planned, needs the CJK font and pinyin | Yangshuo |
-| Korea and Taiwan | South Korea, Taiwan | right | CJK (download); Hangul romanized | planned, needs the CJK font | Gyeongju |
-| Southeast Asia | Thailand, Vietnam, Indonesia, Malaysia, Philippines, Cambodia, Laos, Myanmar, Singapore | Thailand, Indonesia, Malaysia, Singapore left; others right | Thai (bundled), Latin; Khmer, Lao, Myanmar have no font | planned | Hoi An |
-| North Africa | Morocco, Algeria, Tunisia, Libya, Egypt | right | Arabic (bundled), Latin | planned | Chefchaouen |
-| Arabian Peninsula and the Levant | the Gulf states, Oman, Yemen, Jordan, Syria, Lebanon, Israel, Iraq | right | Arabic, Hebrew (bundled) | planned | Nizwa |
-| Turkey and Iran | Turkey, Iran | right | Latin (Turkish), Arabic script (Persian, bundled) | planned | Mardin |
-| West and central Africa | Nigeria, Ghana, Senegal, Cameroon, Congo and neighbors | right | Latin | planned | Saint-Louis |
-| Southern Africa | South Africa, Zimbabwe, Zambia, Mozambique, Botswana, Namibia | left | Latin | planned, needs left-hand | Graaff-Reinet |
-| Oceania | Australia, New Zealand, the Pacific islands | left (most) | Latin | planned, needs left-hand | Broken Hill |
-| Default | any country no locale names | from the map data | whatever is bundled | planned (step 1) | none |
+### Biomes
 
-Every row's test town is in `docs/test-places.md`.
+<!-- coverage:biomes (written from data/locales/coverage.txt) -->
+| Biome | Status | Climate classes | Today a map there gets | Test place | Seen in game | Note |
+|---|---|---|---|---|---|---|
+| temperate | built | Cfb, Cfc, Cwb, Cwc, Dfa, Dfb, Dwa, Dwb, Dsa, Dsb | its own | Lock Haven, Cochem | `57-biomes-and-farmland.md` | also every class no other biome line names |
+| arid | built | BWh, BWk, BSh, BSk | its own | Socorro | `64-fences-and-desert-in-game.md` |  |
+| boreal | built | Dfc, Dfd, Dwc, Dwd, Dsc, Dsd | its own | Kiruna, Murmansk | `83-boreal-biome.md` |  |
+| mediterranean | built | Csa, Csb, Csc | its own | San Luis Obispo | `91-mediterranean-and-west-coast.md` | a place whose open land is 58 % trees or more keeps temperate |
+| tropical-wet | planned | Af, Am | temperate | Hilo, Hoi An |  | rainforest and monsoon: palms, red earth |
+| tropical-savanna | planned | Aw, As | temperate | Jinka |  |  |
+| subtropical | later | Cfa, Cwa | temperate | Beaufort, Yangshuo |  | humid subtropical: most of Japan, southern China, the US south-east, south Brazil |
+| tundra | later | ET | temperate | Longyearbyen |  | needs the snow study first (BL-18) |
+| ice-cap | not-planned | EF | temperate | none |  | no towns |
+<!-- /coverage:biomes -->
+
+Not a climate class: winter (snow on the ground and roofs in the C, D and E climates) is
+a per-map switch for later, after the study of the existing winter mods (decision 2,
+BL-18). The tundra biome waits on it.
+
+### Locales
+
+"Drives" is from the locale table's left-hand list (in a build the map's own data
+decides); "Scripts" shows the font blockers. The default look is `ne-us-small-town`, the
+north-eastern US small town (clapboard and brick houses, porches, yellow center lines),
+and `sw-us-desert-town` in the arid biome. Alaska, Hawaii and every US state no locale
+line names take the north-eastern US look today.
+
+<!-- coverage:locales (written from data/locales/coverage.txt) -->
+| Row | Status | Countries | Pending (default look) | Proposed (owner to agree) | Drives | Scripts | Today a map there gets | Test place | Seen in game | Note |
+|---|---|---|---|---|---|---|---|---|---|---|
+| US north-east and mid-Atlantic, and every US state no other line names | built | US |  |  | right | Latin | its own | Lock Haven | `18-facades.md` |  |
+| US West Coast and Pacific Northwest | built | US: US-CA, US-OR, US-WA |  |  | right | Latin | its own | Astoria, San Luis Obispo | `91-mediterranean-and-west-coast.md` |  |
+| Western and central Europe | built | DE FR BE NL LU AT CH LI MC PL CZ SK HU SI |  |  | right | Latin | its own | Cochem | `84-european-town.md` |  |
+| British Isles | built | GB IE IM GG JE |  | FK SH | left | Latin | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Cork | `90-terrace-ridges.md` | the Falklands and St Helena: British-built towns far from the isles; the owner's call |
+| Nordic and Baltic | built | SE NO FI DK IS EE LV LT | AX FO GL SJ |  | right | Latin | its own; pending ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Kiruna | `89-nordic-and-post-soviet.md` | Aland, the Faroes, Greenland and Svalbard left on the default look when the locale was made (2026-12-03), the owner's call; Norway and Finland drawn with white center lines, also his call |
+| Post-Soviet | built | RU UA BY GE AM AZ KZ KG TJ TM UZ |  | MN | right | Cyrillic (bundled); Georgian romanized; Armenian to check | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Murmansk | `89-nordic-and-post-soviet.md` | Mongolia: Soviet-era blocks round gers; here or a row of its own |
+| US South and Gulf coast | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Beaufort |  |  |
+| US Midwest and Great Plains | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Dodge City |  |  |
+| US Mountain West | planned | US: US-CO, US-UT, US-ID, US-MT, US-WY |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Durango |  |  |
+| Canada (Quebec may split off) | planned | CA |  | PM | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Lunenburg |  |  |
+| Mediterranean Europe | planned | ES PT IT GR MT CY |  | AD SM VA GI HR ME AL | right; left: MT CY | Latin, Greek (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Nafplio |  | the plan's 'Balkan coast' names no country: Croatia, Montenegro and Albania are put here for the owner to agree or move to south-eastern Europe |
+| Mexico, Central America and the Caribbean | planned | MX GT BZ SV HN NI CR PA CU JM HT DO PR BS BB TT GD LC VC KN AG DM AW CW SX BQ MF BL GP MQ KY TC VG VI AI MS |  | BM GY SR GF | right; left: JM BS BB TT GD LC VC KN AG DM KY TC VG VI AI MS BM GY SR | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Antigua Guatemala |  | Bermuda and the Guianas are not named in the plan |
+| Andean South America | planned | CO VE EC PE BO |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Salento |  |  |
+| Southern Cone and Brazil | planned | AR CL UY PY BR |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Ouro Preto |  |  |
+| South Asia | planned | IN PK BD LK NP BT |  | MV | left | Devanagari, Arabic (bundled); Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala have no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Darjeeling |  | needs fonts for most of its scripts |
+| Japan | planned | JP |  |  | left | CJK: no font (English names for now, 2026-11-27); kana romanized | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Takayama |  | needs left-hand traffic and the CJK font (or English names, decision of 2026-11-27) |
+| China | planned | CN HK MO |  |  | right; left: HK MO | CJK: no font; Han names need pinyin for zone names | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Yangshuo |  | needs the CJK font and pinyin for zone names |
+| Korea and Taiwan | planned | KR TW |  | KP | right | CJK: no font; Hangul romanized | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Gyeongju |  | needs the CJK font |
+| Southeast Asia | planned | TH VN ID MY PH KH LA MM SG |  | BN TL | right; left: TH ID MY SG BN TL | Thai (bundled), Latin; Khmer, Lao, Myanmar have no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Hoi An |  |  |
+| North Africa | planned | MA DZ TN LY EG |  | EH | right | Arabic (bundled), Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Chefchaouen |  |  |
+| Arabian Peninsula and the Levant | planned | SA AE QA BH KW OM YE JO SY LB IL IQ |  | PS | right | Arabic, Hebrew (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Nizwa |  |  |
+| Turkey and Iran | planned | TR IR |  | AF | right | Latin (Turkish), Arabic script (Persian, bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Mardin |  |  |
+| East Africa | planned | ET KE TZ UG RW |  | BI | right; left: KE TZ UG | Latin; Ethiopic has no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Jinka |  | the plan says 'and neighbors' without naming them |
+| West and central Africa | planned | NG GH SN CM CG CD |  | BJ TG CI LR SL GN GW GM CV GA GQ CF ST | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Saint-Louis |  | the plan says 'and neighbors' without naming them |
+| Southern Africa | planned | ZA ZW ZM MZ BW NA |  | LS SZ MW AO | right; left: ZA ZW ZM MZ BW NA LS SZ MW | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Graaff-Reinet |  |  |
+| Australia and New Zealand | planned | AU NZ |  | NF CX CC | left | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Broken Hill |  | the plan's row also named the Pacific islands; the gap check proposes a row of their own |
+| South-eastern Europe | proposed |  |  | RO BG MD RS BA MK XK | right | Latin, Cyrillic (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  | Orthodox churches, socialist-era blocks, red-tile village houses; Moldova was left on the default look on 2026-12-03 |
+| The Sahel, Sudan and the Horn of Africa | proposed |  |  | SD SS TD ML NE MR BF SO DJ ER | right | Latin, Arabic (bundled); Ethiopic (Eritrea) has no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
+| Madagascar and the Indian Ocean islands | proposed |  |  | MG MU KM SC RE YT | right; left: MU SC | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
+| The Pacific islands | proposed |  |  | PG SB FJ VU NC PF WS TO KI TV NR FM MH PW GU MP AS CK NU TK WF PN | right; left: PG SB FJ WS TO KI TV NR CK NU TK PN | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
+| US Alaska | proposed | US: US-AK |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
+| US Hawaii | proposed | US: US-HI |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  | Hilo is the tropical-wet biome's test place |
+| Places with no towns to build | not-planned | AQ BV HM TF GS UM IO |  |  | right; left: IO | none | default (ne-us-small-town; sw-us-desert-town in the arid biome) | none |  | Antarctica, uninhabited islands, a military base |
+<!-- /coverage:locales -->
+
+### What a locale changes today (2026-12-04)
+
+A locale line chooses two things: the building preset (with a preset per biome where the
+climate changes the buildings) and the road-marking style (`us`, yellow center lines, or
+`white`). Not per locale yet: road-sign shapes and texts, the speed unit on signs, the
+smallest building, people and cars (BL-20, being considered), garage and bay looks
+(BL-17), and light per biome (BL-16). The biome chooses the ground, plants, woods and
+farmland; the climate class picks it, not the country.
+
+### Readiness worked through: Brazil, China, Japan (2026-12-04)
+
+The owner asked how well the tool handles them. Read from the tables, nothing built:
+
+- All three build and run today. The country and the driving side come from the map
+  data, and each gets the default look (the north-eastern US town) until its locale
+  exists. None of their test towns (Ouro Preto, Yangshuo, Takayama) has been built.
+- **Brazil** is the closest: Latin script, and yellow center lines like its own. The dry
+  north-east (BSh) takes the desert look and the south and the highlands temperate;
+  the tropical coast and the Amazon (Af, Am, Aw) and the humid subtropical south-east
+  (Cfa, Cwa) take temperate until those biomes exist, so no palms. Needs: its locale
+  (render and stucco houses, tile roofs, colonial centers) and the tropical biomes. No
+  font or traffic blocker.
+- **China:** no CJK font, and Han names are not romanized; villages often have no
+  English name, so zone names need a pinyin converter (a library, its licence checked
+  first; BL-12). Rice paddies and terraces are not built (BL-14; the stock game has no
+  paddy texture). The humid south is Cfa (temperate until the subtropical biome). Rural
+  map data is thin and must be measured on Yangshuo before relying on it. Yellow center
+  lines match.
+- **Japan:** left-hand traffic works, by the path-file route or the plugin's lane mirror
+  (BL-9b); a dense Japanese town would likely hit the path-file route's limit as
+  Graaff-Reinet did, which the lane mirror avoids. No CJK font: English or romanized
+  names where the map data has them (owner's decision of 2026-11-27, in place of
+  downloading the font for now). Its markings are mostly white (needs its locale line).
+  Narrow village roads are drawn wider than they are and buildings on them are dropped
+  (Nafplio's old town lost about 550); narrow streets were closed as not doable (BL-13).
+  Most of Japan is Cfa (temperate until the subtropical biome); the conifer stands fit
+  its cedar hills.
+
+### How the gap check was made (2026-12-04)
+
+The rows of the plan of 2026-12-01 were compared with the UN M49 subregions and with
+every ISO 3166-1 code (from the Java runtime, `java.util.Locale.getISOCountries`, 249
+codes; Kosovo added). 88 countries and territories got only a proposed place: those the
+plan named nowhere (about 30 countries, among them Romania, Bulgaria, Serbia,
+Mongolia, Afghanistan, Sudan and Madagascar, and most of the territories), those it
+named only vaguely ("the Balkan coast", "and neighbors"), and the Pacific islands,
+which it grouped with Australia and New Zealand. They went into the nearest row as
+"proposed", or into a new proposed row: south-eastern Europe; the Sahel, Sudan and the
+Horn of Africa; Madagascar and the Indian Ocean islands; the Pacific islands; Alaska;
+Hawaii. A later session repeats the check by running the test: a country in no row
+fails it.
 
 ### Test towns
 

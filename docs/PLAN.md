@@ -447,8 +447,11 @@ new power lines on that map and they look good.
 
 The largest piece of world generation not done yet, and the aim is complete coverage
 of the world over time. The plan, the owner's decisions and the two coverage trackers
-(every climate class, every country) are in `docs/research/biomes-and-locales.md`;
-update a tracker row whenever its work lands.
+(every climate class, every country) are in `docs/research/biomes-and-locales.md`.
+The trackers are data since 2026-12-04 (`data/locales/coverage.txt`): when work lands,
+change its row there and run `python tools/dev.py py tools/coverage_tables.py`; a test
+fails when the document, the data and the tables a build reads disagree. How far the
+work is is said there only, not restated in this plan or in STATUS.
 
 - Decided: the country picks buildings and signs, the climate picks the nature; summer
   only for now, snow later after studying the existing winter mods; a research test
@@ -718,6 +721,29 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       ModLoader, and what the zones already choose. Not started.
 - Decided (owner, 2026-12-02): the agreed order stands, BL-7 (the European town) before
   BL-6 (Pacific Northwest).
+- 2026-12-04, the coverage tracker as data (owner: "So the issue isn't biomes (besides
+  tundra since we need to learn how to handle snow) - The issue is locales. What
+  locales are missing? Did our list cover the standard global locales we need?", then
+  "Document all of this. A previous session the agent claimed more higher completion
+  percentage but I thought there were gaps. We do not want drift across sessions").
+  Built: `data/locales/countries.txt` (the 249 ISO 3166-1 codes from the Java runtime,
+  and Kosovo), `data/locales/coverage.txt` (every country in exactly one locale row,
+  every climate class in one biome row, each with a status; "built" only with the
+  build's own line and a spike that shows it in game), `saearth.model.coverage`,
+  `tools/coverage_tables.py` and `engine/tests/test_coverage_tracker.py`; the
+  tracker's summary and tables are written from the data. The counts that day: 250
+  countries and territories; 39 with a locale of their own; 116
+  in agreed rows but on the default look today; 88 placed by the gap check for the
+  owner to agree; 7 with no towns. Biomes: 4 of 8 built; 23 of 31 climate classes have a
+  biome of their own, the other 8 (rainforest, savanna, humid subtropical, tundra, ice
+  cap) take temperate. So biomes are not done apart from tundra: the tropical and
+  subtropical ones are not built either. The gap check (UN M49 subregions against the
+  ISO list): about 30 countries the plan named nowhere, more it named only vaguely
+  ("the Balkan coast", "and neighbors"), 88 placed by proposal in all; new rows:
+  south-eastern Europe; the Sahel, Sudan and the Horn; Madagascar and the Indian Ocean
+  islands; the Pacific islands (split from Australia and New Zealand); Alaska; Hawaii.
+  For the owner: every proposed row and placement, and a test place for each new row.
+
 
 ## Biome and locale sessions (owner, 2026-12-03)
 
@@ -2151,7 +2177,7 @@ Tool
 |---|---|
 | World generation, temperate towns | Works on six maps, played by the owner |
 | Desert biome and building style | First version, seen in game on one town |
-| Biomes and locales for the whole world | Country, locale table and left-hand notice built; European and British Isles presets and the boreal biome in a first version, seen in game; trackers in `docs/research/biomes-and-locales.md` |
+| Biomes and locales for the whole world | Not restated here: the counts are in the tracker's summary, `docs/research/biomes-and-locales.md`, written from `data/locales/coverage.txt` and checked by a test |
 | Farmland | Fields, hedges, barns, stock ranch fences with stock behaviour |
 | Side jobs | Four proven in game on Lock Haven, off by default |
 | Missions as data | Two sample missions proven in game |

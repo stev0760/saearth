@@ -1,0 +1,82 @@
+# The coverage tracker of docs/research/biomes-and-locales.md, as data: every country and
+# every climate class sits in exactly one row, and each row says how far its work is.
+# The tables and the summary in that document are written from this file
+# (python tools/dev.py py tools/coverage_tables.py) and the tests check them against it
+# and against the tables a build reads (engine/tests/test_coverage_tracker.py), so the
+# document cannot claim more than the data shows. Owner, 2026-12-04: "We do not want
+# drift across sessions."
+#
+# locale-row <id> status=<status> name="<words>" test="<test place>"|to-pick
+#            [seen=<spike file>] [codes=<ISO codes>] [pending=<codes>] [proposed=<codes>]
+#            [country=<code> regions=<ISO 3166-2 codes>] [scripts="<words>"] [note="<words>"]
+# biome-row  <id> status=<status> climates=<Koeppen classes> test="<test place>"
+#            [seen=<spike file>] [note="<words>"]
+#
+# status:
+#   built        the line is in the table a build reads (data/locales/locales.txt or
+#                data/biomes/biomes.txt; the id is its name) and it has been seen in game:
+#                seen= names the spike that shows it (the file must exist)
+#   planned      a row of the plan the owner approved on 2026-12-01; nothing built
+#   later        in that plan, after the others
+#   proposed     added on 2026-12-04 from the gap check (UN M49 subregions against
+#                ISO 3166-1); the grouping and the test place are the owner's to agree
+#   not-planned  no towns to build, or no plan
+# codes:     the row's agreed countries (ISO 3166-1 alpha-2, data/locales/countries.txt).
+#            In a built row they are exactly the countries of its locale line.
+# pending:   countries the row covers but its locale line does not name yet (they take
+#            the default look until the owner says otherwise)
+# proposed:  where the 2026-12-04 gap check would put a country; the owner's to agree
+# A region row (a state or province split off a large country) names its country and
+# its regions instead of codes; its country sits in the country's own row.
+
+# --- built locales --------------------------------------------------------------------
+locale-row us status=built name="US north-east and mid-Atlantic, and every US state no other line names" test="Lock Haven" seen=docs/spikes/18-facades.md codes=US scripts="Latin"
+locale-row us-west status=built name="US West Coast and Pacific Northwest" test="Astoria, San Luis Obispo" seen=docs/spikes/91-mediterranean-and-west-coast.md country=US regions=US-CA,US-OR,US-WA scripts="Latin"
+locale-row central-europe status=built name="Western and central Europe" test=Cochem seen=docs/spikes/84-european-town.md codes=DE,FR,BE,NL,LU,AT,CH,LI,MC,PL,CZ,SK,HU,SI scripts="Latin"
+locale-row british-isles status=built name="British Isles" test=Cork seen=docs/spikes/90-terrace-ridges.md codes=GB,IE,IM,GG,JE proposed=FK,SH note="the Falklands and St Helena: British-built towns far from the isles; the owner's call" scripts="Latin"
+locale-row nordic status=built name="Nordic and Baltic" test=Kiruna seen=docs/spikes/89-nordic-and-post-soviet.md codes=SE,NO,FI,DK,IS,EE,LV,LT pending=AX,FO,GL,SJ note="Aland, the Faroes, Greenland and Svalbard left on the default look when the locale was made (2026-12-03), the owner's call; Norway and Finland drawn with white center lines, also his call" scripts="Latin"
+locale-row post-soviet status=built name="Post-Soviet" test=Murmansk seen=docs/spikes/89-nordic-and-post-soviet.md codes=RU,UA,BY,GE,AM,AZ,KZ,KG,TJ,TM,UZ proposed=MN note="Mongolia: Soviet-era blocks round gers; here or a row of its own" scripts="Cyrillic (bundled); Georgian romanized; Armenian to check"
+
+# --- planned (the plan of 2026-12-01) -------------------------------------------------
+locale-row us-south status=planned name="US South and Gulf coast" test=Beaufort country=US scripts="Latin"
+locale-row us-midwest status=planned name="US Midwest and Great Plains" test="Dodge City" country=US scripts="Latin"
+locale-row us-mountain status=planned name="US Mountain West" test=Durango country=US regions=US-CO,US-UT,US-ID,US-MT,US-WY scripts="Latin"
+locale-row canada status=planned name="Canada (Quebec may split off)" test=Lunenburg codes=CA proposed=PM scripts="Latin"
+locale-row mediterranean-europe status=planned name="Mediterranean Europe" test=Nafplio codes=ES,PT,IT,GR,MT,CY proposed=AD,SM,VA,GI,HR,ME,AL note="the plan's 'Balkan coast' names no country: Croatia, Montenegro and Albania are put here for the owner to agree or move to south-eastern Europe" scripts="Latin, Greek (bundled)"
+locale-row mexico-caribbean status=planned name="Mexico, Central America and the Caribbean" test="Antigua Guatemala" codes=MX,GT,BZ,SV,HN,NI,CR,PA,CU,JM,HT,DO,PR,BS,BB,TT,GD,LC,VC,KN,AG,DM,AW,CW,SX,BQ,MF,BL,GP,MQ,KY,TC,VG,VI,AI,MS proposed=BM,GY,SR,GF note="Bermuda and the Guianas are not named in the plan" scripts="Latin"
+locale-row andean status=planned name="Andean South America" test=Salento codes=CO,VE,EC,PE,BO scripts="Latin"
+locale-row southern-cone-brazil status=planned name="Southern Cone and Brazil" test="Ouro Preto" codes=AR,CL,UY,PY,BR scripts="Latin"
+locale-row south-asia status=planned name="South Asia" test=Darjeeling codes=IN,PK,BD,LK,NP,BT proposed=MV note="needs fonts for most of its scripts" scripts="Devanagari, Arabic (bundled); Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala have no font"
+locale-row japan status=planned name="Japan" test=Takayama codes=JP note="needs left-hand traffic and the CJK font (or English names, decision of 2026-11-27)" scripts="CJK: no font (English names for now, 2026-11-27); kana romanized"
+locale-row china status=planned name="China" test=Yangshuo codes=CN,HK,MO note="needs the CJK font and pinyin for zone names" scripts="CJK: no font; Han names need pinyin for zone names"
+locale-row korea-taiwan status=planned name="Korea and Taiwan" test=Gyeongju codes=KR,TW proposed=KP note="needs the CJK font" scripts="CJK: no font; Hangul romanized"
+locale-row southeast-asia status=planned name="Southeast Asia" test="Hoi An" codes=TH,VN,ID,MY,PH,KH,LA,MM,SG proposed=BN,TL scripts="Thai (bundled), Latin; Khmer, Lao, Myanmar have no font"
+locale-row north-africa status=planned name="North Africa" test=Chefchaouen codes=MA,DZ,TN,LY,EG proposed=EH scripts="Arabic (bundled), Latin"
+locale-row arabia-levant status=planned name="Arabian Peninsula and the Levant" test=Nizwa codes=SA,AE,QA,BH,KW,OM,YE,JO,SY,LB,IL,IQ proposed=PS scripts="Arabic, Hebrew (bundled)"
+locale-row turkey-iran status=planned name="Turkey and Iran" test=Mardin codes=TR,IR proposed=AF scripts="Latin (Turkish), Arabic script (Persian, bundled)"
+locale-row east-africa status=planned name="East Africa" test=Jinka codes=ET,KE,TZ,UG,RW proposed=BI note="the plan says 'and neighbors' without naming them" scripts="Latin; Ethiopic has no font"
+locale-row west-central-africa status=planned name="West and central Africa" test="Saint-Louis" codes=NG,GH,SN,CM,CG,CD proposed=BJ,TG,CI,LR,SL,GN,GW,GM,CV,GA,GQ,CF,ST note="the plan says 'and neighbors' without naming them" scripts="Latin"
+locale-row southern-africa status=planned name="Southern Africa" test=Graaff-Reinet codes=ZA,ZW,ZM,MZ,BW,NA proposed=LS,SZ,MW,AO scripts="Latin"
+locale-row oceania status=planned name="Australia and New Zealand" test="Broken Hill" codes=AU,NZ proposed=NF,CX,CC note="the plan's row also named the Pacific islands; the gap check proposes a row of their own" scripts="Latin"
+
+# --- proposed (gap check of 2026-12-04) -----------------------------------------------
+locale-row south-east-europe status=proposed name="South-eastern Europe" test=to-pick proposed=RO,BG,MD,RS,BA,MK,XK note="Orthodox churches, socialist-era blocks, red-tile village houses; Moldova was left on the default look on 2026-12-03" scripts="Latin, Cyrillic (bundled)"
+locale-row sahel-horn status=proposed name="The Sahel, Sudan and the Horn of Africa" test=to-pick proposed=SD,SS,TD,ML,NE,MR,BF,SO,DJ,ER scripts="Latin, Arabic (bundled); Ethiopic (Eritrea) has no font"
+locale-row indian-ocean status=proposed name="Madagascar and the Indian Ocean islands" test=to-pick proposed=MG,MU,KM,SC,RE,YT scripts="Latin"
+locale-row pacific-islands status=proposed name="The Pacific islands" test=to-pick proposed=PG,SB,FJ,VU,NC,PF,WS,TO,KI,TV,NR,FM,MH,PW,GU,MP,AS,CK,NU,TK,WF,PN scripts="Latin"
+locale-row us-alaska status=proposed name="US Alaska" test=to-pick country=US regions=US-AK scripts="Latin"
+locale-row us-hawaii status=proposed name="US Hawaii" test=to-pick country=US regions=US-HI note="Hilo is the tropical-wet biome's test place" scripts="Latin"
+
+# --- not planned ----------------------------------------------------------------------
+locale-row no-towns status=not-planned name="Places with no towns to build" test=none codes=AQ,BV,HM,TF,GS,UM,IO note="Antarctica, uninhabited islands, a military base" scripts="none"
+
+# --- biomes (data/biomes/biomes.txt; the climate class comes from the map's place) -------
+biome-row temperate status=built climates=Cfb,Cfc,Cwb,Cwc,Dfa,Dfb,Dwa,Dwb,Dsa,Dsb test="Lock Haven, Cochem" seen=docs/spikes/57-biomes-and-farmland.md note="also every class no other biome line names"
+biome-row arid status=built climates=BWh,BWk,BSh,BSk test=Socorro seen=docs/spikes/64-fences-and-desert-in-game.md
+biome-row boreal status=built climates=Dfc,Dfd,Dwc,Dwd,Dsc,Dsd test="Kiruna, Murmansk" seen=docs/spikes/83-boreal-biome.md
+biome-row mediterranean status=built climates=Csa,Csb,Csc test="San Luis Obispo" seen=docs/spikes/91-mediterranean-and-west-coast.md note="a place whose open land is 58 % trees or more keeps temperate"
+biome-row tropical-wet status=planned climates=Af,Am test="Hilo, Hoi An" note="rainforest and monsoon: palms, red earth"
+biome-row tropical-savanna status=planned climates=Aw,As test=Jinka
+biome-row subtropical status=later climates=Cfa,Cwa test="Beaufort, Yangshuo" note="humid subtropical: most of Japan, southern China, the US south-east, south Brazil"
+biome-row tundra status=later climates=ET test=Longyearbyen note="needs the snow study first (BL-18)"
+biome-row ice-cap status=not-planned climates=EF test=none note="no towns"

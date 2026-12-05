@@ -88,8 +88,8 @@ Please do not attach game files or a built map. They contain material from the g
   traffic mod that draws far-away car lights by its own rule (Project2DFX) would
   show them on the right.
 - **Regional looks are new and few.** Central Europe, the British Isles, the Nordic
-  countries, the former Soviet countries, Mediterranean Europe and the US West Coast
-  have their own building styles, and dry places get a desert town; other places look
+  countries, the former Soviet countries, Mediterranean Europe, southern Africa and the
+  US West Coast have their own building styles, and dry places get a desert town; other places look
   like the north-eastern US. The Mediterranean look has no balconies or domes yet, and
   a white island town looks like the mainland. Cars, people and street furniture are the game's own American mix everywhere;
   road signs are a plain European set in those European regions and American

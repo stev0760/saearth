@@ -46,10 +46,11 @@ to biomes and locales work"):
    `med-europe-town` and the locale `mediterranean-europe`; the owner on its
    pictures: "Wow! Very good appearance. Instantly recognizable", then "It does kind
    of seem like a lot of grass and lawn though": the town ground there is dry now.
-   Southern Africa on Graaff-Reinet, next in that order: a first preset tried three
-   times in game and not switched on (`docs/spikes/97`): the town's map data has
-   almost no houses to show a house-led look on. His call: another test town for
-   the row, or wait ("Decisions waiting").
+   Southern Africa, next in that order (`docs/spikes/97`): the preset did not read
+   on Graaff-Reinet, whose map data has almost no houses; the owner, 2026-12-05:
+   "Pick a new town". Makhanda was picked from a count of mapped buildings, added to
+   the test places, built and seen in game: it reads there, so the locale
+   `southern-africa` is on (ZA, ZW, ZM, MZ, BW, NA). His to judge from the pictures.
 
 Planned, not started: BL-9f, the 2 + 2 lanes test.
 
@@ -60,9 +61,9 @@ and the spikes (2026-12-04). 0.8.1 was published as a pre-release on 2026-12-04.
 
 What waits on the owner is under "Decisions waiting on the owner". The smoke copy
 (`local/spikes/smoke/work-copy`) holds the generator 31 builds of Lock Haven, Cork,
-Nafplio (the Mediterranean look, dry ground) and Graaff-Reinet (active; its last build
-is the Southern Africa try of spike 97, not the default look) and the plugin of spike
-95 (the siren rule and the test counts).
+Nafplio (the Mediterranean look, dry ground), Graaff-Reinet and Makhanda (active; both
+with the Southern Africa look) and the plugin of spike 95 (the siren rule and the test
+counts).
 
 The two goals below were "the only two things in work" from 2026-11-28; neither is
 finished, and the biome and locale work has gone first since 2026-12-01.
@@ -1453,10 +1454,9 @@ Seen on the way and not changed, for the owner:
 ## Decisions waiting on the owner (updated 2026-12-04)
 
 - The 0.8.0 GitHub release is still a draft; 0.8.1 superseded it (publish or delete).
-- Southern Africa (`docs/spikes/97`): a test town whose houses are mapped, since
-  Graaff-Reinet has 1,585 buildings and hardly a house among them; or a rule that
-  puts houses on residential land that has none mapped. The preset
-  `southern-africa-town` is written and no locale names it.
+- A rule that puts houses on residential land that has none mapped (found on
+  Graaff-Reinet, `docs/spikes/97`: 1,585 buildings and hardly a house; its township is
+  open ground). It would help every sparsely mapped place; nothing is planned.
 - BL-9c: joining plain pass-through nodes on every map (`merge_pass_through`; no
   build uses it since the left-hand path-file route went).
 - The highway-speed rule's two numbers, if they should be other than chosen: 150 m

@@ -55,6 +55,11 @@ locale post-soviet countries=RU,UA,BY,GE,AM,AZ,KZ,KG,TJ,TM,UZ preset=post-soviet
 # every biome: the dry interior of Spain (arid) and the green north of Italy, Spain and
 # Portugal (temperate) too.
 locale mediterranean-europe countries=ES,PT,IT,GR,MT,CY preset=med-europe-town markings=white
+# Southern Africa (BL-15, test towns Makhanda for the buildings and Graaff-Reinet for
+# the arid Karoo): South Africa, Zimbabwe, Zambia, Mozambique, Botswana and Namibia.
+# White markings (the SADC road traffic signs manual draws centre lines white). The
+# same preset in every biome, the arid Karoo and Namibia too.
+locale southern-africa countries=ZA,ZW,ZM,MZ,BW,NA preset=southern-africa-town markings=white
 locale default countries=default preset=ne-us-small-town arid=sw-us-desert-town
 
 traffic left countries=GB,IE,IM,GG,JE,MT,CY,IN,PK,BD,LK,NP,BT,MV,JP,TH,MY,SG,BN,ID,TL,HK,MO,KE,UG,TZ,ZA,ZW,ZM,MW,MZ,BW,NA,LS,SZ,MU,SC,SH,IO,AU,NZ,PG,SB,FJ,TO,WS,KI,TV,NR,CK,NU,TK,PN,NF,CX,CC,JM,TT,BB,BS,BM,GD,LC,VC,KN,AG,DM,MS,AI,VG,VI,KY,TC,GY,SR,FK

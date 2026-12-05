@@ -15,6 +15,10 @@ New:
   and low clay-tile roofs, whitewashed walls, warm stone in the old town, plastered
   apartment blocks with pale flat roofs, white road markings, and dry ground between
   the houses instead of green lawns.
+- Towns in South Africa, Zimbabwe, Zambia, Mozambique, Botswana and Namibia get a
+  southern African look: one-storey houses under red, silver and green corrugated
+  iron or tile, many with a veranda, whitewash and face brick, low shop rows, and
+  white road markings.
 
 Fixes:
 

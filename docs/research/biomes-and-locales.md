@@ -121,11 +121,11 @@ How it works (since 2026-12-04):
 
 <!-- coverage:summary (written from data/locales/coverage.txt) -->
 - Countries and territories: 250 (the ISO 3166-1 codes and Kosovo).
-- With a locale of their own: 45.
-- In an agreed row, but on the default look today: 110.
+- With a locale of their own: 51.
+- In an agreed row, but on the default look today: 104.
 - Placed by the gap check of 2026-12-04, for the owner to agree: 88.
 - Not planned (no towns): 7.
-- Locale rows: 7 built, 19 planned, 6 proposed, 1 not planned.
+- Locale rows: 8 built, 18 planned, 6 proposed, 1 not planned.
 - Biomes: 4 built of 8 with towns (2 planned, 2 later); 23 of 31 climate classes have a biome of their own, the other 8 take temperate.
 <!-- /coverage:summary -->
 
@@ -172,6 +172,7 @@ line names take the north-eastern US look today.
 | Nordic and Baltic | built | SE NO FI DK IS EE LV LT | AX FO GL SJ |  | right | Latin | its own; pending ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Kiruna | `89-nordic-and-post-soviet.md` | Aland, the Faroes, Greenland and Svalbard left on the default look when the locale was made (2026-12-03), the owner's call; Norway and Finland drawn with white center lines, also his call |
 | Post-Soviet | built | RU UA BY GE AM AZ KZ KG TJ TM UZ |  | MN | right | Cyrillic (bundled); Georgian romanized; Armenian to check | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Murmansk | `89-nordic-and-post-soviet.md` | Mongolia: Soviet-era blocks round gers; here or a row of its own |
 | Mediterranean Europe | built | ES PT IT GR MT CY |  | AD SM VA GI HR ME AL | right; left: MT CY | Latin, Greek (bundled) | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Nafplio | `96-mediterranean-europe.md` | the plan's 'Balkan coast' names no country: Croatia, Montenegro and Albania are put here for the owner to agree or move to south-eastern Europe |
+| Southern Africa | built | ZA ZW ZM MZ BW NA |  | LS SZ MW AO | right; left: ZA ZW ZM MZ BW NA LS SZ MW | Latin | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Makhanda, Graaff-Reinet | `97-southern-africa.md` | seen on Makhanda; Graaff-Reinet has too few mapped houses to show it |
 | US South and Gulf coast | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Beaufort |  |  |
 | US Midwest and Great Plains | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Dodge City |  |  |
 | US Mountain West | planned | US: US-CO, US-UT, US-ID, US-MT, US-WY |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Durango |  |  |
@@ -189,7 +190,6 @@ line names take the north-eastern US look today.
 | Turkey and Iran | planned | TR IR |  | AF | right | Latin (Turkish), Arabic script (Persian, bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Mardin |  |  |
 | East Africa | planned | ET KE TZ UG RW |  | BI | right; left: KE TZ UG | Latin; Ethiopic has no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Jinka |  | the plan says 'and neighbors' without naming them |
 | West and central Africa | planned | NG GH SN CM CG CD |  | BJ TG CI LR SL GN GW GM CV GA GQ CF ST | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Saint-Louis |  | the plan says 'and neighbors' without naming them |
-| Southern Africa | planned | ZA ZW ZM MZ BW NA |  | LS SZ MW AO | right; left: ZA ZW ZM MZ BW NA LS SZ MW | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Graaff-Reinet |  | a preset is written and not switched on: Graaff-Reinet has too few mapped houses to judge it (docs/spikes/97); the owner picks another test town or waits |
 | Australia and New Zealand | planned | AU NZ |  | NF CX CC | left | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Broken Hill |  | the plan's row also named the Pacific islands; the gap check proposes a row of their own |
 | South-eastern Europe | proposed |  |  | RO BG MD RS BA MK XK | right | Latin, Cyrillic (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  | Orthodox churches, socialist-era blocks, red-tile village houses; Moldova was left on the default look on 2026-12-03 |
 | The Sahel, Sudan and the Horn of Africa | proposed |  |  | SD SS TD ML NE MR BF SO DJ ER | right | Latin, Arabic (bundled); Ethiopic (Eritrea) has no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |

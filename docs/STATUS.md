@@ -10,7 +10,7 @@ For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are:
 tracker in `docs/research/biomes-and-locales.md`, written from
 `data/locales/coverage.txt`. What was run and seen: `docs/spikes/` (69 to 76 cover
 0.7.0; 77 0.7.2 to 0.7.6; 78 0.7.8; 79 0.7.9; 80 and 81 0.7.10; 82 to 86 0.8.0; 87 and
-88 0.8.1; 89 to 94 0.8.2; 95 and 96 unreleased). Decisions up to 2026-11-28 are recorded below, oldest
+88 0.8.1; 89 to 94 0.8.2; 95 to 97 unreleased). Decisions up to 2026-11-28 are recorded below, oldest
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
 
@@ -23,7 +23,10 @@ junction was trunk-road traffic at 2.3 times the cruise speed. Seen in game on
 Graaff-Reinet, Lock Haven and Cork rebuilt at generator 31. Needs the new plugin and
 a rebuild. Also generator 31: Mediterranean Europe has a look of its
 own (`docs/spikes/96`, seen in game on Nafplio): plaster, shutters, clay tile and pale
-flat roofs for Spain, Portugal, Italy, Greece, Malta and Cyprus.
+flat roofs for Spain, Portugal, Italy, Greece, Malta and Cyprus, with dry ground in
+town. Southern Africa has one too (`docs/spikes/97`, seen in game on Makhanda, a new
+test town): low houses under corrugated iron for South Africa, Zimbabwe, Zambia,
+Mozambique, Botswana and Namibia.
 
 State on 2026-12-04: 0.8.2, generator 30 (`docs/spikes/94`). The beige haze seen
 on many maps was the game's own bottom clouds, flat sheets at 160 to 190 m that on the

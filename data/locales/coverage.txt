@@ -37,6 +37,7 @@ locale-row british-isles status=built name="British Isles" test=Cork seen=docs/s
 locale-row nordic status=built name="Nordic and Baltic" test=Kiruna seen=docs/spikes/89-nordic-and-post-soviet.md codes=SE,NO,FI,DK,IS,EE,LV,LT pending=AX,FO,GL,SJ note="Aland, the Faroes, Greenland and Svalbard left on the default look when the locale was made (2026-12-03), the owner's call; Norway and Finland drawn with white center lines, also his call" scripts="Latin"
 locale-row post-soviet status=built name="Post-Soviet" test=Murmansk seen=docs/spikes/89-nordic-and-post-soviet.md codes=RU,UA,BY,GE,AM,AZ,KZ,KG,TJ,TM,UZ proposed=MN note="Mongolia: Soviet-era blocks round gers; here or a row of its own" scripts="Cyrillic (bundled); Georgian romanized; Armenian to check"
 locale-row mediterranean-europe status=built name="Mediterranean Europe" test=Nafplio seen=docs/spikes/96-mediterranean-europe.md codes=ES,PT,IT,GR,MT,CY proposed=AD,SM,VA,GI,HR,ME,AL note="the plan's 'Balkan coast' names no country: Croatia, Montenegro and Albania are put here for the owner to agree or move to south-eastern Europe" scripts="Latin, Greek (bundled)"
+locale-row southern-africa status=built name="Southern Africa" test="Makhanda, Graaff-Reinet" seen=docs/spikes/97-southern-africa.md codes=ZA,ZW,ZM,MZ,BW,NA proposed=LS,SZ,MW,AO scripts="Latin" note="seen on Makhanda; Graaff-Reinet has too few mapped houses to show it"
 
 # --- planned (the plan of 2026-12-01) -------------------------------------------------
 locale-row us-south status=planned name="US South and Gulf coast" test=Beaufort country=US scripts="Latin"
@@ -56,7 +57,6 @@ locale-row arabia-levant status=planned name="Arabian Peninsula and the Levant" 
 locale-row turkey-iran status=planned name="Turkey and Iran" test=Mardin codes=TR,IR proposed=AF scripts="Latin (Turkish), Arabic script (Persian, bundled)"
 locale-row east-africa status=planned name="East Africa" test=Jinka codes=ET,KE,TZ,UG,RW proposed=BI note="the plan says 'and neighbors' without naming them" scripts="Latin; Ethiopic has no font"
 locale-row west-central-africa status=planned name="West and central Africa" test="Saint-Louis" codes=NG,GH,SN,CM,CG,CD proposed=BJ,TG,CI,LR,SL,GN,GW,GM,CV,GA,GQ,CF,ST note="the plan says 'and neighbors' without naming them" scripts="Latin"
-locale-row southern-africa status=planned name="Southern Africa" test=Graaff-Reinet codes=ZA,ZW,ZM,MZ,BW,NA proposed=LS,SZ,MW,AO scripts="Latin" note="a preset is written and not switched on: Graaff-Reinet has too few mapped houses to judge it (docs/spikes/97); the owner picks another test town or waits"
 locale-row oceania status=planned name="Australia and New Zealand" test="Broken Hill" codes=AU,NZ proposed=NF,CX,CC note="the plan's row also named the Pacific islands; the gap check proposes a row of their own" scripts="Latin"
 
 # --- proposed (gap check of 2026-12-04) -----------------------------------------------

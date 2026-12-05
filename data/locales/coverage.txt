@@ -36,13 +36,13 @@ locale-row central-europe status=built name="Western and central Europe" test=Co
 locale-row british-isles status=built name="British Isles" test=Cork seen=docs/spikes/90-terrace-ridges.md codes=GB,IE,IM,GG,JE proposed=FK,SH note="the Falklands and St Helena: British-built towns far from the isles; the owner's call" scripts="Latin"
 locale-row nordic status=built name="Nordic and Baltic" test=Kiruna seen=docs/spikes/89-nordic-and-post-soviet.md codes=SE,NO,FI,DK,IS,EE,LV,LT pending=AX,FO,GL,SJ note="Aland, the Faroes, Greenland and Svalbard left on the default look when the locale was made (2026-12-03), the owner's call; Norway and Finland drawn with white center lines, also his call" scripts="Latin"
 locale-row post-soviet status=built name="Post-Soviet" test=Murmansk seen=docs/spikes/89-nordic-and-post-soviet.md codes=RU,UA,BY,GE,AM,AZ,KZ,KG,TJ,TM,UZ proposed=MN note="Mongolia: Soviet-era blocks round gers; here or a row of its own" scripts="Cyrillic (bundled); Georgian romanized; Armenian to check"
+locale-row mediterranean-europe status=built name="Mediterranean Europe" test=Nafplio seen=docs/spikes/96-mediterranean-europe.md codes=ES,PT,IT,GR,MT,CY proposed=AD,SM,VA,GI,HR,ME,AL note="the plan's 'Balkan coast' names no country: Croatia, Montenegro and Albania are put here for the owner to agree or move to south-eastern Europe" scripts="Latin, Greek (bundled)"
 
 # --- planned (the plan of 2026-12-01) -------------------------------------------------
 locale-row us-south status=planned name="US South and Gulf coast" test=Beaufort country=US scripts="Latin"
 locale-row us-midwest status=planned name="US Midwest and Great Plains" test="Dodge City" country=US scripts="Latin"
 locale-row us-mountain status=planned name="US Mountain West" test=Durango country=US regions=US-CO,US-UT,US-ID,US-MT,US-WY scripts="Latin"
 locale-row canada status=planned name="Canada (Quebec may split off)" test=Lunenburg codes=CA proposed=PM scripts="Latin"
-locale-row mediterranean-europe status=planned name="Mediterranean Europe" test=Nafplio codes=ES,PT,IT,GR,MT,CY proposed=AD,SM,VA,GI,HR,ME,AL note="the plan's 'Balkan coast' names no country: Croatia, Montenegro and Albania are put here for the owner to agree or move to south-eastern Europe" scripts="Latin, Greek (bundled)"
 locale-row mexico-caribbean status=planned name="Mexico, Central America and the Caribbean" test="Antigua Guatemala" codes=MX,GT,BZ,SV,HN,NI,CR,PA,CU,JM,HT,DO,PR,BS,BB,TT,GD,LC,VC,KN,AG,DM,AW,CW,SX,BQ,MF,BL,GP,MQ,KY,TC,VG,VI,AI,MS proposed=BM,GY,SR,GF note="Bermuda and the Guianas are not named in the plan" scripts="Latin"
 locale-row andean status=planned name="Andean South America" test=Salento codes=CO,VE,EC,PE,BO scripts="Latin"
 locale-row southern-cone-brazil status=planned name="Southern Cone and Brazil" test="Ouro Preto" codes=AR,CL,UY,PY,BR scripts="Latin"

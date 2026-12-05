@@ -308,8 +308,7 @@ def set_build_switches(
     doors and garages), pickups (pickups, collectibles, stunt jumps, hidden vehicles),
     parked_vehicles, trains, name_signs (name boards from the map data), driving_side
     ("right" or "left": the side traffic drives on, for the whole map; on the left the
-    traffic paths take about twice the game's path points, so a dense map may be refused
-    at the end of its build), ring_km (the
+    runtime plugin keeps the game's traffic left of its paths), ring_km (the
     scenic ring's reach, 0 to 30), land_cover (woods from satellite land cover where the
     map data has none), farmland (fields, fences and hedges by rule), power_lines
     (pylons on the mapped power lines and wires between the poles), side_jobs (comma

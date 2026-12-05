@@ -121,11 +121,11 @@ How it works (since 2026-12-04):
 
 <!-- coverage:summary (written from data/locales/coverage.txt) -->
 - Countries and territories: 250 (the ISO 3166-1 codes and Kosovo).
-- With a locale of their own: 39.
-- In an agreed row, but on the default look today: 116.
+- With a locale of their own: 45.
+- In an agreed row, but on the default look today: 110.
 - Placed by the gap check of 2026-12-04, for the owner to agree: 88.
 - Not planned (no towns): 7.
-- Locale rows: 6 built, 20 planned, 6 proposed, 1 not planned.
+- Locale rows: 7 built, 19 planned, 6 proposed, 1 not planned.
 - Biomes: 4 built of 8 with towns (2 planned, 2 later); 23 of 31 climate classes have a biome of their own, the other 8 take temperate.
 <!-- /coverage:summary -->
 
@@ -171,11 +171,11 @@ line names take the north-eastern US look today.
 | British Isles | built | GB IE IM GG JE |  | FK SH | left | Latin | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Cork | `90-terrace-ridges.md` | the Falklands and St Helena: British-built towns far from the isles; the owner's call |
 | Nordic and Baltic | built | SE NO FI DK IS EE LV LT | AX FO GL SJ |  | right | Latin | its own; pending ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Kiruna | `89-nordic-and-post-soviet.md` | Aland, the Faroes, Greenland and Svalbard left on the default look when the locale was made (2026-12-03), the owner's call; Norway and Finland drawn with white center lines, also his call |
 | Post-Soviet | built | RU UA BY GE AM AZ KZ KG TJ TM UZ |  | MN | right | Cyrillic (bundled); Georgian romanized; Armenian to check | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Murmansk | `89-nordic-and-post-soviet.md` | Mongolia: Soviet-era blocks round gers; here or a row of its own |
+| Mediterranean Europe | built | ES PT IT GR MT CY |  | AD SM VA GI HR ME AL | right; left: MT CY | Latin, Greek (bundled) | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Nafplio | `96-mediterranean-europe.md` | the plan's 'Balkan coast' names no country: Croatia, Montenegro and Albania are put here for the owner to agree or move to south-eastern Europe |
 | US South and Gulf coast | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Beaufort |  |  |
 | US Midwest and Great Plains | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Dodge City |  |  |
 | US Mountain West | planned | US: US-CO, US-UT, US-ID, US-MT, US-WY |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Durango |  |  |
 | Canada (Quebec may split off) | planned | CA |  | PM | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Lunenburg |  |  |
-| Mediterranean Europe | planned | ES PT IT GR MT CY |  | AD SM VA GI HR ME AL | right; left: MT CY | Latin, Greek (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Nafplio |  | the plan's 'Balkan coast' names no country: Croatia, Montenegro and Albania are put here for the owner to agree or move to south-eastern Europe |
 | Mexico, Central America and the Caribbean | planned | MX GT BZ SV HN NI CR PA CU JM HT DO PR BS BB TT GD LC VC KN AG DM AW CW SX BQ MF BL GP MQ KY TC VG VI AI MS |  | BM GY SR GF | right; left: JM BS BB TT GD LC VC KN AG DM KY TC VG VI AI MS BM GY SR | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Antigua Guatemala |  | Bermuda and the Guianas are not named in the plan |
 | Andean South America | planned | CO VE EC PE BO |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Salento |  |  |
 | Southern Cone and Brazil | planned | AR CL UY PY BR |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Ouro Preto |  |  |
@@ -521,6 +521,10 @@ an entry and an exit per road at junctions. It costs navi nodes. Cork fits only 
 plain pass-through nodes joined first and the compiler's thinning (busiest file 1,010
 of 1,024), so a denser left-hand centre would likely need the plugin route, still
 untried.
+
+Replaced on 2026-12-04 by the plugin route (`docs/research/left-hand-traffic.md`,
+`docs/spikes/93` and `95`): the path files stay ordinary two-way roads and the plugin
+mirrors the game's lanes. The path-file route and its limit are gone from the build.
 
 Signal placement, which side signs stand on, one-way streets and kerb furniture all
 follow from the answer.

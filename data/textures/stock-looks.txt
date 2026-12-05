@@ -184,6 +184,9 @@ roof_clay          texture=sl_clayroof01       txd=presidio01_sfn     metres=2.5
 roof_tin           texture=des_oldtinroof      txd=oldwest            metres=3.0
 roof_corr          texture=corr_roof1          txd=des_ntown          metres=2.0
 roof_flat_adobe    texture=sw_flatroof01       txd=desn2_stud         metres=6.0  tint=150,134,112
+# A pale flat roof: the light screed and whitewashed roof terraces of the Mediterranean
+# (the same stock roof, tinted; med-europe-town).
+roof_flat_pale     texture=sw_flatroof01       txd=desn2_stud         metres=6.0  tint=198,192,178
 
 # --- West Coast buildings (data/presets/us-west-coast-town.txt and
 # us-california-town.txt; task BL-6, docs/spikes/91) ----------------------------------

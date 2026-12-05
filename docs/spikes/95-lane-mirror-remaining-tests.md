@@ -188,3 +188,43 @@ The fifth, the jam at t1, is real on left-hand maps but is not the lane code: fa
 trunk-road traffic at a level junction, which the left-hand tight turn makes worse.
 It needs a rule for every map (the owner's call) before or with the mirror becoming
 the left-hand route.
+
+## After the owner's two calls: generator 31 (2026-12-04, later)
+
+The owner on the two open calls: the highway speed rule, "Agreed. I suspected some speed
+grading issues on certain generated maps separate from the left hand drive work.
+Especially in Cork"; the mirror as the left-hand route, "Yes. We got it working. And
+this is cleaner than the old way."
+
+**Built** (commits 172f87e, f4066df):
+
+- **Left is the mirror.** `driving_side` left alone keeps the paths two-way and writes
+  `[traffic] mirror_lanes=1`. The path-file route of spike 82 (`left_hand_traffic`), its
+  too-dense refusal and the recipe key `lane_mirror` are gone; a recipe that still has
+  the key builds the same.
+- **No highway speed at level junctions** (`pathnodes.CompileOptions.highway_clear_m`,
+  150 m in a build): the highway bit comes off the path nodes within 150 m, along the
+  road, of a level junction on a road that has it. A level junction is a node where
+  three or more roads meet and either one of them has no highway bit or a car can turn
+  more than 45 degrees there. That second half is what t1 needed: all three of its
+  roads are fast trunk roads. A slip road that leaves or joins at a flatter angle is
+  not a level junction, and the reach stops at the next junction, so the road a slip
+  road leaves keeps its speed; a fork whose every neighbour was slowed is slowed too.
+  Off in a plain compile, so the stock files round-trip as before.
+
+**Rebuilt in full from a frozen copy of f4066df and seen in game** (the plugin of this
+spike; game state 9 and no fault in each run):
+
+| | highway rule, from the build log | seen |
+|---|---|---|
+| Graaff-Reinet (left) | 30 level junctions, the bit off 109 path nodes (148 had it, 39 keep it); busiest path file 612 navi nodes | t1, three visits (`bl9b-gr3-g31`): standing within 25 m 11 of 114, 7 of 107, 15 of 119 (as built before: 126 of 184, 130 of 164, 117 of 162); fastest car 58 km/h; 19 of 19 cars near at the start moved on. The full list (`bl9b-gr2-g31`): 207 of 211 mid-street sightings on the left, 2 of 929 more than 6 m from a road line; every siren swerve steers left |
+| Lock Haven (left) | 9 level junctions, the bit off 35 path nodes (432 had it); busiest file 381 | spike 93's list, twice (`bl9b-lh-g31`, `-g31b`): 385 of 385 and 368 of 369 mid-street sightings on the left; cars near a junction at the start that moved on 20 of 56 and 27 of 52 (spike 93: 34 of 58 with the mirror, 23 of 51 without). The first of the two runs took 45 minutes of wall clock for a 7 minute list while three builds ran beside it |
+
+- The turn count on the rebuilt Graaff-Reinet: the left-hand lane (lane 1) took the
+  left turn in 20 of 24 choices and the right turn in 6 of 17; the right-hand lane
+  (lane 0) the right turn in 22 of 39 and the left in 31 of 56. The preferred lane
+  holds as before; the other lane's turns are as common as going straight on, more
+  than in the first count (the junction at t1, now flowing, offers only a left turn).
+  Not looked into further: the stock rule lets either lane take a turn when its
+  preferred exit does not fit.
+- Cork: see the next entry below when its build (about two hours) has been seen.

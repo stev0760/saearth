@@ -182,6 +182,11 @@ What could still be missed: a place that offsets cars sideways without the share
 constant would show up in game as cars on the right or off the road, which the BL-9e
 measurements catch.
 
+The route for every left-hand map since 2026-12-04 (owner: "Yes. We got it working.
+And this is cleaner than the old way"): `driving_side` left alone writes `[traffic]
+mirror_lanes=1`; the path-file route of spike 82, its density refusal and the recipe
+key `lane_mirror` are gone (generator 31).
+
 ## 7. Open questions for the owner
 
 - Go ahead with the prototype? Yes (owner, 2026-12-03); built, spike 93.

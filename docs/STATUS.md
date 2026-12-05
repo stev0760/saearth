@@ -10,17 +10,20 @@ For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are:
 tracker in `docs/research/biomes-and-locales.md`, written from
 `data/locales/coverage.txt`. What was run and seen: `docs/spikes/` (69 to 76 cover
 0.7.0; 77 0.7.2 to 0.7.6; 78 0.7.8; 79 0.7.9; 80 and 81 0.7.10; 82 to 86 0.8.0; 87 and
-88 0.8.1; 89 to 94 0.8.2; 95 unreleased). Decisions up to 2026-11-28 are recorded below, oldest
+88 0.8.1; 89 to 94 0.8.2; 95 and 96 unreleased). Decisions up to 2026-11-28 are recorded below, oldest
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
 
-State on 2026-12-04, evening: unreleased, plugin only (`docs/spikes/95`). The lane
-mirror's remaining tests, run in game on Graaff-Reinet: turns by lane counted and
-mirrored; a computer-driven car keeps left and arrives; cars now make way for a siren
-to the left (the stock rule sends them right; the plugin mirrors it with the lanes).
-The jam at one junction is fast trunk-road traffic (the highway bit) at a level
-junction, a rule for every map that is the owner's to choose, as is the mirror as the
-left-hand route. The setting `lane_mirror` is still a recipe setting, not in the app.
+State on 2026-12-04, night: unreleased, generator 31 (`docs/spikes/95`). A map set to
+drive on the left keeps its paths two-way and the plugin mirrors the game's lanes (the
+owner's call; the path-file route, its too-dense refusal and the recipe key
+`lane_mirror` are gone), and cars make way for a siren to the left. No highway speed
+within 150 m of a level junction on any map: the jam found at one Graaff-Reinet
+junction was trunk-road traffic at 2.3 times the cruise speed. Seen in game on
+Graaff-Reinet and Lock Haven rebuilt at generator 31; Cork's rebuild last. Needs the
+new plugin and a rebuild. Also generator 31: Mediterranean Europe has a look of its
+own (`docs/spikes/96`, seen in game on Nafplio): plaster, shutters, clay tile and pale
+flat roofs for Spain, Portugal, Italy, Greece, Malta and Cyprus.
 
 State on 2026-12-04: 0.8.2, generator 30 (`docs/spikes/94`). The beige haze seen
 on many maps was the game's own bottom clouds, flat sheets at 160 to 190 m that on the

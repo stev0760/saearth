@@ -3,6 +3,34 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+Maps build differently (generator 31): build them again. Setup offers to update the
+runtime plugin: do that too, a map that drives on the left needs it.
+
+New:
+
+- Towns in Spain, Portugal, Italy, Greece, Malta and Cyprus get a Mediterranean look:
+  plastered houses in white, cream, ochre and terracotta pink with shuttered windows
+  and low clay-tile roofs, whitewashed walls, warm stone in the old town, plastered
+  apartment blocks with pale flat roofs, and white road markings.
+
+Fixes:
+
+- A map set to drive on the left no longer fails to build as "too dense". Traffic on
+  the left used to need about twice the game's traffic path points, which even a small
+  town could run out of. The runtime plugin now keeps the game's own traffic on the
+  left of ordinary roads instead, so a left-hand map builds wherever a right-hand one
+  does, and cars no longer cut across the junctions where a divided road meets a
+  one-way street.
+- On a left-hand map, cars make way for a siren to the left. The game's own rule
+  sends them to the right, which there is toward the oncoming cars.
+- Traffic no longer arrives at junctions at highway speed. A fast main road (mapped as
+  a trunk road above 65 km/h) drove at the game's freeway speed right up to the side
+  roads that join it, and cars crashed and blocked the junction. Such a road now
+  drops to ordinary speed 150 m before a junction where cars turn or an ordinary road
+  joins; between junctions, and on freeways with slip roads, it is as fast as before.
+
 ## 0.8.2 (2026-12-04)
 
 Maps build differently in this version (generator 30): build them again. Setup offers

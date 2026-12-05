@@ -31,14 +31,21 @@ to biomes and locales work"):
    secrets, no mail address, commits under the owner's no-reply address, no private
    place name (searched with line breaks allowed inside a name). The two pre-scrub
    bundles in `local/` are never pushed.
-2. The lane mirror's remaining tests (the list under BL-9b): run on 2026-12-04 in
-   the smoke copy, unattended and muted (`docs/spikes/95`). Four find nothing wrong
-   with the mirror; cars now make way for a siren to the left; the jam at one
-   Graaff-Reinet junction is fast trunk-road traffic at a level junction, not the
-   lanes. Two calls are the owner's before it goes further ("Decisions waiting"):
-   the highway-speed rule at level junctions, and the mirror as the left-hand route.
-3. Then back to the biome and locale work (the tracker,
-   `docs/research/biomes-and-locales.md`; "Biomes and locales" below).
+2. The lane fix: built, generator 31, not released (`docs/spikes/95`). The remaining
+   tests were run on 2026-12-04; the owner then made both calls the same day: the
+   plugin's lane mirror is the left-hand route for every map ("Yes. We got it
+   working. And this is cleaner than the old way"), and no highway speed at level
+   junctions ("Agreed. I suspected some speed grading issues on certain generated
+   maps separate from the left hand drive work. Especially in Cork"). Graaff-Reinet
+   and Lock Haven were rebuilt and seen in game; Cork's rebuild is the last step
+   (its result goes into spike 95).
+3. Biomes and locales: Mediterranean Europe first, on Nafplio (owner, 2026-12-04, on
+   the list of open rows: "Agreed with the first pick!"; the pick offered was
+   Mediterranean Europe first, then Southern Africa on Graaff-Reinet). First version
+   built and seen in game on Nafplio (BL-15, `docs/spikes/96`): the preset
+   `med-europe-town` and the locale `mediterranean-europe`. His to judge from the
+   pictures (`local/shots/med-nafplio-3/`) or in his own game. Next in that order:
+   Southern Africa on Graaff-Reinet, not started.
 
 Planned, not started: BL-9f, the 2 + 2 lanes test.
 
@@ -48,8 +55,8 @@ coverage tracker as data, and an audit of the plan and the docs against git, the
 and the spikes (2026-12-04). 0.8.1 was published as a pre-release on 2026-12-04.
 
 What waits on the owner is under "Decisions waiting on the owner". The smoke copy
-(`local/spikes/smoke/work-copy`) has Graaff-Reinet active at generator 30 with the
-lane mirror on and the plugin of spike 95 (the siren rule and the test counts).
+(`local/spikes/smoke/work-copy`) holds the generator 31 builds of Graaff-Reinet, Lock
+Haven and Nafplio and the plugin of spike 95 (the siren rule and the test counts).
 
 The two goals below were "the only two things in work" from 2026-11-28; neither is
 finished, and the biome and locale work has gone first since 2026-12-01.
@@ -618,11 +625,12 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       white, but the mirror makes no visible difference there, since in the white
       style all lines look alike; it would show with the `us` style on a left-hand map,
       none built yet (`docs/spikes/85`).
-- [ ] BL-9d left-hand junctions where split roads meet one-way roads: traffic crosses
+- [x] BL-9d left-hand junctions where split roads meet one-way roads: traffic crosses
       the junction's own node (cars off the road near Cork's junction c2, and few cars
-      reached it; spike 82)
-- [ ] BL-9b the plugin route for left-hand traffic (owner, 2026-12-02: worth researching,
-      later). The plugin would flip the side of each path line the game puts its lanes
+      reached it; spike 82). Closed 2026-12-04: no road is split any more (BL-9b).
+- [x] BL-9b the plugin route for left-hand traffic (owner, 2026-12-02: worth researching,
+      later; the left-hand route for every map since generator 31, 2026-12-04, last
+      entry below). The plugin would flip the side of each path line the game puts its lanes
       on, so the path files stay ordinary two-way roads: no doubled navi nodes, no
       thinning, no split junctions; the lights need nothing (a car stops by its link's
       phase, a pole shows its phase by its heading; read in gta-reversed). The functions
@@ -682,6 +690,14 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       as with the mirror off. Not tested: a race of several cars, road blocks, a
       person driving, Cork and Lock Haven with the new plugin. Still the owner's
       call: the mirror as the route for every left-hand map.
+      His call, 2026-12-04: "Yes. We got it working. And this is cleaner than the old
+      way." Built (172f87e, generator 31): `driving_side` left alone writes `[traffic]
+      mirror_lanes=1`; the path-file route (`left_hand_traffic`), its too-dense
+      refusal and the recipe key `lane_mirror` are gone; the app's note under the
+      switch, the known issues and the changelog say so. Rebuilt and seen in game:
+      Graaff-Reinet (207 of 211 mid-street sightings on the left, t1 clear) and Lock
+      Haven (385 of 385, 368 of 369); Cork's rebuild last (spike 95). Not tested, as
+      above: a race of several cars, road blocks, a person driving.
 - [ ] BL-9f two-way roads with more than one lane each way (owner, 2026-12-03: "Add the
       2+2 lanes test to the plan"). Today the path compiler writes every two-way road
       as 1 + 1 and every one-way road with at most 2 lanes
@@ -791,6 +807,16 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       in its flight path. Still to come: the locale's
       own road signs (Irish yellow diamonds, British warning triangles; owner's call on
       splitting the locale).
+      Mediterranean Europe second (owner, 2026-12-04: "Agreed with the first pick!";
+      `docs/spikes/96`, generator 31): the preset `med-europe-town` (plaster in white
+      and warm colours, shuttered windows, clay tile at 25 degrees, pale flat roofs on
+      apartment blocks, stone and whitewashed churches, pine and evergreen-oak woods)
+      and the locale `mediterranean-europe` for ES, PT, IT, GR, MT, CY with white
+      markings, the same preset in every biome. Seen in game on Nafplio from the air
+      and at street level. Open: no balconies, awnings or domes; the white island
+      town is not told apart; Greek building names are not read (the name rule keeps
+      Latin letters only); seen on one town; the proposed countries (AD, SM, VA, GI,
+      HR, ME, AL) wait for his word; he has not judged the look yet.
 - [ ] BL-19 road-marking colors per locale (2026-12-02, from the locale list in the
       research): a locale line names its style, `markings=us|white` (`roadlook.MARKINGS`):
       `us` (yellow centre lines, the Americas; the default, so every other map is
@@ -1417,21 +1443,14 @@ Seen on the way and not changed, for the owner:
 ## Decisions waiting on the owner (updated 2026-12-04)
 
 - The 0.8.0 GitHub release is still a draft; 0.8.1 superseded it (publish or delete).
-- BL-9b: the lane mirror as the left-hand route for every map (the split route and its
-  refusal then go). The tests listed under BL-9b are run (`docs/spikes/95`,
-  2026-12-04); what is left is his word, then the app and engine switch, Cork and
-  Graaff-Reinet rebuilt and seen in game. BL-9c: joining pass-through nodes on every
-  map.
-- Highway speed at level junctions (found 2026-12-04, `docs/spikes/95`): a trunk road
-  mapped above 65 km/h gets the game's highway bit (2.3 times the cruise speed, PT-2),
-  also where side roads join it at a level junction; cars arrive at up to 130 km/h,
-  crash and block the junction (seen on Graaff-Reinet, left-hand; such junctions:
-  Graaff-Reinet 27, Cork 38, Lock Haven 9). The stock files set the bit on freeways
-  only. A rule to choose, for every map and both driving sides: no highway bit within
-  some distance of a junction that a road without the bit joins (keeps expressways
-  fast between junctions), or no highway bit on any trunk road with level junctions.
-  It changes traffic speed on every map with such roads, so it needs a generator
-  step.
+- BL-9c: joining plain pass-through nodes on every map (`merge_pass_through`; no
+  build uses it since the left-hand path-file route went).
+- The highway-speed rule's two numbers, if they should be other than chosen: 150 m
+  before a level junction, and 45 degrees as the turn that makes a junction of two
+  fast roads a level one (`docs/spikes/95`). The second half goes past the wording he
+  agreed to ("where an ordinary road joins"): the junction that showed the fault
+  joins three fast trunk roads, so the rule also counts a junction where a car can
+  turn more than 45 degrees.
 - The gang editor: he has never tried it and did not know it was there (a folded
   section under the Build panel); whether it should be easier to find.
 - The tracker's proposed placements and proposed rows, with a test place for each new
@@ -1447,6 +1466,9 @@ Seen on the way and not changed, for the owner:
 - Recorded where they arise: the default fuel sign, the pause map's legend words, a
   traffic-speed setting (PT-2), the spike 88 clearances, the second Overpass server
   and TomTom-only roads.
+
+Settled on 2026-12-04: the lane mirror as the left-hand route and no highway speed at
+level junctions (both built, generator 31; "Now").
 
 Settled since 2026-11-28: the alpha's order (it shipped as 0.7.7); pushing (releases
 since 0.7.7 are pushed on his word); BL-7 before BL-6 and BL-1 from Overture's

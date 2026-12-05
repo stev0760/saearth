@@ -65,7 +65,7 @@ otherwise.
 | Nizwa, Oman | 22.933, 57.533 | BWh | Arabian Peninsula and the Levant | a desert oasis, a fort, date palms, flat roofs | |
 | Mardin, Turkey | 37.313, 40.735 | Csa | Turkey and Iran | a stone town stacked on a hillside | Khiva, Uzbekistan (41.378, 60.364, BWk): Central Asia |
 | Saint-Louis, Senegal | 16.030, -16.490 | BWh | West and central Africa | an island town, a long bridge, French names | |
-| Graaff-Reinet, South Africa | -32.252, 24.531 | BSk | Southern Africa | a Karoo town; the first left-hand map after Cork (2026-12-03: too dense for left-hand path files, one area 1,358 navi nodes of 1,024; built on the right and seen in game; built on the left with the lane mirror (prototype) and seen in game, spike 93; the clouds at generator 30, spike 94) | |
+| Graaff-Reinet, South Africa | -32.252, 24.531 | BSk | Southern Africa | a Karoo town; the first left-hand map after Cork (2026-12-03: too dense for left-hand path files, one area 1,358 navi nodes of 1,024; built on the right and seen in game; built on the left with the lane mirror and seen in game, spikes 93 and 95, the left-hand route since generator 31; the clouds at generator 30, spike 94) | |
 | Darjeeling, India | 27.036, 88.263 | Cwb | South Asia | very steep hills, a railway in the street, Devanagari | Pushkar, India (26.490, 74.551, BSh): a lake town in dry country |
 | Takayama, Japan | 36.146, 137.252 | Dfa | Japan | a mountain old town, rural valleys, rice fields | |
 | Yangshuo, China | 24.778, 110.496 | Cfa | China | rural karst hills, a river, rice paddies, village houses | |

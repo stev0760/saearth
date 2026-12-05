@@ -82,16 +82,16 @@ Please do not attach game files or a built map. They contain material from the g
   use, so they will not be made narrower.
 - **Some bridge edges have no parapet,** where two bridge decks run close side by side
   or overlap at slightly different heights.
-- **Driving on the left is new.** On a map set to drive on the left, some cars cut
-  across junctions where a divided road meets a one-way street.
-- **A map set to drive on the left can fail to build as too dense,** even a small
-  town: traffic on the left needs about twice the game's traffic path points. The
-  app then speaks of a fault in SAndbox Earth; the reason is under the error's
-  Details. Set the driving side to right and build again.
+- **Driving on the left is new.** The runtime plugin keeps the game's traffic on the
+  left, so a left-hand map needs the plugin of this version: let Setup update it. Not
+  tried yet on the left: police road blocks and a long drive by a person. Another
+  traffic mod that draws far-away car lights by its own rule (Project2DFX) would
+  show them on the right.
 - **Regional looks are new and few.** Central Europe, the British Isles, the Nordic
-  countries, the former Soviet countries and the US West Coast have their own building
-  styles, and dry places get a desert town; other places look like the north-eastern
-  US. Cars, people and street furniture are the game's own American mix everywhere;
+  countries, the former Soviet countries, Mediterranean Europe and the US West Coast
+  have their own building styles, and dry places get a desert town; other places look
+  like the north-eastern US. The Mediterranean look has no balconies or domes yet, and
+  a white island town looks like the mainland. Cars, people and street furniture are the game's own American mix everywhere;
   road signs are a plain European set in those European regions and American
   elsewhere. A map made before 0.8 needs its map data downloaded again to get its
   country's look.

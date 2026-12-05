@@ -192,15 +192,11 @@ class BuildOptions(BaseModel):
     """Sign posts knock over like the stock sign poles (object.dat rows, docs/spikes/44)."""
     driving_side: Literal["right", "left"] = "right"
     """The side traffic drives on, for the whole map (owner's decision 16; PLAN BL-9e).
-    Left: every two-way road's paths become two one-way chains, each on the left of its
-    own direction (docs/spikes/82), and divided roads, road signs, street furniture,
-    kerbside parking and bridge lamps take the left side."""
-    lane_mirror: bool = False
-    """Prototype (BL-9b, docs/research/left-hand-traffic.md): with ``driving_side`` left,
-    the paths stay ordinary two-way roads and the runtime plugin mirrors the game's lanes
-    to the left of the path line (``[traffic] mirror_lanes=1`` in saearth-map.ini), in
-    place of the two one-way chains of docs/spikes/82. No effect on a right-hand map.
-    Read from a recipe's settings as ``"lane_mirror": true``; not an app switch."""
+    Left: the paths stay the same two-way roads and the runtime plugin mirrors the
+    game's lanes to the left of each path line (``[traffic] mirror_lanes=1`` in
+    saearth-map.ini; docs/research/left-hand-traffic.md, docs/spikes/93 and 95), and
+    divided roads, road signs, street furniture, kerbside parking and bridge lamps take
+    the left side."""
 
     # Spike-only comparisons
     no_paths: bool = False
@@ -244,8 +240,8 @@ class BuildOptions(BaseModel):
 
     def to_json(self) -> dict[str, Any]:
         out = self.model_dump(mode="json")
-        # Left out while off, so adding the prototype does not mark every built map's
-        # switches as changed (``manifest.outdated`` compares this dict).
+        # An option listed there is left out while off, so adding it does not mark every
+        # built map's switches as changed (``manifest.outdated`` compares this dict).
         for key in OMITTED_WHEN_OFF:
             if not out[key]:
                 del out[key]
@@ -305,7 +301,6 @@ class BuildOptions(BaseModel):
             "building_preset": name          the building preset; default: the locale's
             "far_clip_m": number
             "driving_side": "right" | "left" traffic drives on that side (default right)
-            "lane_mirror": true | false      prototype: left-hand lanes by the plugin (BL-9b)
 
         ``start_money``, ``weapon_tiers`` and ``streaming_memory_mb`` are read by the
         script and the plugin settings as before (``saearth.scm.settings``).
@@ -346,7 +341,6 @@ class BuildOptions(BaseModel):
             "side_jobs": _side_jobs(s),
             "building_preset": str(s.get("building_preset", "") or ""),
             "driving_side": side,
-            "lane_mirror": _flag(s, "lane_mirror", False),
         }
         if not update["parked"]:
             update["airfield"] = True  # the airfield surface stays; only the vehicles go
@@ -385,7 +379,6 @@ MAP_SETTINGS = (
     "no_business",
     "no_signs",
     "driving_side",
-    "lane_mirror",
 )
 TUNING = (
     "surfaces",
@@ -453,8 +446,9 @@ SPIKE_ONLY = (
     "no_lod",
     "sign_test_names",
 )
-OMITTED_WHEN_OFF = ("lane_mirror",)
-"""Options left out of ``to_json`` while false (prototypes added after maps were built)."""
+OMITTED_WHEN_OFF: tuple[str, ...] = ()
+"""Options left out of ``to_json`` while false (prototypes added after maps were built).
+None now: ``lane_mirror`` was one until the mirror became the left-hand route."""
 
 APP_SWITCHES = (
     "forest",

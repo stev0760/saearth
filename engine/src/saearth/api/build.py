@@ -596,7 +596,6 @@ STAGE_SWITCHES = {
     "zones": "Parked vehicles",
     "forest": "Forest in mapped woods (set it to Off)",
     "shops": "Shops and garages, or Pickups and collectibles",
-    "paths": "Driving side (set it to Right, if the map drives on the left)",
 }
 """Build stages whose work an app switch can turn off (``APP_SWITCHES``), by the
 switch's name in the app; a failure there may be got around with it."""

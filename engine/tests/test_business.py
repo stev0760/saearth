@@ -221,7 +221,7 @@ def test_fuel_canopy_on_the_forecourt() -> None:
 
 
 def test_map_settings_traffic_round_trip(tmp_path: Path) -> None:
-    """[traffic] mirror_lanes (prototype BL-9b) survives the later read, replace and
+    """[traffic] mirror_lanes (a left-hand map, BL-9b) survives the later read, replace and
     write of the build's own steps (saves, limits)."""
     import dataclasses
 
@@ -235,7 +235,7 @@ def test_map_settings_traffic_round_trip(tmp_path: Path) -> None:
     later = dataclasses.replace(read, limits=mapsettings.LimitSettings(20000, 9000))
     mapsettings.write_settings(path, later)
     assert mapsettings.read_settings(path.read_text(encoding="ascii")).traffic.mirror_lanes
-    # Off: no section at all, as before the prototype.
+    # Off: no section at all, as on a right-hand map.
     assert "[traffic]" not in mapsettings.settings_text(mapsettings.MapSettings())
     assert not mapsettings.read_settings("[trains]\nfreight_only=1\n").traffic.mirror_lanes
     with pytest.raises(mapsettings.MapSettingsError):

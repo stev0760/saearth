@@ -1,4 +1,4 @@
-// Left-hand traffic by mirroring the game's lanes (prototype, PLAN BL-9b,
+// Left-hand traffic by mirroring the game's lanes (PLAN BL-9b,
 // docs/research/left-hand-traffic.md).
 //
 // The exe places every AI car across the road one way: offset = (lane offset of the link

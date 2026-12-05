@@ -91,7 +91,7 @@ std::string ForceAttack(float x, float y);
 std::string AttackSoon();
 }  // namespace saearth_gangwars
 
-// Left-hand traffic by mirroring the lanes (lanes.cpp, prototype BL-9b).
+// Left-hand traffic by mirroring the lanes (lanes.cpp, BL-9b).
 namespace saearth_lanes {
 std::string Install(const std::string& iniPath);
 std::string Recheck();
@@ -3491,7 +3491,7 @@ public:
             ok = static_cast<bool>(fields >> shot.value);
         } else if (word == "lanes") {
             // lanes <name>: log whether the lanes are mirrored and the turn choices seen
-            // (lanes.cpp, prototype BL-9b; read only)
+            // (lanes.cpp, BL-9b; read only)
             ok = static_cast<bool>(fields >> shot.name);
         } else if (word == "killgang") {
             // killgang <name> <r>: test only: a pistol hit from the player on every gang

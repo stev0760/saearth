@@ -71,6 +71,7 @@ from saearth.build.terrain import (
     CANOPY_TINT,
     FIELD,
     FIRST_ID,
+    HIGHWAY_CLEAR_M,
     MAP_DIR,
     PLACES_FILE,
     RING_INNER_KM,
@@ -384,11 +385,7 @@ def _world(
     side_set = "driving_side" in (recipe.settings or {})
     log.note(
         f"driving side: {opts.driving_side} ({'the map setting' if side_set else 'the default'})"
-        + (
-            "; lanes mirrored by the plugin, paths two-way (lane_mirror, prototype BL-9b)"
-            if opts.lane_mirror and not opts.right_hand
-            else ""
-        )
+        + ("" if opts.right_hand else "; the runtime plugin keeps the traffic left of its paths")
     )
     if place is not None and opts.right_hand and locales.drives_left(place.country):
         log.note(
@@ -2563,8 +2560,9 @@ def _world(
         if edge_ipl:
             ipl_names.append(edge_ipl)
     rail_files_note = "no railway files"
-    # Left-hand lanes by the plugin (prototype BL-9b): the paths stay two-way.
-    mirror_lanes = opts.lane_mirror and not opts.right_hand
+    # Traffic on the left: the paths are the same two-way roads as on the right, and
+    # the runtime plugin mirrors the game's lanes (docs/spikes/93, 95).
+    mirror_lanes = not opts.right_hand
     traffic_settings = mapsettings.TrafficSettings(mirror_lanes=mirror_lanes)
     # The game's bottom clouds at the stock height over the map's roads
     # (docs/spikes/94): the plugin moves their band where the build says.
@@ -2682,28 +2680,15 @@ def _world(
             ),
             edge_path_notes,
         )
-        split_left = not opts.right_hand and not mirror_lanes
-        if split_left:
-            # Traffic on the left (docs/spikes/82): each two-way road two one-way chains.
-            paths_in, lht_split = pathnodes.left_hand_traffic(paths_in)
-            edge_path_notes.append(f"left-hand traffic: {lht_split} two-way roads split")
-        elif mirror_lanes:
+        if mirror_lanes:
             edge_path_notes.append(
                 "left-hand traffic: two-way paths, lanes mirrored by the plugin "
-                "([traffic] mirror_lanes=1, prototype BL-9b)"
+                "([traffic] mirror_lanes=1)"
             )
-        try:
-            compiled = pathnodes.compile_paths(paths_in)
-        except pathnodes.PathLimitError as exc:
-            if not split_left:
-                raise
-            raise pathnodes.PathLimitError(
-                exc.problems,
-                "This map is too dense for traffic on the left: driving on the left "
-                "needs about twice the game's traffic path points, and some of the "
-                "map's path files would hold more than the game allows. Set the "
-                "driving side to right and build again (docs/spikes/82)",
-            ) from exc
+        compiled = pathnodes.compile_paths(
+            paths_in, pathnodes.CompileOptions(highway_clear_m=HIGHWAY_CLEAR_M)
+        )
+        edge_path_notes += [n for n in compiled.report.notes if n.startswith("highway speed")]
         pathnodes.write_path_files(compiled, nodes_dir)
         areas = compiled.areas
         path_note = (

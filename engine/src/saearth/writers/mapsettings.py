@@ -34,7 +34,7 @@ the game behaves as stock. Sections and keys today:
     dummy_pool=<int>        the Dummys pool size the map was built for
     dummies=<int>           the dummies the map places (estimate at game start); the
                             plugin logs a problem when its running pool is smaller
-    [traffic]               (only when the plugin mirrors the lanes; prototype BL-9b)
+    [traffic]               (only on a left-hand map: the plugin mirrors the lanes)
     mirror_lanes=0|1        traffic keeps left of each path line: the plugin points the
                             game's lane-width reads at a negated copy and swaps its
                             left and right turn codes (docs/research/left-hand-traffic.md)

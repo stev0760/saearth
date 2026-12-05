@@ -368,6 +368,12 @@ TOWN_SPEED_KMH = 65.0
 limits: 50 or 60 km/h, 25 to 40 mph) and gets the not-highway bit (PT-2)."""
 
 
+HIGHWAY_CLEAR_M = 150.0
+"""A build takes the highway bit off the path nodes within this distance of a level
+junction (``pathnodes.CompileOptions.highway_clear_m``, docs/spikes/95): room for a car
+at 2.3 times the cruise speed to come down to the cruise speed before it has to turn."""
+
+
 def highway_bit(edge) -> bool:
     """Whether a road's traffic path nodes get the game's highway bit (PT-2).
 

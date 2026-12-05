@@ -915,9 +915,9 @@
       </label>
       {#if switches.driving_side === "left"}
         <p class="sub">
-          Traffic, signs, signals and street furniture move to the left. Driving on the left
-          takes about twice the game's traffic path points, so a dense town may not fit: the
-          build then stops near its end and says so. The lane lines move to match.
+          Traffic, signs, signals and street furniture move to the left, and the lane lines
+          move to match. The game's traffic is kept on the left by the runtime plugin: if
+          Setup offers to update it, do that before you play.
         </p>
       {/if}
       {#if style}

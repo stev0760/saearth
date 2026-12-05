@@ -20,6 +20,7 @@ sorted or built in input order, and no floating point result depends on hash ord
 
 from __future__ import annotations
 
+import heapq
 import itertools
 import math
 from collections.abc import Mapping, Sequence
@@ -198,6 +199,16 @@ class CompileOptions:
     in the 12 m before its navi node, the link midpoint (gta-reversed,
     ``CTrafficLights::ShouldCarStopForLight``); stock lit links have a median length
     of 16.8 m and their navi nodes a median of 8 m from the junction."""
+    highway_clear_m: float = 0.0
+    """No highway bit on the path nodes within this many metres, along the road, of a
+    level junction on a road that has it (0: off, as the stock files are compiled).
+    The game drives a highway node at 2.3 times the cruise speed and the stock files
+    set the bit on freeways only, which have no level junctions; a mapped trunk road
+    has them, and cars that reach one at that speed crash and block it
+    (docs/spikes/95). A level junction is a node where three or more roads meet and
+    either one of them has no highway bit or a car can turn more than
+    ``LEVEL_TURN_DEG`` there; a slip road leaving or joining at a flatter angle is not
+    one, and the clearing stops at such a node, so the through road keeps its speed."""
 
 
 @dataclass(frozen=True)
@@ -249,68 +260,16 @@ class CompiledPaths:
         return {f"nodes{a.area}.dat": fmt.write_area(a) for a in self.areas}
 
 
-HALF_LANE_M = 2.7
-"""Half a lane of the game's traffic, measured in game (docs/spikes/82): on a two-way
-link with one lane each way cars drive a median 2.64 m right of the path line; on a
-one-way link with one lane they drive on it (-0.10 m); a two-lane one-way link spreads
-its cars about 2.7 m either side."""
-LEFT_END_M = 10.0
-"""How far from a dead end a left-hand chain reaches its lane (``left_hand_traffic``);
-there the two directions meet at the node, so cars turn round."""
-JUNCTION_BACK_M = 4.0
-"""How far from a junction's node each approach's own entry and exit nodes stand
-(``left_hand_traffic``); a straight crossing is a link twice as long."""
+LEVEL_TURN_DEG = 45.0
+"""A turn sharper than this between two roads with the highway bit makes their junction a
+level junction (``CompileOptions.highway_clear_m``); slip roads leave flatter."""
+ARM_REACH_M = 12.0
+"""A road's direction at a junction is taken to the point this far along it."""
 
 
 def _unit(dx: float, dy: float) -> tuple[float, float]:
     length = math.hypot(dx, dy)
     return (dx / length, dy / length) if length > 1e-9 else (1.0, 0.0)
-
-
-def _length(pts: Sequence[Point3]) -> float:
-    return sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in itertools.pairwise(pts))
-
-
-def _offset_chain(
-    pts: Sequence[Point3], left_m: float, start: float | None, end: float | None
-) -> tuple[Point3, ...]:
-    """The interior points of a chain that follows the polyline ``pts`` ``left_m`` to
-    the left of its direction. ``start``/``end``: how far along the polyline from that
-    end the chain's own end node stands (already in its lane); None: the end is the
-    shared node itself and the chain reaches its lane ``LEFT_END_M`` from it."""
-    p: list[Point3] = [(float(q[0]), float(q[1]), float(q[2])) for q in pts]
-    seg = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in itertools.pairwise(p)]
-    total = sum(seg)
-    ramp = min(LEFT_END_M, total / 3.0)
-    lo = ramp if start is None else start
-    hi = total - (ramp if end is None else end)
-
-    def at(s: float) -> tuple[Point3, tuple[float, float]]:
-        run = 0.0
-        for (a, b), length in zip(itertools.pairwise(p), seg, strict=True):
-            if run + length >= s and length > 0:
-                t = (s - run) / length
-                d = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
-                q = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
-                return q, d
-            run += length
-        a, b = p[-2], p[-1]
-        return b, _unit(b[0] - a[0], b[1] - a[1])
-
-    stations: list[float] = [lo] if start is None else []
-    run = 0.0
-    for length in seg[:-1]:
-        run += length
-        if lo < run < hi:
-            stations.append(run)
-    if end is None:
-        stations.append(hi)
-    out: list[Point3] = []
-    for s in stations:
-        q, d = at(s)
-        # The left of travel (x east, y north): (-dy, dx).
-        out.append((q[0] - d[1] * left_m, q[1] + d[0] * left_m, q[2]))
-    return tuple(out)
 
 
 _MERGE_SAME = (
@@ -400,185 +359,6 @@ def merge_pass_through(graph: PathGraph) -> tuple[PathGraph, int]:
         merged += 1
     vehicle = RoadGraph(nodes, tuple(edges[i] for i in sorted(edges)))
     return replace(graph, vehicle=vehicle), merged
-
-
-def _lit_into(e: VehicleEdge, n: int, nodes: Mapping[int, GraphNode]) -> bool:
-    """Whether edge ``e`` has a light on its traffic into node ``n``."""
-    light = e.light_a if e.a == n else e.light_b
-    return nodes[n].traffic_signals if light is None else light
-
-
-def left_hand_traffic(
-    graph: PathGraph, *, merge: bool = True, shared_unlit: int = 0
-) -> tuple[PathGraph, int]:
-    """Traffic on the left (task BL-9, docs/spikes/82). The game always keeps a two-way
-    link's own lanes right of its line, but drives a one-lane one-way link on its line.
-    So every two-way road becomes two one-way chains, each ``HALF_LANE_M`` to the left
-    of its own direction (lanes clamped as the compiler clamps a two-way link):
-
-    - where exactly two such roads meet end to end, each direction passes through a
-      node of its own in its lane;
-    - at a junction each such road gets its own entry and exit nodes
-      ``JUNCTION_BACK_M`` out along it, and unlit turn links join every entry to every
-      other road's exit, so opposing traffic crosses the junction in its own lane; the
-      junction's node stays for the roads that are not split (one-way roads), joined
-      to the entries and exits as their directions need;
-    - at a dead end both directions meet at the node, so cars turn round.
-
-    Lights and their phases go with the direction they control. One-way roads (dual
-    carriageways among them, already mapped on their own side) stay as they are.
-
-    ``merge`` first joins edges through plain pass-through nodes
-    (``merge_pass_through``): a split road costs two links per piece, so a dense town
-    of short pieces runs out of navi nodes (Cork). ``shared_unlit``: unlit junctions of
-    at most this many split roads keep one shared node, which both directions ramp
-    into as at a dead end, instead of entries, exits and turn links (0: none).
-    Returns the graph and the number of roads split."""
-    if merge:
-        graph, _ = merge_pass_through(graph)
-    nodes: dict[int, GraphNode] = dict(graph.vehicle.nodes)
-    lanes_cap = CompileOptions().max_lanes_two_way
-    edges = list(graph.vehicle.edges)
-
-    def polyline(e: VehicleEdge) -> list[Point3]:
-        a, b = nodes[e.a], nodes[e.b]
-        return [(a.x, a.y, a.z), *e.points, (b.x, b.y, b.z)]
-
-    split_ids = {
-        i
-        for i, e in enumerate(edges)
-        if e.lanes_forward > 0
-        and e.lanes_backward > 0
-        and e.a != e.b
-        and _length(polyline(e)) >= 3.0
-    }
-    touching: dict[int, list[int]] = {}
-    for i, e in enumerate(edges):
-        touching.setdefault(e.a, []).append(i)
-        touching.setdefault(e.b, []).append(i)
-
-    def leaving(i: int, n: int) -> tuple[float, float]:
-        """Unit direction away from node ``n`` along edge ``i``."""
-        pts = polyline(edges[i])
-        if edges[i].a == n:
-            return _unit(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
-        return _unit(pts[-2][0] - pts[-1][0], pts[-2][1] - pts[-1][1])
-
-    next_id = max(nodes, default=0) + 1
-
-    def add_node(n: int, dx: float, dy: float, lit: bool) -> int:
-        nonlocal next_id
-        g = nodes[n]
-        nodes[next_id] = replace(
-            g, x=g.x + dx, y=g.y + dy, traffic_signals=lit and g.traffic_signals
-        )
-        next_id += 1
-        return next_id - 1
-
-    # Per (node, edge, arriving): (own node, its distance along the edge from the node).
-    own: dict[tuple[int, int, bool], tuple[int, float]] = {}
-    links: list[VehicleEdge] = []
-    for n in sorted(touching):
-        here = touching[n]
-        mine = [i for i in here if i in split_ids]
-        if not mine or len(here) == 1:
-            continue  # nothing split here, or a dead end (both directions meet at n)
-        w = HALF_LANE_M
-        if len(here) == 2 and len(mine) == 2 and here[0] != here[1]:
-            # Two split roads end to end: one node per direction, in its lane.
-            for e_in, e_out in ((here[0], here[1]), (here[1], here[0])):
-                din, dout = leaving(e_in, n), leaving(e_out, n)
-                # The mean of left(-din) = (din_y, -din_x) and left(dout) = (-dout_y, dout_x).
-                lx, ly = (din[1] - dout[1]) / 2.0, (-din[0] + dout[0]) / 2.0
-                node = add_node(n, lx * w, ly * w, lit=True)
-                own[(n, e_in, True)] = (node, 0.0)
-                own[(n, e_out, False)] = (node, 0.0)
-            continue
-        if len(mine) <= shared_unlit and not any(_lit_into(edges[i], n, nodes) for i in here):
-            continue  # an unlit junction kept shared: both directions ramp into n
-        # A junction: an entry and an exit node per split road, joined by turn links.
-        for i in mine:
-            d = leaving(i, n)
-            back = min(JUNCTION_BACK_M, _length(polyline(edges[i])) / 4.0)
-            bx, by = d[0] * back, d[1] * back
-            entry = add_node(n, bx + d[1] * w, by - d[0] * w, lit=True)  # left of -d
-            exit_ = add_node(n, bx - d[1] * w, by + d[0] * w, lit=False)  # left of d
-            own[(n, i, True)] = (entry, back)
-            own[(n, i, False)] = (exit_, back)
-        others = [k for k in here if k not in split_ids]
-        into_n = any(
-            (edges[k].b == n and edges[k].lanes_forward > 0)
-            or (edges[k].a == n and edges[k].lanes_backward > 0)
-            for k in others
-        )
-        out_of_n = any(
-            (edges[k].a == n and edges[k].lanes_forward > 0)
-            or (edges[k].b == n and edges[k].lanes_backward > 0)
-            for k in others
-        )
-
-        def turn(src: int, a: int, b: int) -> VehicleEdge:
-            return replace(
-                edges[src],
-                a=a,
-                b=b,
-                points=(),
-                lanes_forward=1,
-                lanes_backward=0,
-                median=0.0,
-                spawn_probability=0,
-                bridge=False,
-                boats=False,
-                roadblocks=False,
-                raw_flags=None,
-                light_a=False,
-                light_b=False,
-                phase_a=None,
-                phase_b=None,
-            )
-
-        for i in mine:
-            for k in mine:
-                if k != i:
-                    links.append(turn(i, own[(n, i, True)][0], own[(n, k, False)][0]))
-            if out_of_n:
-                links.append(turn(i, own[(n, i, True)][0], n))
-            if into_n:
-                links.append(turn(i, n, own[(n, i, False)][0]))
-
-    out_edges: list[VehicleEdge] = []
-    for i, e in enumerate(edges):
-        if i not in split_ids:
-            out_edges.append(e)
-            continue
-        pts = polyline(e)
-        for a, b, lanes, chain_pts, light, phase in (
-            (e.a, e.b, e.lanes_forward, pts, e.light_b, e.phase_b),
-            (e.b, e.a, e.lanes_backward, pts[::-1], e.light_a, e.phase_a),
-        ):
-            lanes = min(lanes, lanes_cap)
-            start, end = own.get((a, i, False)), own.get((b, i, True))
-            out_edges.append(
-                replace(
-                    e,
-                    a=a if start is None else start[0],
-                    b=b if end is None else end[0],
-                    points=_offset_chain(
-                        chain_pts,
-                        HALF_LANE_M * lanes,
-                        None if start is None else start[1],
-                        None if end is None else end[1],
-                    ),
-                    lanes_forward=lanes,
-                    lanes_backward=0,
-                    light_a=False,
-                    light_b=light,
-                    phase_a=None,
-                    phase_b=phase,
-                )
-            )
-    out_edges.extend(links)
-    return replace(graph, vehicle=RoadGraph(nodes, tuple(out_edges))), len(split_ids)
 
 
 def write_path_files(compiled: CompiledPaths, folder: Path) -> list[Path]:
@@ -785,6 +565,19 @@ def resample_polyline(
     return out
 
 
+def _arm_direction(pts: Sequence[Point3]) -> tuple[float, float]:
+    """The direction a road leaves its first point in: to the point ``ARM_REACH_M``
+    along it (or its end), so a kink at the node does not decide it."""
+    run = 0.0
+    for p, q in itertools.pairwise(pts):
+        seg = math.hypot(q[0] - p[0], q[1] - p[1])
+        if run + seg >= ARM_REACH_M and seg > 0:
+            t = (ARM_REACH_M - run) / seg
+            return _unit(p[0] + t * (q[0] - p[0]) - pts[0][0], p[1] + t * (q[1] - p[1]) - pts[0][1])
+        run += seg
+    return _unit(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1])
+
+
 def _stop_node(pts: list[Point3], link: float, min_spacing: float) -> list[Point3]:
     """``pts`` with the points in the last ``link`` metres (path length) replaced by
     one point at that distance from the end, so the final link is about ``link`` long
@@ -868,6 +661,9 @@ class _Builder:
         self.vbridge: set[tuple[int, int]] = set()
         self.graph_index: dict[tuple[int, int], int] = {}
         self.graph_acc: dict[int, _GraphNodeAcc] = {}
+        # Per vehicle graph node: each road end there as (direction away from the
+        # node, lanes arriving, lanes leaving, highway bit).
+        self.arms: dict[int, list[tuple[tuple[float, float], int, int, bool]]] = {}
 
     # ---- path nodes and links
 
@@ -965,6 +761,10 @@ class _Builder:
             for idx in chain[1:-1]:
                 self.nodes[idx].flags = flags
                 self.nodes[idx].width = width
+            self.arms.setdefault(chain[0], []).append((_arm_direction(pts), bwd, fwd, highway))
+            self.arms.setdefault(chain[-1], []).append(
+                (_arm_direction(pts[::-1]), fwd, bwd, highway)
+            )
             for end in (chain[0], chain[-1]):
                 acc = self.graph_acc[end]
                 acc.traffic.append(traffic)
@@ -1050,6 +850,71 @@ class _Builder:
             else:
                 n.width = min(acc.widths) if kind == 0 else max(acc.widths)
 
+    def _slow_level_junctions(self) -> None:
+        """``CompileOptions.highway_clear_m``: the highway bit off near level junctions."""
+        reach = self.o.highway_clear_m
+        if reach <= 0:
+            return
+        turn = math.cos(math.radians(LEVEL_TURN_DEG))
+        sources: list[int] = []
+        for idx in sorted(self.arms):
+            arms = self.arms[idx]
+            if len(arms) < 3 or not any(a[3] for a in arms):
+                continue
+            level = not all(a[3] for a in arms)
+            for i, (din, lanes_in, _, _) in enumerate(arms):
+                if level:
+                    break
+                for j, (dout, _, lanes_out, _) in enumerate(arms):
+                    # Arriving along arm i (against its direction), leaving along arm j.
+                    if (
+                        i != j
+                        and lanes_in
+                        and lanes_out
+                        and -(din[0] * dout[0] + din[1] * dout[1]) < turn
+                    ):
+                        level = True
+                        break
+            if level:
+                sources.append(idx)
+        if not sources:
+            return
+        nbrs: dict[int, list[tuple[int, float]]] = {}
+        for u, w in sorted(self.vlinks):
+            pu, pw = self.nodes[u].pos, self.nodes[w].pos
+            length = math.hypot(pu[0] - pw[0], pu[1] - pw[1]) / fmt.POSITION_SCALE
+            nbrs.setdefault(u, []).append((w, length))
+            nbrs.setdefault(w, []).append((u, length))
+        source_set = set(sources)
+        best: dict[int, float] = dict.fromkeys(sources, 0.0)
+        heap: list[tuple[float, int]] = [(0.0, i) for i in sources]
+        heapq.heapify(heap)
+        while heap:
+            d, u = heapq.heappop(heap)
+            if d > best.get(u, math.inf):
+                continue
+            # Through a road's own nodes only: another junction ends the reach, so a
+            # road that a slip road leaves keeps its speed past the slip road.
+            if u not in source_set and len(nbrs.get(u, ())) > 2:
+                continue
+            for w, length in nbrs.get(u, ()):
+                nd = d + length
+                if nd <= reach and nd < best.get(w, math.inf):
+                    best[w] = nd
+                    heapq.heappush(heap, (nd, w))
+        cleared = 0
+        for idx in sorted(best):
+            n = self.nodes[idx]
+            if idx not in source_set and len(nbrs.get(idx, ())) > 2:
+                continue  # the other junction belongs to its own roads
+            if n.vehicle and n.flags & fmt.FLAG_HIGHWAY:
+                n.flags = (n.flags & ~fmt.FLAG_HIGHWAY) | fmt.FLAG_NOT_HIGHWAY
+                cleared += 1
+        self.r.notes.append(
+            f"highway speed: {len(sources)} level junctions on roads with the highway bit; "
+            f"the bit taken off {cleared} path nodes within {reach:g} m of them"
+        )
+
     # ---- components, cells, ids
 
     def _components(self, links: Sequence[tuple[int, int]]) -> dict[int, int]:
@@ -1121,6 +986,7 @@ class _Builder:
         self._assign_phases()
         self._build_ped()
         self._finish_graph_nodes()
+        self._slow_level_junctions()
         problems = self._prune()
         if problems:
             return [], problems

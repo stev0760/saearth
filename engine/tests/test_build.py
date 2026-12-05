@@ -139,16 +139,14 @@ def test_driving_side_is_one_map_setting() -> None:
         BuildOptions.from_recipe(20.0, {"driving_side": "middle"})
 
 
-def test_lane_mirror_is_a_recipe_setting_left_out_of_the_options_while_off() -> None:
-    """Prototype BL-9b: read from the recipe, not an app switch; a build made before it
-    existed keeps the same options dict (``manifest.outdated`` compares it)."""
-    off = BuildOptions.from_recipe(20.0, {"driving_side": "left"})
-    assert not off.lane_mirror and "lane_mirror" not in off.to_json()
-    on = BuildOptions.from_recipe(20.0, {"driving_side": "left", "lane_mirror": True})
-    assert on.lane_mirror and on.to_json()["lane_mirror"] is True
-    assert "lane_mirror" in MAP_SETTINGS and "lane_mirror" not in APP_SWITCHES
-    with pytest.raises(ValueError, match="lane_mirror"):
-        BuildOptions.from_recipe(20.0, {"lane_mirror": "yes"})
+def test_left_needs_no_other_setting_and_an_old_lane_mirror_key_is_ignored() -> None:
+    """The plugin's lane mirror is the left-hand route (BL-9b): ``driving_side`` left is
+    all a recipe says. ``lane_mirror`` was the prototype's recipe key; a recipe that
+    still has it builds the same as one without."""
+    left = BuildOptions.from_recipe(20.0, {"driving_side": "left"})
+    old = BuildOptions.from_recipe(20.0, {"driving_side": "left", "lane_mirror": True})
+    assert not left.right_hand and left == old
+    assert "lane_mirror" not in left.to_json() and "lane_mirror" not in MAP_SETTINGS
 
 
 def test_the_spike_script_parses_into_the_app_defaults(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -100,6 +100,23 @@ def choose_biome(recipe, opts, *, library=None, frame=None, extent=None):  # typ
     return biome, note
 
 
+def with_preset_ground(biome: Biome, preset_name: str) -> tuple[Biome, str]:
+    """(the biome with the ground looks the building preset sets, a note for the log or
+    ""): a preset's ``ground`` lines win over the biome's (``biome.preset_ground``)."""
+    from saearth.generate.biome import preset_ground
+    from saearth.generate.building_preset import default_presets_dir
+
+    folder = default_presets_dir()
+    path = None if folder is None else folder / f"{preset_name}.txt"
+    if path is None or not path.is_file():
+        return biome, ""
+    ground = preset_ground(path.read_text(encoding="utf-8"), path.name)
+    if not ground:
+        return biome, ""
+    said = ", ".join(f"{key} {look}" for key, (look, _surface) in sorted(ground.items()))
+    return biome.with_ground(ground), f"ground from the building preset {preset_name}: {said}"
+
+
 def preset_for(opts, biome: Biome, locale=None) -> tuple[str, str]:  # type: ignore[no-untyped-def]
     """(building preset name, what chose it): the build option or recipe setting when
     set, else the locale's preset for the biome (``generate.locales``, task BL-2), else

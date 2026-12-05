@@ -56,7 +56,7 @@ locale-row arabia-levant status=planned name="Arabian Peninsula and the Levant" 
 locale-row turkey-iran status=planned name="Turkey and Iran" test=Mardin codes=TR,IR proposed=AF scripts="Latin (Turkish), Arabic script (Persian, bundled)"
 locale-row east-africa status=planned name="East Africa" test=Jinka codes=ET,KE,TZ,UG,RW proposed=BI note="the plan says 'and neighbors' without naming them" scripts="Latin; Ethiopic has no font"
 locale-row west-central-africa status=planned name="West and central Africa" test="Saint-Louis" codes=NG,GH,SN,CM,CG,CD proposed=BJ,TG,CI,LR,SL,GN,GW,GM,CV,GA,GQ,CF,ST note="the plan says 'and neighbors' without naming them" scripts="Latin"
-locale-row southern-africa status=planned name="Southern Africa" test=Graaff-Reinet codes=ZA,ZW,ZM,MZ,BW,NA proposed=LS,SZ,MW,AO scripts="Latin"
+locale-row southern-africa status=planned name="Southern Africa" test=Graaff-Reinet codes=ZA,ZW,ZM,MZ,BW,NA proposed=LS,SZ,MW,AO scripts="Latin" note="a preset is written and not switched on: Graaff-Reinet has too few mapped houses to judge it (docs/spikes/97); the owner picks another test town or waits"
 locale-row oceania status=planned name="Australia and New Zealand" test="Broken Hill" codes=AU,NZ proposed=NF,CX,CC note="the plan's row also named the Pacific islands; the gap check proposes a row of their own" scripts="Latin"
 
 # --- proposed (gap check of 2026-12-04) -----------------------------------------------

@@ -36,16 +36,20 @@ to biomes and locales work"):
    plugin's lane mirror is the left-hand route for every map ("Yes. We got it
    working. And this is cleaner than the old way"), and no highway speed at level
    junctions ("Agreed. I suspected some speed grading issues on certain generated
-   maps separate from the left hand drive work. Especially in Cork"). Graaff-Reinet
-   and Lock Haven were rebuilt and seen in game; Cork's rebuild is the last step
-   (its result goes into spike 95).
+   maps separate from the left hand drive work. Especially in Cork"). Graaff-Reinet,
+   Lock Haven and Cork were rebuilt at generator 31 and seen in game (spike 95, last
+   section): traffic on the left on all three, the jammed junction clear.
 3. Biomes and locales: Mediterranean Europe first, on Nafplio (owner, 2026-12-04, on
    the list of open rows: "Agreed with the first pick!"; the pick offered was
    Mediterranean Europe first, then Southern Africa on Graaff-Reinet). First version
    built and seen in game on Nafplio (BL-15, `docs/spikes/96`): the preset
    `med-europe-town` and the locale `mediterranean-europe`; the owner on its
-   pictures: "Wow! Very good appearance. Instantly recognizable". Next in that
-   order: Southern Africa on Graaff-Reinet, not started.
+   pictures: "Wow! Very good appearance. Instantly recognizable", then "It does kind
+   of seem like a lot of grass and lawn though": the town ground there is dry now.
+   Southern Africa on Graaff-Reinet, next in that order: a first preset tried three
+   times in game and not switched on (`docs/spikes/97`): the town's map data has
+   almost no houses to show a house-led look on. His call: another test town for
+   the row, or wait ("Decisions waiting").
 
 Planned, not started: BL-9f, the 2 + 2 lanes test.
 
@@ -55,8 +59,10 @@ coverage tracker as data, and an audit of the plan and the docs against git, the
 and the spikes (2026-12-04). 0.8.1 was published as a pre-release on 2026-12-04.
 
 What waits on the owner is under "Decisions waiting on the owner". The smoke copy
-(`local/spikes/smoke/work-copy`) holds the generator 31 builds of Graaff-Reinet, Lock
-Haven and Nafplio and the plugin of spike 95 (the siren rule and the test counts).
+(`local/spikes/smoke/work-copy`) holds the generator 31 builds of Lock Haven, Cork,
+Nafplio (the Mediterranean look, dry ground) and Graaff-Reinet (active; its last build
+is the Southern Africa try of spike 97, not the default look) and the plugin of spike
+95 (the siren rule and the test counts).
 
 The two goals below were "the only two things in work" from 2026-11-28; neither is
 finished, and the biome and locale work has gone first since 2026-12-01.
@@ -695,9 +701,9 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       mirror_lanes=1`; the path-file route (`left_hand_traffic`), its too-dense
       refusal and the recipe key `lane_mirror` are gone; the app's note under the
       switch, the known issues and the changelog say so. Rebuilt and seen in game:
-      Graaff-Reinet (207 of 211 mid-street sightings on the left, t1 clear) and Lock
-      Haven (385 of 385, 368 of 369); Cork's rebuild last (spike 95). Not tested, as
-      above: a race of several cars, road blocks, a person driving.
+      Graaff-Reinet (207 of 211 mid-street sightings on the left, t1 clear), Lock
+      Haven (385 of 385, 368 of 369) and Cork (316 of 322; busiest path file 673).
+      Not tested, as above: a race of several cars, road blocks, a person driving.
 - [ ] BL-9f two-way roads with more than one lane each way (owner, 2026-12-03: "Add the
       2+2 lanes test to the plan"). Today the path compiler writes every two-way road
       as 1 + 1 and every one-way road with at most 2 lanes
@@ -817,7 +823,10 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       town is not told apart; Greek building names are not read (the name rule keeps
       Latin letters only); seen on one town; the proposed countries (AD, SM, VA, GI,
       HR, ME, AL) wait for his word. The owner on the pictures, 2026-12-04: "Wow!
-      Very good appearance. Instantly recognizable".
+      Very good appearance. Instantly recognizable"; then: "It does kind of seem like a
+      lot of grass and lawn though." Fixed the same day: a preset can set its region's
+      ground looks over the biome's (`ground lawn ...`), and this one sets dry grass in
+      built-up land; California keeps its lawns. Seen in game on Nafplio.
 - [ ] BL-19 road-marking colors per locale (2026-12-02, from the locale list in the
       research): a locale line names its style, `markings=us|white` (`roadlook.MARKINGS`):
       `us` (yellow centre lines, the Americas; the default, so every other map is
@@ -1444,6 +1453,10 @@ Seen on the way and not changed, for the owner:
 ## Decisions waiting on the owner (updated 2026-12-04)
 
 - The 0.8.0 GitHub release is still a draft; 0.8.1 superseded it (publish or delete).
+- Southern Africa (`docs/spikes/97`): a test town whose houses are mapped, since
+  Graaff-Reinet has 1,585 buildings and hardly a house among them; or a rule that
+  puts houses on residential land that has none mapped. The preset
+  `southern-africa-town` is written and no locale names it.
 - BL-9c: joining plain pass-through nodes on every map (`merge_pass_through`; no
   build uses it since the left-hand path-file route went).
 - The highway-speed rule's two numbers, if they should be other than chosen: 150 m

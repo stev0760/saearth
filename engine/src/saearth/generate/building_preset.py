@@ -109,11 +109,15 @@ REST_KIND = "rest"
 FRONT_KINDS = ("door", "shop", "garage", "dock", "none")
 RIDGE_KINDS = ("long_side", "along_row")
 """``ridge=`` values of a class line: the default ``long_side``, or ``along_row``."""
-OTHER_ENTRIES = frozenset({"bridge", "street", "forest", "business", "sign", "kit", "roadsign"})
+OTHER_ENTRIES = frozenset(
+    {"bridge", "street", "forest", "business", "sign", "kit", "roadsign", "ground"}
+)
 """Entries of the same regional preset read by other stages (``bridge``:
 ``saearth.generate.bridges.parse_structure_style``; ``street``:
 ``saearth.generate.street_style.parse_street_style``; ``forest``:
-``saearth.generate.forest_style.parse_forest_style``)."""
+``saearth.generate.forest_style.parse_forest_style``; ``ground``:
+``saearth.generate.biome.preset_ground``, the ground looks a region sets over its
+biome's)."""
 DEFAULT_LOOKS = ("foundation", "soffit", "chimney", "porch", "dock", "canopy", "spire", "parapet")
 
 Rgb = tuple[int, int, int]

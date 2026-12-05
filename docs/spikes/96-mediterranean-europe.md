@@ -66,6 +66,27 @@ installed in the test copy and run muted and unattended. Game state 9, no fault.
   unseen; Malta and Cyprus drive on the left. The arid interior of Spain and the green
   north of Italy take it too.
 
+## Dry ground in town (the owner's second look)
+
+The owner, 2026-12-04, after the pictures: "It does kind of seem like a lot of grass and
+lawn though. But I could be wrong". He was right, and by a rule, not a taste: the
+ground round buildings in built-up land (the surface class `URBAN_GRASS`) is a green
+lawn in every biome that does not set it, and the mediterranean biome, made for
+California's watered lawns, sets only the open ground.
+
+- **Built:** a regional building preset can set ground looks with the biome's own
+  line, `ground <open|lawn|rock|scrub> look=<look> surface=<SA surface>`
+  (`biome.preset_ground`, `Biome.with_ground`); they win over the biome's. The build
+  log says so ("ground from the building preset med-europe-town: lawn desert_grass").
+  `med-europe-town` sets the lawn to the biome's dry grass; `us-california-town` sets
+  nothing, so California keeps its lawns. Parks and mapped grass stay green.
+- **Seen** (`local/shots/med-nafplio-4/`, the same views, a full rebuild from the
+  frozen copy with the change; game state 9, no fault): the ground between the houses
+  is dry gold where it was lawn green, from the air and at street level
+  (`old_e.png`, `east_q.png`, `old_town.png` against `med-nafplio-3`).
+- The remark in the list above, that the lawn-green ground is the biome's and not the
+  preset's, is out of date from here on.
+
 ## The owner's word
 
 2026-12-04, shown four of the pictures (the old town from the air, one street before

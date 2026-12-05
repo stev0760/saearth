@@ -227,4 +227,12 @@ spike; game state 9 and no fault in each run):
   than in the first count (the junction at t1, now flowing, offers only a left turn).
   Not looked into further: the stock rule lets either lane take a turn when its
   preferred exit does not fit.
-- Cork: see the next entry below when its build (about two hours) has been seen.
+- **Cork (left), 2026-12-05:** rebuilt in full from the same frozen copy (about two
+  hours): 39 level junctions, the bit off 190 path nodes; busiest path file 673 navi
+  nodes; `[traffic] mirror_lanes=1` from `driving_side` left alone. Spike 93's list
+  (`bl9b-cork-g31`; game state 9, no fault): 316 of 322 mid-street sightings on the
+  left, 5 within 1 m of the line and 1 on the right; 30 of 30 on roads mapped with two
+  or more lanes each way; 4 of 706 sightings more than 6 m from a road line. Cars near
+  a junction at the start that moved on: 12 of 24 (spike 93: 11 of 19). Cars standing
+  within 25 m of a look point: 647 of 1,128 sightings (spike 93: 750 of 1,251). The
+  fastest car logged 78 km/h (spike 93's run: 109).

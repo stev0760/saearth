@@ -30,7 +30,7 @@ import dataclasses
 import os
 import shlex
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from saearth.generate.groundlook import GROUND_LOOK
@@ -48,6 +48,7 @@ __all__ = [
     "default_biomes_file",
     "load_biomes",
     "parse_biomes",
+    "preset_ground",
     "surface_overrides",
 ]
 
@@ -176,6 +177,13 @@ class Biome:
             for c in self.cover.get(cls, ())
         )
 
+    def with_ground(self, ground: Mapping[str, tuple[str, str]]) -> Biome:
+        """This biome with the given ground looks in place of its own (``preset_ground``);
+        itself when there are none."""
+        if not ground:
+            return self
+        return replace(self, ground={**self.ground, **ground})
+
     def ground_look_table(self, fields: bool = True) -> dict[Surface, str]:
         """``groundlook.GROUND_LOOK`` with this biome's ground looks and (``fields``) its
         field looks: the table the texturing stage draws with. Without ground and field
@@ -237,6 +245,31 @@ class BiomeTable:
         if wooded is None or wooded >= biome.wooded_share:
             return self.named(biome.wooded_biome)
         return biome
+
+
+def preset_ground(text: str, where: str = "preset") -> dict[str, tuple[str, str]]:
+    """The ground looks a regional building preset sets (``data/presets/``): its lines
+
+        ground <open|lawn|rock|scrub> look=<look> surface=<SA surface>
+
+    as key -> (look, SA surface name), the same keys as a biome's ``ground`` lines. A
+    region's own habit wins over its climate's: the dry yards of a Mediterranean town
+    against the watered lawns of a Californian one, both in the mediterranean biome
+    (``Biome.with_ground``; docs/spikes/96)."""
+    out: dict[str, tuple[str, str]] = {}
+    for number, raw in enumerate(text.splitlines(), 1):
+        body = raw.split("#", 1)[0].strip()
+        if not body.startswith("ground "):
+            continue
+        at = f"{where}:{number}"
+        words = shlex.split(body)
+        if len(words) < 2 or words[1] not in GROUND_KEYS:
+            raise BiomeError(f"{at}: ground {'|'.join(GROUND_KEYS)} look=... surface=...")
+        kv = _pairs(words[2:], at, {"look", "surface"})
+        if "look" not in kv or "surface" not in kv:
+            raise BiomeError(f"{at}: ground needs look= and surface=")
+        out[words[1]] = (kv["look"], kv["surface"])
+    return out
 
 
 def _pairs(rest: Sequence[str], where: str, allowed: set[str]) -> dict[str, str]:

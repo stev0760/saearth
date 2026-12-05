@@ -382,6 +382,11 @@ def _world(
     preset_name, preset_why = farmglue.preset_for(opts, biome, locale)
     opts = opts.model_copy(update={"building_preset": preset_name})
     log.note(f"building preset: {preset_name} ({preset_why})")
+    # A region's own ground looks (the dry yards of a Mediterranean town) win over its
+    # biome's (docs/spikes/96).
+    biome, ground_note = farmglue.with_preset_ground(biome, preset_name)
+    if ground_note:
+        log.note(ground_note)
     side_set = "driving_side" in (recipe.settings or {})
     log.note(
         f"driving side: {opts.driving_side} ({'the map setting' if side_set else 'the default'})"

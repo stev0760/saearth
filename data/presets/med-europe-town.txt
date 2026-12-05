@@ -68,6 +68,14 @@ class stadium     facades=concrete:1 flat=roof_flat_light:1 front=none
 class canopy      facades=metal:1 flat=roof_metal_grey:1 front=none
 class default     facades=plaster:2,whitewash:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes attached=yes pitch=25 front=door
 
+# --- ground (saearth.generate.biome.preset_ground) -----------------------------------
+# The ground round buildings in built-up land: dry grass, as the unwatered yards and
+# verges of a southern town are. The mediterranean biome keeps a green lawn there (for
+# the watered lawns of California); parks and mapped grass stay green here too. (Owner,
+# 2026-12-04, on the first Nafplio pictures: "It does kind of seem like a lot of grass
+# and lawn though.")
+ground lawn look=desert_grass surface=GRASS_SHORT_DRY
+
 # --- typing untyped footprints ---------------------------------------------------
 # Inside a land-use area: the class by footprint area (m2), first row that fits.
 landuse residential 22:shed 60:garage 400:house inf:apartments

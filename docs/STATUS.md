@@ -20,8 +20,8 @@ owner's call; the path-file route, its too-dense refusal and the recipe key
 `lane_mirror` are gone), and cars make way for a siren to the left. No highway speed
 within 150 m of a level junction on any map: the jam found at one Graaff-Reinet
 junction was trunk-road traffic at 2.3 times the cruise speed. Seen in game on
-Graaff-Reinet and Lock Haven rebuilt at generator 31; Cork's rebuild last. Needs the
-new plugin and a rebuild. Also generator 31: Mediterranean Europe has a look of its
+Graaff-Reinet, Lock Haven and Cork rebuilt at generator 31. Needs the new plugin and
+a rebuild. Also generator 31: Mediterranean Europe has a look of its
 own (`docs/spikes/96`, seen in game on Nafplio): plaster, shutters, clay tile and pale
 flat roofs for Spain, Portugal, Italy, Greece, Malta and Cyprus.
 

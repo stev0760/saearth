@@ -48,6 +48,41 @@ def test_the_preset_names_looks_the_tool_has_and_reads_as_the_south() -> None:
     assert not any(s.cls in ("church", "farm") for s in preset.standins)
 
 
+def test_the_town_ground_is_dry_there_and_stays_a_lawn_in_california() -> None:
+    """A preset's ``ground`` lines win over the biome's: the yards of a Mediterranean
+    town are dry grass, while the same biome keeps its green lawn for California."""
+    from saearth.generate.surfaces import Surface
+
+    med = BIOMES.named("mediterranean")
+    stock_lawn = med.ground_look_table()[Surface.URBAN_GRASS]
+    assert stock_lawn == "grass_lawn" and "lawn" not in med.ground
+    europe, note = farmglue.with_preset_ground(med, "med-europe-town")
+    assert europe.ground["lawn"] == ("desert_grass", "GRASS_SHORT_DRY")
+    assert europe.ground_look_table()[Surface.URBAN_GRASS] == "desert_grass"
+    assert europe.surface_names()[Surface.URBAN_GRASS] == "GRASS_SHORT_DRY"
+    assert europe.ground["open"] == med.ground["open"] and "desert_grass" in europe.looks()
+    assert note == "ground from the building preset med-europe-town: lawn desert_grass"
+    for other in ("us-california-town", "ne-us-small-town", "no-such-preset"):
+        same, said = farmglue.with_preset_ground(med, other)
+        assert same is med and said == "", other
+
+
+def test_a_preset_ground_line_is_checked() -> None:
+    import pytest
+
+    from saearth.generate.biome import BiomeError, preset_ground
+
+    text = "class x\nground rock look=a surface=B # why\n"
+    assert preset_ground(text) == {"rock": ("a", "B")}
+    for bad in (
+        "ground pond look=a surface=B",
+        "ground lawn look=a",
+        "ground lawn look=a colour=b",
+    ):
+        with pytest.raises(BiomeError):
+            preset_ground(bad)
+
+
 def test_no_other_country_changed_its_locale() -> None:
     path = default_locales_file()
     assert path is not None

@@ -226,6 +226,8 @@ wall_panel         texture=sl_concretewall1    txd=civic01_lan        metres=3.0
 win_wide           texture=des_whitewin1       txd=des_nstuff         metres=1.4  height=1.5  glass=0.14,0.10,0.84,0.92
 roof_metal_dark    texture=sw_corrugtile       txd=des_byoffice       metres=3.0  tint=62,64,68
 roof_metal_red     texture=sw_corrugtile       txd=des_byoffice       metres=3.0  tint=128,48,40
+# Green-painted corrugated iron (southern-africa-town).
+roof_metal_green   texture=sw_corrugtile       txd=des_byoffice       metres=3.0  tint=70,100,78
 
 # --- trees of forest stands (saearth.generate.treekit) ------------------------------
 # Branch cards, leaf masses and bark of the stock trees (names only; read from the

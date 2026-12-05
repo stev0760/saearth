@@ -13,7 +13,8 @@ New:
 - Towns in Spain, Portugal, Italy, Greece, Malta and Cyprus get a Mediterranean look:
   plastered houses in white, cream, ochre and terracotta pink with shuttered windows
   and low clay-tile roofs, whitewashed walls, warm stone in the old town, plastered
-  apartment blocks with pale flat roofs, and white road markings.
+  apartment blocks with pale flat roofs, white road markings, and dry ground between
+  the houses instead of green lawns.
 
 Fixes:
 

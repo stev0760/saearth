@@ -50,7 +50,18 @@ to biomes and locales work"):
    on Graaff-Reinet, whose map data has almost no houses; the owner, 2026-12-05:
    "Pick a new town". Makhanda was picked from a count of mapped buildings, added to
    the test places, built and seen in game: it reads there, so the locale
-   `southern-africa` is on (ZA, ZW, ZM, MZ, BW, NA). His to judge from the pictures.
+   `southern-africa` is on; the owner on its pictures: "Makhanda looks good."
+4. The tracker's placements: finished (owner, 2026-12-05: "Finish the country
+   placements in the tracker"). All 88 placements and the six rows of the gap check
+   are agreed; no row or country is "proposed" any more. The four built rows they
+   touched took their countries into their locale lines, unseen: the Falklands and St
+   Helena (British Isles), Mongolia (post-Soviet), Andorra, San Marino, the Vatican,
+   Gibraltar, Croatia, Montenegro and Albania (Mediterranean Europe), Lesotho,
+   Eswatini, Malawi and Angola (southern Africa). 65 countries have a locale of their
+   own.
+5. No next locale for now (owner, 2026-12-05: "Don't worry about the next locale yet.
+   Usage is tight. Might be better saved for mcp retest later on"): goal A, the MCP
+   test with him, is the likely next thing.
 
 Planned, not started: BL-9f, the 2 + 2 lanes test.
 
@@ -1467,8 +1478,9 @@ Seen on the way and not changed, for the owner:
   turn more than 45 degrees.
 - The gang editor: he has never tried it and did not know it was there (a folded
   section under the Build panel); whether it should be easier to find.
-- The tracker's proposed placements and proposed rows, with a test place for each new
-  row (`docs/research/biomes-and-locales.md`).
+- A test place for each of the six rows the gap check added (south-eastern Europe, the
+  Sahel and Horn, Madagascar and the Indian Ocean, the Pacific islands, Alaska, Hawaii):
+  marked to-pick in the tracker. The placements themselves are agreed (2026-12-05).
 - What `tested=` means in `biomes.txt` (BL-11); Norway's and Finland's center lines
   and AX, FO, GL, SJ (BL-8); the zone-name fold table; making place names again for
   existing maps; Astoria's weather (CO-9).
@@ -1483,6 +1495,7 @@ Seen on the way and not changed, for the owner:
 
 Settled on 2026-12-04: the lane mirror as the left-hand route and no highway speed at
 level junctions (both built, generator 31; "Now").
+Settled on 2026-12-05: the tracker's proposed placements and rows (all agreed).
 
 Settled since 2026-11-28: the alpha's order (it shipped as 0.7.7); pushing (releases
 since 0.7.7 are pushed on his word); BL-7 before BL-6 and BL-1 from Overture's

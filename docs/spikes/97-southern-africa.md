@@ -82,4 +82,9 @@ copy and run muted and unattended twice. Game state 9, no fault.
   pitched roof (the centre of both towns).
 - **Seen on two towns in South Africa.** Zimbabwe, Zambia, Mozambique, Botswana and
   Namibia take the same preset unseen.
-- **Not judged by the owner yet** (three Makhanda pictures sent to him).
+
+## The owner's word
+
+2026-12-05, on the three Makhanda pictures: "Makhanda looks good." The same day he had
+the tracker's proposed placements finished, so Lesotho, Eswatini, Malawi and Angola
+are in the locale line too (ten countries; unseen).

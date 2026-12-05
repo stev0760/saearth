@@ -14,7 +14,7 @@ from saearth.generate.locales import default_locales_file, load_locales, parse_l
 
 BIOMES = load_biomes()
 NORDIC = ("SE", "NO", "FI", "DK", "IS", "EE", "LV", "LT")
-POST_SOVIET = ("RU", "UA", "BY", "GE", "AM", "AZ", "KZ", "KG", "TJ", "TM", "UZ")
+POST_SOVIET = ("RU", "UA", "BY", "GE", "AM", "AZ", "KZ", "KG", "TJ", "TM", "UZ", "MN")
 
 
 def test_a_nordic_map_takes_the_nordic_preset() -> None:

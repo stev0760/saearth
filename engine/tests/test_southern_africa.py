@@ -13,7 +13,7 @@ from saearth.generate.building_preset import load_building_preset
 from saearth.generate.locales import default_locales_file, load_locales, parse_locales
 
 BIOMES = load_biomes()
-COUNTRIES = ("ZA", "ZW", "ZM", "MZ", "BW", "NA")
+COUNTRIES = ("ZA", "ZW", "ZM", "MZ", "BW", "NA", "LS", "SZ", "MW", "AO")
 
 
 def test_a_map_there_takes_the_preset_in_every_biome() -> None:
@@ -29,8 +29,8 @@ def test_a_map_there_takes_the_preset_in_every_biome() -> None:
             assert why == "the southern-africa locale's preset", (cc, biome)
     # Makhanda and Graaff-Reinet: South Africa, the Eastern Cape.
     assert table.choose("ZA", "ZA-EC") == table.choose("ZA", None)
-    # All six drive on the left.
-    assert all(cc in table.left_hand for cc in COUNTRIES)
+    # All drive on the left but Angola.
+    assert {cc for cc in COUNTRIES if cc not in table.left_hand} == {"AO"}
 
 
 def test_the_preset_names_looks_the_tool_has_and_reads_as_the_region() -> None:

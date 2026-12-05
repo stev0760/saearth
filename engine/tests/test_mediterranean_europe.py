@@ -13,7 +13,7 @@ from saearth.generate.building_preset import load_building_preset
 from saearth.generate.locales import default_locales_file, load_locales, parse_locales
 
 BIOMES = load_biomes()
-COUNTRIES = ("ES", "PT", "IT", "GR", "MT", "CY")
+COUNTRIES = ("ES", "PT", "IT", "GR", "MT", "CY", "AD", "SM", "VA", "GI", "HR", "ME", "AL")
 
 
 def test_a_map_there_takes_the_preset_in_every_biome() -> None:

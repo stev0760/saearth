@@ -10,15 +10,19 @@ runtime plugin: do that too, a map that drives on the left needs it.
 
 New:
 
-- Towns in Spain, Portugal, Italy, Greece, Malta and Cyprus get a Mediterranean look:
+- Towns in Spain, Portugal, Italy, Greece, Malta, Cyprus, Croatia, Montenegro, Albania,
+  Andorra, San Marino and Gibraltar get a Mediterranean look:
   plastered houses in white, cream, ochre and terracotta pink with shuttered windows
   and low clay-tile roofs, whitewashed walls, warm stone in the old town, plastered
   apartment blocks with pale flat roofs, white road markings, and dry ground between
   the houses instead of green lawns.
-- Towns in South Africa, Zimbabwe, Zambia, Mozambique, Botswana and Namibia get a
-  southern African look: one-storey houses under red, silver and green corrugated
+- Towns in South Africa, Zimbabwe, Zambia, Mozambique, Botswana, Namibia, Lesotho,
+  Eswatini, Malawi and Angola get a southern African look: one-storey houses under red, silver and green corrugated
   iron or tile, many with a veranda, whitewash and face brick, low shop rows, and
   white road markings.
+
+- Mongolia takes the post-Soviet look, and the Falkland Islands and St Helena the
+  British one.
 
 Fixes:
 

@@ -110,8 +110,11 @@ How it works (since 2026-12-04):
   task in `docs/PLAN.md` (BL-6, BL-7, BL-8, BL-11, BL-15).
 - Only the countries of a built locale line have a locale of their own. Countries in a
   planned row, and a built row's pending ones, get the default look today. Proposed
-  placements come from the gap check of 2026-12-04 and are the owner's to agree; they do
-  not count as covered.
+  placements (none now) are the owner's to agree and do not count as covered. The gap
+  check of 2026-12-04 proposed 88 placements and six new rows; he agreed them all on
+  2026-12-05 ("Finish the country placements in the tracker"), and the four built
+  rows they touched took their countries into their locale lines, unseen. A test place
+  marked to-pick is still his to choose.
 - The counts are of countries and climate classes. They say nothing about population,
   land area or how well a place plays: a count is not a share of the world done.
 - When work lands: change the row in `coverage.txt` (with the locale or biome line), run
@@ -121,11 +124,11 @@ How it works (since 2026-12-04):
 
 <!-- coverage:summary (written from data/locales/coverage.txt) -->
 - Countries and territories: 250 (the ISO 3166-1 codes and Kosovo).
-- With a locale of their own: 51.
-- In an agreed row, but on the default look today: 104.
-- Placed by the gap check of 2026-12-04, for the owner to agree: 88.
+- With a locale of their own: 65.
+- In an agreed row, but on the default look today: 178.
+- Placed by the gap check of 2026-12-04, for the owner to agree: 0.
 - Not planned (no towns): 7.
-- Locale rows: 8 built, 18 planned, 6 proposed, 1 not planned.
+- Locale rows: 8 built, 24 planned, 0 proposed, 1 not planned.
 - Biomes: 4 built of 8 with towns (2 planned, 2 later); 23 of 31 climate classes have a biome of their own, the other 8 take temperate.
 <!-- /coverage:summary -->
 
@@ -168,35 +171,35 @@ line names take the north-eastern US look today.
 | US north-east and mid-Atlantic, and every US state no other line names | built | US |  |  | right | Latin | its own | Lock Haven | `18-facades.md` |  |
 | US West Coast and Pacific Northwest | built | US: US-CA, US-OR, US-WA |  |  | right | Latin | its own | Astoria, San Luis Obispo | `91-mediterranean-and-west-coast.md` |  |
 | Western and central Europe | built | DE FR BE NL LU AT CH LI MC PL CZ SK HU SI |  |  | right | Latin | its own | Cochem | `84-european-town.md` |  |
-| British Isles | built | GB IE IM GG JE |  | FK SH | left | Latin | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Cork | `90-terrace-ridges.md` | the Falklands and St Helena: British-built towns far from the isles; the owner's call |
+| British Isles | built | GB IE IM GG JE FK SH |  |  | left | Latin | its own | Cork | `90-terrace-ridges.md` | with the Falklands and St Helena, British-built towns far from the isles (agreed 2026-12-05) |
 | Nordic and Baltic | built | SE NO FI DK IS EE LV LT | AX FO GL SJ |  | right | Latin | its own; pending ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Kiruna | `89-nordic-and-post-soviet.md` | Aland, the Faroes, Greenland and Svalbard left on the default look when the locale was made (2026-12-03), the owner's call; Norway and Finland drawn with white center lines, also his call |
-| Post-Soviet | built | RU UA BY GE AM AZ KZ KG TJ TM UZ |  | MN | right | Cyrillic (bundled); Georgian romanized; Armenian to check | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Murmansk | `89-nordic-and-post-soviet.md` | Mongolia: Soviet-era blocks round gers; here or a row of its own |
-| Mediterranean Europe | built | ES PT IT GR MT CY |  | AD SM VA GI HR ME AL | right; left: MT CY | Latin, Greek (bundled) | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Nafplio | `96-mediterranean-europe.md` | the plan's 'Balkan coast' names no country: Croatia, Montenegro and Albania are put here for the owner to agree or move to south-eastern Europe |
-| Southern Africa | built | ZA ZW ZM MZ BW NA |  | LS SZ MW AO | right; left: ZA ZW ZM MZ BW NA LS SZ MW | Latin | its own; proposed ones default (ne-us-small-town; sw-us-desert-town in the arid biome) | Makhanda, Graaff-Reinet | `97-southern-africa.md` | seen on Makhanda; Graaff-Reinet has too few mapped houses to show it |
+| Post-Soviet | built | RU UA BY GE AM AZ KZ KG TJ TM UZ MN |  |  | right | Cyrillic (bundled); Georgian romanized; Armenian to check | its own | Murmansk | `89-nordic-and-post-soviet.md` | with Mongolia: Soviet-era blocks round gers (agreed 2026-12-05) |
+| Mediterranean Europe | built | ES PT IT GR MT CY AD SM VA GI HR ME AL |  |  | right; left: MT CY | Latin, Greek (bundled) | its own | Nafplio | `96-mediterranean-europe.md` | with Croatia, Montenegro and Albania (the plan's 'Balkan coast') and the four small states (agreed 2026-12-05) |
+| Southern Africa | built | ZA ZW ZM MZ BW NA LS SZ MW AO |  |  | right; left: ZA ZW ZM MZ BW NA LS SZ MW | Latin | its own | Makhanda, Graaff-Reinet | `97-southern-africa.md` | seen on Makhanda; Graaff-Reinet has too few mapped houses to show it |
 | US South and Gulf coast | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Beaufort |  |  |
 | US Midwest and Great Plains | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Dodge City |  |  |
 | US Mountain West | planned | US: US-CO, US-UT, US-ID, US-MT, US-WY |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Durango |  |  |
-| Canada (Quebec may split off) | planned | CA |  | PM | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Lunenburg |  |  |
-| Mexico, Central America and the Caribbean | planned | MX GT BZ SV HN NI CR PA CU JM HT DO PR BS BB TT GD LC VC KN AG DM AW CW SX BQ MF BL GP MQ KY TC VG VI AI MS |  | BM GY SR GF | right; left: JM BS BB TT GD LC VC KN AG DM KY TC VG VI AI MS BM GY SR | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Antigua Guatemala |  | Bermuda and the Guianas are not named in the plan |
+| Canada (Quebec may split off) | planned | CA PM |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Lunenburg |  |  |
+| Mexico, Central America and the Caribbean | planned | MX GT BZ SV HN NI CR PA CU JM HT DO PR BS BB TT GD LC VC KN AG DM AW CW SX BQ MF BL GP MQ KY TC VG VI AI MS BM GY SR GF |  |  | right; left: JM BS BB TT GD LC VC KN AG DM KY TC VG VI AI MS BM GY SR | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Antigua Guatemala |  | Bermuda and the Guianas are not named in the plan |
 | Andean South America | planned | CO VE EC PE BO |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Salento |  |  |
 | Southern Cone and Brazil | planned | AR CL UY PY BR |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Ouro Preto |  |  |
-| South Asia | planned | IN PK BD LK NP BT |  | MV | left | Devanagari, Arabic (bundled); Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala have no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Darjeeling |  | needs fonts for most of its scripts |
+| South Asia | planned | IN PK BD LK NP BT MV |  |  | left | Devanagari, Arabic (bundled); Bengali, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Sinhala have no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Darjeeling |  | needs fonts for most of its scripts |
 | Japan | planned | JP |  |  | left | CJK: no font (English names for now, 2026-11-27); kana romanized | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Takayama |  | needs left-hand traffic and the CJK font (or English names, decision of 2026-11-27) |
 | China | planned | CN HK MO |  |  | right; left: HK MO | CJK: no font; Han names need pinyin for zone names | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Yangshuo |  | needs the CJK font and pinyin for zone names |
-| Korea and Taiwan | planned | KR TW |  | KP | right | CJK: no font; Hangul romanized | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Gyeongju |  | needs the CJK font |
-| Southeast Asia | planned | TH VN ID MY PH KH LA MM SG |  | BN TL | right; left: TH ID MY SG BN TL | Thai (bundled), Latin; Khmer, Lao, Myanmar have no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Hoi An |  |  |
-| North Africa | planned | MA DZ TN LY EG |  | EH | right | Arabic (bundled), Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Chefchaouen |  |  |
-| Arabian Peninsula and the Levant | planned | SA AE QA BH KW OM YE JO SY LB IL IQ |  | PS | right | Arabic, Hebrew (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Nizwa |  |  |
-| Turkey and Iran | planned | TR IR |  | AF | right | Latin (Turkish), Arabic script (Persian, bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Mardin |  |  |
-| East Africa | planned | ET KE TZ UG RW |  | BI | right; left: KE TZ UG | Latin; Ethiopic has no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Jinka |  | the plan says 'and neighbors' without naming them |
-| West and central Africa | planned | NG GH SN CM CG CD |  | BJ TG CI LR SL GN GW GM CV GA GQ CF ST | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Saint-Louis |  | the plan says 'and neighbors' without naming them |
-| Australia and New Zealand | planned | AU NZ |  | NF CX CC | left | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Broken Hill |  | the plan's row also named the Pacific islands; the gap check proposes a row of their own |
-| South-eastern Europe | proposed |  |  | RO BG MD RS BA MK XK | right | Latin, Cyrillic (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  | Orthodox churches, socialist-era blocks, red-tile village houses; Moldova was left on the default look on 2026-12-03 |
-| The Sahel, Sudan and the Horn of Africa | proposed |  |  | SD SS TD ML NE MR BF SO DJ ER | right | Latin, Arabic (bundled); Ethiopic (Eritrea) has no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
-| Madagascar and the Indian Ocean islands | proposed |  |  | MG MU KM SC RE YT | right; left: MU SC | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
-| The Pacific islands | proposed |  |  | PG SB FJ VU NC PF WS TO KI TV NR FM MH PW GU MP AS CK NU TK WF PN | right; left: PG SB FJ WS TO KI TV NR CK NU TK PN | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
-| US Alaska | proposed | US: US-AK |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
-| US Hawaii | proposed | US: US-HI |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  | Hilo is the tropical-wet biome's test place |
+| Korea and Taiwan | planned | KR TW KP |  |  | right | CJK: no font; Hangul romanized | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Gyeongju |  | needs the CJK font |
+| Southeast Asia | planned | TH VN ID MY PH KH LA MM SG BN TL |  |  | right; left: TH ID MY SG BN TL | Thai (bundled), Latin; Khmer, Lao, Myanmar have no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Hoi An |  |  |
+| North Africa | planned | MA DZ TN LY EG EH |  |  | right | Arabic (bundled), Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Chefchaouen |  |  |
+| Arabian Peninsula and the Levant | planned | SA AE QA BH KW OM YE JO SY LB IL IQ PS |  |  | right | Arabic, Hebrew (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Nizwa |  |  |
+| Turkey and Iran | planned | TR IR AF |  |  | right | Latin (Turkish), Arabic script (Persian, bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Mardin |  |  |
+| East Africa | planned | ET KE TZ UG RW BI |  |  | right; left: KE TZ UG | Latin; Ethiopic has no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Jinka |  | the plan says 'and neighbors' without naming them |
+| West and central Africa | planned | NG GH SN CM CG CD BJ TG CI LR SL GN GW GM CV GA GQ CF ST |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Saint-Louis |  | the plan says 'and neighbors' without naming them |
+| Australia and New Zealand | planned | AU NZ NF CX CC |  |  | left | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Broken Hill |  | the plan's row also named the Pacific islands, which have a row of their own |
+| South-eastern Europe | planned | RO BG MD RS BA MK XK |  |  | right | Latin, Cyrillic (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  | Orthodox churches, socialist-era blocks, red-tile village houses; Moldova was left on the default look on 2026-12-03 |
+| The Sahel, Sudan and the Horn of Africa | planned | SD SS TD ML NE MR BF SO DJ ER |  |  | right | Latin, Arabic (bundled); Ethiopic (Eritrea) has no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
+| Madagascar and the Indian Ocean islands | planned | MG MU KM SC RE YT |  |  | right; left: MU SC | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
+| The Pacific islands | planned | PG SB FJ VU NC PF WS TO KI TV NR FM MH PW GU MP AS CK NU TK WF PN |  |  | right; left: PG SB FJ WS TO KI TV NR CK NU TK PN | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
+| US Alaska | planned | US: US-AK |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  |  |
+| US Hawaii | planned | US: US-HI |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  | Hilo is the tropical-wet biome's test place |
 | Places with no towns to build | not-planned | AQ BV HM TF GS UM IO |  |  | right; left: IO | none | default (ne-us-small-town; sw-us-desert-town in the arid biome) | none |  | Antarctica, uninhabited islands, a military base |
 <!-- /coverage:locales -->
 

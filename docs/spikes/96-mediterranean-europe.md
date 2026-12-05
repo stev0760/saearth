@@ -87,6 +87,13 @@ California's watered lawns, sets only the open ground.
 - The remark in the list above, that the lawn-green ground is the biome's and not the
   preset's, is out of date from here on.
 
+## The countries added on 2026-12-05
+
+The owner had the tracker's proposed placements finished ("Finish the country
+placements in the tracker"), so the locale line now also names Andorra, San Marino,
+the Vatican, Gibraltar, Croatia, Montenegro and Albania (thirteen countries; the new
+ones unseen).
+
 ## The owner's word
 
 2026-12-04, shown four of the pictures (the old town from the air, one street before

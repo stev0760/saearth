@@ -1,20 +1,19 @@
 # Project status
 
-**Start here (2026-12-05).** Released: 0.8.3 (generator 31), tagged and published on
-GitHub as a pre-release on 2026-12-05, the newest download (before it 0.8.2,
-generator 30; the 0.8.0 draft was never published). In `main`, not released:
-generator 32 (the first "State on" note). The "State on" notes below are newest first.
+**Start here (2026-12-05).** Released: 0.8.4 (generator 32), tagged on 2026-12-05 and
+published on GitHub as a pre-release, the newest download (before it 0.8.3, generator
+31, the same day; the 0.8.0 draft was never published). The "State on" notes below are newest first.
 What is in work, in what order, and what is parked: `docs/PLAN.md`.
 To build from a fresh clone: `BUILDING.md`. How a release is made: `docs/release.md`.
 For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are: the
 tracker in `docs/research/biomes-and-locales.md`, written from
 `data/locales/coverage.txt`. What was run and seen: `docs/spikes/` (69 to 76 cover
 0.7.0; 77 0.7.2 to 0.7.6; 78 0.7.8; 79 0.7.9; 80 and 81 0.7.10; 82 to 86 0.8.0; 87 and
-88 0.8.1; 89 to 94 0.8.2; 95 to 97 0.8.3; 98 unreleased). Decisions up to 2026-11-28 are recorded below, oldest
+88 0.8.1; 89 to 94 0.8.2; 95 to 97 0.8.3; 98 0.8.4). Decisions up to 2026-11-28 are recorded below, oldest
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
 
-State on 2026-12-05, afternoon: unreleased, generator 32 (`docs/spikes/98`). After the
+State on 2026-12-05, afternoon: 0.8.4, generator 32 (`docs/spikes/98`). After the
 owner played Jinka on 0.8.3: the tropical-savanna biome (Aw, As) and the East Africa
 look (ET, KE, TZ, UG, RW, BI), seen in game on Jinka; and four rules for safe house
 garages on every map (one garage door per house, clear of the house's door, a built

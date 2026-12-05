@@ -3033,7 +3033,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "sa-earth-app"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "getrandom 0.3.4",
  "serde",

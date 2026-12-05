@@ -21,7 +21,8 @@ same loop of scripted work with some randomisation.
 Afternoon of 2026-12-05, after the owner played Jinka on 0.8.3 ("we may as well build
 that biome and locale now!"): the tropical-savanna biome (BL-11) and the East Africa
 locale (BL-10), and four safe-house garage rules for every map, built at generator 32
-and seen in game on Jinka (`docs/spikes/98`); not released, his to judge. Open from it:
+and seen in game on Jinka (`docs/spikes/98`); released as 0.8.4 on his word ("Yes push
+and tag the release as before"), the look his to judge. Open from it:
 a hut in the yard can still cost a house its garage (3 of 7 on Jinka; a fix was tried
 offline only). Nothing else is in work; usage was at its limit for the day.
 
@@ -2371,5 +2372,5 @@ Tool
 | Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
 | MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since; his assistant connection set to the 0.8.3 engine and answering (2026-12-05) |
 | App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
-| Releases | 0.8.3 (generator 31) published 2026-12-05 (pre-release, the newest download) |
+| Releases | 0.8.4 (generator 32) published 2026-12-05 (pre-release, the newest download) |
 | Saving, garages, SilentPatch | Proven in game |

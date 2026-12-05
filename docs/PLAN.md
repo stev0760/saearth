@@ -18,7 +18,14 @@ same loop of scripted work with some randomisation.
 
 ## Now
 
-In work on 2026-12-04, by the owner's word the same day ("tag 0.8.2 and release it same
+Nothing is in work at the end of 2026-12-05. Everything below is done and pushed;
+generator 31 is in `main` and not released. Next, as the owner left it: no new locale
+for now ("Usage is tight. Might be better saved for mcp retest later on"), so goal A
+(the MCP test with him, below) is the likely next thing; the next release (0.8.3:
+the left-hand fix, the highway-speed rule, the Mediterranean and southern African
+looks) is tagged when he says, with the pre-push check of item 1.
+
+The work of 2026-12-04 and 05, by the owner's word on 2026-12-04 ("tag 0.8.2 and release it same
 as the other ones, and then let's get to work on the lane fix. Then I think we go back
 to biomes and locales work"):
 
@@ -1462,8 +1469,9 @@ Seen on the way and not changed, for the owner:
   three clearances, cars dropped not moved, the open twin-deck slots, the rail kept
   at a drop, "the same kind" as the same service).
 
-## Decisions waiting on the owner (updated 2026-12-04)
+## Decisions waiting on the owner (updated 2026-12-05)
 
+- When to release generator 31 (in `main`, pushed) as the next version.
 - The 0.8.0 GitHub release is still a draft; 0.8.1 superseded it (publish or delete).
 - A rule that puts houses on residential land that has none mapped (found on
   Graaff-Reinet, `docs/spikes/97`: 1,585 buildings and hardly a house; its township is
@@ -2350,7 +2358,7 @@ Tool
 | Side jobs | Four proven in game on Lock Haven, off by default |
 | Missions | Generated chains (spikes 68, 73); a takeover, a defend and an errand passed in unattended runs (spikes 69, 73); the full-chain proof run parked |
 | Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
-| MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since |
+| MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since; his assistant connection set to the 0.8.2 engine and answering (2026-12-04) |
 | App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
-| Releases | 0.8.2 (generator 30) published 2026-12-04 (pre-release, the newest download) |
+| Releases | 0.8.2 (generator 30) published 2026-12-04 (pre-release, the newest download); main at generator 31, pushed, not released |
 | Saving, garages, SilentPatch | Proven in game |

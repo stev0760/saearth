@@ -1,9 +1,10 @@
 # Project status
 
-**Start here (2026-12-04).** Released: 0.8.2 (generator 30), tagged and published on
+**Start here (2026-12-05).** Released: 0.8.2 (generator 30), tagged and published on
 GitHub as a pre-release on 2026-12-04, the newest download (before it 0.8.1,
-generator 25; the 0.8.0 draft was never published). The "State on" notes below are
-newest first.
+generator 25; the 0.8.0 draft was never published). In `main`, pushed but not
+released: generator 31 (the first two "State on" notes below). The "State on" notes
+are newest first.
 What is in work, in what order, and what is parked: `docs/PLAN.md`.
 To build from a fresh clone: `BUILDING.md`. How a release is made: `docs/release.md`.
 For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are: the
@@ -13,6 +14,18 @@ tracker in `docs/research/biomes-and-locales.md`, written from
 88 0.8.1; 89 to 94 0.8.2; 95 to 97 unreleased). Decisions up to 2026-11-28 are recorded below, oldest
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
+
+State on 2026-12-05: unreleased, generator 31, everything pushed. Southern Africa's
+look was judged on a new test town, Makhanda (`docs/spikes/97`; Graaff-Reinet's map
+data has almost no houses), and the owner passed it and the Mediterranean one. Every
+country now sits in an agreed row of the tracker (the 88 placements and six rows of
+the gap check; `data/locales/coverage.txt`): 8 locale rows built, 24 planned, 65
+countries with a look of their own. Fourteen of those came with the placements and
+are unseen: the Falklands and St Helena (British Isles), Mongolia (post-Soviet),
+Andorra, San Marino, the Vatican, Gibraltar, Croatia, Montenegro and Albania
+(Mediterranean Europe), Lesotho, Eswatini, Malawi and Angola (southern Africa).
+Nothing is in work; no next locale for now (the owner: usage is tight; the MCP retest
+is the likely next thing); the next release is his call. `docs/PLAN.md`, "Now".
 
 State on 2026-12-04, night: unreleased, generator 31 (`docs/spikes/95`). A map set to
 drive on the left keeps its paths two-way and the plugin mirrors the game's lanes (the

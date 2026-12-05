@@ -903,13 +903,31 @@ class _Builder:
                     best[w] = nd
                     heapq.heappush(heap, (nd, w))
         cleared = 0
-        for idx in sorted(best):
+
+        def clear(idx: int) -> None:
+            nonlocal cleared
             n = self.nodes[idx]
-            if idx not in source_set and len(nbrs.get(idx, ())) > 2:
-                continue  # the other junction belongs to its own roads
             if n.vehicle and n.flags & fmt.FLAG_HIGHWAY:
                 n.flags = (n.flags & ~fmt.FLAG_HIGHWAY) | fmt.FLAG_NOT_HIGHWAY
                 cleared += 1
+
+        held: list[int] = []
+        for idx in sorted(best):
+            if idx not in source_set and len(nbrs.get(idx, ())) > 2:
+                held.append(idx)  # the other junction belongs to its own roads
+            else:
+                clear(idx)
+        # ... unless every road at it was slowed from elsewhere: one fast node among
+        # slow ones would only speed a car up for a link.
+        again = True
+        while again:
+            again = False
+            for idx in held:
+                if self.nodes[idx].flags & fmt.FLAG_HIGHWAY and not any(
+                    self.nodes[w].flags & fmt.FLAG_HIGHWAY for w, _ in nbrs.get(idx, ())
+                ):
+                    clear(idx)
+                    again = True
         self.r.notes.append(
             f"highway speed: {len(sources)} level junctions on roads with the highway bit; "
             f"the bit taken off {cleared} path nodes within {reach:g} m of them"

@@ -115,6 +115,37 @@ def test_the_reach_stops_at_the_next_junction_so_the_through_road_keeps_its_spee
     assert slip_inside and not any(got[k] for k in slip_inside)
 
 
+def test_a_fork_between_two_level_junctions_does_not_stay_fast_alone() -> None:
+    """A one-way road forks 40 m before each branch meets a street: the fork is no level
+    junction itself, but every node round it is slowed, so it is too."""
+    nodes = {
+        1: pn.GraphNode(-40.0, 0.0, 10.0),  # a street junction behind the fork as well
+        2: pn.GraphNode(0.0, 0.0, 10.0),  # the fork
+        3: pn.GraphNode(38.0, 12.0, 10.0),
+        4: pn.GraphNode(38.0, -12.0, 10.0),
+        5: pn.GraphNode(-40.0, 200.0, 10.0),
+        6: pn.GraphNode(38.0, 200.0, 10.0),
+        7: pn.GraphNode(38.0, -200.0, 10.0),
+        8: pn.GraphNode(-400.0, 0.0, 10.0),
+        9: pn.GraphNode(238.0, 12.0, 10.0),
+        10: pn.GraphNode(238.0, -12.0, 10.0),
+    }
+    edges = (
+        fast(8, 1, lanes_backward=0),
+        fast(1, 2, lanes_backward=0),
+        fast(2, 3, lanes_backward=0),
+        fast(2, 4, lanes_backward=0),
+        pn.VehicleEdge(1, 5),
+        pn.VehicleEdge(3, 6),
+        pn.VehicleEdge(4, 7),
+        pn.VehicleEdge(3, 9),
+        pn.VehicleEdge(4, 10),
+    )
+    got = bits(pn.compile_paths(pn.PathGraph(pn.RoadGraph(nodes, edges)), ON))
+    assert not got[(0.0, 0.0)]
+    assert got[(-400.0, 0.0)]
+
+
 def test_the_result_does_not_depend_on_the_order_of_the_edges() -> None:
     g = tee(pn.VehicleEdge(2, 4))
     back = pn.PathGraph(pn.RoadGraph(g.vehicle.nodes, tuple(reversed(g.vehicle.edges))))

@@ -3,10 +3,10 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
-## Unreleased
+## 0.8.3 (2026-12-05)
 
-Maps build differently (generator 31): build them again. Setup offers to update the
-runtime plugin: do that too, a map that drives on the left needs it.
+Maps build differently in this version (generator 31): build them again. Setup offers
+to update the runtime plugin: do that too, a map that drives on the left needs it.
 
 New:
 

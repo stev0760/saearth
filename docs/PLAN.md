@@ -18,12 +18,13 @@ same loop of scripted work with some randomisation.
 
 ## Now
 
-Nothing is in work at the end of 2026-12-05. Everything below is done and pushed;
-generator 31 is in `main` and not released. Next, as the owner left it: no new locale
-for now ("Usage is tight. Might be better saved for mcp retest later on"), so goal A
-(the MCP test with him, below) is the likely next thing; the next release (0.8.3:
-the left-hand fix, the highway-speed rule, the Mediterranean and southern African
-looks) is tagged when he says, with the pre-push check of item 1.
+Nothing is in work at the end of 2026-12-05. Everything below is done, pushed and
+released as 0.8.3 (generator 31: the left-hand fix, the highway-speed rule, the
+Mediterranean and southern African looks; owner, 2026-12-05: "Push and then release
+this exe same as the others"; version set and tagged `v0.8.3` that day, published as
+a pre-release once the workflow had built it, the way 0.8.2 was). Next, as the owner
+left it: no new locale for now ("Usage is tight. Might be better saved for mcp retest
+later on"), so goal A (the MCP test with him, below) is the likely next thing.
 
 The work of 2026-12-04 and 05, by the owner's word on 2026-12-04 ("tag 0.8.2 and release it same
 as the other ones, and then let's get to work on the lane fix. Then I think we go back
@@ -38,7 +39,7 @@ to biomes and locales work"):
    secrets, no mail address, commits under the owner's no-reply address, no private
    place name (searched with line breaks allowed inside a name). The two pre-scrub
    bundles in `local/` are never pushed.
-2. The lane fix: built, generator 31, not released (`docs/spikes/95`). The remaining
+2. The lane fix: built, generator 31, released in 0.8.3 (`docs/spikes/95`). The remaining
    tests were run on 2026-12-04; the owner then made both calls the same day: the
    plugin's lane mirror is the left-hand route for every map ("Yes. We got it
    working. And this is cleaner than the old way"), and no highway speed at level
@@ -1471,7 +1472,6 @@ Seen on the way and not changed, for the owner:
 
 ## Decisions waiting on the owner (updated 2026-12-05)
 
-- When to release generator 31 (in `main`, pushed) as the next version.
 - The 0.8.0 GitHub release is still a draft; 0.8.1 superseded it (publish or delete).
 - A rule that puts houses on residential land that has none mapped (found on
   Graaff-Reinet, `docs/spikes/97`: 1,585 buildings and hardly a house; its township is
@@ -2360,5 +2360,5 @@ Tool
 | Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
 | MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since; his assistant connection set to the 0.8.2 engine and answering (2026-12-04) |
 | App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
-| Releases | 0.8.2 (generator 30) published 2026-12-04 (pre-release, the newest download); main at generator 31, pushed, not released |
+| Releases | 0.8.3 (generator 31) tagged 2026-12-05; 0.8.2 published 2026-12-04 (pre-release) |
 | Saving, garages, SilentPatch | Proven in game |

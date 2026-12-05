@@ -22,7 +22,9 @@ Afternoon of 2026-12-05, after the owner played Jinka on 0.8.3 ("we may as well 
 that biome and locale now!"): the tropical-savanna biome (BL-11) and the East Africa
 locale (BL-10), and four safe-house garage rules for every map, built at generator 32
 and seen in game on Jinka (`docs/spikes/98`); released as 0.8.4 on his word ("Yes push
-and tag the release as before"), the look his to judge. Open from it:
+and tag the release as before"; published as a pre-release that day, the zip's engine
+started first: version 0.8.4, an assistant's handshake answered), the look his to
+judge. Open from it:
 a hut in the yard can still cost a house its garage (3 of 7 on Jinka; a fix was tried
 offline only). Nothing else is in work; usage was at its limit for the day.
 
@@ -121,7 +123,7 @@ in 0.7.9 and replayed over stdio on a copy of his map; not used by him since. Sp
 has no results from him yet. On 2026-12-04 his own assistant connection (the
 `sandbox-earth` server in his Claude Code user settings, made from the app's Assistant
 screen) was found pointing at a 0.7.8 application folder that no longer exists, so it
-could not start; it now points at the unpacked 0.8.3 application folder (set again on
+could not start; it now points at the unpacked 0.8.4 application folder (set again on
 2026-12-05 after that release) and answers a handshake (98 tools, `list_maps`). A new application folder is a new path, so the
 connection has to be set again from the Assistant screen after each update. He will
 test it from a fresh assistant session in a folder of its own ("to really stress test
@@ -2370,7 +2372,7 @@ Tool
 | Side jobs | Four proven in game on Lock Haven, off by default |
 | Missions | Generated chains (spikes 68, 73); a takeover, a defend and an errand passed in unattended runs (spikes 69, 73); the full-chain proof run parked |
 | Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
-| MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since; his assistant connection set to the 0.8.3 engine and answering (2026-12-05) |
+| MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since; his assistant connection set to the 0.8.4 engine and answering (2026-12-05) |
 | App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
 | Releases | 0.8.4 (generator 32) published 2026-12-05 (pre-release, the newest download) |
 | Saving, garages, SilentPatch | Proven in game |

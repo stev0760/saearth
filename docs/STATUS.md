@@ -1,8 +1,8 @@
 # Project status
 
-**Start here (2026-12-05).** Released: 0.8.3 (generator 31), tagged on 2026-12-05
-(before it 0.8.2, generator 30, published as a pre-release on 2026-12-04; the 0.8.0
-draft was never published). The "State on" notes below are newest first.
+**Start here (2026-12-05).** Released: 0.8.3 (generator 31), tagged and published on
+GitHub as a pre-release on 2026-12-05, the newest download (before it 0.8.2,
+generator 30; the 0.8.0 draft was never published). The "State on" notes below are newest first.
 What is in work, in what order, and what is parked: `docs/PLAN.md`.
 To build from a fresh clone: `BUILDING.md`. How a release is made: `docs/release.md`.
 For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are: the

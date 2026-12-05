@@ -21,8 +21,11 @@ same loop of scripted work with some randomisation.
 Nothing is in work at the end of 2026-12-05. Everything below is done, pushed and
 released as 0.8.3 (generator 31: the left-hand fix, the highway-speed rule, the
 Mediterranean and southern African looks; owner, 2026-12-05: "Push and then release
-this exe same as the others"; version set and tagged `v0.8.3` that day, published as
-a pre-release once the workflow had built it, the way 0.8.2 was). Next, as the owner
+this exe same as the others"; tagged `v0.8.3` and published as a pre-release that
+day, the newest download; the zip the workflow built was downloaded first: its
+engine reports 0.8.3 and answers an assistant's handshake, 98 tools; the zip itself
+was not started in game, generator 31 and its plugin source were, spikes 95 to 97).
+Next, as the owner
 left it: no new locale for now ("Usage is tight. Might be better saved for mcp retest
 later on"), so goal A (the MCP test with him, below) is the likely next thing.
 
@@ -110,8 +113,8 @@ in 0.7.9 and replayed over stdio on a copy of his map; not used by him since. Sp
 has no results from him yet. On 2026-12-04 his own assistant connection (the
 `sandbox-earth` server in his Claude Code user settings, made from the app's Assistant
 screen) was found pointing at a 0.7.8 application folder that no longer exists, so it
-could not start; it now points at the unpacked 0.8.2 application folder and answers a
-handshake (98 tools, `list_maps`). A new application folder is a new path, so the
+could not start; it now points at the unpacked 0.8.3 application folder (set again on
+2026-12-05 after that release) and answers a handshake (98 tools, `list_maps`). A new application folder is a new path, so the
 connection has to be set again from the Assistant screen after each update. He will
 test it from a fresh assistant session in a folder of its own ("to really stress test
 it properly at some point").
@@ -2358,7 +2361,7 @@ Tool
 | Side jobs | Four proven in game on Lock Haven, off by default |
 | Missions | Generated chains (spikes 68, 73); a takeover, a defend and an errand passed in unattended runs (spikes 69, 73); the full-chain proof run parked |
 | Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
-| MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since; his assistant connection set to the 0.8.2 engine and answering (2026-12-04) |
+| MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since; his assistant connection set to the 0.8.3 engine and answering (2026-12-05) |
 | App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
-| Releases | 0.8.3 (generator 31) tagged 2026-12-05; 0.8.2 published 2026-12-04 (pre-release) |
+| Releases | 0.8.3 (generator 31) published 2026-12-05 (pre-release, the newest download) |
 | Saving, garages, SilentPatch | Proven in game |

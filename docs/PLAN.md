@@ -43,9 +43,9 @@ to biomes and locales work"):
    the list of open rows: "Agreed with the first pick!"; the pick offered was
    Mediterranean Europe first, then Southern Africa on Graaff-Reinet). First version
    built and seen in game on Nafplio (BL-15, `docs/spikes/96`): the preset
-   `med-europe-town` and the locale `mediterranean-europe`. His to judge from the
-   pictures (`local/shots/med-nafplio-3/`) or in his own game. Next in that order:
-   Southern Africa on Graaff-Reinet, not started.
+   `med-europe-town` and the locale `mediterranean-europe`; the owner on its
+   pictures: "Wow! Very good appearance. Instantly recognizable". Next in that
+   order: Southern Africa on Graaff-Reinet, not started.
 
 Planned, not started: BL-9f, the 2 + 2 lanes test.
 
@@ -816,7 +816,8 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       and at street level. Open: no balconies, awnings or domes; the white island
       town is not told apart; Greek building names are not read (the name rule keeps
       Latin letters only); seen on one town; the proposed countries (AD, SM, VA, GI,
-      HR, ME, AL) wait for his word; he has not judged the look yet.
+      HR, ME, AL) wait for his word. The owner on the pictures, 2026-12-04: "Wow!
+      Very good appearance. Instantly recognizable".
 - [ ] BL-19 road-marking colors per locale (2026-12-02, from the locale list in the
       research): a locale line names its style, `markings=us|white` (`roadlook.MARKINGS`):
       `us` (yellow centre lines, the Americas; the default, so every other map is

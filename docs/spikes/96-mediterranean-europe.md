@@ -65,4 +65,8 @@ installed in the test copy and run muted and unattended. Game state 9, no fault.
 - **Seen on one town.** Spain, Portugal, Italy, Malta and Cyprus take the same preset
   unseen; Malta and Cyprus drive on the left. The arid interior of Spain and the green
   north of Italy take it too.
-- **Not judged by the owner yet.**
+
+## The owner's word
+
+2026-12-04, shown four of the pictures (the old town from the air, one street before
+and after, the newer quarter): "Wow! Very good appearance. Instantly recognizable".

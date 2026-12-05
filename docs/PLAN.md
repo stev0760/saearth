@@ -18,7 +18,14 @@ same loop of scripted work with some randomisation.
 
 ## Now
 
-Nothing is in work at the end of 2026-12-05. Everything below is done, pushed and
+Afternoon of 2026-12-05, after the owner played Jinka on 0.8.3 ("we may as well build
+that biome and locale now!"): the tropical-savanna biome (BL-11) and the East Africa
+locale (BL-10), and four safe-house garage rules for every map, built at generator 32
+and seen in game on Jinka (`docs/spikes/98`); not released, his to judge. Open from it:
+a hut in the yard can still cost a house its garage (3 of 7 on Jinka; a fix was tried
+offline only). Nothing else is in work; usage was at its limit for the day.
+
+Earlier on 2026-12-05: nothing was in work at the end of the morning. Everything below is done, pushed and
 released as 0.8.3 (generator 31: the left-hand fix, the highway-speed rule, the
 Mediterranean and southern African looks; owner, 2026-12-05: "Push and then release
 this exe same as the others"; tagged `v0.8.3` and published as a pre-release that
@@ -784,7 +791,8 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - Owner's call (BL-9c): joining plain pass-through nodes for every map (right-hand Cork's
   busiest path file 668 to 488 navi nodes); changes every map's paths, so it needs a
   right-hand test in game and a generator step.
-- [ ] BL-10 East African preset with its own small-building floors (Jinka)
+- [x] BL-10 East African preset with its own small-building floors (Jinka): built
+      2026-12-05 (`east-africa-town`, locale `east-africa`; `docs/spikes/98`)
 - [ ] BL-11 new biomes, one at a time. Boreal first (2026-12-02, `docs/spikes/83`):
       table and looks built on Kiruna; the first in-game look found three blend
       textures tiling as stripes, swapped for whole-tile ones; seen again in game

@@ -124,12 +124,12 @@ How it works (since 2026-12-04):
 
 <!-- coverage:summary (written from data/locales/coverage.txt) -->
 - Countries and territories: 250 (the ISO 3166-1 codes and Kosovo).
-- With a locale of their own: 65.
-- In an agreed row, but on the default look today: 178.
+- With a locale of their own: 71.
+- In an agreed row, but on the default look today: 172.
 - Placed by the gap check of 2026-12-04, for the owner to agree: 0.
 - Not planned (no towns): 7.
-- Locale rows: 8 built, 24 planned, 0 proposed, 1 not planned.
-- Biomes: 4 built of 8 with towns (2 planned, 2 later); 23 of 31 climate classes have a biome of their own, the other 8 take temperate.
+- Locale rows: 9 built, 23 planned, 0 proposed, 1 not planned.
+- Biomes: 5 built of 8 with towns (1 planned, 2 later); 25 of 31 climate classes have a biome of their own, the other 6 take temperate.
 <!-- /coverage:summary -->
 
 ### Biomes
@@ -142,7 +142,7 @@ How it works (since 2026-12-04):
 | boreal | built | Dfc, Dfd, Dwc, Dwd, Dsc, Dsd | its own | Kiruna, Murmansk | `83-boreal-biome.md` |  |
 | mediterranean | built | Csa, Csb, Csc | its own | San Luis Obispo | `91-mediterranean-and-west-coast.md` | a place whose open land is 58 % trees or more keeps temperate |
 | tropical-wet | planned | Af, Am | temperate | Hilo, Hoi An |  | rainforest and monsoon: palms, red earth |
-| tropical-savanna | planned | Aw, As | temperate | Jinka |  |  |
+| tropical-savanna | built | Aw, As | its own | Jinka | `98-east-africa-and-savanna.md` |  |
 | subtropical | later | Cfa, Cwa | temperate | Beaufort, Yangshuo |  | humid subtropical: most of Japan, southern China, the US south-east, south Brazil |
 | tundra | later | ET | temperate | Longyearbyen |  | needs the snow study first (BL-18) |
 | ice-cap | not-planned | EF | temperate | none |  | no towns |
@@ -176,6 +176,7 @@ line names take the north-eastern US look today.
 | Post-Soviet | built | RU UA BY GE AM AZ KZ KG TJ TM UZ MN |  |  | right | Cyrillic (bundled); Georgian romanized; Armenian to check | its own | Murmansk | `89-nordic-and-post-soviet.md` | with Mongolia: Soviet-era blocks round gers (agreed 2026-12-05) |
 | Mediterranean Europe | built | ES PT IT GR MT CY AD SM VA GI HR ME AL |  |  | right; left: MT CY | Latin, Greek (bundled) | its own | Nafplio | `96-mediterranean-europe.md` | with Croatia, Montenegro and Albania (the plan's 'Balkan coast') and the four small states (agreed 2026-12-05) |
 | Southern Africa | built | ZA ZW ZM MZ BW NA LS SZ MW AO |  |  | right; left: ZA ZW ZM MZ BW NA LS SZ MW | Latin | its own | Makhanda, Graaff-Reinet | `97-southern-africa.md` | seen on Makhanda; Graaff-Reinet has too few mapped houses to show it |
+| East Africa | built | ET KE TZ UG RW BI |  |  | right; left: KE TZ UG | Latin; Ethiopic has no font | its own | Jinka | `98-east-africa-and-savanna.md` | the plan says 'and neighbors' without naming them |
 | US South and Gulf coast | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Beaufort |  |  |
 | US Midwest and Great Plains | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Dodge City |  |  |
 | US Mountain West | planned | US: US-CO, US-UT, US-ID, US-MT, US-WY |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Durango |  |  |
@@ -191,7 +192,6 @@ line names take the north-eastern US look today.
 | North Africa | planned | MA DZ TN LY EG EH |  |  | right | Arabic (bundled), Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Chefchaouen |  |  |
 | Arabian Peninsula and the Levant | planned | SA AE QA BH KW OM YE JO SY LB IL IQ PS |  |  | right | Arabic, Hebrew (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Nizwa |  |  |
 | Turkey and Iran | planned | TR IR AF |  |  | right | Latin (Turkish), Arabic script (Persian, bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Mardin |  |  |
-| East Africa | planned | ET KE TZ UG RW BI |  |  | right; left: KE TZ UG | Latin; Ethiopic has no font | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Jinka |  | the plan says 'and neighbors' without naming them |
 | West and central Africa | planned | NG GH SN CM CG CD BJ TG CI LR SL GN GW GM CV GA GQ CF ST |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Saint-Louis |  | the plan says 'and neighbors' without naming them |
 | Australia and New Zealand | planned | AU NZ NF CX CC |  |  | left | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Broken Hill |  | the plan's row also named the Pacific islands, which have a row of their own |
 | South-eastern Europe | planned | RO BG MD RS BA MK XK |  |  | right | Latin, Cyrillic (bundled) | default (ne-us-small-town; sw-us-desert-town in the arid biome) | to-pick |  | Orthodox churches, socialist-era blocks, red-tile village houses; Moldova was left on the default look on 2026-12-03 |

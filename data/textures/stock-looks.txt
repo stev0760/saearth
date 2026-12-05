@@ -43,6 +43,10 @@ desert_scrub    texture=des_scrub1        txd=des_n            metres=10.42
 desert_dirt     texture=des_dirt1         txd=des_n            metres=8.33
 desert_hardpan  texture=des_dirt2         txd=des_n            metres=8.33
 desert_grass    texture=grassdeadbrn256   txd=des_s            metres=8.33
+# The savanna (tropical-savanna biome; docs/spikes/98): the stock long grass tinted to the
+# yellow-green of tall seasonal grass, and the stock desert dirt tinted to red earth.
+savanna_grass   texture=sw_grass01        txd=ce_ground07      metres=6.25   tint=150,146,84
+savanna_earth   texture=des_dirt1         txd=des_n            metres=8.33   tint=172,110,78
 desert_rock     texture=des_rocky1        txd=des_n            metres=12.5
 # boreal biome (BL-11, docs/spikes/83): muted short grass, grey rock, grey gravel, dark
 # wet grass and peat, from the stock countryside sets (contact sheet). Whole-tile
@@ -228,6 +232,8 @@ roof_metal_dark    texture=sw_corrugtile       txd=des_byoffice       metres=3.0
 roof_metal_red     texture=sw_corrugtile       txd=des_byoffice       metres=3.0  tint=128,48,40
 # Green-painted corrugated iron (southern-africa-town).
 roof_metal_green   texture=sw_corrugtile       txd=des_byoffice       metres=3.0  tint=70,100,78
+# Rusted corrugated iron (east-africa-town).
+roof_metal_rust    texture=sw_corrugtile       txd=des_byoffice       metres=3.0  tint=150,96,70
 
 # --- trees of forest stands (saearth.generate.treekit) ------------------------------
 # Branch cards, leaf masses and bark of the stock trees (names only; read from the

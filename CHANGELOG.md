@@ -7,12 +7,25 @@ built: a map built by an older version shows as out of date and can be built aga
 
 Maps build differently (generator 32): build them again.
 
+New:
+
+- Places with a tropical climate that has a dry season (much of East Africa, India
+  and Southeast Asia, northern Australia, the savannas of South America) get a savanna
+  look: tall yellow-green grass, red earth, bush and open woods, palms and bushy
+  trees in the streets, and red earth instead of lawns between the houses.
+- Towns in Ethiopia, Kenya, Tanzania, Uganda, Rwanda and Burundi get an East African
+  look: small one-storey houses under silver and rusted iron roofs with earth, painted
+  and brick walls, tin kiosks, low painted shop rows, and white road markings.
+
 Fixes:
 
 - A safe house no longer shows two garages side by side. Where a house's own garage
   stood next to another small outbuilding that the tool had guessed to be a garage,
   both were drawn with garage doors and only one could be used. The other one is now
   drawn as a shed.
+- A safe house's garage keeps clear of the house's own door and steps. Where a small
+  outbuilding stands beside the house, a garage built for the house takes that
+  outbuilding's place instead of being added next to it.
 
 ## 0.8.3 (2026-12-05)
 

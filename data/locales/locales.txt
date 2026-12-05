@@ -65,6 +65,11 @@ locale mediterranean-europe countries=ES,PT,IT,GR,MT,CY,AD,SM,VA,GI,HR,ME,AL pre
 # same preset in every biome, the arid Karoo and Namibia too.
 # With Lesotho, Eswatini, Malawi and Angola (owner, 2026-12-05).
 locale southern-africa countries=ZA,ZW,ZM,MZ,BW,NA,LS,SZ,MW,AO preset=southern-africa-town markings=white
+# East Africa (BL-10, first test town Jinka): Ethiopia, Kenya, Tanzania, Uganda, Rwanda
+# and Burundi. White markings (own reading of the practice there: white centre lines,
+# yellow edge lines in Kenya; not checked against each country's manual). The same
+# preset in every biome.
+locale east-africa countries=ET,KE,TZ,UG,RW,BI preset=east-africa-town markings=white
 locale default countries=default preset=ne-us-small-town arid=sw-us-desert-town
 
 traffic left countries=GB,IE,IM,GG,JE,MT,CY,IN,PK,BD,LK,NP,BT,MV,JP,TH,MY,SG,BN,ID,TL,HK,MO,KE,UG,TZ,ZA,ZW,ZM,MW,MZ,BW,NA,LS,SZ,MU,SC,SH,IO,AU,NZ,PG,SB,FJ,TO,WS,KI,TV,NR,CK,NU,TK,PN,NF,CX,CC,JM,TT,BB,BS,BM,GD,LC,VC,KN,AG,DM,MS,AI,VG,VI,KY,TC,GY,SR,FK

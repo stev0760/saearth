@@ -1013,15 +1013,25 @@ def _world(
             if spare:
                 roofed = housesglue.with_spare_garages(roofed, spare)
                 built = housesglue.with_spare_garages(built, spare)
+                if facade_plan is not None:
+                    housesglue.without_garage_fronts(facade_plan.styles, spare)
                 log.note(
                     f"safe houses: {len(spare)} guessed garages beside a house that has its "
                     "own garage drawn as sheds"
                 )
             built.extend(housesglue.built_buildings(house_pre))
             garage_pre = {**garage_pre, **house_pre}
-            bm_kwargs["replaced"] = frozenset(bm_kwargs["replaced"]) | {
-                str(f.footprint) for f in garage_pre.values()
-            }
+            # A garage built in the place of a house's small outbuilding: the
+            # outbuilding is not drawn and no longer stands in the building list.
+            gone = housesglue.replaced_outbuildings(house_pre)
+            if gone:
+                built = [b for b in built if b.id not in gone]
+                log.note(f"safe houses: {len(gone)} garages built in the place of an outbuilding")
+            bm_kwargs["replaced"] = (
+                frozenset(bm_kwargs["replaced"])
+                | {str(f.footprint) for f in garage_pre.values()}
+                | gone
+            )
         b_origin = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
         if pier_plan is not None and pier_plan.rects:
             pier_floors = gpiers.building_floors(pier_plan, {b.id: b.centroid for b in roofed})

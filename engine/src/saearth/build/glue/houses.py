@@ -160,8 +160,14 @@ def spare_garages(supports: Mapping[str, Any], built) -> frozenset[str]:  # type
         near = [
             b for b in built if abs(b.centroid[0] - hx) < 90.0 and abs(b.centroid[1] - hy) < 90.0
         ]
-        out.update(spare_of(house, f.footprint, near))
+        out.update(s for s in spare_of(house, f.footprint, near) if s != f.replaces)
     return frozenset(out)
+
+
+def replaced_outbuildings(supports: Mapping[str, Any]) -> frozenset[str]:
+    """Ids of the outbuildings that garages built for houses stand in the place of
+    (``GarageSupport.replaces``): they are not drawn."""
+    return frozenset(str(f.replaces) for f in supports.values() if getattr(f, "replaces", None))
 
 
 def with_spare_garages(buildings, spare: frozenset[str]) -> list[Any]:  # type: ignore[no-untyped-def]
@@ -169,6 +175,22 @@ def with_spare_garages(buildings, spare: frozenset[str]) -> list[Any]:  # type: 
     from saearth.generate.house_garages import as_spare
 
     return [as_spare(b) if b.id in spare else b for b in buildings]
+
+
+def without_garage_fronts(styles, spare: frozenset[str]) -> int:  # type: ignore[no-untyped-def]
+    """Take the garage doors off the spare garages' walls: their styles (``styles``:
+    building id -> ``BuildingStyle``, changed in place) lose their front. The styles are
+    chosen before the safe houses' garages are, so retyping the building alone would
+    leave the doors drawn. Returns how many styles changed."""
+    from dataclasses import replace
+
+    changed = 0
+    for bid in sorted(spare):
+        style = styles.get(bid)
+        if style is not None and style.front_kind != "none":
+            styles[bid] = replace(style, front_kind="none", porch=False, stoop=False)
+            changed += 1
+    return changed
 
 
 def built_buildings(supports: Mapping[str, Any]) -> list[Any]:
@@ -331,7 +353,12 @@ def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) 
     the user asked for the open pad, which the house planner makes; a user's
     ``garage_choice`` narrows it. A hotel gets none of them: its suite has no garage,
     so no footprint beside it is turned into one."""
-    from saearth.generate.house_garages import built_garage, find_garage
+    from saearth.generate.house_garages import (
+        DOOR_BLOCKED,
+        built_garage,
+        find_garage,
+        own_outbuildings,
+    )
     from saearth.generate.poi_doors import building_at, buildings_index
     from saearth.generate.restarts import DoorFinder
     from saearth.generate.safe_houses import house_id
@@ -370,6 +397,8 @@ def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) 
         if house is None or house.id in out:
             continue
         fact = None
+        # A garage keeps clear of the way from the house's door to its road.
+        door_xy = (float(door.door.x), float(door.door.y))
         if choice != "built":
             fact = find_garage(
                 house,
@@ -379,7 +408,11 @@ def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) 
                 road_near=finder.streets.nearest,
                 building_at=at,
                 taken=frozenset(taken),
+                door=door_xy,
             )
+        # A mapped garage or outbuilding beside the door is the last choice, not none:
+        # tried again without the door rule when no garage can be built clear of it.
+        crowding = fact is not None and not fact.supported and fact.reason == DOOR_BLOCKED
         if (fact is None or not fact.supported) and choice != "mapped":
             hx, hy = house.centroid
             near = [
@@ -395,10 +428,25 @@ def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) 
                 road_near=finder.streets.nearest,
                 building_at=at_or_made,
                 ground=ground,
+                door=door_xy,
+                # A small outbuilding beside the house is where its garage goes.
+                replaceable=[b for b in own_outbuildings(house, near) if b.id not in taken],
             )
             if built_fact.supported and garage is not None:
                 fact = replace(built_fact, footprint=garage.id)
                 made.append(garage)
+                if built_fact.replaces is not None:
+                    taken.add(built_fact.replaces)
+        if crowding and (fact is None or not fact.supported):
+            fact = find_garage(
+                house,
+                built,
+                width=rules.garage_width,
+                depth=rules.garage_depth,
+                road_near=finder.streets.nearest,
+                building_at=at,
+                taken=frozenset(taken),
+            )
         if fact is not None and fact.supported and fact.footprint is not None:
             out[house.id] = fact
             taken.add(fact.footprint)

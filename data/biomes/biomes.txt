@@ -175,3 +175,33 @@ bound mediterranean orchard fence=0.5 fence_look=rails height=1.2
 trees mediterranean hedgerow kinds=oak:3,hazel:1 spacing=18 scale=0.5-1.0 jitter=0.8 offset=3
 trees mediterranean orchard  kinds=hazel:1 spacing=5 row=6 scale=0.3-0.4 inset=4
 fields mediterranean min=4000 max=160000 simplify=9 cut=4 clear=3 wood_clear=12 pasture_min=20000 pasture_clear=30 near=40 track_share=0.6 yards=8
+
+# --- tropical-savanna: the tropical climates with a dry season (Koeppen Aw, As) ------
+# Task BL-11, first tuned on Jinka, southern Ethiopia (Aw; docs/spikes/98). Tall
+# yellow-green grass on open ground and grassland, red earth where the land cover is
+# bare and round the buildings of a town (no lawns: yards and verges there are swept
+# earth), bush as the stock scrub look with the game's own bushes, open broadleaf
+# woods. Farmland: small plots of crops and red ploughed earth, grass pasture, green
+# gardens (the orchard use), few fences, trees along some field edges. Steep rock and
+# parks keep the stock looks. The grass and the earth are stock textures tinted
+# (data/textures/stock-looks.txt). GRASS_SHORT_DRY grows the stock dry-grass plants,
+# P_GRASS_DRY adds tall grass and rubble, DIRT grows nothing.
+biome tropical-savanna climates=Aw,As preset=east-africa-town tested=no
+ground tropical-savanna open  look=savanna_grass surface=GRASS_SHORT_DRY
+ground tropical-savanna lawn  look=savanna_earth surface=DIRT
+woods tropical-savanna mix=broadleaved
+cover tropical-savanna bare      looks=savanna_earth:DIRT:1
+cover tropical-savanna shrub     looks=scrub:P_BUSHY:2,savanna_grass:P_GRASS_DRY:1
+cover tropical-savanna grassland looks=savanna_grass:GRASS_SHORT_DRY:3,savanna_grass:P_GRASS_DRY:1
+cover tropical-savanna cropland  looks=field_rows:CORNFIELD:2,savanna_earth:DIRT:1
+field tropical-savanna crop    looks=field_rows:CORNFIELD:3,savanna_earth:DIRT:2,field_stubble:GRASS_SHORT_DRY:1
+field tropical-savanna pasture looks=savanna_grass:GRASS_SHORT_DRY:1
+field tropical-savanna meadow  looks=savanna_grass:GRASS_SHORT_DRY:1
+field tropical-savanna orchard looks=field_pasture:GRASS_LONG_LUSH:1
+bound tropical-savanna pasture fence=0.2 trees=0.2 fence_look=rails height=1.2
+bound tropical-savanna crop    hedge=0.1 trees=0.25
+bound tropical-savanna meadow  trees=0.2
+bound tropical-savanna orchard hedge=0.3 trees=0.3
+trees tropical-savanna hedgerow kinds=oak:3,hazel:2,elm:1 spacing=14 scale=0.5-1.0 jitter=0.8 offset=3
+trees tropical-savanna orchard  kinds=hazel:1 spacing=5 row=6 scale=0.3-0.4 inset=4
+fields tropical-savanna min=2500 max=90000 simplify=9 cut=4 clear=3 wood_clear=12 pasture_min=20000 pasture_clear=30 near=40 track_share=0.6 yards=8

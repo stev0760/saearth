@@ -59,7 +59,7 @@ def test_post_soviet_typing_makes_no_garage() -> None:
     folder = default_presets_dir()
     assert folder is not None
     for path in sorted(folder.glob("*.txt")):
-        if path.stem in ("post-soviet-town", "road-signs", "README"):
+        if path.stem in ("post-soviet-town", "east-africa-town", "road-signs", "README"):
             continue
         assert REST_KIND not in load_building_preset(path.stem).landuse, path.stem
     # Point blocks of 150 to 400 m2 are not wooden houses.

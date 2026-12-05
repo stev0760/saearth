@@ -218,8 +218,99 @@ def test_a_guessed_garage_beside_a_house_with_its_own_garage_is_a_shed() -> None
     pad = GarageSupport(True, None, None, kind="pad")
     assert glue.spare_garages({HOUSE.id: built}, everything) == frozenset({"gers:small"})
     assert glue.spare_garages({HOUSE.id: pad}, everything) == frozenset()
+    # Its wall style, chosen earlier in a build, loses the garage doors too.
+    from saearth.generate.building_style import BuildingStyle
+
+    door = BuildingStyle(
+        "garage", "siding", None, "roof_shingle_grey", 1.0, (0.0, -1.0), "garage", 4.0
+    )
+    styles = {"gers:small": door, "osm:way/2": door}
+    assert glue.without_garage_fronts(styles, frozenset({"gers:small", "gers:gone"})) == 1
+    assert styles["gers:small"].front_kind == "none" and styles["osm:way/2"].front_kind == "garage"
+    assert styles["gers:small"].facade == "siding"
     after = glue.with_spare_garages(everything, frozenset({"gers:small"}))
     assert [rule_class(b) for b in after if b.id == "gers:small"] == ["shed"]
     assert [b for b in after if b.id != "gers:small"] == [
         b for b in everything if b.id != "gers:small"
     ]
+
+
+def test_a_garage_keeps_clear_of_the_way_from_the_door_to_the_road() -> None:
+    """Owner, 2026-12-05: "the added garage is partially blocking the steps". An
+    outbuilding that stands beside the door walk is not the house's garage."""
+    from saearth.generate.house_garages import DOOR_BLOCKED, blocks_door
+
+    streets = StreetIndex(street())
+    # The outbuilding of the test above stands at x 6..12, y 12..20, beside the house
+    # (x -10..2). A door whose way to the street (along y = 0) passes 1.5 m from its
+    # wall is blocked by it; one 8 m away is not.
+    door = (4.5, 13.0)
+    walls = [(6.0, 12.0), (12.0, 12.0), (12.0, 20.0), (6.0, 20.0)]
+    assert blocks_door(walls, door, streets.nearest)
+    assert not blocks_door(walls, (-4.0, 15.0), streets.nearest)
+    assert not blocks_door(walls, None, streets.nearest)
+    shed = dataclasses.replace(
+        make("gers:5", 6, 12, 6.0, 8.0, "yes", "unknown"), inferred_class="garage", machine=True
+    )
+    buildings = [HOUSE, shed]
+    grid = buildings_index(buildings)
+
+    def at(x: float, y: float) -> str | None:
+        hit = building_at(x, y, buildings, grid, 0.0)
+        return None if hit is None else buildings[hit[0]].id
+
+    kw = dict(width=5.0, depth=6.5, road_near=streets.nearest, building_at=at)
+    assert find_garage(HOUSE, buildings, **kw).supported  # type: ignore[arg-type]
+    blocked = find_garage(HOUSE, buildings, door=door, **kw)  # type: ignore[arg-type]
+    assert not blocked.supported and blocked.reason == DOOR_BLOCKED
+
+
+def test_a_built_garage_takes_the_place_of_a_small_outbuilding_beside_the_house() -> None:
+    """Owner, 2026-12-05: the garage "would be much better just replacing that
+    outbuilding to the side"."""
+    from saearth.build.glue import houses as glue
+    from saearth.generate.house_garages import built_garage, own_outbuildings
+
+    small = dataclasses.replace(
+        make("gers:small", 12, 6, 4.0, 5.0, "yes", "unknown"), inferred_class="garage", machine=True
+    )
+    buildings = [HOUSE, small]
+    grid = buildings_index(buildings)
+    streets = StreetIndex(street())
+
+    def at(x: float, y: float) -> str | None:
+        hit = building_at(x, y, buildings, grid, 0.0)
+        return None if hit is None else buildings[hit[0]].id
+
+    assert [b.id for b in own_outbuildings(HOUSE, buildings)] == ["gers:small"]
+    kw = dict(width=5.0, depth=6.5, road_near=streets.nearest, building_at=at)
+    fact, garage = built_garage(HOUSE, buildings, replaceable=[small], door=(-4.0, 15.0), **kw)  # type: ignore[arg-type]
+    assert fact.supported and garage is not None, fact.reason
+    assert fact.kind == "built_beside" and fact.replaces == "gers:small"
+    # It stands where the outbuilding stood (its centre is inside the garage's walls).
+    assert point_in_ring(*small.centroid, np.array(fact.shell))
+    assert fact.driveway
+    assert glue.replaced_outbuildings({HOUSE.id: fact}) == frozenset({"gers:small"})
+    # Without an outbuilding the garage goes onto or beside the house, as before.
+    plain, _ = built_garage(HOUSE, [HOUSE], **kw)  # type: ignore[arg-type]
+    assert plain.supported and plain.replaces is None and plain.kind == "built_on"
+
+
+def test_a_small_building_beside_a_safe_house_is_its_outbuilding_whatever_it_was_typed() -> None:
+    """A preset for a town of small houses guesses no outbuildings (east-africa-town):
+    the safe houses there keep the garages the default typing would have given them."""
+    from saearth.generate.house_garages import house_outbuilding, own_outbuildings
+
+    def small(bid: str, x: float, y: float, w: float, h: float, cls: str = "house") -> Building:
+        return dataclasses.replace(
+            make(bid, x, y, w, h, "yes", "unknown"), inferred_class=cls, machine=True
+        )
+
+    beside = small("gers:5", 6, 12, 6.0, 8.0)  # 48 m2 beside the 120 m2 house
+    assert house_outbuilding(beside, HOUSE)
+    assert not house_outbuilding(small("gers:6", 6, 12, 9.0, 8.0), HOUSE)  # 72 m2: a house
+    assert not house_outbuilding(small("gers:7", 40, 12, 6.0, 8.0), HOUSE)  # 38 m away
+    assert not house_outbuilding(make("osm:way/3", 6, 12, 6.0, 8.0, "house", "house"), HOUSE)
+    fact = support([HOUSE, beside])
+    assert fact.supported and fact.kind == "outbuilding" and fact.footprint == "gers:5"
+    assert [b.id for b in own_outbuildings(HOUSE, [HOUSE, beside])] == ["gers:5"]

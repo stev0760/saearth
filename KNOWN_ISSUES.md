@@ -88,17 +88,18 @@ Please do not attach game files or a built map. They contain material from the g
   traffic mod that draws far-away car lights by its own rule (Project2DFX) would
   show them on the right.
 - **Regional looks are new and few.** Central Europe, the British Isles, the Nordic
-  countries, the former Soviet countries, Mediterranean Europe, southern Africa and the
-  US West Coast have their own building styles, and dry places get a desert town; other places look
+  countries, the former Soviet countries, Mediterranean Europe, southern Africa, East
+  Africa and the US West Coast have their own building styles, and dry places get a desert town; other places look
   like the north-eastern US. The Mediterranean look has no balconies or domes yet, and
   a white island town looks like the mainland. Cars, people and street furniture are the game's own American mix everywhere;
   road signs are a plain European set in those European regions and American
   elsewhere. A map made before 0.8 needs its map data downloaded again to get its
   country's look.
-- **Tropical, humid subtropical and tundra places get the temperate look:** the ground
-  and plants of the north-eastern US. There is no snow.
-- **The app marks the desert, boreal and Mediterranean biomes "not tested in game
-  yet".** Each has been seen in game.
+- **Rainforest, humid subtropical and tundra places get the temperate look:** the ground
+  and plants of the north-eastern US. There is no snow. (Tropical places with a dry
+  season have the savanna look.)
+- **The app marks the desert, boreal, Mediterranean and savanna biomes "not tested in
+  game yet".** Each has been seen in game.
 - **Flat cloud sheets can lie on high ground,** as on Mount Chiliad in the original
   game. Towns and most roads stay clear.
 - **Norway and Finland have white center lines** like the rest of the Nordic countries,

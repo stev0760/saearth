@@ -370,7 +370,16 @@ ARID = RegionStyle(
 )
 """A desert town: palms and small desert trees in streets and parks, desert bushes and
 cacti in parks (the ``arid`` tags of ``data/tags/seed.tags``; docs/spikes/65)."""
-REGIONS: Mapping[str, RegionStyle] = {"temperate": TEMPERATE, "arid": ARID}
+TROPICAL = RegionStyle(
+    "tropical", "arid", exclude_subtypes=("dead", "cactus"), styles=("country", "la", "vegas", "sf")
+)
+"""A town of the tropics: the palms, small bushy trees and bushes of the ``arid`` tags
+in streets and parks, without the cacti (the tropical-savanna biome; docs/spikes/98)."""
+REGIONS: Mapping[str, RegionStyle] = {
+    "temperate": TEMPERATE,
+    "arid": ARID,
+    "tropical-savanna": TROPICAL,
+}
 """Prop regions by biome name (``saearth.generate.biome``); others take ``TEMPERATE``."""
 
 

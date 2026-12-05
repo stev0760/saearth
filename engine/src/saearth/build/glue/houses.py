@@ -143,6 +143,34 @@ def preselect_garages(map_entry, built, road_graph, settings, ground=None) -> di
     )
 
 
+def spare_garages(supports: Mapping[str, Any], built) -> frozenset[str]:  # type: ignore[no-untyped-def]
+    """Ids of the guessed garages beside the safe houses that have a garage of their own
+    (``supports``: house building id -> ``GarageSupport``): they are drawn as sheds
+    (``house_garages.spare_garages``)."""
+    from saearth.generate.house_garages import REAL_KINDS
+    from saearth.generate.house_garages import spare_garages as spare_of
+
+    by_id = {b.id: b for b in built}
+    out: set[str] = set()
+    for hid, f in sorted(supports.items()):
+        house = by_id.get(hid)
+        if house is None or not f.supported or f.kind not in REAL_KINDS:
+            continue
+        hx, hy = house.centroid
+        near = [
+            b for b in built if abs(b.centroid[0] - hx) < 90.0 and abs(b.centroid[1] - hy) < 90.0
+        ]
+        out.update(spare_of(house, f.footprint, near))
+    return frozenset(out)
+
+
+def with_spare_garages(buildings, spare: frozenset[str]) -> list[Any]:  # type: ignore[no-untyped-def]
+    """``buildings`` with the spare garages drawn as sheds."""
+    from saearth.generate.house_garages import as_spare
+
+    return [as_spare(b) if b.id in spare else b for b in buildings]
+
+
 def built_buildings(supports: Mapping[str, Any]) -> list[Any]:
     """The garages built for houses (``built_on``, ``built_beside``) as buildings, so
     the later stages keep their ground free (they are drawn as drive-in garages)."""

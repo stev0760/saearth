@@ -3,6 +3,17 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+Maps build differently (generator 32): build them again.
+
+Fixes:
+
+- A safe house no longer shows two garages side by side. Where a house's own garage
+  stood next to another small outbuilding that the tool had guessed to be a garage,
+  both were drawn with garage doors and only one could be used. The other one is now
+  drawn as a shed.
+
 ## 0.8.3 (2026-12-05)
 
 Maps build differently in this version (generator 31): build them again. Setup offers

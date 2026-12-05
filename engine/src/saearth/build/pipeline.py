@@ -1007,6 +1007,16 @@ def _world(
             house_pre = housesglue.preselect_garages(
                 map_entry, roofed, road_graph, recipe.settings, ground=pre_ground
             )
+            # One garage door per safe house: a guessed garage beside a house that has
+            # its own is drawn as a shed.
+            spare = housesglue.spare_garages(house_pre, roofed)
+            if spare:
+                roofed = housesglue.with_spare_garages(roofed, spare)
+                built = housesglue.with_spare_garages(built, spare)
+                log.note(
+                    f"safe houses: {len(spare)} guessed garages beside a house that has its "
+                    "own garage drawn as sheds"
+                )
             built.extend(housesglue.built_buildings(house_pre))
             garage_pre = {**garage_pre, **house_pre}
             bm_kwargs["replaced"] = frozenset(bm_kwargs["replaced"]) | {

@@ -376,6 +376,55 @@ def _fit(
     return GarageSupport(True, g.id, None, box, inside, shell=shell)
 
 
+SPARE_CLASS = "shed"
+"""What a spare garage is drawn as (``spare_garages``): a small building with no door
+for a car."""
+SPARE_REASON = "outbuilding of a safe house that has its own garage"
+
+
+def spare_garages(
+    house: Building, garage_id: str | None, buildings: Sequence[Building]
+) -> list[str]:
+    """The outbuildings beside a safe house that the typing rules guessed to be garages
+    and that are not its garage (``garage_id``: the footprint the house drives into, a
+    mapped one or one built for it): their ids, sorted. A house has one garage door,
+    the one a car can use; a guessed garage beside it, too small for the stock box or
+    with no way in, is drawn as a shed instead (owner, 2026-12-05: the starter house
+    of a map got a garage built beside it "but there is already literally a smaller
+    garage outbuilding next to it"). A garage the map data itself tags stays one.
+
+    Belonging is as in ``find_garage``: the centre within ``REACH_M`` of the house's
+    and not nearer to the outline of another dwelling than to this house's."""
+    hx, hy = house.centroid
+    dwellings = [
+        o
+        for o in buildings
+        if o.id != house.id
+        and _dwelling(o)
+        and abs(o.centroid[0] - hx) < 2 * REACH_M
+        and abs(o.centroid[1] - hy) < 2 * REACH_M
+    ]
+    out: list[str] = []
+    for b in buildings:
+        if b.id in (house.id, garage_id) or is_mapped_garage(b):
+            continue
+        if b.inferred_class != "garage":
+            continue
+        gx, gy = b.centroid
+        if math.hypot(gx - hx, gy - hy) > REACH_M:
+            continue
+        mine = outline_distance(house, gx, gy)
+        if any(outline_distance(o, gx, gy) < mine for o in dwellings):
+            continue
+        out.append(b.id)
+    return sorted(out)
+
+
+def as_spare(b: Building) -> Building:
+    """``b`` drawn as a shed (``spare_garages``)."""
+    return replace(b, inferred_class=SPARE_CLASS, class_reason=SPARE_REASON)
+
+
 # --------------------------------------------------------------------------------------
 # A garage built for a detached house that has none (docs/spikes/74)
 # --------------------------------------------------------------------------------------

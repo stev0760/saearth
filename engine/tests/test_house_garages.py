@@ -186,3 +186,40 @@ def test_row_houses_and_a_crowded_lot_get_no_built_garage() -> None:
     ]
     fact, _ = _built_for(house, crowded)
     assert not fact.supported and "free ground" in (fact.reason or "")
+
+
+def test_a_guessed_garage_beside_a_house_with_its_own_garage_is_a_shed() -> None:
+    """One garage door per safe house, the one a car can use (owner, 2026-12-05: a
+    garage was built beside a starter house that already had a small outbuilding drawn
+    as a garage)."""
+    from saearth.build.glue import houses as glue
+    from saearth.generate.buildings import rule_class
+    from saearth.generate.house_garages import GarageSupport, as_spare, spare_garages
+
+    def guess(bid: str, x: float, y: float, w: float, h: float) -> Building:
+        return dataclasses.replace(
+            make(bid, x, y, w, h, "yes", "unknown"), inferred_class="garage", machine=True
+        )
+
+    small = guess("gers:small", 4, 16, 4.0, 5.0)  # 20 m2: too small for the stock box
+    mapped = make("osm:way/2", -30, 12, 6.0, 8.0, "garage", "garage")  # tagged: stays
+    far = guess("gers:far", 60, 16, 4.0, 5.0)  # out of reach
+    neighbour = make("osm:way/9", 30, 15, 12, 10, "house", "house")
+    theirs = guess("gers:theirs", 24, 16, 4.0, 5.0)  # nearer the house next door
+    everything = [HOUSE, small, mapped, far, neighbour, theirs]
+    assert spare_garages(HOUSE, "built:1", everything) == ["gers:small"]
+    # The house's real garage is never spare, a guessed one included.
+    assert spare_garages(HOUSE, "gers:small", everything) == []
+    shed = as_spare(small)
+    assert rule_class(small) == "garage" and rule_class(shed) == "shed"
+    assert shed.class_reason == "outbuilding of a safe house that has its own garage"
+    # The build: only houses with a real garage count; the list comes back retyped.
+    built = GarageSupport(True, "built:1", None, kind="built_beside")
+    pad = GarageSupport(True, None, None, kind="pad")
+    assert glue.spare_garages({HOUSE.id: built}, everything) == frozenset({"gers:small"})
+    assert glue.spare_garages({HOUSE.id: pad}, everything) == frozenset()
+    after = glue.with_spare_garages(everything, frozenset({"gers:small"}))
+    assert [rule_class(b) for b in after if b.id == "gers:small"] == ["shed"]
+    assert [b for b in after if b.id != "gers:small"] == [
+        b for b in everything if b.id != "gers:small"
+    ]

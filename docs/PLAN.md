@@ -23,7 +23,8 @@ building that can be added to the procedural generation ... But procedural first
 know what the baseline is"; "bring it back to an America focus now (and generic)").
 Built at generator 33, seen in game on Lock Haven and Rural Test in the test copy
 (`docs/spikes/99`), released as 0.8.5 on his word ("Commit and release this. It looks
-good."): the classes `bigbox` and `plaza` by a rule in the four US
+good."; published as a pre-release that day, the zip's engine started first: version
+0.8.5, an assistant's handshake answered, 98 tools): the classes `bigbox` and `plaza` by a rule in the four US
 presets, fronts on the car park, block walls, sliding doors under raised entrance
 sections, plaza units under a covered walk, stores standing on the car park's level,
 their name on the entrance section. Also from his notes that day: a Pay 'n' Spray in a
@@ -142,7 +143,9 @@ has no results from him yet. On 2026-12-04 his own assistant connection (the
 `sandbox-earth` server in his Claude Code user settings, made from the app's Assistant
 screen) was found pointing at a 0.7.8 application folder that no longer exists, so it
 could not start; it now points at the unpacked 0.8.4 application folder (set again on
-2026-12-05 after that release) and answers a handshake (98 tools, `list_maps`). A new application folder is a new path, so the
+2026-12-05 after that release) and answers a handshake (98 tools, `list_maps`). Not yet
+set to 0.8.5 (2026-12-06): until it is, his assistant builds with generator 32, without
+the shopping centres. A new application folder is a new path, so the
 connection has to be set again from the Assistant screen after each update. He will
 test it from a fresh assistant session in a folder of its own ("to really stress test
 it properly at some point").

@@ -306,6 +306,30 @@ def _tag_names(tags: Mapping[str, str]) -> list[str | None]:
     ]
 
 
+def _latin_fallbacks(tags: Mapping[str, str]) -> list[str | None]:
+    """Names to try when none of ``_tag_names`` is in Latin letters: ``int_name``, a
+    ``name:<lang>`` in Latin letters (a ``-Latn`` key first), then the name romanized
+    where the script has a simple scheme (Greek in ELOT 743, as on Greek road signs;
+    ``signtext.romanize``). The order of the sign rule (spike 40)."""
+    from saearth.generate.signtext import romanize
+
+    langs = sorted(k for k in tags if k.startswith("name:") and k != "name:en")
+    name = tags.get("name")
+    return [
+        tags.get("int_name"),
+        *[tags.get(k) for k in sorted(langs, key=lambda k: (not k.endswith("-Latn"), k))],
+        romanize(name) if name else None,
+    ]
+
+
+def display_name(tags: Mapping[str, str]) -> str | None:
+    """The name a zone shows for a feature with these tags (Latin letters only, the game's
+    zone font), or None. A name in another script falls back to ``_latin_fallbacks`` only
+    when no name of ``_tag_names`` fits, so a long Latin name is still shortened rather
+    than swapped for another language's."""
+    return fit_name(_tag_names(tags)) or fit_name(_latin_fallbacks(tags))
+
+
 # --------------------------------------------------------------------------------------
 # Geometry helpers (copied from generate._propfeatures so this stage does not depend on
 # the props stage's private module)
@@ -622,7 +646,7 @@ def build_place_features(
         if category is None:
             continue
         name = tags.get("name")
-        display = fit_name(_tag_names(tags))
+        display = display_name(tags)
         if not name or not display:
             dropped.append((node.feature_id, "no usable name"))
             continue
@@ -641,7 +665,7 @@ def build_place_features(
         if found is None:
             return
         name = tags.get("name")
-        display = fit_name(_tag_names(tags))
+        display = display_name(tags)
         if not name or not display:
             if tags.get("name") is not None or found[0] != "island":
                 dropped.append((fid, "no usable name"))
@@ -656,7 +680,7 @@ def build_place_features(
             continue
         if tags.get("waterway") in ("river", "canal") or tags.get("natural") == "water":
             name = tags.get("name")
-            display = fit_name(_tag_names(tags))
+            display = display_name(tags)
             pts = line(way.node_refs)
             if name and display and pts is not None and len(pts) >= 2 and touches(pts, 200.0):
                 waters.append(WaterName(way.feature_id, name, display, pts))
@@ -687,7 +711,7 @@ def build_place_features(
                 dropped.append((rel.feature_id, "relation with no closed ring"))
             continue
         if tags.get("natural") == "water":
-            display = fit_name(_tag_names(tags))
+            display = display_name(tags)
             name = tags.get("name")
             if name and display:
                 waters.append(WaterName(rel.feature_id, name, display, np.concatenate(rings)))

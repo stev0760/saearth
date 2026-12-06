@@ -111,9 +111,10 @@ def apply_game_rotation(
 # Otherwise, from the map data in this order: name:en, int_name, then a name:<lang> tag
 # in Latin script (a ``-Latn`` key first, then any whose value is Latin), then a built-in
 # romanization for the few scripts that have a simple deterministic one (Hangul, kana,
-# Georgian); otherwise no text (the caller leaves the sign off and counts it). No new
-# dependency; tables written here from the published schemes (Revised Romanization of
-# Korean, Hepburn, the Georgian national system of 2002).
+# Georgian, Greek); otherwise no text (the caller leaves the sign off and counts it). No
+# new dependency; tables written here from the published schemes (Revised Romanization
+# of Korean, Hepburn, the Georgian national system of 2002, ELOT 743, the Greek
+# standard of the Latin names on Greek road signs).
 
 
 def _letters(text: str) -> list[str]:
@@ -353,9 +354,59 @@ def _kana_word(word: str) -> str | None:
     return "".join(out)
 
 
+# ELOT 743 (the Greek standard; the Latin names on Greek road signs). Letters, then the
+# letter pairs read as one sound (a diaeresis on the second letter parts them).
+_GREEK_LETTERS = (
+    "α=a β=v γ=g δ=d ε=e ζ=z η=i θ=th ι=i κ=k λ=l μ=m ν=n ξ=x ο=o π=p ρ=r σ=s ς=s "  # noqa: RUF001
+    "τ=t υ=y φ=f χ=ch ψ=ps ω=o"  # noqa: RUF001
+)
+_GREEK_PAIR_TABLE = "ου=ou αι=ai ει=ei οι=oi υι=yi γγ=ng γκ=gk γξ=nx γχ=nch μπ=mp ντ=nt"  # noqa: RUF001
+_GREEK = dict(pair.split("=") for pair in _GREEK_LETTERS.split())
+_GREEK_PAIRS = dict(pair.split("=") for pair in _GREEK_PAIR_TABLE.split())
+_UPSILON = "υ"  # noqa: RUF001
+_GREEK_U = {"α": "a", "ε": "e", "η": "i"}  # noqa: RUF001
+"""Alpha, epsilon or eta with upsilon: v before a vowel or a voiced consonant, f before a
+voiceless one and at a word's end."""
+_GREEK_VOICED = set("αεηιουωβγδζλμνρ")
+
+
+def _is_greek(c: str) -> bool:
+    return "GREEK" in unicodedata.name(c, "")
+
+
+def _greek_word(word: str) -> str | None:
+    """A run of Greek letters (accents allowed) in ELOT 743, lower case; None when a
+    letter is not in the table."""
+    base: list[str] = []
+    apart: list[bool] = []
+    for c in word:
+        parts = unicodedata.normalize("NFD", c.lower())
+        if parts[0] not in _GREEK:
+            return None
+        base.append(parts[0])
+        apart.append("̈" in parts[1:])
+    out: list[str] = []
+    i = 0
+    while i < len(base):
+        c = base[i]
+        nxt = base[i + 1] if i + 1 < len(base) else ""
+        joined = bool(nxt) and not apart[i + 1]
+        if joined and c in _GREEK_U and nxt == _UPSILON:
+            after = base[i + 2] if i + 2 < len(base) else ""
+            out.append(_GREEK_U[c] + ("v" if after in _GREEK_VOICED else "f"))
+            i += 2
+        elif joined and (c + nxt) in _GREEK_PAIRS:
+            out.append(_GREEK_PAIRS[c + nxt])
+            i += 2
+        else:
+            out.append(_GREEK[c])
+            i += 1
+    return "".join(out)
+
+
 def romanize(text: str) -> str | None:
-    """A Latin spelling of ``text`` when every letter is Hangul, kana or Georgian (or
-    already Latin, or a digit); None for anything else (Han characters among them).
+    """A Latin spelling of ``text`` when every letter is Hangul, kana, Georgian or Greek
+    (or already Latin, or a digit); None for anything else (Han characters among them).
     Each word capitalised. Deterministic."""
     words = []
     for word in text.split(" "):
@@ -363,9 +414,13 @@ def romanize(text: str) -> str | None:
             continue
         parts: list[str] = []
         run = ""
+        greek = ""
         for c in [*word, " "]:
             if "ぁ" <= c <= "ヿ":
                 run += c
+                continue
+            if unicodedata.category(c).startswith("L") and _is_greek(c):
+                greek += c
                 continue
             if run:
                 k = _kana_word(run)
@@ -373,6 +428,12 @@ def romanize(text: str) -> str | None:
                     return None
                 parts.append(k)
                 run = ""
+            if greek:
+                g = _greek_word(greek)
+                if g is None:
+                    return None
+                parts.append(g)
+                greek = ""
             if c == " ":
                 break
             if c in _GEORGIAN:

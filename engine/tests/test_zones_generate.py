@@ -21,6 +21,7 @@ from saearth.generate.zones import (
     build_place_features,
     build_zones,
     choose_min_named_cells,
+    display_name,
     fit_name,
     sanitize_name,
     street_names,
@@ -384,3 +385,28 @@ def test_street_names_group_edges() -> None:
         ("Water St", 20.0, ("e3",)),
     ]
     assert found[0].bbox == (0.0, 0.0, 100.0, 50.0)
+
+
+def test_a_name_in_greek_letters_is_romanized_for_its_zone() -> None:
+    """docs/spikes/100: villages mapped with a Greek name only were dropped ("no usable
+    name"); they show the name as Greek road signs spell it (ELOT 743). A Latin name:<lang>
+    comes first, and a long Latin name is still shortened, not swapped."""
+    assert display_name({"name": "Γεωργίτσι", "place": "village"}) == "Georgitsi"
+    assert display_name({"name": "Καστόρειο", "name:en": "Kastoreio"}) == "Kastoreio"
+    assert display_name({"name": "Γεωργίτσι", "name:el-Latn": "Yeoryitsi"}) == "Yeoryitsi"
+    long_latin = "Commonwealth University-Lock Haven Campus Grounds"
+    assert display_name({"name": long_latin, "name:de": "Uni"}) == fit_name([long_latin])
+    assert display_name({"name": "提灯茶屋"}) is None
+    frame = LocalFrame(37.1909, 22.2755)
+    lat, lon = frame.to_geodetic(0, 0)
+    raw = RawPlaces(
+        nodes={},
+        points=(
+            RawPlaceNode("osm:node/1", lat, lon, (("name", "Γεωργίτσι"), ("place", "village"))),
+        ),
+        ways=(),
+        relations=(),
+    )
+    feats = build_place_features(raw, frame)
+    assert [(p.display, p.name) for p in feats.points] == [("Georgitsi", "Γεωργίτσι")]
+    assert feats.dropped == ()

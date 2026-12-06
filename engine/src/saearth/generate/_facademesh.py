@@ -80,6 +80,23 @@ WALKOUT_M = 1.8
 """Own choice: where the ground falls more than this under a building, the wall below
 the floor is drawn as more storeys of the facade (a walk-out basement on a hillside)
 instead of a concrete plinth, which read as a grey wedge on steep streets (run fac2)."""
+WALKOUT_STOREYS = 1
+"""Own choice: the walk-out basement is at most this many storeys of the facade (more
+where a door was moved down that far); lower, the wall is the foundation, as a retaining
+wall. Without the cap a two-storey house over 20 m of falling ground read as a tower of
+eight storeys (docs/spikes/100)."""
+
+
+def walkout_bottom(floor: float, base: float, storey: float, door_low: float | None) -> float:
+    """Where a walk-out basement's facade ends and the foundation starts: whole storeys
+    under the floor (``WALKOUT_STOREYS``, or as many as reach a door moved down to
+    ``door_low``), never below the bottom of the walls."""
+    n = WALKOUT_STOREYS
+    if door_low is not None and door_low < floor and storey > 0:
+        n = max(n, math.ceil((floor - door_low) / storey - 1e-6))
+    return max(base, floor - n * storey)
+
+
 STEEPLE_SIDE_M = (3.5, 6.0)
 """Own estimate: the tower's side, 60 % of the nave's width within these bounds."""
 ENTRY_PAIR_M = 90.0
@@ -1039,13 +1056,17 @@ def facade_building(
                 p.what = "walls"
                 p.metric_quad(a, c, base, eave_z, plain, run)
             elif walkout:
+                low = walkout_bottom(floor, base, at.storey, door_low)
+                if low > base + 1e-6:
+                    p.what = "foundation"
+                    p.metric_quad(a, c, base, low, "x/foundation", run)
                 p.what = "basement"
                 if upper_metric:
-                    p.metric_quad(a, c, base, floor, upper, run)
+                    p.metric_quad(a, c, low, floor, upper, run)
                 else:
                     nb = max(1, round(length / bay))
-                    below = (floor - base) / at.storey
-                    p.quad(a, c, base, floor, upper, (0.0, float(nb), below, 0.0))
+                    below = (floor - low) / at.storey
+                    p.quad(a, c, low, floor, upper, (0.0, float(nb), below, 0.0))
             else:
                 p.what = "foundation"
                 p.metric_quad(a, c, base, floor, "x/foundation", run)

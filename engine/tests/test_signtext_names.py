@@ -55,3 +55,23 @@ def test_font_can_draw_with_the_bundled_fonts() -> None:
     can = font_can_draw(load_font_set())
     assert can("Quill Lane") and can("गली")  # Latin and Devanagari are bundled
     assert not can("提灯")
+
+
+def test_romanize_greek_in_elot_743() -> None:
+    # The Latin names on Greek road signs: v or f for upsilon after alpha, epsilon or eta
+    # by the next letter, the letter pairs read as one sound, a diaeresis parts a pair.
+    for greek, latin in (
+        ("Γεωργίτσι", "Georgitsi"),
+        ("Καστόρειο", "Kastoreio"),
+        ("Ναύπλιο", "Nafplio"),
+        ("Ευρώπη", "Evropi"),
+        ("Αλευρού", "Alevrou"),
+        ("Θεσσαλονίκη", "Thessaloniki"),
+        ("Άγγελος", "Angelos"),
+        ("Λογκανίκος", "Logkanikos"),
+        ("Χαΐδάρι", "Chaidari"),
+        ("Άγιος Κωνσταντίνος", "Agios Konstantinos"),
+        ("ΣΠΑΡΤΗ", "Sparti"),
+    ):
+        assert romanize(greek) == latin, greek
+    assert sign_name("Περιβόλια", {}, latin_only) == ("Perivolia", "romanized")

@@ -14,7 +14,11 @@ on its fields and streets as beige patches.
 The rule (owner, 2026-12-04: the clouds high, but mountains reach them, as Chiliad
 does): the band starts ``CLEARANCE_OVER_ROADS_M`` above the map's median road height,
 and never below the stock 160 m. Hills, ridges and tall buildings that rise that far
-over the roads reach into the clouds; towns and most roads stay clear. The plugin moves
+over the roads reach into the clouds; towns and most roads stay clear. On a mountain
+map whose roads climb hundreds of metres (Georgitsi: 450 to 1,430 m, a third of its
+road length in that band) the band starts no lower than the height only
+``STOCK_ROADS_IN_BAND`` of the road length reaches, the stock map's own share
+(docs/spikes/100). The plugin moves
 the band (``[clouds] bottom_base`` in ``saearth-map.ini``); it then rises with the
 camera from the new height as the stock band does from 160 m.
 """
@@ -39,6 +43,11 @@ STOCK_MEDIAN_ROAD_M = 17.2
 """The median height of the stock map's car path nodes (boats and interiors left out)."""
 CLEARANCE_OVER_ROADS_M = STOCK_BASE_M - STOCK_MEDIAN_ROAD_M
 """How far the band starts over the median road: the stock map's 142.8 m."""
+STOCK_ROADS_IN_BAND = 0.022
+"""The share of the stock map's car path nodes at or above its band (2.2 %: Mount
+Chiliad and a few high roads; the same reading). A mountain map's roads climb far more
+than the stock map's, so the band also starts no lower than the height only this share
+of its road length reaches (docs/spikes/100)."""
 
 
 @dataclass(frozen=True)
@@ -53,6 +62,11 @@ class BottomClouds:
     def note(self) -> str:
         low = self.base_m if self.base_m > 0 else STOCK_BASE_M
         where = f"the median road at {self.median_road_m:.0f} m + {CLEARANCE_OVER_ROADS_M:.0f} m"
+        if self.base_m > math.ceil(self.median_road_m + CLEARANCE_OVER_ROADS_M):
+            where = (
+                f"above all but {100 * STOCK_ROADS_IN_BAND:.1f} % of the road length; the "
+                f"median road at {self.median_road_m:.0f} m"
+            )
         share = f"{100 * self.roads_in_band:.1f} % of road length reaches the band"
         if self.base_m <= 0:
             band = f"{low:.0f} to {low + BAND_M:.0f} m"
@@ -75,7 +89,15 @@ def bottom_clouds(
     z, w = z[order], w[order]
     cumulative = np.cumsum(w)
     median = float(z[int(np.searchsorted(cumulative, cumulative[-1] / 2.0))])
-    base = float(math.ceil(median + CLEARANCE_OVER_ROADS_M))
+    high = float(
+        z[
+            min(
+                int(np.searchsorted(cumulative, cumulative[-1] * (1.0 - STOCK_ROADS_IN_BAND))),
+                z.size - 1,
+            )
+        ]
+    )
+    base = float(math.ceil(max(median + CLEARANCE_OVER_ROADS_M, high)))
     if base <= STOCK_BASE_M:
         base = 0.0
     low = base if base > 0 else STOCK_BASE_M

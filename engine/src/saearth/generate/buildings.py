@@ -65,6 +65,7 @@ from saearth.generate._buildgeom import (
 from saearth.generate._doorpoint import door_point
 from saearth.generate._facademesh import (
     PARTY_GAP_M,
+    WALKOUT_M,
     DoorSpot,
     LookBuilder,
     Painter,
@@ -72,6 +73,7 @@ from saearth.generate._facademesh import (
     Shade,
     facade_building,
     lod_colours,
+    walkout_bottom,
 )
 from saearth.generate._roadgrade import GridSpec, sample_triangles
 from saearth.generate.standin_pad import skirt
@@ -1668,6 +1670,10 @@ def build_building_meshes(
 
         style = styles.get(b.id) if styles is not None else None
         extra_col: list[tuple[F64, I64]] = []
+        # Where a walk-out basement's facade ends and its foundation starts (None: no
+        # walk-out); the stand-in model below takes the same split (docs/spikes/100).
+        walk_low: float | None = None
+        found_rgb: Rgb | None = None
         if textured and style is not None and looks is not None:
             wall_c, roof_c = lod_colours(style, looks)
             wall_rgb = (
@@ -1743,6 +1749,16 @@ def build_building_meshes(
                 if floor - g_out > limit:
                     door_low = g_out
                     moved_doors.append((b.id, round(floor - g_out, 2)))
+            if (
+                b.id not in replaced
+                and not style.store
+                and form != "slab"
+                and floor - g_min > WALKOUT_M
+                and "x/foundation" in looks.specs
+            ):
+                walk_low = walkout_bottom(floor, base, placed.storey, door_low)
+                fr = looks["x/foundation"].reading
+                found_rgb = (min(round(fr[0]), 255), min(round(fr[1]), 255), min(round(fr[2]), 255))
             if b.id in replaced:
                 sk = (skirts or {}).get(b.id)
                 skirt_mesh = skirt(sk[0], sk[1], h, spec) if sk is not None else None
@@ -1945,7 +1961,17 @@ def build_building_meshes(
             l_top = eave_z + 0.5 * (b.height_m - b.eave_m)
             l_tri = triangulate(ring)
             if l_tri is not None:
-                _walls(ring, lod_base, np.full(len(ring), l_top), floor, storey, wall_rgb, lmesh)
+                if walk_low is not None and found_rgb is not None and walk_low > lod_base + 1e-6:
+                    # A walk-out basement's foundation reads as the foundation from afar.
+                    low = np.full(len(ring), walk_low)
+                    _walls(ring, lod_base, low, floor, storey, found_rgb, lmesh)
+                    _walls(
+                        ring, walk_low, np.full(len(ring), l_top), floor, storey, wall_rgb, lmesh
+                    )
+                else:
+                    _walls(
+                        ring, lod_base, np.full(len(ring), l_top), floor, storey, wall_rgb, lmesh
+                    )
                 _flat((ring,), l_top, roof_rgb, lmesh, tri=l_tri)
                 lfinal = lmesh.finish(tile)
                 assert lfinal is not None

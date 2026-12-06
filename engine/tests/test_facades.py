@@ -293,6 +293,51 @@ def test_walkout_storey_on_a_slope() -> None:
     assert flat.extras.get("basement", 0) == 0 and flat.extras.get("foundation", 0) > 0
 
 
+def test_walkout_is_one_storey_over_a_stone_foundation_on_steep_ground() -> None:
+    """docs/spikes/100: over 18 m of falling ground a two-storey house showed eight
+    storeys of windows. The walk-out basement is one storey of the facade; below it the
+    wall is the foundation, and the stand-in model reads the same from afar."""
+    house = _house("h1", 0, 12, 12, 8)
+    decided = gb.decide_heights([house]).buildings
+    roofed = gb.decide_roofs(decided, rules=roof_rules(PRESET)).buildings
+    fronts = bc.road_fronts(roofed, _graph())
+    styles = choose_styles(roofed, PRESET, fronts, bc.attached_groups(roofed))
+    keys = needed_keys(
+        {b.id: b for b in roofed}, styles, {b.id: gb.ground_band_m(b) for b in roofed}
+    )
+    looks, _ = build_facade_looks(PRESET, TABLE, images(), keys)
+    x = -3000.0 + np.arange(481) * 12.5
+    gx, _ = np.meshgrid(x, x)
+    cliff = (100.0 + 1.5 * gx).astype(np.float32)  # 150 % rising to the east
+    meshes = gb.build_building_meshes(
+        roofed, cliff, 12.5, (-3000.0, -3000.0), styles=styles, looks=looks
+    )
+    st = meshes.standing[0]
+    assert st.floor_z - st.ground_min_z > 12.0
+    b = roofed[0]
+    assert b.eave_m is not None and b.levels is not None
+    storey = b.eave_m / b.levels
+    tile = next(iter(meshes.tiles.values()))
+    idx = {n: i for i, n in enumerate(meshes.look_names)}
+    upper = [i for n, i in idx.items() if n.startswith("f/sheet/upper")]
+    assert tile.face_looks is not None
+    in_upper = np.isin(np.asarray(tile.face_looks), upper)
+    window_z = tile.positions[np.unique(tile.triangles[in_upper]), 2]
+    assert window_z.min() >= st.floor_z - storey - 0.05  # one storey of walk-out, no more
+    found = tile.positions[np.unique(tile.triangles[tile.face_looks == idx["x/foundation"]]), 2]
+    assert found.min() <= st.base_z + 1e-3 and found.max() >= st.floor_z - storey - 0.05
+    # The stand-in box is split at the same height: the foundation under the walk-out.
+    lod = next(iter(meshes.lod.values()))
+    assert lod.colors is not None
+    split = np.isclose(lod.positions[:, 2], st.floor_z - storey, atol=0.05)
+    assert split.any()
+    below = lod.positions[:, 2] < st.floor_z - storey - 0.5
+    above = lod.positions[:, 2] > st.floor_z - storey + 0.5
+    assert {tuple(c) for c in lod.colors[below, :3]}.isdisjoint(
+        {tuple(c) for c in lod.colors[above, :3]}
+    )
+
+
 ROW_CLASS = (
     "class house facades=sheet roofs=roof_a flat=flat_a front=door chimney=1 overhang=0.4 "
     "pitched=yes pitch=40 attached=yes"

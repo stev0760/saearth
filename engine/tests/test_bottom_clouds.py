@@ -28,13 +28,25 @@ def test_low_roads_keep_the_stock_band() -> None:
 
 
 def test_high_roads_lift_the_band_over_their_median() -> None:
-    # An inland town at 200 m with one road up a 380 m hill.
+    # An inland town at 200 m with one short road up a 380 m hill (1.2 % of the length).
     z = np.array([190.0, 200.0, 205.0, 210.0, 380.0])
-    result = clouds.bottom_clouds(z, np.ones(5))
+    result = clouds.bottom_clouds(z, np.array([100.0, 100.0, 100.0, 100.0, 5.0]))
     assert result.median_road_m == 205.0
     assert result.base_m == 348.0  # ceil(205 + 142.8)
-    assert result.roads_in_band == pytest.approx(0.2)  # the hill road reaches the clouds
+    assert result.roads_in_band == pytest.approx(5.0 / 405.0)  # the hill road reaches them
     assert "348 to 378 m" in result.note()
+
+
+def test_a_mountain_map_keeps_its_roads_under_the_band() -> None:
+    # docs/spikes/100: roads from 450 to 1,430 m, a third of their length over the
+    # median + 142.8 m. The band starts where only the stock map's share of the road
+    # length (2.2 %) reaches it.
+    z = np.linspace(450.0, 1430.0, 1000)
+    result = clouds.bottom_clouds(z, np.ones(1000))
+    assert result.base_m > result.median_road_m + clouds.CLEARANCE_OVER_ROADS_M
+    assert result.roads_in_band <= clouds.STOCK_ROADS_IN_BAND + 0.002
+    assert result.roads_in_band > 0.0  # the highest tracks still reach it
+    assert "above all but 2.2 %" in result.note()
 
 
 def test_the_median_is_by_road_length() -> None:

@@ -14,7 +14,9 @@
 
 region med-europe-town
 
-defaults foundation=wall_concrete soffit=wall_stucco chimney=wall_stucco porch=wall_stucco dock=wall_concrete canopy=wall_metal spire=roof_clay
+# Foundations of stone: the retaining walls under houses on a slope, as in the hill
+# villages (docs/spikes/100).
+defaults foundation=wall_stone soffit=wall_stucco chimney=wall_stucco porch=wall_stucco dock=wall_concrete canopy=wall_metal spire=roof_clay
 
 # --- wall sets ---------------------------------------------------------------------
 # Plaster in the colours of the south: white, cream, pale ochre, ochre, sand, terracotta

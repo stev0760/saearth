@@ -5,10 +5,24 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
+Maps build differently in this version (generator 34): build them again.
+
 Fixes:
 
 - A map whose only water is creeks too small to draw (a mountain village) no longer
   stops the build at Water.
+- Houses on steep ground no longer read as towers. Below the floor a house shows at
+  most one storey of walk-out basement; under that is its foundation (stone in the
+  Mediterranean look, concrete elsewhere), also from afar. Before, a two-storey house
+  over a steep slope showed as many storeys of windows as the ground fell.
+- Villages and districts whose names are mapped in Greek letters only get their zone,
+  spelled as Greek road signs spell it (ELOT 743: Georgitsi, Nafplio). Before, they
+  were left out and the whole map took the name of the one village with an English
+  name.
+- On mountain maps the game's low cloud layer starts above all but the highest roads,
+  as on the stock map, where only Mount Chiliad's roads reach it. Before, on a map
+  whose roads climb 1,000 m, a third of the road length ran through it and views
+  from above were hazy.
 
 ## 0.8.5 (2026-12-06)
 

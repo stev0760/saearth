@@ -92,7 +92,7 @@ v0.7.7, about 10 minutes each, plugin included). The v0.7.7 zip it attached was
 downloaded and started on the developer's computer with a test library and settings:
 the app starts its engine, shows the library and the map, and stops the engine when
 closed; its map tiles go out with the app's own User-Agent. The workflow has built
-every tag since, to v0.8.4. Each draft is published by hand, on the owner's word:
+every tag since, to v0.8.5. Each draft is published by hand, on the owner's word:
 v0.8.1 and v0.8.2 were published as pre-releases on 2026-12-04, v0.8.3 and v0.8.4 on 2026-12-05; v0.8.0 stayed a
 draft (0.8.1 superseded it).
 

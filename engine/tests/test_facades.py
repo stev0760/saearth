@@ -338,6 +338,34 @@ def test_walkout_is_one_storey_over_a_stone_foundation_on_steep_ground() -> None
     )
 
 
+def test_upland_buildings_take_the_upland_wall_sets() -> None:
+    """docs/spikes/100: high on a slope a class takes its upland wall sets; high on a
+    plateau or low on a slope it keeps its own."""
+    from saearth.generate.building_style import upland_buildings
+
+    text = PRESET_TEXT.replace(
+        "class house facades=sheet ", "class house facades=sheet upland=comp:1 "
+    )
+    preset = parse_building_preset(text + "upland above=400 slope=10\n")
+    hill = _house("hill", 1000, 0, 10, 8)
+    plateau = _house("plateau", -1000, 0, 10, 8)
+    low = _house("low", 0, 1000, 10, 8)
+
+    def ground(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        return np.where(x < -500, 800.0, np.where(y > 500, 100.0 + 0.3 * x, 500.0 + 0.3 * x))
+
+    assert preset.upland is not None
+    up = upland_buildings([hill, plateau, low], preset.upland, ground)
+    assert up == frozenset({"hill"})
+    decided = gb.decide_heights([hill, plateau, low]).buildings
+    roofed = gb.decide_roofs(decided, rules=roof_rules(preset)).buildings
+    styles = choose_styles(roofed, preset, {}, None, up)
+    assert styles["hill"].facade == "comp"
+    assert styles["plateau"].facade == styles["low"].facade == "sheet"
+
+
 ROW_CLASS = (
     "class house facades=sheet roofs=roof_a flat=flat_a front=door chimney=1 overhang=0.4 "
     "pitched=yes pitch=40 attached=yes"

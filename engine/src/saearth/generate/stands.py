@@ -171,6 +171,7 @@ def plan_stands(
     road_distance: Callable[[F64, F64], F64] | None = None,
     occupied: F64 | None = None,
     rock: Callable[[F64, F64], NDArray[np.bool_]] | None = None,
+    datum: float = 0.0,
 ) -> Stands:
     """The stand trees of the mapped areas (see the module docstring).
 
@@ -178,7 +179,8 @@ def plan_stands(
     keep-out lines with the preset's clearances, as the caller's spatial indexes have
     them). ``road_distance``: metres to the nearest road or walk (for ``collide
     reach``). ``occupied``: (n, 2) placed props to keep ``clear prop`` metres from.
-    ``rock(x, y)``: True on rock ground."""
+    ``rock(x, y)``: True on rock ground. ``datum``: added to ``ground`` gives the height
+    over the sea, for the style's vegetation belts (``forest zone``)."""
     kinds = tuple(sorted(style.kinds))
     if not kinds:
         empty = np.zeros(0)
@@ -209,6 +211,7 @@ def plan_stands(
     cols_all: list[NDArray[np.int64]] = []
     keep_all: list[F64] = []
     mix_all: list[NDArray[np.int64]] = []
+    silent_all: list[NDArray[np.bool_]] = []
     scale_all: list[F64] = []
     mixes: list[tuple[tuple[int, float], ...]] = []
     mix_index: dict[str, int] = {}
@@ -261,6 +264,7 @@ def plan_stands(
         cols_all.append(cc)
         keep_all.append(keep)
         mix_all.append(np.full(px.size, mix_index[mix_name], dtype=np.int64))
+        silent_all.append(np.full(px.size, mix_name != leaf))
         scale_all.append(np.full(px.size, area_rule.scale))
     notes: list[str] = []
     if not xs_all:
@@ -271,6 +275,7 @@ def plan_stands(
     c = np.concatenate(cols_all)
     keep = np.concatenate(keep_all)
     mix = np.concatenate(mix_all)
+    silent = np.concatenate(silent_all)
     area_scale = np.concatenate(scale_all)
     candidates = x.size
     # Slope and rock.
@@ -296,6 +301,7 @@ def plan_stands(
     else:
         near_props = 0
     x, y, r, c, mix, area_scale = x[idx], y[idx], r[idx], c[idx], mix[idx], area_scale[idx]
+    silent = silent[idx]
     n = x.size
     # Kind by weight from the area's mix.
     kind = np.zeros(n, dtype=np.int64)
@@ -308,6 +314,26 @@ def plan_stands(
         bounds = np.cumsum(weights) / weights.sum()
         which = np.minimum(np.searchsorted(bounds, pick[sel], side="right"), len(pairs) - 1)
         kind[sel] = np.array([k for k, _ in pairs], dtype=np.int64)[which]
+    # Vegetation belts: a wood that does not say its leaf type takes the kinds of the
+    # highest belt its ground reaches (docs/spikes/100); the same pick, so a tree keeps
+    # its place in the mix.
+    if style.zones and silent.any():
+        over_sea = ground(x, y) + datum
+        wander = 2 * hash01("stand/zone", r, c) - 1
+        belt = np.full(n, -1, dtype=np.int64)
+        for z_i, zone in enumerate(style.zones):
+            belt[silent & (over_sea + zone.blend_m * wander >= zone.above_m)] = z_i
+        for z_i, zone in enumerate(style.zones):
+            sel = belt == z_i
+            belt_pairs = [(kinds.index(k), w) for k, w in zone.kinds if w > 0]
+            if not sel.any() or not belt_pairs:
+                continue
+            weights = np.array([w for _, w in belt_pairs], dtype=np.float64)
+            bounds = np.cumsum(weights) / weights.sum()
+            which = np.minimum(
+                np.searchsorted(bounds, pick[sel], side="right"), len(belt_pairs) - 1
+            )
+            kind[sel] = np.array([k for k, _ in belt_pairs], dtype=np.int64)[which]
     variant = np.minimum(
         (hash01("stand/variant", r, c) * rule.variants).astype(np.int64), rule.variants - 1
     )

@@ -7,14 +7,25 @@ built: a map built by an older version shows as out of date and can be built aga
 
 Maps build differently in this version (generator 34): build them again.
 
+New:
+
+- Mountain villages in the Mediterranean look. In the hills and mountains (over 400 m,
+  on slopes of 10 degrees or more) most houses are built of fieldstone with small
+  casement windows, among plastered ones, and the whitewashed island houses are left
+  out. Towns on the coast and on the plains look as before.
+- Woods follow a mountain's vegetation belts in the Mediterranean look: pines and
+  evergreen oaks low down, deciduous oak and chestnut from about 650 m, fir and black
+  pine from about 1,050 m. A wood whose leaf type is mapped keeps it.
+
 Fixes:
 
 - A map whose only water is creeks too small to draw (a mountain village) no longer
   stops the build at Water.
 - Houses on steep ground no longer read as towers. Below the floor a house shows at
   most one storey of walk-out basement; under that is its foundation (stone in the
-  Mediterranean look, concrete elsewhere), also from afar. Before, a two-storey house
-  over a steep slope showed as many storeys of windows as the ground fell.
+  Mediterranean look, concrete elsewhere), also from afar, and a door moved down the
+  slope stands in it. Before, a two-storey house over a steep slope showed as many
+  storeys of windows as the ground fell.
 - Villages and districts whose names are mapped in Greek letters only get their zone,
   spelled as Greek road signs spell it (ELOT 743: Georgitsi, Nafplio). Before, they
   were left out and the whole map took the name of the one village with an English

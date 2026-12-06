@@ -28,7 +28,7 @@ split like a shell line (quotes allowed). Lines start with a keyword:
         [attached=yes|no] [ridge=long_side|along_row]
         [front=door|shop|garage|dock|entrance|none] [porch=<share>] [chimney=<share>]
         [parapet=<m>] [steeple=yes] [overhang=<m>] [storeys=<n>] [portal=<m>]
-        [canopy=<m>] [docks=<n>]``
+        [canopy=<m>] [docks=<n>] [upland=<facade>:<weight>,...]``
     The style of one building class (classes as in ``saearth.generate.buildings.
     CLASS_RULES``). ``roofs``: pitched-roof looks, ``flat``: flat-roof looks.
     ``pitched=yes`` lets the class have pitched roofs (with ``span`` and ``area`` the
@@ -49,8 +49,9 @@ split like a shell line (quotes allowed). Lines start with a keyword:
     raised entrance section rises over the parapet at each entrance; ``canopy``: the
     depth of a flat canopy on posts over the front (along the whole shop front, or over
     each entrance of an ``entrance`` front); ``docks``: loading doors on the back wall
-    (the facade's ``dock`` piece). A class named ``default`` is used for classes the
-    preset does not list.
+    (the facade's ``dock`` piece); ``upland``: the wall sets of the class's buildings
+    in the hills and mountains (the ``upland`` line), in place of ``facades``. A class
+    named ``default`` is used for classes the preset does not list.
 ``landuse <kind> <max_area>:<class> ...``
     Untyped footprints inside a land-use area of ``kind`` take the class of the first
     row whose ``max_area`` (m2, ``inf`` allowed) is above their footprint area.
@@ -87,6 +88,12 @@ split like a shell line (quotes allowed). Lines start with a keyword:
     of it (at least ``lot_area``); one at the pavement (``street`` metres from the
     carriageway) with no car park beside it, or in an attached row, stays a main-street
     building. Without this line no building is typed so.
+``upland above=<m> slope=<deg>``
+    Buildings in the hills and mountains: standing at least ``above`` metres over the
+    sea on ground that slopes at least ``slope`` degrees round them (over
+    ``UPLAND_PROBE_M``, so a plateau town stays lowland) take their class's ``upland``
+    wall sets (the stone villages of the Mediterranean mountains, docs/spikes/100).
+    Without this line, or for a class without ``upland``, nothing changes.
 
 Everything here is parsed into plain frozen dataclasses; nothing is random.
 """
@@ -218,6 +225,9 @@ class ClassStyle:
     """Depth of a flat canopy on posts over the front (0: none)."""
     docks: int = 0
     """Loading doors on the back wall."""
+    upland: tuple[tuple[str, float], ...] = ()
+    """Wall sets of the class in the hills and mountains (``UplandRule``); none: the
+    same as ``facades``."""
 
 
 @dataclass(frozen=True)
@@ -257,6 +267,20 @@ class MainStreetRule:
 
 
 @dataclass(frozen=True)
+class UplandRule:
+    """Buildings in the hills and mountains (``upland`` line): at least ``above_m``
+    over the sea on ground sloping at least ``slope_deg`` round them."""
+
+    above_m: float = 400.0
+    slope_deg: float = 10.0
+
+
+UPLAND_PROBE_M = 50.0
+"""Own choice: the slope round a building is measured this far either side of it (on
+the elevation grid; a building's own bump in a surface model is smaller)."""
+
+
+@dataclass(frozen=True)
 class RetailParkRule:
     """Shopping centres (``retailpark`` line; ``saearth.generate.retail_parks``)."""
 
@@ -289,6 +313,8 @@ class BuildingPreset:
     standins: tuple[StandinRule, ...] = ()
     retailpark: RetailParkRule | None = None
     """None: the preset types no shopping centres."""
+    upland: UplandRule | None = None
+    """None: the preset has no hill and mountain look."""
 
     def style(self, cls: str) -> ClassStyle:
         """The class's style, else the class it falls back to (``CLASS_FALLBACK``: a
@@ -408,6 +434,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
     neighbours = NeighbourRule()
     mainstreet = MainStreetRule()
     retailpark: RetailParkRule | None = None
+    upland: UplandRule | None = None
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -470,7 +497,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 at,
                 {"facades", "roofs", "flat", "pitched", "pitch", "span", "area", "front"}
                 | {"porch", "chimney", "parapet", "steeple", "overhang", "storeys"}
-                | {"attached", "ridge", "portal", "canopy", "docks"},
+                | {"attached", "ridge", "portal", "canopy", "docks", "upland"},
             )
             if "facades" not in f:
                 raise PresetError(f"{at}: class {cls!r} needs facades=")
@@ -505,6 +532,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 portal_m=_float(f.get("portal", "0"), at, "portal"),
                 canopy_m=_float(f.get("canopy", "0"), at, "canopy"),
                 docks=int(_float(f.get("docks", "0"), at, "docks")),
+                upland=_weights(f["upland"], at) if "upland" in f else (),
             )
         elif kind == "landuse":
             if len(rest) < 2:
@@ -568,6 +596,15 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 f.get("box", base.box),
                 f.get("strip", base.strip),
             )
+        elif kind == "upland":
+            f = _fields(rest, at, {"above", "slope"})
+            base_u = UplandRule()
+            upland = UplandRule(
+                _float(f.get("above", str(base_u.above_m)), at, "above"),
+                _float(f.get("slope", str(base_u.slope_deg)), at, "slope"),
+            )
+            if not 0 <= upland.slope_deg < 90:
+                raise PresetError(f"{at}: upland slope must be 0..90 degrees")
         elif kind == "standin":
             if not rest:
                 raise PresetError(f"{at}: standin needs a class")
@@ -607,9 +644,11 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
     if missing_defaults:
         raise PresetError(f"{where}: defaults lack {', '.join(missing_defaults)}")
     for c in classes.values():
-        for name, _ in c.facades:
+        for name, _ in c.facades + c.upland:
             if name not in facades:
                 raise PresetError(f"{where}: class {c.cls!r} uses unknown facade {name!r}")
+        if c.upland and upland is None:
+            raise PresetError(f"{where}: class {c.cls!r} has upland= but no upland line")
     if retailpark is not None:
         for cls in (retailpark.box, retailpark.strip):
             if cls not in classes:
@@ -627,6 +666,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
         tuple(names),
         tuple(standins),
         retailpark,
+        upland,
     )
 
 

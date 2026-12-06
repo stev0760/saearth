@@ -280,3 +280,27 @@ def test_a_stand_past_the_box_edge_is_not_planted_not_raised() -> None:
     )
     assert len(stands) > 0
     assert stands.x.max() <= 3000.0
+
+
+def test_vegetation_belts_by_height_over_the_sea() -> None:
+    """docs/spikes/100: a wood that does not say its leaf type takes the kinds of the
+    belt its ground reaches; the line wanders by the blend; a mapped leaf type wins."""
+    style = parse_forest_style(PRESET + "forest zone above=1000 kinds=fir:1 blend=50\n")
+    assert [z.above_m for z in style.zones] == [1000.0]
+
+    def slope_up(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return 600.0 + np.asarray(x, dtype=np.float64)  # 600 m at x = 0, 1,400 m at 800
+
+    s = plan([square(0, 0, 800)], style, ground=slope_up)
+    low = s.x < 340  # under 940 m: always under the belt
+    high = s.x > 460  # over 1,060 m: always in it
+    assert set(np.array(s.kinds)[s.kind[low]]) == {"oak", "fir"}  # the default mix
+    assert set(np.array(s.kinds)[s.kind[high]]) == {"fir"}
+    # The datum moves the belt: the same ground 500 m higher over the sea.
+    s2 = plan([square(0, 0, 800)], style, ground=slope_up, datum=500.0)
+    assert set(np.array(s2.kinds)[s2.kind[s2.x < 340]]) == {"fir"}
+    # A wood mapped as broadleaved keeps its oaks above the line.
+    s3 = plan([square(0, 0, 800, leaf_type="broadleaved")], style, ground=slope_up)
+    assert set(s3.counts()) == {"oak"}
+    with pytest.raises(ForestStyleError, match="unknown kind"):
+        parse_forest_style(PRESET + "forest zone above=1000 kinds=palm:1\n")

@@ -1756,7 +1756,7 @@ def build_building_meshes(
                 and floor - g_min > WALKOUT_M
                 and "x/foundation" in looks.specs
             ):
-                walk_low = walkout_bottom(floor, base, placed.storey, door_low)
+                walk_low = walkout_bottom(floor, base, placed.storey)
                 fr = looks["x/foundation"].reading
                 found_rgb = (min(round(fr[0]), 255), min(round(fr[1]), 255), min(round(fr[2]), 255))
             if b.id in replaced:

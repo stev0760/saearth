@@ -86,6 +86,7 @@ def plan(  # type: ignore[no-untyped-def]
     surface_grid=None,
     edge_plan=None,
     extra_areas=(),
+    datum=0.0,
 ):
     """(stands, kit, note): the stand trees of the core; with ``edge_plan`` (the map
     edge's plan) and a ``forest edge`` line, the thicket inside the edge in woods
@@ -157,6 +158,7 @@ def plan(  # type: ignore[no-untyped-def]
         road_distance=keep.road_distance,
         occupied=occupied,
         rock=rock,
+        datum=datum,
     )
     stands = plan_stands(areas + extra, style, **kwargs)
     thin_note = ""

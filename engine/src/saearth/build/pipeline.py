@@ -861,6 +861,7 @@ def _world(
                 roofed,
                 style_hook=bizfronts.style_hook(biz_plan, typing.preset) if biz_plan else None,
                 looks=look_overrides(map_edits or ()),
+                ground=(real, SPACING, core_origin),
             )
             if opts.standins:
                 standin_plan, _, standin_cat = facades.plan_standins(
@@ -1681,6 +1682,7 @@ def _world(
             surface_grid=surface_grid,
             edge_plan=edge_plan if opts.edge_thicket else None,
             extra_areas=land_areas,
+            datum=datum,
         )
         stand_note = land_note + "; " + stand_note
         if kit_plan is not None and kit_plan.field_trees:

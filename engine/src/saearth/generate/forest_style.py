@@ -12,6 +12,11 @@ others. Forms (key=value pairs; ranges as ``lo-hi``; several ``stand``, ``clear`
                 form=branch|clump
     forest mix <leaf_type> <kind>=<weight> ...       broadleaved, needleleaved, mixed
     forest default <leaf_type>                       the mix of a wood with no leaf_type
+    forest zone above=<m> kinds=<kind>:<weight>,... [blend=<m>]
+                the mix of a wood with no leaf_type where its ground stands at least
+                <m> over the sea (the highest zone that holds wins; under every zone
+                the default), the line wandering <m> blend up and down from tree to
+                tree: the vegetation belts of a mountain (docs/spikes/100)
     forest stand spacing=<m> jitter=<0..1> edge=<m> edge_keep=<0..1> ragged=<m>
                  steep=<deg> steep_keep=<0..1> rock_keep=<0..1> scale=<lo-hi>
                  lean=<deg> variants=<n> cards=<n>
@@ -35,6 +40,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 TREE_TYPES = ("broadleaf", "conifer")
+ZONE_BLEND_M = 60.0
+"""Own choice: how far a vegetation belt's lower line wanders up and down from tree to
+tree, so the change from one belt to the next is a ragged band, not a contour."""
 LEAF_TYPES = ("broadleaved", "needleleaved", "mixed")
 FORMS = ("branch", "clump")
 
@@ -131,6 +139,16 @@ class EdgeThicket:
 
 
 @dataclass(frozen=True)
+class ForestZone:
+    """A vegetation belt (``forest zone`` line): the kinds of a wood with no
+    ``leaf_type`` from ``above_m`` over the sea up."""
+
+    above_m: float
+    kinds: tuple[tuple[str, float], ...]
+    blend_m: float = ZONE_BLEND_M
+
+
+@dataclass(frozen=True)
 class ForestStyle:
     kinds: Mapping[str, TreeKind] = field(default_factory=dict)
     mixes: Mapping[str, tuple[tuple[str, float], ...]] = field(default_factory=dict)
@@ -141,6 +159,8 @@ class ForestStyle:
     collide: Collide = field(default_factory=Collide)
     edge: EdgeThicket | None = None
     """The edge thicket (``forest edge`` line); None: no thicket."""
+    zones: tuple[ForestZone, ...] = ()
+    """Vegetation belts by height over the sea, lowest first (``forest zone``)."""
 
     def mix(self, leaf_type: str | None) -> tuple[tuple[str, float], ...]:
         """The kinds and weights for a wood's ``leaf_type`` (the default when silent or
@@ -201,6 +221,7 @@ def parse_forest_style(text: str, where: str = "preset") -> ForestStyle:
     clear = Clearance()
     collide = Collide()
     edge: EdgeThicket | None = None
+    zones: list[ForestZone] = []
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -258,6 +279,23 @@ def parse_forest_style(text: str, where: str = "preset") -> ForestStyle:
             if not pairs or sum(w for _, w in pairs) <= 0:
                 raise ForestStyleError(f"{at}: forest mix {rest[0]} needs a positive weight")
             mixes[rest[0]] = tuple(pairs)
+        elif form == "zone":
+            f = _fields(rest, at, {"above", "kinds", "blend"})
+            if "above" not in f or "kinds" not in f:
+                raise ForestStyleError(f"{at}: forest zone needs above= and kinds=")
+            zone_kinds: list[tuple[str, float]] = []
+            for item in f["kinds"].split(","):
+                k, _, w = item.partition(":")
+                weight = _float(w or "1", at, f"weight of {k}")
+                if weight < 0:
+                    raise ForestStyleError(f"{at}: weight of {k} must not be negative")
+                zone_kinds.append((k, weight))
+            if sum(w for _, w in zone_kinds) <= 0:
+                raise ForestStyleError(f"{at}: forest zone needs a positive weight")
+            blend = _float(f["blend"], at, "blend") if "blend" in f else ZONE_BLEND_M
+            if blend < 0:
+                raise ForestStyleError(f"{at}: blend must not be negative")
+            zones.append(ForestZone(_float(f["above"], at, "above"), tuple(zone_kinds), blend))
         elif form == "default":
             if len(rest) != 1 or rest[0] not in LEAF_TYPES:
                 raise ForestStyleError(f"{at}: forest default needs one of {LEAF_TYPES}")
@@ -363,6 +401,12 @@ def parse_forest_style(text: str, where: str = "preset") -> ForestStyle:
         for k, _ in edge.kinds:
             if k not in kinds:
                 raise ForestStyleError(f"{where}: forest edge names unknown kind {k!r}")
+    for zone in zones:
+        for k, _ in zone.kinds:
+            if k not in kinds:
+                raise ForestStyleError(f"{where}: forest zone names unknown kind {k!r}")
+    if len({z.above_m for z in zones}) != len(zones):
+        raise ForestStyleError(f"{where}: two forest zones start at the same height")
     if kinds and default not in mixes:
         raise ForestStyleError(f"{where}: no forest mix for the default {default!r}")
     return ForestStyle(
@@ -374,4 +418,5 @@ def parse_forest_style(text: str, where: str = "preset") -> ForestStyle:
         clear=clear,
         collide=collide,
         edge=edge,
+        zones=tuple(sorted(zones, key=lambda z: z.above_m)),
     )

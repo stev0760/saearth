@@ -138,3 +138,31 @@ def test_look_table_height() -> None:
     assert t["v"].height is None and t["v"].height_m == 2.0
     with pytest.raises(LookTableError, match="height"):
         parse_look_table("w texture=x txd=y metres=2 height=0")
+
+
+def test_upland_line_and_class_key() -> None:
+    """docs/spikes/100: a class's wall sets in the hills and mountains."""
+    text = MINIMAL.replace(
+        "class house facades=plain_f:3,composed:1",
+        "class house facades=plain_f:3,composed:1 upland=composed:2",
+    )
+    with pytest.raises(PresetError, match="no upland line"):
+        parse_building_preset(text)
+    p = parse_building_preset(text + "upland above=500 slope=12\n")
+    assert p.upland is not None and (p.upland.above_m, p.upland.slope_deg) == (500.0, 12.0)
+    assert p.classes["house"].upland == (("composed", 2.0),)
+    assert p.classes["church"].upland == ()
+    with pytest.raises(PresetError, match="unknown facade"):
+        parse_building_preset(
+            text.replace("upland=composed:2", "upland=nothing:1") + "upland above=500\n"
+        )
+    assert parse_building_preset(MINIMAL).upland is None
+
+
+def test_mediterranean_preset_has_a_mountain_look() -> None:
+    preset = load_building_preset("med-europe-town")
+    table = load_look_table()
+    assert preset.upland is not None
+    assert "fieldstone" in preset.facades and preset.looks() <= set(table)
+    # No whitewash (the islands' look) on mountain houses.
+    assert all(name != "whitewash" for name, _ in preset.classes["house"].upland)

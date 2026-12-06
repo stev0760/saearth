@@ -81,20 +81,16 @@ WALKOUT_M = 1.8
 the floor is drawn as more storeys of the facade (a walk-out basement on a hillside)
 instead of a concrete plinth, which read as a grey wedge on steep streets (run fac2)."""
 WALKOUT_STOREYS = 1
-"""Own choice: the walk-out basement is at most this many storeys of the facade (more
-where a door was moved down that far); lower, the wall is the foundation, as a retaining
-wall. Without the cap a two-storey house over 20 m of falling ground read as a tower of
-eight storeys (docs/spikes/100)."""
+"""Own choice: the walk-out basement is at most this many storeys of the facade; lower,
+the wall is the foundation, as a retaining wall (a door moved down the wall to the
+ground stands in it, as a cellar door). Without the cap a two-storey house over 20 m of
+falling ground read as a tower of eight storeys (docs/spikes/100)."""
 
 
-def walkout_bottom(floor: float, base: float, storey: float, door_low: float | None) -> float:
+def walkout_bottom(floor: float, base: float, storey: float) -> float:
     """Where a walk-out basement's facade ends and the foundation starts: whole storeys
-    under the floor (``WALKOUT_STOREYS``, or as many as reach a door moved down to
-    ``door_low``), never below the bottom of the walls."""
-    n = WALKOUT_STOREYS
-    if door_low is not None and door_low < floor and storey > 0:
-        n = max(n, math.ceil((floor - door_low) / storey - 1e-6))
-    return max(base, floor - n * storey)
+    under the floor (``WALKOUT_STOREYS``), never below the bottom of the walls."""
+    return max(base, floor - WALKOUT_STOREYS * storey)
 
 
 STEEPLE_SIDE_M = (3.5, 6.0)
@@ -1056,7 +1052,7 @@ def facade_building(
                 p.what = "walls"
                 p.metric_quad(a, c, base, eave_z, plain, run)
             elif walkout:
-                low = walkout_bottom(floor, base, at.storey, door_low)
+                low = walkout_bottom(floor, base, at.storey)
                 if low > base + 1e-6:
                     p.what = "foundation"
                     p.metric_quad(a, c, base, low, "x/foundation", run)

@@ -27,11 +27,14 @@ may have pitched roofs in this region.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+import numpy as np
+from numpy.typing import NDArray
+
 from saearth.generate.building_class import Front
-from saearth.generate.building_preset import BuildingPreset
+from saearth.generate.building_preset import UPLAND_PROBE_M, BuildingPreset, UplandRule
 from saearth.generate.buildings import RETAIL_PARK_CLASSES, RoofRule, rule_class
 from saearth.model.buildings import Building
 
@@ -182,19 +185,44 @@ def storey_caps(preset: BuildingPreset) -> dict[str, int]:
     }
 
 
+def upland_buildings(
+    buildings: Sequence[Building],
+    rule: UplandRule,
+    ground: Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.floating]],
+) -> frozenset[str]:
+    """The buildings in the hills and mountains (``rule``): at least ``above_m`` over the
+    sea at their centroid, on ground sloping at least ``slope_deg`` there, measured
+    ``UPLAND_PROBE_M`` either side. ``ground(xs, ys)``: the real height over the sea."""
+    if not buildings:
+        return frozenset()
+    x = np.array([b.centroid[0] for b in buildings], dtype=np.float64)
+    y = np.array([b.centroid[1] for b in buildings], dtype=np.float64)
+    e = UPLAND_PROBE_M
+    z = np.asarray(ground(x, y), dtype=np.float64)
+    dzx = (np.asarray(ground(x + e, y)) - np.asarray(ground(x - e, y))) / (2 * e)
+    dzy = (np.asarray(ground(x, y + e)) - np.asarray(ground(x, y - e))) / (2 * e)
+    slope = np.degrees(np.arctan(np.hypot(dzx, dzy)))
+    keep = (z >= rule.above_m) & (slope >= rule.slope_deg - 1e-9)
+    return frozenset(b.id for b, k in zip(buildings, keep.tolist(), strict=True) if k)
+
+
 def choose_styles(
     buildings: Sequence[Building],
     preset: BuildingPreset,
     fronts: Mapping[str, Front],
     groups: Mapping[str, str] | None = None,
+    upland: frozenset[str] = frozenset(),
 ) -> dict[str, BuildingStyle]:
-    """The style of every building (after ``decide_roofs``); see the module docstring."""
+    """The style of every building (after ``decide_roofs``); see the module docstring.
+    ``upland``: buildings in the hills and mountains (``upland_buildings``), which take
+    their class's ``upland`` wall sets where it has them."""
     out: dict[str, BuildingStyle] = {}
     for b in sorted(buildings, key=lambda x: x.id):
         cls = rule_class(b)
         cs = preset.style(cls)
         group = (groups or {}).get(b.id, b.id)
-        facade = preset.facades[_pick(cs.facades, _hash(group, "facade"))]
+        mix = cs.upland if cs.upland and b.id in upland else cs.facades
+        facade = preset.facades[_pick(mix, _hash(group, "facade"))]
         tint = None
         if facade.tints:
             base = facade.tints[_hash(b.id, "tint") % len(facade.tints)]

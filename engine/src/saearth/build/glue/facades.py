@@ -116,11 +116,26 @@ def type_buildings(
     return Typing(preset, parks.buildings, fronts, note)
 
 
-def plan_facades(install, typing: Typing, roofed, style_hook=None, looks=None) -> FacadePlan:
+def plan_facades(
+    install, typing: Typing, roofed, style_hook=None, looks=None, ground=None
+) -> FacadePlan:
+    """``ground``: (real heights over the sea, grid spacing, grid origin) for the
+    preset's hill and mountain look (``upland``, docs/spikes/100); None: lowland only."""
     t0 = time.time()
     preset = typing.preset
     groups = bclass.attached_groups(roofed)
-    styles = choose_styles(roofed, preset, typing.fronts, groups)
+    upland: frozenset[str] = frozenset()
+    if preset.upland is not None and ground is not None:
+        from saearth.generate.building_style import upland_buildings
+        from saearth.generate.roads import terrain_height
+
+        heights, spacing, origin = ground
+
+        def at(x, y):  # type: ignore[no-untyped-def]
+            return terrain_height(heights, spacing, origin, x, y)
+
+        upland = upland_buildings(roofed, preset.upland, at)
+    styles = choose_styles(roofed, preset, typing.fronts, groups, upland)
     if style_hook is not None:
         # Business fronts on the service picks (docs/spikes/26-businesses-and-signs.md).
         styles = style_hook(styles)
@@ -157,6 +172,13 @@ def plan_facades(install, typing: Typing, roofed, style_hook=None, looks=None) -
         + ", ".join(sorted(f"{lk}={table[lk].texture}" for lk in want))
         + f"); {rows} attached rows; by facade {counts['facade']}; roofs {counts['roof']}; "
         f"fronts {counts['front']}; extras {counts['extras']}"
+        + (
+            f"; {len(upland)} of {len(roofed)} buildings in the hills and mountains "
+            f"(over {preset.upland.above_m:.0f} m on slopes of {preset.upland.slope_deg:.0f} "
+            "degrees and more)"
+            if preset.upland is not None
+            else ""
+        )
         + (f"; problems {problems}" if problems else "")
         + f"; {time.time() - t0:.1f} s"
     )

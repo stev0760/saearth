@@ -38,6 +38,11 @@ facade block window=win_wide wall=wall_stucco door=door_house shop=shop_cream sh
 facade metal upper=wall_metal wall=wall_metal dock=dock_door door=door_house bay=6.0 tints=176,178,178/152,158,162/186,182,170
 facade metal_ribbed upper=wall_metal_ribbed wall=wall_metal_ribbed dock=dock_door door=door_house bay=6.0 tints=110,140,134/150,152,150/120,124,130
 facade concrete upper=wall_concrete wall=wall_concrete dock=dock_door door=door_house bay=6.0
+# Fieldstone: the rubble limestone of the mountain villages (Peloponnese, Epirus, the
+# Apennine and Iberian hill villages), grey to warm beige, with small two-leaf casement
+# windows; the stock desert ranch's fieldstone wall and the cliff town's casement
+# (docs/spikes/100).
+facade fieldstone window=win_adobe wall=wall_ranch_stone door=door_spanish garage=garage_door shop=shop_wood shopdoor=door_shop bay=3.0 sill=1.0 tints=200,194,182/188,180,166/210,202,186/178,170,156/206,192,170
 # Farm buildings: plastered or stone, a wide barn door.
 facade farm_plaster upper=wall_stucco wall=wall_stucco dock=barn_door door=barn_door bay=4.0 tints=232,222,198/220,204,172
 facade farm_stone upper=wall_stone wall=wall_stone dock=barn_door door=barn_door bay=4.0 tints=200,186,160/188,172,146
@@ -46,29 +51,35 @@ facade church_stone upper=sheet_stone_tall wall=wall_stone door=door_church bay=
 facade church_white upper=wall_plaster_white wall=wall_plaster_white door=door_church bay=3.4 tints=244,242,236/238,232,214
 
 # --- classes ---------------------------------------------------------------------
+# In the hills and mountains (over 400 m on slopes of 10 degrees and more) the classes
+# take their upland wall sets: the villages there are built of the local stone, two
+# storeys over a stone base, under hipped clay-tile roofs, with plastered newer houses
+# among them; the whitewash of the islands is not a mountain look (docs/spikes/100:
+# Arcadia's and Laconia's villages, Lagadia's masons, Stemnitsa and Dimitsana).
+upland above=400 slope=10
 # Low roofs (25 degrees) of clay tile (no other roofing) with almost no overhang, also on houses that share
 # a wall with their neighbours (attached=yes, the old-town rows), few chimneys and no
 # porches; pale flat roofs with a parapet on apartment blocks, shops and public
 # buildings, and wherever a footprint is too large or irregular for a pitched one.
-class house       facades=plaster:5,shuttered:2,whitewash:2,stone_tall:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitch=25 pitched=yes attached=yes front=door chimney=0.15 overhang=0.1
-class residential facades=plaster:5,shuttered:2,whitewash:2,stone_tall:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitch=25 pitched=yes attached=yes front=door chimney=0.15 overhang=0.1
-class terrace     facades=plaster:4,shuttered:2,plaster_shop:1,stone_tall:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes pitch=25 attached=yes front=door overhang=0.1
-class apartments  facades=block:5,plaster:2,shuttered:1,whitewash_pair:1 flat=roof_flat_pale:3,roof_flat_adobe:1 front=door parapet=0.9
-class garage      facades=plaster:3,concrete:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 front=garage pitched=yes pitch=22 span=8 area=90 overhang=0.1
-class shed        facades=farm_plaster:1,farm_stone:1 roofs=roof_clay:1,roof_metal_grey:1 flat=roof_metal_grey:1 front=none pitched=yes pitch=22 span=6 area=40 overhang=0.1
-class commercial  facades=plaster_shop:4,shuttered:2,stone_tall:2,block:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes pitch=25 attached=yes front=shop overhang=0.1
+class house       facades=plaster:5,shuttered:2,whitewash:2,stone_tall:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitch=25 pitched=yes attached=yes front=door chimney=0.15 overhang=0.1 upland=fieldstone:5,plaster:3,shuttered:2,stone_tall:1
+class residential facades=plaster:5,shuttered:2,whitewash:2,stone_tall:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitch=25 pitched=yes attached=yes front=door chimney=0.15 overhang=0.1 upland=fieldstone:5,plaster:3,shuttered:2,stone_tall:1
+class terrace     facades=plaster:4,shuttered:2,plaster_shop:1,stone_tall:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes pitch=25 attached=yes front=door overhang=0.1 upland=fieldstone:3,plaster:3,plaster_shop:1,stone_tall:1
+class apartments  facades=block:5,plaster:2,shuttered:1,whitewash_pair:1 flat=roof_flat_pale:3,roof_flat_adobe:1 front=door parapet=0.9 upland=plaster:3,block:2,fieldstone:1
+class garage      facades=plaster:3,concrete:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 front=garage pitched=yes pitch=22 span=8 area=90 overhang=0.1 upland=fieldstone:2,plaster:1
+class shed        facades=farm_plaster:1,farm_stone:1 roofs=roof_clay:1,roof_metal_grey:1 flat=roof_metal_grey:1 front=none pitched=yes pitch=22 span=6 area=40 overhang=0.1 upland=farm_stone:3,farm_plaster:1
+class commercial  facades=plaster_shop:4,shuttered:2,stone_tall:2,block:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes pitch=25 attached=yes front=shop overhang=0.1 upland=plaster_shop:3,fieldstone:2,stone_tall:2
 class retail      facades=plaster_shop:3,block:1,concrete:1 flat=roof_flat_pale:3,roof_flat_adobe:1 front=shop parapet=0.6
 class industrial  facades=metal:3,metal_ribbed:2,concrete:2 roofs=roof_metal_grey:1 flat=roof_flat_light:2,roof_flat_tar:1 front=dock parapet=0.3
 class hangar      facades=metal:2,metal_ribbed:1 flat=roof_metal_grey:1 front=dock
-class church      facades=church_stone:3,church_white:2 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes attached=yes pitch=30 span=24 area=1200 front=door steeple=yes overhang=0.2
+class church      facades=church_stone:3,church_white:2 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes attached=yes pitch=30 span=24 area=1200 front=door steeple=yes overhang=0.2 upland=church_stone:4,church_white:1
 class school      facades=plaster:2,block:2,concrete:1 flat=roof_flat_pale:3,roof_flat_adobe:1 front=door parapet=0.6
 class university  facades=stone_tall:2,plaster:2,block:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 front=door parapet=0.6
 class hospital    facades=block:2,plaster:1,concrete:1 flat=roof_flat_pale:3,roof_flat_adobe:1 front=door parapet=0.6
-class civic       facades=stone_tall:3,plaster:2,whitewash_pair:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes pitch=25 attached=yes front=door overhang=0.15
-class farm        facades=farm_plaster:2,farm_stone:2 roofs=roof_clay:3,roof_metal_grey:1 flat=roof_metal_grey:1 front=dock pitched=yes attached=yes pitch=25 span=20 area=900 overhang=0.2
+class civic       facades=stone_tall:3,plaster:2,whitewash_pair:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes pitch=25 attached=yes front=door overhang=0.15 upland=stone_tall:3,fieldstone:2,plaster:1
+class farm        facades=farm_plaster:2,farm_stone:2 roofs=roof_clay:3,roof_metal_grey:1 flat=roof_metal_grey:1 front=dock pitched=yes attached=yes pitch=25 span=20 area=900 overhang=0.2 upland=farm_stone:3,farm_plaster:1
 class stadium     facades=concrete:1 flat=roof_flat_light:1 front=none
 class canopy      facades=metal:1 flat=roof_metal_grey:1 front=none
-class default     facades=plaster:2,whitewash:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes attached=yes pitch=25 front=door
+class default     facades=plaster:2,whitewash:1 roofs=roof_clay:1 flat=roof_flat_pale:3,roof_flat_adobe:1 pitched=yes attached=yes pitch=25 front=door upland=fieldstone:2,plaster:2
 
 # --- ground (saearth.generate.biome.preset_ground) -----------------------------------
 # The ground round buildings in built-up land: dry grass, as the unwatered yards and
@@ -218,6 +229,12 @@ forest mix broadleaved oak=5 hazel=3 elm=1 ash=1
 forest mix needleleaved pine=5 spruce=1
 forest mix mixed pine=4 oak=3 hazel=2
 forest default mixed
+# Vegetation belts of the Mediterranean mountains (Taygetos, docs/spikes/100): pines,
+# evergreen oak and scrub low down (the default); from about 650 m deciduous oak,
+# chestnut and plane (oak, elm and hazel shapes); from about 1,050 m Greek fir and black
+# pine (spruce and pine shapes). A wood mapped with its leaf type keeps that.
+forest zone above=650 kinds=oak:5,elm:2,hazel:2,ash:1
+forest zone above=1050 kinds=spruce:4,pine:4,oak:1
 # Mean spacing inside a wood (open, sunlit woods: 8 m); the edge thins over 18 m and
 # wanders 10 m in and out.
 forest stand spacing=8 jitter=0.9 edge=18 edge_keep=0.45 ragged=10

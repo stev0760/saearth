@@ -1231,7 +1231,12 @@ def carve_water(
     protect, surface, zmap, crossing = _road_footprint(graph, road_grade, lat, near, widen, water)
     protected = inside & protect[rr, cc]
 
-    level = np.where(inside, lvl[np.maximum(region, 0)], np.nan)
+    # A map whose water is all too small to keep (mountain creeks) has no region: no
+    # node is inside one and there is no level to look up.
+    if lvl.size:
+        level = np.where(inside, lvl[np.maximum(region, 0)], np.nan)
+    else:
+        level = np.full(region.shape, np.nan)
     kinds = [r.kind for r in levels.regions]
     areas = {b.id: b.area_m2 for b in levels.build.bodies}
     depth_full = np.zeros(len(levels.regions))

@@ -142,3 +142,19 @@ def test_a_narrow_creek_between_grid_nodes_gets_its_channel_cut() -> None:
         assert carve.node_region[r, c] >= 0
     r, c = node(0.0, 25.0)
     assert carve.grade.heights[r, c] == pytest.approx(100.0)
+
+
+def test_a_map_without_water_is_left_as_graded() -> None:
+    # A mountain map whose only water is creeks too small to keep has no water region at
+    # all: the grid is the road grade, unchanged, and nothing is water.
+    from test_water_scene import RawBuilder
+
+    build = build_water_bodies(RawBuilder().build(), FRAME, EXTENT)
+    h = terrain()
+    levels = estimate_levels(build, h, SPACING, ORIGIN)
+    assert not levels.regions
+    graded = grade_terrain(h, SPACING, ORIGIN, RoadGraph((), ()), road_clearance_m=0.05)
+    carve = carve_water(graded, RoadGraph((), ()), levels)
+    assert np.array_equal(np.asarray(carve.grade.heights), np.asarray(graded.heights))
+    assert not carve.bed.any()
+    assert (carve.node_region == -1).all()

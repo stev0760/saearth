@@ -3,6 +3,13 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+Fixes:
+
+- A map whose only water is creeks too small to draw (a mountain village) no longer
+  stops the build at Water.
+
 ## 0.8.5 (2026-12-06)
 
 Maps build differently in this version (generator 33): build them again.

@@ -60,6 +60,7 @@ otherwise.
 | Hilo, HI | 19.707, -155.090 | Af | tropical wet (biome only) | the tropical biome on well-mapped data | |
 | Longyearbyen, Svalbard | 78.223, 15.647 | ET | tundra | no trees, permafrost, a very small town | |
 | Nafplio, Greece | 37.567, 22.802 | Csa | Mediterranean Europe | Greek script, a coast, an old town (built and seen in game 2026-12-03: mediterranean biome, default buildings; with the Mediterranean Europe look and dry town ground at generator 31, spike 96) | Ronda, Spain (36.742, -5.166): a gorge and its bridge |
+| Georgitsi, Greece | 37.191, 22.275 | Csb | Mediterranean Europe; mountain village | a hill village of the Peloponnese on steep ground (about 450 to 1,100 m in the box, the village at 900 m), more villages round it, Greek-only place names, no water big enough to draw, machine-traced footprints without tags (845 of 891) | added 2026-12-06 on the owner's word ("Try to make Georgitsi, Greece"; the Mediterranean mountain village had no test yet); built at generator 33 and seen in game, spike 100 |
 | Antigua Guatemala | 14.557, -90.733 | Cwb | Mexico, Central America, Caribbean | a colonial grid under volcanoes | |
 | Salento, Colombia | 4.637, -75.570 | Cfb | Andean South America | mountain coffee country | Cusco, Peru (-13.532, -71.968): 3,400 m, the altitude test |
 | Ouro Preto, Brazil | -20.385, -43.503 | Cwb | Southern Cone and Brazil | steep colonial streets, Portuguese names | |

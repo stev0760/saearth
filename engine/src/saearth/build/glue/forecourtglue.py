@@ -31,10 +31,11 @@ def on_carriage_of(road_meshes):
     return on, carriage
 
 
-def sites(map_entry, table, buildings, road_graph, spray_placed):
+def sites(map_entry, table, buildings, road_graph, spray_placed, skip=frozenset()):
     """ForecourtSite per pick of every service with a ``forecourt`` line, in pick
     order: a placed stand-in garage gives its own door side; any other pick its door
-    from the door finder on the build's footprints."""
+    from the door finder on the build's footprints. ``skip``: picks that take no
+    forecourt (a garage bay built onto their business has its own driveway)."""
     from saearth.build.glue import services
     from saearth.generate.poi_doors import DOOR_OUT_M
     from saearth.generate.restarts import DoorFinder
@@ -52,6 +53,8 @@ def sites(map_entry, table, buildings, road_graph, spray_placed):
     out = []
     failed = []
     for p in sorted(found, key=lambda q: q.id):
+        if p.id in skip:
+            continue
         g = garages.get(p.id)
         if g is not None:
             out.append(
@@ -97,6 +100,7 @@ def plan_and_grade(
     spacing,
     origin,
     protect=frozenset(),
+    skip=frozenset(),
 ):
     """(forecourts, note): planned and the ground under them graded in ``real``. A
     placed stock garage's forecourt starts at the garage's floor, and the grid nodes in
@@ -105,7 +109,7 @@ def plan_and_grade(
     from saearth.generate import buildings as gb
     from saearth.model.buildings import point_in_ring
 
-    site_list, failed = sites(map_entry, table, buildings, road_graph, spray_placed)
+    site_list, failed = sites(map_entry, table, buildings, road_graph, spray_placed, skip)
     on, carriage = on_carriage_of(road_meshes)
     # Services with pumps (a canopy line) move their pad beside the building when the
     # front is too shallow for pumps (docs/spikes/38).

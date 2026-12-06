@@ -136,6 +136,10 @@ TYPE_CLASSES: Mapping[str, str] = {
     "greenhouse": "farm",
     "grandstand": "stadium",
     "stadium": "stadium",
+    # Not OpenStreetMap values: the shopping-centre classes, for hand edits
+    # (saearth.generate.retail_parks, docs/spikes/99).
+    "bigbox": "bigbox",
+    "plaza": "plaza",
 }
 EXTRA_CLASSES: Mapping[str, str] = {
     "shelter": "canopy",

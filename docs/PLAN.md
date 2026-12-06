@@ -18,6 +18,24 @@ same loop of scripted work with some randomisation.
 
 ## Now
 
+2026-12-06: shopping centres, procedural first (owner: "We need a shopping center class
+building that can be added to the procedural generation ... But procedural first, so I
+know what the baseline is"; "bring it back to an America focus now (and generic)").
+Built at generator 33, seen in game on Lock Haven and Rural Test in the test copy
+(`docs/spikes/99`), released as 0.8.5 on his word ("Commit and release this. It looks
+good."): the classes `bigbox` and `plaza` by a rule in the four US
+presets, fronts on the car park, block walls, sliding doors under raised entrance
+sections, plaza units under a covered walk, stores standing on the car park's level,
+their name on the entrance section. Also from his notes that day: a Pay 'n' Spray in a
+shopping centre goes onto an end or back wall by its own shop, never at a store's door
+("hilarious and broken"); SubUrban and Didier Sachs fronts take the game's own signs.
+Next, as he left it: the assistant (MCP) pass on Rural Test, the supercenter and its
+plazas made to look like their real counterparts from real pictures ("as long as our
+algorithm does a good job with that it's fine"); this is goal A below. Not done (spike
+99, last section): the elevation data's roof bump under big buildings (a terrain change
+for every map, his call). To do: the class in the other locales (candidate "a look for
+shopping centres", below).
+
 Afternoon of 2026-12-05, after the owner played Jinka on 0.8.3 ("we may as well build
 that biome and locale now!"): the tropical-savanna biome (BL-11) and the East Africa
 locale (BL-10), and four safe-house garage rules for every map, built at generator 32
@@ -2027,6 +2045,25 @@ centre model. Lightest form: a building class for large retail by rule from the 
 (a large footprint tagged as retail or supermarket beside a large car park): low, flat
 roof, light walls, a glazed front band on the side facing the car park, in every preset.
 No brand marks.
+
+Done for the US presets on 2026-12-06 (generator 33, 0.8.5, `docs/spikes/99`): the
+classes `bigbox` and `plaza`, the `retailpark` preset line, in `ne-us-small-town`
+(also the default look of every country without a locale, so Canada too),
+`sw-us-desert-town`, `us-west-coast-town` and `us-california-town`.
+
+**To do: the other locales** (owner, 2026-12-06: "a todo item should be to generalize
+it to more locales, ones where this class would show up"). The locales without a
+`retailpark` line keep drawing their big stores with their own retail and commercial
+wall sets. Where retail parks, hypermarkets and strip malls are common: British Isles
+(out-of-town retail parks and superstores), central Europe (hypermarkets and
+Fachmarktzentren), Nordic (hypermarkets and furniture stores on the town edge),
+Mediterranean Europe (hypermarkets and centros comerciales), post-Soviet (hypermarkets
+in panel districts), southern Africa (malls and supermarkets behind their car parks).
+East Africa's small towns rarely have them; leave it out unless a test town shows one.
+Per locale: a `retailpark` line, the two class lines and wall sets from stock looks that
+suit the region (metal-panel retail sheds in Europe, brick and cladding in the British
+Isles), name rules in the region's languages if the shop evidence needs them, and the
+locale's test town seen in game. Not started; order is the owner's.
 
 ## Candidate: buy things at the counter of a 24/7 (owner's idea, 2026-11-28)
 

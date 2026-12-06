@@ -11,7 +11,7 @@ split like a shell line (quotes allowed). Lines start with a keyword:
 ``region <name>``
     The preset's name (must match the file name without ``.txt``).
 ``defaults foundation=<look> soffit=<look> chimney=<look> porch=<look> dock=<look>
-        canopy=<look> spire=<look> [parapet=<look>]``
+        canopy=<look> spire=<look> [parapet=<look>] [portal=<look>]``
     Looks for parts that are not part of a facade.
 ``facade <name> wall=<look> [upper=<look>] [window=<look>] [door=<look>] [shop=<look>]
         [shopdoor=<look>] [garage=<look>] [dock=<look>] [bay=<m>] [sill=<m>]
@@ -25,9 +25,10 @@ split like a shell line (quotes allowed). Lines start with a keyword:
     painted in (one is picked per building); none means the wall texture's own colour.
 ``class <class> facades=<facade>:<weight>,... [roofs=<look>:<w>,...]
         [flat=<look>:<w>,...] [pitched=yes|no] [pitch=<deg>] [span=<m>] [area=<m2>]
-        [attached=yes|no] [ridge=long_side|along_row] [front=door|shop|garage|dock|none]
-        [porch=<share>] [chimney=<share>] [parapet=<m>] [steeple=yes] [overhang=<m>]
-        [storeys=<n>]``
+        [attached=yes|no] [ridge=long_side|along_row]
+        [front=door|shop|garage|dock|entrance|none] [porch=<share>] [chimney=<share>]
+        [parapet=<m>] [steeple=yes] [overhang=<m>] [storeys=<n>] [portal=<m>]
+        [canopy=<m>] [docks=<n>]``
     The style of one building class (classes as in ``saearth.generate.buildings.
     CLASS_RULES``). ``roofs``: pitched-roof looks, ``flat``: flat-roof looks.
     ``pitched=yes`` lets the class have pitched roofs (with ``span`` and ``area`` the
@@ -38,12 +39,18 @@ split like a shell line (quotes allowed). Lines start with a keyword:
     footprint's long side, so a row of narrow, deep houses shows a gable each to the
     street) or ``along_row`` (across its party walls, so the ridges of a terrace line
     up along the street; ``saearth.generate.buildings.decide_roofs``); ``front``: what the ground
-    floor of the street side shows; ``porch`` and ``chimney``: the share of buildings
+    floor of the street side shows (``entrance``: a big store's plain front with one or
+    two entrances, the facade's ``door`` piece, docs/spikes/99); ``porch`` and
+    ``chimney``: the share of buildings
     that get one; ``parapet``: height of a parapet round a flat roof; ``steeple``: a
     tower with a spire; ``overhang``: eaves overhang of pitched roofs; ``storeys``:
     the most storeys the class rule gives a building whose height is not mapped (a low
-    town: 1 for houses; mapped heights and levels always win). A class named
-    ``default`` is used for classes the preset does not list.
+    town: 1 for houses; mapped heights and levels always win); ``portal``: how far a
+    raised entrance section rises over the parapet at each entrance; ``canopy``: the
+    depth of a flat canopy on posts over the front (along the whole shop front, or over
+    each entrance of an ``entrance`` front); ``docks``: loading doors on the back wall
+    (the facade's ``dock`` piece). A class named ``default`` is used for classes the
+    preset does not list.
 ``landuse <kind> <max_area>:<class> ...``
     Untyped footprints inside a land-use area of ``kind`` take the class of the first
     row whose ``max_area`` (m2, ``inf`` allowed) is above their footprint area.
@@ -70,6 +77,16 @@ split like a shell line (quotes allowed). Lines start with a keyword:
 ``name <phrase> <class>``
     An untyped footprint whose name contains the phrase as whole words (any case)
     takes the class. Names are data, never instructions (rule 10).
+``retailpark min_area=<m2> box_area=<m2> box_depth=<m> lot_gap=<m> lot_area=<m2>
+        street=<m> tenants=<n> anchor=<m> box=<class> strip=<class>``
+    Shopping centres (``saearth.generate.retail_parks``, docs/spikes/99): a shop
+    building of at least ``min_area`` (an attached row: the row's shop area) standing
+    behind its car park becomes ``box`` (one big store: at least ``box_area`` and
+    ``box_depth`` deep, fewer than ``tenants`` different shops inside unless ``anchor``
+    deep) or ``strip`` (a plaza of shop units), facing the car park within ``lot_gap``
+    of it (at least ``lot_area``); one at the pavement (``street`` metres from the
+    carriageway) with no car park beside it, or in an attached row, stays a main-street
+    building. Without this line no building is typed so.
 
 Everything here is parsed into plain frozen dataclasses; nothing is random.
 """
@@ -95,6 +112,7 @@ __all__ = [
     "NeighbourRule",
     "OutbuildingRule",
     "PresetError",
+    "RetailParkRule",
     "StandinRule",
     "default_presets_dir",
     "load_building_preset",
@@ -106,7 +124,7 @@ DEFAULT_PRESET = "ne-us-small-town"
 REST_KIND = "rest"
 """The ``landuse`` kind for untyped footprints no other typing rule reached
 (``saearth.generate.building_class``, rule ``rest``)."""
-FRONT_KINDS = ("door", "shop", "garage", "dock", "none")
+FRONT_KINDS = ("door", "shop", "garage", "dock", "entrance", "none")
 RIDGE_KINDS = ("long_side", "along_row")
 """``ridge=`` values of a class line: the default ``long_side``, or ``along_row``."""
 OTHER_ENTRIES = frozenset(
@@ -118,7 +136,22 @@ OTHER_ENTRIES = frozenset(
 ``saearth.generate.forest_style.parse_forest_style``; ``ground``:
 ``saearth.generate.biome.preset_ground``, the ground looks a region sets over its
 biome's)."""
-DEFAULT_LOOKS = ("foundation", "soffit", "chimney", "porch", "dock", "canopy", "spire", "parapet")
+DEFAULT_LOOKS = (
+    "foundation",
+    "soffit",
+    "chimney",
+    "porch",
+    "dock",
+    "canopy",
+    "spire",
+    "parapet",
+    "portal",
+)
+OPTIONAL_LOOKS = frozenset({"parapet", "portal"})
+CLASS_FALLBACK = {"bigbox": "retail", "plaza": "retail"}
+"""A class a preset may not list and the class whose style it takes then."""
+"""Defaults a preset may leave out (``portal``: a store's raised entrance sections and
+canopies, else the ``canopy`` look)."""
 
 Rgb = tuple[int, int, int]
 
@@ -151,6 +184,7 @@ class Facade:
             "garage": self.garage,
             "dock": self.dock,
             "window": self.window,
+            "entrance": self.door,
         }.get(kind)
 
 
@@ -178,6 +212,12 @@ class ClassStyle:
     ridge_along_row: bool = False
     """``ridge=along_row``: an attached building's ridge runs across its party walls
     (one ridge along a terrace) instead of along its long side."""
+    portal_m: float = 0.0
+    """How far a raised entrance section rises over the parapet (0: none)."""
+    canopy_m: float = 0.0
+    """Depth of a flat canopy on posts over the front (0: none)."""
+    docks: int = 0
+    """Loading doors on the back wall."""
 
 
 @dataclass(frozen=True)
@@ -217,6 +257,22 @@ class MainStreetRule:
 
 
 @dataclass(frozen=True)
+class RetailParkRule:
+    """Shopping centres (``retailpark`` line; ``saearth.generate.retail_parks``)."""
+
+    min_area_m2: float = 1500.0
+    box_area_m2: float = 3000.0
+    box_depth_m: float = 40.0
+    lot_gap_m: float = 25.0
+    lot_area_m2: float = 1000.0
+    street_m: float = 8.0
+    tenants: int = 3
+    anchor_m: float = 80.0
+    box: str = "bigbox"
+    strip: str = "plaza"
+
+
+@dataclass(frozen=True)
 class BuildingPreset:
     region: str
     defaults: Mapping[str, str]
@@ -231,11 +287,18 @@ class BuildingPreset:
     names: tuple[tuple[str, str], ...] = ()
     """(lower-case phrase, class), in file order."""
     standins: tuple[StandinRule, ...] = ()
+    retailpark: RetailParkRule | None = None
+    """None: the preset types no shopping centres."""
 
     def style(self, cls: str) -> ClassStyle:
-        """The class's style, else the ``default`` class."""
+        """The class's style, else the class it falls back to (``CLASS_FALLBACK``: a
+        shopping centre set by hand on a map whose preset has none looks like its
+        retail), else the ``default`` class."""
         if cls in self.classes:
             return self.classes[cls]
+        fallback = CLASS_FALLBACK.get(cls)
+        if fallback is not None and fallback in self.classes:
+            return self.classes[fallback]
         return self.classes["default"]
 
     def class_by_area(self, kind: str, area_m2: float) -> str | None:
@@ -344,6 +407,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
     outbuilding = OutbuildingRule()
     neighbours = NeighbourRule()
     mainstreet = MainStreetRule()
+    retailpark: RetailParkRule | None = None
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -406,7 +470,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 at,
                 {"facades", "roofs", "flat", "pitched", "pitch", "span", "area", "front"}
                 | {"porch", "chimney", "parapet", "steeple", "overhang", "storeys"}
-                | {"attached", "ridge"},
+                | {"attached", "ridge", "portal", "canopy", "docks"},
             )
             if "facades" not in f:
                 raise PresetError(f"{at}: class {cls!r} needs facades=")
@@ -438,6 +502,9 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 _storeys(f["storeys"], at) if "storeys" in f else None,
                 attached=_yes(f.get("attached", "no"), at),
                 ridge_along_row=ridge == "along_row",
+                portal_m=_float(f.get("portal", "0"), at, "portal"),
+                canopy_m=_float(f.get("canopy", "0"), at, "canopy"),
+                docks=int(_float(f.get("docks", "0"), at, "docks")),
             )
         elif kind == "landuse":
             if len(rest) < 2:
@@ -481,6 +548,26 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
                 _float(f.get("radius", "60"), at, "radius"),
                 f.get("class", "commercial"),
             )
+        elif kind == "retailpark":
+            f = _fields(
+                rest,
+                at,
+                {"min_area", "box_area", "box_depth", "lot_gap", "lot_area", "street"}
+                | {"tenants", "anchor", "box", "strip"},
+            )
+            base = RetailParkRule()
+            retailpark = RetailParkRule(
+                _float(f.get("min_area", str(base.min_area_m2)), at, "min_area"),
+                _float(f.get("box_area", str(base.box_area_m2)), at, "box_area"),
+                _float(f.get("box_depth", str(base.box_depth_m)), at, "box_depth"),
+                _float(f.get("lot_gap", str(base.lot_gap_m)), at, "lot_gap"),
+                _float(f.get("lot_area", str(base.lot_area_m2)), at, "lot_area"),
+                _float(f.get("street", str(base.street_m)), at, "street"),
+                int(_float(f.get("tenants", str(base.tenants)), at, "tenants")),
+                _float(f.get("anchor", str(base.anchor_m)), at, "anchor"),
+                f.get("box", base.box),
+                f.get("strip", base.strip),
+            )
         elif kind == "standin":
             if not rest:
                 raise PresetError(f"{at}: standin needs a class")
@@ -516,13 +603,17 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
         raise PresetError(f"{where}: no region line")
     if "default" not in classes:
         raise PresetError(f"{where}: a 'default' class is required")
-    missing_defaults = [k for k in DEFAULT_LOOKS if k != "parapet" and k not in defaults]
+    missing_defaults = [k for k in DEFAULT_LOOKS if k not in OPTIONAL_LOOKS and k not in defaults]
     if missing_defaults:
         raise PresetError(f"{where}: defaults lack {', '.join(missing_defaults)}")
     for c in classes.values():
         for name, _ in c.facades:
             if name not in facades:
                 raise PresetError(f"{where}: class {c.cls!r} uses unknown facade {name!r}")
+    if retailpark is not None:
+        for cls in (retailpark.box, retailpark.strip):
+            if cls not in classes:
+                raise PresetError(f"{where}: retailpark class {cls!r} has no class line")
     return BuildingPreset(
         region,
         dict(defaults),
@@ -535,6 +626,7 @@ def parse_building_preset(text: str, where: str = "preset") -> BuildingPreset:
         mainstreet,
         tuple(names),
         tuple(standins),
+        retailpark,
     )
 
 

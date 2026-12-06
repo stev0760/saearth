@@ -82,6 +82,49 @@ the floor is drawn as more storeys of the facade (a walk-out basement on a hills
 instead of a concrete plinth, which read as a grey wedge on steep streets (run fac2)."""
 STEEPLE_SIDE_M = (3.5, 6.0)
 """Own estimate: the tower's side, 60 % of the nave's width within these bounds."""
+ENTRY_PAIR_M = 90.0
+"""Own choice: a big store's front at least this long gets two entrances (US
+supercenters have a grocery and a general-merchandise door near either end;
+docs/spikes/99)."""
+ENTRY_AT = 0.3
+"""Where along a long front the first of a pair of entrances stands (the second
+mirrors it)."""
+PORTAL_W_M = (14.0, 26.0)
+"""Own estimate: the width of a big store's raised entrance section, a seventh of its
+front within these bounds (and at most a third of it)."""
+PORTAL_FROM_M = 3.6
+"""The raised section's proud panel starts this far over the floor, above the doors."""
+PORTAL_OUT_M = 0.35
+"""How far the raised section's panel stands proud of the wall."""
+PORTAL_BACK_M = 2.5
+"""How far the raised section reaches back over the roof (so it reads as a block, not
+a board, from the side)."""
+CANOPY_AT_M = 3.7
+"""Own estimate: the underside of a store canopy over its doors and shop windows."""
+CANOPY_THICK_M = 0.45
+CANOPY_POST_EVERY_M = 7.5
+"""Own estimate: post spacing along a plaza's canopy."""
+CANOPY_FREE_M = 4.0
+"""An entrance canopy no deeper than this hangs from the wall with no posts."""
+FACING_COS = 0.9
+"""A shopping centre's walls whose outward normal is this close to its front direction
+are all front walls (a stepped front of a store and its wing of shop units)."""
+WING_DEPTH_M = 45.0
+"""Own choice: a big store's front wall with less building than this behind it is a
+wing of shop units (strip units are 20 to 40 m deep), not the store's own front."""
+STORE_GROUND_OUT_M = 3.0
+"""A shopping centre's door and shop bays stand on the ground this far in front of
+their wall (the highest of three points across the bay), so a store on sloping ground
+or on the bump the elevation data's own roof makes keeps its doors at the car park's
+level (docs/spikes/99)."""
+STORE_BAND_OUT_M = 0.03
+"""Those bays are drawn this far in front of the plain wall behind them (as a lowered
+door is)."""
+CANOPY_STEP_M = 0.5
+"""A canopy along a row of shop units steps where their ground differs by more."""
+ANCHOR_CAP_M = 80.0
+"""Depth that counts in full when the store's own front is chosen among its front walls
+(``anchor_edge``)."""
 
 
 @dataclass
@@ -413,6 +456,93 @@ def _out_rect(a: F64, d: F64, nrm: F64, t0: float, t1: float, depth: float) -> F
     return np.array([q0, q0 + nrm * depth, q1 + nrm * depth, q1])
 
 
+def _band_rect(a: F64, d: F64, nrm: F64, t0: float, t1: float, n0: float, n1: float) -> F64:
+    """Counter-clockwise rectangle along a wall from ``t0`` to ``t1`` and between the
+    offsets ``n0 < n1`` along the outward normal (negative: inside the outline)."""
+    q0, q1 = a + d * t0, a + d * t1
+    return np.array([q0 + nrm * n0, q0 + nrm * n1, q1 + nrm * n1, q1 + nrm * n0])
+
+
+def entry_offsets(length: float) -> tuple[float, ...]:
+    """Where a big store's entrances stand along a front edge of ``length``: the middle,
+    or two near either end of a long front (``ENTRY_PAIR_M``; the first is the main
+    entrance, docs/spikes/99)."""
+    if length >= ENTRY_PAIR_M:
+        return (ENTRY_AT * length, (1.0 - ENTRY_AT) * length)
+    return (0.5 * length,)
+
+
+def _second_entry(grid: list[float], door_j: int, length: float) -> int | None:
+    """The bay of a long front's second entrance: the bay holding the mirror of the
+    main door (``entry_offsets``), when it is at least two bays away."""
+    if length < ENTRY_PAIR_M:
+        return None
+    t = length - (grid[door_j] + grid[door_j + 1]) / 2.0
+    for j in range(len(grid) - 1):
+        if grid[j] <= t < grid[j + 1]:
+            return j if abs(j - door_j) >= 2 else None
+    return None
+
+
+def depth_behind(ring: F64, k: int) -> float:
+    """How much building stands behind edge ``k`` of a counter-clockwise ring: from the
+    edge's middle straight in to where the outline is left again."""
+    from saearth.generate._doorpoint import ray_exit
+
+    a, c = ring[k], ring[(k + 1) % len(ring)]
+    length = float(np.hypot(*(c - a)))
+    if length < 1e-9:
+        return 0.0
+    d = (c - a) / length
+    inward = (-d[1], d[0])
+    mid = (a + c) / 2.0
+    t = ray_exit(float(mid[0] + inward[0] * 1e-3), float(mid[1] + inward[1] * 1e-3), *inward, ring)
+    return 0.0 if t is None else float(t)
+
+
+def facing_edges(ring: F64, front: tuple[float, float], min_len: float) -> list[int]:
+    """Edges of a counter-clockwise ring at least ``min_len`` long whose outward normal
+    is within ``FACING_COS`` of ``front``."""
+    out = []
+    for k in range(len(ring)):
+        a, c = ring[k], ring[(k + 1) % len(ring)]
+        length = float(np.hypot(*(c - a)))
+        if length < min_len:
+            continue
+        if (c[1] - a[1]) / length * front[0] - (c[0] - a[0]) / length * front[1] >= FACING_COS:
+            out.append(k)
+    return out
+
+
+def anchor_edge(ring: F64, front: tuple[float, float], min_len: float = 8.0) -> int | None:
+    """The front wall of a store's own sales floor among the walls facing ``front``: the
+    longest with the most building behind it (length times depth, the depth counted up
+    to ``ANCHOR_CAP_M``), so a shallow wing of shop units beside it is passed over."""
+    best: tuple[float, int] | None = None
+    for k in facing_edges(ring, front, min_len):
+        a, c = ring[k], ring[(k + 1) % len(ring)]
+        score = float(np.hypot(*(c - a))) * min(depth_behind(ring, k), ANCHOR_CAP_M)
+        if best is None or score > best[0] + 1e-9:
+            best = (score, k)
+    return None if best is None else best[1]
+
+
+def looks_have(looks: FacadeLooks, facade: str, band: str) -> bool:
+    """Whether the look keys made for a facade include a ground band of ``band``."""
+    prefix = f"f/{facade}/{band}@"
+    return any(k.startswith(prefix) for k in looks.specs)
+
+
+def dock_bays(n: int, docks: int) -> list[int]:
+    """Bays of a back wall of ``n`` bays that get a loading door: up to ``docks``, every
+    other bay around the middle."""
+    count = min(docks, max(n // 2, 0))
+    if count <= 0:
+        return []
+    start = n // 2 - (count - 1)
+    return [j for j in (start + 2 * i for i in range(count)) if 0 <= j < n]
+
+
 LIT_FACING = 0.3
 """Lit windows go on the walls whose outward normal faces the street at least this much
 (cosine); all walls of a building with no street front."""
@@ -517,7 +647,7 @@ def _door_edge(
 ) -> tuple[int | None, float | None]:
     """(edge of the drawn outer ring holding the door, door centre along it); without
     ``door_at``, the street front with its middle bay (None)."""
-    if style.front_kind not in ("door", "shop") or door_at is None:
+    if style.front_kind not in ("door", "shop", "entrance") or door_at is None:
         return fe, None
     px, py = door_at[0], door_at[1]
     best: tuple[float, int, float] | None = None
@@ -594,7 +724,7 @@ def _edge_slots(
         if kind == "shop":
             return _shop_units(["shop"] * n, n // 2, bay_m) if bay_m > 0 else ["shop"] * n
         return ["upper"] * n
-    if is_door and kind in ("door", "shop"):
+    if is_door and kind in ("door", "shop", "entrance"):
         slots = ["upper"] * n
         slots[door_j] = "shopdoor" if kind == "shop" else "door"
         return slots
@@ -613,9 +743,164 @@ def _door_slot(n: int, kind: str, door_j: int | None = None) -> list[str]:
         return ["garage"] * n
     if kind == "dock":
         return ["dock" if (k % 2 == 1 or n == 1) else "upper" for k in range(n)]
+    # ``door`` and ``entrance`` (a big store's plain front: its door bay only).
     slots = ["upper"] * n
     slots[j] = "door"
     return slots
+
+
+PORTAL_KEY = "x/portal"
+"""The look of raised entrance sections and store canopies (the preset's ``portal``
+default, else its ``canopy`` look)."""
+
+
+def _portal(
+    p: Painter,
+    a: F64,
+    d: F64,
+    nrm: F64,
+    t0: float,
+    t1: float,
+    floor: float,
+    eave_z: float,
+    parapet: float,
+    rise: float,
+    collision: list[tuple[F64, I64]],
+) -> None:
+    """A raised entrance section over a store's doors: a panel standing proud of the
+    wall from above the doors to ``rise`` over the parapet, and a block behind it over
+    the roof, so it reads as a solid tower from the side (docs/spikes/99)."""
+    z_top = eave_z + parapet + rise
+    z0 = min(floor + PORTAL_FROM_M, eave_z - 0.5)
+    p.what = "portal"
+    front = _band_rect(a, d, nrm, t0, t1, 0.0, PORTAL_OUT_M)
+    p.box(front, z0, z_top, PORTAL_KEY, PORTAL_KEY)
+    p.metric_face(np.column_stack([front, np.full(4, z0)]), PORTAL_KEY, down=True)
+    back = _band_rect(a, d, nrm, t0, t1, -PORTAL_BACK_M, 0.0)
+    p.box(back, eave_z, z_top, PORTAL_KEY, PORTAL_KEY)
+    collision.append(_box_mesh(front, z0, z_top))
+    collision.append(_box_mesh(back, eave_z, z_top))
+    p.what = "walls"
+
+
+def _canopy(
+    p: Painter,
+    a: F64,
+    d: F64,
+    nrm: F64,
+    span: tuple[float, float],
+    floor: float,
+    base: float,
+    depth: float,
+    posts: bool,
+    collision: list[tuple[F64, I64]],
+) -> None:
+    """A flat canopy along a wall from ``span[0]`` to ``span[1]``, ``depth`` deep, its
+    underside ``CANOPY_AT_M`` over the floor; with ``posts`` it stands on a row of posts
+    along its outer edge (a plaza's covered walk), else it hangs from the wall."""
+    t0, t1 = span
+    if t1 - t0 < 1.0:
+        return
+    z0 = floor + CANOPY_AT_M
+    z1 = z0 + CANOPY_THICK_M
+    slab = _band_rect(a, d, nrm, t0, t1, 0.02, depth)
+    p.what = "canopy"
+    p.box(slab, z0, z1, PORTAL_KEY, PORTAL_KEY)
+    p.metric_face(np.column_stack([slab, np.full(4, z0)]), "x/soffit", down=True)
+    collision.append(_box_mesh(slab, z0, z1))
+    if posts:
+        n = max(1, round((t1 - t0) / CANOPY_POST_EVERY_M))
+        for i in range(n + 1):
+            t = min(max(t0 + (t1 - t0) * i / n, t0 + POST_M), t1 - POST_M)
+            sq = _rect(a + d * t + nrm * (depth - 0.35), d, POST_M, POST_M)
+            p.box(sq, base, z0, PORTAL_KEY, None)
+            collision.append(_box_mesh(sq, base, z0))
+    p.what = "walls"
+
+
+def _store_extras(
+    p: Painter,
+    style: BuildingStyle,
+    bay: float,
+    entry_bays: list[tuple[F64, F64, float, list[tuple[float, float]]]],
+    canopy_spans: list[tuple[F64, F64, float, float, float]],
+    portal_spots: list[tuple[F64, F64, float, float, float]],
+    levels: tuple[float, float, float],
+    collision: list[tuple[F64, I64]],
+) -> None:
+    """A shopping centre's raised entrance sections and canopies: over each entrance of
+    a big store (a section a seventh of the front wide within ``PORTAL_W_M``, its canopy
+    hanging from the wall or on posts when deep), along each run of shop units (a
+    covered walk on posts), and over a plaza's door. Each stands on its bays' own
+    ground (the last value of every item). ``levels``: base, eave and parapet height."""
+    base, eave_z, parapet = levels
+    for ea, ed, elen, centres in entry_bays:
+        enrm = np.array([ed[1], -ed[0]])
+        w = min(max(elen / 7.0, PORTAL_W_M[0]), PORTAL_W_M[1], elen / 3.0)
+        for tc, z0 in centres:
+            t0, t1 = max(tc - w / 2.0, 0.0), min(tc + w / 2.0, elen)
+            if style.portal_m > 0:
+                _portal(p, ea, ed, enrm, t0, t1, z0, eave_z, parapet, style.portal_m, collision)
+            if style.canopy_m > 0:
+                _canopy(
+                    p,
+                    ea,
+                    ed,
+                    enrm,
+                    (t0 + 1.0, t1 - 1.0),
+                    z0,
+                    base,
+                    style.canopy_m,
+                    style.canopy_m > CANOPY_FREE_M,
+                    collision,
+                )
+    if style.canopy_m > 0:
+        for sa, sd, s0, s1, z0 in canopy_spans:
+            snrm = np.array([sd[1], -sd[0]])
+            _canopy(p, sa, sd, snrm, (s0, s1), z0, base, style.canopy_m, True, collision)
+    if style.portal_m > 0:
+        for sa, sd, door_t, slen, z0 in portal_spots:
+            snrm = np.array([sd[1], -sd[0]])
+            w = min(max(2.0 * bay, 8.0), slen / 3.0)
+            t0, t1 = max(door_t - w / 2.0, 0.0), min(door_t + w / 2.0, slen)
+            _portal(p, sa, sd, snrm, t0, t1, z0, eave_z, parapet, style.portal_m, collision)
+
+
+def _bay_grounds(
+    ground_at: Callable[[F64], F64],
+    a: F64,
+    d: F64,
+    grid: list[float],
+    lo: float,
+    hi: float,
+) -> list[float]:
+    """The ground each bay of a wall stands on: the highest of three points across the
+    bay ``STORE_GROUND_OUT_M`` in front of the wall, between ``lo`` and ``hi``."""
+    nrm = np.array([d[1], -d[0]])
+    ts = []
+    for j in range(len(grid) - 1):
+        w = grid[j + 1] - grid[j]
+        ts += [grid[j] + 0.15 * w, grid[j] + 0.5 * w, grid[j + 1] - 0.15 * w]
+    pts = a[None, :] + np.asarray(ts)[:, None] * d[None, :] + nrm[None, :] * STORE_GROUND_OUT_M
+    g = np.asarray(ground_at(pts), dtype=np.float64).reshape(-1, 3).max(axis=1)
+    return [float(min(max(round(float(z), 2), lo), hi)) for z in g]
+
+
+def _canopy_runs(
+    grid: list[float], zs: list[float], slots: list[str]
+) -> list[tuple[float, float, float]]:
+    """(start, end, ground) runs of a row of shop bays whose ground stays within
+    ``CANOPY_STEP_M`` of the run's first bay (the run takes its highest ground)."""
+    out: list[tuple[float, float, float]] = []
+    j = 0
+    n = len(grid) - 1
+    while j < n:
+        m = j
+        while m + 1 < n and abs(zs[m + 1] - zs[j]) <= CANOPY_STEP_M:
+            m += 1
+        out.append((grid[j], grid[m + 1], max(zs[j : m + 1])))
+        j = m + 1
+    return out
 
 
 def facade_building(
@@ -635,6 +920,7 @@ def facade_building(
     door_at: tuple[float, float, float, float] | None = None,
     door_out: list[DoorSpot] | None = None,
     door_low: float | None = None,
+    ground_at: Callable[[F64], F64] | None = None,
 ) -> list[tuple[F64, I64]]:
     """Add one building (see the module docstring); returns extra collision boxes.
 
@@ -647,7 +933,12 @@ def facade_building(
     ``door_low`` moves the door down its wall to that height (the ground in front of
     it): the door bay is drawn there, over the walk-out storey, and the bay at the
     floor keeps a window, so a door high over a falling street needs no stair
-    (docs/spikes/30)."""
+    (docs/spikes/30).
+
+    ``ground_at`` (the terrain height at (n, 2) points): a shopping centre's walls are
+    drawn plain from the foundation up, with every door, shop and dock bay standing on
+    its own ground (``_bay_grounds``), and its canopies and raised sections on theirs
+    (docs/spikes/99)."""
     fac = style.facade
     plain = band_key(fac, "plain")
     upper = band_key(fac, "upper")
@@ -696,6 +987,24 @@ def facade_building(
     outer = drawn[0]
     fe = front_edge(outer, style.front) if style.front_kind != "none" or style.porch else None
     de, d_centre = _door_edge(b, outer, fe, style, door_at, party)
+    # A shopping centre's back wall takes its loading doors (docs/spikes/99).
+    be = (
+        front_edge(outer, (-style.front[0], -style.front[1]))
+        if style.docks > 0 and style.front is not None
+        else None
+    )
+    # A shopping centre: every wall facing its front is a front wall; its door wall is
+    # the store's own front (entrances) or the plaza's door row, a shallow wing beside a
+    # big store is a row of shop units (docs/spikes/99).
+    store_fronts = (
+        set(facing_edges(outer, style.front, MIN_BAY_EDGE_M))
+        if style.store and style.front is not None
+        else set()
+    )
+    entry_bays: list[tuple[F64, F64, float, list[tuple[float, float]]]] = []
+    canopy_spans: list[tuple[F64, F64, float, float, float]] = []
+    portal_spots: list[tuple[F64, F64, float, float, float]] = []
+    store_door_z: float | None = None
     bay = bay_m
     upper_metric = looks[upper].metric
     parapet = style.parapet_m if form == "flat" else 0.0
@@ -712,13 +1021,24 @@ def facade_building(
             if length < 1e-6:
                 continue
             is_party = r_idx == 0 and b.attached and party is not None and party(b.id, a, c)
+            store_wall = (
+                style.store
+                and ground_at is not None
+                and r_idx == 0
+                and not is_party
+                and length >= MIN_BAY_EDGE_M
+            )
             walkout = (
                 at.ground_min is not None
                 and floor - at.ground_min > WALKOUT_M
                 and not is_party
                 and length >= MIN_BAY_EDGE_M
             )
-            if walkout:
+            if store_wall:
+                # Plain from the foundation up; its bays stand on their own ground.
+                p.what = "walls"
+                p.metric_quad(a, c, base, eave_z, plain, run)
+            elif walkout:
                 p.what = "basement"
                 if upper_metric:
                     p.metric_quad(a, c, base, floor, upper, run)
@@ -740,10 +1060,78 @@ def facade_building(
             on_door = r_idx == 0 and k == de
             grid, door_j = _bay_grid(length, n, d_centre if on_door else None)
             n = len(grid) - 1
-            slots = _edge_slots(
-                n, style.front_kind, r_idx == 0 and k == fe, on_door, door_j, length / n
-            )
             d_unit = (c - a) / length
+            zs = (
+                _bay_grounds(ground_at, a, d_unit, grid, base + 0.2, floor + parapet)
+                if store_wall and ground_at is not None
+                else [floor] * n
+            )
+            if r_idx == 0 and (k in store_fronts or (style.store and k == de)):
+                # A shopping centre's front wall (see above).
+                if style.front_kind == "entrance" and on_door:
+                    slots = _edge_slots(n, "entrance", True, True, door_j, length / n)
+                    j2 = _second_entry(grid, door_j, length)
+                    if j2 is not None and slots[j2] == "upper":
+                        slots[j2] = "door"
+                    entry_bays.append(
+                        (
+                            a.copy(),
+                            d_unit.copy(),
+                            length,
+                            [
+                                ((grid[j] + grid[j + 1]) / 2.0, zs[j])
+                                for j in range(n)
+                                if slots[j] == "door"
+                            ],
+                        )
+                    )
+                elif style.front_kind == "shop" or (
+                    style.front_kind == "entrance"
+                    and depth_behind(outer, k) < WING_DEPTH_M
+                    and looks_have(looks, fac, "shop")
+                ):
+                    slots = _edge_slots(n, "shop", True, on_door, door_j, length / n)
+                    if length >= 2.0:
+                        for s0, s1, z0 in _canopy_runs(grid, zs, slots):
+                            canopy_spans.append((a.copy(), d_unit.copy(), s0, s1, z0))
+                    if on_door and style.front_kind == "shop" and length >= 12.0:
+                        door_t = (grid[door_j] + grid[door_j + 1]) / 2.0
+                        portal_spots.append((a.copy(), d_unit.copy(), door_t, length, zs[door_j]))
+                else:
+                    slots = ["upper"] * n
+            else:
+                slots = _edge_slots(
+                    n, style.front_kind, r_idx == 0 and k == fe, on_door, door_j, length / n
+                )
+            if r_idx == 0 and k == be and k != fe and not is_party:
+                for j in dock_bays(n, style.docks):
+                    if slots[j] == "upper":
+                        slots[j] = "dock"
+            if store_wall:
+                # Each door, shop and dock bay on its own ground (docs/spikes/99).
+                nrm_k = np.array([d_unit[1], -d_unit[0]]) * STORE_BAND_OUT_M
+                for j in range(n):
+                    kind = slots[j]
+                    if kind == "upper":
+                        continue
+                    key = band_key(fac, kind, at.ground_h)
+                    q0, q1 = a + d_unit * grid[j] + nrm_k, a + d_unit * grid[j + 1] + nrm_k
+                    p.what = "doors"
+                    p.quad(
+                        q0, q1, zs[j], zs[j] + at.ground_h, key, (float(j), float(j + 1), 0.0, -1.0)
+                    )
+                    if kind == "shop":
+                        p.panes(q0, q1, zs[j], zs[j] + at.ground_h, key, f"{b.id}/{r_idx}/{k}/{j}")
+                    p.what = "walls"
+                if on_door and slots[door_j] in ("door", "shopdoor"):
+                    store_door_z = zs[door_j]
+                if parapet > 0:
+                    p.what = "parapet"
+                    p.metric_quad(a, c, eave_z, eave_z + parapet, plain, run)
+                    p.metric_quad(c, a, eave_z, eave_z + parapet, plain, run, scale=0.8)
+                    p.what = "walls"
+                run += length
+                continue
             if door_low is not None and on_door and slots[door_j] in ("door", "shopdoor"):
                 # The door moves down the wall to the ground (docs/spikes/30).
                 low_kind = slots[door_j]
@@ -919,6 +1307,18 @@ def facade_building(
                 )
                 counter["roof"] = counter.get("roof", 0) + t.shape[0]
 
+    # --- shopping-centre fronts (docs/spikes/99) ----------------------------------
+    _store_extras(
+        p,
+        style,
+        bay,
+        entry_bays,
+        canopy_spans,
+        portal_spots,
+        (base, eave_z, parapet),
+        collision,
+    )
+
     # --- street side extras (at the door) ---------------------------------------
     xe = de if de is not None else fe
     if xe is not None:
@@ -930,6 +1330,8 @@ def facade_building(
         grid, door_j = _bay_grid(length, n, d_centre if xe == de else None)
         door_t = (grid[door_j] + grid[door_j + 1]) / 2.0
         step_kind, step_top, step_depth, step_width = "none", floor, 0.0, DOOR_WALK_M
+        if store_door_z is not None:
+            step_top = store_door_z
         drop = floor - at.ground_min if at.ground_min is not None else 0.0
         if door_low is not None:
             step_top = door_low
@@ -989,7 +1391,7 @@ def facade_building(
             p.box(dk, base, floor + DOCK_HEIGHT_M, "x/dock", "x/dock")
             collision.append(_box_mesh(dk, base, floor + DOCK_HEIGHT_M))
 
-        if door_out is not None and style.front_kind in ("door", "shop") and xe == de:
+        if door_out is not None and style.front_kind in ("door", "shop", "entrance") and xe == de:
             dp = a + d * door_t
             door_out.append(
                 DoorSpot(
@@ -998,7 +1400,11 @@ def facade_building(
                     float(dp[1]),
                     float(nrm[0]),
                     float(nrm[1]),
-                    float(floor if door_low is None else door_low),
+                    float(
+                        store_door_z
+                        if store_door_z is not None
+                        else (floor if door_low is None else door_low)
+                    ),
                     float(step_top),
                     float(step_depth),
                     float(step_width),
@@ -1050,6 +1456,8 @@ def needed_keys(
 ) -> set[str]:
     """Every look key the buildings will use (so the textures can be made first)."""
     keys = {"x/foundation", "x/soffit", "x/chimney", "x/porch", "x/dock", "x/canopy", "x/spire"}
+    if any(s.portal_m > 0 or s.canopy_m > 0 for s in styles.values()):
+        keys.add(PORTAL_KEY)
     for bid, s in styles.items():
         keys.add(band_key(s.facade, "plain"))
         keys.add(band_key(s.facade, "upper"))
@@ -1062,7 +1470,12 @@ def needed_keys(
             "shop": ("shop", "shopdoor"),
             "garage": ("garage",),
             "dock": ("dock",),
+            "entrance": ("door",),
         }.get(s.front_kind, ())
+        if s.docks > 0:
+            kinds = (*kinds, "dock")
+        if s.store and s.front_kind == "entrance" and s.shop_wing:
+            kinds = (*kinds, "shop", "shopdoor")
         for kind in kinds:
             keys.add(band_key(s.facade, kind, h))
         if "shop" in kinds:

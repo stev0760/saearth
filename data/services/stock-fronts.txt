@@ -39,8 +39,8 @@ front clothes_shop/binco kind=store sign=sign_binco        wall=226,222,210 awni
 front clothes_shop/victim kind=store sign=sign_victim      wall=232,230,226 awning=30,30,30
 front clothes_shop/prolaps kind=store sign=sign_prolaps    wall=200,200,196 awning=30,30,30
 front clothes_shop/zip   kind=store sign=sign_zip          wall=214,212,206 awning=34,38,64
-front clothes_shop/suburban kind=store label="SubUrban"   wall=226,222,210 awning=120,40,90
-front clothes_shop/didier_sachs kind=store label="Didier Sachs" wall=232,230,226 awning=24,24,24
+front clothes_shop/suburban kind=store sign=sign_suburban wall=226,222,210 awning=120,40,90
+front clothes_shop/didier_sachs kind=store sign=sign_didier_sachs wall=232,230,226 awning=24,24,24
 front clothes_shop       kind=store label="Clothes"        wall=226,222,210 awning=120,40,90
 front barber             kind=row   sign=sign_barber       awning=60,96,170 name=real
 front tattoo             kind=row   sign=sign_tattoo       awning=30,30,30 name=real

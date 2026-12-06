@@ -214,7 +214,7 @@ HYDRANT_SPACING_M = 90.0
 BIN_SPACING_M = 60.0
 COMMERCIAL_RADIUS_M = 35.0
 COMMERCIAL_MIN_BUILDINGS = 2
-COMMERCIAL_CLASSES = frozenset({"commercial", "retail", "civic"})
+COMMERCIAL_CLASSES = frozenset({"commercial", "retail", "civic", "bigbox", "plaza"})
 
 PARK_SPACING_M = {"park": 20.0, "cemetery": 24.0}
 PARK_KEEP = {"park": 0.4, "cemetery": 0.3}

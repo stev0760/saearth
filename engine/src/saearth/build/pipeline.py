@@ -119,7 +119,7 @@ from saearth.generate import sea as gsea
 from saearth.generate import surfaces as gsurfaces
 from saearth.generate import water as gwater
 from saearth.generate._roaddrape import abutment_points, ramp_weight
-from saearth.generate.building_edits import look_overrides
+from saearth.generate.building_edits import edited_building_values, look_overrides
 from saearth.generate.building_losses import detect_building_losses as building_losses_findings
 from saearth.generate.gradesep import SeparationPlan, plan_grade_separations
 from saearth.generate.heightgrid import datum_offset, sample_heights
@@ -704,6 +704,7 @@ def _world(
     standin_note = "no stand-ins"
     building_set = None
     garage_pre: dict[str, Any] = {}  # safe houses' real garages (docs/spikes/46)
+    store_garage_picks: frozenset[str] = frozenset()  # garage services in shopping centres
     biz_plan = None
     biz_sites = []
     sign_plan = None
@@ -760,7 +761,30 @@ def _world(
             preset_obj = facades.load_building_preset(opts.building_preset)
             areas = facades.land_use_areas(prop_raw, frame, extent, preset_obj)
             areas += farmglue.typing_areas(farm_layout, building_set, areas, log)
-            typing = facades.type_buildings(building_set, road_graph, areas, opts.building_preset)
+            # Shopping centres: car parks, shop points and hand-set building values
+            # (docs/spikes/99).
+            park_feats = shopnames.parking_features(prop_raw, frame, extent)
+            park_rings = (
+                [a.rings for a in park_feats.areas_of("parking")] if park_feats is not None else []
+            )
+            shop_pts: list[Any] = []
+            if preset_obj.retailpark is not None:
+                from saearth.build.glue.business import load_places
+                from saearth.generate.retail_parks import shop_points
+
+                try:
+                    shop_pts = shop_points(load_places(library, frame, extent))
+                except Exception as exc:  # no points of interest cached: land use only
+                    log.note(f"shopping centres: no shop points ({exc})")
+            typing = facades.type_buildings(
+                building_set,
+                road_graph,
+                areas,
+                opts.building_preset,
+                parking=park_rings,
+                shops=shop_pts,
+                edited=edited_building_values(map_edits),
+            )
             to_decide = typing.buildings
             building_set = dataclasses.replace(building_set, buildings=tuple(to_decide))
         decided = gbuildings.decide_heights(
@@ -784,6 +808,13 @@ def _world(
             roofed, entrance_note = streetglue.match_entrances(
                 roofed, typing.fronts, frame, extent, library
             )
+        if typing is not None:
+            # A big store's main entrance on its car-park front, unless one is mapped
+            # (docs/spikes/99).
+            from saearth.generate.retail_parks import store_entrances
+
+            roofed, n_store_doors = store_entrances(roofed, typing.fronts)
+            entrance_note += f"; {n_store_doors} big stores take their entrance on the car park"
         if opts.shops:
             # A game shop goes only where the player can walk in (owner, 2026-12-02): a
             # pick with no room for an entrance gives way to the next-ranked candidate
@@ -816,7 +847,7 @@ def _world(
                 typing.fronts,
                 roofed,
                 road_graph,
-                shopnames.parking_features(prop_raw, frame, extent),
+                park_feats,
             )
             if biz_plan is not None:
                 shopnames.style_fronts(biz_plan, sign_front_map)
@@ -916,10 +947,24 @@ def _world(
                     # bay built onto the side of its business (docs/spikes/74).
                     garage_pre.update(
                         housesglue.garage_bays(
-                            spray_picks, spray_unplaced, roofed, road_graph, real_ground
+                            spray_picks,
+                            spray_unplaced,
+                            roofed,
+                            road_graph,
+                            real_ground,
+                            {k: f.direction for k, f in typing.fronts.items()}
+                            if typing is not None
+                            else None,
+                            park_rings if typing is not None else (),
+                            {sp.id: (sp.x, sp.y) for sp in shop_pts}
+                            if typing is not None
+                            else None,
                         )
                     )
                     built.extend(housesglue.built_buildings(garage_pre))
+                    # A garage service in a shopping centre takes its bay or nothing:
+                    # never a garage at the store's own door (docs/spikes/99).
+                    store_garage_picks = housesglue.store_picks(spray_picks, roofed)
                     spray_pads = services.level_spray_pads(
                         real, spray_placed, road_graph, SPACING, core_origin
                     )
@@ -949,6 +994,7 @@ def _world(
                 SPACING,
                 core_origin,
                 protect=spray_pad_nodes,
+                skip=housesglue.bay_pick_ids(garage_pre) | store_garage_picks,
             )
             log.note(forecourt_note)
             if structures is not None and forecourts and not opts.no_guardrails:
@@ -1094,7 +1140,12 @@ def _world(
                     f"{getattr(biz_plan, 'name_stand_ins', {})}"
                 )
                 biz_parts = bizfronts.front_parts(
-                    biz_plan, roofed, building_meshes, sign_front_map, biz_looks
+                    biz_plan,
+                    roofed,
+                    building_meshes,
+                    sign_front_map,
+                    biz_looks,
+                    styles=facade_plan.styles if facade_plan is not None else None,
                 )
                 facade_plan.textures.extend(biz_textures)
                 log.note(biz_plan.texture_note)
@@ -1123,6 +1174,7 @@ def _world(
                     sign_skip_places,
                     sign_reserved,
                     edits=map_edits or (),
+                    styles=facade_plan.styles if facade_plan is not None else None,
                 )
                 if opts.sign_test_names:
                     sign_places = business.with_test_names(
@@ -1140,6 +1192,7 @@ def _world(
                         sign_skip_places,
                         sign_reserved,
                         edits=map_edits or (),
+                        styles=facade_plan.styles if facade_plan is not None else None,
                     )
                 sign_parts = bizfronts.sign_parts(sign_plan)
                 sign_note = (
@@ -2778,6 +2831,7 @@ def _finish(  # type: ignore[no-untyped-def]
     fuel_note=None,
     fuel_findings=None,
     garage_pre=None,
+    store_garage_picks=frozenset(),
     pier_plan=None,
     graded=None,
     graph_before_clean=None,
@@ -2905,7 +2959,9 @@ def _finish(  # type: ignore[no-untyped-def]
             opts.garages,
             # One pick, one garage: the stock building, else the bay on the side of
             # its business, else the box in front of it.
-            skip={g.pick_id for g in spray_placed} | housesglue.bay_pick_ids(garage_pre),
+            skip={g.pick_id for g in spray_placed}
+            | housesglue.bay_pick_ids(garage_pre)
+            | store_garage_picks,
         )
         # A roof on posts has no wall to hold a door: no marker in the open air under
         # a canopy (docs/spikes/47, reports 109-111).

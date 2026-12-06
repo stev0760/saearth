@@ -290,11 +290,16 @@ def front_textures(plan, install, fonts):
     return textures, looks
 
 
-def front_parts(plan, roofed, meshes, fronts, looks):
-    """Per tile BoardFaces: the fascia board and the awning of each business site."""
+def front_parts(plan, roofed, meshes, fronts, looks, styles=None):
+    """Per tile BoardFaces: the fascia board and the awning of each business site.
+    ``styles`` (the facades' styles): a business at a shopping centre's door, where a
+    raised entrance section stands proud of the wall, shows its board on that section's
+    face above the roof (a plaza), or on the wall beside it (a big store, whose own name
+    is on the section); its awning stays at the door (docs/spikes/99)."""
     from saearth.generate import buildings as gbuildings
+    from saearth.generate._facademesh import PORTAL_OUT_M, PORTAL_W_M
     from saearth.generate.shopnames import NO_BOARD
-    from saearth.generate.signs import Board, BoardFaces, board_faces, wall_front
+    from saearth.generate.signs import Board, BoardFaces, board_faces, wall_at, wall_front
 
     by_id = {b.id: b for b in roofed}
     standing = {s.id: s for s in meshes.standing}
@@ -318,12 +323,14 @@ def front_parts(plan, roofed, meshes, fronts, looks):
         if b is None or st is None or direction is None:
             skipped.append((s.pick_id, "not drawn or no street front"))
             continue
-        wall = wall_front(b.outer, direction)
+        d = doors.get(s.building)
+        style = (styles or {}).get(s.building)
+        portal = style is not None and style.store and style.portal_m > 0 and d is not None
+        wall = wall_at(b.outer, (d.x, d.y)) if portal else wall_front(b.outer, direction)
         if wall is None:
             skipped.append((s.pick_id, "no wall faces the street"))
             continue
         a, along, normal, length = wall
-        d = doors.get(s.building)
         t = float((np.array([d.x, d.y]) - a) @ along) if d is not None else length / 2
         key = s.look or s.rule.sign or ("label:" + s.rule.label if s.rule.label else None)
         if key == NO_BOARD:
@@ -363,7 +370,23 @@ def front_parts(plan, roofed, meshes, fronts, looks):
             bottom = st.eave_z - 0.3
             on_roof = True
         z = bottom + height / 2
-        base = a + along * t
+        if portal and style is not None and style.front_kind == "shop":
+            # A plaza: on the raised section's face above the roof, over its door.
+            p_low = st.eave_z + 0.2
+            p_top = st.eave_z + (style.parapet_m if b.roof == "flat" else 0.0) + style.portal_m
+            if p_top - p_low >= 0.6:
+                height = min(height, p_top - p_low - 0.2)
+                width = min(width, height * aspect, PORTAL_SIGN_MAX_M)
+                height = width / aspect
+                z = (p_low + p_top) / 2.0
+            base = a + along * t + normal * PORTAL_OUT_M
+        elif portal:
+            # A big store: beside the raised section over its main door.
+            side = PORTAL_W_M[1] / 2.0 + width / 2.0 + 1.0
+            t = t + side if t + side + width / 2 <= length else max(t - side, width / 2 + 0.2)
+            base = a + along * t
+        else:
+            base = a + along * t
         c = base + normal * 0.26
         plan.fascia[s.building] = (float(t), float(width))
         board = Board(
@@ -475,6 +498,8 @@ def faces_mesh(faces, shift):
 # --------------------------------------------------------------------------------------
 
 SIGN_TEXTURE = "saesign"
+PORTAL_SIGN_MAX_M = 7.0
+"""The widest business board on a plaza's raised section (8 m wide over its door)."""
 
 
 def plan_name_signs(
@@ -489,11 +514,16 @@ def plan_name_signs(
     skip_places=(),
     reserved=None,
     edits=(),
+    styles=None,
 ):
     """The sign plan for the named places (``business.load_places``) on the build's
     drawn buildings. ``fronts``: street fronts to use instead of the facades' own (with
     the sign fronts of ``shopnames``); ``skip_places`` and ``reserved``: the places a
-    business front shows and the wall it takes in a large building (docs/spikes/35)."""
+    business front shows and the wall it takes in a large building (docs/spikes/35);
+    ``styles``: the facades' styles (a big store's board goes on the raised section over
+    its main entrance, docs/spikes/99)."""
+    from saearth.generate._facademesh import PORTAL_OUT_M, PORTAL_W_M
+
     if fronts is None:
         fronts = typing.fronts
     from saearth.generate import buildings as gbuildings
@@ -517,6 +547,21 @@ def plan_name_signs(
         if b.eave_m is None or b.levels is None:
             continue
         d = doors.get(b.id)
+        style = (styles or {}).get(b.id)
+        portal = None
+        if (
+            style is not None
+            and style.front_kind == "entrance"
+            and style.portal_m > 0
+            and d is not None
+        ):
+            parapet = style.parapet_m if b.roof == "flat" else 0.0
+            portal = (
+                float(st.eave_z),
+                float(st.eave_z + parapet + style.portal_m),
+                PORTAL_OUT_M,
+                PORTAL_W_M[0],
+            )
         sites.append(
             SignSite(
                 b.id,
@@ -532,6 +577,7 @@ def plan_name_signs(
                 f.highway,
                 (float(d.x), float(d.y)) if d is not None else None,
                 b.name,
+                portal,
             )
         )
     # Place -> building: inside the outline, else within 3 m of it.

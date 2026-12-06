@@ -561,10 +561,16 @@ def front_styles(
     ``fronts``: the street side of generated buildings (``GeneratedBuilding.front``).
     A shop whose building's wall set has no shopfront (a shopping centre typed as a
     metal shed) takes one of ``shop_facades`` (the region's retail wall sets, picked by
-    a hash of the building ID), so every shop has a shopfront (docs/spikes/38)."""
+    a hash of the building ID), so every shop has a shopfront (docs/spikes/38). A
+    shopping centre (``RETAIL_PARK_CLASSES``) keeps its own front and walls: a pick in
+    a big store or a plaza is one tenant of it (docs/spikes/99)."""
+    from saearth.generate.buildings import RETAIL_PARK_CLASSES
+
     out = dict(styles)
     for s in sites:
         st = out.get(s.building)
+        if st is not None and st.cls in RETAIL_PARK_CLASSES:
+            continue
         if st is not None and fronts and s.building in fronts:
             st = replace(st, front=fronts[s.building])
         if st is None or st.front is None:

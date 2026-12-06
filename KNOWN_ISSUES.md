@@ -74,6 +74,10 @@ Please do not attach game files or a built map. They contain material from the g
   where no traffic passes, sidewalks that wind around each other, and guardrails that
   zigzag along the edges. A big, dense map has many of these. It is not known yet
   whether the tool can get them right.
+- **The ground rises towards big buildings.** The elevation data includes the roofs of
+  large buildings, so the ground under and just around a supercenter or a warehouse is
+  a few metres higher than the parking lot. Stores stand at the lot's level with their
+  doors on the ground in front of them, but the lot can slope up to their walls.
 - **Some trees are not solid.** Trees added from satellite land cover have no collision
   away from roads.
 - **Road tunnels, narrow old-town streets and quays are weak.**

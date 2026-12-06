@@ -182,14 +182,24 @@ def sign_skips(plan, roofed, big_area: float):  # type: ignore[no-untyped-def]
     """(buildings whose name boards the business front replaces, places whose board the
     front is, reserved wall intervals). A large building (``big_area`` and up: a mall or
     a block of units) keeps its other tenants' boards; only the site's own places are
-    left out and its fascia's stretch of wall is kept free."""
+    left out and its fascia's stretch of wall is kept free. A big store
+    (``bigbox``) keeps every place's board, its own name on its raised section."""
+    from saearth.generate.buildings import rule_class
+
     area = {b.id: float(b.area_m2) for b in roofed}
+    store = {b.id for b in roofed if rule_class(b) == "bigbox"}
     skip_b: set[str] = set()
     skip_p: set[str] = set()
     reserved: dict[str, tuple[float, float]] = {}
     fascia = getattr(plan, "fascia", {})
     for s in plan.sites:
-        if area.get(s.building, 0.0) >= big_area:
+        if s.building in store:
+            # A big store keeps its places' boards: its own name goes on the raised
+            # section over its main door (docs/spikes/99), whatever business stands in
+            # it or matched it.
+            if s.building in fascia:
+                reserved[s.building] = fascia[s.building]
+        elif area.get(s.building, 0.0) >= big_area:
             skip_p.update(getattr(plan, "site_sources", {}).get(s.pick_id, ()))
             if s.building in fascia:
                 reserved[s.building] = fascia[s.building]

@@ -14,7 +14,11 @@ in every build:
 - the street front (``building_class.road_fronts``) decides where the door, shopfront,
   garage door or loading doors go, and whether a porch fits: a porch needs a pitched
   roof and ``PORCH_DEPTH_M`` plus a metre of setback, a shopfront needs the street
-  within ``SHOPFRONT_SETBACK_M``.
+  within ``SHOPFRONT_SETBACK_M`` (a shopping centre's front faces its car park and keeps
+  its shopfront however far the street is, docs/spikes/99);
+- a shopping centre's raised entrance sections, canopy and loading doors come from its
+  class (``portal``, ``canopy``, ``docks``), the doors only where the wall set has a
+  ``dock`` piece.
 
 ``roof_rules(preset)`` gives ``saearth.generate.buildings.decide_roofs`` the classes that
 may have pitched roofs in this region.
@@ -28,7 +32,7 @@ from dataclasses import dataclass
 
 from saearth.generate.building_class import Front
 from saearth.generate.building_preset import BuildingPreset
-from saearth.generate.buildings import RoofRule, rule_class
+from saearth.generate.buildings import RETAIL_PARK_CLASSES, RoofRule, rule_class
 from saearth.model.buildings import Building
 
 __all__ = [
@@ -67,7 +71,7 @@ class BuildingStyle:
     front: tuple[float, float] | None
     """Unit direction to the street, when the building has a street front."""
     front_kind: str
-    """``door``, ``shop``, ``garage``, ``dock`` or ``none``."""
+    """``door``, ``shop``, ``garage``, ``dock``, ``entrance`` or ``none``."""
     setback_m: float | None
     porch: bool = False
     stoop: bool = False
@@ -77,6 +81,18 @@ class BuildingStyle:
     dock: bool = False
     overhang_m: float = 0.0
     group: str = ""
+    portal_m: float = 0.0
+    """A raised entrance section this far over the parapet (shopping centres)."""
+    canopy_m: float = 0.0
+    """A canopy this deep over the entrances or the shop front."""
+    docks: int = 0
+    """Loading doors on the back wall."""
+    store: bool = False
+    """A shopping centre (``RETAIL_PARK_CLASSES``) with a front: every wall facing the
+    front is a front wall (``_facademesh.facing_edges``)."""
+    shop_wing: bool = False
+    """Its wall set has shop pieces, so a big store's shallow wing is drawn as shop
+    units."""
 
 
 def _hash(*parts: str) -> int:
@@ -116,7 +132,15 @@ def apply_look_overrides(
             continue
         name = wanted.get("facade")
         if name is not None and name in preset.facades:
-            st = replace(st, facade=name)
+            chosen = preset.facades[name]
+            st = replace(
+                st,
+                facade=name,
+                docks=st.docks if chosen.dock is not None else 0,
+                shop_wing=st.store and chosen.shop is not None,
+            )
+            if st.front_kind != "none" and chosen.piece(st.front_kind) is None:
+                st = replace(st, front_kind="door" if chosen.door is not None else "none")
         roof = wanted.get("roof")
         if roof is not None:
             st = replace(st, roof_look=roof)
@@ -194,7 +218,8 @@ def choose_styles(
             front = f.direction
             setback = f.setback_m
             kind = cs.front
-            if kind == "shop" and (f.setback_m > SHOPFRONT_SETBACK_M or facade.shop is None):
+            far = f.setback_m > SHOPFRONT_SETBACK_M and cls not in RETAIL_PARK_CLASSES
+            if kind == "shop" and (far or facade.shop is None):
                 kind = "door"
             if kind != "none" and facade.piece(kind) is None:
                 kind = "door" if facade.door is not None else "none"
@@ -225,6 +250,11 @@ def choose_styles(
             dock=kind == "dock" and cs.front == "dock",
             overhang_m=cs.overhang_m if pitched else 0.0,
             group=group,
+            portal_m=cs.portal_m if kind in ("entrance", "shop") and not pitched else 0.0,
+            canopy_m=cs.canopy_m if kind in ("entrance", "shop") else 0.0,
+            docks=cs.docks if facade.dock is not None and front is not None else 0,
+            store=cls in RETAIL_PARK_CLASSES and front is not None,
+            shop_wing=cls in RETAIL_PARK_CLASSES and front is not None and facade.shop is not None,
         )
     return out
 
@@ -243,6 +273,9 @@ def style_counts(styles: Mapping[str, BuildingStyle]) -> dict[str, dict[str, int
             ("parapet", s.parapet_m > 0),
             ("steeple", s.steeple),
             ("dock", s.dock),
+            ("portal", s.portal_m > 0),
+            ("canopy", s.canopy_m > 0),
+            ("docks", s.docks > 0),
         ):
             if on:
                 out["extras"][name] = out["extras"].get(name, 0) + 1

@@ -263,6 +263,10 @@ sign_prolaps       texture=prolaps01           txd=airportdetail   metres=4.0 he
 sign_zip           texture=ziplogo1_128        txd=chinatownmall   metres=2.0 height=2.0
 sign_barber        texture=sw_barb             txd=sw_block03      metres=4.0 height=1.0
 sign_tattoo        texture=tattoosignvgn_256   txd=vgnbballsign2   metres=2.0 height=2.0
+# Added 2026-12-06 (docs/spikes/99): the stock SubUrban board (on the San Fierro store)
+# and the Didier Sachs logo (the airport's boutique), which had plain text boards.
+sign_suburban      texture=ws_suburbansign     txd=hashblock1_sfs  metres=4.0 height=1.0
+sign_didier_sachs  texture=diderSachs01        txd=airportgnd_sfse metres=4.0 height=2.0
 
 # --- signs of garage service bays (saearth.generate.garagepads; docs/spikes/77) ---
 # The stock Pay 'n' Spray sign (on the stock spray garages sw_SHED02, laesprayshop):
@@ -279,3 +283,22 @@ rsign_board       texture=roadsignbackground128 txd=roadsign          metres=1.0
 # The stock sign poles' metal (noparkingsign1, bussign1, phonesign use it): posts and plate
 # backs of the generated signs (docs/spikes/44-knock-over-signs.md).
 rsign_pole        texture=Alumox64b             txd=signs             metres=1.0 height=1.0
+
+# --- shopping centres (the US presets' bigbox and plaza classes; docs/spikes/99) -----
+# Chosen 2026-12-06 from contact sheets of the user's gta3.img: the Las Venturas retail
+# parks (vgnretail2, vgnretail6, vgnshopnmall), the strip shops of stripshop1 and a
+# country store's sliding doors (cuntwshopscs_t). wall_block_split: grey split-face
+# concrete block, four courses and two and a half blocks to a repeat; wall_block_ground:
+# cream ground-face block, four courses and two blocks; wall_brick_modern: a mixed
+# tan and brown brick veneer; wall_panel_metal: horizontal metal panels in white and
+# pale grey-green (raised entrance sections and canopies). entry_sliding: a pair of
+# automatic sliding doors between two fixed panes under a steel header; shop_storefront:
+# a shop window of dark glass with a transom; shop_storefront_door: a glazed double
+# door between two shop windows under a transom. Sizes are own estimates.
+wall_block_split      texture=ws_bigstones        txd=vgnshopnmall   metres=1.2  height=1.0
+wall_block_ground     texture=LAcityhwal2         txd=vgnretail6     metres=1.2
+wall_brick_modern     texture=newall10_seamless   txd=cw2_storesnstuff metres=1.6
+wall_panel_metal      texture=vgnmetalwall1_256   txd=vgnretail2     metres=2.4
+entry_sliding         texture=vgncorpdoor1_512    txd=cuntwshopscs_t metres=6.0  height=3.0  glass=0.03,0.13,0.97,0.93
+shop_storefront       texture=shopwindowlow2_256  txd=stripshop1     metres=3.6  height=3.4  glass=0.03,0.04,0.97,0.31/0.03,0.36,0.49,0.97/0.52,0.36,0.97,0.97
+shop_storefront_door  texture=vgnmetalwall2_256   txd=vgnretail2     metres=4.0  height=3.6  glass=0.02,0.12,0.30,0.97/0.70,0.12,0.98,0.97

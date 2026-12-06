@@ -68,7 +68,14 @@ def storey_caps(preset):  # type: ignore[no-untyped-def]
     return caps(preset)
 
 
-def type_buildings(building_set, road_graph, areas, preset_name) -> Typing:
+def type_buildings(
+    building_set, road_graph, areas, preset_name, *, parking=(), shops=(), edited=()
+) -> Typing:
+    """Classes, street fronts and the shopping centres (``saearth.generate.retail_parks``:
+    ``parking`` the car parks' rings, ``shops`` its shop points, ``edited`` the
+    footprints whose building value a hand edit set; docs/spikes/99)."""
+    from saearth.generate import retail_parks
+
     t0 = time.time()
     preset = load_building_preset(preset_name)
     fronts = bclass.road_fronts(building_set.buildings, road_graph)
@@ -79,9 +86,21 @@ def type_buildings(building_set, road_graph, areas, preset_name) -> Typing:
         campuses=building_set.campuses,
         fronts=fronts,
     )
+    edited_ids = {
+        b.id for b in result.buildings if b.id in edited or (b.osm_ref and b.osm_ref in edited)
+    }
+    parks = retail_parks.find_retail_parks(
+        result.buildings,
+        preset.retailpark,
+        fronts,
+        parking=parking,
+        shops=shops,
+        edited=edited_ids,
+    )
+    fronts = parks.fronts
     before = {}
     after = {}
-    for b0, b1 in zip(building_set.buildings, result.buildings, strict=True):
+    for b0, b1 in zip(building_set.buildings, parks.buildings, strict=True):
         c0 = gbuildings.rule_class(b0)
         c1 = gbuildings.rule_class(b1)
         before[c0] = before.get(c0, 0) + 1
@@ -90,9 +109,11 @@ def type_buildings(building_set, road_graph, areas, preset_name) -> Typing:
         f"building classes ({preset.region}): untyped by rule {result.by_reason}; "
         f"inferred {result.by_class}; classes before {dict(sorted(before.items()))}, "
         f"after {dict(sorted(after.items()))}; {len(fronts)} street fronts, "
-        f"{len(areas)} land-use areas; {time.time() - t0:.1f} s"
+        f"{len(areas)} land-use areas; shopping centres {parks.by_reason}, "
+        f"{parks.lot_fronts} facing their car park ({len(shops)} shop points, "
+        f"{len(parking)} car parks); {time.time() - t0:.1f} s"
     )
-    return Typing(preset, result.buildings, fronts, note)
+    return Typing(preset, parks.buildings, fronts, note)
 
 
 def plan_facades(install, typing: Typing, roofed, style_hook=None, looks=None) -> FacadePlan:

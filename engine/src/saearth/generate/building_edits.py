@@ -34,6 +34,7 @@ __all__ = [
     "Looks",
     "apply_building_edits",
     "check_building_edit",
+    "edited_building_values",
     "look_overrides",
     "looks_of",
 ]
@@ -87,6 +88,26 @@ def check_building_edit(props: Mapping[str, Any], looks: Looks | None = None) ->
         elif key == "building" and value not in TYPE_CLASSES:
             problems.append(f"building: one of {', '.join(sorted(TYPE_CLASSES))}")
     return problems
+
+
+def edited_building_values(edits: Iterable[Edit] | None) -> frozenset[str]:
+    """The features (ids as edited: ``gers:...`` or ``osm:way/...``) whose building value
+    a ``set`` edit gives (a later null or delete takes it back). The shopping-centre rule
+    leaves them as the edit says (``saearth.generate.retail_parks``)."""
+    out: set[str] = set()
+    for e in edits or ():
+        if e.layer != BUILDINGS_LAYER:
+            continue
+        if e.op == "delete":
+            out.discard(e.feature)
+            continue
+        if e.op != "set" or "building" not in e.props or check_building_edit(e.props):
+            continue
+        if e.props["building"] is None:
+            out.discard(e.feature)
+        else:
+            out.add(e.feature)
+    return frozenset(out)
 
 
 def look_overrides(edits: Iterable[Edit]) -> dict[str, dict[str, str]]:

@@ -17,7 +17,7 @@ A *look key* names one material of the building meshes:
   ``garage`` door or ``dock`` door composed onto it;
 - ``r/<look>``: a roof look, metric UVs;
 - ``x/<part>``: the preset's ``defaults`` (foundation, soffit, chimney, porch, dock,
-  canopy, spire), metric UVs;
+  canopy, spire, portal), metric UVs;
 - ``p/pane``: a flat grey texture for the lit shop-window panes (``PANE_KEY``);
 - ``p/window``: the same for the lit windows of houses and upper storeys
   (``WINDOW_KEY``, a little dimmer at night).
@@ -69,7 +69,19 @@ __all__ = [
 ]
 
 BAND_KINDS = ("door", "shop", "shopdoor", "garage", "dock")
-EXTRA_PARTS = ("foundation", "soffit", "chimney", "porch", "dock", "canopy", "spire")
+EXTRA_PARTS = ("foundation", "soffit", "chimney", "porch", "dock", "canopy", "spire", "portal")
+EXTRA_FALLBACK = {"portal": "canopy"}
+"""An extra part a preset may leave out, and the default look it takes then."""
+
+
+def extra_look(preset: BuildingPreset, part: str) -> str:
+    """The stock look of a ``x/<part>`` key: the preset's default for the part, or
+    ``EXTRA_FALLBACK``'s."""
+    if part in preset.defaults:
+        return preset.defaults[part]
+    return preset.defaults[EXTRA_FALLBACK.get(part, part)]
+
+
 NOMINAL_STOREY_M = 3.0
 """Composed upper-storey bays are drawn for this storey height (the mesh maps one
 storey, whatever its height, onto one texture repeat)."""
@@ -363,7 +375,7 @@ def build_facade_looks(
             specs[key] = LookSpec(key, name, grey, grey, 1.0, 1.0, True)
             continue
         if kind == "r" or kind == "x":
-            look = rest if kind == "r" else preset.defaults[rest]
+            look = rest if kind == "r" else extra_look(preset, rest)
             lk = table[look]
             img = images[look]
             specs[key] = LookSpec(
@@ -448,7 +460,7 @@ def needed_stock_looks(preset: BuildingPreset, keys: Iterable[str]) -> set[str]:
         if kind == "r":
             out.add(rest)
         elif kind == "x":
-            out.add(preset.defaults[rest])
+            out.add(extra_look(preset, rest))
         elif kind == "f":
             fname, _, band = rest.partition("/")
             f = preset.facades[fname]

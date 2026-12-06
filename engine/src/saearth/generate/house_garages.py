@@ -397,8 +397,8 @@ def _fit(
         if near is None:
             continue
         _, px, py, dist = near
-        if (np.array([px, py]) - mid) @ normal <= 0:
-            continue  # the road is behind this side
+        if dist > 0 and (np.array([px, py]) - mid) @ normal <= 0:
+            continue  # the road is behind this side (at 0 m the side opens onto it)
         blocked = False
         steps = max(1, int(dist / STEP_M))
         for k in range(1, steps):
@@ -576,6 +576,8 @@ def built_garage(
     business: bool = False,
     door: tuple[float, float] | None = None,
     replaceable: Sequence[Building] = (),
+    sites: Sequence[tuple[Any, Any, Any]] | None = None,
+    access_near: Any = None,
 ) -> tuple[GarageSupport, Building | None]:
     """A garage built for a detached house with none: in the place of a small
     outbuilding beside the house first (``replaceable``, nearest first: the fact's
@@ -585,7 +587,11 @@ def built_garage(
     house's ``door`` (``blocks_door``). ``near``: the buildings round the house;
     ``ground(x, y)``: the terrain (no slope test without it). Returns the fact and the
     garage as a building (to keep other things off its ground), or a fact saying why
-    not and None."""
+    not and None. ``sites`` (a business only): the places to try instead, each
+    (centre, the garage's depth direction away from the building, its width direction),
+    in order (a shopping centre's bay, ``retail_parks.bay_sites``, docs/spikes/99);
+    ``access_near`` (as ``road_near``): what a car comes from for those sites (the car
+    park as well as the streets), and no road need be near the building's middle."""
     # Why no garage may be built onto or beside the house (None: one may). A garage in
     # the place of an outbuilding the house already has is not held to these: the
     # ground it takes was a building's before.
@@ -604,10 +610,11 @@ def built_garage(
             return GarageSupport(False, None, no_new), None
     centre, u, lu, lv = _rect(house.outer)
     v = np.array([-u[1], u[0]])
+    explicit = business and sites is not None
     hit = road_near(float(centre[0]), float(centre[1]), 60.0)
-    if hit is None:
+    if hit is None and not explicit:
         return GarageSupport(False, None, "no road near the house"), None
-    to_road = np.array([hit[1], hit[2]]) - centre
+    to_road = np.array([hit[1], hit[2]]) - centre if hit is not None else u
     # The side of the house that faces its road: the garage opens the same way.
     sides = [(v, lv / 2, u, lu / 2), (-v, lv / 2, u, lu / 2), (u, lu / 2, v, lv / 2)]
     sides.append((-u, lu / 2, v, lv / 2))
@@ -615,26 +622,36 @@ def built_garage(
     gw = width + 2 * (WALL_M + BUILT_MARGIN_M)
     gd = depth + 2 * WALL_M + BUILT_MARGIN_M
     last = "no free ground beside the house facing its road"
-    # Where the garage may stand: (kind, centre, the outbuilding it replaces or None).
-    sites: list[tuple[str, Any, Building | None]] = []
+    # Where the garage may stand: (kind, centre, the outbuilding it replaces or None,
+    # its depth direction, its width direction).
+    tries: list[tuple[str, Any, Building | None, Any, Any]] = []
     if not business and "built_beside" in kinds:
         for outbuilding in replaceable:
             # On the outbuilding's own spot, else moved sideways a little (a garage is
             # larger than a shed, and the house's door may be beside it).
             for shift in REPLACE_SHIFTS_M:
                 spot = np.array(outbuilding.centroid, dtype=np.float64) + t * shift
-                sites.append(("built_beside", spot, outbuilding))
-    for kind in kinds if no_new is None else ():
-        gap = 0.0 if kind == "built_on" else BUILT_BESIDE_GAP_M
-        for s_ in (1.0, -1.0):
-            sites.append(
-                (
-                    kind,
-                    centre + n * (half_n - 0.5 - gd / 2) + t * s_ * (half_t + gap + gw / 2),
-                    None,
+                tries.append(("built_beside", spot, outbuilding, n, t))
+    if explicit:
+        assert sites is not None
+        tries += [
+            ("built_on", np.asarray(c, dtype=np.float64), None, np.asarray(sn), np.asarray(st))
+            for c, sn, st in sites
+        ]
+    else:
+        for kind in kinds if no_new is None else ():
+            gap = 0.0 if kind == "built_on" else BUILT_BESIDE_GAP_M
+            for s_ in (1.0, -1.0):
+                tries.append(
+                    (
+                        kind,
+                        centre + n * (half_n - 0.5 - gd / 2) + t * s_ * (half_t + gap + gw / 2),
+                        None,
+                        n,
+                        t,
+                    )
                 )
-            )
-    for kind, gc, old in sites:
+    for kind, gc, old, n, t in tries:
         at = building_at
         if old is not None:
             gone = old.id
@@ -677,11 +694,12 @@ def built_garage(
             centroid=ring_centroid(ring),
             attached=kind == "built_on",
         )
-        fact = _fit(gb, house, width, depth, road_near, at)
+        way = access_near if explicit and access_near is not None else road_near
+        fact = _fit(gb, house, width, depth, way, at)
         if not fact.supported:
             last = fact.reason or last
             continue
-        drive = _driveway(fact, road_near, at, house.id)
+        drive = _driveway(fact, way, at, house.id, min_len=0.5 if explicit else 1.0)
         if drive is None:
             last = "no straight way from the garage to the road"
             continue
@@ -741,9 +759,10 @@ def _ground_free(
 
 
 def _driveway(
-    fact: GarageSupport, road_near: Any, building_at: Any, house_id: str
+    fact: GarageSupport, road_near: Any, building_at: Any, house_id: str, min_len: float = 1.0
 ) -> tuple[tuple[float, float], ...] | None:
-    """The driveway from the garage's open side straight out to its road's edge."""
+    """The driveway from the garage's open side straight out to its road's edge (at
+    least ``min_len`` long)."""
     left, right, _, back_l = (np.array(p) for p in fact.shell)
     mid = (left + right) / 2
     inward = back_l - left
@@ -764,7 +783,7 @@ def _driveway(
             length = k
             break
         k += 0.5
-    if length is None or length < 1.0:
+    if length is None or length < min_len:
         return None
     w = DRIVEWAY_W_M / 2
     pts = (

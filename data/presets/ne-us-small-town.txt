@@ -7,7 +7,7 @@
 
 region ne-us-small-town
 
-defaults foundation=wall_concrete soffit=wall_siding_white chimney=wall_brick_old porch=wall_siding_grey dock=wall_concrete canopy=wall_metal spire=roof_slate
+defaults foundation=wall_concrete soffit=wall_siding_white chimney=wall_brick_old porch=wall_siding_grey dock=wall_concrete canopy=wall_metal spire=roof_slate portal=wall_panel_metal
 
 # --- wall sets ---------------------------------------------------------------------
 # Painted clapboard with a window per bay (most houses). Tints: white, cream, pale
@@ -37,6 +37,15 @@ facade church_stone upper=sheet_stone_tall wall=wall_stone door=door_church bay=
 facade church_brick upper=sheet_brick_arch wall=wall_brick_old door=door_church bay=4.4 tints=156,98,80/140,90,74
 facade church_white window=win_white wall=wall_siding_white door=door_church bay=3.0 sill=1.2 tints=236,234,228
 
+# Shopping centres (docs/spikes/99): big stores in split-face or ground-face block with
+# sliding doors and loading doors, plaza units of shop windows and glazed doors in
+# stucco, block or brick veneer.
+facade bigbox_split  upper=wall_block_split wall=wall_block_split door=entry_sliding shop=shop_storefront shopdoor=shop_storefront_door dock=dock_door bay=10 tints=190,188,182/198,192,180/176,176,174/206,198,180
+facade bigbox_ground upper=wall_block_ground wall=wall_block_ground door=entry_sliding shop=shop_storefront shopdoor=shop_storefront_door dock=dock_door bay=10 tints=214,204,184/204,196,180/222,212,190
+facade plaza_stucco  upper=wall_stucco wall=wall_stucco door=shop_storefront_door shop=shop_storefront shopdoor=shop_storefront_door bay=4.0 tints=214,206,188/206,200,190/222,212,192/200,192,176
+facade plaza_block   upper=wall_block_ground wall=wall_block_ground door=shop_storefront_door shop=shop_storefront shopdoor=shop_storefront_door bay=4.0 tints=212,204,186/200,194,182
+facade plaza_brick   upper=wall_brick_modern wall=wall_brick_modern door=shop_storefront_door shop=shop_storefront shopdoor=shop_storefront_door bay=4.0
+
 # --- classes ---------------------------------------------------------------------
 class house       facades=siding:6,siding_white:2,siding_tan:1,brick_house:2 roofs=roof_shingle_dark:3,roof_shingle_grey:3,roof_shingle_blend:2,roof_shingle_brown:1,roof_slate:1 flat=roof_flat_tar:1 front=door porch=0.55 chimney=0.5 overhang=0.4
 class residential facades=siding:6,siding_white:2,siding_tan:1,brick_house:2 roofs=roof_shingle_dark:3,roof_shingle_grey:3,roof_shingle_blend:2,roof_shingle_brown:1,roof_slate:1 flat=roof_flat_tar:1 front=door porch=0.45 chimney=0.5 overhang=0.4
@@ -46,6 +55,11 @@ class garage      facades=siding:3,siding_white:1,siding_tan:1 roofs=roof_shingl
 class shed        facades=barnwood:2,siding:1 roofs=roof_metal_grey:1,roof_shingle_grey:1 flat=roof_metal_grey:1 front=none pitched=yes span=6 area=40 overhang=0.2
 class commercial  facades=brick_arch:3,brick_brown:2,brick_house:1,stone_tall:1,stucco:1 flat=roof_flat_light:2,roof_flat_tar:1 front=shop parapet=0.9
 class retail      facades=brick_arch:2,brick_house:1,stucco:2,brick_white:1 flat=roof_flat_light:2,roof_flat_tar:1 front=shop parapet=0.9
+# Shopping centres (retailpark below): one tall sales floor behind a parapet, raised
+# entrance sections with a canopy over the doors, loading doors at the back; plaza
+# units under a covered walk on posts.
+class bigbox      facades=bigbox_split:3,bigbox_ground:2 flat=roof_flat_pale:2,roof_flat_light:1 front=entrance parapet=1.4 portal=3.0 canopy=3.5 docks=4
+class plaza       facades=plaza_stucco:3,plaza_block:2,plaza_brick:2 flat=roof_flat_pale:2,roof_flat_light:1 front=shop parapet=1.2 portal=1.8 canopy=2.8
 class industrial  facades=metal:3,metal_ribbed:2,concrete:1,brick_mill:1 roofs=roof_metal_grey:1 flat=roof_flat_light:2,roof_flat_tar:1 front=dock parapet=0.3
 class hangar      facades=metal:2,metal_ribbed:1 flat=roof_metal_grey:1 front=dock
 class church      facades=church_stone:2,church_brick:2,church_white:1 roofs=roof_slate:2,roof_shingle_dark:1 flat=roof_flat_tar:1 pitched=yes pitch=45 span=24 area=1200 front=door steeple=yes overhang=0.3
@@ -70,12 +84,16 @@ landuse sport       60:shed inf:civic
 landuse campus      30:shed inf:university
 # Mapped classes that vote for a land use in the neighbour rule.
 group residential house,residential,apartments,terrace
-group commercial  commercial,retail,civic
+group commercial  commercial,retail,civic,bigbox,plaza
 group industrial  industrial,hangar
 group farmland    farm
 outbuilding max_area=60 near=12 ratio=1.8 garage_min=18
 neighbours radius=80 min=3 share=0.5
 mainstreet roads=primary,secondary,tertiary,trunk within=10 min_area=100 near=2 radius=60 class=commercial
+# Shopping centres (saearth.generate.retail_parks, docs/spikes/99): a shop of 1,500 m2
+# or more (or a plaza row of them) set back behind its car park; 2,500 m2 and 40 m deep
+# with fewer than three shops in it is one big store, else a plaza of shop units.
+retailpark min_area=1500 box_area=2500 box_depth=40 lot_gap=25 lot_area=1000 street=8 tenants=3 anchor=80 box=bigbox strip=plaza
 # Names (English): whole words, any case.
 name church church
 name chapel church
@@ -235,7 +253,7 @@ sign match shop   shop=*
 sign match shop   overture:taxonomy=shopping
 sign match office office=*
 sign match office overture:taxonomy=services_and_business|financial_service|professional_service
-sign rule max=500 per_tile=24 board=3.2 big=12 big_area=1200 big_classes=retail,commercial,industrial,hospital main_roads=trunk,primary,secondary,tertiary downtown=commercial,retail projecting=0.35 min_confidence=0.6
+sign rule max=500 per_tile=24 board=3.2 big=12 big_area=1200 big_classes=retail,commercial,industrial,hospital,bigbox,plaza main_roads=trunk,primary,secondary,tertiary downtown=commercial,retail projecting=0.35 min_confidence=0.6
 
 # --- lived-in kit (saearth.generate.kit_style, saearth.generate.kit; docs/spikes/33) ---
 # The regional choices; the models and universal defaults are in data/kit/stock-kit.txt.

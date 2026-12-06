@@ -128,7 +128,7 @@ class SignRules:
     big_w: float = 12.0
     big_area: float = 1200.0
     big_classes: frozenset[str] = frozenset(
-        {"retail", "commercial", "industrial", "warehouse", "hospital"}
+        {"retail", "commercial", "industrial", "warehouse", "hospital", "bigbox", "plaza"}
     )
     main_roads: frozenset[str] = frozenset({"trunk", "primary", "secondary", "tertiary"})
     downtown_classes: frozenset[str] = frozenset({"commercial", "retail"})
@@ -413,6 +413,59 @@ def wall_front(outer: F64, front: tuple[float, float]) -> tuple[F64, F64, F64, f
     return a, along, normal, length
 
 
+BIG_STORE_SHOPS = frozenset(
+    {"supermarket", "department_store", "doityourself", "hardware", "wholesale", "general"}
+)
+"""``shop`` values of a big store itself (its name goes on its big board)."""
+BIG_STORE_CATEGORIES = frozenset(
+    {
+        "supermarket",
+        "department_store",
+        "discount_store",
+        "home_improvement_store",
+        "grocery_store",
+        "warehouse_club",
+        "wholesale_store",
+    }
+)
+"""Overture categories of a big store itself."""
+
+
+def _big_store(tags: Sequence[tuple[str, str]]) -> bool:
+    """Whether a place is a big store itself (by its shop tag or Overture category)."""
+    for k, v in tags:
+        if k == "shop" and v in BIG_STORE_SHOPS:
+            return True
+        if k in ("overture:primary", "overture:category") and v in BIG_STORE_CATEGORIES:
+            return True
+    return False
+
+
+def wall_at(outer: F64, xy: tuple[float, float]) -> tuple[F64, F64, F64, float] | None:
+    """(start, unit along, unit outward normal, length) of the wall of a
+    counter-clockwise ring nearest the point ``xy`` (a store's entrance)."""
+    p = np.asarray(xy, dtype=np.float64)
+    best: tuple[float, int] | None = None
+    n = len(outer)
+    for k in range(n):
+        a, b = outer[k].astype(np.float64), outer[(k + 1) % n].astype(np.float64)
+        length = float(np.hypot(*(b - a)))
+        if length < 2.0:
+            continue
+        t = float(np.clip((p - a) @ (b - a) / (length * length), 0.0, 1.0))
+        dist = float(np.hypot(*(a + (b - a) * t - p)))
+        if best is None or dist < best[0] - 1e-9:
+            best = (dist, k)
+    if best is None:
+        return None
+    k = best[1]
+    a, b = outer[k].astype(np.float64), outer[(k + 1) % n].astype(np.float64)
+    length = float(np.hypot(*(b - a)))
+    along = (b - a) / length
+    normal = np.array([along[1], -along[0]])
+    return a, along, normal, length
+
+
 # --------------------------------------------------------------------------------------
 # The plan
 # --------------------------------------------------------------------------------------
@@ -438,6 +491,11 @@ class SignSite:
     name: str | None = None
     """The building's own name in the map data (its big board goes to the place of that
     name, docs/spikes/47)."""
+    portal: tuple[float, float, float, float] | None = None
+    """A big store's raised section over its main entrance (bottom and top of its face
+    above the roof, how far it stands proud of the wall, its width): the store's boards
+    go on the wall of that entrance, its big board on the section's face
+    (docs/spikes/99)."""
 
 
 @dataclass(frozen=True)
@@ -610,8 +668,10 @@ def plan_signs(
             if site.highway in rules.main_roads
             else (2 if site.cls in rules.downtown_classes else 3)
         )
-        # The building's own name first: on a large building it takes the big board.
-        own = 0 if _same_name(name, site.name) else 1
+        # The building's own name first: on a large building it takes the big board;
+        # then, in a big store with no name of its own, the store itself (a
+        # supermarket or department store, not a kiosk or a tenant; docs/spikes/99).
+        own = 0 if _same_name(name, site.name) else (1 if _big_store(p.tags) else 2)
         cands.append(((rank, own, _hash(p.id) % 1_000_003, p.id), p, site, kind, name))
     cands.sort(key=lambda c: c[0])
     # One building may hold several places: they share its front in slots (the big
@@ -637,7 +697,11 @@ def plan_signs(
     for bid in order:
         site = by_id[bid]
         items = per_building[bid]
-        wall = wall_front(site.outer, site.front)
+        wall = (
+            wall_at(site.outer, site.door_xy)
+            if site.portal is not None and site.door_xy is not None
+            else wall_front(site.outer, site.front)
+        )
         if wall is None:
             for _ in items:
                 drop("no wall faces the street")
@@ -660,7 +724,14 @@ def plan_signs(
             slot_t, slot_len = wslots[i]
             styles = rules.kinds.get(kind) or tuple(sorted(rules.styles))
             style = rules.styles[styles[_hash(p.id, "style") % len(styles)]]
-            if big:
+            on_portal = big and site.portal is not None and site.door_xy is not None
+            if on_portal:
+                assert site.portal is not None
+                p_low, p_top, _, p_w = site.portal
+                width = min(rules.big_w, 0.6 * length, p_w - 1.0, 4.0 * (p_top - p_low - 0.5))
+                height = width / 4.0
+                pw, ph = 2 * SLOT_W, 2 * SLOT_H
+            elif big:
                 width = min(rules.big_w, 0.6 * length)
                 height = width / 4.0
                 pw, ph = 2 * SLOT_W, 2 * SLOT_H
@@ -678,7 +749,11 @@ def plan_signs(
             if width < 1.2:
                 drop("front too narrow")
                 continue
-            if k == 1 and site.door_xy is not None and bid not in res_map:
+            if on_portal and site.door_xy is not None:
+                # Over the main door, on the raised section above the roof: no fascia
+                # stretch of the wall is in its way (docs/spikes/99).
+                t = float((np.array(site.door_xy) - a) @ along)
+            elif k == 1 and site.door_xy is not None and bid not in res_map:
                 t = float((np.array(site.door_xy) - a) @ along)
             else:
                 t = slot_t
@@ -714,6 +789,9 @@ def plan_signs(
                         height = room
                         width = height * 4.0
                     z = top - height / 2.0 if height <= room else site.eave_z - 0.2 + height / 2.0
+            if on_portal and site.portal is not None:
+                # Centred on the raised section's face above the roof (docs/spikes/99).
+                z = (site.portal[0] + site.portal[1]) / 2.0
             height_m = hand.get(p.id, {}).get("height_m")
             if height_m is not None and not projecting:
                 z = site.floor_z + float(height_m)
@@ -733,7 +811,8 @@ def plan_signs(
                 board_out = (float(along[0]), float(along[1]))
                 centre = (float(c[0]), float(c[1]), float(z))
             else:
-                c = base + normal * (OFFSET_M + DEPTH_M)
+                proud = site.portal[2] if on_portal and site.portal is not None else 0.0
+                c = base + normal * (proud + OFFSET_M + DEPTH_M)
                 board_out = (float(normal[0]), float(normal[1]))
                 centre = (float(c[0]), float(c[1]), float(z))
             picture = draw_board(fit, style, fonts, pw, ph)

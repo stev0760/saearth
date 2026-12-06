@@ -55,7 +55,8 @@ def edit_building(
 ) -> dict[str, Any]:
     """Change what the generator decides a building from: its height in metres (1 to
     300), its storeys (1 to 80) or its building value (house, retail, hospital,
-    university, church, ... ; the class and look follow from it). restore lists keys
+    university, church, ... ; bigbox for one big store behind its parking lot, plaza for
+    a strip of shop units; the class and look follow from it). restore lists keys
     (height_m, levels, building) to give back to the map data. Recorded in the override
     log under the building's id; applied at the next build."""
     _building(building_id)

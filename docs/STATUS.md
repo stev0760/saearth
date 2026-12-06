@@ -9,9 +9,19 @@ For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are:
 tracker in `docs/research/biomes-and-locales.md`, written from
 `data/locales/coverage.txt`. What was run and seen: `docs/spikes/` (69 to 76 cover
 0.7.0; 77 0.7.2 to 0.7.6; 78 0.7.8; 79 0.7.9; 80 and 81 0.7.10; 82 to 86 0.8.0; 87 and
-88 0.8.1; 89 to 94 0.8.2; 95 to 97 0.8.3; 98 0.8.4). Decisions up to 2026-11-28 are recorded below, oldest
+88 0.8.1; 89 to 94 0.8.2; 95 to 97 0.8.3; 98 0.8.4; 99 generator 33, not released). Decisions up to 2026-11-28 are recorded below, oldest
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
+
+State on 2026-12-06: 0.8.5, generator 33 (`docs/spikes/99`).
+Shopping centres for the US presets: big stores (`bigbox`) and strip plazas (`plaza`)
+typed by rule from the map data, facing their car park, in stock block walls with
+sliding doors, raised entrance sections, canopies and loading doors, standing at the
+car park's level; a Pay 'n' Spray in a shopping centre goes onto an end or back wall by
+its own shop; SubUrban and Didier Sachs fronts take the game's own signs. Seen in game
+on Lock Haven and Rural Test in the test copy. The owner's next step: the assistant
+(MCP) pass on Rural Test's supercenter and plazas against real pictures. To do: the
+class in the other locales (`docs/PLAN.md`, candidate "a look for shopping centres").
 
 State on 2026-12-05, afternoon: 0.8.4, generator 32 (`docs/spikes/98`). After the
 owner played Jinka on 0.8.3: the tropical-savanna biome (Aw, As) and the East Africa

@@ -3,6 +3,30 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+Maps build differently (generator 33): build them again.
+
+New:
+
+- Shopping centers in the US looks. A big store behind its parking lot (a supercenter,
+  a home-improvement store, a supermarket) is a modern big box: block walls, automatic
+  sliding doors under a raised entrance section with a canopy, its name board on that
+  section, and loading doors at the back. Strip plazas are rows of shop units with
+  glass storefronts under a covered walk. Both face their parking lot instead of the
+  nearest street, and stand at the lot's level instead of on the highest ground under
+  them. Before, they were drawn as old brick or stone buildings with rows of windows.
+- An assistant can make a building a big store or a plaza with the building values
+  `bigbox` and `plaza`.
+
+Fixes:
+
+- A Pay 'n' Spray picked in a shopping center no longer stands in front of the store's
+  main door: its garage is built onto an end or back wall, next to the shop it stands
+  in for, with a driveway.
+- SubUrban and Didier Sachs stores show the game's own signs instead of a plain text
+  board with the name.
+
 ## 0.8.4 (2026-12-05)
 
 Maps build differently in this version (generator 32): build them again.

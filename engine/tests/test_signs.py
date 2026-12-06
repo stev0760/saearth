@@ -285,3 +285,93 @@ def test_a_crowded_wall_keeps_plain_boards_and_the_own_name_gets_the_big_one(
     plan2 = plan_signs(places, [low], {p.id: "h" for p in places}, rules, fonts)
     big2 = next(s for s in plan2.signs if s.big)
     assert big2.board.centre[2] + big2.board.height / 2 <= 4.0
+
+
+def test_a_big_store_board_stands_on_its_raised_entrance(fonts: FontSet) -> None:
+    """A store's big board goes on the raised section over its main door, on that
+    door's wall, standing proud of the wall with the section (docs/spikes/99)."""
+    from dataclasses import replace
+
+    rules = parse_sign_rules(RULES.replace("big_area=1000", "big_area=1000 big_classes=bigbox"))
+    # A stepped front: the store's wall at y = 10 (x 0..100) and a shop wing standing
+    # 8 m further out (y = 2, x 100..250), which a plain wall choice would take.
+    ring = np.array(
+        [
+            [0.0, 10.0],
+            [100.0, 10.0],
+            [100.0, 2.0],
+            [250.0, 2.0],
+            [250.0, 40.0],
+            [100.0, 40.0],
+            [100.0, 110.0],
+            [0.0, 110.0],
+        ]
+    )
+    site = SignSite(
+        "s",
+        ring,
+        "bigbox",
+        18000.0,
+        1.0,
+        1,
+        0.0,
+        7.5,
+        7.5,
+        (0.0, -1.0),
+        "service",
+        (30.0, 10.0),
+        "Invented Supercentre",
+        (7.5, 11.9, 0.35, 12.0),
+    )
+    places = [NamedPlace("osm:node/1", "Invented Supercentre", 40.0, 50.0, (("shop", "x"),))]
+    plan = plan_signs(places, [site], {"osm:node/1": "s"}, rules, fonts)
+    (sign,) = plan.signs
+    b = sign.board
+    assert sign.big and b.width <= 11.0 + 1e-9 and b.height == pytest.approx(b.width / 4.0)
+    assert b.centre[0] == pytest.approx(30.0)  # over the main door
+    assert 10.0 - 0.35 - 0.3 < b.centre[1] < 10.0 - 0.35  # on the section's face
+    assert b.centre[2] == pytest.approx((7.5 + 11.9) / 2.0)  # above the roof
+    # Without a raised section the same store's board goes on the wall as before.
+    plain = plan_signs(places, [replace(site, portal=None)], {"osm:node/1": "s"}, rules, fonts)
+    assert plain.signs[0].board.centre[2] < 7.5
+
+
+def test_an_unnamed_store_shows_its_own_name_over_its_door(fonts: FontSet) -> None:
+    """A big store mapped with no name of its own and many tenants inside: the store
+    itself (a supermarket) takes the big board, on the raised section over its main
+    door, even where a business's fascia stretch is reserved (docs/spikes/99)."""
+    rules = parse_sign_rules(
+        RULES.replace("max=10 per_tile=6", "max=50 per_tile=40").replace(
+            "big_area=1000", "big_area=1000 big_classes=bigbox"
+        )
+    )
+    ring = np.array([[0.0, 10.0], [120.0, 10.0], [120.0, 110.0], [0.0, 110.0]])
+    site = SignSite(
+        "s",
+        ring,
+        "bigbox",
+        12000.0,
+        1.0,
+        1,
+        0.0,
+        7.5,
+        7.5,
+        (0.0, -1.0),
+        "service",
+        (30.0, 10.0),
+        None,
+        (7.5, 11.9, 0.35, 14.0),
+    )
+    tenants = [
+        NamedPlace(f"osm:node/{k}", f"Made-up Phones {k}", 10.0 + 9 * k, 40.0, (("shop", "x"),))
+        for k in range(6)
+    ]
+    store = NamedPlace("osm:node/99", "Invented Market", 60.0, 60.0, (("shop", "supermarket"),))
+    places = [*tenants, store]
+    plan = plan_signs(
+        places, [site], {p.id: "s" for p in places}, rules, fonts, reserved={"s": (80.0, 100.0)}
+    )
+    big = [x for x in plan.signs if x.big]
+    assert [x.name for x in big] == ["Invented Market"]
+    assert big[0].board.centre[0] == pytest.approx(30.0)
+    assert big[0].board.centre[2] == pytest.approx((7.5 + 11.9) / 2.0)

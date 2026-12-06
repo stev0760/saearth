@@ -97,11 +97,14 @@ U8 = NDArray[np.uint8]
 Rgb = tuple[int, int, int]
 
 __all__ = [
+    "BIGBOX_EAVE_M",
     "CLASS_RULES",
     "COL_REACH_M",
     "ESTIMATE_POLICY",
     "FACADE_BAY_M",
     "FOUNDATION_M",
+    "PLAZA_EAVE_M",
+    "RETAIL_PARK_CLASSES",
     "ROOF_UV_M",
     "SHOP_GROUND_FLOOR_M",
     "STOREY_M",
@@ -181,6 +184,12 @@ GABLE_SHAPES = frozenset({"gabled", "gambrel", "saltbox", "half-hipped", "side_h
 HIP_SHAPES = frozenset({"hipped", "pyramidal", "mansard"})
 """``roof:shape`` values drawn as a gable or a hip; any other value is drawn flat."""
 CANOPY_HEIGHT_M = 4.0
+STORE_FLOOR_PROBE_M = 3.0
+"""A shopping centre's floor is the ground this far in front of its main door."""
+BIGBOX_EAVE_M = 7.5
+"""Own estimate: the wall of a one-storey big store (docs/spikes/99)."""
+PLAZA_EAVE_M = 5.5
+"""Own estimate: the wall of a strip plaza's shop units (docs/spikes/99)."""
 """Own estimate: underside clearance about 3.6 m, enough for a box truck at a pump."""
 CANOPY_THICKNESS_M = 0.4
 CANOPY_POST_M = 0.3
@@ -409,6 +418,26 @@ CLASS_RULES: Mapping[str, ClassRule] = {
         False,
         "own estimate (barns)",
     ),
+    "bigbox": ClassRule(
+        BIGBOX_EAVE_M,
+        BIGBOX_EAVE_M,
+        ((_INF, None, BIGBOX_EAVE_M),),
+        ((196, 190, 178), (176, 174, 170), (206, 196, 172)),
+        _FLAT_ROOF,
+        False,
+        "own estimate: one tall sales floor, walls about 24 ft (7.3 m) on US big-box "
+        "stores, docs/spikes/99",
+    ),
+    "plaza": ClassRule(
+        PLAZA_EAVE_M,
+        PLAZA_EAVE_M,
+        ((_INF, None, PLAZA_EAVE_M),),
+        ((204, 196, 180), (186, 180, 170), (214, 204, 184)),
+        _FLAT_ROOF,
+        False,
+        "own estimate: one storey of shop units with a raised front, about 18 ft (5.5 m), "
+        "docs/spikes/99",
+    ),
     "stadium": ClassRule(
         STOREY_M,
         STOREY_M,
@@ -419,6 +448,10 @@ CLASS_RULES: Mapping[str, ClassRule] = {
         "own estimate",
     ),
 }
+
+RETAIL_PARK_CLASSES = frozenset({"bigbox", "plaza"})
+"""Shopping centres (``saearth.generate.retail_parks``): set only by that rule (or a
+hand edit), and they win over the mapped retail or commercial class they refine."""
 
 UNKNOWN_BY_AREA: tuple[tuple[float, str], ...] = (
     (30.0, "shed"),
@@ -433,7 +466,11 @@ outbuildings, garages, then houses, then main-street blocks, then sheds)."""
 
 def rule_class(b: Building) -> str:
     """The class whose defaults apply: the mapped class, else the class the typing rules
-    inferred (``saearth.generate.building_class``), else by footprint area."""
+    inferred (``saearth.generate.building_class``), else by footprint area. A
+    shopping-centre class the retail-park rule inferred (``RETAIL_PARK_CLASSES``)
+    refines the mapped class and wins over it."""
+    if b.inferred_class in RETAIL_PARK_CLASSES:
+        return b.inferred_class
     if b.type_class in CLASS_RULES:
         return b.type_class
     if b.inferred_class is not None and b.inferred_class in CLASS_RULES:
@@ -991,7 +1028,8 @@ class Standing:
     id: str
     tile: int
     floor_z: float
-    """Highest terrain under the drawn footprint."""
+    """Highest terrain under the drawn footprint (a shopping centre: the ground in front
+    of its main door, docs/spikes/99)."""
     ground_min_z: float
     base_z: float
     """Bottom of the walls: lowest terrain minus ``FOUNDATION_M``."""
@@ -1665,7 +1703,29 @@ def build_building_meshes(
             one = LookBuilder(registry)
             door_at = door_point(b, style.front)
             door_low = None
-            if (
+            ground_at = None
+            if style.store and form == "flat":
+                # A shopping centre stands on the ground in front of its main door, not
+                # on the highest ground under its outline (the elevation data's own
+                # bump of its roof); its bays stand on their own ground
+                # (docs/spikes/99).
+                def ground_at(pts: F64) -> F64:
+                    return sample_triangles(h, spec, pts[:, 0], pts[:, 1])
+
+                if door_at is not None:
+                    dx, dy, ux, uy = door_at
+                    g_door = float(
+                        ground_at(
+                            np.array(
+                                [[dx + ux * STORE_FLOOR_PROBE_M, dy + uy * STORE_FLOOR_PROBE_M]]
+                            )
+                        )[0]
+                    )
+                    floor = min(max(g_door, g_min), g_max)
+                    eave_z = floor + b.eave_m
+                    top_z = floor + b.height_m
+                    placed = Placed(floor, base, eave_z, top_z, placed.storey, g_band, g_min)
+            elif (
                 (door_move_rise_m > 0 or b.id in move_doors)
                 and door_at is not None
                 and form != "slab"
@@ -1720,6 +1780,7 @@ def build_building_meshes(
                     door_at=door_at,
                     door_out=door_spots,
                     door_low=door_low,
+                    ground_at=ground_at,
                 )
                 tdetail.setdefault(tile, LookBuilder(registry)).extend(one)
         colours[b.id] = (wall_rgb, roof_rgb)

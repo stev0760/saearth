@@ -407,7 +407,9 @@ def _build_parser() -> argparse.ArgumentParser:
     fe_b.add_argument("building_id")
     fe_b.add_argument("--height-m", type=float)
     fe_b.add_argument("--levels", type=float)
-    fe_b.add_argument("--building", help="a building value: house, retail, hospital, ...")
+    fe_b.add_argument(
+        "--building", help="a building value: house, retail, bigbox, plaza, hospital, ..."
+    )
     fe_b.add_argument("--restore", action="append", help="height_m, levels or building")
     fe_b.set_defaults(
         handler=_call(

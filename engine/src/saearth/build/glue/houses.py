@@ -260,15 +260,22 @@ BAY_PREFIX = "bay:"
 """``preselect`` keys of garage-service bays: ``bay:<pick id>``."""
 
 
-def garage_bays(picks, unplaced, built, road_graph, ground) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+def garage_bays(
+    picks, unplaced, built, road_graph, ground, fronts=None, lots=(), points=None
+) -> dict[str, Any]:  # type: ignore[no-untyped-def]
     """Drive-in bays built onto the side of the business of each garage-service pick
     whose stock garage building does not fit (``unplaced``: (pick id, why)), open to
     its road, with a driveway: ``bay:<pick id>`` -> ``GarageSupport`` (kind ``bay``).
     The box is the stock service garage's (``shop_doors.GARAGE_WIDTH_M`` x
-    ``GARAGE_DEPTH_M``)."""
-    from saearth.generate.house_garages import built_garage
+    ``GARAGE_DEPTH_M``). For a shopping centre's bay (``retail_parks.bay_sites``):
+    ``fronts`` the buildings' fronts, ``lots`` the car parks' rings (a bay opening onto
+    the car park is reached from it), ``points`` the shop points by feature id (the
+    pick's own place in the centre; its candidate stands at the building's middle)."""
+    from saearth.generate.buildings import RETAIL_PARK_CLASSES, rule_class
+    from saearth.generate.house_garages import BUILT_MARGIN_M, WALL_M, built_garage
     from saearth.generate.poi_doors import building_at, buildings_index
     from saearth.generate.restarts import DoorFinder
+    from saearth.generate.retail_parks import bay_sites
     from saearth.generate.shop_doors import GARAGE_DEPTH_M, GARAGE_WIDTH_M
 
     wanted = {pid for pid, _ in unplaced}
@@ -293,6 +300,26 @@ def garage_bays(picks, unplaced, built, road_graph, ground) -> dict[str, Any]:  
         near = [
             o for o in built if abs(o.centroid[0] - bx) < reach and abs(o.centroid[1] - by) < reach
         ]
+        sites = None
+        access = None
+        if rule_class(b) in RETAIL_PARK_CLASSES:
+            # A shopping centre: onto an end or back wall by the service's own unit, clear
+            # of the store entrances, reached from the street or the car park
+            # (docs/spikes/99).
+            own = (p.x, p.y)
+            cand = p.candidate
+            for fid in (cand.feature, *cand.sources) if cand is not None else ():
+                if points and fid in points:
+                    own = points[fid]
+                    break
+            access = lot_access(finder.streets.nearest, lots)
+            sites = bay_sites(
+                b,
+                own,
+                fronts.get(b.id) if fronts else None,
+                GARAGE_WIDTH_M + 2 * (WALL_M + BUILT_MARGIN_M),
+                GARAGE_DEPTH_M + 2 * WALL_M + BUILT_MARGIN_M,
+            )
         fact, garage = built_garage(
             b,
             near,
@@ -303,10 +330,68 @@ def garage_bays(picks, unplaced, built, road_graph, ground) -> dict[str, Any]:  
             ground=ground,
             kinds=("built_on",),
             business=True,
+            sites=sites,
+            access_near=access,
         )
         if fact.supported and garage is not None:
             out[BAY_PREFIX + p.id] = replace(fact, footprint=f"built-bay:{p.id}")
     return out
+
+
+class _LotEdge:
+    """What ``lot_access`` returns for a car park: no width (its edge is the way)."""
+
+    id = "car park"
+    highway = "service"
+    width_m = 0.0
+    name = None
+
+
+def lot_access(road_near, lots):  # type: ignore[no-untyped-def]
+    """``road_near`` that also finds the car parks (``lots``: their rings): the nearest
+    of the nearest street and the nearest point of a car park (0 m inside one)."""
+    import numpy as np
+
+    from saearth.model.buildings import point_in_ring
+
+    rings = [np.asarray(r[0], dtype=np.float64) for r in lots if len(r)]
+    boxes = [(r.min(axis=0), r.max(axis=0)) for r in rings]
+
+    def near(x, y, reach):  # type: ignore[no-untyped-def]
+        best = road_near(x, y, reach)
+        p = np.array([x, y], dtype=np.float64)
+        for ring, (lo, hi) in zip(rings, boxes, strict=True):
+            if p[0] < lo[0] - reach or p[0] > hi[0] + reach:
+                continue
+            if p[1] < lo[1] - reach or p[1] > hi[1] + reach:
+                continue
+            if point_in_ring(x, y, ring):
+                return (_LotEdge(), x, y, 0.0)
+            a, b = ring, np.roll(ring, -1, axis=0)
+            d = b - a
+            t = np.clip(((p - a) * d).sum(axis=1) / np.maximum((d * d).sum(axis=1), 1e-12), 0, 1)
+            q = a + t[:, None] * d
+            dist = np.hypot(q[:, 0] - x, q[:, 1] - y)
+            k = int(np.argmin(dist))
+            if dist[k] <= reach and (best is None or dist[k] < best[3]):
+                best = (_LotEdge(), float(q[k, 0]), float(q[k, 1]), float(dist[k]))
+        return best
+
+    return near
+
+
+def store_picks(picks, built) -> frozenset[str]:  # type: ignore[no-untyped-def]
+    """The picks whose business is a shopping centre (``RETAIL_PARK_CLASSES``)."""
+    from saearth.generate.buildings import RETAIL_PARK_CLASSES, rule_class
+
+    cls = {b.id: rule_class(b) for b in built}
+    return frozenset(
+        p.id
+        for p in picks
+        if p.candidate is not None
+        and p.candidate.building is not None
+        and cls.get(p.candidate.building) in RETAIL_PARK_CLASSES
+    )
 
 
 def bay_pick_ids(pre) -> frozenset[str]:  # type: ignore[no-untyped-def]

@@ -165,3 +165,25 @@ belt has both), else keeps its mix.
 Not done, for later: the plane tree in the square (no stock tree reads as one), olive
 groves as orchards of olive-shaped trees, the katoi ground floor of stone under a
 plastered upper floor (one wall set per building today), slate roofs.
+
+## In game with the rules (ec040bc)
+
+Built from a frozen copy into private library copies (`local/spikes/geo100/library`,
+`local/spikes/mall99/library`), run muted in the smoke copy; every picture taken, no
+fault in the log.
+
+- **Georgitsi** (`local/shots/geo3-final`, 19 shots, `local/spikes/smoke/geo3.shots.txt`;
+  before: `geo1`, `geo2-before`, `geo-forest-before`): 222 fieldstone houses among the
+  plaster ones on the slopes; hill houses of one walk-out storey over a stone retaining
+  wall (`geo_steep1`: the 18 m fall is a stone wall, no longer eight storeys of
+  windows); zones read "Downtown Georgitsi". Trees over 1,050 m: 79k pine and 74k fir
+  shapes (was 121k and 32k); 307 of the 597 trees within 120 m of the high forest view
+  are fir. In the pictures the generated fir and pine still look much alike from 25 m
+  up (both are branch cards on a bare trunk), so the belt shows more in the counts
+  than in the view. A needleleaved wood in the oak and chestnut belt keeps its pines
+  (the belt has no conifers).
+- **Lock Haven** (`local/shots/lh-hill-after`, the six views of `lh-hill-before`): the
+  hillside houses show one walk-out storey over a plain concrete foundation, the
+  lowered doors standing in it; before, the whole fall was windows. On the steepest
+  lots the concrete is several metres tall: the "grey wedge" that run fac2 traded for
+  the walk-out storeys, now kept to what lies below one storey. For the owner to judge.

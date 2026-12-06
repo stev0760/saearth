@@ -232,7 +232,8 @@ forest default mixed
 # Vegetation belts of the Mediterranean mountains (Taygetos, docs/spikes/100): pines,
 # evergreen oak and scrub low down (the default); from about 650 m deciduous oak,
 # chestnut and plane (oak, elm and hazel shapes); from about 1,050 m Greek fir and black
-# pine (spruce and pine shapes). A wood mapped with its leaf type keeps that.
+# pine (spruce and pine shapes). A wood mapped with a leaf type takes the belt's kinds
+# of that type.
 forest zone above=650 kinds=oak:5,elm:2,hazel:2,ash:1
 forest zone above=1050 kinds=spruce:4,pine:4,oak:1
 # Mean spacing inside a wood (open, sunlit woods: 8 m); the edge thins over 18 m and

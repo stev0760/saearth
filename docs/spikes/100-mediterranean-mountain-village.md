@@ -52,3 +52,116 @@ took every picture, no fault in the log. Seen:
   m over the median road height, 691 m), in the middle of its relief; air views over
   the village and the slopes are washed out. Street level in the village is clear.
 - The "Respect - Lost" box is the known item.
+
+## The first fixes (generator 34, daf90a8)
+
+- **Water:** a map with no water region builds (above).
+- **Walk-out basement capped** at one storey of the facade (`WALKOUT_STOREYS`); below it
+  the wall is the foundation (`x/foundation`), in the detailed model and in the
+  stand-in box. The Mediterranean look's foundation is stone (`wall_stone`), the
+  retaining wall under a hill house. Counted on the stored builds before the change
+  (buildings whose wall below the floor is more than a storey, and whose foundation
+  then shows): Lock Haven 1,538 and 823 of 5,508 (183 with more than a storey of
+  foundation showing), Nafplio 806 and 483 of 3,614, Cochem 1,670 and 1,021 of 5,061,
+  Georgitsi 476 and 359 of 890.
+- **Greek names romanized** for zones: `romanize()` gains Greek in ELOT 743 (the Latin
+  names on Greek road signs); zone names fall back to `int_name`, a Latin
+  `name:<lang>`, then the romanization, only when no Latin name fits. Checked on the
+  cached data of Georgitsi and Nafplio: of 380 Greek names that also carry an English
+  one, 223 match exactly; nearly all the others are translations ("Saint George") or
+  loose volunteer spellings (Kiparissias for Κυπαρισσίας, where ELOT 743 gives
+  Kyparissias). The map is now "Georgitsi" with 6 mapped districts (was 1).
+- **Bottom clouds over mountain roads:** the band also starts no lower than the height
+  only 2.2 % of the road length reaches (the stock map's own share at or above its
+  band). On the stored builds every other map keeps its band (Astoria 165, Cochem 394,
+  Graaff-Reinet 305, Kiruna 351, Lock Haven 190, Nafplio stock, the owner's rural map
+  357, Jinka 1,097, Kuressaare 173, Murmansk 230); Georgitsi's moves from 834 to
+  1,279 m (33.9 % of its road length had been in the band, now 2.2 %).
+
+In game (`local/shots/geo2-before`, `geo2-after`, 17 shots each, the same camera list
+`local/spikes/smoke/geo2.shots.txt`; no fault): the stone foundation shows under the
+hill houses and the zone reads "Downtown Georgitsi". But 115 houses whose door had
+been moved down the slope (`move_rise`) still read as towers: the walk-out was extended
+down to the moved door. The cap now holds for them too; the door stands in the stone
+base, as a village house's cellar door does.
+
+Lock Haven before the change (`local/shots/lh-hill-before`, six hillside houses with 4
+to 9 m of falling ground, `local/spikes/smoke/lh-hill.shots.txt`): the same tower look,
+a two-storey house reading as six storeys.
+
+## Research: the region's look (2026-12-06, owner: "Do some research on the region to build general rules for architecture and landscape")
+
+Sources are mostly travel and reference pages; the rules below take only what several
+of them agree on.
+
+**Villages.** The mountain villages of Arcadia and Laconia are of stone with reddish
+clay-tile roofs (Stemnitsa, Dimitsana, Karytaina; Dimitsana and the Parnon villages
+also slate; Kastanitsa lime-washed); Lagadia's 19th-century masons built two- to
+four-storey stone houses across the Peloponnese. The typical village house has its
+living rooms upstairs and the ground floor for storage and animals (the katoi); in Mani
+the one- or two-storey stone longhouse and the tower house. Villages stand
+amphitheatrically on the slope round a square with a great plane tree, a church with
+a bell tower, a fountain and a kafeneio; lanes are cobbled. Newer houses are
+concrete-framed and plastered, often with the frame left open for another storey. The
+whitewashed house is the islands' look, not the mountains'.
+
+**Georgitsi.** At 870 to 1,200 m on the north-east slopes of the Taygetos, 28 km from
+Sparta, "the balcony of Taygetos", "amphitheatrically built"; squares with plane trees
+(St Athanasius, the upper square), churches at several levels (the Assumption at
+1,110 m), the old school a large stone building, a chestnut forest, gorges with old
+mills, plane trees along the streams. Kastori below it is a spring-fed village under
+old plane trees; Pellana, on the edge of the Evrotas plain, is at 355 m.
+
+**Vegetation belts of the Taygetos.** Mediterranean scrub low down (kermes oak, wild
+olive, heather, pistacia); olive groves in the lower valleys (the common Koroneiki
+olive gives way above about 400 m; the hardy Tsounati reaches about 1,000 m); chestnut,
+walnut and deciduous oak round 700 m; Greek fir (Abies cephalonica) and black pine on
+the montane slopes from about 1,000 m; subalpine meadows from 1,600 to 1,700 m and bare
+rock above about 2,000 m; plane trees along the ravines at any height.
+
+Sources: [greeka: Peloponnese architecture](https://www.greeka.com/peloponnese/architecture/),
+[discovergreece: mountainous Arcadia](https://www.discovergreece.com/peloponnese/arcadia),
+[visitpeloponnese: Lagadia stonemasons](https://www.visitpeloponnese.com/en/prdct/lagadia-stonemasons),
+[travelgo: villages of Parnon](https://www.travelgo.gr/en/destination/501441/exploring-villages-of-parnon),
+[academia.edu: Mani settlements](https://www.academia.edu/83870048),
+[archdaily: a house in Karyes](https://www.archdaily.com/797912/vacation-house-in-karyes-plaini-and-karahalios-architects),
+[ICOMOS: the Zagori cultural landscape](https://landscapes.icomos.org/zagori-greece/),
+[Greek Reporter: the plane tree in the square](https://greekreporter.com/2026/09/03/greek-village-plane-tree-square/),
+[elxis: how houses are built in Greece](https://elxis.com/index.php/how-are-houses-built-in-greece-a-civil-engineer-explains),
+[visitpeloponnese: Taygetus](https://visitpeloponnese.com/en/prdct/taygetus),
+[EUNIS: Taygetos pine forests](https://eunis.eea.europa.eu/habitats/4688),
+[wikifarmer: the Tsounati olive](https://wikifarmer.com/library/en/article/tsounati-olive-athinolia),
+[Wikipedia: Georgitsi](https://en.wikipedia.org/wiki/Georgitsi),
+[Wikipedia: Pellana](https://en.wikipedia.org/wiki/Pellana),
+[driverstories: Kastori and Georgitsi](https://www.driverstories.gr/en/kastori-and-georgitsi-of-Laconia,-two-of-them/).
+
+## The rules from it (ebd3818)
+
+- **`upland above=<m> slope=<deg>`** (building preset) and a class's `upland=` wall
+  sets: a building at least that high over the sea on ground sloping at least that
+  much (measured 50 m either side of its centroid on the real heights, so a plateau
+  town stays lowland) takes its class's upland mix. Mediterranean Europe: 400 m and 10
+  degrees; a **fieldstone** wall set, the stock desert ranch's rubble wall
+  (`des_ranchwall1`, tinted grey to warm beige) with the cliff town's two-leaf casement
+  (`des_adobewin3`), chosen from a contact sheet of the owner's files; houses
+  fieldstone 5, plaster 3, shuttered 2, stone 1 (no whitewash); garages and sheds of
+  stone; civic buildings of dressed stone. On the stored builds: 446 of Georgitsi's
+  892 buildings, none of Nafplio's 3,640.
+- **`forest zone above=<m> kinds=... [blend=<m>]`** (forest style): a wood that does not
+  say its leaf type takes the kinds of the highest belt its ground reaches over the sea
+  (the line wanders 60 m from tree to tree). Mediterranean Europe: the default mix
+  (pines, evergreen oak, scrub) low down; oak, elm (plane) and hazel shapes from 650 m;
+  spruce (Greek fir) and pine shapes from 1,050 m.
+
+First build with the rules (`local/shots/geo3-after`): 222 fieldstone houses, the
+hill houses of stone over stone retaining walls (`geo_steep1`, `spawn_street2`). The
+woods over 1,050 m were still mostly pine: counted on the stored stands, 121k pine to
+32k spruce there, because the high forest of this map is mostly mapped with a leaf
+type (needleleaved or mixed) and the belts applied only to silent woods. Refined: a
+mapped wood takes the belt's kinds of its own type (a needleleaved wood the belt's
+conifers, a broadleaved one its broadleaves, a mixed one the belt's kinds when the
+belt has both), else keeps its mix.
+
+Not done, for later: the plane tree in the square (no stock tree reads as one), olive
+groves as orchards of olive-shaped trees, the katoi ground floor of stone under a
+plastered upper floor (one wall set per building today), slate roofs.

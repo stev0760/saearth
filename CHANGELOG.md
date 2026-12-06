@@ -15,7 +15,8 @@ New:
   out. Towns on the coast and on the plains look as before.
 - Woods follow a mountain's vegetation belts in the Mediterranean look: pines and
   evergreen oaks low down, deciduous oak and chestnut from about 650 m, fir and black
-  pine from about 1,050 m. A wood whose leaf type is mapped keeps it.
+  pine from about 1,050 m. A wood mapped as needleleaved or broadleaved takes the
+  belt's trees of that kind.
 
 Fixes:
 

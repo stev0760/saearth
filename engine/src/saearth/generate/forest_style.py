@@ -13,10 +13,11 @@ others. Forms (key=value pairs; ranges as ``lo-hi``; several ``stand``, ``clear`
     forest mix <leaf_type> <kind>=<weight> ...       broadleaved, needleleaved, mixed
     forest default <leaf_type>                       the mix of a wood with no leaf_type
     forest zone above=<m> kinds=<kind>:<weight>,... [blend=<m>]
-                the mix of a wood with no leaf_type where its ground stands at least
-                <m> over the sea (the highest zone that holds wins; under every zone
-                the default), the line wandering <m> blend up and down from tree to
-                tree: the vegetation belts of a mountain (docs/spikes/100)
+                the trees where the ground stands at least <m> over the sea (the
+                highest zone that holds wins; under every zone a wood's own mix),
+                the line wandering <m> blend up and down from tree to tree: the
+                vegetation belts of a mountain (docs/spikes/100). A wood mapped
+                with a leaf type takes only the zone's kinds of that type
     forest stand spacing=<m> jitter=<0..1> edge=<m> edge_keep=<0..1> ragged=<m>
                  steep=<deg> steep_keep=<0..1> rock_keep=<0..1> scale=<lo-hi>
                  lean=<deg> variants=<n> cards=<n>
@@ -140,8 +141,8 @@ class EdgeThicket:
 
 @dataclass(frozen=True)
 class ForestZone:
-    """A vegetation belt (``forest zone`` line): the kinds of a wood with no
-    ``leaf_type`` from ``above_m`` over the sea up."""
+    """A vegetation belt (``forest zone`` line): the kinds of the woods from
+    ``above_m`` over the sea up (``stands.plan_stands``)."""
 
     above_m: float
     kinds: tuple[tuple[str, float], ...]

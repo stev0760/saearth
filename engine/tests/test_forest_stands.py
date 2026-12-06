@@ -304,3 +304,19 @@ def test_vegetation_belts_by_height_over_the_sea() -> None:
     assert set(s3.counts()) == {"oak"}
     with pytest.raises(ForestStyleError, match="unknown kind"):
         parse_forest_style(PRESET + "forest zone above=1000 kinds=palm:1\n")
+
+
+def test_a_mapped_wood_takes_the_belt_kinds_of_its_own_leaf_type() -> None:
+    """docs/spikes/100: the Taygetos firs are mapped as needleleaved woods. In a belt a
+    mapped wood takes the belt's kinds of its own type, or keeps its mix when the belt
+    has none; a mixed wood only from a belt with both types."""
+    style = parse_forest_style(PRESET + "forest zone above=0 kinds=oak:1,fir:1" + "\n")
+    needle = plan([square(0, 0, 300, leaf_type="needleleaved")], style)
+    assert set(needle.counts()) == {"fir"}
+    broad = plan([square(0, 0, 300, leaf_type="broadleaved")], style)
+    assert set(broad.counts()) == {"oak"}
+    mixed = plan([square(0, 0, 300, leaf_type="mixed")], style).counts()
+    assert mixed["fir"] > 0.6 * mixed["oak"] > 0  # the belt's 1:1, not the mix's 1:3
+    only_oak = parse_forest_style(PRESET + "forest zone above=0 kinds=oak:1" + "\n")
+    assert set(plan([square(0, 0, 300, leaf_type="needleleaved")], only_oak).counts()) == {"fir"}
+    assert set(plan([square(0, 0, 300, leaf_type="mixed")], only_oak).counts()) == {"oak", "fir"}

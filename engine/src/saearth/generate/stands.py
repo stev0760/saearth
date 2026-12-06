@@ -161,6 +161,26 @@ def _occupied_clear(x: F64, y: F64, occupied: F64, radius: float) -> NDArray[np.
     return ok
 
 
+_LEAF_CODE = {None: 0, "broadleaved": 1, "needleleaved": 2, "mixed": 3}
+"""A wood's mapped leaf type as a number (0: not mapped, or not one the style has)."""
+
+
+def _belt_kinds(
+    pairs: tuple[tuple[str, float], ...], style: ForestStyle
+) -> dict[int, tuple[tuple[str, float], ...]]:
+    """A belt's kinds for each leaf code: all of them in a wood that does not say its
+    leaf type; its broadleaf or conifer kinds in a wood mapped so (none: the wood keeps
+    its own mix); all of them in a mixed wood when the belt has both types."""
+    broad = tuple((k, w) for k, w in pairs if style.kinds[k].type == "broadleaf")
+    conifer = tuple((k, w) for k, w in pairs if style.kinds[k].type == "conifer")
+    return {
+        0: pairs,
+        1: broad,
+        2: conifer,
+        3: pairs if broad and conifer else (),
+    }
+
+
 def plan_stands(
     areas: Sequence[PropArea],
     style: ForestStyle,
@@ -211,7 +231,7 @@ def plan_stands(
     cols_all: list[NDArray[np.int64]] = []
     keep_all: list[F64] = []
     mix_all: list[NDArray[np.int64]] = []
-    silent_all: list[NDArray[np.bool_]] = []
+    leaf_all: list[NDArray[np.int64]] = []
     scale_all: list[F64] = []
     mixes: list[tuple[tuple[int, float], ...]] = []
     mix_index: dict[str, int] = {}
@@ -264,7 +284,7 @@ def plan_stands(
         cols_all.append(cc)
         keep_all.append(keep)
         mix_all.append(np.full(px.size, mix_index[mix_name], dtype=np.int64))
-        silent_all.append(np.full(px.size, mix_name != leaf))
+        leaf_all.append(np.full(px.size, _LEAF_CODE.get(leaf if mix_name == leaf else None, 0)))
         scale_all.append(np.full(px.size, area_rule.scale))
     notes: list[str] = []
     if not xs_all:
@@ -275,7 +295,7 @@ def plan_stands(
     c = np.concatenate(cols_all)
     keep = np.concatenate(keep_all)
     mix = np.concatenate(mix_all)
-    silent = np.concatenate(silent_all)
+    leaf_code = np.concatenate(leaf_all)
     area_scale = np.concatenate(scale_all)
     candidates = x.size
     # Slope and rock.
@@ -301,7 +321,7 @@ def plan_stands(
     else:
         near_props = 0
     x, y, r, c, mix, area_scale = x[idx], y[idx], r[idx], c[idx], mix[idx], area_scale[idx]
-    silent = silent[idx]
+    leaf_code = leaf_code[idx]
     n = x.size
     # Kind by weight from the area's mix.
     kind = np.zeros(n, dtype=np.int64)
@@ -314,26 +334,28 @@ def plan_stands(
         bounds = np.cumsum(weights) / weights.sum()
         which = np.minimum(np.searchsorted(bounds, pick[sel], side="right"), len(pairs) - 1)
         kind[sel] = np.array([k for k, _ in pairs], dtype=np.int64)[which]
-    # Vegetation belts: a wood that does not say its leaf type takes the kinds of the
-    # highest belt its ground reaches (docs/spikes/100); the same pick, so a tree keeps
-    # its place in the mix.
-    if style.zones and silent.any():
+    # Vegetation belts (docs/spikes/100): a tree takes the kinds of the highest belt its
+    # ground reaches over the sea; in a wood mapped with a leaf type, only the belt's
+    # kinds of that type (a mixed wood: a belt with both), else it keeps its mix. The
+    # same pick, so a tree keeps its place in the mix.
+    if style.zones and n:
         over_sea = ground(x, y) + datum
         wander = 2 * hash01("stand/zone", r, c) - 1
         belt = np.full(n, -1, dtype=np.int64)
         for z_i, zone in enumerate(style.zones):
-            belt[silent & (over_sea + zone.blend_m * wander >= zone.above_m)] = z_i
+            belt[over_sea + zone.blend_m * wander >= zone.above_m] = z_i
         for z_i, zone in enumerate(style.zones):
-            sel = belt == z_i
-            belt_pairs = [(kinds.index(k), w) for k, w in zone.kinds if w > 0]
-            if not sel.any() or not belt_pairs:
-                continue
-            weights = np.array([w for _, w in belt_pairs], dtype=np.float64)
-            bounds = np.cumsum(weights) / weights.sum()
-            which = np.minimum(
-                np.searchsorted(bounds, pick[sel], side="right"), len(belt_pairs) - 1
-            )
-            kind[sel] = np.array([k for k, _ in belt_pairs], dtype=np.int64)[which]
+            for code, belt_kinds in _belt_kinds(zone.kinds, style).items():
+                sel = (belt == z_i) & (leaf_code == code)
+                belt_pairs = [(kinds.index(k), w) for k, w in belt_kinds if w > 0]
+                if not sel.any() or not belt_pairs:
+                    continue
+                weights = np.array([w for _, w in belt_pairs], dtype=np.float64)
+                bounds = np.cumsum(weights) / weights.sum()
+                which = np.minimum(
+                    np.searchsorted(bounds, pick[sel], side="right"), len(belt_pairs) - 1
+                )
+                kind[sel] = np.array([k for k, _ in belt_pairs], dtype=np.int64)[which]
     variant = np.minimum(
         (hash01("stand/variant", r, c) * rule.variants).astype(np.int64), rule.variants - 1
     )

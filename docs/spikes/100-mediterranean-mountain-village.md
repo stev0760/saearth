@@ -187,3 +187,16 @@ fault in the log.
   lowered doors standing in it; before, the whole fall was windows. On the steepest
   lots the concrete is several metres tall: the "grey wedge" that run fac2 traded for
   the walk-out storeys, now kept to what lies below one storey. For the owner to judge.
+
+**Haze** (`local/shots/geo-haze`, `local/spikes/smoke/geo-haze.shots.txt`, the plugin's
+`bottomclouds` test command of spike 94): the two air views with the bottom clouds on
+and off are the same picture. So on this build no cloud sheet is in view; the beige
+sheet over the northern valley of the first build (band 834 to 864 m, that village at
+about 750 m) is gone. The blue haze left in distant air views is the game's distance
+fog, not the clouds.
+
+**Still tall:** the block left of the street in `spawn_street2` is a 441 m2 building
+that the land-use rule types as apartments (`landuse residential ... inf:apartments`,
+four storeys by the class rule), over 17.7 m of falling ground: four storeys and the
+walk-out over stone. In a mountain village a building that large is more likely the
+old school (the village's large stone building) or a mansion. Not changed here.

@@ -12,7 +12,7 @@ New:
 - Mountain villages in the Mediterranean look. In the hills and mountains (over 400 m,
   on slopes of 10 degrees or more) most houses are built of fieldstone with small
   casement windows, among plastered ones, and the whitewashed island houses are left
-  out. Towns on the coast and on the plains look as before.
+  out. Towns on the coast and on the plains keep their plastered look.
 - Woods follow a mountain's vegetation belts in the Mediterranean look: pines and
   evergreen oaks low down, deciduous oak and chestnut from about 650 m, fir and black
   pine from about 1,050 m. A wood mapped as needleleaved or broadleaved takes the
@@ -33,8 +33,8 @@ Fixes:
   name.
 - On mountain maps the game's low cloud layer starts above all but the highest roads,
   as on the stock map, where only Mount Chiliad's roads reach it. Before, on a map
-  whose roads climb 1,000 m, a third of the road length ran through it and views
-  from above were hazy.
+  whose roads climb 1,000 m, a third of the road length ran through it and its sheets
+  lay over the valleys as a beige haze.
 
 ## 0.8.5 (2026-12-06)
 

@@ -18,6 +18,21 @@ same loop of scripted work with some randomisation.
 
 ## Now
 
+Evening of 2026-12-06: the first Mediterranean mountain village (owner: "Try to make
+Georgitsi, Greece"; "We had not done the Mediterranean mountain class yet"; "Do some
+research on the region to build general rules for architecture and landscape etc to fix
+the remaining issues"; "Good idea with the foundation specific look"). Built at generator
+34 and seen in game on Georgitsi and Lock Haven (`docs/spikes/100`), released as 0.8.6 on
+his word ("Yes fix this issue and release"): the water fix, the one-storey walk-out over
+a foundation, Greek zone names, the clouds over mountain roads (his spike 94 rule
+extended: "Good!"), the `upland` wall sets and the `forest zone` belts. His call after
+playing: the concrete foundations on the US maps ("I will have to see how it looks").
+Open on Georgitsi: the Pay 'n' Spray's 0.25 m door step (he will test it); one fuel
+station not built; a 441 m2 village building typed as a four-storey apartment block;
+the plane tree in the square, olive groves, a stone ground floor under a plastered upper
+floor, slate roofs; the generated fir and pine look alike. His assistant connection
+still points at 0.8.4 and needs setting to 0.8.6 from the Assistant screen.
+
 2026-12-06: shopping centres, procedural first (owner: "We need a shopping center class
 building that can be added to the procedural generation ... But procedural first, so I
 know what the baseline is"; "bring it back to an America focus now (and generic)").

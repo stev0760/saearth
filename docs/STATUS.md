@@ -1,17 +1,27 @@
 # Project status
 
-**Start here (2026-12-06).** Released: 0.8.5 (generator 33), tagged and published on
-GitHub as a pre-release on 2026-12-06, the newest download (before it 0.8.4, generator
-32, on 2026-12-05; the 0.8.0 draft was never published). The "State on" notes below are newest first.
+**Start here (2026-12-06).** Released: 0.8.6 (generator 34), tagged and published on
+GitHub as a pre-release on 2026-12-06, the newest download (before it 0.8.5, generator
+33, the same day; the 0.8.0 draft was never published). The "State on" notes below are newest first.
 What is in work, in what order, and what is parked: `docs/PLAN.md`.
 To build from a fresh clone: `BUILDING.md`. How a release is made: `docs/release.md`.
 For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are: the
 tracker in `docs/research/biomes-and-locales.md`, written from
 `data/locales/coverage.txt`. What was run and seen: `docs/spikes/` (69 to 76 cover
 0.7.0; 77 0.7.2 to 0.7.6; 78 0.7.8; 79 0.7.9; 80 and 81 0.7.10; 82 to 86 0.8.0; 87 and
-88 0.8.1; 89 to 94 0.8.2; 95 to 97 0.8.3; 98 0.8.4; 99 0.8.5). Decisions up to 2026-11-28 are recorded below, oldest
+88 0.8.1; 89 to 94 0.8.2; 95 to 97 0.8.3; 98 0.8.4; 99 0.8.5; 100 0.8.6). Decisions up to 2026-11-28 are recorded below, oldest
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
+
+State on 2026-12-06, evening: 0.8.6, generator 34 (`docs/spikes/100`). The first
+Mediterranean mountain village, Georgitsi in the Taygetos (a test place since that day):
+a map with no water region builds; a walk-out basement is at most one storey, with the
+foundation below it (stone in the Mediterranean look, concrete elsewhere, on every map);
+zone names romanize Greek (ELOT 743); the bottom clouds stay above all but 2.2 % of the
+road length; in the Mediterranean look, buildings over 400 m on slopes of 10 degrees take
+fieldstone wall sets (`upland`), and woods follow the mountain's vegetation belts
+(`forest zone`). Seen in game on Georgitsi and Lock Haven in the test copy. The owner will
+judge the concrete foundations on the US maps in play.
 
 State on 2026-12-06: 0.8.5, generator 33 (`docs/spikes/99`).
 Shopping centres for the US presets: big stores (`bigbox`) and strip plazas (`plaza`)

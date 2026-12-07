@@ -27,8 +27,8 @@ his word ("Yes fix this issue and release"): the water fix, the one-storey walk-
 a foundation, Greek zone names, the clouds over mountain roads (his spike 94 rule
 extended: "Good!"), the `upland` wall sets and the `forest zone` belts. His call after
 playing: the concrete foundations on the US maps ("I will have to see how it looks").
-Open on Georgitsi: the Pay 'n' Spray's 0.25 m door step (he will test it); one fuel
-station not built; a 441 m2 village building typed as a four-storey apartment block;
+The Pay 'n' Spray with the 0.25 m door step (the one high finding) works: he drove in
+on 0.8.6 ("pay n spray works"). Open on Georgitsi: one fuel station not built; a 441 m2 village building typed as a four-storey apartment block;
 the plane tree in the square, olive groves, a stone ground floor under a plastered upper
 floor, slate roofs; the generated fir and pine look alike. His assistant connection
 was set to the unpacked 0.8.6 folder in `dist/` on his word the same evening ("point the

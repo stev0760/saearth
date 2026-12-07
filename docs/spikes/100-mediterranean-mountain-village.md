@@ -200,3 +200,10 @@ that the land-use rule types as apartments (`landuse residential ... inf:apartme
 four storeys by the class rule), over 17.7 m of falling ground: four storeys and the
 walk-out over stone. In a mountain village a building that large is more likely the
 old school (the village's large stone building) or a mansion. Not changed here.
+
+**Played by the owner on 0.8.6** (his library, built by the 0.8.6 engine, installed in
+his game copy): "pay n spray works". The one high finding of every Georgitsi build, the
+Pay 'n' Spray at the fuel station whose floor stands 0.25 m off the ground in front of
+its door (`garage_door_step`, limit `DOOR_STEP_MAX_M` = 0.25 m, the step just over it),
+is drivable: a false alarm at the limit. The limit is left as it is; one step of 0.25 m
+says nothing about higher ones.

@@ -8,6 +8,9 @@ placement files are written, it counts both pools as the build always did and, w
 count passes its budget (headroom kept below the pool), thins optional placements by rule
 in a fixed order until it fits:
 
+-1. gravestones of the cemetery fill (``graves*.ipl``, docs/spikes/103), from the end of
+   their files: the build writes every cemetery's first stones first (those by its roads
+   and walks), so the last of each cemetery go first;
 0. field fence pieces (the knock-over ranch fence along fields, ``fieldfence*.ipl``,
    docs/spikes/63), from the end of their files: the build writes them nearest roads,
    tracks and farm buildings first, so the far ones go first;
@@ -123,9 +126,11 @@ def _rank(p: Placement) -> str:
 
 
 def classify(p: Placement, name_posts: frozenset[tuple[float, float]]) -> int | None:
-    """Thinning class 0..4 (module notes), or None for placements never thinned."""
+    """Thinning class -1..4 (module notes), or None for placements never thinned."""
     f = p.file.lower()
     m = _low(p.model)
+    if f.startswith("graves"):
+        return -1
     if f.startswith("fieldfence"):
         return 0
     if any(k in m for k in FIELD_CLUTTER):
@@ -144,7 +149,7 @@ def classify(p: Placement, name_posts: frozenset[tuple[float, float]]) -> int | 
 def _order(
     cands: list[Placement], cls: int, junction_names: Callable[[Placement], int] | None
 ) -> list[Placement]:
-    if cls == 0:
+    if cls in (-1, 0):
         return sorted(cands, key=lambda p: (p.file, p.line), reverse=True)
     if cls == 1:
         return sorted(cands, key=lambda p: (any(k in _low(p.model) for k in KIT_LAST), _rank(p)))
@@ -173,6 +178,7 @@ def plan_thinning(
     report = PoolReport(b, d)
     drop: set[tuple[str, int]] = set()
     names = {
+        -1: "gravestones",
         0: "field fences",
         1: "kit objects",
         2: "generic props",
@@ -185,7 +191,7 @@ def plan_thinning(
         if c is not None:
             by_cls.setdefault(c, []).append((p, dyn))
     for pool in ("buildings", "dummies"):
-        for c in (0, 1, 2, 3, 4):
+        for c in (-1, 0, 1, 2, 3, 4):
             over = (b - building_budget) if pool == "buildings" else (d - dummy_budget)
             if over <= 0:
                 break
@@ -207,9 +213,9 @@ def plan_thinning(
         raise ValueError(
             f"This map places too much for the game: about {b} static objects (the game holds "
             f"{BUILDING_POOL}, the build keeps {building_budget}) and {d} movable ones (holds "
-            f"{dummy_budget}), even with every optional object (field fences, yard clutter, "
-            "street props, field clutter, street-name posts) thinned. Make the map smaller or "
-            "turn off parts of it in its build switches."
+            f"{dummy_budget}), even with every optional object (gravestones, field fences, yard "
+            "clutter, street props, field clutter, street-name posts) thinned. Make the map "
+            "smaller or turn off parts of it in its build switches."
         )
     return drop, report
 

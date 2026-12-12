@@ -5,13 +5,17 @@ regional choices, ``data/presets/<preset>.txt``), read into a ``KitStyle``.
 Format, one entry per line (``#`` starts a comment)::
 
     kit model <role> <name> id=<id> [facing=free|along_x|along_y] [axis=x|y] [length=<m>]
-        [base=<m>]
+        [base=<m>] [weight=<n>] [sink=<m>] [distance=<m>]
     kit <rule> key=value ...
 
 A rule line's keys replace the same keys of earlier lines of that rule, so a preset only
 names what its region changes. Unknown rules or keys are errors. Lines that do not start
 with ``kit`` are skipped (the preset's other entries belong to other stages). The module
 holds no region name and no place: every choice is in the files (docs/spikes/33).
+
+The kit file's folder may hold companion tables of the same form (``COMPANION_FILES``,
+today the cemetery fill's ``stock-cemetery.txt``): they are read after the kit file and
+before the preset.
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ __all__ = [
 ]
 
 ENV_KIT_FILE = "SAEARTH_KIT_FILE"
+COMPANION_FILES = ("stock-cemetery.txt",)
+"""Further tables beside the kit file, read after it in this order when present."""
 
 RULE_KEYS: Mapping[str, frozenset[str]] = {
     "keepout": frozenset(
@@ -53,6 +59,7 @@ RULE_KEYS: Mapping[str, frozenset[str]] = {
             "field_trees",
             "field_pieces",
             "pylons",
+            "graves",
         }
     ),
     "mapped": frozenset({"snap"}),
@@ -75,6 +82,24 @@ RULE_KEYS: Mapping[str, frozenset[str]] = {
     "bins": frozenset({"classes", "min_area", "wall_gap", "share", "bags"}),
     "power": frozenset({"span", "max_span", "minor_span", "minor_max_span", "bend", "snap"}),
     "substation": frozenset({"spacing", "edge", "max", "fence_clear"}),
+    "cemetery": frozenset(
+        {
+            "row",
+            "stone",
+            "rows",
+            "block",
+            "aisle",
+            "edge",
+            "jitter",
+            "turn",
+            "gap",
+            "slope",
+            "plot_step",
+            "max",
+            "min",
+            "near",
+        }
+    ),
     "wires": frozenset(
         {
             "look",
@@ -139,6 +164,14 @@ class KitModel:
     base_m: float = 0.0
     """Half size of the part that stands on the ground, when the model overhangs it (a
     pole's crossarm): the keep-out test uses a square of this size (0: the bounds)."""
+    weight: float = 1.0
+    """Share of the role's placements that take this model (rules that mix by weight)."""
+    sink_m: float = 0.0
+    """Metres the model is set into the ground below its lowest point (0: the rule's
+    own small sink)."""
+    distance_m: float = 0.0
+    """Draw distance when the build defines the model itself (a copied model whose
+    stock distance is too short for its new use); 0: the stock distance."""
 
 
 @dataclass(frozen=True)
@@ -198,7 +231,16 @@ def parse_kit_lines(
             if len(rest) < 2:
                 raise KitStyleError(f"{at}: kit model takes a role and a name")
             pairs = _pairs(rest[2:], at)
-            unknown = set(pairs) - {"id", "facing", "axis", "length", "base"}
+            unknown = set(pairs) - {
+                "id",
+                "facing",
+                "axis",
+                "length",
+                "base",
+                "weight",
+                "sink",
+                "distance",
+            }
             if unknown:
                 raise KitStyleError(f"{at}: unknown kit model keys {sorted(unknown)}")
             if "id" not in pairs:
@@ -213,11 +255,16 @@ def parse_kit_lines(
                 model_id = int(pairs["id"])
                 length = float(pairs.get("length", "0"))
                 base_m = float(pairs.get("base", "0"))
+                weight = float(pairs.get("weight", "1"))
+                sink = float(pairs.get("sink", "0"))
+                distance = float(pairs.get("distance", "0"))
             except ValueError as exc:
                 raise KitStyleError(f"{at}: bad number in kit model") from exc
+            if weight < 0 or sink < 0 or distance < 0:
+                raise KitStyleError(f"{at}: weight, sink and distance cannot be negative")
             role, name = rest[0], rest[1]
             models[(role, name.lower())] = KitModel(
-                role, name, model_id, facing, axis, length, base_m
+                role, name, model_id, facing, axis, length, base_m, weight, sink, distance
             )
             continue
         if entry not in RULE_KEYS:
@@ -259,6 +306,10 @@ def load_kit_style(preset: str | Path | None = None, kit_file: Path | None = Non
     if path is None:
         raise KitStyleError("no data/kit/stock-kit.txt")
     style = parse_kit_lines(path.read_text(encoding="utf-8"), str(path.name))
+    for name in COMPANION_FILES:
+        companion = path.with_name(name)
+        if companion != path and companion.is_file():
+            style = parse_kit_lines(companion.read_text(encoding="utf-8"), name, style)
     if preset is None:
         return style
     ppath = Path(preset)

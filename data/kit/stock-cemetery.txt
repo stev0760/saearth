@@ -1,0 +1,50 @@
+# The cemetery fill: the stock gravestone models and the rule's numbers
+# (saearth.generate.cemetery; docs/spikes/103-cemeteries.md). Read after stock-kit.txt, in
+# the same form; a region changes the rule with "kit cemetery" lines in its preset.
+#
+# Names and ids only (rule 1): no model, texture or collision is in the repo. Every model
+# is checked against the user's own install at build time (the id given here, a collision
+# entry, bounds); its size is read from the user's files, never from this file. The stock
+# IDE files that define these models are dropped by the slim base, so the build copies
+# each model it uses from the user's gta3.img and defines it itself, as the field fence
+# and the pylon (kitglue.write_copies).
+#
+# kit model gravestone <name> id=<id> facing=... [weight=<n>] [sink=<m>] [distance=<m>]
+#   One stone per placement, stood in rows. facing: the model axis that runs along the
+#   row (the stone's width). weight: its share of the stones.
+# kit model graveplot <name> id=<id> facing=... [sink=<m>] [distance=<m>]
+#   A whole plot of stones in one model (one placement slot for some thirty stones),
+#   laid only on ground that is level under it. facing: the model axis its rows run
+#   along. sink: how far its lowest point goes into the ground, for a model whose
+#   stones do not all stand on one level.
+#   distance: the draw distance the build gives the copied model (0: the stock one).
+
+# --- models ----------------------------------------------------------------------------
+# The single stock headstone of the Los Santos cemetery set (a broad stone, its width
+# along the model's y; solid). The stock map never places it on its own.
+kit model gravestone tombston01_LAwN id=5777 facing=along_y weight=1
+# The stock churchyard plot of the Red County church: 29 small headstones in four rows
+# along the model's y and one table tomb, solid (a collision box per stone). The stones'
+# bases differ by up to 0.18 m, so the plot goes 0.25 m into the ground. Its stock draw
+# distance is 30 m (it stands in a walled yard); out in the open it gets 150 m.
+kit model graveplot sw_hedstones id=12961 facing=along_y sink=0.25 distance=150
+
+# --- rule ------------------------------------------------------------------------------
+# Inside every mapped cemetery (landuse=cemetery, amenity=grave_yard) the ground is cut
+# into blocks along the area's long axis: "block" metres long, "rows" rows "row" metres
+# apart, an "aisle" of lawn between blocks. Real cemeteries: rows 2.5 to 3.5 m apart,
+# stones 1.2 to 2 m apart (a stone wider than "stone" less 0.3 m sets its own spacing).
+# A block on level ground (the ground under it differs by at most plot_step metres)
+# takes one plot model; any other block takes single stones: each "jitter" metres along
+# its row and "turn" degrees either way by a hash of its id, a "gap" share of the
+# places left empty, none on ground steeper than "slope" (rise over run), none within
+# "edge" metres of the outline. Blocks within "near" metres of a road or a walk are
+# filled first.
+kit cemetery row=3.2 stone=2 rows=4 block=21.5 aisle=3 edge=2.5 jitter=0.25 turn=3 gap=0.15 slope=0.3 plot_step=0.4 near=10
+# Caps: every stone and every plot is one static placement (the game's Buildings pool,
+# 13,000 for the whole map, of which the build keeps 12,400). A map gets at most
+# "graves" of them, shared among its cemeteries by area: each at most "max" and, however
+# small, "min" (scaled down when the cemeteries are many). On a map that is over the
+# pool all the same, the pool guard takes gravestones first, the last of each cemetery.
+kit cemetery max=600 min=40
+kit budget graves=1500

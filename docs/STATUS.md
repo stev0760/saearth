@@ -35,6 +35,19 @@ under the surface) instead of being kept as a dry pad (`water.carve_water`,
 1.5 m deep. Design note for boats with people, docks, dams and weirs (nothing built):
 `docs/research/water-life.md`.
 
+State on 2026-12-12, in work for the next generator (`docs/spikes/102`, items 4 and
+5; unit tests and a replay on a stored world only, not built and not seen in game):
+doors are found on the build's decided fronts (the facades' fronts and the sign
+fronts) before the door finder's own street fronts, so a shop's marker, its exit and a
+restart point are on the wall the drawn front is on; a pick in a row of shop units
+takes its own drawn door bay (no two picks share one while a bay is free), clear of
+the covered walk's posts. The facade reports its canopies and door bays
+(`BuildingMeshes.canopies`, `unit_doors`); a name board or a business board on a wall
+with a canopy goes above the slab, on a sign fascia the facade raises where the wall
+is too low, and a business under a covered walk gets no awning. Not changed: the
+service scan's own door estimate (street fronts only) and the doors of safe houses,
+forecourts and stock garage sets (the finder without the decided fronts).
+
 State on 2026-12-06, evening: 0.8.6, generator 34 (`docs/spikes/100`). The first
 Mediterranean mountain village, Georgitsi in the Taygetos (a test place since that day):
 a map with no water region builds; a walk-out basement is at most one storey, with the

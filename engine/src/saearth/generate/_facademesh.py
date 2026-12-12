@@ -138,6 +138,62 @@ CANOPY_STEP_M = 0.5
 ANCHOR_CAP_M = 80.0
 """Depth that counts in full when the store's own front is chosen among its front walls
 (``anchor_edge``)."""
+SIGN_OVER_CANOPY_M = 0.3
+"""Own choice: a name board on a wall with a canopy keeps its bottom at least this far
+above the slab's top (a board behind or under the slab cannot be read from the car
+park; owner's play test, docs/spikes/102)."""
+SIGN_BAND_MIN_M = 0.8
+"""Own choice: the lowest wall above a canopy that still takes a readable board (a
+plain board is 3.2 by 0.8 m)."""
+SIGN_TOP_GAP_M = 0.2
+"""A board above a canopy keeps this far under the top of its wall."""
+FASCIA_BOARD_M = 1.2
+"""Own choice: the board height a sign fascia raised over a canopy makes room for."""
+FASCIA_THICK_M = 0.3
+"""How far a raised sign fascia reaches back from the wall line over the roof."""
+
+
+@dataclass(frozen=True)
+class CanopyRun:
+    """A stretch of wall with a canopy, for whatever hangs on that wall (the name
+    boards go above the slab, ``saearth.generate.signs``): the wall's start and unit
+    direction, the stretch along it, the slab's underside and top on the run's own
+    ground, how far it reaches out, and the top of the wall above it (the parapet's
+    top, or the top of a sign fascia or raised section standing there). A raised
+    section over a plaza's door is a run of its own, its face ``face_out`` proud of the
+    wall line."""
+
+    building: str
+    ax: float
+    ay: float
+    dx: float
+    dy: float
+    t0: float
+    t1: float
+    ground: float
+    bottom: float
+    top: float
+    depth: float
+    wall_top: float
+    face_out: float = 0.0
+    posts: tuple[tuple[float, float], ...] = ()
+    """Centres of the posts under the slab's outer edge (each ``2 * POST_M`` square)."""
+
+
+@dataclass(frozen=True)
+class UnitDoor:
+    """A drawn door bay on a shopping centre's front wall (a store entrance, a shop
+    unit's door): the bay's middle on the wall, the wall's outward normal, the ground
+    the bay stands on and the bay's width. The door markers of the shops in the
+    building stand at these (``saearth.generate.restarts.DoorFinder``)."""
+
+    building: str
+    x: float
+    y: float
+    nx: float
+    ny: float
+    floor: float
+    width: float
 
 
 @dataclass
@@ -807,13 +863,15 @@ def _canopy(
     depth: float,
     posts: bool,
     collision: list[tuple[F64, I64]],
-) -> None:
+) -> tuple[tuple[float, float], ...] | None:
     """A flat canopy along a wall from ``span[0]`` to ``span[1]``, ``depth`` deep, its
     underside ``CANOPY_AT_M`` over the floor; with ``posts`` it stands on a row of posts
-    along its outer edge (a plaza's covered walk), else it hangs from the wall."""
+    along its outer edge (a plaza's covered walk), else it hangs from the wall. Returns
+    the posts' centres, or None when the stretch is too short for a canopy."""
     t0, t1 = span
     if t1 - t0 < 1.0:
-        return
+        return None
+    post_at: list[tuple[float, float]] = []
     z0 = floor + CANOPY_AT_M
     z1 = z0 + CANOPY_THICK_M
     slab = _band_rect(a, d, nrm, t0, t1, 0.02, depth)
@@ -825,10 +883,40 @@ def _canopy(
         n = max(1, round((t1 - t0) / CANOPY_POST_EVERY_M))
         for i in range(n + 1):
             t = min(max(t0 + (t1 - t0) * i / n, t0 + POST_M), t1 - POST_M)
-            sq = _rect(a + d * t + nrm * (depth - 0.35), d, POST_M, POST_M)
+            centre = a + d * t + nrm * (depth - 0.35)
+            sq = _rect(centre, d, POST_M, POST_M)
             p.box(sq, base, z0, PORTAL_KEY, None)
             collision.append(_box_mesh(sq, base, z0))
+            post_at.append((float(centre[0]), float(centre[1])))
     p.what = "walls"
+    return tuple(post_at)
+
+
+def _sign_fascia(
+    p: Painter,
+    a: F64,
+    d: F64,
+    nrm: F64,
+    span: tuple[float, float],
+    slab_top: float,
+    wall_top: float,
+    key: str,
+    collision: list[tuple[F64, I64]],
+) -> float:
+    """The top of the wall above a canopy, raised where it is too low for a readable
+    name board: a wall with less than ``SIGN_BAND_MIN_M`` (plus the gaps) above the
+    slab gets a sign fascia on the wall line, in the wall's own look, tall enough for
+    a board of ``FASCIA_BOARD_M`` (the board never goes on the canopy's outer edge;
+    owner, docs/spikes/102). A wall high enough is left as it is."""
+    if wall_top >= slab_top + SIGN_OVER_CANOPY_M + SIGN_BAND_MIN_M + SIGN_TOP_GAP_M - 1e-6:
+        return wall_top
+    top = slab_top + SIGN_OVER_CANOPY_M + FASCIA_BOARD_M + SIGN_TOP_GAP_M
+    panel = _band_rect(a, d, nrm, span[0], span[1], -FASCIA_THICK_M, 0.0)
+    p.what = "fascia"
+    p.box(panel, wall_top, top, key, key)
+    collision.append(_box_mesh(panel, wall_top, top))
+    p.what = "walls"
+    return top
 
 
 def _store_extras(
@@ -840,13 +928,52 @@ def _store_extras(
     portal_spots: list[tuple[F64, F64, float, float, float]],
     levels: tuple[float, float, float],
     collision: list[tuple[F64, I64]],
+    building: str = "",
+    plain: str | None = None,
+    canopy_out: list[CanopyRun] | None = None,
 ) -> None:
     """A shopping centre's raised entrance sections and canopies: over each entrance of
     a big store (a section a seventh of the front wide within ``PORTAL_W_M``, its canopy
     hanging from the wall or on posts when deep), along each run of shop units (a
     covered walk on posts), and over a plaza's door. Each stands on its bays' own
-    ground (the last value of every item). ``levels``: base, eave and parapet height."""
+    ground (the last value of every item). ``levels``: base, eave and parapet height.
+
+    Every canopy drawn is reported in ``canopy_out`` (``CanopyRun``) with the top of
+    the wall above it; along a run of shop units that wall is raised by a sign fascia
+    in the look ``plain`` where it is too low for a board (``_sign_fascia``)."""
     base, eave_z, parapet = levels
+    wall_top = eave_z + parapet
+
+    def report(
+        a: F64,
+        d: F64,
+        span: tuple[float, float],
+        z0: float,
+        top: float,
+        posts: tuple[tuple[float, float], ...],
+        face_out: float = 0.0,
+    ) -> None:
+        if canopy_out is None:
+            return
+        canopy_out.append(
+            CanopyRun(
+                building,
+                float(a[0]),
+                float(a[1]),
+                float(d[0]),
+                float(d[1]),
+                float(span[0]),
+                float(span[1]),
+                float(z0),
+                float(z0 + CANOPY_AT_M),
+                float(z0 + CANOPY_AT_M + CANOPY_THICK_M),
+                float(style.canopy_m),
+                float(top),
+                float(face_out),
+                posts,
+            )
+        )
+
     for ea, ed, elen, centres in entry_bays:
         enrm = np.array([ed[1], -ed[0]])
         w = min(max(elen / 7.0, PORTAL_W_M[0]), PORTAL_W_M[1], elen / 3.0)
@@ -855,28 +982,50 @@ def _store_extras(
             if style.portal_m > 0:
                 _portal(p, ea, ed, enrm, t0, t1, z0, eave_z, parapet, style.portal_m, collision)
             if style.canopy_m > 0:
-                _canopy(
+                span = (t0 + 1.0, t1 - 1.0)
+                posts = _canopy(
                     p,
                     ea,
                     ed,
                     enrm,
-                    (t0 + 1.0, t1 - 1.0),
+                    span,
                     z0,
                     base,
                     style.canopy_m,
                     style.canopy_m > CANOPY_FREE_M,
                     collision,
                 )
+                if posts is not None:
+                    raised = style.portal_m > 0
+                    report(
+                        ea,
+                        ed,
+                        span,
+                        z0,
+                        wall_top + (style.portal_m if raised else 0.0),
+                        posts,
+                        PORTAL_OUT_M if raised else 0.0,
+                    )
     if style.canopy_m > 0:
         for sa, sd, s0, s1, z0 in canopy_spans:
             snrm = np.array([sd[1], -sd[0]])
-            _canopy(p, sa, sd, snrm, (s0, s1), z0, base, style.canopy_m, True, collision)
+            posts = _canopy(p, sa, sd, snrm, (s0, s1), z0, base, style.canopy_m, True, collision)
+            if posts is None:
+                continue
+            top = wall_top
+            if plain is not None:
+                slab_top = z0 + CANOPY_AT_M + CANOPY_THICK_M
+                top = _sign_fascia(p, sa, sd, snrm, (s0, s1), slab_top, wall_top, plain, collision)
+            report(sa, sd, (s0, s1), z0, top, posts)
     if style.portal_m > 0:
         for sa, sd, door_t, slen, z0 in portal_spots:
             snrm = np.array([sd[1], -sd[0]])
             w = min(max(2.0 * bay, 8.0), slen / 3.0)
             t0, t1 = max(door_t - w / 2.0, 0.0), min(door_t + w / 2.0, slen)
             _portal(p, sa, sd, snrm, t0, t1, z0, eave_z, parapet, style.portal_m, collision)
+            if style.canopy_m > 0:
+                # The raised section's face above the covered walk, proud of the wall.
+                report(sa, sd, (t0, t1), z0, wall_top + style.portal_m, (), PORTAL_OUT_M)
 
 
 def _bay_grounds(
@@ -934,6 +1083,8 @@ def facade_building(
     door_out: list[DoorSpot] | None = None,
     door_low: float | None = None,
     ground_at: Callable[[F64], F64] | None = None,
+    canopy_out: list[CanopyRun] | None = None,
+    unit_door_out: list[UnitDoor] | None = None,
 ) -> list[tuple[F64, I64]]:
     """Add one building (see the module docstring); returns extra collision boxes.
 
@@ -951,7 +1102,11 @@ def facade_building(
     ``ground_at`` (the terrain height at (n, 2) points): a shopping centre's walls are
     drawn plain from the foundation up, with every door, shop and dock bay standing on
     its own ground (``_bay_grounds``), and its canopies and raised sections on theirs
-    (docs/spikes/99)."""
+    (docs/spikes/99).
+
+    ``canopy_out`` receives every canopy drawn along a wall (``CanopyRun``) and
+    ``unit_door_out`` every door bay of a shopping centre's front walls
+    (``UnitDoor``), in ring and bay order."""
     fac = style.facade
     plain = band_key(fac, "plain")
     upper = band_key(fac, "upper")
@@ -1116,6 +1271,21 @@ def facade_building(
                         portal_spots.append((a.copy(), d_unit.copy(), door_t, length, zs[door_j]))
                 else:
                     slots = ["upper"] * n
+                if unit_door_out is not None:
+                    for j in range(n):
+                        if slots[j] in ("door", "shopdoor"):
+                            mid = a + d_unit * ((grid[j] + grid[j + 1]) / 2.0)
+                            unit_door_out.append(
+                                UnitDoor(
+                                    b.id,
+                                    float(mid[0]),
+                                    float(mid[1]),
+                                    float(d_unit[1]),
+                                    float(-d_unit[0]),
+                                    float(zs[j]),
+                                    float(grid[j + 1] - grid[j]),
+                                )
+                            )
             else:
                 slots = _edge_slots(
                     n, style.front_kind, r_idx == 0 and k == fe, on_door, door_j, length / n
@@ -1334,6 +1504,9 @@ def facade_building(
         portal_spots,
         (base, eave_z, parapet),
         collision,
+        building=b.id,
+        plain=plain,
+        canopy_out=canopy_out,
     )
 
     # --- street side extras (at the door) ---------------------------------------

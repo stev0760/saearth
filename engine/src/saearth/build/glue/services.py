@@ -87,7 +87,43 @@ def picks(map_entry, services=None):
     return tuple(out), f"{len(out)} service picks from {map_entry.map_id}"
 
 
-def settle_entrances(map_entry, install, buildings, road_graph, wanted):
+def door_finder(map_entry, buildings, road_graph, fronts=None, meshes=None):
+    """The build's door finder (``restarts.DoorFinder``): on the build's footprints
+    and roads with its decided fronts (the facades' fronts and the sign fronts) and,
+    once the walls are drawn (``meshes``), the door bays of the shopping centres and
+    the posts of their covered walks. Every pick of the map claims its door bay in pick
+    order, so each stage that asks (the business boards, the shop doors, the restart
+    points) finds a pick at the same bay."""
+    from saearth.generate.restarts import DoorFinder
+
+    canopies = getattr(meshes, "canopies", ()) if meshes is not None else ()
+    finder = DoorFinder(
+        list(buildings or ()),
+        road_graph,
+        fronts,
+        getattr(meshes, "unit_doors", ()) if meshes is not None else (),
+        [p for run in canopies for p in run.posts],
+    )
+    if finder.unit_doors:
+        finder.claim(picks(map_entry)[0])
+    return finder
+
+
+def pick_unit_doors(map_entry, buildings, road_graph, fronts, meshes):
+    """Pick id -> the drawn door bay its door stands at, for the picks in a shopping
+    centre's row of shop units (``door_finder``)."""
+    finder = door_finder(map_entry, buildings, road_graph, fronts, meshes)
+    if not finder.unit_doors:
+        return {}
+    out = {}
+    for p in picks(map_entry)[0]:
+        u = finder.unit_door(p)
+        if u is not None:
+            out[p.id] = u
+    return out
+
+
+def settle_entrances(map_entry, install, buildings, road_graph, wanted, fronts=None):
     """Find which picks of the door services ``wanted`` (``"all"``: every one) cannot
     get an entrance on the build's footprints and roads, and the next-ranked candidate
     of the same service that can take each one's place (owner, 2026-11-29 and
@@ -97,7 +133,12 @@ def settle_entrances(map_entry, install, buildings, road_graph, wanted):
     The test is the shop doors' own (``shop_doors.entrance_spot``) plus the interior
     being kept in the map. A replacement must stand in a walled building the build
     draws: no building is generated for it at this stage. A pick made by hand is never
-    replaced, only reported."""
+    replaced, only reported.
+
+    ``fronts``: the build's decided fronts (``restarts.DoorFinder``). The walls are not
+    drawn yet, so a pick in a row of shop units is tested at the point of the front
+    wall nearest it; its marker later stands at the drawn door bay nearest that
+    (at most half a unit along the same wall)."""
     from saearth.build.glue import stock as gstock
     from saearth.generate.poi_selection import replace_unenterable
     from saearth.generate.restarts import DoorFinder
@@ -114,7 +155,7 @@ def settle_entrances(map_entry, install, buildings, road_graph, wanted):
     table = load_door_table()
     stock_lines = gstock.filtered_stock_lines(Path(install), False, set(), ())
     links, _count, _where = kept_interior_markers(install, stock_lines)
-    finder = DoorFinder(list(buildings), road_graph)
+    finder = DoorFinder(list(buildings), road_graph, fronts)
     drawn = {b.id for b in buildings}
     original = {p.id for sel in state.selection.services for p in sel.picks}
     door_services = sorted(
@@ -173,11 +214,23 @@ def entrance_line(r) -> str:
     )
 
 
-def restart_plan(map_entry, buildings, road_graph, ground, start_ground, solids=None):
+def restart_plan(
+    map_entry, buildings, road_graph, ground, start_ground, solids=None, fronts=None, meshes=None
+):
     """(plan, note) with the build's footprints and roads; ``solids`` (a
-    ``clearance.SolidIndex``): the drawn solid things the points keep clear of."""
+    ``clearance.SolidIndex``): the drawn solid things the points keep clear of;
+    ``fronts`` and ``meshes``: the build's decided fronts and drawn buildings
+    (``door_finder``)."""
     found, note = picks(map_entry, {HOSPITAL_SERVICE, POLICE_SERVICE})
-    plan = plan_restarts(found, buildings or (), road_graph, ground, start_ground, solids=solids)
+    plan = plan_restarts(
+        found,
+        buildings or (),
+        road_graph,
+        ground,
+        start_ground,
+        solids=solids,
+        finder=door_finder(map_entry, buildings, road_graph, fronts, meshes),
+    )
     parts = [note]
     for kind, sites in (("hospital", plan.hospitals), ("police", plan.police)):
         parts.append(
@@ -355,15 +408,27 @@ def resolve_shop_table(install, table, markers_used, stock_lines, blips, globals
 
 
 def plan_shops(
-    map_entry, install, stock_lines, built, road_graph, ground, wanted, garages_on, skip=()
+    map_entry,
+    install,
+    stock_lines,
+    built,
+    road_graph,
+    ground,
+    wanted,
+    garages_on,
+    skip=(),
+    fronts=None,
+    meshes=None,
 ):
-    """(doors, garages, table, notes) for the picks of the wanted services."""
+    """(doors, garages, table, notes) for the picks of the wanted services. ``fronts``
+    and ``meshes``: the build's decided fronts and drawn buildings (``door_finder``)."""
     from saearth.generate.shop_doors import load_door_table, plan_garages, plan_shop_doors
 
     table = load_door_table()
     found, note = picks(map_entry)
     links, reserved, inside = kept_interior_markers(install, stock_lines)
     notes = [note, f"{reserved} stock door markers kept, {len(links)} interiors to link to"]
+    finder = door_finder(map_entry, built, road_graph, fronts, meshes)
     doors, door_notes = plan_shop_doors(
         found,
         built or (),
@@ -373,12 +438,13 @@ def plan_shops(
         links,
         services=None if "all" in wanted else wanted,
         reserved=reserved,
+        finder=finder,
     )
     notes += list(door_notes)
     garages = ()
     if garages_on:
         rest = [p for p in found if p.id not in set(skip)]
-        garages, g_notes = plan_garages(rest, built or (), road_graph, ground, table)
+        garages, g_notes = plan_garages(rest, built or (), road_graph, ground, table, finder=finder)
         notes += list(g_notes)
     return doors, garages, table, notes, inside
 

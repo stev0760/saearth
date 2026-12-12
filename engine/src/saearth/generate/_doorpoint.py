@@ -8,6 +8,9 @@ markers of shops and restart points (``poi_doors``) and the door walks
   the outline, facing along the ray; for a concave outline whose centroid lies outside
   it, the outline point nearest the street side.
 
+The door finder (``restarts.DoorFinder``) gives this rule the build's decided front,
+and puts a pick in a row of shop units at its own unit's door bay instead.
+
 Plain geometry, no stage imports (the facade module imports it).
 """
 

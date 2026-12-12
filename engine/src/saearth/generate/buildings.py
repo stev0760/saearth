@@ -66,11 +66,13 @@ from saearth.generate._doorpoint import door_point
 from saearth.generate._facademesh import (
     PARTY_GAP_M,
     WALKOUT_M,
+    CanopyRun,
     DoorSpot,
     LookBuilder,
     Painter,
     Placed,
     Shade,
+    UnitDoor,
     facade_building,
     lod_colours,
     walkout_bottom,
@@ -1077,6 +1079,12 @@ class BuildingMeshes:
     moved_doors: tuple[tuple[str, float], ...] = ()
     """(building ID, metres moved down): doors drawn down their wall at the ground
     (``build_building_meshes(door_move_rise_m=)``, docs/spikes/30)."""
+    canopies: tuple[CanopyRun, ...] = ()
+    """Textured buildings: every canopy drawn along a wall, with the top of the wall
+    above it (the name boards go above the slab, docs/spikes/102)."""
+    unit_doors: tuple[UnitDoor, ...] = ()
+    """Textured buildings: every door bay on a shopping centre's front walls (the
+    shops' door markers stand at them, docs/spikes/102)."""
 
     @property
     def textured(self) -> bool:
@@ -1624,6 +1632,8 @@ def build_building_meshes(
     tdetail: dict[int, LookBuilder] = {}
     extras: dict[str, int] = {}
     door_spots: list[DoorSpot] = []
+    canopy_runs: list[CanopyRun] = []
+    unit_doors: list[UnitDoor] = []
     moved_doors: list[tuple[str, float]] = []
     colours: dict[str, tuple[Rgb, Rgb]] = {}
     party = _party_test(buildings) if textured else None
@@ -1797,6 +1807,8 @@ def build_building_meshes(
                     door_out=door_spots,
                     door_low=door_low,
                     ground_at=ground_at,
+                    canopy_out=canopy_runs,
+                    unit_door_out=unit_doors,
                 )
                 tdetail.setdefault(tile, LookBuilder(registry)).extend(one)
         colours[b.id] = (wall_rgb, roof_rgb)
@@ -2019,6 +2031,8 @@ def build_building_meshes(
         dict(sorted(extras.items())),
         tuple(door_spots),
         tuple(moved_doors),
+        tuple(canopy_runs),
+        tuple(unit_doors),
     )
 
 

@@ -7,9 +7,10 @@ marker (IPL ``enex``) carrying the stock marker name of the service's interior
 interior-side marker, which the map keeps in the stock interior placement files; one
 interior serves every door with its name, and leaving puts the player back at the door
 used (docs/spikes/20-shop-doors.md). The marker stands just outside the footprint on
-the street side, found as the restart points find theirs
-(``saearth.generate.restarts.DoorFinder``); leaving puts the player a few metres
-further out, facing the street.
+the building's front (the street side, or the side the build decided: a shopping
+centre's car park side, at the pick's own unit door), found as the restart points find
+theirs (``saearth.generate.restarts.DoorFinder``); leaving puts the player a few
+metres further out, facing away from the door.
 
 Garage services (Pay 'n' Spray) become a garage box (IPL ``grge``) on the forecourt in
 front of the door: generated buildings are solid, so the box cannot be inside them.
@@ -402,12 +403,15 @@ def plan_shop_doors(
     *,
     services: Iterable[str] | None = None,
     reserved: int = 0,
+    finder: DoorFinder | None = None,
 ) -> tuple[tuple[ShopDoor, ...], tuple[str, ...]]:
     """Door markers for the picks of door services with a ``door`` line, whose marker
     name is in ``linkable`` (the interior-side markers the map keeps). ``services``
     limits the services; ``reserved`` is the number of markers already in use (the
-    stock interior side), so the total stays within ``MAX_ENEX``."""
-    finder = DoorFinder(buildings, roads)
+    stock interior side), so the total stays within ``MAX_ENEX``. ``finder``: the
+    build's door finder (decided fronts, drawn door bays) instead of a plain one."""
+    if finder is None:
+        finder = DoorFinder(buildings, roads)
     links = {n.upper() for n in linkable}
     wanted = None if services is None else set(services)
     out: list[ShopDoor] = []
@@ -460,9 +464,12 @@ def plan_garages(
     table: DoorTable,
     *,
     reserved: int = 0,
+    finder: DoorFinder | None = None,
 ) -> tuple[tuple[GaragePlan, ...], tuple[str, ...]]:
-    """A drive-in box on the forecourt in front of each pick of a garage service."""
-    finder = DoorFinder(buildings, roads)
+    """A drive-in box on the forecourt in front of each pick of a garage service.
+    ``finder``: the build's door finder instead of a plain one."""
+    if finder is None:
+        finder = DoorFinder(buildings, roads)
     out: list[GaragePlan] = []
     notes: list[str] = []
     for p in picks:

@@ -502,6 +502,235 @@ PORTAL_SIGN_MAX_M = 7.0
 """The widest business board on a plaza's raised section (8 m wide over its door)."""
 
 
+class DrawnModel:
+    """What is drawn in the place of a building a stock model stands in for, for its
+    name boards (docs/spikes/102): the model's footprint ``ring``, its ``floor_z``, the
+    way it faces the street (``front``, a unit vector), its door (``door_xy`` or None),
+    its flat wall ``faces`` (``saearth.generate.model_walls``, world coordinates, in
+    the order the boards try them) and the most boards it takes."""
+
+    def __init__(self, ring, floor_z, front, door_xy, faces, max_boards=1):
+        self.ring = np.asarray(ring, dtype=np.float64)
+        self.floor_z = float(floor_z)
+        self.front = (float(front[0]), float(front[1]))
+        self.door_xy = door_xy
+        self.faces = tuple(faces)
+        self.max_boards = int(max_boards)
+
+
+SET_BOARDS_MAX = 2
+"""The most name boards on a stock garage set (a second one only where it fits clear of
+the first); other stock stand-ins take one."""
+
+
+def _stock_mesh(img, cat, model):
+    """(positions, triangles) of a stock model's render geometry in its own frame, read
+    from the user's own archive; None when it cannot be read."""
+    from saearth.catalog.build import model_geometry
+    from saearth.catalog.dffread import DffError, read_dff
+
+    rec = cat.get(model.lower()) if cat is not None else None
+    if rec is None or not rec.get("dff"):
+        return None
+    entry = img.by_name.get(rec["dff"]["entry"].lower())
+    if entry is None:
+        return None
+    try:
+        pos, tri = model_geometry(read_dff(img.read(entry)))
+    except (DffError, ValueError, IndexError):
+        return None
+    return (pos, tri) if len(tri) else None
+
+
+def _street_faces(faces, front, sides):
+    """The faces a board may hang on, in the order they are tried: those that look at
+    the street (largest first), then, with ``sides``, those that look along it; never
+    the back."""
+    scored = []
+    for k, f in enumerate(faces):
+        dot = f.normal[0] * front[0] + f.normal[1] * front[1]
+        if dot >= 0.5:
+            scored.append((0, -f.area_m2, k, f))
+        elif sides and dot > -0.5:
+            scored.append((1, -f.area_m2, k, f))
+    return [f for _, _, _, f in sorted(scored, key=lambda q: q[:3])]
+
+
+def drawn_models(
+    install,
+    spray_set,
+    spray_cat,
+    spray_rule,
+    spray_placed,
+    standin_plan,
+    standin_cat,
+    standin_floors,
+    fronts,
+    gone=(),
+    meshes=None,
+):
+    """({building ID: DrawnModel or None}, note) for the buildings a stock model is
+    drawn in the place of: the stock garage sets (``spray_placed``), the stock stand-ins
+    and exteriors (``standin_plan``) and the outbuildings a garage replaced (``gone``).
+    Their name boards hang on the model's own walls, measured from its triangles in the
+    user's own archive; None (no board) where nothing with a known wall is drawn: a
+    removed outbuilding, a stand-in with no street front or no floor. ``meshes``: model
+    name (lower case) -> (positions, triangles), instead of reading the archive."""
+    from saearth.catalog.query import model_dimensions
+    from saearth.catalog.sources import ImgArchive
+    from saearth.generate import standin_pad
+    from saearth.generate.model_walls import merge_parts, placed_face, wall_faces
+
+    out = {str(b): None for b in gone}
+    sprays = [g for g in spray_placed or () if g.building]
+    standins = list(standin_plan.placements) if standin_plan is not None else []
+    if not sprays and not standins:
+        return out, f"boards on stock buildings: none placed; {len(out)} removed outbuildings"
+    img = None
+    if meshes is None and install is not None:
+        try:
+            img = ImgArchive(Path(install) / "models" / "gta3.img")
+        except OSError:
+            img = None
+    cache = {}
+
+    def mesh(cat, model):
+        key = model.lower()
+        if key not in cache:
+            if meshes is not None:
+                cache[key] = meshes.get(key)
+            else:
+                cache[key] = _stock_mesh(img, cat, model) if img is not None else None
+        return cache[key]
+
+    unknown = []
+    try:
+        set_faces = ()
+        if sprays and spray_set is not None:
+            parts = []
+            moving = None
+            for k, sm in enumerate(spray_set.models):
+                got = mesh(spray_cat, sm.name)
+                if got is None:
+                    parts = None
+                    break
+                parts.append((got[0], got[1], sm.x, sm.y, sm.z, sm.heading_deg))
+                if spray_rule is not None and sm.name.lower() == spray_rule.door.lower():
+                    moving = k
+            if parts:
+                pos, tri, of = merge_parts(parts)
+                set_faces = wall_faces(pos, tri, moving=(of == moving))
+        for g in sprays:
+            h = math.radians(g.heading_deg)
+            out_dir = (-math.sin(h), math.cos(h))
+            # The set frame is turned by heading + 180 (``SprayPlacement.model_heading``).
+            faces = [placed_face(f, g.x, g.y, g.floor_z, g.heading_deg + 180.0) for f in set_faces]
+            if not faces:
+                unknown.append(g.building)
+            out[g.building] = DrawnModel(
+                g.footprint,
+                g.floor_z,
+                out_dir,
+                (g.x, g.y),
+                _street_faces(faces, out_dir, True),
+                SET_BOARDS_MAX,
+            )
+        model_faces = {}
+        for q in standins:
+            rec = standin_cat.get(q.model.lower()) if standin_cat is not None else None
+            dims = model_dimensions(rec) if rec is not None else None
+            f = fronts.get(q.building_id) if fronts else None
+            floor = (standin_floors or {}).get(q.building_id)
+            if dims is None or f is None or floor is None or f.setback_m > 40.0:
+                out.setdefault(q.building_id, None)
+                continue
+            key = q.model.lower()
+            if key not in model_faces:
+                got = mesh(standin_cat, q.model)
+                model_faces[key] = wall_faces(got[0], got[1]) if got is not None else ()
+            z = float(floor) - float(dims["ground_z"])
+            faces = [placed_face(fc, q.x, q.y, z, q.heading_deg) for fc in model_faces[key]]
+            if not faces:
+                unknown.append(q.building_id)
+            out.setdefault(
+                q.building_id,
+                DrawnModel(
+                    standin_pad.footprint_ring(q.x, q.y, q.heading_deg, dims),
+                    floor,
+                    f.direction,
+                    None,
+                    _street_faces(faces, f.direction, False),
+                ),
+            )
+    finally:
+        if img is not None:
+            img.close()
+    with_faces = sum(1 for m in out.values() if m is not None and m.faces)
+    return out, (
+        f"boards on stock buildings: {len(sprays)} garage sets and {len(standins)} stand-ins "
+        f"measured, {with_faces} with a wall that takes a board; no board where nothing "
+        f"with a known wall is drawn: {sum(1 for m in out.values() if m is None)} "
+        f"(models that could not be read: {sorted(unknown)})"
+    )
+
+
+def far_boards(plan, drawn, limit_m=0.5):
+    """(place ID, building ID, distance) of the boards on stock-model buildings whose
+    anchor is further than ``limit_m`` from the model's drawn footprint: none, by the
+    rule (a self-check for the build note and the tests)."""
+    from saearth.generate.signs import _ring_distance
+
+    out = []
+    for s in plan.signs:
+        m = (drawn or {}).get(s.building)
+        if s.building not in (drawn or {}):
+            continue
+        d = math.inf if m is None else _ring_distance(m.ring, s.board.centre[0], s.board.centre[1])
+        if d > limit_m:
+            out.append((s.place, s.building, round(d, 2)))
+    return out
+
+
+def place_buildings(places, roofed):
+    """{place ID: building ID} for the named places: the building a place stands in,
+    else the nearest outline within 3 m of it."""
+    from saearth.model.buildings import point_in_ring
+
+    building_of = {}
+    if not len(roofed):
+        return building_of
+    cents = np.array([b.centroid for b in roofed])
+    for p in places:
+        r = p.record
+        near = np.nonzero(np.hypot(cents[:, 0] - p.x, cents[:, 1] - p.y) < 150.0)[0]
+        hit = None
+        for i in near:
+            if point_in_ring(p.x, p.y, roofed[i].outer):
+                hit = roofed[i].id
+                break
+        if hit is None:
+            best = None
+            for i in near:
+                ring = roofed[i].outer
+                q = np.roll(ring, -1, axis=0)
+                ab = q - ring
+                t = np.clip(
+                    ((p.x - ring[:, 0]) * ab[:, 0] + (p.y - ring[:, 1]) * ab[:, 1])
+                    / np.maximum((ab * ab).sum(axis=1), 1e-9),
+                    0,
+                    1,
+                )
+                dd = np.hypot(ring[:, 0] + ab[:, 0] * t - p.x, ring[:, 1] + ab[:, 1] * t - p.y)
+                dm = float(dd.min())
+                if dm <= 3.0 and (best is None or dm < best[0]):
+                    best = (dm, roofed[i].id)
+            if best is not None:
+                hit = best[1]
+        if hit is not None:
+            building_of[r.id] = hit
+    return building_of
+
+
 def plan_name_signs(
     places,
     roofed,
@@ -515,13 +744,16 @@ def plan_name_signs(
     reserved=None,
     edits=(),
     styles=None,
+    drawn=None,
 ):
     """The sign plan for the named places (``business.load_places``) on the build's
     drawn buildings. ``fronts``: street fronts to use instead of the facades' own (with
     the sign fronts of ``shopnames``); ``skip_places`` and ``reserved``: the places a
     business front shows and the wall it takes in a large building (docs/spikes/35);
     ``styles``: the facades' styles (a big store's board goes on the raised section over
-    its main entrance, docs/spikes/99)."""
+    its main entrance, docs/spikes/99); ``drawn``: the buildings a stock model is drawn
+    in the place of (``drawn_models``): their boards hang on the model's walls, or
+    there are none (docs/spikes/102)."""
     from saearth.generate._facademesh import PORTAL_OUT_M, PORTAL_W_M
 
     if fronts is None:
@@ -529,7 +761,7 @@ def plan_name_signs(
     from saearth.generate import buildings as gbuildings
     from saearth.generate.sign_edits import sign_edits
     from saearth.generate.signs import NamedPlace, SignSite, parse_sign_rules, plan_signs
-    from saearth.model.buildings import point_in_ring
+    from saearth.model.buildings import signed_area
 
     rules = parse_sign_rules(_preset_text(preset_name))
     standing = {s.id: s for s in meshes.standing}
@@ -540,6 +772,33 @@ def plan_name_signs(
     for b in roofed:
         st = standing.get(b.id)
         f = fronts.get(b.id)
+        if drawn and b.id in drawn:
+            # Not drawn on its outline: the boards go on the stock model that is, or
+            # there are none.
+            m = drawn[b.id]
+            if m is None or st is None:
+                continue
+            sites.append(
+                SignSite(
+                    b.id,
+                    m.ring,
+                    gbuildings.rule_class(b),
+                    abs(float(signed_area(m.ring))),
+                    float(b.levels) if b.levels is not None else 1.0,
+                    st.tile,
+                    m.floor_z,
+                    m.floor_z + gbuildings.STOREY_M,
+                    m.floor_z + gbuildings.STOREY_M,
+                    m.front,
+                    f.highway if f is not None else "",
+                    m.door_xy,
+                    b.name,
+                    None,
+                    m.faces,
+                    m.max_boards,
+                )
+            )
+            continue
         if st is None or f is None or f.setback_m > 40.0:
             continue
         if gbuildings.roof_only(b):
@@ -581,38 +840,11 @@ def plan_name_signs(
             )
         )
     # Place -> building: inside the outline, else within 3 m of it.
-    cents = np.array([b.centroid for b in roofed])
-    building_of = {}
-    named = []
-    for p in places:
-        r = p.record
-        named.append(NamedPlace(r.id, r.name, p.x, p.y, tuple(r.tags), r.confidence))
-        near = np.nonzero(np.hypot(cents[:, 0] - p.x, cents[:, 1] - p.y) < 150.0)[0]
-        hit = None
-        for i in near:
-            if point_in_ring(p.x, p.y, roofed[i].outer):
-                hit = roofed[i].id
-                break
-        if hit is None:
-            best = None
-            for i in near:
-                ring = roofed[i].outer
-                q = np.roll(ring, -1, axis=0)
-                ab = q - ring
-                t = np.clip(
-                    ((p.x - ring[:, 0]) * ab[:, 0] + (p.y - ring[:, 1]) * ab[:, 1])
-                    / np.maximum((ab * ab).sum(axis=1), 1e-9),
-                    0,
-                    1,
-                )
-                dd = np.hypot(ring[:, 0] + ab[:, 0] * t - p.x, ring[:, 1] + ab[:, 1] * t - p.y)
-                dm = float(dd.min())
-                if dm <= 3.0 and (best is None or dm < best[0]):
-                    best = (dm, roofed[i].id)
-            if best is not None:
-                hit = best[1]
-        if hit is not None:
-            building_of[r.id] = hit
+    building_of = place_buildings(places, roofed)
+    named = [
+        NamedPlace(p.record.id, p.record.name, p.x, p.y, tuple(p.record.tags), p.record.confidence)
+        for p in places
+    ]
     return plan_signs(
         named,
         sites,
@@ -1016,6 +1248,7 @@ def load_exteriors(plan, install, cat):
     """{service: [StockExterior]} read from the user's install (names only in the repo)."""
     from saearth.build.glue import services
     from saearth.catalog.placements import parse_binary_insts
+    from saearth.catalog.query import model_dimensions
     from saearth.catalog.sources import ImgArchive
     from saearth.generate.business import StockExterior
     from saearth.writers.ipl import heading_from_quaternion
@@ -1059,9 +1292,15 @@ def load_exteriors(plan, install, cat):
             notes.append(f"{r.model}: no {r.marker} marker within 30 m")
             continue
         _, ex, ey = min(near)
+        dims = model_dimensions(rec)
         out.setdefault(r.service, []).append(
             StockExterior.from_stock(
-                r.service, rec["name"], (x, y, h), (ex, ey), rec["col"]["bbox"]
+                r.service,
+                rec["name"],
+                (x, y, h),
+                (ex, ey),
+                rec["col"]["bbox"],
+                float(dims["area"]) if dims is not None else None,
             )
         )
     return out, "exteriors: " + ", ".join(
@@ -1069,12 +1308,85 @@ def load_exteriors(plan, install, cat):
     ) + (f"; problems {notes}" if notes else "")
 
 
+def _same_business(a, b):
+    """Whether two names are one business under two spellings: equal letters and
+    digits, one inside the other, or nearly equal (two sources often differ by a
+    letter)."""
+    import difflib
+
+    x = "".join(ch for ch in str(a).casefold() if ch.isalnum())
+    y = "".join(ch for ch in str(b).casefold() if ch.isalnum())
+    if not x or not y:
+        return False
+    if x == y or (min(len(x), len(y)) >= 4 and (x in y or y in x)):
+        return True
+    return difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() >= 0.85
+
+
+def other_businesses(plan, places, roofed, preset_name=None):
+    """{pick ID: how many other businesses stand in the pick's building} for the picks
+    with a business front (``plan.sites``): the other fronts in the building (picks and
+    matched shops) and the named places there (``business.load_places``) that are none
+    of the fronts' own places, do not bear the pick's own name and would get a name
+    board (the preset's ``sign`` lines, with ``preset_name``; else any named place)."""
+    from saearth.generate.signs import parse_sign_rules
+
+    rules = parse_sign_rules(_preset_text(preset_name)) if preset_name else None
+    sources = getattr(plan, "site_sources", {})
+    names = getattr(plan, "names", {})
+    sites_in = {}
+    for s in plan.sites:
+        sites_in.setdefault(s.building, []).append(s)
+    counted = []
+    for p in places or ():
+        r = p.record
+        if not r.name:
+            continue
+        if rules is not None:
+            if rules.kind_of(tuple(r.tags)) is None:
+                continue
+            if r.confidence is not None and r.confidence < rules.min_confidence:
+                continue
+        counted.append(p)
+    records = {p.record.id: p.record for p in counted}
+    by_building = {}
+    for rid, bid in sorted(place_buildings(counted, roofed).items()):
+        by_building.setdefault(bid, []).append(records[rid])
+    out = {}
+    for bid, sites in sorted(sites_in.items()):
+        own = {src for s in sites for src in sources.get(s.pick_id, ())}
+        site_names = [names[s.pick_id] for s in sites if names.get(s.pick_id)]
+        extra = []
+        for r in by_building.get(bid, ()):
+            if r.id in own or any(_same_business(r.name, n) for n in site_names):
+                continue
+            if any(_same_business(r.name, e) for e in extra):
+                continue
+            extra.append(r.name)
+        for s in sites:
+            out[s.pick_id] = len(sites) - 1 + len(extra)
+    return out
+
+
 def plan_exteriors(
-    plan, install, cat, roofed, road_graph, extent, heights=None, spacing=None, origin=None
+    plan,
+    install,
+    cat,
+    roofed,
+    road_graph,
+    extent,
+    heights=None,
+    spacing=None,
+    origin=None,
+    places=None,
+    preset_name=None,
 ):
     """Stand-in placements (saearth.generate.standins.Standin) for the picks whose lot
     takes a stock exterior, and a note. With ``heights`` (grid, ``spacing``, ``origin``)
-    a lot too steep for a level pad keeps the generated front (docs/spikes/54)."""
+    a lot too steep for a level pad keeps the generated front (docs/spikes/54).
+    ``places``: the map's named places: a pick whose building holds another business
+    keeps its building and its generated front (``other_businesses``,
+    docs/spikes/102)."""
     from saearth.generate.business import place_exteriors
     from saearth.generate.restarts import DoorFinder
     from saearth.generate.standins import Standin
@@ -1101,13 +1413,22 @@ def plan_exteriors(
         from saearth.build.glue.facades import standin_ground_check
 
         ground = standin_ground_check(heights, spacing, origin, cat)
-    placed, failed = place_exteriors(picks, sets, roofed, road_graph, extent, ground=ground)
+    placed, failed = place_exteriors(
+        picks,
+        sets,
+        roofed,
+        road_graph,
+        extent,
+        ground=ground,
+        others=other_businesses(plan, places, roofed, preset_name),
+    )
     plan.exteriors = placed
     plan.exterior_note = (
         note
         + f"; placed {len(placed)} ("
         + ", ".join(f"{e.pick_id} {e.model} shift {e.shift_m:g}" for e in placed)
-        + f"); kept the generated front: {failed}"
+        + "); kept the building and the generated front: "
+        + ("; ".join(f"{pid}: {why}" for pid, why in failed) or "none")
     )
     by_id = {b.id: b for b in roofed}
     out = []

@@ -82,7 +82,10 @@ forecourt car_dealer   depth=10 width=16 drive=6
 #   model's stock placement and the stock door marker of that name beside it from the
 #   user's install: the marker gives the door, which goes on the pick's door facing
 #   the street. Tried in this order; only free-standing stock buildings are listed
-#   (the city ones are parts of larger blocks).
+#   (the city ones are parts of larger blocks). It replaces the pick's whole building,
+#   so only a building that is not a shopping centre, holds no other business and is
+#   at most 4 times the stock building's plan area; otherwise the building stays and
+#   the pick keeps its generated front.
 exterior cluckin_bell       model=cluckinbell1_cn2 marker=FDCHICK
 exterior cluckin_bell       model=des_cluckin      marker=FDCHICK
 exterior ammu_nation        model=cunts_ammun      marker=AMMUN3

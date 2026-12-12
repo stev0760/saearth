@@ -17,6 +17,8 @@ module places a copy of it at each pick, by this rule:
   does not stand in for a supermarket (docs/spikes/50: a 21,653 m2 strip of shops
   disappeared behind the 164 m2 set, its name boards left floating). A larger
   footprint keeps its building and the pick is unplaced (the forecourt box, below).
+  The name boards of a replaced footprint's business hang on the set's own walls
+  (``saearth.generate.model_walls``, docs/spikes/102).
 - It must keep
   ``CLEAR_M`` from every other footprint, ``KERB_M`` from every carriageway, stay in
   the core, and leave an approach as wide as its box clear of other footprints from
@@ -101,7 +103,9 @@ DOOR_STEP_DEPTH_M = 2.0
 REPLACE_MAX_FACTOR = 4.0
 """Own choice: the largest footprint the set replaces, as a multiple of the set's own
 footprint. The picked body shops of five test maps measured 0.7 to 3.8 times it; the
-next ones up were 7 to 132 times (a school annex, warehouses, a supermarket)."""
+next ones up were 7 to 132 times (a school annex, warehouses, a supermarket). The stock
+exteriors of the business services use the same factor
+(``saearth.generate.business.place_exteriors``, docs/spikes/102)."""
 
 
 @dataclass(frozen=True)

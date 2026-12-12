@@ -13,6 +13,18 @@ tracker in `docs/research/biomes-and-locales.md`, written from
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
 
+In work on 2026-12-12 (`docs/spikes/102`, items 3 and 7; in code and unit-tested, not
+built or seen in game yet, generator not bumped): name boards of a building that a stock
+model stands in for (the stock garage set, a stock stand-in or exterior) hang on the
+model's own walls, measured from its triangles in the user's install
+(`generate.model_walls`: flat faces, free of openings, of the model's own signs and of
+anything in front), never on the outline that is not drawn, and never further than 0.5 m
+from the model's footprint; no flat outer wall, no board. A stock exterior replaces a
+building only when it is not a shopping centre, holds no other business (named place or
+service pick) and is at most 4 times the stock building's plan area (the stock garage's
+factor); otherwise the building stays with its generated front, the reason in the build
+note.
+
 State on 2026-12-06, evening: 0.8.6, generator 34 (`docs/spikes/100`). The first
 Mediterranean mountain village, Georgitsi in the Taygetos (a test place since that day):
 a map with no water region builds; a walk-out basement is at most one storey, with the

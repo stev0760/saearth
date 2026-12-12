@@ -375,3 +375,116 @@ def test_an_unnamed_store_shows_its_own_name_over_its_door(fonts: FontSet) -> No
     assert [x.name for x in big] == ["Invented Market"]
     assert big[0].board.centre[0] == pytest.approx(30.0)
     assert big[0].board.centre[2] == pytest.approx((7.5 + 11.9) / 2.0)
+
+
+def _shed_faces(x0: float, y0: float, w: float = 10.0, d: float = 16.0, h: float = 6.0):  # type: ignore[no-untyped-def]
+    """The four outward walls of a plain shed with its corner at (x0, y0), floor 0."""
+    from saearth.generate.model_walls import wall_faces
+
+    corners = [(x0, y0), (x0 + w, y0), (x0 + w, y0 + d), (x0, y0 + d)]
+    pos: list[tuple[float, float, float]] = []
+    tri: list[tuple[int, int, int]] = []
+    for k in range(4):
+        (ax, ay), (bx, by) = corners[k], corners[(k + 1) % 4]
+        base = len(pos)
+        pos += [(ax, ay, 0.0), (bx, by, 0.0), (bx, by, h), (ax, ay, h)]
+        tri += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
+    return wall_faces(np.array(pos, dtype=np.float64), np.array(tri))
+
+
+def test_boards_of_a_replaced_building_hang_on_the_stock_model_not_the_outline(
+    fonts: FontSet,
+) -> None:
+    """A stock model stands in for the building 9 m beside its outline (spike 102: the
+    boards floated on the outline that is no longer drawn). The site carries the
+    model's own wall faces; every board lies flat on one, within 0.5 m of the model's
+    footprint, and two boards do not overlap."""
+    from saearth.generate.signs import MODEL_RING_MAX_M, _ring_distance
+
+    rules = parse_sign_rules(RULES)
+    faces = _shed_faces(40.0, 10.0)
+    model_ring = np.array([[40.0, 10.0], [50.0, 10.0], [50.0, 26.0], [40.0, 26.0]])
+    old_ring = np.array([[10.0, 12.0], [31.0, 12.0], [31.0, 30.0], [10.0, 30.0]])
+    # The street side (-y) first, then the sides; never the back.
+    order = sorted(
+        (f for f in faces if f.normal[1] < 0.5),
+        key=lambda f: (0 if f.normal[1] < -0.5 else 1, -f.area_m2, f.origin),
+    )
+    site = SignSite(
+        "b",
+        model_ring,
+        "retail",
+        160.0,
+        1.0,
+        7,
+        0.0,
+        3.0,
+        3.0,
+        (0.0, -1.0),
+        "primary",
+        (45.0, 10.0),
+        None,
+        None,
+        tuple(order),
+        2,
+    )
+    places = [
+        NamedPlace("osm:node/1", "Made-up Body Shop", 15.0, 20.0, (("shop", "car_repair"),)),
+        NamedPlace("osm:node/2", "Invented Tyres", 20.0, 20.0, (("shop", "tyres"),)),
+        NamedPlace("osm:node/3", "Third Wheel", 25.0, 20.0, (("shop", "x"),)),
+    ]
+    plan = plan_signs(places, [site], {p.id: "b" for p in places}, rules, fonts)
+    signs = plan.signs
+    assert len(signs) == 2
+    assert plan.left_out.get("stock building: boards full") == 1
+    boxes = []
+    for s in signs:
+        bd = s.board
+        assert not s.big and not s.projecting
+        # The rule: never further than 0.5 m from the drawn footprint...
+        assert _ring_distance(model_ring, bd.centre[0], bd.centre[1]) <= MODEL_RING_MAX_M
+        # ... and nowhere near the outline that is not drawn.
+        assert _ring_distance(old_ring, bd.centre[0], bd.centre[1]) > 5.0
+        # Flat on a wall plane of the model: the back 3 cm off it, facing out.
+        face = next(f for f in order if f.normal == pytest.approx(bd.out))
+        t = face.along_of((bd.centre[0], bd.centre[1]))
+        wx, wy = face.point(t)
+        gap = (bd.centre[0] - wx) * bd.out[0] + (bd.centre[1] - wy) * bd.out[1] - bd.depth
+        assert gap == pytest.approx(0.03, abs=1e-6)
+        assert bd.width / 2 <= t <= face.length - bd.width / 2
+        assert bd.centre[2] - bd.height / 2 >= 2.5 - 1e-9
+        assert bd.centre[2] + bd.height / 2 <= 6.0
+        boxes.append((bd.out, t - bd.width / 2, t + bd.width / 2))
+    # The first on the street wall over the door, the second on a wall of its own.
+    assert signs[0].board.out == (0.0, -1.0) or signs[1].board.out == (0.0, -1.0)
+    assert boxes[0][0] != boxes[1][0] or boxes[0][2] <= boxes[1][1] or boxes[1][2] <= boxes[0][1]
+    # One board allowed: one board.
+    import dataclasses
+
+    one = plan_signs(
+        places,
+        [dataclasses.replace(site, max_boards=1)],
+        {p.id: "b" for p in places},
+        rules,
+        fonts,
+    )
+    assert len(one.signs) == 1
+    # A model with no known wall: no board at all, and none on the old outline.
+    none = plan_signs(
+        places,
+        [dataclasses.replace(site, faces=())],
+        {p.id: "b" for p in places},
+        rules,
+        fonts,
+    )
+    assert not none.signs
+    assert none.left_out.get("no flat wall on the stock building") == 3
+    # A wall set back from the footprint (an inner wall) takes no board either.
+    inner = plan_signs(
+        places,
+        [dataclasses.replace(site, faces=tuple(_shed_faces(42.0, 12.0, 6.0, 12.0)))],
+        {p.id: "b" for p in places},
+        rules,
+        fonts,
+    )
+    assert not inner.signs

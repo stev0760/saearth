@@ -199,6 +199,80 @@ folded section "Gangs and their districts" under a map's Build panel in the Libr
 shut by default. Whether it needs to be easier to find is his call. 7 parked
 ("Parked", Gameplay).
 
+## Open after the session of 2026-12-12 (nothing here is finished)
+
+The day's record is `docs/spikes/101` (custom models, runs 1 to 8), `docs/spikes/102`
+(the owner's play test, causes, rulings, state at the end of the day),
+`docs/spikes/103` (cemeteries) and `docs/research/water-life.md`. On `main`, local and
+not pushed when the day ended: everything listed as merged in spike 102. The owner
+tests that build by hand first; what he finds goes into a new test note.
+
+The batch from the play test (spike 102):
+
+- Car parks (item 6): not merged. Step 1, parked cars only on level bays, is commit
+  `20280b0` on branch `worktree-agent-a2948763a03c6813d`; it conflicts with the
+  boat-depth change in `generate/parking.py`, `build/glue/mapextras.py` and
+  `build/pipeline.py` and is merged by hand. Step 2, graded lots with flush aisles
+  (`generate/carparks.py`), is uncommitted in that worktree without tests. Then the
+  lot's collision, then bay markings on some lots. Measure per lot and per parked car
+  before and after (the figures to beat are in spike 102).
+- One generator version bump for the whole batch, then full builds of at least two
+  test maps and a look in game at every item. Nothing in the batch was seen in game
+  beyond a muted load run.
+- Trees: the frame-rate benchmark before and after on the Lock Haven and rural test
+  maps, and a ride through the reported spots (the rural map goes from about 35,000 to
+  about 188,000 trunk boxes).
+- Name boards: a business spelled two ways in two data sources gets two boards
+  (`plan_signs` drops exact duplicates only; `_same_business` in `bizfronts.py` could
+  be used). Boards on a stock model sit 3 cm off its wall, about 4 m up: look for
+  z-fighting and whether they read.
+- Shop doors: the candidate scan still uses street fronts only, so its scores can
+  disagree with the build. Safe houses, forecourts, stock spray sets and garage bays
+  still use the old door finder. One late change (room in front of a car-park door) has
+  no test of its own.
+- Signs above canopies: the raised panel for a low wall was never needed on the test
+  map; it is tested on made-up data only.
+- Boats and slipways: a slipway into a water body the build later drops keeps its
+  lowered ramp (not handled). To see in game: a car driving down the ramp, the boat
+  afloat.
+- Cemeteries: no wall, fence or gate where none is mapped; no larger tombs; mapped
+  single graves are not fetched. The pool guard now thins gravestones first on an
+  over-full map: a change nobody asked for, to review. On sloping ground the plot
+  model rarely fits, so a large cemetery is dense by its roads with lawn behind:
+  judge in game whether a thinner, wider spread reads better.
+
+Water (owner, 2026-12-12; staged plan in `docs/research/water-life.md`): boats with
+people riding them on the water (the stock game runs boats on water-flagged path nodes;
+our path writer can write them, no stage makes them yet); dams and weirs (two water
+levels meet at a mapped weir today but no dam is drawn and the upper water ends in the
+air); docks, quays, jetties, boat rental, bandstands and amphitheatres (not read);
+a boat-race class of missions some day. First step proposed there: one hand-made boat
+loop on one pool, to learn how the game's boats behave.
+
+Custom models (decision 0017):
+
+- The isolated test: a modder's agent with only a 3D program and the released tool's
+  assistant connection, no engine source, on a different map; the owner has ideas for
+  it. It needs a release that carries `set_building_model`, `export_ground_model`,
+  `check_building_model` and `list_building_models` (0.8.6 has none of them). Until
+  then every model edit in the tests went in by command line, not through the
+  assistant connection.
+- The test models were checked with two local scripts that import engine internals;
+  `check_building_model` replaces them.
+- The build log gives a model's floor in map heights, the check in game heights (less
+  the datum): make them one.
+- Against a build without edits, 8 ground triangles on each side differ outside the
+  model outlines, up to 12 m out, besides the door stairs: not looked into.
+- Not walked in game: the models' doors, door walks and stairs, and their collision.
+- `export_ground_model` takes a box of at most 1 km: a model outside the box is made
+  blind (one of the test models was, and the build named it).
+- The owner does not want to go deeper into the test models themselves; they stay as
+  they are, kept untracked under `local/`.
+
+Housekeeping: the agent worktrees under `.claude/worktrees/` (five from this batch,
+four merged) are removed once the car park work is taken out of its one; the day's
+commits are pushed when the owner says.
+
 ## Next work session: speed, a major version and a Rust rewrite (owner, 2026-12-12)
 
 The owner's word: "Iterating especially with larger maps is becoming tiresome. We need

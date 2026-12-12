@@ -13,6 +13,20 @@ tracker in `docs/research/biomes-and-locales.md`, written from
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
 
+State on 2026-12-12, in work after the owner's play test (`docs/spikes/102`, item 1):
+in code and unit-tested, **not built and not seen in game**, generator not bumped.
+Boats stand on built water only: a moored boat (slipway, pier, marina) and a hidden
+boat or hovercraft need at least 1 m of built depth under the hull's centre and
+corners and on a turning circle (`generate/boatwater.py`, on the drawn water planes
+over the final ground, `water.BuiltWater`), at the nearest such spot to their place; a
+place with none in reach gets no boat and a note. A mapped slipway that is a road and
+dead-ends at the water is graded down into it (at most 15 %, its end at least 0.6 m
+under the surface) instead of being kept as a dry pad (`water.carve_water`,
+`slipways=`). Replayed on Lock Haven's saved build state: the slipway's end goes from
+0.9 m above the water to 0.6 m under it and the dinghy moves from the bank to water
+1.5 m deep. Design note for boats with people, docks, dams and weirs (nothing built):
+`docs/research/water-life.md`.
+
 State on 2026-12-06, evening: 0.8.6, generator 34 (`docs/spikes/100`). The first
 Mediterranean mountain village, Georgitsi in the Taygetos (a test place since that day):
 a map with no water region builds; a walk-out basement is at most one storey, with the
@@ -707,6 +721,7 @@ page no longer keeps its own list.
 | Engine limits and prior art | `docs/research/prior-art-and-limits.md` |
 | How other projects do roads and buildings | `docs/research/beamng-earth-notes.md`, `docs/research/brick-island-notes.md` |
 | Path file format | `docs/research/path-nodes-format.md` |
+| Boats on the water, docks, dams and weirs (design note) | `docs/research/water-life.md` |
 | Zones, place names, parked vehicles | `docs/research/zones-and-names.md`, `docs/research/parked-vehicles.md`, `docs/spikes/12-zones-parked-airfield.md` |
 | What the stock game's models can offer | `docs/research/stock-catalog-survey.md` |
 | Data providers, terms and costs | `docs/research/data-sources-for-production.md` |

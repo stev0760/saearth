@@ -37,6 +37,9 @@ Rules (each reads its numbers from the kit style, ``saearth.generate.kit_style``
   grid inside it, ``substation spacing`` metres apart and ``edge`` metres in from the
   outline, the middle first, at most ``max`` per compound. Pylons and substation pieces
   have a cap of their own (``budget pylons``).
+- ``cemetery``: rows of stock gravestones inside every mapped cemetery
+  (``saearth.generate.cemetery``, docs/spikes/103): whole plots of stones in one model on
+  level ground, single stones elsewhere, with a cap of their own (``budget graves``).
 - ``fences``: mapped ``barrier=fence|wall|city_wall|hedge`` ways. Chain-link (by
   ``fence_type``, or no type inside the ``unknown_in`` land uses) becomes stock
   chain-link pieces laid end to end; other fences, walls and hedges (a solid block of
@@ -67,9 +70,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from saearth.fetch.kit import RawKit
-from saearth.generate._propfeatures import points_inside
+from saearth.generate._propfeatures import PropArea, points_inside
 from saearth.generate.building_class import Front
 from saearth.generate.buildings import rule_class
+from saearth.generate.cemetery import GRAVE_ROLES, plan_cemeteries
 from saearth.generate.farmland import FieldEdges
 from saearth.generate.kit_space import KitSpace, LineLayer, footprint_points
 from saearth.generate.kit_style import KitStyle
@@ -80,6 +84,7 @@ from saearth.model.coords import LocalFrame, in_core_box, tile_index, tile_index
 from saearth.model.roadgraph import RoadGraph
 
 __all__ = [
+    "GRAVE_ROLES",
     "KIT_LAYER",
     "FenceRun",
     "KitFeatures",
@@ -239,6 +244,10 @@ class KitModelInfo:
     copy: bool = False
     """Defined by a stock IDE file the slim base drops: the map copies the model and
     defines it itself (``kitglue.write_copies``)."""
+    weight: float = 1.0
+    sink_m: float = 0.0
+    distance: float = 0.0
+    """The table's ``weight``, ``sink`` and ``distance`` (``kit_style.KitModel``)."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -281,6 +290,9 @@ class KitPlan:
     """The mapped power lines through the core, their support IDs in line order."""
     keep: frozenset[str] = frozenset()
     """Placements the pool guard must never thin (supports that carry a wire)."""
+    distances: Mapping[str, float] = field(default_factory=dict)
+    """Model name -> the draw distance a copied model is defined with, where its table
+    line names one (``kitglue.write_copies``)."""
 
     def counts(self, by: str = "category") -> dict[str, int]:
         out: dict[str, int] = {}
@@ -1189,14 +1201,27 @@ def decide_kit(
     ground: GroundFn | None = None,
     deleted: frozenset[str] = frozenset(),
     rules: frozenset[str] = frozenset(
-        {"mapped", "poles", "bins", "clutter", "farm", "fences", "lots", "fields", "power"}
+        {
+            "mapped",
+            "poles",
+            "bins",
+            "clutter",
+            "farm",
+            "fences",
+            "lots",
+            "fields",
+            "power",
+            "cemetery",
+        }
     ),
     fields: FieldEdges | None = None,
+    cemeteries: Sequence[PropArea] = (),
 ) -> KitPlan:
     """The kit for a map (see the module docstring). ``models``: role -> usable models
     (checked against the install); ``space``: the keep-outs, objects placed before the
     kit included; ``land_rings``: the land-use rings where a fence with no type is
-    chain-link; ``ground``: terrain height (for the chain-link step test)."""
+    chain-link; ``ground``: terrain height (for the chain-link step test and the
+    cemetery fill); ``cemeteries``: the mapped cemetery areas (rule ``cemetery``)."""
     graph = graph if graph is not None else RoadGraph((), ())
     buildings = sorted(buildings, key=lambda b: b.id)
     notes: list[str] = []
@@ -1402,6 +1427,15 @@ def decide_kit(
                 )
             )
 
+    # Cemeteries last: gravestones keep off everything the kit has placed.
+    distances: dict[str, float] = {}
+    if "cemetery" in rules and cemeteries:
+        graves = plan_cemeteries(cemeteries, style, models, space, ground=ground, deleted=deleted)
+        accepted += list(graves.placements)
+        distances.update(graves.distances)
+        if graves.note():
+            notes.append(graves.note())
+
     before: dict[str, int] = {}
     for p, _ in accepted:
         before[p.category] = before.get(p.category, 0) + 1
@@ -1439,6 +1473,10 @@ def decide_kit(
                 thinned["pylons"] = thinned.get("pylons", 0) + 1
                 continue
             n_pylons += 1
+            kept.append((p, box))
+            continue
+        if p.category in GRAVE_ROLES:
+            # Capped by the cemetery rule itself (``budget graves``), per area.
             kept.append((p, box))
             continue
         if p.dynamic and n_dyn >= cap_dyn:
@@ -1541,12 +1579,14 @@ def decide_kit(
             "field_m": cap_field_m,
             "field_trees": float(cap_field_trees),
             "field_pieces": float(cap_field_pieces),
+            "graves": style.num("budget", "graves", 1500),
         },
         notes=tuple(notes),
         data=dict(features.counts) if features is not None else {},
         tall=frozenset(i for i in tall_ids if any(p.id == i for p, _ in kept)),
         field_trees=tuple(field_trees),
         power_lines=tuple(power_lines),
+        distances=dict(sorted(distances.items())),
     )
 
 

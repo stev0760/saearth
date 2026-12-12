@@ -31,12 +31,13 @@ from saearth.generate.roads import terrain_height
 from saearth.model import coords
 from saearth.writers.ipl import IplInst, quaternion_from_heading, write_ipl
 
-COPY_ROLES = frozenset({"fieldfence", "pylon", "substation"})
+COPY_ROLES = frozenset({"fieldfence", "pylon", "substation", "gravestone", "graveplot"})
 """Roles whose stock model may come from an IDE file the slim base drops: the map copies
 the model, defines it in an IDE file of its own read before the first IPL line (so its
 object.dat row applies). The user's own stock row is kept unchanged, so the piece
 behaves as the stock Red County ranch fence (docs/spikes/67); the lattice pylon and the
-substation pieces of the power lines likewise (docs/spikes/76)."""
+substation pieces of the power lines likewise (docs/spikes/76), and the gravestones of
+the cemetery fill (docs/spikes/103)."""
 FIELD_FENCE_IDE = "fieldfence.ide"
 FIELD_FENCE_COL = "fieldfence.col"
 FIELD_FENCE_DISTANCE = 150.0
@@ -45,7 +46,18 @@ KIT_PER_IPL = 1000
 """As the props files: well under the 4096 limit (spike 03)."""
 SPACING = 12.5
 KIT_RULES = frozenset(
-    {"mapped", "poles", "bins", "clutter", "farm", "fences", "lots", "fields", "power"}
+    {
+        "mapped",
+        "poles",
+        "bins",
+        "clutter",
+        "farm",
+        "fences",
+        "lots",
+        "fields",
+        "power",
+        "cemetery",
+    }
 )
 LAND_KINDS = ("industrial", "commercial", "retail")
 
@@ -93,6 +105,9 @@ def kit_models(
                 axis=m.axis,
                 length_m=m.length_m,
                 copy=lower not in kept,
+                weight=m.weight,
+                sink_m=m.sink_m,
+                distance=m.distance_m,
             )
         )
     return {
@@ -199,6 +214,7 @@ def build(  # type: ignore[no-untyped-def]
         deleted=deleted_features(edits, gkit.KIT_LAYER),
         fields=fields,
         rules=KIT_RULES if power else KIT_RULES - {"power"},
+        cemeteries=prop_features.areas_of("cemetery") if prop_features is not None else (),
     )
     # Later stages (road signs) keep off the kit's fences as well as its objects.
     space.extra = (*space.extra, gkit.fence_keep_layer(plan))
@@ -251,7 +267,8 @@ def write_copies(plan, library, install, maps: Path, models: Path) -> list[str]:
     collision into ``fieldfence.col``, both from the user's own gta3.img (rule 1),
     unchanged, and ``fieldfence.ide`` defining it at its stock id (the field fence at
     ``FIELD_FENCE_DISTANCE``, the others at their stock draw distance). Returns the
-    files written (empty when nothing is copied)."""
+    files written (empty when nothing is copied). A model whose table line names a draw
+    distance (``KitPlan.distances``) is defined with it."""
     from rwfury import Col
 
     from saearth.catalog.sources import ImgArchive
@@ -283,7 +300,9 @@ def write_copies(plan, library, install, maps: Path, models: Path) -> list[str]:
             distance = (
                 FIELD_FENCE_DISTANCE
                 if role == "fieldfence"
-                else float(rec.get("draw_distance") or FIELD_FENCE_DISTANCE)
+                else float(
+                    plan.distances.get(name) or rec.get("draw_distance") or FIELD_FENCE_DISTANCE
+                )
             )
             lines.append(
                 f"{model_id}, {rec['name']}, {rec['txd']}, {distance:g}, "
@@ -334,21 +353,32 @@ def write(plan, heights, maps: Path) -> list[str]:
     farm buildings first, so the pool guard (``build.poolguard``) thins them from the far
     end of the files (docs/spikes/63). Pylons and the supports that carry a wire go to
     ``power00.ipl`` ..., which the pool guard never thins (the wires are drawn into the
-    tiles: a thinned pole would leave them hanging, docs/spikes/76)."""
+    tiles: a thinned pole would leave them hanging, docs/spikes/76). Gravestones go to
+    ``graves00.ipl`` ..., every cemetery's first stones first, so the pool guard takes the
+    last of each cemetery when the map is over the game's limit (docs/spikes/103)."""
     zs = gprops.ground_heights(plan.placements, _ground(heights))
     rows = list(zip(plan.placements, zs, strict=True))
     fence = sorted(
         ((p, z) for p, z in rows if p.category == "fieldfence"),
         key=lambda pz: (-pz[0].value, pz[0].id),
     )
+    graves = sorted(
+        ((p, z) for p, z in rows if p.category in gkit.GRAVE_ROLES),
+        key=lambda pz: (-pz[0].value, pz[0].id),
+    )
     power = [(p, z) for p, z in rows if p.category == "pylon" or p.id in plan.keep]
     other = [
         (p, z)
         for p, z in rows
-        if p.category not in ("fieldfence", "pylon") and p.id not in plan.keep
+        if p.category not in ("fieldfence", "pylon", *gkit.GRAVE_ROLES) and p.id not in plan.keep
     ]
     names = []
-    for prefix, part in (("kit", other), ("fieldfence", fence), ("power", power)):
+    for prefix, part in (
+        ("kit", other),
+        ("fieldfence", fence),
+        ("graves", graves),
+        ("power", power),
+    ):
         insts = [
             IplInst(p.model_id, p.model, 0, p.x, p.y, float(z), *quaternion_from_heading(p.heading))
             for p, z in part

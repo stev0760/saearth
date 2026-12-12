@@ -13,6 +13,14 @@ tracker in `docs/research/biomes-and-locales.md`, written from
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
 
+In work on 2026-12-12, not released and not seen in game (`docs/spikes/103`): cemeteries
+get stock gravestones. A kit rule `cemetery` with its table `data/kit/stock-cemetery.txt`
+fills every mapped cemetery with rows along its long axis: a stock plot model (29 stones
+in one placement) on level ground, single stock headstones elsewhere, off roads, walks,
+buildings, water and trees, at most 1,500 placements a map (600 a cemetery), removable
+by `remove_kit_item`; the pool guard takes gravestones first on an over-full map. Offline
+on Lock Haven: 10 cemeteries, 37.1 ha, 1,301 placements. Needs a build and a look in game.
+
 State on 2026-12-06, evening: 0.8.6, generator 34 (`docs/spikes/100`). The first
 Mediterranean mountain village, Georgitsi in the Taygetos (a test place since that day):
 a map with no water region builds; a walk-out basement is at most one storey, with the

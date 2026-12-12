@@ -44,6 +44,17 @@ The rules, all from the regional preset's ``sign`` lines (``parse_sign_rules``):
   (``_facademesh._sign_fascia``), so a board never goes on the canopy's outer edge
   (owner's ruling, docs/spikes/102). A height set by hand wins.
 
+- **A building a stock model stands in for** (``SignSite.faces``, docs/spikes/102): its
+  generated outline is not drawn, so its boards hang on the model that is. The site
+  carries the model's flat wall faces (``saearth.generate.model_walls``) in the order
+  they are tried; a plain board goes on free wall of the first face that holds it,
+  ``MODEL_BOARD_GAP_M`` off the wall, its middle about ``MODEL_BOARD_Z_M`` over the
+  floor, nearest the door, and never further than ``MODEL_RING_MAX_M`` from the
+  model's footprint. At most ``SignSite.max_boards`` boards, a second one on a face
+  without a board first, else clear of the first; a place whose board finds no wall
+  gets none (``no flat wall on the stock building``). No big or projecting boards
+  there, and a hand edit's position along the wall and height do not apply.
+
 Geometry (``board_faces``) is a thin box per board, drawn only (no collision), built
 into the terrain tile's model like the buildings; its picture is the tile's sign atlas,
 a texture of the tile's own dictionary whose parent is the map's dictionary (an IDE
@@ -63,6 +74,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from saearth.generate._facademesh import SIGN_OVER_CANOPY_M, SIGN_TOP_GAP_M, CanopyRun
+from saearth.generate.model_walls import WallFace
 from saearth.generate.signboards import (
     SLOT_H,
     SLOT_W,
@@ -119,6 +131,17 @@ DEPTH_M = 0.08
 MIN_BOARD_H = 0.55
 """Own choice: a wall board is not made smaller than this to fit under the eave."""
 PROJECT_ARM_M = 0.25
+MODEL_BOARD_GAP_M = 0.03
+"""Gap between a stock model's wall and the board's back: the wall is measured from the
+model's own triangles, so the board sits flat on it."""
+MODEL_BOARD_Z_M = 3.0
+"""Own choice: the middle of a board on a stock model, above its floor (about where a
+board hangs on a generated shopfront)."""
+MODEL_BOARD_WIDTHS = (1.0, 0.75)
+"""Shares of the plain board's width tried on a stock model's wall, in order."""
+MODEL_RING_MAX_M = 0.5
+"""A board on a stock model hangs on an outer wall: its middle is never further than
+this from the model's footprint."""
 
 
 class SignRulesError(ValueError):
@@ -510,6 +533,13 @@ class SignSite:
     canopies: tuple[CanopyRun, ...] = ()
     """The canopies drawn along the building's walls: a board on such a stretch goes
     above the slab (docs/spikes/102)."""
+    faces: tuple[WallFace, ...] | None = None
+    """Set when a stock model is drawn in the building's place (docs/spikes/102): the
+    model's flat wall faces in world coordinates, in the order they are tried. ``outer``
+    is then the model's footprint and ``floor_z`` its floor; the boards hang on these
+    faces only (none when the tuple is empty)."""
+    max_boards: int = 1
+    """The most boards on ``faces``."""
 
 
 CANOPY_WALL_M = 1.0
@@ -570,6 +600,20 @@ def above_canopy(
         height = max(room, min_height)
     z = high - height / 2.0 if height <= room + 1e-9 else low + height / 2.0
     return z, height
+
+
+def _ring_distance(outer: F64, x: float, y: float) -> float:
+    """Distance from a point to the nearest side of a ring."""
+    ring = np.asarray(outer, dtype=np.float64)
+    q = np.roll(ring, -1, axis=0)
+    ab = q - ring
+    t = np.clip(
+        ((x - ring[:, 0]) * ab[:, 0] + (y - ring[:, 1]) * ab[:, 1])
+        / np.maximum((ab * ab).sum(axis=1), 1e-12),
+        0.0,
+        1.0,
+    )
+    return float(np.hypot(ring[:, 0] + ab[:, 0] * t - x, ring[:, 1] + ab[:, 1] * t - y).min())
 
 
 @dataclass(frozen=True)
@@ -734,7 +778,9 @@ def plan_signs(
         if site is None:
             drop("building without a street front or not drawn")
             continue
-        big = site.area_m2 >= rules.big_area and site.cls in rules.big_classes
+        big = (
+            site.faces is None and site.area_m2 >= rules.big_area and site.cls in rules.big_classes
+        )
         rank = (
             0
             if big
@@ -762,15 +808,117 @@ def plan_signs(
             order.append(site.building)
         big = rank == 0 and not lst
         size = hand.get(p.id, {}).get("size")
-        if size is not None:
+        if size is not None and site.faces is None:
             big = size == "big" and not any(it[3] for it in lst)
         lst.append((p, kind, name, big))
         taken += 1
     tile_boards: dict[int, list[tuple[PlacedSign, U8]]] = {}
     tile_slots: dict[int, int] = {}
+
+    def hang(
+        p: NamedPlace,
+        site: SignSite,
+        kind: str,
+        name: str,
+        style: BoardStyle,
+        board: Board,
+        big: bool,
+        picture_px: tuple[int, int],
+    ) -> bool:
+        """Draw the board's picture and put it on its tile, under the tile's cap."""
+        pw, ph = picture_px
+        fit = fit_name(name, fonts, pw / ph)
+        if fit is None:
+            drop("no font has the characters")
+            return False
+        if tile_slots.get(site.tile, 0) + (4 if big else 1) > rules.per_tile:
+            drop("over the tile cap")
+            return False
+        tile_slots[site.tile] = tile_slots.get(site.tile, 0) + (4 if big else 1)
+        picture = draw_board(fit, style, fonts, pw, ph)
+        ps = PlacedSign(
+            p.id,
+            site.building,
+            name,
+            fit.shown,
+            kind,
+            style.name,
+            fit.how,
+            big,
+            board.projecting,
+            site.tile,
+            board,
+        )
+        tile_boards.setdefault(site.tile, []).append((ps, picture))
+        return True
+
     for bid in order:
         site = by_id[bid]
         items = per_building[bid]
+        if site.faces is not None:
+            # A stock model stands in the building's place: the boards hang on the
+            # model's own walls, never on the outline that is not drawn.
+            on_face: dict[int, list[tuple[float, float, float, float]]] = {}
+            hung = 0
+            for p, kind, name, _big in items:
+                if hung >= site.max_boards:
+                    drop("stock building: boards full")
+                    continue
+                styles = rules.kinds.get(kind) or tuple(sorted(rules.styles))
+                style = rules.styles[styles[_hash(p.id, "style") % len(styles)]]
+                spot: tuple[int, float, float, float] | None = None
+                # A face without a board first, then beside the boards already hung.
+                tries = [k for k in range(len(site.faces)) if k not in on_face]
+                tries += [k for k in range(len(site.faces)) if k in on_face]
+                for share in MODEL_BOARD_WIDTHS:
+                    width = rules.board_w * share
+                    height = width / 4.0
+                    for k in tries:
+                        face = site.faces[k]
+                        want = (
+                            face.along_of(site.door_xy)
+                            if site.door_xy is not None
+                            else face.length / 2.0
+                        )
+                        found = face.fit(
+                            width,
+                            height,
+                            low_z=site.floor_z + MIN_BOTTOM_M,
+                            prefer_t=min(max(want, 0.0), face.length),
+                            prefer_z=site.floor_z + MODEL_BOARD_Z_M,
+                            taken=on_face.get(k, ()),
+                        )
+                        if found is None:
+                            continue
+                        wx, wy = face.point(found[0], MODEL_BOARD_GAP_M + DEPTH_M)
+                        if _ring_distance(site.outer, wx, wy) > MODEL_RING_MAX_M - 0.01:
+                            continue  # an inner wall, set back from the footprint
+                        spot = (k, found[0], found[1], width)
+                        break
+                    if spot is not None:
+                        break
+                if spot is None:
+                    drop("no flat wall on the stock building")
+                    continue
+                k, t, z, width = spot
+                height = width / 4.0
+                face = site.faces[k]
+                cx, cy = face.point(t, MODEL_BOARD_GAP_M + DEPTH_M)
+                board = Board(
+                    (float(cx), float(cy), float(z)),
+                    (float(face.normal[0]), float(face.normal[1])),
+                    width,
+                    height,
+                    texture,
+                    (0, 0, 0, 0),
+                    (0, 0),
+                )
+                if hang(p, site, kind, name, style, board, False, (SLOT_W, SLOT_H)):
+                    hung += 1
+                    on_face.setdefault(k, []).append(
+                        (t - width / 2.0, t + width / 2.0, z - height / 2.0, z + height / 2.0)
+                    )
+            continue
         wall = (
             wall_at(site.outer, site.door_xy)
             if site.portal is not None and site.door_xy is not None
@@ -885,14 +1033,6 @@ def plan_signs(
             height_m = hand.get(p.id, {}).get("height_m")
             if height_m is not None and not projecting:
                 z = site.floor_z + float(height_m)
-            fit = fit_name(name, fonts, pw / ph)
-            if fit is None:
-                drop("no font has the characters")
-                continue
-            if tile_slots.get(site.tile, 0) + (4 if big else 1) > rules.per_tile:
-                drop("over the tile cap")
-                continue
-            tile_slots[site.tile] = tile_slots.get(site.tile, 0) + (4 if big else 1)
             base = a + along * t
             if projecting:
                 # The board stands out from the wall (its width along the wall's
@@ -905,21 +1045,16 @@ def plan_signs(
                 c = base + normal * (proud + OFFSET_M + DEPTH_M)
                 board_out = (float(normal[0]), float(normal[1]))
                 centre = (float(c[0]), float(c[1]), float(z))
-            picture = draw_board(fit, style, fonts, pw, ph)
-            ps = PlacedSign(
-                p.id,
-                bid,
-                name,
-                fit.shown,
+            hang(
+                p,
+                site,
                 kind,
-                style.name,
-                fit.how,
-                big,
-                projecting,
-                site.tile,
+                name,
+                style,
                 Board(centre, board_out, width, height, texture, (0, 0, 0, 0), (0, 0), projecting),
+                big,
+                (pw, ph),
             )
-            tile_boards.setdefault(site.tile, []).append((ps, picture))
     tiles: dict[int, SignTile] = {}
     for tile in sorted(tile_boards):
         entries = tile_boards[tile]

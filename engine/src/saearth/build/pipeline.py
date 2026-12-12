@@ -913,6 +913,9 @@ def _world(
                         SPACING,
                         core_origin,
                         fronts=door_fronts,
+                        # A building that holds another business keeps its building.
+                        places=business.load_places(library, frame, extent),
+                        preset_name=opts.building_preset,
                     )
                     log.note(biz_plan.exterior_note)
                     if ext:
@@ -1078,6 +1081,7 @@ def _world(
                     f"{before_m:.0f} m -> {structures.guardrail_m:.0f} m"
                 )
         spray_replaced = frozenset(g.building for g in spray_placed if g.building)
+        gone_outbuildings: frozenset[str] = frozenset()
         bm_kwargs = dict(
             lod_stride=opts.lod_stride,
             roads=road_graph if not air_keep else gair.keep_out_graph(air_keep, road_graph),
@@ -1147,6 +1151,7 @@ def _world(
             # outbuilding is not drawn and no longer stands in the building list.
             gone = housesglue.replaced_outbuildings(house_pre)
             if gone:
+                gone_outbuildings = frozenset(gone)
                 built = [b for b in built if b.id not in gone]
                 log.note(f"safe houses: {len(gone)} garages built in the place of an outbuilding")
             bm_kwargs["replaced"] = (
@@ -1249,6 +1254,21 @@ def _world(
                     if biz_plan is not None
                     else (set(), frozenset(), {})
                 )
+                # A building a stock model stands in for carries its boards on the
+                # model's own walls, not on the outline that is not drawn
+                # (docs/spikes/102).
+                sign_drawn, drawn_note = bizfronts.drawn_models(
+                    install,
+                    spray_set,
+                    spray_cat,
+                    spray_rule,
+                    spray_placed,
+                    standin_plan,
+                    standin_cat,
+                    standin_floors,
+                    sign_front_map,
+                    gone_outbuildings,
+                )
                 sign_plan = bizfronts.plan_name_signs(
                     sign_places,
                     board_roofed,
@@ -1262,6 +1282,7 @@ def _world(
                     sign_reserved,
                     edits=map_edits or (),
                     styles=facade_plan.styles if facade_plan is not None else None,
+                    drawn=sign_drawn,
                 )
                 if opts.sign_test_names:
                     sign_places = business.with_test_names(
@@ -1280,7 +1301,18 @@ def _world(
                         sign_reserved,
                         edits=map_edits or (),
                         styles=facade_plan.styles if facade_plan is not None else None,
+                        drawn=sign_drawn,
                     )
+                on_stock = [x for x in sign_plan.signs if x.building in sign_drawn]
+                log.note(
+                    f"{drawn_note}; {len(on_stock)} boards hung on stock buildings ("
+                    + ", ".join(
+                        f"{x.building} at {x.board.centre[0]:.1f} {x.board.centre[1]:.1f}"
+                        for x in on_stock
+                    )
+                    + "); further than 0.5 m from the drawn footprint: "
+                    f"{bizfronts.far_boards(sign_plan, sign_drawn)}"
+                )
                 sign_parts = bizfronts.sign_parts(sign_plan)
                 sign_note = (
                     f"name signs: {len(sign_plan.signs)} boards of {sign_plan.candidates} "

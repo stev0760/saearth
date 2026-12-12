@@ -854,6 +854,17 @@ class StockExterior:
     """Unit direction out of the door, in the model's frame."""
     bbox: tuple[float, float, float, float]
     """(xmin, ymin, xmax, ymax) of the model's collision, model frame."""
+    area_m2: float | None = None
+    """Plan area of the model's building (the catalogue's structure outline, without
+    the lot many stock models carry); None: the collision box's."""
+
+    @property
+    def footprint_m2(self) -> float:
+        """The area the replace rule measures a building against."""
+        if self.area_m2 is not None and self.area_m2 > 0:
+            return self.area_m2
+        x0, y0, x1, y1 = self.bbox
+        return (x1 - x0) * (y1 - y0)
 
     @classmethod
     def from_stock(
@@ -863,10 +874,11 @@ class StockExterior:
         placed: tuple[float, float, float],
         marker: tuple[float, float],
         bbox: Sequence[float],
+        area_m2: float | None = None,
     ) -> StockExterior:
         """``placed``: stock (x, y, heading in degrees); ``marker``: the stock door
         marker's (x, y); ``bbox``: the collision box (xmin, ymin, zmin, xmax, ymax,
-        zmax)."""
+        zmax); ``area_m2``: the plan area of the model's building, when known."""
         x, y, h = placed
         r = math.radians(-h)
         dx, dy = marker[0] - x, marker[1] - y
@@ -882,6 +894,7 @@ class StockExterior:
             (mx, my),
             (ox / n, oy / n),
             (float(bbox[0]), float(bbox[1]), float(bbox[3]), float(bbox[4])),
+            area_m2,
         )
 
 
@@ -908,6 +921,8 @@ def place_exteriors(
     roads: RoadGraph | None,
     extent: tuple[float, float],
     ground: Callable[[str, float, float, float], str | None] | None = None,
+    *,
+    others: Mapping[str, int] | None = None,
 ) -> tuple[list[ExteriorPlacement], list[tuple[str, str]]]:
     """A stock exterior in place of a pick's building where the lot takes it.
     ``picks``: (pick ID, service, building ID, door x, door y, door heading in game
@@ -916,7 +931,22 @@ def place_exteriors(
     ``KERB_M`` from every carriageway and stay in the core, trying each stock building
     of the service (in file order) and each shift along the street in turn.
     ``ground(model, x, y, heading)`` refuses a placement on ground too steep for a
-    level pad (``standin_pad.slope_reason``); the pick then keeps its generated front."""
+    level pad (``standin_pad.slope_reason``); the pick then keeps its generated front.
+
+    A stock building stands in for the pick's whole building, so it does only when
+    that building is the pick's alone (docs/spikes/102: a stock restaurant replaced a
+    whole strip of shops). All of these must hold, else the building stays and the
+    pick keeps its generated front, with the reason in ``failed``:
+
+    - the building is not a shopping centre (``buildings.RETAIL_PARK_CLASSES``);
+    - the pick is its only business: ``others`` (pick ID -> how many other businesses
+      stand in its building: named places and service picks) is 0 for it;
+    - its footprint is at most ``spray_garages.REPLACE_MAX_FACTOR`` times the stock
+      building's (``StockExterior.footprint_m2``), the stock garage's own rule."""
+    from saearth.generate.buildings import RETAIL_PARK_CLASSES, rule_class
+    from saearth.generate.spray_garages import REPLACE_MAX_FACTOR
+
+    by_id = {b.id: b for b in buildings}
     rings = {b.id: b.outer for b in buildings}
     cents = {b.id: np.asarray(b.centroid) for b in buildings}
     edges = []
@@ -931,6 +961,34 @@ def place_exteriors(
         options = sets.get(service, ())
         if not options:
             continue
+        target = by_id.get(bid)
+        if target is not None and rule_class(target) in RETAIL_PARK_CLASSES:
+            failed.append((pick_id, "its building is a shopping centre; the building stays"))
+            continue
+        shared = (others or {}).get(pick_id, 0)
+        if shared > 0:
+            failed.append(
+                (
+                    pick_id,
+                    f"its building holds {shared} other "
+                    f"{'business' if shared == 1 else 'businesses'}; the building stays",
+                )
+            )
+            continue
+        if target is not None:
+            fits = [e for e in options if target.area_m2 <= REPLACE_MAX_FACTOR * e.footprint_m2]
+            if not fits:
+                largest = max(e.footprint_m2 for e in options)
+                failed.append(
+                    (
+                        pick_id,
+                        f"its building ({target.area_m2:.0f} m2) is "
+                        f"{target.area_m2 / largest:.0f} times the stock building; "
+                        "the building stays",
+                    )
+                )
+                continue
+            options = fits
         h = math.radians(heading)
         front = np.array([-math.sin(h), math.cos(h)])
         along = np.array([-front[1], front[0]])

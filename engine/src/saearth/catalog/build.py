@@ -200,6 +200,13 @@ def region_of(ide_path: str) -> tuple[str, str | None]:
     return region, city
 
 
+def model_geometry(dff: DffData) -> tuple[NDArray[np.float64], NDArray[np.int32]]:
+    """(positions, triangles) of a model's drawn atomics in the model's own frame, as
+    the catalogue measures it (damaged states left out)."""
+    positions, triangles, _ = _model_geometry(dff)
+    return positions, triangles
+
+
 def _model_geometry(dff: DffData) -> tuple[NDArray[np.float64], NDArray[np.int32], list[int]]:
     """(positions, triangles, geometry indices used); see the module docstring."""
     atomics = list(dff.atomics)

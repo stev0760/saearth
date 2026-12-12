@@ -479,3 +479,56 @@ def test_fuel_pumps_go_under_the_mapped_canopy() -> None:
     # The measure counts them on their pad (the canopy) and no stock canopy.
     note = bizfronts.fuel_measure(sites, [])  # type: ignore[no-untyped-call]
     assert "0 off their pad" in note and "0 canopies" in note
+
+
+def test_a_stock_exterior_replaces_only_a_small_building_of_one_business() -> None:
+    """Spike 102: a stock restaurant stood in for a whole strip of shops. The building
+    stays, and the pick keeps its generated front, when it is a shopping centre, holds
+    another business or is more than four times the stock building."""
+    import dataclasses
+
+    from saearth.generate.business import StockExterior, place_exteriors
+    from saearth.generate.spray_garages import REPLACE_MAX_FACTOR
+
+    ext = StockExterior.from_stock(
+        "cluckin_bell", "model_a", (100.0, 100.0, 90.0), (106.0, 100.0), (-5, -5, 0, 5, 5, 4)
+    )
+    assert ext.footprint_m2 == pytest.approx(100.0)
+    # The catalogue's building area wins over the collision box (a model with a lot).
+    assert dataclasses.replace(ext, area_m2=60.0).footprint_m2 == pytest.approx(60.0)
+    roads = street(0.0, 8.0)
+    pick = ("p1", "cluckin_bell", "b", 0.0, 11.5, 180.0)
+
+    def run(building: Building, **kw: Any) -> tuple[list[Any], list[tuple[str, str]]]:
+        return place_exteriors(
+            [pick], {"cluckin_bell": [ext]}, [building], roads, (-3000.0, 3000.0), **kw
+        )
+
+    small = make("b", -6.0, 12.0, 12.0, 12.0)
+    placed, failed = run(small, others={"p1": 0})
+    assert len(placed) == 1 and not failed
+    # Another business in the building: it stays.
+    placed, failed = run(small, others={"p1": 2})
+    assert not placed
+    assert failed == [("p1", "its building holds 2 other businesses; the building stays")]
+    placed, failed = run(small, others={"p1": 1})
+    assert failed == [("p1", "its building holds 1 other business; the building stays")]
+    # A strip of shops 60 x 12 m: 7 times the stock building.
+    strip = make("b", -30.0, 12.0, 60.0, 12.0)
+    assert strip.area_m2 > REPLACE_MAX_FACTOR * ext.footprint_m2
+    placed, failed = run(strip)
+    assert not placed
+    assert failed == [
+        ("p1", "its building (720 m2) is 7 times the stock building; the building stays")
+    ]
+    # Just under the factor it still may.
+    edge = make("b", -16.0, 12.0, 33.0, 12.0)
+    assert edge.area_m2 <= REPLACE_MAX_FACTOR * ext.footprint_m2
+    placed, failed = run(edge)
+    assert len(placed) == 1 and not failed
+    # A shopping centre of any size stays.
+    for cls in ("plaza", "bigbox"):
+        centre = dataclasses.replace(small, inferred_class=cls)
+        placed, failed = run(centre)
+        assert not placed
+        assert failed == [("p1", "its building is a shopping centre; the building stays")]

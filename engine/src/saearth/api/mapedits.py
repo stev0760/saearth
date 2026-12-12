@@ -75,6 +75,76 @@ def edit_building(
 
 
 @engine_function()
+def set_building_model(
+    ctx: EngineContext, map_id: str, building_id: str, file: str | None = None
+) -> dict[str, Any]:
+    """Draw your own model in a building's place (decision 0017). file: a binary glTF
+    (.glb) on this computer, made in the map's metres (x east, y north from the map
+    centre, as get_map_shapes gives them) with its floor at height 0; its materials name
+    stock San Andreas textures (the material name, or a stock_texture custom property).
+    The file is copied into the map's assets folder. The build never moves ground or
+    guesses how a model meets a slope: the model's height 0 is set on the ground at its
+    first door mark (an empty named door...), else on the highest ground along the
+    building's outline. Lower storeys below height 0 are kept as made, and walls that
+    still end above the ground are continued down; use export_ground_model to see the
+    ground first, and check it first with check_building_model. Door marks also give a
+    walk and steps (without one the street side is used). A model more than 1 m outside
+    the building's outline, or reaching into a road, is refused and the generated
+    building stays (reason in the build log). Without file the building gets its
+    generated look back. Recorded in the override log; applied at the next build."""
+    from pathlib import Path
+
+    from saearth.catalog.gltfread import GltfError, read_glb
+    from saearth.generate.custom_models import MAX_TRIANGLES, asset_name
+
+    _building(building_id)
+    if file is None:
+        return _append(
+            ctx, map_id, "set", be.BUILDINGS_LAYER, building_id, {"model": None, "height_m": None}
+        )
+    path = Path(file)
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise EngineError(INVALID_INPUT, f"cannot read {file}: {exc.strerror or exc}") from exc
+    try:
+        model = read_glb(data)
+    except GltfError as exc:
+        raise EngineError(
+            INVALID_INPUT,
+            f"{path.name}: {exc}",
+            fix="Export the model as binary glTF (.glb), without compression.",
+        ) from exc
+    if model.triangle_count > MAX_TRIANGLES:
+        raise EngineError(
+            INVALID_INPUT,
+            f"{path.name} has {model.triangle_count} triangles; at most {MAX_TRIANGLES}",
+        )
+    lo, hi = model.bounds()
+    top = min(max(round(float(hi[2]), 1), 1.0), 300.0)
+    name = asset_name(data)
+    entry = ctx.library.open_map(map_id)
+    target = entry.path / name
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".part")
+        tmp.write_bytes(data)
+        tmp.replace(target)
+    # The height goes with it, so the far-away stand-in box matches the model.
+    result = _append(
+        ctx, map_id, "set", be.BUILDINGS_LAYER, building_id, {"model": name, "height_m": top}
+    )
+    result["model"] = {
+        "file": name,
+        "triangles": model.triangle_count,
+        "size_m": [round(float(v), 1) for v in (hi - lo)],
+        "middle_m": [round(float(lo[0] + hi[0]) / 2, 1), round(float(lo[1] + hi[1]) / 2, 1)],
+        "textures": sorted({p.material.texture for p in model.parts if p.material.texture}),
+    }
+    return result
+
+
+@engine_function()
 def remove_building(ctx: EngineContext, map_id: str, building_id: str) -> dict[str, Any]:
     """Leave a building out of the map (a stray or duplicate footprint). Recorded in the
     override log; undo works through the log."""

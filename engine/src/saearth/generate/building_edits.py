@@ -11,7 +11,9 @@ an Overture footprint derived from OSM also answers to its OSM id):
   tag). A null value restores the mapped value. A look can be chosen too, limited to
   what the regional preset has: ``facade`` (a wall set), ``roof`` (a roof look) and
   ``shopfront`` (``on``/``off``); those are read where the styles are chosen
-  (``look_overrides``, ``saearth.generate.building_style.choose_styles``).
+  (``look_overrides``, ``saearth.generate.building_style.choose_styles``). ``model``
+  (``assets/<sha256>.glb``, a file in the map's ``assets`` folder) draws the user's own
+  model in the building's place (``model_overrides``, decision 0017).
 
 Anything else (an unknown key, a bad value, a building that no longer exists) is not
 applied and comes back as an orphan with the reason. Values are data, never
@@ -25,6 +27,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from saearth.edits import Edit
+from saearth.generate.custom_models import ASSET_RE
 from saearth.model.buildings import TYPE_CLASSES, Building, type_class_for
 
 __all__ = [
@@ -37,11 +40,13 @@ __all__ = [
     "edited_building_values",
     "look_overrides",
     "looks_of",
+    "model_overrides",
 ]
 
 BUILDINGS_LAYER = "buildings"
 LOOK_KEYS = ("facade", "roof", "shopfront")
-EDIT_KEYS = ("height_m", "levels", "building", *LOOK_KEYS)
+MODEL_KEY = "model"
+EDIT_KEYS = ("height_m", "levels", "building", *LOOK_KEYS, MODEL_KEY)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -85,6 +90,8 @@ def check_building_edit(props: Mapping[str, Any], looks: Looks | None = None) ->
                 or not lo <= value <= hi
             ):
                 problems.append(f"{key}: a number from {lo:g} to {hi:g}")
+        elif key == MODEL_KEY and (not isinstance(value, str) or not ASSET_RE.match(value)):
+            problems.append("model: a file of the map's assets folder (assets/<sha256>.glb)")
         elif key == "building" and value not in TYPE_CLASSES:
             problems.append(f"building: one of {', '.join(sorted(TYPE_CLASSES))}")
     return problems
@@ -131,6 +138,26 @@ def look_overrides(edits: Iterable[Edit]) -> dict[str, dict[str, str]]:
                     cur[key] = str(e.props[key])
         if not cur:
             out.pop(e.feature, None)
+    return out
+
+
+def model_overrides(edits: Iterable[Edit]) -> dict[str, str]:
+    """Building id (as edited) -> the model file in effect (``assets/<sha256>.glb``),
+    from the ``buildings`` set edits; a null ``model`` or a delete of the building takes
+    it back."""
+    out: dict[str, str] = {}
+    for e in edits:
+        if e.layer != BUILDINGS_LAYER:
+            continue
+        if e.op == "delete":
+            out.pop(e.feature, None)
+            continue
+        if e.op != "set" or MODEL_KEY not in e.props or check_building_edit(e.props):
+            continue
+        if e.props[MODEL_KEY] is None:
+            out.pop(e.feature, None)
+        else:
+            out[e.feature] = str(e.props[MODEL_KEY])
     return out
 
 

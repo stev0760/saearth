@@ -2049,11 +2049,42 @@ The owner has seen assistants do extensive Blender modelling in earlier work, in
 small detailed props, with simple blocky styles being the easy case. The game's own
 low-polygon buildings are a similar kind of shape, so the modelling half is the lesser
 risk; the exchange with the tool is the part to build.
-First test the owner has in mind (not started): an assistant models the university
+First test the owner has in mind: an assistant models the university
 campus on the Lock Haven test map accurately and gets it into the game as a landmark.
+Started 2026-12-06, modelling half only (kept untracked in `local/campus/`, as it is a
+real place): a group of 32 institutional buildings made in Blender through its MCP
+bridge from the map's own outlines, in map metres, each object named by its map feature
+id, materials named by stock texture (shown with the owner's own textures), a few hundred
+triangles each, seated on the map's elevation with building outlines masked out. Exported
+as one glTF file per building plus a manifest (feature id, position, site level, storeys,
+textures by name). The way in was built the same evening as decision 0017 (proposed;
+`set_building_model`, binary glTF, stock textures by name, collision from the mesh, one
+building replaced by its feature id): all 32 seen in game in a private library copy
+(docs/spikes/101). Free placement (a landmark that is a point in the map data) and the
+user's own textures are the next steps.
 With today's MCP tools that can only go as far as looks and heights of the campus
 buildings; real shapes need the way out and the way back in described above. Running
 the test with today's tools first shows exactly where they stop.
+
+## Candidate: a 3D preview of a built map outside the game (owner's idea, 2026-12-12)
+
+Why: a hand edit can damage a build (ground moved, a model over a road) in a way that
+findings, build logs and the 2D map do not show. Today the only way to see a build is to
+play it.
+
+Not designed, not scheduled; the owner has no fixed picture of it yet. To settle first:
+
+- What it must show: ground, roads and pavements, buildings (generic and custom) as built,
+  for one place at a time (a box of a few tiles), not the whole map.
+- Cheapest route to try first: read the build output for a box into the 3D program the
+  owner already has connected (Blender). A viewer inside the app is the larger job and comes after, if at all.
+  The first step exists: `export_ground_model` writes the built ground of a box (terrain,
+  roads, pavements, walks) as a .glb for a 3D program.
+- A check beside it, which needs no viewer: compare a build's ground and road surfaces
+  with the same map built without hand edits, and raise a finding where an edit moved
+  ground or put a model or its collision over a road or pavement.
+
+The game stays the final test.
 
 ## Candidate: a look for shopping centres (owner, 2026-11-28)
 

@@ -25,7 +25,7 @@ _GROUPS = (
     ("The map picture and what is on it", ("worldmap", "markers", "pins")),
     ("Shops, services and safe houses", ("services", "houses")),
     ("Pickups, collectibles and stunt jumps", ("pickups",)),
-    ("Buildings, roads, signs and props", ("mapedits", "polish")),
+    ("Buildings, roads, signs and props", ("mapedits", "polish", "groundmodel")),
     ("Story, contacts and missions", ("story", "storygen", "storyplaces")),
     ("Gang districts", ("gangs",)),
     ("Money: rewards, income and paid work", ("economy",)),

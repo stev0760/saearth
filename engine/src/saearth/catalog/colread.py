@@ -3,7 +3,8 @@
 A .col entry in an IMG archive is a run of collision models, each starting with a
 four-character tag (``COLL``, ``COL2``, ``COL3``, ``COL4``) and its size. For each
 model this reads the name, the bounds, how many spheres, boxes, faces and shadow faces
-it has, and how often each surface material occurs. Vertex data is not read.
+it has, and how often each surface material occurs. ``read_col_meshes`` also reads the
+collision mesh of the newer versions (COL2 and up).
 
 Layout (gtamods.com/wiki/Collision_File, checked against rwfury's reader)::
 
@@ -16,6 +17,7 @@ Layout (gtamods.com/wiki/Collision_File, checked against rwfury's reader)::
           (relative to the byte after the tag), COL3 adds shadow face count and offsets
     COL2+ records: sphere 20 bytes (material at +16), box 28 (material at +24),
           face 8 (u16 a, b, c, u8 material, u8 light)
+          vertex 6 (i16 x, y, z, each a 128th of a metre)
 """
 
 from __future__ import annotations
@@ -130,3 +132,50 @@ def _read_model(buf: bytes, pos: int, end: int, version: int) -> ColSummary:
     for part in (spheres, boxes, faces):
         _count(summary.materials, part)
     return summary
+
+
+@dataclass(slots=True)
+class ColMesh:
+    name: str
+    vertices: np.ndarray
+    """(n, 3) metres, relative to the model."""
+    faces: np.ndarray
+    """(m, 3) vertex indices."""
+    materials: np.ndarray
+    """(m,) surface material id of each face."""
+
+
+_FACE = np.dtype([("a", "<u2"), ("b", "<u2"), ("c", "<u2"), ("m", "u1"), ("l", "u1")])
+
+
+def read_col_meshes(buf: bytes) -> list[ColMesh]:
+    """The collision mesh of every COL2+ model in ``buf`` that has faces (COL1 models
+    are skipped); stops at padding or an unknown tag."""
+    out: list[ColMesh] = []
+    pos = 0
+    total = len(buf)
+    while pos + 8 <= total:
+        version = TAGS.get(bytes(buf[pos : pos + 4]))
+        if version is None:
+            break
+        (size,) = struct.unpack_from("<I", buf, pos + 4)
+        end = pos + 8 + size
+        if end > total or size < 24:
+            raise ColError(f"collision model at byte {pos} runs past the end")
+        if version >= 2:
+            name = bytes(buf[pos + 8 : pos + 30]).split(b"\x00", 1)[0].decode("latin-1")
+            _ns, _nb, nf = struct.unpack_from("<HHH", buf, pos + 72)
+            _s, _b, _l, off_v, off_f, _tp = struct.unpack_from("<6I", buf, pos + 84)
+            base = pos + 4
+            if nf:
+                if base + off_f + 8 * nf > end:
+                    raise ColError(f"{name}: faces run past the model")
+                faces = np.frombuffer(buf, _FACE, nf, base + off_f)
+                idx = np.column_stack([faces["a"], faces["b"], faces["c"]]).astype(np.int64)
+                nv = int(idx.max()) + 1
+                if base + off_v + 6 * nv > end:
+                    raise ColError(f"{name}: vertices run past the model")
+                verts = np.frombuffer(buf, "<i2", nv * 3, base + off_v).reshape(-1, 3) / 128.0
+                out.append(ColMesh(name, verts, idx, faces["m"].astype(np.int64)))
+        pos = end
+    return out

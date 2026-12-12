@@ -407,7 +407,13 @@ the play-test queues). Engine notes still true:
 
 - 0006: stock executable; ASI plugins, limit adjusters, CLEO and our own reverse
   engineering are all allowed; the exe is never modified or shipped.
-- 0007: users can add their own models and textures.
+- 0007: users can add their own models and textures. First slice built 2026-12-06
+  (0017, proposed): `set_building_model` puts a binary glTF in a building's place
+  (stock textures by name, collision from the mesh; no ground moved, its height 0 is set
+  at its first door mark or the highest outline ground, walls ending above the ground
+  continued down; `export_ground_model` writes the built ground as a .glb and `check_building_model` tests a model against it before the build; doors marked
+  in the model, or the street side, get walks and steps); seen in game on Lock Haven with a group
+  of 32 hand-made models (docs/spikes/101).
 - 0008: data sources for production; Overpass is a development tool only.
 
 Early open questions that are now settled: whether a limit adjuster may be used (yes;

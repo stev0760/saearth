@@ -27,7 +27,7 @@ import inspect
 import logging
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -119,7 +119,11 @@ from saearth.generate import sea as gsea
 from saearth.generate import surfaces as gsurfaces
 from saearth.generate import water as gwater
 from saearth.generate._roaddrape import abutment_points, ramp_weight
-from saearth.generate.building_edits import edited_building_values, look_overrides
+from saearth.generate.building_edits import (
+    edited_building_values,
+    look_overrides,
+    model_overrides,
+)
 from saearth.generate.building_losses import detect_building_losses as building_losses_findings
 from saearth.generate.gradesep import SeparationPlan, plan_grade_separations
 from saearth.generate.heightgrid import datum_offset, sample_heights
@@ -702,6 +706,10 @@ def _world(
     standin_cat = None
     standin_floors = {}
     standin_note = "no stand-ins"
+    custom_plan = None  # the user's own models in place of buildings (decision 0017)
+    custom_floors: dict[str, float] = {}
+    custom_skirt_tops: dict[str, float] = {}
+    custom_note = "custom models: none"
     building_set = None
     garage_pre: dict[str, Any] = {}  # safe houses' real garages (docs/spikes/46)
     store_garage_picks: frozenset[str] = frozenset()  # garage services in shopping centres
@@ -900,6 +908,39 @@ def _world(
                     + f"; kept the extrusion: {dict(standin_plan.rejected)}; "
                     f"cost {standin_plan.cost()}; {flat_nodes}"
                 )
+        custom_models = model_overrides(map_edits or ())
+        if custom_models:
+            from saearth.build.glue import customglue
+
+            custom_plan = customglue.plan(
+                map_entry.path if map_entry is not None else None, custom_models, roofed
+            )
+            custom_plan, custom_floors, custom_note = customglue.ground(
+                real,
+                custom_plan,
+                roofed,
+                road_graph,
+                SPACING,
+                core_origin,
+                fronts=(
+                    {k: f.direction for k, f in typing.fronts.items()}
+                    if typing is not None and typing.fronts
+                    else None
+                ),
+            )
+            custom_skirt_tops = dict(custom_plan.skirt_tops)
+            custom_ids = {p.building_id for p in custom_plan.placed}
+            if standin_plan is not None and custom_ids:
+                # The user's model wins over a stock stand-in.
+                from saearth.generate.standins import StandinPlan
+
+                standin_plan = StandinPlan(
+                    tuple(p for p in standin_plan.placements if p.building_id not in custom_ids),
+                    standin_plan.rejected,
+                )
+            for bid, why in custom_plan.problems:
+                custom_note += f"; {bid} keeps its generated look: {why}"
+            log.note(custom_note)
         built = list(roofed)
         if opts.garages:
             # Stock Pay 'n' Spray buildings at the picks (docs/spikes/20-shop-doors.md).
@@ -1023,7 +1064,8 @@ def _world(
                 if standin_plan is not None
                 else frozenset()
             )
-            | spray_replaced,
+            | spray_replaced
+            | frozenset(custom_floors),
             # A foundation skirt wherever a stock model's floor stands over the ground.
             skirts=(
                 {
@@ -1032,8 +1074,17 @@ def _world(
                     if k in standin_floors
                 }
                 if standin_plan is not None and standin_cat is not None
-                else None
-            ),
+                else {}
+            )
+            | {
+                # The plain skirt starts where the model's own walls end.
+                b.id: (
+                    np.asarray(b.outer, dtype=np.float64),
+                    custom_skirt_tops.get(b.id, custom_floors[b.id]),
+                )
+                for b in roofed
+                if b.id in custom_floors
+            },
             # Doors far above a falling street move down their wall (docs/spikes/30).
             door_move_rise_m=(
                 load_street_style(opts.building_preset).door_move_rise_m
@@ -1119,6 +1170,11 @@ def _world(
                 f"doors moved down their wall to the ground: {len(building_meshes.moved_doors)} "
                 f"({len(refused)} high doors with no stair that fits)"
             )
+        if custom_plan is not None and custom_plan.doors:
+            # The models' doors get door walks and steps as the generated doors do.
+            building_meshes = replace(
+                building_meshes, doors=building_meshes.doors + custom_plan.doors
+            )
         overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies)
         on_air = (
             gbuildings.find_overlaps(roofed, gair.keep_out_graph(air_keep)).roads
@@ -1133,6 +1189,9 @@ def _world(
             from saearth.text import load_font_set
 
             sign_fonts = load_font_set()
+            # A building drawn by the user's own model carries no generated board: the
+            # boards are hung on the generated outline and height (decision 0017).
+            board_roofed = [b for b in roofed if b.id not in custom_floors]
             if biz_plan is not None:
                 biz_textures, biz_looks = bizfronts.front_textures(biz_plan, install, sign_fonts)
                 n_names = shopnames.name_textures(biz_plan, sign_fonts, biz_textures, biz_looks)
@@ -1142,7 +1201,7 @@ def _world(
                 )
                 biz_parts = bizfronts.front_parts(
                     biz_plan,
-                    roofed,
+                    board_roofed,
                     building_meshes,
                     sign_front_map,
                     biz_looks,
@@ -1165,7 +1224,7 @@ def _world(
                 )
                 sign_plan = bizfronts.plan_name_signs(
                     sign_places,
-                    roofed,
+                    board_roofed,
                     building_meshes,
                     typing,
                     opts.building_preset,
@@ -1183,7 +1242,7 @@ def _world(
                     )
                     sign_plan = bizfronts.plan_name_signs(
                         sign_places,
-                        roofed,
+                        board_roofed,
                         building_meshes,
                         typing,
                         opts.building_preset,
@@ -1243,6 +1302,8 @@ def _world(
             ]
         swaps += [(g.building, "the stock Pay 'n' Spray") for g in spray_placed if g.building]
         swaps += [(str(f.footprint), "a safe-house drive-in garage") for f in garage_pre.values()]
+        if custom_plan is not None:
+            swaps += [(p.building_id, "the user's own model") for p in custom_plan.placed]
         building_loss_items = losses(
             building_set.dropped,
             building_set.dropped_where,
@@ -2531,6 +2592,11 @@ def _world(
     # Placed props and kit items with their ids, for the markers list (docs/spikes/60).
     _write_item_report(out / "props.json", prop_plan.placements if prop_plan else ())
     _write_item_report(out / "kit.json", kit_plan.placements if kit_plan else ())
+    # What a model must fit, for check_building_model (decision 0017).
+    from saearth.build.glue import customglue as _customglue
+
+    _customglue.write_sites(out / _customglue.SITES_FILE, roofed, road_graph)
+    _customglue.write_report(out / _customglue.REPORT_FILE, custom_plan)
     radar_note = "no radar (stock tiles)"
     if opts.radar:
         radar_note = write_radar(
@@ -2815,6 +2881,8 @@ def _finish(  # type: ignore[no-untyped-def]
     compiled=None,
     core_origin=None,
     crowns=None,
+    custom_floors=None,
+    custom_plan=None,
     datum=None,
     edge_audit=None,
     edge_files_note=None,
@@ -3187,6 +3255,19 @@ def _finish(  # type: ignore[no-untyped-def]
         pad_early = [
             GtaDatLine(Kind.IDE, f"{MAP_DIR}/{p}") for k, p in pad_lines if k == "IDE_EARLY"
         ]
+    custom_dat: list[GtaDatLine] = []
+    if custom_plan is not None and custom_plan.placed:
+        # After the tiles' ids, as the garage pads (the pool skips what is defined).
+        from saearth.build.glue import customglue
+
+        custom_lines, custom_write_note = customglue.write(
+            custom_plan, custom_floors or {}, datum, install, out, maps, models, stock
+        )
+        log.note(custom_write_note)
+        custom_dat = [
+            GtaDatLine(Kind[k], f"{MAP_DIR}/{p}", level=0 if k == "COLFILE" else None)
+            for k, p in custom_lines
+        ]
     sign_dat: list[GtaDatLine] = []
     # The garage doors' IDE: before the first IPL line, where the game reads
     # object.dat (a door without its row is a wall).
@@ -3350,6 +3431,7 @@ def _finish(  # type: ignore[no-untyped-def]
             GtaDatLine(Kind.IDE, f"{MAP_DIR}/terrain.ide"),
             *(GtaDatLine(Kind.IPL, f"{MAP_DIR}/{ipl_name}") for ipl_name in ipl_names),
             *pad_dat,
+            *custom_dat,
             *sign_dat,
         ]
     )
@@ -3914,6 +3996,8 @@ REPORT_FILES = (
     Path("signs.json"),
     Path("props.json"),
     Path("kit.json"),
+    Path("modelsites.json"),
+    Path("custommodels.json"),
 )
 """Files of a built map folder that the library map keeps in its ``build/`` folder: the
 world map's place and respawn layers and the findings tools read them there

@@ -420,6 +420,36 @@ def _build_parser() -> argparse.ArgumentParser:
     fe_rb.add_argument("map_id")
     fe_rb.add_argument("building_id")
     fe_rb.set_defaults(handler=_call("remove_building", ("map_id", "building_id")))
+    fe_m = fe_c.add_parser(
+        "building-model",
+        help="draw your own model (.glb, empties named door... mark doors) in a building's place",
+    )
+    fe_m.add_argument("map_id")
+    fe_m.add_argument("building_id")
+    fe_m.add_argument("file", nargs="?", help="the .glb file; leave out to restore")
+    fe_m.set_defaults(handler=_call("set_building_model", ("map_id", "building_id", "file")))
+    fe_g = fe_c.add_parser(
+        "ground-model",
+        help="write the built ground inside a box as a .glb, to make models that fit it",
+    )
+    fe_g.add_argument("map_id")
+    for side in ("west", "south", "east", "north"):
+        fe_g.add_argument(side, type=float)
+    fe_g.add_argument("file")
+    fe_g.set_defaults(
+        handler=_call("export_ground_model", ("map_id", "west", "south", "east", "north", "file"))
+    )
+    fe_k = fe_c.add_parser(
+        "check-model",
+        help="test a .glb against the built map: fit, doors, how it stands on the ground",
+    )
+    fe_k.add_argument("map_id")
+    fe_k.add_argument("building_id")
+    fe_k.add_argument("file")
+    fe_k.set_defaults(handler=_call("check_building_model", ("map_id", "building_id", "file")))
+    fe_l = fe_c.add_parser("models", help="the buildings with your own model and their last build")
+    fe_l.add_argument("map_id")
+    fe_l.set_defaults(handler=_call("list_building_models", ("map_id",)))
     fe_r = fe_c.add_parser("road", help="lanes, width, bridge, tunnel, layer or deck of a road")
     fe_r.add_argument("map_id")
     fe_r.add_argument("edge_id")

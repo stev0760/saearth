@@ -11,6 +11,7 @@ from saearth.api import catalog as _catalog  # registers the catalogue functions
 from saearth.api import economy as _economy  # registers the money functions (spike 72)
 from saearth.api import findings as _findings  # registers the findings functions
 from saearth.api import gangs as _gangs  # registers the gang territory functions
+from saearth.api import groundmodel as _groundmodel  # registers the ground export
 from saearth.api import houses as _houses  # registers the safe-house functions
 from saearth.api import mapdata as _mapdata  # registers place search and data fetch
 from saearth.api import mapedits as _mapedits  # registers building and road edits
@@ -39,6 +40,7 @@ del _areas, _build, _catalog, _findings, _mapdata, _maps, _markers, _pickups, _s
 del (
     _assistant,
     _gangs,
+    _groundmodel,
     _houses,
     _mapedits,
     _pins,

@@ -43,8 +43,8 @@ kind adrenaline   label="Adrenaline"      family=pickup stock=0 min=0 max=10 spa
 # most of them for parked cars: see the README). Their stock figures are OWN ESTIMATES,
 # not counted: the stock special vehicles are script car generators of many models.
 kind vehicle_land label="Hidden special vehicle" family=vehicle stock=20 min=1 max=6 spacing=1200 zone_share=0.5 start=far difficulty=1-5 jitter=0.1 note="tank, monster truck, kart, quad: space not checked"
-kind vehicle_air  label="Hidden aircraft" family=vehicle stock=12 min=0 max=3 spacing=1500 zone_share=0.5 start=far difficulty=1-5 jitter=0.1 note="Hunter, Hydra, Vortex, Leviathan: space not checked"
-kind vehicle_boat label="Hidden boat"     family=vehicle stock=4 min=0 max=2 spacing=1500 zone_share=0.5 start=far difficulty=1-5 jitter=0.1 note="Vortex hovercraft, Sea Sparrow: on the shore"
+kind vehicle_air  label="Hidden aircraft" family=vehicle stock=12 min=0 max=3 spacing=1500 zone_share=0.5 start=far difficulty=1-5 jitter=0.1 note="Hunter, Hydra, stunt plane, Rustler, Leviathan: space not checked"
+kind vehicle_boat label="Hidden boat"     family=vehicle stock=4 min=0 max=2 spacing=1500 zone_share=0.5 start=far difficulty=1-5 jitter=0.1 note="Squalo, Jetmax, Sea Sparrow and the Vortex hovercraft: on built water at least 1 m deep under the whole hull, nearest the shore site"
 
 # --- rules: rule <kind> <score> site=<type>[|...] [conditions...] [note=...] -----------
 # Oysters: under water, deeper is better; under bridges and by islands best.
@@ -184,6 +184,8 @@ rule adrenaline 0.9 site=sport
 rule adrenaline 0.6 site=park|hilltop
 
 # Hidden vehicles: yards, the airfield, the shore.
+# The Vortex is a hovercraft and counts as a boat: it is hidden on the water by the
+# boats' depth test (it floats, and drives ashore from there), never as an aircraft.
 rule vehicle_land 1.0 site=rail_yard
 rule vehicle_land 0.9 site=dead_end zone=countryside|industrial
 rule vehicle_land 0.8 site=building_back landuse=industrial

@@ -511,3 +511,122 @@ def test_real_vehicle_table(sa_install: Path) -> None:
     assert set(sizes) == names
     for size in sizes.values():
         assert 0 < size.half_width < size.radius and 0 < size.half_length < 1.5 * size.radius
+
+
+# --------------------------------------------------------------------------------------
+# Boats on built water only (docs/spikes/102)
+# --------------------------------------------------------------------------------------
+
+
+def _bank_depth(pad: tuple[float, float, float, float] | None = None, deepest: float = 3.0):  # type: ignore[no-untyped-def]
+    """Depth of the ``pond(-60, -80, 60, -4)`` as a build would carve it: nothing
+    outside, a bed falling 1 in 10 from every bank to ``deepest``, and optionally a dry
+    pad (x0, y0, x1, y1) standing 0.76 m over the level inside the outline, as the road
+    end of a slipway did."""
+
+    def depth(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+        bank = np.minimum(np.minimum(x + 60.0, 60.0 - x), np.minimum(y + 80.0, -4.0 - y))
+        d = np.where(bank > 0.0, np.minimum(0.1 * bank, deepest), -np.inf)
+        if pad is not None:
+            on = (x >= pad[0]) & (x <= pad[2]) & (y >= pad[1]) & (y <= pad[3])
+            d = np.where(on, -0.76, d)
+        return np.asarray(d, dtype=np.float64)
+
+    return depth
+
+
+def _slipway_sites() -> gp.VehicleSites:
+    els = [node(1, 0, 10), node(2, 0, -6)]
+    els.append(way(10, [1, 2], {"leisure": "slipway"}))
+    return gp.build_vehicle_sites(overpass(els), FRAME, EXTENT)
+
+
+def test_a_boat_needs_built_depth_under_its_whole_hull() -> None:
+    from saearth.generate import boatwater as bw
+    from saearth.generate.vehicles import sized_kinds
+
+    sites = _slipway_sites()
+    water = pond(-60, -80, 60, -4)
+    # The mapped outline alone puts the boat at the bank, on the pad: dry ground.
+    pad = (-15.0, -30.0, 15.0, -4.0)
+    depth = _bank_depth(pad)
+    (old,) = gp.decide_parking(features(), sites, water=water, extent=EXTENT).generators
+    assert depth(np.array([old.x]), np.array([old.y]))[0] < 0.0
+    plan = gp.decide_parking(features(), sites, water=water, extent=EXTENT, depth=depth)
+    (boat,) = plan.generators
+    assert boat.surface == "water" and not plan.notes[1:]
+    size = {m.name: m for m in sized_kinds(None)["boat"]}[boat.model]
+    hx, hy = bw.hull_points(
+        np.array([boat.x]),
+        np.array([boat.y]),
+        np.array([boat.heading]),
+        np.array([size.half_length]),
+        np.array([size.half_width]),
+    )
+    under = depth(hx.ravel(), hy.ravel())
+    # Centre, every corner and the turning circle: water, deep enough, off the pad.
+    assert under.size == 5 + bw.TURN_POINTS
+    assert under.min() >= bw.BOAT_MIN_DEPTH_M
+    # And it is the nearest such spot: no farther from the slipway than its reach.
+    assert math.hypot(boat.x, boat.y + 6.0) <= gp.SLIPWAY_REACH_M
+    again = gp.decide_parking(features(), sites, water=water, extent=EXTENT, depth=depth)
+    assert again.generators == plan.generators  # deterministic
+
+
+def test_no_boat_where_the_water_is_too_shallow() -> None:
+    sites = _slipway_sites()
+    water = pond(-60, -80, 60, -4)
+    for depth in (
+        _bank_depth(deepest=0.9),  # water everywhere, never a metre of it
+        _bank_depth((-60.0, -80.0, 60.0, -4.0)),  # the outline is all dry ground
+        lambda x, y: np.full(np.shape(x), -np.inf),  # no water drawn at all
+    ):
+        plan = gp.decide_parking(features(), sites, water=water, extent=EXTENT, depth=depth)
+        assert not plan.generators
+        assert plan.rejected["boats:no room"] == 1
+        (note,) = [n for n in plan.notes if n.startswith("no boat")]
+        assert "osm:way/10 (slipway, within 35 m)" in note
+        assert "at least 1 m deep under the whole hull" in note
+
+
+def test_a_hull_corner_in_the_shallows_is_refused() -> None:
+    from saearth.generate import boatwater as bw
+
+    # Deep only in a slot 4 m wide: the centre floats, the corners and the turning
+    # circle do not.
+    def slot(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return np.where(np.abs(np.asarray(x)) <= 2.0, 3.0, 0.4)
+
+    one = np.array([0.0])
+    assert slot(one, one)[0] >= bw.BOAT_MIN_DEPTH_M
+    assert not bw.floats(slot, one, one, np.array([90.0]), np.array([4.0]), np.array([1.5]))[0]
+    assert not bw.floats(slot, one, one, np.array([0.0]), np.array([4.0]), np.array([1.5]))[0]
+    deep = _bank_depth()
+    mid = (np.array([0.0]), np.array([-42.0]))
+    assert bw.floats(deep, *mid, np.array([30.0]), np.array([4.0]), np.array([1.5]))[0]
+    # Land vehicles never ask the water: the same plan with and without a depth.
+    ring = rect(0.0, 100.0, 60.0, 40.0)
+    with_depth = gp.decide_parking(
+        features(lot("lot:a", ring)), NO_SITES, extent=EXTENT, depth=deep
+    )
+    without = gp.decide_parking(features(lot("lot:a", ring)), NO_SITES, extent=EXTENT)
+    assert with_depth.generators == without.generators and with_depth.generators
+
+
+def test_built_water_reads_the_drawn_planes_and_the_final_ground() -> None:
+    from saearth.generate.water import BuiltWater, WaterRect
+
+    axis = np.arange(-400.0, 400.0 + 6.25, 12.5)
+    gx, _ = np.meshgrid(axis, axis)
+    ground = np.where(gx < 0.0, 97.0, 100.5).astype(np.float32)
+    rects = [WaterRect(-100.0, -100.0, 100.0, 100.0, 100.0, "water:test", 0)]
+    built = BuiltWater(rects, ground, 12.5, (-400.0, -400.0))
+    x = np.array([-50.0, 50.0, 300.0])
+    y = np.zeros(3)
+    level = built.level(x, y)
+    assert level[0] == 100.0 and level[1] == 100.0 and math.isnan(level[2])
+    depth = built.depth(x, y)
+    # Deep water, a bank the plane spills under (no water to float on), nothing drawn.
+    assert depth[0] == pytest.approx(3.0) and depth[1] == pytest.approx(-0.5)
+    assert depth[2] == -math.inf

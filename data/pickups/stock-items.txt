@@ -99,6 +99,7 @@ vehicle vehicle_air  hydra     model=520 weight=1
 vehicle vehicle_air  stuntplane model=513 weight=2
 vehicle vehicle_air  rustler   model=476 weight=1
 vehicle vehicle_air  leviathan model=417 weight=1
+# vehicle_boat is put on built water (the Vortex hovercraft included).
 vehicle vehicle_boat vortex    model=539 weight=1
 vehicle vehicle_boat squalo    model=446 weight=1
 vehicle vehicle_boat jetmax    model=493 weight=1

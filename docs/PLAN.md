@@ -2119,6 +2119,36 @@ Not designed, not scheduled; the owner has no fixed picture of it yet. To settle
 
 The game stays the final test.
 
+## Candidate: life on the water, and boat races (owner, 2026-12-12)
+
+Why: on the Lock Haven play test (`docs/spikes/102`, item 1) the owner said docks and
+boats are hardly handled, and the place is known for its regatta on the river. He
+wants boats with people riding them on the water, a boat-race class of missions some
+day, proper dams (this place has a low one that holds a pool; the tool does not handle
+dams yet) and docks.
+
+Done first, in code only (not built, not seen in game): boats stand only on built
+water deep enough under the whole hull, and a slipway road runs down into the water.
+
+Not designed in detail, not scheduled; order is the owner's. The design note is
+`docs/research/water-life.md` (what the stock game does, what the tool reads, the
+dam at the test place as built, a staged plan). In short, smallest first:
+
+- A hand-made loop of boat path nodes on one pool, to see in game how the stock boat
+  traffic behaves. Every later rule depends on it; it is not known from reading.
+- Dams and weirs read from the map data: two water levels meeting on the mapped line,
+  a generated body with a crest, the fall drawn, boats kept off it. Costs water
+  rectangles and corners, which are near the stock limits on the test place already.
+- Boat path nodes by rule on built water wide and deep enough, a switch per map.
+- Docks and landings: quays, jetties, breakwaters, boat hire, ferry terminals.
+- **Boat races** as a class of generated missions: a course of checkpoints on built
+  water, never across a dam, starting at a slipway or pier. Not started; needs the
+  steps above and the mission templates.
+
+To settle with the owner before work: whether ambient boats are on by default (GTA
+tone: yes on big water, his call), and what a dam should look like when the data
+gives only a line.
+
 ## Candidate: a look for shopping centres (owner, 2026-11-28)
 
 A big-box plaza on the rural test map came out as one giant red brick building. Easily

@@ -18,7 +18,9 @@ which enforces it):
 3. Roads: ``grade_terrain(..., road_clearance_m=...)`` from ``saearth.generate.roads``.
 4. ``carve_water(road_grade, graph, levels)``: lowers the graded grid inside the water to
    a bed. Takes the road ``GradeResult``, so roads are graded first; ground in the core
-   of a road that is not a bridge is never lowered, ground under bridges is.
+   of a road that is not a bridge is never lowered, ground under bridges is. A mapped
+   slipway that is a road is the exception: its water end is graded down under the
+   surface (``SLIPWAY_GRADE``), so the ramp runs into the water.
 5. ``cover_water(carve)``: axis-aligned rectangles at each level that cover the visible
    water, may spill under higher banks, and never cover dry ground below their level.
 6. ``build_road_meshes(graph, carve.grade)`` so road skirts reach the carved ground.
@@ -37,7 +39,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -46,12 +48,13 @@ from numpy.typing import NDArray
 from saearth.fetch.water import RawWater
 from saearth.generate._roadgrade import (
     SHOULDER_M,
+    EdgeProfile,
     GradeResult,
     GridSpec,
     sample_bilinear,
     sample_triangles,
 )
-from saearth.generate._roadsink import min_along, triangle_weights
+from saearth.generate._roadsink import min_along, sink, triangle_weights
 from saearth.model.coords import CORE_HALF_M, LocalFrame
 from saearth.model.roadgraph import RoadGraph
 
@@ -154,6 +157,16 @@ LIP_RANGE_M = 0.5
 is treated as dry land below the water and left alone."""
 SPILL_MAX_M = 100.0
 """Own choice: rectangles reach at most this far beyond their water under the banks."""
+SLIPWAY_REACH_M = 8.0
+"""Own choice: a slipway reaches the water when its dead end is in the mapped water or
+within this of it (outlines and ramp ends are drawn a few metres apart)."""
+SLIPWAY_GRADE = 0.15
+"""Own choice: the steepest a slipway is graded, and its grade under the surface
+(boat ramps are built at 12 to 15 %; every stock vehicle drives it)."""
+SLIPWAY_DIP_M = 0.6
+"""Own choice: a slipway's end lies at least this far under the surface."""
+SLIPWAY_MAX_DEPTH_M = 1.5
+"""Own choice: a slipway mapped far out into the water goes no deeper than this."""
 LOD_STRIDE = 5
 """The stand-in terrain uses every fifth grid sample; spill must hide under it too."""
 
@@ -1024,6 +1037,31 @@ def _snap_to_sea(regions: list[WaterRegion], lat: Lattice) -> list[WaterRegion]:
 # --------------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class SlipwayRamp:
+    """A slipway road graded into the water (``carve_water``)."""
+
+    edge_id: str
+    at_end: bool
+    """The water end is the edge's end (else its start)."""
+    region: int
+    """Index of the water region it runs into."""
+    level_m: float
+    end_z: float
+    """Road height at the water end, after grading."""
+    lowered_m: float
+    """How far the water end came down."""
+    grade: float
+    """Grade of the ramp above the waterline."""
+    wet_m: float
+    """Length of the ramp under the surface."""
+
+    @property
+    def under_m(self) -> float:
+        """Depth of the water over the ramp's end (negative: it ends dry)."""
+        return self.level_m - self.end_z
+
+
 @dataclass(frozen=True, eq=False)
 class WaterCarve:
     levels: WaterLevels
@@ -1050,6 +1088,10 @@ class WaterCarve:
     """Water level at each grid node inside water (-inf on land)."""
     lip_nodes: int = 0
     """Land nodes raised into the bank lip."""
+    slipways: tuple[SlipwayRamp, ...] = ()
+    """Mapped slipways graded down into the water (their profiles in ``grade``)."""
+    slipway_notes: tuple[str, ...] = ()
+    """Mapped slipways left as they were, each with the reason."""
 
 
 def _region_lookup(levels: WaterLevels) -> tuple[NDArray[np.int32], F64]:
@@ -1104,20 +1146,27 @@ def _bank_distance(
 
 
 def _road_footprint(
-    graph: RoadGraph, grade: GradeResult, lat: Lattice, near: B, widen: float, water: B
+    graph: RoadGraph,
+    grade: GradeResult,
+    lat: Lattice,
+    near: B,
+    widen: float,
+    water: B,
+    skip: Collection[str] = (),
 ) -> tuple[B, B, F64, list[str]]:
     """For vehicle roads that are not bridges or tunnels, near water: the widened core
     (carving protection), the surface footprint (half width + shoulder) with the road
     surface height on it, and the IDs of edges whose carriageway crosses water. Bridge
     decks add their footprint and deck height only (no protection), so a deck less than
-    ``ROAD_DRY_M`` above the water gets none drawn over it (docs/spikes/46)."""
+    ``ROAD_DRY_M`` above the water gets none drawn over it (docs/spikes/46). Edges in
+    ``skip`` (slipways graded into the water) are left out of all three."""
     n = lat.n
     protect = np.zeros((n, n), dtype=bool)
     surface = np.zeros((n, n), dtype=bool)
     zmap = np.full((n, n), np.nan)
     crossing: list[str] = []
     for e in graph.edges:
-        if not e.for_vehicles or e.tunnel:
+        if not e.for_vehicles or e.tunnel or e.id in skip:
             continue
         prof = grade.profiles.get(e.id)
         if prof is None:
@@ -1194,10 +1243,171 @@ def _channel_nodes(
     return out
 
 
+def _nearest_water(
+    label: NDArray[np.int32], lat: Lattice, x: float, y: float, reach: float
+) -> tuple[float, int] | None:
+    """(distance, region index) of the nearest water cell centre within ``reach`` of a
+    point (0 inside the water), or None. Ties go to the lowest row, then column."""
+    c = math.floor((x - lat.lo) / lat.m)
+    r = math.floor((y - lat.lo) / lat.m)
+    if 0 <= r < lat.n and 0 <= c < lat.n and label[r, c] >= 0:
+        return 0.0, int(label[r, c])
+    k = math.ceil(reach / lat.m) + 1
+    r0, r1 = max(r - k, 0), min(r + k + 1, lat.n)
+    c0, c1 = max(c - k, 0), min(c + k + 1, lat.n)
+    if r0 >= r1 or c0 >= c1:
+        return None
+    rr, cc = np.nonzero(label[r0:r1, c0:c1] >= 0)
+    if rr.size == 0:
+        return None
+    d = np.hypot(lat.x(cc + c0) - x, lat.y(rr + r0) - y)
+    i = int(np.lexsort((cc, rr, d))[0])
+    if d[i] > reach:
+        return None
+    return float(d[i]), int(label[rr[i] + r0, cc[i] + c0])
+
+
+def _plan_slipways(
+    graph: RoadGraph,
+    grade: GradeResult,
+    lat: Lattice,
+    label: NDArray[np.int32],
+    lvl: F64,
+    slipways: Collection[str],
+) -> tuple[dict[str, EdgeProfile], list[SlipwayRamp], list[str]]:
+    """New profiles for the slipway roads that reach the water (``carve_water``), what
+    was done per edge, and a note for each one left alone."""
+    profiles: dict[str, EdgeProfile] = {}
+    ramps: list[SlipwayRamp] = []
+    notes: list[str] = []
+    if not slipways:
+        return profiles, ramps, notes
+    degree: dict[str, int] = {}
+    for e in graph.edges:
+        if e.for_vehicles:
+            degree[e.start] = degree.get(e.start, 0) + 1
+            degree[e.end] = degree.get(e.end, 0) + 1
+    for e in sorted(graph.edges, key=lambda e: e.id):
+        if e.source_id not in slipways or not e.for_vehicles or e.bridge or e.tunnel:
+            continue
+        prof = grade.profiles.get(e.id)
+        if prof is None or prof.kind != "graded" or prof.length <= 0.0 or e.start == e.end:
+            continue
+        ends = []
+        joined = False
+        for at_start in (True, False):
+            i = 0 if at_start else -1
+            hit = _nearest_water(
+                label, lat, float(prof.xy[i, 0]), float(prof.xy[i, 1]), SLIPWAY_REACH_M
+            )
+            if hit is None:
+                continue
+            if degree.get(e.start if at_start else e.end, 0) > 1:
+                joined = True
+                continue
+            ends.append((hit[0], not at_start, hit[1]))
+        if not ends:
+            notes.append(
+                f"slipway {e.id}: its water end joins another road, left as a road"
+                if joined
+                else f"slipway {e.id}: does not reach the mapped water, left as a road"
+            )
+            continue
+        _dist, from_end, k = min(ends)
+        level = float(lvl[k])
+        length = prof.length
+        d = (length - prof.s) if from_end else prof.s
+        order = np.argsort(d, kind="stable")
+        cc = np.floor((prof.xy[:, 0] - lat.lo) / lat.m).astype(np.int64)
+        rr = np.floor((prof.xy[:, 1] - lat.lo) / lat.m).astype(np.int64)
+        ok = (cc >= 0) & (cc < lat.n) & (rr >= 0) & (rr < lat.n)
+        wet = np.zeros(d.size, dtype=bool)
+        wet[ok] = label[rr[ok], cc[ok]] >= 0
+        # The waterline: where the line leaves the mapped water walking up from its
+        # end, and never nearer the end than the dip needs at the grade limit.
+        dry_first = np.nonzero(~wet[order])[0]
+        d_wet = float(d[order][dry_first[0] - 1]) if dry_first.size and dry_first[0] > 0 else 0.0
+        if dry_first.size == 0:
+            d_wet = length
+        d0 = max(d_wet, SLIPWAY_DIP_M / SLIPWAY_GRADE)
+        far = int(order[-1])
+        z_far = float(prof.z[far])
+        run = length - d0
+        need = (z_far - level) / run if run > 1e-6 else math.inf
+        g = min(SLIPWAY_GRADE, max(need, 0.0))
+        ramp = np.where(
+            d >= d0,
+            level + g * (d - d0),
+            level - np.minimum(SLIPWAY_MAX_DEPTH_M, SLIPWAY_GRADE * (d0 - d)),
+        )
+        # Too short for the grade limit: the ramp keeps the limit from its land end
+        # and ends higher than wanted.
+        short = z_far - float(ramp[far])
+        if short > 1e-9:
+            ramp = ramp + short
+        z = np.minimum(prof.z, ramp)
+        near = int(order[0])
+        lowered = float(prof.z[near] - z[near])
+        if float((prof.z - z).max()) < 1e-6:
+            continue
+        profiles[e.id] = replace(prof, z=z)
+        ramps.append(
+            SlipwayRamp(
+                e.id,
+                from_end,
+                k,
+                level,
+                float(z[near]),
+                lowered,
+                float(g),
+                float(d[z < level].max()) if (z < level).any() else 0.0,
+            )
+        )
+        if z[near] >= level:
+            notes.append(
+                f"slipway {e.id}: too short to reach the water at {SLIPWAY_GRADE:.0%}, "
+                f"its end is {z[near] - level:.2f} m above the surface"
+            )
+    return profiles, ramps, notes
+
+
+def _ramp_triangles(prof: EdgeProfile, before: F64, half: float, from_end: bool) -> F64:
+    """The ramp's surface as triangles (n, 3, 3): a ribbon of half width ``half`` over
+    the stretches of the profile that were lowered (``before`` holds the heights before),
+    run on level by ``SHOULDER_M`` past its water end."""
+    xy, z = prof.xy, prof.z
+    if not from_end:
+        xy, z, before = xy[::-1], z[::-1], before[::-1]
+    step = xy[-1] - xy[-2]
+    n = float(np.hypot(*step))
+    if n > 1e-9:
+        xy = np.vstack([xy, xy[-1] + step / n * SHOULDER_M])
+        z = np.append(z, z[-1])
+        before = np.append(before, before[-1])
+    changed = z < before - 1e-6
+    changed[-1] = changed[-2]
+    tang = np.gradient(xy, axis=0)
+    norm = np.hypot(tang[:, 0], tang[:, 1])
+    tang = tang / np.where(norm > 1e-9, norm, 1.0)[:, None]
+    side = np.column_stack([-tang[:, 1], tang[:, 0]]) * half
+    left = np.column_stack([xy + side, z])
+    right = np.column_stack([xy - side, z])
+    tris = []
+    for i in range(len(z) - 1):
+        if changed[i] or changed[i + 1]:
+            tris.append((left[i], right[i], left[i + 1]))
+            tris.append((right[i], right[i + 1], left[i + 1]))
+    if not tris:
+        return np.zeros((0, 3, 3))
+    return np.array(tris, dtype=np.float64)
+
+
 def carve_water(
     road_grade: GradeResult,
     graph: RoadGraph,
     levels: WaterLevels,
+    *,
+    slipways: Collection[str] = (),
 ) -> WaterCarve:
     """Carve every water region's bed into the road-graded grid.
 
@@ -1208,6 +1418,20 @@ def carve_water(
     (half width + shoulder + one cell diagonal, as in grading) are never lowered; under
     bridges the bed is carved. At a step between two reaches of one river the upper
     reach's nodes next to the lower reach stay ``SILL_M`` under the upper level.
+
+    ``slipways`` are the feature IDs of mapped slipways (``leisure=slipway`` ways,
+    matched to road edges through ``RoadEdge.source_id``). A slipway road whose dead
+    end lies in the mapped water or within ``SLIPWAY_REACH_M`` of it is a ramp, not a
+    road in water: its profile is lowered to meet the water where the line enters it
+    and runs on down at ``SLIPWAY_GRADE`` to at least ``SLIPWAY_DIP_M`` (at most
+    ``SLIPWAY_MAX_DEPTH_M``) under the surface at its end. Above the waterline it
+    takes the least grade that reaches from its land end, never more than
+    ``SLIPWAY_GRADE``; a ramp too short for that ends higher and is noted. The ground
+    under the lowered stretch is sunk to the ramp (``_roadsink.sink``), nodes it takes
+    under the level become that region's water, and the bed beyond the end is carved
+    like any other, so a vehicle drives down the road and on into the water. The edge
+    is not protected, not listed in ``roads_in_water`` and gets water drawn over it.
+    The profile and the node height in ``grade`` are the lowered ones.
     """
     if road_grade.spacing <= 0:
         raise ValueError("carve_water needs the GradeResult of grade_terrain (roads first)")
@@ -1228,7 +1452,12 @@ def carve_water(
 
     widen = spec.spacing * math.sqrt(2.0)
     near = dilate(water, math.ceil(50.0 / lat.m))
-    protect, surface, zmap, crossing = _road_footprint(graph, road_grade, lat, near, widen, water)
+    ramp_profiles, ramps, ramp_notes = _plan_slipways(
+        graph, road_grade, lat, label, lvl, frozenset(slipways)
+    )
+    protect, surface, zmap, crossing = _road_footprint(
+        graph, road_grade, lat, near, widen, water, frozenset(ramp_profiles)
+    )
     protected = inside & protect[rr, cc]
 
     # A map whose water is all too small to keep (mountain creeks) has no region: no
@@ -1337,11 +1566,41 @@ def carve_water(
     if chan:
         for (nr, nc), k in chan.items():
             depth[nr, nc] = max(depth[nr, nc], lvl[k] - carved[nr, nc], 0.0)
+    # Slipways: the ground goes under the lowered ramp, after the lip so it stays
+    # there. A node the ramp takes under the level is that region's water from here on
+    # (the cover then draws water over the ramp), and none of them is raised again.
+    profiles = road_grade.profiles
+    node_heights = road_grade.node_heights
+    if ramps:
+        by_id = {e.id: e for e in graph.edges}
+        node_heights = dict(node_heights)
+        for ramp in ramps:
+            e = by_id[ramp.edge_id]
+            new = ramp_profiles[ramp.edge_id]
+            old = road_grade.profiles[ramp.edge_id]
+            tris = _ramp_triangles(new, old.z, e.width_m / 2.0 + SHOULDER_M, ramp.at_end)
+            sunk = sink(carved, spec, tris, 0.0, spread="above")
+            moved = sunk < carved - 1e-9
+            carved = sunk
+            take = moved & ~inside & (carved < ramp.level_m)
+            inside[take] = True
+            region[take] = ramp.region
+            level[take] = ramp.level_m
+            wet = moved & inside
+            depth[wet] = np.maximum(level[wet] - carved[wet], 0.0)
+            road_nodes = road_nodes | moved
+            water_node = e.end if ramp.at_end else e.start
+            if water_node in node_heights:
+                node_heights[water_node] = ramp.end_z
+        profiles = {k: ramp_profiles.get(k, v) for k, v in road_grade.profiles.items()}
+        node_heights = dict(sorted(node_heights.items()))
     bed_mask = depth > 0
     diff = carved - np.asarray(road_grade.heights, dtype=np.float64)
     grade = replace(
         road_grade,
         heights=carved.astype(np.float32),
+        profiles=profiles,
+        node_heights=node_heights,
         max_cut_m=max(road_grade.max_cut_m, float(-diff.min()) if diff.size else 0.0),
         max_raise_m=max(road_grade.max_raise_m, float(diff.max()) if diff.size else 0.0),
     )
@@ -1359,6 +1618,8 @@ def carve_water(
         levels_at_nodes=np.where(inside, level, -np.inf),
         protected_nodes=int(protected.sum()),
         lip_nodes=int(raise_me.sum()),
+        slipways=tuple(ramps),
+        slipway_notes=tuple(ramp_notes),
     )
 
 
@@ -2154,3 +2415,58 @@ def check_cover(carve: WaterCarve, cover: WaterCover, *, step: float = 1.0) -> C
     overlap = int((count > 1).sum()) if count is not None else 0
     a = step * step
     return CoverCheck(total, flooded * a, flooded_lod * a, float(missed), overlap * a)
+
+
+# --------------------------------------------------------------------------------------
+# The water as built
+# --------------------------------------------------------------------------------------
+
+
+class BuiltWater:
+    """The water a build draws, for stages that put things on it: at a point, the level
+    of the rectangle drawn over it and how deep the final ground lies under that level.
+    Both are what the game shows, not what the map data outlines: a mapped outline can
+    hold ground the carve left dry (a road, a bank, a body dropped for the budget), and
+    a rectangle can spill under a bank that stands above it."""
+
+    def __init__(
+        self,
+        rects: Sequence[WaterRect],
+        heights: NDArray[np.floating],
+        spacing: float,
+        origin: tuple[float, float],
+    ) -> None:
+        """``heights`` is the final grid in the rectangles' own datum (real elevation,
+        as ``WaterCover.grade``, after every later change to the ground)."""
+        self.rects = tuple(rects)
+        self.heights = np.asarray(heights, dtype=np.float64)
+        self.spec = GridSpec(
+            float(spacing),
+            float(origin[0]),
+            float(origin[1]),
+            self.heights.shape[0],
+            self.heights.shape[1],
+        )
+
+    def level(self, x: F64, y: F64) -> F64:
+        """The water level drawn over each point (the highest when planes overlap);
+        NaN where no water is drawn."""
+        px = np.asarray(x, dtype=np.float64)
+        py = np.asarray(y, dtype=np.float64)
+        out = np.full(px.shape, np.nan)
+        for r in self.rects:
+            hit = (px >= r.x0) & (px <= r.x1) & (py >= r.y0) & (py <= r.y1)
+            if hit.any():
+                out[hit] = np.fmax(out[hit], r.level_m)
+        return out
+
+    def depth(self, x: F64, y: F64) -> F64:
+        """Water depth at each point: the drawn level less the terrain mesh. Zero or
+        less where the ground stands at or above the level; ``-inf`` where no water is
+        drawn."""
+        px = np.asarray(x, dtype=np.float64)
+        py = np.asarray(y, dtype=np.float64)
+        lv = self.level(px, py)
+        ground = sample_triangles(self.heights, self.spec, px.ravel(), py.ravel()).reshape(px.shape)
+        out: F64 = np.where(np.isfinite(lv), lv - ground, -np.inf)
+        return out

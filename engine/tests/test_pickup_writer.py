@@ -508,3 +508,23 @@ def test_under_deck_pick_lies_on_the_ground_and_its_place_is_beside_the_deck() -
     _, x, y, z, _ = line.split()
     assert z == "ground"
     assert not (-100.0 <= float(x) <= -80.0 and abs(float(y) - 200.0) < 4.0)
+
+
+def test_a_hidden_boat_needs_depth_under_its_whole_hull() -> None:
+    """The pond's centre line alone is deep (a slot 6 m wide); the old test read the
+    centre only and put a boat there, on a bed 0.3 m under the surface."""
+
+    def ground(x: float, y: float) -> float:
+        if 300.0 <= x <= 400.0 and -50.0 <= y <= 50.0:
+            return 6.0 if abs(y) <= 3.0 else 9.7
+        return 10.0
+
+    p = pick("vehicle_boat", site("shore:a", "shore", 296.0, 0.0, "ground"))
+    pw = plan_pickup_world(selection([p]), ITEMS, world(ground=ground))
+    assert not pw.vehicles
+    (d,) = pw.dropped
+    assert "under the whole hull" in d.reason
+    # The same pick on the deep pond is placed, the hull afloat everywhere.
+    ok = plan_pickup_world(selection([p]), ITEMS, world())
+    (v,) = ok.vehicles
+    assert 300.0 + 8.0 <= v.x <= 400.0 - 8.0 and abs(v.y) <= 50.0 - 8.0

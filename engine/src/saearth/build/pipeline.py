@@ -713,6 +713,7 @@ def _world(
     building_set = None
     garage_pre: dict[str, Any] = {}  # safe houses' real garages (docs/spikes/46)
     store_garage_picks: frozenset[str] = frozenset()  # garage services in shopping centres
+    door_fronts = None  # the fronts doors are found on (facades' fronts and sign fronts)
     biz_plan = None
     biz_sites = []
     sign_plan = None
@@ -823,17 +824,37 @@ def _world(
 
             roofed, n_store_doors = store_entrances(roofed, typing.fronts)
             entrance_note += f"; {n_store_doors} big stores take their entrance on the car park"
+        # The fronts every door is found on: the facades' fronts, and a sign front for a
+        # building with no street in reach (docs/spikes/35, 102).
+        door_fronts = typing.fronts if typing is not None else None
+        n_sign_fronts = 0
+        if typing is not None and opts.sign_fronts:
+            door_fronts, n_sign_fronts = shopnames.fronts_with_sign_fronts(
+                typing.fronts,
+                roofed,
+                road_graph,
+                park_feats,
+            )
         if opts.shops:
             # A game shop goes only where the player can walk in (owner, 2026-12-02): a
             # pick with no room for an entrance gives way to the next-ranked candidate
             # of its service, or keeps the business's own front. Decided here, before
             # the fronts are drawn, with the shop doors' own test.
             _settled, settle_note = services.settle_entrances(
-                map_entry, install, roofed, road_graph, {v for v in opts.shops.split(",") if v}
+                map_entry,
+                install,
+                roofed,
+                road_graph,
+                {v for v in opts.shops.split(",") if v},
+                fronts=door_fronts,
             )
             log.note(settle_note)
             if biz_plan is not None:
-                log.note(bizfronts.apply_entrances(biz_plan, map_entry, roofed, road_graph))
+                log.note(
+                    bizfronts.apply_entrances(
+                        biz_plan, map_entry, roofed, road_graph, fronts=door_fronts
+                    )
+                )
         if typing is not None and biz_plan is not None:
             from saearth.generate.business import flat_roofs
 
@@ -849,14 +870,8 @@ def _world(
                 door_services=frozenset(v for v in opts.shops.split(",") if v),
             )
             log.note(shop_note)
-        sign_front_map = typing.fronts if typing is not None else None
+        sign_front_map = door_fronts
         if typing is not None and opts.sign_fronts:
-            sign_front_map, n_sign_fronts = shopnames.fronts_with_sign_fronts(
-                typing.fronts,
-                roofed,
-                road_graph,
-                park_feats,
-            )
             if biz_plan is not None:
                 shopnames.style_fronts(biz_plan, sign_front_map)
             log.note(
@@ -889,6 +904,7 @@ def _world(
                         real,
                         SPACING,
                         core_origin,
+                        fronts=door_fronts,
                     )
                     log.note(biz_plan.exterior_note)
                     if ext:
@@ -1206,6 +1222,9 @@ def _world(
                     sign_front_map,
                     biz_looks,
                     styles=facade_plan.styles if facade_plan is not None else None,
+                    pick_doors=services.pick_unit_doors(
+                        map_entry, built, road_graph, door_fronts, building_meshes
+                    ),
                 )
                 facade_plan.textures.extend(biz_textures)
                 log.note(biz_plan.texture_note)
@@ -2884,6 +2903,7 @@ def _finish(  # type: ignore[no-untyped-def]
     custom_floors=None,
     custom_plan=None,
     datum=None,
+    door_fronts=None,
     edge_audit=None,
     edge_files_note=None,
     edge_keep=None,
@@ -3032,6 +3052,8 @@ def _finish(  # type: ignore[no-untyped-def]
             skip={g.pick_id for g in spray_placed}
             | housesglue.bay_pick_ids(garage_pre)
             | store_garage_picks,
+            fronts=door_fronts,
+            meshes=building_meshes,
         )
         # A roof on posts has no wall to hold a door: no marker in the open air under
         # a canopy (docs/spikes/47, reports 109-111).
@@ -3570,6 +3592,8 @@ def _finish(  # type: ignore[no-untyped-def]
             standing_ground,
             (start[0], start[1], start_pick.z),
             solids=solids,
+            fronts=door_fronts,
+            meshes=building_meshes,
         )
         clear_changed["restart"] = [n for n in restarts.notes if "drawn solid" in n]
     stock_tables = None

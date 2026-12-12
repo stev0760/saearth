@@ -49,3 +49,51 @@ def test_the_board_and_awning_follow_a_door_moved_down_to_the_ground() -> None:
     low = _awning_top(7.0)
     assert 9.6 <= low <= 11.5
     assert _awning_top(11.0) == at_floor  # a step down is not a moved door
+
+
+def test_a_business_under_a_covered_walk_shows_its_board_above_it_and_no_awning() -> None:
+    """A game shop in a plaza: its board hangs over its own unit's door, on the wall
+    above the covered walk, and no awning is hung under the slab (docs/spikes/102)."""
+    from saearth.generate._facademesh import SIGN_OVER_CANOPY_M, CanopyRun, UnitDoor
+
+    b = dataclasses.replace(
+        make("osm:way/2", 0.0, 0.0, 60.0, 30.0, "retail", "commercial"),
+        eave_m=5.5,
+        levels=1.0,
+    )
+    site = SimpleNamespace(
+        building=b.id,
+        pick_id="clothes_shop/osm:node/2",
+        service="clothes_shop",
+        look="svc_sign",
+        rule=SimpleNamespace(sign="svc_sign", label=None, awning=(20, 120, 60)),
+        style=SimpleNamespace(sign_w=4.0, awning=True),
+    )
+
+    def parts(
+        canopies: list[CanopyRun], pick_doors: dict[str, UnitDoor] | None
+    ) -> tuple[np.ndarray, SimpleNamespace]:
+        plan = SimpleNamespace(sites=[site], exteriors=(), generated=(), fascia={})
+        meshes = SimpleNamespace(
+            standing=[SimpleNamespace(id=b.id, floor_z=10.0, eave_z=15.5, tile=3)],
+            doors=[SimpleNamespace(building=b.id, x=30.0, y=0.0, floor=10.0)],
+            canopies=canopies,
+        )
+        fronts = {b.id: SimpleNamespace(direction=(0.0, -1.0))}
+        looks = {"svc_sign": ("svc_sign", 2.0)}
+        out = bizfronts.front_parts(plan, [b], meshes, fronts, looks, pick_doors=pick_doors)  # type: ignore[no-untyped-call]
+        board = np.vstack(out[3].positions[:6])  # the board's box comes first
+        return board, plan
+
+    run = CanopyRun(b.id, 0.0, 0.0, 1.0, 0.0, 0.0, 60.0, 10.0, 13.7, 14.15, 2.8, 16.7)
+    unit = UnitDoor(b.id, 46.0, 0.0, 0.0, -1.0, 10.0, 4.0)
+    board, plan = parts([run], {site.pick_id: unit})
+    assert board[:, 2].min() >= 14.15 + SIGN_OVER_CANOPY_M - 1e-9
+    assert board[:, 2].max() <= 16.7
+    assert board[:, 0].mean() == np.float64(46.0)  # over the pick's own door
+    assert -0.3 < board[:, 1].max() < 0.0  # on the wall's plane
+    assert not plan.awning_collision
+    # Without a canopy the front is as before: the board under the eave, an awning.
+    board, plan = parts([], None)
+    assert board[:, 2].max() < 15.5 and abs(board[:, 0].mean() - 30.0) < 1e-9
+    assert len(plan.awning_collision[3]) == 1

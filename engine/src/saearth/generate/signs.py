@@ -35,6 +35,14 @@ The rules, all from the regional preset's ``sign`` lines (``parse_sign_rules``):
   building is tall enough (docs/spikes/47). On downtown
   buildings of two storeys or more a share (``projecting``) is a projecting sign at
   first-floor height, readable from both directions along the street.
+- **Canopies.** A board on a stretch of wall with a canopy (a plaza's covered walk,
+  ``_facademesh.CanopyRun``) that would hang under, in or just over the slab goes above
+  it instead: on the wall, its top ``SIGN_TOP_GAP_M`` under the top of the wall there
+  and its bottom at least ``SIGN_OVER_CANOPY_M`` over the slab's top on the run's own
+  ground, made smaller to fit; on a raised section it stands proud with the section's
+  face. The facade raises a sign fascia where that wall is too low
+  (``_facademesh._sign_fascia``), so a board never goes on the canopy's outer edge
+  (owner's ruling, docs/spikes/102). A height set by hand wins.
 
 Geometry (``board_faces``) is a thin box per board, drawn only (no collision), built
 into the terrain tile's model like the buildings; its picture is the tile's sign atlas,
@@ -54,6 +62,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate._facademesh import SIGN_OVER_CANOPY_M, SIGN_TOP_GAP_M, CanopyRun
 from saearth.generate.signboards import (
     SLOT_H,
     SLOT_W,
@@ -75,7 +84,9 @@ __all__ = [
     "SignRules",
     "SignSite",
     "SignTile",
+    "above_canopy",
     "board_faces",
+    "canopy_over",
     "parse_sign_rules",
     "plan_signs",
     "wall_front",
@@ -496,6 +507,69 @@ class SignSite:
     above the roof, how far it stands proud of the wall, its width): the store's boards
     go on the wall of that entrance, its big board on the section's face
     (docs/spikes/99)."""
+    canopies: tuple[CanopyRun, ...] = ()
+    """The canopies drawn along the building's walls: a board on such a stretch goes
+    above the slab (docs/spikes/102)."""
+
+
+CANOPY_WALL_M = 1.0
+"""A canopy run lies on a wall when its line is this close to the wall's (the drawn
+outline is the mapped one simplified a little)."""
+
+
+def canopy_over(
+    canopies: Sequence[CanopyRun],
+    a: F64,
+    along: F64,
+    normal: F64,
+    t: float,
+    width: float,
+) -> tuple[float, float, float] | None:
+    """(slab top, wall top, face offset) over the stretch of the wall (start ``a``, unit
+    ``along``, outward ``normal``) from ``t - width / 2`` to ``t + width / 2``, or None
+    when no canopy covers any of it: the highest slab top and the lowest wall top of
+    the runs there, and how far the proudest wall face (a raised section) stands out."""
+    lo, hi = t - width / 2.0, t + width / 2.0
+    found: tuple[float, float, float] | None = None
+    for run in canopies:
+        d = np.array([run.dx, run.dy])
+        if float(d @ along) < 0.98:
+            continue
+        start = np.array([run.ax, run.ay]) - a
+        if abs(float(start @ normal)) > CANOPY_WALL_M:
+            continue
+        s0 = float(start @ along) + run.t0
+        s1 = float(start @ along) + run.t1
+        if min(hi, s1) - max(lo, s0) <= 1e-6:
+            continue
+        if found is None:
+            found = (run.top, run.wall_top, run.face_out)
+        else:
+            found = (
+                max(found[0], run.top),
+                min(found[1], run.wall_top),
+                max(found[2], run.face_out),
+            )
+    return found
+
+
+def above_canopy(
+    slab_top: float, wall_top: float, height: float, bottom: float, min_height: float
+) -> tuple[float, float] | None:
+    """(centre height, board height) of a board moved above a canopy, or None when it
+    clears the slab where it is (``bottom``: the board's bottom as placed). The board's
+    top goes ``SIGN_TOP_GAP_M`` under the wall's top, where the most of it shows over
+    the slab's edge; a board taller than the wall above the slab is made smaller, down
+    to ``min_height``, and then stands with its bottom at the clearance."""
+    low = slab_top + SIGN_OVER_CANOPY_M
+    if bottom >= low - 1e-6:
+        return None
+    high = wall_top - SIGN_TOP_GAP_M
+    room = high - low
+    if height > room:
+        height = max(room, min_height)
+    z = high - height / 2.0 if height <= room + 1e-9 else low + height / 2.0
+    return z, height
 
 
 @dataclass(frozen=True)
@@ -792,6 +866,22 @@ def plan_signs(
             if on_portal and site.portal is not None:
                 # Centred on the raised section's face above the roof (docs/spikes/99).
                 z = (site.portal[0] + site.portal[1]) / 2.0
+            face_out = 0.0
+            if site.canopies and not projecting and not on_portal:
+                # Above a canopy on this stretch of the wall, not under or in its slab
+                # (docs/spikes/102).
+                over = canopy_over(site.canopies, a, along, normal, t, width)
+                moved = (
+                    above_canopy(over[0], over[1], height, z - height / 2.0, MIN_BOARD_H)
+                    if over is not None
+                    else None
+                )
+                if over is not None and moved is not None:
+                    z, new_h = moved
+                    if new_h < height:
+                        height = new_h
+                        width = height * 4.0
+                    face_out = over[2]
             height_m = hand.get(p.id, {}).get("height_m")
             if height_m is not None and not projecting:
                 z = site.floor_z + float(height_m)
@@ -811,7 +901,7 @@ def plan_signs(
                 board_out = (float(along[0]), float(along[1]))
                 centre = (float(c[0]), float(c[1]), float(z))
             else:
-                proud = site.portal[2] if on_portal and site.portal is not None else 0.0
+                proud = site.portal[2] if on_portal and site.portal is not None else face_out
                 c = base + normal * (proud + OFFSET_M + DEPTH_M)
                 board_out = (float(normal[0]), float(normal[1]))
                 centre = (float(c[0]), float(c[1]), float(z))

@@ -12,6 +12,12 @@ Two cases:
   street within ``FRONT_REACH_M`` of the spot, by the same street filter as the fronts;
   the door is the spot itself, facing that street.
 
+This is the service scan's rule (``poi_candidates``): the scan sees footprints and
+roads only. The build knows more (the fronts it decided for its facades and signs, the
+door bays it drew) and finds the final door with ``restarts.DoorFinder``, which starts
+from this rule; a candidate's door in the scan is therefore an estimate that the build
+may move to another wall (a shopping centre's car park side, docs/spikes/102).
+
 Headings are game headings in degrees: 0 faces +Y (north), angles grow counter-clockwise
 seen from above (90 faces west), the convention of ``saearth.writers.ipl`` and of the
 spike scripts. A door's heading is the way the player looks when stepping out of it.

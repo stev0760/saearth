@@ -375,3 +375,73 @@ def test_an_unnamed_store_shows_its_own_name_over_its_door(fonts: FontSet) -> No
     assert [x.name for x in big] == ["Invented Market"]
     assert big[0].board.centre[0] == pytest.approx(30.0)
     assert big[0].board.centre[2] == pytest.approx((7.5 + 11.9) / 2.0)
+
+
+def _plaza_site(canopies: tuple) -> SignSite:  # type: ignore[type-arg]
+    # A plaza 60 m wide, one storey of 5.5 m; its front wall at y = 10 faces -y.
+    ring = np.array([[0.0, 10.0], [60.0, 10.0], [60.0, 40.0], [0.0, 40.0]])
+    return SignSite(
+        "pz",
+        ring,
+        "plaza",
+        1800.0,
+        1.0,
+        1,
+        0.0,
+        5.5,
+        5.5,
+        (0.0, -1.0),
+        "service",
+        None,
+        None,
+        None,
+        canopies,
+    )
+
+
+def test_boards_on_a_wall_with_a_canopy_hang_above_the_slab(fonts: FontSet) -> None:
+    """A plaza's covered walk is a slab 3.7 to 4.15 m over the ground: a board placed
+    by the plain rule hangs in it. With the canopy known the boards go on the wall
+    above it, each over its own run's slab (owner's ruling, docs/spikes/102)."""
+    from types import SimpleNamespace
+
+    from saearth.generate._facademesh import SIGN_OVER_CANOPY_M, CanopyRun
+
+    rules = parse_sign_rules(RULES.replace("per_tile=6", "per_tile=40"))
+    # Two runs: the second stands on ground 0.8 m higher (a stepped walk).
+    low = CanopyRun("pz", 0.0, 10.0, 1.0, 0.0, 0.0, 30.0, 0.0, 3.7, 4.15, 2.8, 6.7)
+    high = CanopyRun("pz", 0.0, 10.0, 1.0, 0.0, 30.0, 60.0, 0.8, 4.5, 4.95, 2.8, 6.7)
+    places = [
+        NamedPlace(f"osm:node/{i}", f"Invented Shop {i}", 7.5 + 15.0 * i, 20.0, (("shop", "x"),))
+        for i in range(4)
+    ]
+    of = {p.id: "pz" for p in places}
+    plain = plan_signs(places, [_plaza_site(())], of, rules, fonts)
+    assert len(plain.signs) == 4
+    cut = [s.board for s in plain.signs]
+    assert all(b.centre[2] - b.height / 2 < 4.15 < b.centre[2] + b.height / 2 for b in cut)
+
+    plan = plan_signs(places, [_plaza_site((low, high))], of, rules, fonts)
+    assert len(plan.signs) == 4
+    for s in plan.signs:
+        b = s.board
+        slab_top = 4.15 if b.centre[0] < 30.0 else 4.95
+        assert b.centre[2] - b.height / 2 >= slab_top + SIGN_OVER_CANOPY_M - 1e-9
+        assert b.centre[2] + b.height / 2 <= 6.7
+        assert b.height >= 0.55 and b.width == pytest.approx(4.0 * b.height)
+        # On the wall's plane, facing the car park.
+        assert b.out == (0.0, -1.0) and 9.7 < b.centre[1] < 10.0
+    # A board that clears the slab where the plain rule puts it stays there.
+    tall = CanopyRun("pz", 0.0, 10.0, 1.0, 0.0, 0.0, 60.0, 0.0, 1.0, 1.4, 2.8, 6.7)
+    kept = plan_signs(places, [_plaza_site((tall,))], of, rules, fonts)
+    assert [s.board.centre for s in kept.signs] == [s.board.centre for s in plain.signs]
+    # A raised section's face stands proud of the wall: the board in front of it.
+    proud = CanopyRun("pz", 0.0, 10.0, 1.0, 0.0, 0.0, 15.0, 0.0, 3.7, 4.15, 2.8, 8.5, 0.35)
+    on_face = plan_signs(places, [_plaza_site((low, high, proud))], of, rules, fonts)
+    first = min(on_face.signs, key=lambda s: s.board.centre[0]).board
+    assert first.centre[1] == pytest.approx(10.0 - 0.35 - 0.26)
+    # A height set by hand wins.
+    edits = SimpleNamespace(removed=frozenset(), props={"osm:node/0": {"height_m": 3.0}}, added={})
+    hand = plan_signs(places, [_plaza_site((low, high))], of, rules, fonts, edits=edits)
+    moved = next(s for s in hand.signs if s.place == "osm:node/0")
+    assert moved.board.centre[2] == pytest.approx(3.0)

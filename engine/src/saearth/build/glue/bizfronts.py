@@ -175,12 +175,12 @@ def business_sites(plan, roofed):
     return out
 
 
-def apply_entrances(plan, map_entry, roofed, road_graph):
+def apply_entrances(plan, map_entry, roofed, road_graph, fronts=None):
     """The business stage's picks after ``services.settle_entrances``: a pick replaced
     for want of an entrance gives way to its replacement (whose door is found as
-    ``plan_business`` finds doors, on the build's footprints with their entrances); a
-    pick left without one is marked, so ``business_sites`` gives it the business's own
-    front. Returns a note."""
+    ``plan_business`` finds doors, on the build's footprints with their entrances and
+    the decided ``fronts``); a pick left without one is marked, so ``business_sites``
+    gives it the business's own front. Returns a note."""
     from saearth.build.glue import services
     from saearth.generate.buildings import roof_only
     from saearth.generate.restarts import DoorFinder
@@ -190,7 +190,7 @@ def apply_entrances(plan, map_entry, roofed, road_graph):
         return f"business: {len(plan.no_entrance)} picks keep their own front (no entrance)"
     found, _ = services.picks(map_entry)
     by_id = {p.id: p for p in found}
-    finder = DoorFinder([b for b in roofed if not roof_only(b)], road_graph)
+    finder = DoorFinder([b for b in roofed if not roof_only(b)], road_graph, fronts)
     swapped = {}
     dropped = []
     for old, (new_id, _why) in services.PICK_SWAPS.items():
@@ -290,17 +290,33 @@ def front_textures(plan, install, fonts):
     return textures, looks
 
 
-def front_parts(plan, roofed, meshes, fronts, looks, styles=None):
+def front_parts(plan, roofed, meshes, fronts, looks, styles=None, pick_doors=None):
     """Per tile BoardFaces: the fascia board and the awning of each business site.
     ``styles`` (the facades' styles): a business at a shopping centre's door, where a
     raised entrance section stands proud of the wall, shows its board on that section's
     face above the roof (a plaza), or on the wall beside it (a big store, whose own name
-    is on the section); its awning stays at the door (docs/spikes/99)."""
+    is on the section); its awning stays at the door (docs/spikes/99).
+
+    ``pick_doors`` (pick id -> the drawn door bay of a pick in a row of shop units,
+    ``services.pick_unit_doors``): the board hangs over the pick's own unit door, where
+    its marker stands. On a stretch of wall with a canopy the board goes above the slab
+    (``signs.above_canopy``) and no awning is hung under it (docs/spikes/102)."""
     from saearth.generate import buildings as gbuildings
     from saearth.generate._facademesh import PORTAL_OUT_M, PORTAL_W_M
     from saearth.generate.shopnames import NO_BOARD
-    from saearth.generate.signs import Board, BoardFaces, board_faces, wall_at, wall_front
+    from saearth.generate.signs import (
+        Board,
+        BoardFaces,
+        above_canopy,
+        board_faces,
+        canopy_over,
+        wall_at,
+        wall_front,
+    )
 
+    canopies = {}
+    for run in getattr(meshes, "canopies", ()):
+        canopies.setdefault(run.building, []).append(run)
     by_id = {b.id: b for b in roofed}
     standing = {s.id: s for s in meshes.standing}
     doors = {}
@@ -323,10 +339,22 @@ def front_parts(plan, roofed, meshes, fronts, looks, styles=None):
         if b is None or st is None or direction is None:
             skipped.append((s.pick_id, "not drawn or no street front"))
             continue
-        d = doors.get(s.building)
+        main = doors.get(s.building)
+        unit = (pick_doors or {}).get(s.pick_id)
+        d = unit if unit is not None else main
         style = (styles or {}).get(s.building)
-        portal = style is not None and style.store and style.portal_m > 0 and d is not None
-        wall = wall_at(b.outer, (d.x, d.y)) if portal else wall_front(b.outer, direction)
+        # The raised section stands over the building's main door only.
+        at_main = unit is None or (
+            main is not None and math.hypot(unit.x - main.x, unit.y - main.y) < 0.5
+        )
+        portal = (
+            style is not None and style.store and style.portal_m > 0 and d is not None and at_main
+        )
+        wall = (
+            wall_at(b.outer, (d.x, d.y))
+            if portal or unit is not None
+            else wall_front(b.outer, direction)
+        )
         if wall is None:
             skipped.append((s.pick_id, "no wall faces the street"))
             continue
@@ -370,6 +398,8 @@ def front_parts(plan, roofed, meshes, fronts, looks, styles=None):
             bottom = st.eave_z - 0.3
             on_roof = True
         z = bottom + height / 2
+        proud = 0.0
+        runs = canopies.get(s.building, ())
         if portal and style is not None and style.front_kind == "shop":
             # A plaza: on the raised section's face above the roof, over its door.
             p_low = st.eave_z + 0.2
@@ -387,7 +417,21 @@ def front_parts(plan, roofed, meshes, fronts, looks, styles=None):
             base = a + along * t
         else:
             base = a + along * t
-        c = base + normal * 0.26
+        if runs and not (portal and style is not None and style.front_kind == "shop"):
+            # Above a canopy on this stretch of the wall (docs/spikes/102).
+            over = canopy_over(runs, a, along, normal, t, width)
+            moved = (
+                above_canopy(over[0], over[1], height, z - height / 2, 0.6)
+                if over is not None
+                else None
+            )
+            if over is not None and moved is not None:
+                z, new_h = moved
+                if new_h < height:
+                    height = new_h
+                    width = min(width, height * aspect)
+                proud = over[2]
+        c = base + normal * (0.26 + proud)
         plan.fascia[s.building] = (float(t), float(width))
         board = Board(
             (float(c[0]), float(c[1]), float(z)),
@@ -408,9 +452,12 @@ def front_parts(plan, roofed, meshes, fronts, looks, styles=None):
                 ta = length / 2
             z_top = (bottom - 0.15) if not on_roof else min(st.eave_z - 0.4, floor + 3.3)
             z_top = max(z_top, floor + 2.6)
-            slope = _awning(faces, a + along * ta, along, normal, aw, z_top, s.rule.awning)
-            # Every roof is walkable (docs/spikes/30): the awning's slope collides.
-            awnings.setdefault(st.tile, []).append(slope)
+            if not runs or canopy_over(runs, a, along, normal, ta, aw) is None:
+                # A door under a covered walk needs no awning (it hung inside or under
+                # the slab, docs/spikes/102).
+                slope = _awning(faces, a + along * ta, along, normal, aw, z_top, s.rule.awning)
+                # Every roof is walkable (docs/spikes/30): the awning's slope collides.
+                awnings.setdefault(st.tile, []).append(slope)
         made.append((s.pick_id, s.service, tex, round(width, 1), on_roof))
     plan.front_note = (
         f"business fronts: {len(made)} boards ("
@@ -536,6 +583,9 @@ def plan_name_signs(
     doors = {}
     for d in meshes.doors:
         doors.setdefault(d.building, d)
+    canopies = {}
+    for run in getattr(meshes, "canopies", ()):
+        canopies.setdefault(run.building, []).append(run)
     sites = []
     for b in roofed:
         st = standing.get(b.id)
@@ -578,6 +628,7 @@ def plan_name_signs(
                 (float(d.x), float(d.y)) if d is not None else None,
                 b.name,
                 portal,
+                tuple(canopies.get(b.id, ())),
             )
         )
     # Place -> building: inside the outline, else within 3 m of it.
@@ -1070,11 +1121,22 @@ def load_exteriors(plan, install, cat):
 
 
 def plan_exteriors(
-    plan, install, cat, roofed, road_graph, extent, heights=None, spacing=None, origin=None
+    plan,
+    install,
+    cat,
+    roofed,
+    road_graph,
+    extent,
+    heights=None,
+    spacing=None,
+    origin=None,
+    fronts=None,
 ):
     """Stand-in placements (saearth.generate.standins.Standin) for the picks whose lot
     takes a stock exterior, and a note. With ``heights`` (grid, ``spacing``, ``origin``)
-    a lot too steep for a level pad keeps the generated front (docs/spikes/54)."""
+    a lot too steep for a level pad keeps the generated front (docs/spikes/54).
+    ``fronts``: the build's decided fronts (the door a stock exterior is set at is on
+    the front the facade is drawn with)."""
     from saearth.generate.business import place_exteriors
     from saearth.generate.restarts import DoorFinder
     from saearth.generate.standins import Standin
@@ -1083,7 +1145,7 @@ def plan_exteriors(
     if not sets:
         plan.exterior_note = note
         return []
-    finder = DoorFinder(list(roofed), road_graph)
+    finder = DoorFinder(list(roofed), road_graph, fronts)
     picks = []
     site_of = {s.pick_id: s for s in plan.sites}
     for p, _rule, _ in plan.resolved:

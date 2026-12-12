@@ -311,10 +311,17 @@ def _solid(rgb: tuple[int, int, int]) -> np.ndarray:
 
 
 def _textured(
-    bs: list[Building], fronts: dict[str, bc.Front], grid: np.ndarray | None = None
+    bs: list[Building],
+    fronts: dict[str, bc.Front],
+    grid: np.ndarray | None = None,
+    eave: float | None = None,
 ) -> tuple[Any, Any, Any]:
+    from dataclasses import replace
+
     decided = gb.decide_heights(bs).buildings
     roofed = gb.decide_roofs(decided, rules=roof_rules(PRESET)).buildings
+    if eave is not None:
+        roofed = tuple(replace(b, eave_m=eave, height_m=eave) for b in roofed)
     styles = choose_styles(roofed, PRESET, fronts, bc.attached_groups(roofed))
     keys = needed_keys(
         {b.id: b for b in roofed}, styles, {b.id: gb.ground_band_m(b) for b in roofed}
@@ -469,3 +476,160 @@ def test_a_big_store_keeps_its_own_name_board() -> None:
     skip_b, skip_p, reserved = sign_skips(plan, [store, hall], 1200.0)
     assert "osm:node/1" not in skip_p and "osm:node/2" in skip_p
     assert reserved == {"st": (10.0, 20.0)} and not skip_b
+
+
+def _plaza(bid: str, pts: list[tuple[float, float]]) -> Building:
+    from dataclasses import replace
+
+    return replace(poly(bid, pts, cls="retail"), inferred_class="plaza", class_reason="x")
+
+
+def test_a_plaza_reports_its_covered_walk_and_unit_doors() -> None:
+    """The facade reports every canopy along a wall with the slab's heights on the
+    run's own ground and the top of the wall above it, and every door bay of the shop
+    units (docs/spikes/102)."""
+    from saearth.generate._facademesh import CANOPY_AT_M, CANOPY_THICK_M
+
+    b = _plaza("p8", [(0.0, 0.0), (150.0, 0.0), (150.0, 30.0), (0.0, 30.0)])
+    fronts = {"p8": bc.Front((0.0, -1.0), 30.0, "", "", 1)}
+    meshes, styles, _ = _textured([b], fronts)
+    st = next(s for s in meshes.standing if s.id == "p8")
+    walk = [r for r in meshes.canopies if r.face_out == 0.0]
+    assert walk and all(r.building == "p8" for r in meshes.canopies)
+    for r in walk:
+        assert (r.dx, r.dy) == pytest.approx((1.0, 0.0)) and r.ay == pytest.approx(0.0)
+        assert r.bottom == pytest.approx(r.ground + CANOPY_AT_M)
+        assert r.top == pytest.approx(r.bottom + CANOPY_THICK_M)
+        assert r.depth == pytest.approx(2.8)
+        # High enough for a board: the parapet's top, no fascia.
+        assert r.wall_top == pytest.approx(st.eave_z + styles["p8"].parapet_m)
+        assert r.posts and all(y == pytest.approx(-(2.8 - 0.35)) for _, y in r.posts)
+    assert sum(r.t1 - r.t0 for r in walk) == pytest.approx(150.0, abs=8.0)
+    assert meshes.extras.get("fascia", 0) == 0
+    # The raised section over the main door: a run of its own, proud of the wall.
+    (raised,) = [r for r in meshes.canopies if r.face_out > 0]
+    assert raised.wall_top == pytest.approx(st.eave_z + 1.2 + 1.8)
+    # A door bay every shop unit, on the front wall, facing the car park.
+    doors = [u for u in meshes.unit_doors if u.building == "p8"]
+    assert len(doors) >= 10
+    assert all(
+        u.y == pytest.approx(0.0) and (u.nx, u.ny) == pytest.approx((0.0, -1.0)) for u in doors
+    )
+    xs = sorted(u.x for u in doors)
+    gaps = list(np.diff(xs))
+    assert all(g == pytest.approx(gaps[0]) for g in gaps) and 10.0 < gaps[0] < 14.0
+    (main,) = [d for d in meshes.doors if d.building == "p8"]
+    assert any(abs(u.x - main.x) < 1e-6 for u in doors)  # the main door is one of them
+
+
+def test_a_low_plaza_wall_gets_a_sign_fascia_above_its_covered_walk() -> None:
+    """Where the wall above the canopy is too low for a readable board, the facade
+    raises a sign fascia on the wall line (not a board on the canopy's edge)."""
+    from saearth.generate._facademesh import (
+        FASCIA_BOARD_M,
+        SIGN_BAND_MIN_M,
+        SIGN_OVER_CANOPY_M,
+        SIGN_TOP_GAP_M,
+    )
+
+    b = _plaza("p7", [(0.0, 0.0), (150.0, 0.0), (150.0, 30.0), (0.0, 30.0)])
+    fronts = {"p7": bc.Front((0.0, -1.0), 30.0, "", "", 1)}
+    meshes, styles, _ = _textured([b], fronts, eave=3.4)
+    st = next(s for s in meshes.standing if s.id == "p7")
+    walk = [r for r in meshes.canopies if r.face_out == 0.0]
+    wall_top = st.eave_z + styles["p7"].parapet_m
+    for r in walk:
+        assert wall_top - r.top < SIGN_OVER_CANOPY_M + SIGN_BAND_MIN_M + SIGN_TOP_GAP_M
+        assert r.wall_top == pytest.approx(
+            r.top + SIGN_OVER_CANOPY_M + FASCIA_BOARD_M + SIGN_TOP_GAP_M
+        )
+    assert meshes.extras.get("fascia", 0) > 0
+    # The fascia stands on the wall line (y from 0 back over the roof), in collision too.
+    col = next(iter(meshes.collision.values()))
+    high = col.positions[col.positions[:, 2] > wall_top + 0.5]
+    on_line = high[(high[:, 1] > -0.01) & (high[:, 1] < 0.31)]
+    assert len(on_line) and on_line[:, 2].max() == pytest.approx(walk[0].wall_top, abs=0.6)
+
+
+# An L-shaped plaza: a wing along y = 0..30 and one along x = 0..30, its car park to
+# the west. Its centroid lies in the notch, outside the outline.
+ELL = [(0.0, 0.0), (100.0, 0.0), (100.0, 30.0), (30.0, 30.0), (30.0, 100.0), (0.0, 100.0)]
+
+
+def test_an_l_shaped_plaza_takes_its_shop_doors_on_the_car_park_front() -> None:
+    """A plaza with no street within the fronts' reach: the door finder's own rule put
+    a shop's door on the blank back wall, towards a far street (owner's play test,
+    docs/spikes/102). With the build's decided fronts the door is on the car park
+    side, at a drawn door bay of the pick's own unit; two picks do not share a bay."""
+    from saearth.generate.poi_doors import heading_of
+    from saearth.generate.restarts import POST_CLEAR_M, DoorFinder, plan_restarts
+    from saearth.generate.shop_doors import MARKER_OUT_M, entrance_spot
+    from test_restarts import pick, street
+
+    b = _plaza("pl", ELL)
+    fronts = {"pl": bc.Front((-1.0, 0.0), 4.0, "", "", 1)}
+    roads = street(200.0)  # 164 m north of the centroid
+    meshes, _, roofed = _textured([b], fronts)
+    shops = [
+        pick("clothes_shop", "n1", 10.0, 80.0, "pl"),
+        pick("barber", "n2", 11.0, 79.0, "pl"),
+    ]
+    # The finder's own rule: the wide front, a point of the notch's wall.
+    old, _ = DoorFinder(roofed, roads).find(shops[0])
+    assert old is not None and old.how == "wide" and old.door.x > 29.0
+
+    bays = [u for u in meshes.unit_doors if u.building == "pl"]
+    assert len(bays) >= 4 and all(u.x == pytest.approx(0.0) for u in bays)
+    posts = [p for r in meshes.canopies for p in r.posts]
+    finder = DoorFinder(roofed, roads, fronts, meshes.unit_doors, posts)
+    finder.claim(shops)
+    taken = []
+    for p in shops:
+        spot, why, _ = entrance_spot(finder, p)
+        assert spot is not None, why
+        d = spot.found.door
+        assert spot.found.how == "front" and d.heading_deg == heading_of(-1.0, 0.0)
+        u = finder.unit_door(p)
+        assert u is not None and u in bays
+        # The marker stands in front of the middle of its door bay, clear of the posts.
+        assert spot.marker == pytest.approx((-MARKER_OUT_M, u.y), abs=0.01)
+        assert spot.exit[0] < spot.marker[0] - 1.4
+        for q in (spot.marker, spot.exit):
+            assert min(np.hypot(px - q[0], py - q[1]) for px, py in posts) >= POST_CLEAR_M
+        taken.append(u)
+    assert taken[0] != taken[1]
+    # Each took a bay near its own point: the nearest and the next one along.
+    near = sorted(bays, key=lambda u: abs(u.y - 80.0))[:2]
+    assert set(taken) == set(near)
+    # The same pick has the same bay in a second finder that claims with the same list.
+    again = DoorFinder(roofed, roads, fronts, meshes.unit_doors, posts)
+    again.claim(shops)
+    assert [again.unit_door(p) for p in shops] == taken
+
+    # Before the walls are drawn: the point of the front wall nearest the pick, on the
+    # same wall and within half a shop unit of the bay it gets.
+    early, _ = DoorFinder(roofed, roads, fronts).find(shops[0])
+    assert early is not None and early.how == "front"
+    assert early.door.x == pytest.approx(-0.5) and abs(early.door.y - taken[0].y) <= 6.0
+    assert early.door.heading_deg == heading_of(-1.0, 0.0)
+
+    # A restart point of a pick in the plaza comes out on the car park side too.
+    clinic = pick("hospital", "n3", 15.0, 20.0, "pl")
+    plan = plan_restarts([clinic], roofed, roads, lambda x, y: 0.0, (0.0, 0.0, 0.0), finder=finder)
+    (site,) = plan.hospitals
+    assert site.how == "front" and site.x < 0.0 and 0.0 < site.y < 100.0
+
+
+def test_decided_fronts_leave_a_street_front_door_where_it_was() -> None:
+    """A building whose decided front is its nearest street's keeps the door, the
+    heading and the room the finder's own rule gives it."""
+    from saearth.generate.restarts import DoorFinder
+    from test_restarts import make, pick, street
+
+    b = make("h1", -10.0, 20.0, 20.0, 12.0)
+    roads = street()
+    plain = DoorFinder([b], roads)
+    same = DoorFinder([b], roads, dict(plain.fronts))
+    p = pick("hospital", "n1", 0.0, 26.0, "h1")
+    assert not same.off_street
+    assert same.find(p)[0] == plain.find(p)[0]

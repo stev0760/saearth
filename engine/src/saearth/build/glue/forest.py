@@ -181,13 +181,12 @@ def plan(  # type: ignore[no-untyped-def]
             mapped,
             keep.road_distance,
             min_tile_trees=LAND_COVER_TILE_MIN,
-            collide_reach_m=LAND_COVER_COLLIDE_M,
+            collide_reach_m=None,
         )
         thin_note = (
             f"; land-cover woods: {st['unmapped_trees']} trees, {st['dropped_trees']} left out "
             f"in {st['dropped_tiles']} tiles with no mapped wood and under "
-            f"{LAND_COVER_TILE_MIN} of them, {st['collision_off']} without trunk collision "
-            f"(over {LAND_COVER_COLLIDE_M:g} m from a road or walk)"
+            f"{LAND_COVER_TILE_MIN} of them; trunk collision as the mapped woods"
         )
     if edge_plan is not None and style.edge is not None and len(stands):
         from saearth.generate import thicket as gthicket
@@ -216,10 +215,6 @@ LAND_COVER_TILE_MIN = 150
 """Own choice: a 250 m tile with no mapped wood takes land-cover trees only if there are
 at least this many (about half a hectare at 6 m): fewer would cost a forest model and a
 stand-in for a few trees (docs/spikes/59)."""
-LAND_COVER_COLLIDE_M = 30.0
-"""Own choice: land-cover trees collide only within this of a road or walk, where a car
-or a walker meets them; deep in an unmapped wood the trunks are drawn only (mapped
-woods keep the preset's rule)."""
 LAND_COVER_MIN_M2 = 300.0
 """Smallest unmapped wood the land cover adds: three 10 m cells. A lone cell is most
 often one garden tree or a mixed pixel at a field edge."""

@@ -1631,6 +1631,12 @@ To do:
   into those woods, so the rule is wrong: give every land-cover tree trunk collision,
   measure what that costs in collision size and frame rate, and report it. The edge
   thicket is not the cause as far as read; confirm when fixing.
+  Done in code 2026-12-12 (owner again, spike 102: these woods are the ones driven
+  through, "it feels like cheating"): the 30 m rule is gone, land-cover trees collide
+  as the mapped woods do. Read from a build before the change: 21,467 trees on the Lock
+  Haven test map lacked a trunk box (about 0.6 MB more collision), about 153,000 on the
+  rural test map. Still to do: a build, the frame-rate benchmark before and after on
+  both, and a ride through reports 141, 143 and 195 to 197.
 - Mission points inside buildings break missions (owner, York, first mission of the
   story): a delivery to a stadium put the person to deliver to inside the stadium's
   solid building block, so the mission cannot be finished. Rule for every generated

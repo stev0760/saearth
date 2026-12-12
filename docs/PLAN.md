@@ -199,6 +199,33 @@ folded section "Gangs and their districts" under a map's Build panel in the Libr
 shut by default. Whether it needs to be easier to find is his call. 7 parked
 ("Parked", Gameplay).
 
+## Next work session: speed, a major version and a Rust rewrite (owner, 2026-12-12)
+
+The owner's word: "Iterating especially with larger maps is becoming tiresome. We need
+to drastically speed up map generation. So, I'm proposing a major version bump and
+rust-rewrite starting next work session." Not for the session of 2026-12-12; it starts
+the next one. Nothing below is decided beyond that sentence.
+
+What is known today: a full build of the Lock Haven test map takes about 17 to 20
+minutes, the Cork test map about two hours (`long builds` notes in STATUS.md); every
+in-game check of a generation change costs one such build per test map, and stored
+stages only help when the world stage is untouched.
+
+To settle with the owner at the start of that session, before any code:
+
+- What "rewrite" covers: the whole engine, or the generation stages and writers behind
+  the same registry of engine functions (`saearth.api`), with the three front doors, the
+  recipes, the override log and the app unchanged for the user.
+- What the major version promises a user: same recipes and edits giving the same kind
+  of map, or a clean break; whether builds of the old and new engine must match while
+  both exist (rule 8, determinism, and how the golden recipes are checked).
+- Where the time goes today: measure a full build per stage on a small and a large test
+  map first, so the order of work follows the numbers (the plan has none yet).
+- The target: how fast a large map must build to stop being tiresome.
+- What stays as it is: MIT core with no GPL dependencies, no game assets, the ASI
+  plugin, the Tauri app (already has a Rust shell), Python 3.12 where it remains.
+- How the batch in work (spike 102) and later fixes land while two engines exist.
+
 ## Toward an alpha to show (owner, night of 2026-11-28)
 
 The owner wants an alpha he can show. What he named for it: fast downloads (Overture),

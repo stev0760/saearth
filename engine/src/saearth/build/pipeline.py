@@ -537,6 +537,7 @@ def _world(
     water = None
     water_bodies = None
     water_carve = None
+    water_sites = None
     water_note = "no water"
     if opts.water:
         # Order: roads graded first (above), then the beds are carved into that grid and
@@ -555,7 +556,22 @@ def _world(
         levels = gwater.estimate_levels(bodies, original, SPACING, origin_xy)
         if graded is None:
             graded = grade_terrain(real, SPACING, origin_xy, RoadGraph((), ()))
-        carve = gwater.carve_water(graded, road_graph or RoadGraph((), ()), levels)
+        # The mapped slipways and piers (the parking fetch's features).
+        try:
+            water_sites = (
+                sites
+                if sites is not None
+                else mapextras.fetch_vehicle_sites(frame, extent, library)
+            )
+        except Exception as exc:  # the sites data is not downloaded: no slipways, no piers
+            log.note(f"slipways and piers: no site data ({type(exc).__name__})")
+        # Slipways run into the water (docs/spikes/102): graded down, not protected.
+        carve = gwater.carve_water(
+            graded,
+            road_graph or RoadGraph((), ()),
+            levels,
+            slipways=mapextras.slipway_ids(water_sites),
+        )
         water_carve = carve
         water = gwater.cover_water(carve)
         graded = water.grade
@@ -565,20 +581,12 @@ def _world(
             f"({', '.join(f'{r.level_m:.1f}' for r in levels.regions[:6])}...), "
             f"{len(water.rects)} quads (stock limit 301), {water.unique_corners} corners "
             f"(1021), {water.block_entries} block entries (701), dropped "
-            f"{len(water.dropped_regions)} small pieces"
+            f"{len(water.dropped_regions)} small pieces; {mapextras.slipway_note(carve)}"
         )
     # Piers over the water (docs/spikes/81): their decks, and the buildings on them.
     pier_plan = None
     if water_carve is not None:
-        try:
-            pier_sites = (
-                sites
-                if sites is not None
-                else mapextras.fetch_vehicle_sites(frame, extent, library)
-            )
-        except Exception as exc:  # the sites data is not downloaded: no piers
-            pier_sites = None
-            log.note(f"piers: no site data ({type(exc).__name__})")
+        pier_sites = water_sites
         if pier_sites is not None:
             pier_plan = gpiers.plan_piers(
                 pier_sites.areas_of("pier"), pier_sites.lines_of("pier"), water_carve.levels
@@ -1473,6 +1481,12 @@ def _world(
             + forecourt_obstacles(),
             right_hand=opts.right_hand,
             decks=pier_plan.rects if pier_plan is not None else (),
+            # Boats stand on built water only: the drawn planes over the final ground.
+            depth=(
+                gwater.BuiltWater(water.rects, real, SPACING, core_origin).depth
+                if water is not None
+                else None
+            ),
         )
     progress.stage("kit")
     kit_plan = kit_space = None

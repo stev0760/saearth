@@ -142,6 +142,30 @@ def fetch_vehicle_sites(frame, extent, library):
     return gpark.build_vehicle_sites(raw, frame, extent)
 
 
+def slipway_ids(sites) -> frozenset[str]:
+    """Feature IDs of the mapped slipways (``leisure=slipway`` lines and areas), which
+    the water carve matches to road edges."""
+    if sites is None:
+        return frozenset()
+    return frozenset(
+        [ln.id for ln in sites.lines_of("slipway")] + [a.id for a in sites.areas_of("slipway")]
+    )
+
+
+def slipway_note(carve) -> str:
+    ramps = "; ".join(
+        f"{r.edge_id} lowered {r.lowered_m:.2f} m, {r.grade:.0%} above the water, "
+        f"{r.wet_m:.1f} m under it, end {r.under_m:.2f} m deep"
+        for r in carve.slipways
+    )
+    left = "; ".join(carve.slipway_notes)
+    return (
+        f"slipways graded into the water: {len(carve.slipways)}"
+        + (f" ({ramps})" if ramps else "")
+        + (f"; {left}" if left else "")
+    )
+
+
 def airfield_note(grade: gair.AirfieldGrade, meshes) -> str:
     steps = ", ".join(f"{a}->{b} {d:.2f} m" for a, b, d in grade.joints[:8])
     runways = [s for s in grade.strips if s.kind == "runway"]
@@ -216,11 +240,13 @@ def build_parking(
     extra_obstacles=(),
     right_hand=True,
     decks=(),
+    depth=None,
 ):
     """The parked-vehicle plan, with vehicle ids and sizes read from the install.
     ``extra_obstacles`` are more (x, y, radius) circles to keep clear (railway beds);
     ``right_hand``: the driving side, for cars parked at the kerb; ``decks``: the pier
-    decks that are drawn, which moored boats lie beside."""
+    decks that are drawn, which moored boats lie beside; ``depth``: the built water's
+    depth at points (``water.BuiltWater.depth``), which boats need under the hull."""
     ids = read_vehicle_ids(Path(install) / "data" / "vehicles.ide")
     problems = check_vehicle_table(ids)
     names = {m.name for ms in VEHICLE_KINDS.values() for m in ms if m.model_id >= 0}
@@ -242,6 +268,7 @@ def build_parking(
         sizes=sizes,
         rules=gpark.ParkingRules(right_hand=right_hand),
         decks=decks,
+        depth=depth,
     )
     note = (
         f"parked: {len(plan.generators)} generators, by rule {dict(plan.after)}, before "

@@ -54,6 +54,7 @@ from typing import Any
 import numpy as np
 
 from saearth.generate import analysis
+from saearth.generate.boatwater import BOAT_MIN_DEPTH_M, floats
 from saearth.generate.buildings import roof_only
 from saearth.generate.pickup_items import PickupItems, weighted_choice
 from saearth.generate.pickup_rules import KindDef
@@ -66,6 +67,7 @@ from saearth.generate.pickup_selection import (
 )
 from saearth.generate.pickup_sites import _Buildings, _Segments
 from saearth.generate.poi_doors import heading_of
+from saearth.generate.vehicles import DEFAULT_SIZES
 from saearth.model.buildings import Building
 from saearth.model.roadgraph import RoadGraph
 from saearth.scm.pickups import (
@@ -142,8 +144,14 @@ VEHICLE_LIFT_M = 0.5
 """As the parked vehicles (``saearth.generate.parking.GROUND_LIFT_M``)."""
 VEHICLE_SPACE_M = {"vehicle_land": 4.0, "vehicle_air": 8.0}
 VEHICLE_MAX_UNEVEN_M = 1.0
-BOAT_SEARCH_M = 30.0
-BOAT_MIN_DEPTH_M = 1.0
+BOAT_SEARCH_M = 60.0
+"""Own choice: a hidden boat (or hovercraft) is put on the nearest built water that
+floats it (``boatwater.floats``: ``BOAT_MIN_DEPTH_M`` under the whole hull, with
+turning room) within this of its shore site. The carve's bank slopes put such water
+about 25 m off the bank of a lake or river."""
+BOAT_HULL = DEFAULT_SIZES["marina"]
+"""The hull tested for every hidden boat: the generous size of a marina boat (the
+items file gives no sizes, and the largest stock boats are about this long)."""
 PLACE_STAND_M = 10.0
 
 
@@ -356,6 +364,16 @@ class _World:
     def wet(self, x: float, y: float) -> bool:
         lv = float(self.w.water(x, y))
         return math.isfinite(lv) and lv > float(self.w.ground(x, y)) + 0.05
+
+    def depth(self, x: Any, y: Any) -> Any:
+        """Built water depth at points (arrays): the level less the ground, ``-inf``
+        where the build draws no water (``boatwater.DepthFn``)."""
+        out = np.full(len(x), -np.inf)
+        for i, (px, py) in enumerate(zip(x, y, strict=True)):
+            lv = float(self.w.water(float(px), float(py)))
+            if math.isfinite(lv):
+                out[i] = lv - float(self.w.ground(float(px), float(py)))
+        return out
 
     def wall(self, x: float, y: float) -> tuple[float, float, float, float, float] | None:
         """(x, y, outward nx, ny, room along the edge) of the nearest built wall within
@@ -695,19 +713,33 @@ def _vehicle(
     if not ww.in_map(x, y):
         return None, "outside the map's solid core"
     if kind == "vehicle_boat":
+        # Boats and the hovercraft alike: on built water that floats the whole hull,
+        # the nearest such point to the site (rings of 5 m, eight bearings each).
         best = None
         for r in np.arange(0.0, BOAT_SEARCH_M + 0.1, 5.0):
             for a in range(0, 360, 45):
                 px, py = x + r * math.cos(math.radians(a)), y + r * math.sin(math.radians(a))
-                lv = float(ww.w.water(px, py))
-                deep = math.isfinite(lv) and lv - float(ww.w.ground(px, py)) >= BOAT_MIN_DEPTH_M
-                if deep and ww.road_clear(px, py) >= 3.0 and ww.in_map(px, py):
-                    best = (px, py, lv, heading_of(px - x, py - y) if r > 0 else heading)
+                if not ww.in_map(px, py) or ww.road_clear(px, py) < 3.0:
+                    continue
+                h = heading_of(px - x, py - y) if r > 0 else heading
+                # Game headings run from north; the hull test takes them from +X.
+                if floats(
+                    ww.depth,
+                    np.array([px]),
+                    np.array([py]),
+                    np.array([h + 90.0]),
+                    np.array([BOAT_HULL.half_length]),
+                    np.array([BOAT_HULL.half_width]),
+                )[0]:
+                    best = (px, py, float(ww.w.water(px, py)), h)
                     break
             if best is not None:
                 break
         if best is None:
-            return None, f"no built water at least 1 m deep within {BOAT_SEARCH_M:g} m"
+            return None, (
+                f"no built water at least {BOAT_MIN_DEPTH_M:g} m deep under the whole "
+                f"hull with turning room within {BOAT_SEARCH_M:g} m"
+            )
         px, py, lv, h = best
         return VehiclePlacement(
             pick.id, kind, item.name, item.model_id, round(px, 2), round(py, 2), round(lv, 2), h

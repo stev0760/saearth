@@ -158,3 +158,153 @@ def test_a_map_without_water_is_left_as_graded() -> None:
     assert np.array_equal(np.asarray(carve.grade.heights), np.asarray(graded.heights))
     assert not carve.bed.any()
     assert (carve.node_region == -1).all()
+
+
+# --- slipways (docs/spikes/102) ----------------------------------------------------
+
+SLIP = "osm:way/900"
+
+
+def slipway_roads(*, tail: bool = False, end_y: float = 31.0) -> RoadGraph:
+    """A lane along the north bank and a slipway road from it down to the water's edge
+    (the river's bank is at y = 30). With ``tail`` another road leaves the slipway's
+    water end, so that end is a junction, not a dead end."""
+    from saearth.model.roadgraph import RoadNode
+    from test_water_scene import edge
+
+    n = {"w": (-300.0, 90.0), "top": (-250.0, 90.0), "e": (-200.0, 90.0), "foot": (-250.0, end_y)}
+    es = [
+        edge("lane_w", "w", "top", [n["w"], n["top"]]),
+        edge("lane_e", "top", "e", [n["top"], n["e"]]),
+        edge(
+            "slip#0",
+            "top",
+            "foot",
+            [n["top"], n["foot"]],
+            highway="service",
+            width_m=4.0,
+            source_id=SLIP,
+        ),
+    ]
+    if tail:
+        n["far"] = (-150.0, end_y)
+        es.append(edge("shore", "foot", "far", [n["foot"], n["far"]], highway="service"))
+    return RoadGraph(tuple(RoadNode(k, x, y) for k, (x, y) in n.items()), tuple(es))
+
+
+def slip_setup(graph: RoadGraph, slipways: tuple[str, ...] = (SLIP,)):  # type: ignore[no-untyped-def]
+    h = terrain()
+    build = build_water_bodies(river_raw(), FRAME, EXTENT)
+    levels = estimate_levels(build, h, SPACING, ORIGIN)
+    graded = grade_terrain(h, SPACING, ORIGIN, graph)
+    return graded, carve_water(graded, graph, levels, slipways=slipways)
+
+
+def test_a_slipway_ends_under_the_surface() -> None:
+    from saearth.generate._roadgrade import GridSpec, sample_triangles
+    from saearth.generate.water import (
+        SLIPWAY_DIP_M,
+        SLIPWAY_GRADE,
+        BuiltWater,
+        check_cover,
+        cover_water,
+    )
+
+    graded, carve = slip_setup(slipway_roads())
+    (ramp,) = carve.slipways
+    assert ramp.edge_id == "slip#0" and ramp.at_end and not carve.slipway_notes
+    old, new = graded.profiles["slip#0"], carve.grade.profiles["slip#0"]
+    # The road was a dry pad above the water; now its end is under the surface.
+    assert old.z[-1] > LEVEL
+    assert new.z[-1] == pytest.approx(LEVEL - SLIPWAY_DIP_M, abs=1e-6)
+    assert ramp.end_z == new.z[-1] and ramp.under_m == pytest.approx(SLIPWAY_DIP_M)
+    assert carve.grade.node_heights["foot"] == pytest.approx(new.z[-1])
+    # Drivable all the way: never steeper than the limit, never climbing, and the land
+    # end still meets the lane where it did.
+    slope = np.diff(new.z) / np.diff(new.s)
+    assert slope.min() >= -SLIPWAY_GRADE - 1e-9 and slope.max() <= 1e-9
+    assert new.z[0] == old.z[0]
+    assert carve.grade.node_heights["top"] == graded.node_heights["top"]
+    assert (new.z <= old.z + 1e-12).all()
+    # The ground lies under the ramp, and it is a ramp into water, not a road in water.
+    heights = np.asarray(carve.grade.heights, dtype=np.float64)
+    spec = GridSpec(SPACING, *ORIGIN, *heights.shape)
+    under = sample_triangles(heights, spec, new.xy[:, 0], new.xy[:, 1])
+    assert (under <= new.z + 1e-6).all()
+    assert under[-1] < LEVEL
+    assert "slip#0" not in carve.roads_in_water
+    # Water is drawn over the ramp's end, and the cover is still sound.
+    cover = cover_water(carve)
+    built = BuiltWater(cover.rects, cover.grade.heights, SPACING, ORIGIN)
+    ex, ey = new.xy[-1:, 0], new.xy[-1:, 1]
+    assert built.level(ex, ey)[0] == pytest.approx(LEVEL)
+    assert built.depth(ex, ey)[0] >= SLIPWAY_DIP_M - 1e-3
+    check = check_cover(carve, cover)
+    assert check.flooded_dry_m2 == 0.0 and check.missed_water_m2 == 0.0
+    # The bed goes on down beyond the end: a boat floats off the ramp.
+    assert carve.depth[node(-250.0, 12.5)] > SLIPWAY_DIP_M
+
+
+def test_roads_that_are_not_slipways_are_unchanged() -> None:
+    graph = slipway_roads()
+    graded, plain = slip_setup(graph, ())
+    assert not plain.slipways
+    # Without the slipway rule the road keeps its profile and its pad.
+    assert np.array_equal(plain.grade.profiles["slip#0"].z, graded.profiles["slip#0"].z)
+    _graded, carve = slip_setup(graph)
+    for eid in ("lane_w", "lane_e"):
+        assert np.array_equal(carve.grade.profiles[eid].z, graded.profiles[eid].z)
+    # Only ground round the ramp moved; the causeway scene's rule still holds.
+    moved = np.asarray(carve.grade.heights) != np.asarray(plain.grade.heights)
+    rows, cols = np.nonzero(moved)
+    assert rows.size > 0
+    assert (np.abs(AXIS[cols] + 250.0) <= 25.0).all() and (AXIS[rows] >= 0.0).all()
+    _h, causeway_graded, causeway = setup(roads())
+    r, c = node(-200.0, 0.0)
+    assert causeway.grade.heights[r, c] == causeway_graded.heights[r, c]
+    assert causeway.roads_in_water == ("causeway",)
+
+
+def test_a_slipway_that_joins_a_road_at_the_water_is_left_alone() -> None:
+    graded, carve = slip_setup(slipway_roads(tail=True))
+    assert not carve.slipways
+    assert carve.slipway_notes == (
+        "slipway slip#0: its water end joins another road, left as a road",
+    )
+    assert np.array_equal(carve.grade.profiles["slip#0"].z, graded.profiles["slip#0"].z)
+
+
+def test_a_slipway_away_from_the_water_is_left_alone() -> None:
+    graded, carve = slip_setup(slipway_roads(end_y=60.0))
+    assert not carve.slipways
+    assert carve.slipway_notes == (
+        "slipway slip#0: does not reach the mapped water, left as a road",
+    )
+    assert np.array_equal(
+        np.asarray(carve.grade.heights),
+        np.asarray(slip_setup(slipway_roads(end_y=60.0), ())[1].grade.heights),
+    )
+    del graded
+
+
+def test_a_slipway_too_short_for_the_grade_limit_keeps_the_limit() -> None:
+    from saearth.generate.water import SLIPWAY_GRADE
+
+    # A terrace 9 m over the river from y = 40: the 59 m ramp would need more than 15 %.
+    h = terrain()
+    _, gy = np.meshgrid(AXIS, AXIS)
+    h = np.where(gy >= 40.0, h + 9.0, h).astype(np.float32)
+    graph = slipway_roads()
+    build = build_water_bodies(river_raw(), FRAME, EXTENT)
+    levels = estimate_levels(build, terrain(), SPACING, ORIGIN)
+    graded = grade_terrain(h, SPACING, ORIGIN, graph)
+    carve = carve_water(graded, graph, levels, slipways=(SLIP,))
+    old, new = graded.profiles["slip#0"], carve.grade.profiles["slip#0"]
+    assert (old.z[0] - LEVEL) / old.length > SLIPWAY_GRADE
+    slope = np.diff(new.z) / np.diff(new.s)
+    assert slope.min() >= -SLIPWAY_GRADE - 1e-9
+    assert new.z[0] == old.z[0] and new.z[-1] < old.z[-1]
+    (ramp,) = carve.slipways
+    assert ramp.under_m < 0.0  # it ends dry, and the build says so
+    (note,) = carve.slipway_notes
+    assert note.startswith("slipway slip#0: too short to reach the water at 15%")

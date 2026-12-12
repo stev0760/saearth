@@ -39,7 +39,11 @@ Rules (each switchable in ``ParkingRules`` and recorded in ``VehicleGenerator.ru
 - ``helipad``: a helicopter on a ground-level ``aeroway=helipad``.
 - ``boats``: on the water beside slipways (one), piers (one per ``PIER_M_PER_BOAT``,
   up to ``PIER_MAX``), marinas and boatyards (up to ``MARINA_MAX``); every corner of the
-  hull ``BOAT_INSET_M`` inside the water.
+  hull ``BOAT_INSET_M`` inside the mapped water, and on built water only: at least
+  ``boatwater.BOAT_MIN_DEPTH_M`` deep under the whole hull, with turning room
+  (``boatwater.floats`` on the build's depth, ``decide_parking(depth=...)``). The boat
+  takes the nearest such spot to its feature; a feature with none within its reach
+  gets no boat and is named in the plan's notes.
 - ``farm``: a tractor and a pickup in each ``landuse=farmyard``, near its buildings.
 - ``police``, ``fire``, ``ambulance``: their vehicles beside police stations, fire
   stations, ambulance stations and hospitals with an emergency department, facing the
@@ -87,6 +91,7 @@ from saearth.generate._propfeatures import (
     points_inside,
 )
 from saearth.generate._propspace import BuildingIndex, Occupancy, SegmentIndex, WaterMask
+from saearth.generate.boatwater import BOAT_MIN_DEPTH_M, DepthFn, floats
 from saearth.generate.vehicles import SizedVehicle, VehicleSize, sized_kinds
 from saearth.generate.water import WaterBuild
 from saearth.model.buildings import Building
@@ -786,6 +791,9 @@ class _Ctx:
     kinds: Mapping[str, tuple[SizedVehicle, ...]] = field(default_factory=dict)
     decks: F64 | None = None
     """Pier decks as (n, 4) rows x0, y0, x1, y1; None where the map has none."""
+    depth: DepthFn | None = None
+    """The built water's depth at points (``boatwater``); None when the caller has
+    only the mapped outlines (boats are then tested against those alone)."""
 
     @property
     def random_car(self) -> SizedVehicle:
@@ -861,6 +869,7 @@ _CODES = {
     6: "dry",
     7: "outside area",
     8: "taxiway",
+    9: "shallow",
 }
 
 
@@ -909,6 +918,9 @@ def _check(
         xi, yi = _corners(x, y, heading, hl + BOAT_INSET_M, hw + BOAT_INSET_M)
         wet = ctx.wet.wet(xi.ravel(), yi.ravel()).reshape(n, 5).all(axis=1)
         code[(code == 0) & ~wet] = 6
+        if ctx.depth is not None:
+            # Built water under the whole hull, deep enough, with turning room.
+            code[(code == 0) & ~floats(ctx.depth, x, y, heading, hl, hw)] = 9
     else:
         wet = ctx.water.wet(fx, fy).reshape(n, 5).any(axis=1)
         code[(code == 0) & wet] = 5
@@ -1349,6 +1361,8 @@ def _choose_spots(
     if water:
         free &= ctx.wet.wet(x, y)
         free &= ~_on_deck(ctx, x, y, DECK_CLEAR_M + smallest)
+        if ctx.depth is not None:
+            free &= np.asarray(ctx.depth(x, y)) >= BOAT_MIN_DEPTH_M
     else:
         free &= ~ctx.buildings.blocked(x, y, BUILDING_MARGIN_M + smallest)
         free &= ~ctx.water.wet(x, y)
@@ -1599,8 +1613,9 @@ def _helipads(sites: VehicleSites, air: AirfieldSurface, ctx: _Ctx) -> list[_Can
     return out
 
 
-def _boats(sites: VehicleSites, ctx: _Ctx) -> list[_Cand]:
+def _boats(sites: VehicleSites, ctx: _Ctx, notes: list[str]) -> list[_Cand]:
     out: list[_Cand] = []
+    left_out: list[str] = []
     if ctx.wet.mask is None:
         if sites.lines_of("pier", "slipway") or sites.areas_of("marina", "slipway", "pier"):
             ctx.count("boats:no water data")
@@ -1642,7 +1657,7 @@ def _boats(sites: VehicleSites, ctx: _Ctx) -> list[_Cand]:
             i = int(np.argmin(np.hypot(anchor[:, 0] - x, anchor[:, 1] - y)))
             return _deg(x - float(anchor[i, 0]), y - float(anchor[i, 1]))
 
-        out += _choose_spots(
+        got = _choose_spots(
             ctx,
             "boats",
             fid,
@@ -1655,6 +1670,15 @@ def _boats(sites: VehicleSites, ctx: _Ctx) -> list[_Cand]:
             tier=0,
             flags=FLAGS_SPECIAL,
             water=True,
+        )
+        out += got
+        if not got and ctx.depth is not None:
+            left_out.append(f"{fid} ({kind}, within {reach:g} m)")
+    if left_out:
+        notes.append(
+            f"no boat at {len(left_out)} mapped place(s): no built water at least "
+            f"{BOAT_MIN_DEPTH_M:g} m deep under the whole hull with turning room in reach: "
+            + ", ".join(left_out)
         )
     return out
 
@@ -1881,6 +1905,7 @@ def decide_parking(
     budget: ParkingBudget = ParkingBudget(),
     sizes: Mapping[str, VehicleSize] | None = None,
     decks: Sequence[Any] = (),
+    depth: DepthFn | None = None,
 ) -> ParkingPlan:
     """Generators for the map (see the module docstring for the method).
 
@@ -1893,12 +1918,16 @@ def decide_parking(
     name (``vehicles.read_vehicle_sizes`` on the install); a model without one takes
     its kind's ``vehicles.DEFAULT_SIZES`` entry. ``decks`` are the pier decks that are
     drawn (``piers.PierRect``: ``x0``, ``y0``, ``x1``, ``y1``): a boat is moored beside
-    them, its hull ``DECK_CLEAR_M`` clear.
+    them, its hull ``DECK_CLEAR_M`` clear. ``depth`` is the built water's depth at
+    points (``water.BuiltWater.depth`` on the final ground): with it a boat stands only
+    where ``boatwater.floats`` holds; without it (no built water to ask) boats are
+    tested against the mapped outlines alone.
     """
     graph = graph if graph is not None else RoadGraph((), ())
     air = airfield_surface(sites)
     ctx = _space(graph, buildings, water, air, extent)
     ctx.kinds = sized_kinds(sizes)
+    ctx.depth = depth
     if decks:
         ctx.decks = np.array(
             [(float(r.x0), float(r.y0), float(r.x1), float(r.y1)) for r in decks],
@@ -1919,7 +1948,7 @@ def decide_parking(
     if rules.helipads:
         cands += _helipads(sites, air, ctx)
     if rules.boats:
-        cands += _boats(sites, ctx)
+        cands += _boats(sites, ctx, notes)
     if rules.farms:
         farmyards = [(a.id, a.rings) for a in sites.areas_of("farmyard")]
         cands += _yards(farmyards, ctx, "farm", "farm", lambda a: FARM_COUNT, 0)

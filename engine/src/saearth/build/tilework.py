@@ -20,8 +20,11 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import multiprocessing
+import multiprocessing.connection
 import os
 import pickle
+import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
@@ -380,8 +383,24 @@ _CONTEXT: TileContext | None = None
 
 def _start_worker(context_file: str) -> None:
     global _CONTEXT
+    _end_with_parent()
     with Path(context_file).open("rb") as handle:
         _CONTEXT = pickle.load(handle)
+
+
+def _end_with_parent() -> None:
+    """End this worker when the build's process ends (killed, or its app closed): a
+    worker waits for work from it and would otherwise wait for ever."""
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+    sentinel = parent.sentinel
+
+    def watch() -> None:
+        multiprocessing.connection.wait([sentinel])
+        os._exit(1)
+
+    threading.Thread(target=watch, name="saearth-build-parent", daemon=True).start()
 
 
 def _tile_in_worker(

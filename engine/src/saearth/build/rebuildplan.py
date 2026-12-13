@@ -67,17 +67,17 @@ CUT_MODE = {"world": "scripts", "streets": "placements", "terrain": "buildings"}
 """The rebuild mode when a build carries on after each stored cut; "full" without one."""
 MODE_WORDS = {
     "scripts": (
-        "the ground, roads, buildings and everything placed on the map",
+        "ground, roads, buildings and everything placed on the map",
         "only the shops, safe houses, pickups, the game script, the teleport places and the "
         "findings are made again",
     ),
     "placements": (
-        "the ground, water, roads, buildings and streets",
+        "ground, water, roads, buildings and streets",
         "the trees, street furniture, parked cars, ground looks, terrain tiles, models, "
         "placement files, traffic paths and everything after them are made again",
     ),
     "buildings": (
-        "the ground, water and roads",
+        "ground, water and roads",
         "the buildings and everything after them (streets, trees, street furniture, terrain "
         "tiles, models, placement files, traffic paths, shops and the script) are made again",
     ),

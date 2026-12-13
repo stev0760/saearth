@@ -207,13 +207,14 @@ def check_build(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     the user can set (set_build_switches), the space a build and an install need, and
     what the last build needs in the game copy (requires, requires_note: the runtime
     plugin, up to date, when the map has more objects than the game's stock pools hold;
-    install refuses without it). rebuild: how much the next build redoes, "scripts"
-    (the stored world of the last build is used: seconds), "placements" (the ground,
-    roads, buildings and streets are kept), "buildings" (the ground and roads are kept)
-    or "full", redo_from (the first stage made again), why (plain sentences), changed (what changed since the last build, in words; null when the last
-    build did not record it), the seconds to expect, and saves: whether the saved games
-    of the last build will load in the next one (carry_over "yes", "no" or "maybe", with
-    a summary sentence)."""
+    install refuses without it). rebuild: how much the next build redoes, "scripts" (the
+    stored world of the last build is used: seconds), "placements" (the ground, roads,
+    buildings and streets are kept), "buildings" (the ground and roads are kept) or
+    "full", redo_from (the first stage made again), why (plain sentences), changed (what
+    changed since the last build, in words; null when the last build did not record it),
+    the seconds to expect, and saves: whether the saved games of the last build will
+    load in the next one (carry_over "yes", "no" or "maybe", with a summary
+    sentence)."""
     entry = ctx.library.open_map(map_id)
     out = _plain_size(runner.check(ctx.library, entry, _game(ctx)))
     requires = runner.status(entry).get("requires") or {}
@@ -432,9 +433,10 @@ def build_map(ctx: EngineContext, map_id: str, full: bool = False) -> dict[str, 
     or garages the ground and roads are kept, after an edit of props or street furniture
     the buildings and streets too (check_build says which before it starts; full: build
     everything again). Never downloads and never touches the game copy. Returns the
-    size, the output hash, rebuilt ("scripts", "placements", "buildings" or "full",
-    with rebuilt_note in words) and how many places need a look (list_findings). Refuses while the same map is being built by
-    another engine process on this computer (a lock file in the map's folder)."""
+    size, the output hash, rebuilt ("scripts", "placements", "buildings" or "full", with
+    rebuilt_note in words) and how many places need a look (list_findings). Refuses
+    while the same map is being built by another engine process on this computer (a lock
+    file in the map's folder)."""
     entry = ctx.library.open_map(map_id)
     lock = FileLock(entry.path / LOCK_FILE)
     if not lock.acquire():

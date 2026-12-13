@@ -321,8 +321,9 @@ def set_house_garage(
     garage or outbuilding, else a garage built onto or beside a detached house, else
     no garage), "mapped" (only a mapped garage or outbuilding), "built" (a garage
     built onto or beside the house), "pad" (the open pad) or "none". Kept in the map's
-    recipe; it takes effect at the next build, which builds the whole map again (a
-    garage changes a building) and starts from a new game."""
+    recipe; it takes effect at the next build, which makes the buildings and everything
+    after them again (a garage changes a building; the ground and roads are kept) and
+    starts from a new game."""
     entry = ctx.library.open_map(map_id)
     pick = _resolve(entry, house)
     if kind and kind not in CHOICE_WORDS:
@@ -441,10 +442,11 @@ def add_safe_house(ctx: EngineContext, map_id: str, x: float, y: float) -> dict[
     """Make a building of the map a safe house of your own: x, y (map metres, x east,
     y north from the centre) is a point on the building or within 15 m of it, such as a
     click on it in the world map. Recorded in the map's override log, so it survives
-    making the map again; the next build gives it a door, a price, a room and, where
-    the lot allows, a garage (it builds the whole map again and starts from a new
-    game). It can be chosen as the starter at once (set_starter_house) and removed
-    with remove_safe_house. Returns the new house's pick_id and the building."""
+    making the map again; the next build gives it a door, a price, a room and, where the
+    lot allows, a garage (it makes the buildings and everything after them again and
+    starts from a new game). It can be chosen as the starter at once (set_starter_house)
+    and removed with remove_safe_house. Returns the new house's pick_id and the
+    building."""
     entry = ctx.library.open_map(map_id)
     current = _picks(entry)
     if current is None:

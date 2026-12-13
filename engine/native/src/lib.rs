@@ -5,6 +5,9 @@
 #![forbid(unsafe_code)]
 
 pub mod dxt;
+pub mod water;
 
 #[cfg(feature = "python")]
 mod python;
+#[cfg(feature = "python")]
+mod python_water;

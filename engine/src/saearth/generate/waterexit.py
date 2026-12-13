@@ -418,20 +418,51 @@ def trap_report(
     level = field_.level
     rows, cols = level.shape
     if rows == 0:
-        empty = np.zeros((0, 0))
-        no = empty.astype(bool)
-        return TrapReport(0, 0.0, 0.0, 0, 0.0, 0, 0, 0, (), empty, no, no)
-    m = field_.m
-    wet = np.isfinite(level)
-    # The ground only where it matters: the water and one cell round it.
+        return _empty_report()
+    rr_, cc_ = _near_cells(field_)
+    g = np.full((rows, cols), np.inf)
+    slope = np.full((rows, cols), 90.0)
+    g[rr_, cc_], slope[rr_, cc_] = _ground_at(field_, ground, rr_, cc_)
+    # No walls: every top is -inf (``_wall_tops``), passed as None.
+    tops = None if walls is None or len(walls) == 0 else _wall_tops(field_, walls)
+    return _trap_core(
+        field_,
+        g,
+        slope,
+        tops,
+        climb_m=climb_m,
+        walk_deg=walk_deg,
+        reach_m=reach_m,
+        wade_m=wade_m,
+        edge=edge,
+    )
+
+
+def _empty_report() -> TrapReport:
+    empty = np.zeros((0, 0))
+    no = empty.astype(bool)
+    return TrapReport(0, 0.0, 0.0, 0, 0.0, 0, 0, 0, (), empty, no, no)
+
+
+def _near_cells(field_: WaterField) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
+    """The cells the ground is sampled at: the water and one cell round it (row-major)."""
+    wet = np.isfinite(field_.level)
     near = wet.copy()
     for dr, dc in _STEPS:
         near |= _shift(wet, dr, dc, False)
-    rr_, cc_ = np.nonzero(near)
-    x, y = field_.centres(rr_, cc_)
-    g = np.full((rows, cols), np.inf)
-    slope = np.full((rows, cols), 90.0)
-    g[rr_, cc_] = np.asarray(ground(x, y), dtype=np.float64)
+    rr, cc = np.nonzero(near)
+    return rr, cc
+
+
+def _ground_at(
+    field_: WaterField, ground: Ground, rr: NDArray[np.intp], cc: NDArray[np.intp]
+) -> tuple[F64, F64]:
+    """(ground, slope in degrees) at the centres of the cells ``(rr, cc)``. Cell by cell:
+    each value is a function of its own cell's samples only, whatever other cells are
+    asked for with it."""
+    m = field_.m
+    x, y = field_.centres(rr, cc)
+    g = np.asarray(ground(x, y), dtype=np.float64)
     # Slope from differences half a cell either side (the drawn triangles' own slope).
     gx = np.asarray(ground(x + m / 2, y), dtype=np.float64) - np.asarray(
         ground(x - m / 2, y), dtype=np.float64
@@ -439,11 +470,152 @@ def trap_report(
     gy = np.asarray(ground(x, y + m / 2), dtype=np.float64) - np.asarray(
         ground(x, y - m / 2), dtype=np.float64
     )
-    slope[rr_, cc_] = np.degrees(np.arctan(np.hypot(gx / m, gy / m)))
+    slope = np.degrees(np.arctan(np.hypot(gx / m, gy / m)))
+    return g, slope
+
+
+def _trap_core(
+    field_: WaterField,
+    g: F64,
+    slope: F64,
+    tops: F64 | None,
+    *,
+    climb_m: float,
+    walk_deg: float,
+    reach_m: float,
+    wade_m: float,
+    edge: tuple[float, float] | None,
+) -> TrapReport:
+    """The check from the sampled ground on: ``g`` and ``slope`` per lattice cell (inf
+    and 90 where not sampled), ``tops`` the highest wall top per cell (None: no walls).
+    The compiled module does this when it is installed (``_water_native``); this is the
+    reference it is held to."""
+    from saearth.generate import _water_native
+
+    return _trap_core_on(
+        _water_native.native(),
+        field_,
+        g,
+        slope,
+        tops,
+        edge,
+        climb_m=climb_m,
+        walk_deg=walk_deg,
+        reach_m=reach_m,
+        wade_m=wade_m,
+    )
+
+
+def _trap_core_on(
+    module: Any,
+    field_: WaterField,
+    g: F64,
+    slope: F64,
+    tops: F64 | None,
+    edge: tuple[float, float] | None,
+    *,
+    climb_m: float = CLIMB_M,
+    walk_deg: float = WALK_DEG,
+    reach_m: float = SWIM_REACH_M,
+    wade_m: float = WADE_M,
+) -> TrapReport:
+    """``_trap_core`` by the compiled module ``module`` (None: the numpy reference)."""
+    rows_cols = _edge_rows_cols(field_, edge)
+    return _trap_core_edges(
+        module,
+        field_,
+        g,
+        slope,
+        tops,
+        rows_cols,
+        climb_m=climb_m,
+        walk_deg=walk_deg,
+        reach_m=reach_m,
+        wade_m=wade_m,
+    )
+
+
+def _edge_rows_cols(field_: WaterField, edge: tuple[float, float] | None) -> tuple[B, B] | None:
+    """(rows, columns) of the lattice at the map's edge, None without an edge."""
+    if edge is None:
+        return None
+    # A cell is at the edge when its column's or its row's centre is (the larger of
+    # |x| and |y| is over the line exactly when either is): one test per column and
+    # per row, the same centres as cell by cell.
+    half, band = edge
+    rows, cols = field_.level.shape
+    ex, ey = field_.centres(np.arange(rows), np.arange(cols))  # (per column, per row)
+    return np.abs(ey) > half - band, np.abs(ex) > half - band
+
+
+def _trap_core_edges(
+    module: Any,
+    field_: WaterField,
+    g: F64,
+    slope: F64,
+    tops: F64 | None,
+    at_edge: tuple[B, B] | None,
+    *,
+    climb_m: float = CLIMB_M,
+    walk_deg: float = WALK_DEG,
+    reach_m: float = SWIM_REACH_M,
+    wade_m: float = WADE_M,
+) -> TrapReport:
+    """``_trap_core_on`` with the edge given as its (rows, columns)."""
+    from saearth.generate import _water_native
+
+    at_edge_rows, at_edge_cols = (None, None) if at_edge is None else at_edge
+    if module is not None:
+        return _water_native.trap_core(
+            module,
+            field_,
+            g,
+            slope,
+            tops,
+            climb_m=climb_m,
+            walk_deg=walk_deg,
+            reach_m=reach_m,
+            wade_m=wade_m,
+            at_edge_rows=at_edge_rows,
+            at_edge_cols=at_edge_cols,
+        )
+    return _trap_core_py(
+        field_,
+        g,
+        slope,
+        tops,
+        climb_m=climb_m,
+        walk_deg=walk_deg,
+        reach_m=reach_m,
+        wade_m=wade_m,
+        at_edge_rows=at_edge_rows,
+        at_edge_cols=at_edge_cols,
+    )
+
+
+def _trap_core_py(
+    field_: WaterField,
+    g: F64,
+    slope: F64,
+    tops: F64 | None,
+    *,
+    climb_m: float,
+    walk_deg: float,
+    reach_m: float,
+    wade_m: float,
+    at_edge_rows: B | None,
+    at_edge_cols: B | None,
+) -> TrapReport:
+    """``_trap_core`` in numpy (the reference)."""
+    level = field_.level
+    rows, cols = level.shape
+    m = field_.m
+    if tops is None:
+        tops = np.full((rows, cols), -np.inf)
+    wet = np.isfinite(level)
     # Under a plane but above its level is dry ground (the plane spills under the bank).
     wet = wet & (g < np.where(wet, level, -np.inf))
     swim = wet & (g < np.where(wet, level, -np.inf) - wade_m)
-    tops = _wall_tops(field_, walls if walls is not None else np.zeros((0, 5)))
     walkable = slope <= walk_deg
     # A way out is a step from the water (swimming or wading) onto dry ground that is
     # low enough to climb onto, gentle enough to walk up and not behind a wall.
@@ -468,15 +640,11 @@ def trap_report(
         shore_edges += int(swim_edge.sum())
         exit_edges += int(ok.sum())
         exits |= ok
-    if edge is not None:
+    at_edge = None
+    if at_edge_rows is not None and at_edge_cols is not None:
         # The map's edge is no bank: no way out past it, no trapped shore along it (the
         # edge guards and the plugin's rule look after the water there).
-        half, band = edge
-        # A cell is at the edge when its column's or its row's centre is (the larger of
-        # |x| and |y| is over the line exactly when either is): one test per column and
-        # per row, the same centres as cell by cell.
-        ex, ey = field_.centres(np.arange(rows), np.arange(cols))  # (per column, per row)
-        at_edge = (np.abs(ey) > half - band)[:, None] | (np.abs(ex) > half - band)[None, :]
+        at_edge = at_edge_rows[:, None] | at_edge_cols[None, :]
         exits &= ~at_edge
     # Multi-source breadth-first distance from the exits through the water (swum or
     # waded).
@@ -490,7 +658,7 @@ def trap_report(
     for dr, dc in _STEPS:
         shore_cell += (swim & ~_shift(swim, dr, dc, True)).astype(np.int64)
     shore = shore_cell > 0
-    if edge is not None:
+    if at_edge is not None:
         shore &= ~at_edge
         shore_cell = np.where(at_edge, 0, shore_cell)
     trapped = shore & ~(dist <= reach_m)
@@ -500,31 +668,69 @@ def trap_report(
     reached[bodies[(bodies >= 0) & np.isfinite(dist)]] = True
     no_exit = int(n_bodies - int(reached.sum()))
     groups_lab, n_groups = _label(trapped, diagonal=True)
+    group_rows = [
+        (int(bodies.ravel()[first]), first, cells, int(shore_sum), deepest)
+        for first, cells, shore_sum, deepest in _group_rows(groups_lab, n_groups, dist, shore_cell)
+    ]
+    far = swim & ~(dist <= reach_m)
+    return _assemble(
+        field_,
+        dist=dist,
+        exits=exits,
+        swim=swim,
+        counts=(
+            int(swim.sum()),
+            shore_edges,
+            exit_edges,
+            int(trapped.sum()),
+            int(shore_cell[trapped].sum()),
+            int(far.sum()),
+            n_bodies,
+            no_exit,
+        ),
+        group_rows=group_rows,
+    )
+
+
+def _assemble(
+    field_: WaterField,
+    *,
+    dist: F64,
+    exits: B,
+    swim: B,
+    counts: tuple[int, int, int, int, int, int, int, int],
+    group_rows: Sequence[tuple[int, int, int, int, int]],
+) -> TrapReport:
+    """The report from the core's results: ``counts`` (swimming cells, shore edges, exit
+    edges, trapped cells, trapped shore edges, far cells, bodies, bodies without a way
+    out) and per trapped group (body, first cell, cells, shore edges, deepest cell; cells
+    as flat indices)."""
+    m = field_.m
+    cols = field_.level.shape[1]
+    swim_cells, shore_edges, exit_edges, trapped_cells, trapped_shore, far_cells, n, no = counts
     groups: list[TrapGroup] = []
-    for first, cells, shore_sum, deepest in _group_rows(groups_lab, n_groups, dist, shore_cell):
+    for body, _first, cells, shore_sum, deepest in group_rows:
         rr, cc = divmod(deepest, cols)
         gx, gy = field_.centres(np.array([rr]), np.array([cc]))
-        dmax = float(dist[rr, cc])
         groups.append(
             TrapGroup(
-                body=int(bodies.ravel()[first]),
+                body=body,
                 cells=cells,
                 shore_m=float(shore_sum * m),
                 x=float(gx[0]),
                 y=float(gy[0]),
-                distance_m=dmax,
+                distance_m=float(dist[rr, cc]),
             )
         )
-    far = swim & ~(dist <= reach_m)
     return TrapReport(
-        swim_cells=int(swim.sum()),
+        swim_cells=swim_cells,
         shore_m=shore_edges * m,
         exit_shore_m=exit_edges * m,
-        trapped_cells=int(trapped.sum()),
-        trapped_shore_m=float(shore_cell[trapped].sum() * m),
-        far_cells=int(far.sum()),
-        bodies=n_bodies,
-        bodies_without_exit=no_exit,
+        trapped_cells=trapped_cells,
+        trapped_shore_m=float(trapped_shore * m),
+        far_cells=far_cells,
+        bodies=n,
+        bodies_without_exit=no,
         groups=tuple(groups),
         distance=dist,
         exits=exits,
@@ -657,11 +863,20 @@ def plan_beaches(
     max_beaches: int = 200,
     edge: tuple[float, float] | None = None,
     max_trials: int | None = None,
+    local_ground: bool = False,
 ) -> BeachPlan:
     """Cut beaches until no water is trapped (or no site is left). ``ground_of(h)`` gives
     the ground function of a height grid (the check runs again after every beach).
     ``max_trials``: at most this many sites tried in all (each try runs the whole check
-    again); the stretches left then are listed as such. None: no limit."""
+    again); the stretches left then are listed as such. None: no limit.
+
+    ``local_ground``: the caller vouches that ``ground_of(h)`` is evaluated point by
+    point and its value at a point depends only on the nodes of ``h`` (on the grid of
+    ``spacing`` and ``origin``) within one ``spacing`` of the point along each axis, the
+    point first clamped into the grid (the terrain mesh, ``terrain_height``). Then a
+    trial samples the ground again only near the nodes it changes and reuses the rest,
+    and counts its trapped cells only where they can change (``_LocalCheck``): the
+    same numbers as the whole check."""
     h = np.asarray(heights, dtype=np.float64).copy()
     beaches: list[Beach] = []
     left: list[tuple[float, float, str]] = []
@@ -670,6 +885,9 @@ def plan_beaches(
     rows, cols = field_.level.shape
     m = field_.m
     trials = 0
+    # The walls do not change with the ground: their tops once for every trial.
+    tops = None if walls is None or len(walls) == 0 or rows == 0 else _wall_tops(field_, walls)
+    local = _LocalCheck(field_, ground_of(h), tops, edge) if local_ground and rows else None
     while current.groups and len(beaches) < max_beaches:
         if max_trials is not None and trials >= max_trials:
             break
@@ -706,8 +924,17 @@ def plan_beaches(
             trial = h.copy()
             for (rr, cc), v in targets.items():
                 trial[rr, cc] = v
-            after = trap_report(field_, ground_of(trial), walls, edge=edge)
-            if after.trapped_cells >= current.trapped_cells:
+            if local is None:
+                after = trap_report(field_, ground_of(trial), walls, edge=edge)
+                accept = after.trapped_cells < current.trapped_cells
+            else:
+                box = _ground_box(field_, targets, spacing, origin, h.shape)
+                accept = local.try_change(ground_of(trial), box) < current.trapped_cells
+                if accept:
+                    after = local.accept()
+                else:
+                    local.undo()
+            if not accept:
                 continue
             h = trial
             beaches.append(Beach(bx, by, float(dc), float(dr), lv, len(targets), cut, fill))
@@ -727,6 +954,195 @@ def plan_beaches(
             (g.x, g.y, "trial budget reached") for g in current.groups if (g.x, g.y) not in served
         )
     return BeachPlan(tuple(beaches), h.astype(np.float32), tuple(sorted(left)))
+
+
+def _ground_box(
+    field_: WaterField,
+    targets: Iterable[tuple[int, int]],
+    spacing: float,
+    origin: tuple[float, float],
+    shape: tuple[int, int],
+) -> tuple[int, int, int, int]:
+    """The lattice box ``(r0, r1, c0, c1)`` (half open) holding every cell whose ground
+    samples can change when the grid nodes ``targets`` (row, col) change, for a ground
+    of the kind ``plan_beaches`` takes with ``local_ground``: a point's value depends
+    only on the nodes within one ``spacing`` of it along each axis, the point clamped
+    into the grid first.
+
+    A cell samples the ground over its own square (its centre and half a cell either
+    side). A cell can change only if that square, clamped into the grid, comes within
+    one spacing of a changed node; every such cell lies in the box, which is the box of
+    the changed nodes grown by a spacing and three lattice cells, run to the lattice's
+    border on a side where a changed node is within a spacing of the grid's border (a
+    point past the border is clamped onto it). More cells than needed are fine:
+    sampled again, a cell gives the value it had."""
+    rows, cols = field_.level.shape
+    m = field_.m
+    keys = np.asarray(sorted(targets), dtype=np.int64).reshape(-1, 2)
+    grid_rows, grid_cols = shape
+    if keys.shape[0] == 0:
+        return 0, 0, 0, 0
+    r_lo, c_lo = (int(v) for v in keys.min(axis=0))
+    r_hi, c_hi = (int(v) for v in keys.max(axis=0))
+    grow = spacing + 2 * m
+
+    def span(
+        lo_node: int, hi_node: int, o: float, l0: float, n_nodes: int, n_cells: int
+    ) -> tuple[int, int]:
+        lo = o + lo_node * spacing - grow
+        hi = o + hi_node * spacing + grow
+        a = max(math.floor((lo - l0) / m) - 1, 0)
+        b = min(math.ceil((hi - l0) / m) + 1, n_cells)
+        if lo_node <= 1:
+            a = 0
+        if hi_node >= n_nodes - 2:
+            b = n_cells
+        return min(a, n_cells), max(b, min(a, n_cells))
+
+    c0, c1 = span(c_lo, c_hi, origin[0], field_.x0, grid_cols, cols)
+    r0, r1 = span(r_lo, r_hi, origin[1], field_.y0, grid_rows, rows)
+    return r0, r1, c0, c1
+
+
+def _reach_steps(reach_m: float, m: float) -> int:
+    """The most lattice steps whose distance (``steps * m``, as the check computes it)
+    is within ``reach_m``."""
+    k = max(math.floor(reach_m / m), 0)
+    while (k + 1) * m <= reach_m:
+        k += 1
+    while k > 0 and k * m > reach_m:
+        k -= 1
+    return k
+
+
+def _trapped_mask(report: TrapReport, at_edge: B | None, reach_m: float) -> B:
+    """The check's trapped cells from its report: swimming cells beside anything else
+    inside the lattice, not at the edge, further than the reach from a way out."""
+    swim = report.swim
+    shore = np.zeros_like(swim)
+    for dr, dc in _STEPS:
+        shore |= swim & ~_shift(swim, dr, dc, True)
+    if at_edge is not None:
+        shore &= ~at_edge
+    out: B = shore & ~(report.distance <= reach_m)
+    return out
+
+
+class _LocalCheck:
+    """The trap check of ``plan_beaches`` with ``local_ground``: the ground sampled once
+    and resampled per trial only in the box a trial can change (``_ground_box``), and a
+    trial's trapped cells counted only where they can change.
+
+    Why the count is the whole check's: let D be the box of resampled cells and K the
+    most steps within the swim reach (``_reach_steps``). A cell's wet, swimming and
+    walkable flags are its own ground's, so only cells in D change them; a way out is a
+    cell's flags and its four neighbours', so ways out change only within one step of
+    D. A cell is trapped by its own and its neighbours' swimming flags, the edge, and
+    whether a way out lies within K steps through the water; so a cell further than K
+    + 1 steps from D keeps its state. The count is taken over A, D grown by K + 3 cells
+    on every side, from the check run on W, A grown by K + 4 (clipped to the lattice):
+    for a cell of A everything it depends on lies within K + 2 of it and so inside W,
+    where the window's own border is the lattice's or lies beyond what the cell can
+    reach (the check on a window misses ways out only on its outermost ring, and adds
+    none). Outside A the state is the last accepted one. Accepted trials run the whole
+    check, whose count must equal the local one."""
+
+    def __init__(
+        self,
+        field_: WaterField,
+        ground: Ground,
+        tops: F64 | None,
+        edge: tuple[float, float] | None,
+    ) -> None:
+        from saearth.generate import _water_native
+
+        rows, cols = field_.level.shape
+        self.field = field_
+        self.tops = tops
+        self.edge = _edge_rows_cols(field_, edge)
+        self.at_edge = None if self.edge is None else self.edge[0][:, None] | self.edge[1][None, :]
+        rr, cc = _near_cells(field_)
+        self.g = np.full((rows, cols), np.inf)
+        self.slope = np.full((rows, cols), 90.0)
+        self.g[rr, cc], self.slope[rr, cc] = _ground_at(field_, ground, rr, cc)
+        self.near = np.zeros((rows, cols), dtype=bool)
+        self.near[rr, cc] = True
+        self.margin = _reach_steps(SWIM_REACH_M, field_.m) + 3
+        self.module = _water_native.native()
+        report = self._check(self.field, self.g, self.slope, self.tops, self.edge)
+        self.trapped = _trapped_mask(report, self.at_edge, SWIM_REACH_M)
+        self.count = report.trapped_cells
+        self.pending: tuple[NDArray[np.intp], NDArray[np.intp], F64, F64, int] | None = None
+
+    def _check(
+        self,
+        field_: WaterField,
+        g: F64,
+        slope: F64,
+        tops: F64 | None,
+        edge: tuple[B, B] | None,
+    ) -> TrapReport:
+        return _trap_core_edges(self.module, field_, g, slope, tops, edge)
+
+    def try_change(self, ground: Ground, box: tuple[int, int, int, int]) -> int:
+        """Resample the box with the trial's ground; the whole check's trapped count."""
+        rows, cols = self.field.level.shape
+        r0, r1, c0, c1 = box
+        rr, cc = np.nonzero(self.near[r0:r1, c0:c1])
+        rr, cc = rr + r0, cc + c0
+        kept = (self.g[rr, cc], self.slope[rr, cc])
+        self.g[rr, cc], self.slope[rr, cc] = _ground_at(self.field, ground, rr, cc)
+        k = self.margin
+        a = (max(r0 - k, 0), min(r1 + k, rows), max(c0 - k, 0), min(c1 + k, cols))
+        w = (
+            max(a[0] - k - 1, 0),
+            min(a[1] + k + 1, rows),
+            max(a[2] - k - 1, 0),
+            min(a[3] + k + 1, cols),
+        )
+        ws = (slice(w[0], w[1]), slice(w[2], w[3]))
+        sub = WaterField(
+            self.field.x0 + w[2] * self.field.m,
+            self.field.y0 + w[0] * self.field.m,
+            self.field.m,
+            self.field.level[ws],
+        )
+        edge = None if self.edge is None else (self.edge[0][ws[0]], self.edge[1][ws[1]])
+        report = self._check(
+            sub,
+            self.g[ws],
+            self.slope[ws],
+            None if self.tops is None else self.tops[ws],
+            edge,
+        )
+        at_edge = None if self.at_edge is None else self.at_edge[ws]
+        local = _trapped_mask(report, at_edge, SWIM_REACH_M)
+        inner = (slice(a[0] - w[0], a[1] - w[0]), slice(a[2] - w[2], a[3] - w[2]))
+        before = int(self.trapped[a[0] : a[1], a[2] : a[3]].sum())
+        count = self.count - before + int(local[inner].sum())
+        self.pending = (rr, cc, kept[0], kept[1], count)
+        return count
+
+    def undo(self) -> None:
+        """Put back the samples of the last trial."""
+        assert self.pending is not None
+        rr, cc, g, slope, _ = self.pending
+        self.g[rr, cc], self.slope[rr, cc] = g, slope
+        self.pending = None
+
+    def accept(self) -> TrapReport:
+        """Keep the last trial: the whole check on it."""
+        assert self.pending is not None
+        count = self.pending[4]
+        self.pending = None
+        report = self._check(self.field, self.g, self.slope, self.tops, self.edge)
+        if report.trapped_cells != count:
+            raise RuntimeError(
+                f"the local trap count {count} is not the whole check's {report.trapped_cells}"
+            )
+        self.trapped = _trapped_mask(report, self.at_edge, SWIM_REACH_M)
+        self.count = report.trapped_cells
+        return report
 
 
 def _without(report: TrapReport, group: TrapGroup) -> TrapReport:

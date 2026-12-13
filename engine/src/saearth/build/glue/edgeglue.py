@@ -121,6 +121,8 @@ def water_exits(graded, water, carve, rail_build, spacing, origin):
         ground_of=ground_of,
         edge=EDGE_BAND,
         max_trials=SEA_TRIALS if has_sea else None,
+        # The terrain mesh: a point's height comes from the corners of its grid cell.
+        local_ground=True,
     )
     out = graded
     if plan.beaches:

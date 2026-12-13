@@ -334,3 +334,18 @@ def test_nearest_profile_matches_every_segment() -> None:
         px, py = lat.x(c_idx), lat.y(r_idx)
         want = _nearest_profile_all(xy, z, px, py)
         assert _bits(_nearest_profile_z(xy, z, px, py, half)) == _bits(want)
+
+
+def test_cross3_matches_numpy_cross() -> None:
+    from saearth.generate.mapedge import _cross3
+
+    rng = np.random.default_rng(12)
+    a = rng.normal(0, 1e3, (500, 3))
+    b = rng.normal(0, 1e-2, (500, 3))
+    d = rng.normal(0, 30, 3)
+    for got, want in (
+        (_cross3(a, b), np.cross(a, b)),
+        (_cross3(d, b), np.cross(np.broadcast_to(d, b.shape), b)),
+        (_cross3(a[:0], b[:0]), np.cross(a[:0], b[:0])),
+    ):
+        assert _bits(got) == _bits(want) and got.flags.c_contiguous

@@ -1308,14 +1308,30 @@ def _segment_hits(tris: F64, a: F64, b: F64) -> bool:
     d = b - a
     v0, v1, v2 = tris[:, 0], tris[:, 1], tris[:, 2]
     e1, e2 = v1 - v0, v2 - v0
-    p = np.cross(np.broadcast_to(d, e2.shape), e2)
+    p = _cross3(d, e2)
     det = np.einsum("ij,ij->i", e1, p)
     ok = np.abs(det) > 1e-12
     inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
     t = a - v0
     u = np.einsum("ij,ij->i", t, p) * inv
-    q = np.cross(t, e1)
+    q = _cross3(t, e1)
     v = np.einsum("j,ij->i", d, q) * inv
     w = np.einsum("ij,ij->i", e2, q) * inv
     hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (w >= 0) & (w <= 1)
     return bool(hit.any())
+
+
+def _cross3(a: F64, b: F64) -> F64:
+    """``np.cross(a, b)`` of (arrays of) 3-vectors on the last axis, float64: the same
+    products and differences into the same C-ordered (..., 3) array, without the
+    general function's axis handling (which cost more than the arithmetic per probe)."""
+    cp = np.empty((*np.broadcast_shapes(a.shape[:-1], b.shape[:-1]), 3))
+    a0, a1, a2 = a[..., 0], a[..., 1], a[..., 2]
+    b0, b1, b2 = b[..., 0], b[..., 1], b[..., 2]
+    np.multiply(a1, b2, out=cp[..., 0])
+    cp[..., 0] -= a2 * b1
+    np.multiply(a2, b0, out=cp[..., 1])
+    cp[..., 1] -= a0 * b2
+    np.multiply(a0, b1, out=cp[..., 2])
+    cp[..., 2] -= a1 * b0
+    return cp

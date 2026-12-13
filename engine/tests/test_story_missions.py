@@ -374,6 +374,64 @@ def test_time_limit_runs_on_the_game_timer_and_writes_the_shown_clock() -> None:
     assert checks >= waits - 1  # the model-load wait of the destroy objective has none
 
 
+def test_ambush_multi_destroy_and_outro_validate_and_compile() -> None:
+    d = doc(
+        template="sabotage",
+        outro="CJ: Clean sweep. Whole town heard that.",
+        objectives=[
+            {
+                "type": "destroy",
+                "vehicle": {"model": 413, "at": [40, 50], "heading": 90},
+                "wanted": 1,
+                "pay": 150,
+                "text": "Torch the first van.",
+            },
+            {
+                "type": "destroy",
+                "vehicle": {"model": 482, "at": [120, 80], "heading": 180},
+                "wanted": 2,
+                "pay": 300,
+                "text": "Wreck the second van.",
+            },
+            {
+                "type": "ambush",
+                "at": [120, 80],
+                "radius": 45,
+                "enemies": {"model": 124, "count": 3, "weapon": "pistol"},
+                "enemies_at": [[130, 80], [110, 80], [120, 95]],
+                "wanted": 2,
+                "pay": 250,
+                "text": "Drop the ambush crew!",
+            },
+        ],
+    )
+    assert sm.validate_mission(d, check_refs=False) == []
+    compiled = sm.compile_mission(d, ground=lambda x, y: 2.0)
+    assert compiled.problems == () and compiled.entry is not None
+    code = walk.walk(compiled.entry.block)
+    assert walk.check_targets(code, 0) == []
+    # Two distinct cars created and both released in cleanup; three ambush peds created.
+    cars = [i.operands[4].value for i in code if i.opcode == 0x00A5]
+    assert len(cars) == 2 and len(set(cars)) == 2
+    released = {i.operands[0].value for i in code if i.opcode == 0x01C3}
+    assert set(cars) <= released
+    assert sum(1 for i in code if i.opcode == 0x009A) == 3
+    # Outro text key emitted right before MISSION PASSED.
+    outro_key = sm.text_key(64, sm.OUTRO_LINE)
+    assert compiled.text[outro_key] == "CJ: Clean sweep. Whole town heard that."
+    prints = [
+        k for k, i in enumerate(code) if i.opcode == 0x00BC and i.operands[0].value == outro_key
+    ]
+    passed = next(k for k, i in enumerate(code) if i.opcode == 0x01E3)
+    assert prints and prints[0] < passed
+    # Validation catches bad ambush and bad outro.
+    bad = copy.deepcopy(d)
+    bad["outro"] = "Bad ~g~ formatting"
+    bad["objectives"][2]["enemies"]["weapon"] = "bazooka"
+    probs = sm.validate_mission(bad, check_refs=False)
+    assert any("outro:" in p for p in probs) and any("enemies weapon" in p for p in probs)
+
+
 def test_available_missions_have_a_start_blip() -> None:
     first = sm.compile_mission(doc(), ground=lambda x, y: 0.0).entry
     second = sm.compile_mission(

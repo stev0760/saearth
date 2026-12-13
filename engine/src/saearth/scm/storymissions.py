@@ -131,6 +131,7 @@ OBJECTIVES = (
     "survive",
     "lose_wanted",
     "defend",
+    "ambush",
     "chase",
     "take_over_zone",
     "shop",
@@ -168,6 +169,10 @@ ICONS: dict[str, int] = {
     "chase": 55,  # car (the impound icon)
     "heat": 43,  # red swirl (the Triads icon)
     "defend": 19,  # red flag (enemy attack)
+    "sabotage": 55,  # car (impound/wreck icon)
+    "ambush": 19,  # red flag (hostile crew)
+    "tour": 51,  # truck (cross-town run)
+    "finale": 38,  # Grove Street S
 }
 """The start blip's stock radar icon by template (decided by the owner, docs/PLAN.md
 "Icons for missions and contacts"); a takeover shows the gang man in the colour of the
@@ -189,7 +194,7 @@ looked at in the user's own hud.txd (docs/spikes/73). The other letter icons are
 (BS, CJ, CV, MC, OG, TT), a C with a badge (16), a red S (36, the school) and no single
 white T in the sprite table."""
 MAX_BRIEFING = 4
-BRIEFING_MS = 4500
+BRIEFING_MS = 3500
 """How long each briefing line stays up before the next."""
 ZONE_LABEL = re.compile(r"[A-Z0-9_]{1,7}")
 PLACEHOLDER_ZONE = "SAEZONE"
@@ -202,6 +207,9 @@ TEMPLATES = (
     "chase",
     "race",
     "ambush",
+    "sabotage",
+    "tour",
+    "finale",
     "recovery",
     "stronghold",
     "heat",
@@ -284,7 +292,8 @@ OP_STORE_SCORE = 0x010B
 OP_IS_INT_LVAR_GREATER_THAN_INT_LVAR = 0x001D
 BRIEFING_LINE = 40
 """Text lines of a mission: 0 the title, 1..16 the objectives, 41..44 the briefing,
-60 the new-contact help."""
+50 the completion quip (outro), 60 the new-contact help."""
+OUTRO_LINE = 50
 INTRO_LINE = 60
 DRIVING_AVOID_CARS = 2
 BLIP_FRIEND = 2  # BLIP_COLOUR_BLUE, the stock friend colour (gta-reversed eBlipColour)
@@ -381,6 +390,7 @@ def validate_mission(
         "fail",
         "objectives",
         "briefing",
+        "outro",
     }
     for key in sorted(set(doc) - known):
         problems.append(f"{key}: not a field of a mission (fields: {', '.join(sorted(known))}).")
@@ -435,6 +445,7 @@ def validate_mission(
     else:
         for j, line in enumerate(briefing, start=1):
             _text(line, f"briefing line {j}", problems)
+    _text(doc.get("outro"), "outro", problems, required=False)
     _number(doc.get("time_limit_s", 0), 0, 3600, "time_limit_s", problems)
     reward = doc.get("reward", {})
     if not isinstance(reward, Mapping) or set(reward) - {"money", "respect"}:
@@ -459,7 +470,7 @@ def validate_mission(
             continue
         kind = ob["type"]
         _text(ob.get("text"), f"{w} text", problems)
-        if kind in ("go_to", "collect", "deliver", "defend", "shop"):
+        if kind in ("go_to", "collect", "deliver", "defend", "ambush", "shop"):
             _point(ob.get("at"), f"{w} at", half, problems)
         if kind == "shop":
             if ob.get("service") not in SHOP_SERVICES:
@@ -469,8 +480,29 @@ def validate_mission(
         if kind in ("go_to", "deliver"):
             _number(ob.get("radius", 4), 2, 50, f"{w} radius", problems)
             _number(ob.get("wanted", 0), 0, 6, f"{w} wanted", problems)
-        if kind in ("go_to", "deliver", "collect"):
+        if kind in ("go_to", "deliver", "collect", "destroy", "ambush"):
             _number(ob.get("pay", 0), 0, 100_000, f"{w} pay", problems)
+        if kind in ("destroy", "ambush"):
+            _number(ob.get("wanted", 0), 0, 6, f"{w} wanted", problems)
+        if kind == "ambush":
+            _number(ob.get("radius", 40), 15, 60, f"{w} radius", problems)
+            e = ob.get("enemies")
+            if not isinstance(e, Mapping):
+                problems.append(
+                    f'{w}: give the enemies as {{"model": ped id, "count": n, "weapon": name}}.'
+                )
+            else:
+                _number(e.get("model"), 7, 299, f"{w} enemies model", problems)
+                _number(e.get("count", 4), 1, 8, f"{w} enemies count", problems)
+                if e.get("weapon", "pistol") not in WEAPONS:
+                    problems.append(f"{w} enemies weapon: one of {', '.join(WEAPONS)}.")
+            ea = ob.get("enemies_at")
+            if ea is not None:
+                if not isinstance(ea, list) or not 1 <= len(ea) <= 8:
+                    problems.append(f"{w} enemies_at: a list of 1 to 8 points (or leave it out).")
+                else:
+                    for j, q in enumerate(ea, start=1):
+                        _point(q, f"{w} enemies_at {j}", half, problems)
         if kind == "defend":
             _number(ob.get("radius", 20), 5, 60, f"{w} radius", problems)
             a = ob.get("attackers")
@@ -574,6 +606,8 @@ def reach_points(doc: Mapping[str, Any]) -> list[tuple[str, tuple[float, float]]
             out.append((f"{w} vehicle at", xy(ob["vehicle"]["at"])))
         for j, q in enumerate(ob.get("provokers_at") or (), start=1):
             out.append((f"{w} provokers_at {j}", xy(q)))
+        for j, q in enumerate(ob.get("enemies_at") or (), start=1):
+            out.append((f"{w} enemies_at {j}", xy(q)))
     return out
 
 
@@ -1277,6 +1311,39 @@ def compile_mission(
         unmark(peds)
         unload(held_models)
 
+    def _ambush(k: int, ob: Mapping[str, Any], loop: str) -> None:
+        """Go to the spot (passes immediately if already there, e.g. right after a
+        pickup); a hostile crew spawns and rushes the player; pass when every enemy is
+        down."""
+        x, y, z = _xyz(ob["at"], ground)
+        r = float(ob.get("radius", 40))
+        e = ob["enemies"]
+        count, weapon = int(e.get("count", 4)), str(e.get("weapon", "pistol"))
+        enemy = int(e["model"])
+        wmodel = WEAPONS[weapon][1]
+        models = [enemy] + ([wmodel] if wmodel else [])
+        m.blip_for_coord(asm, x, y, z, blip)
+        asm.label(f"o{k}_go")
+        tick(k)
+        m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_3D, (actor, x, y, z, r, r, 6.0, 1))], f"o{k}_go")
+        m.remove_blip(asm, blip)
+        load(models, f"o{k}_ld")
+        points = ob.get("enemies_at")
+        if points:
+            peds = peds_at(points, PED_TYPE_MISSION1, [enemy], weapon, actor)
+        else:
+            peds = ring_peds(x, y, z, count, PED_TYPE_MISSION1, [enemy], weapon, actor)
+        unload(models)
+        asm.label(loop)
+        tick(k)
+        for c in range(0, len(peds), 8):
+            m._if(asm, [(OP_IS_CHAR_DEAD, (p,)) for p, _ in peds[c : c + 8]], loop)
+        unmark(peds)
+        if int(ob.get("wanted", 0) or 0):
+            asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
+        if int(ob.get("pay", 0) or 0):
+            asm.op(OP_ADD_SCORE, player, int(ob["pay"]))
+
     def _shop(k: int, ob: Mapping[str, Any], loop: str) -> None:
         """Into a shop (any interior), money spent there, back out. Leaving without
         buying starts the objective over; the blip stays until it is done (the radar
@@ -1337,6 +1404,8 @@ def compile_mission(
                 asm.op(OP_ADD_SCORE, player, int(ob["pay"]))
         elif kind == "defend":
             _defend(k, ob, key, loop)
+        elif kind == "ambush":
+            _ambush(k, ob, loop)
         elif kind == "chase":
             _chase(k, ob, key, loop)
         elif kind == "take_over_zone":
@@ -1344,25 +1413,24 @@ def compile_mission(
         elif kind == "destroy":
             v = ob["vehicle"]
             x, y, z = _xyz(v["at"], ground)
-            car = Local(2 + len(cars))
-            cars.append(car)
+            car = new_local()
+            made_cars.append(car)
             model = int(v["model"])
-            asm.op(OP_REQUEST_MODEL, model)
-            asm.op(OP_LOAD_ALL_MODELS_NOW)
-            asm.label(f"o{k}_load")
-            asm.op(OP_WAIT, 0)
-            m._if(asm, [(OP_HAS_MODEL_LOADED, (model,))], f"o{k}_load")
+            load([model], f"o{k}_load")
             asm.op(OP_CREATE_CAR, model, x, y, z, car)
             asm.op(OP_SET_CAR_HEADING, car, float(v.get("heading", 0.0)))
-            asm.op(OP_MARK_MODEL_AS_NO_LONGER_NEEDED, model)
-            asm.op(OP_ADD_BLIP_FOR_CAR, car, blip)
+            unload([model])
+            hb = new_local()
+            asm.op(OP_ADD_BLIP_FOR_CAR, car, hb)
+            every_blip.append(hb)
             asm.label(loop)
-            asm.op(OP_WAIT, WAIT_MS)
-            if limit:
-                time_check()
+            tick(k)
             m._if(asm, [(OP_IS_CAR_DEAD, (car,))], loop)
-            m.remove_blip(asm, blip)
-            cars.remove(car)  # destroying it is the point, not a failure from here on
+            asm.op(OP_REMOVE_BLIP, hb)
+            if int(ob.get("wanted", 0) or 0):
+                asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
+            if int(ob.get("pay", 0) or 0):
+                asm.op(OP_ADD_SCORE, player, int(ob["pay"]))
         elif kind == "survive":
             # Our own counter in the second on-screen timer slot would clash with the
             # mission timer; count in a local instead (timers 32/33 are locals).
@@ -1380,6 +1448,11 @@ def compile_mission(
         elif kind == "shop":
             _shop(k, ob, loop)
         asm.label(done)
+    outro = doc.get("outro")
+    if outro:
+        okey = text_key(number, OUTRO_LINE)
+        text[okey] = str(outro)
+        asm.op(OP_PRINT_NOW, okey, PRINT_MS, 1)
     money = int(doc.get("reward", {}).get("money", 0) or 0)
     respect = int(doc.get("reward", {}).get("respect", 0) or 0)
     m.story_passed(asm, money, respect)
@@ -1402,8 +1475,6 @@ def compile_mission(
     asm.label("cleanup")
     asm.op(OP_REMOVE_BLIP, blip)
     asm.op(OP_REMOVE_PICKUP, thing)
-    for k in range(2, 2 + sum(1 for ob in doc["objectives"] if ob["type"] == "destroy")):
-        asm.op(OP_MARK_CAR_AS_NO_LONGER_NEEDED, Local(k))
     for car in made_cars:
         asm.op(OP_MARK_CAR_AS_NO_LONGER_NEEDED, car)
     for hb in every_blip:

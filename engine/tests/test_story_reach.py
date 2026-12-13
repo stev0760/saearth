@@ -242,3 +242,18 @@ def test_icons_by_kind_and_the_save_name() -> None:
     data = build_minimal_scm((0.0, 0.0, 10.0), missions=missions.MissionScript((compiled.entry,)))
     main = walk.walk(data, _segments(data)[-1][2], parse_missions(data).main_size)
     assert [i.operands[3].value for i in main if i.opcode == 0x02A7] == [51]
+
+
+def test_ambush_enemies_at_checked_against_blockers() -> None:
+    d = copy.deepcopy(DOC)
+    d["objectives"] = [
+        {
+            "type": "ambush",
+            "at": [20, -5],
+            "enemies": {"model": 124, "count": 2, "weapon": "pistol"},
+            "enemies_at": [[20, -8], [20, 20]],
+            "text": "Drop 'em.",
+        }
+    ]
+    probs = sm.validate_mission(d, check_refs=False, blockers=blockers())
+    assert len(probs) == 1 and probs[0].startswith("objective 1 enemies_at 2:")

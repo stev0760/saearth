@@ -208,8 +208,8 @@ OUR_TEXT: dict[str, str] = {
     TEXT_NO_SAVE: "No saving in the middle of a job.",
     TEXT_PASSED: "JOB DONE",
     TEXT_FAILED: "JOB FAILED",
-    TEXT_SHOP_BUY: "Buy something at the counter.",
-    TEXT_SHOP_OUT: "Done. Head back outside.",
+    TEXT_SHOP_BUY: "Step up to the counter and spend some cash.",
+    TEXT_SHOP_OUT: "Looking fresh. Head back outside.",
 }
 
 # Commands (Sanny Builder library names).

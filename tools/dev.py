@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "engine"
 APP = ROOT / "app"
 PLUGIN = ROOT / "plugin"
+NATIVE = ENGINE / "native"
 LOCAL = ROOT / "local"
 VENV = ROOT / ".venv"
 ENV_FILE = LOCAL / "dev.env"
@@ -96,9 +97,60 @@ def task_setup(args: argparse.Namespace) -> int:
             return code
     code = venv_run(["-m", "pip", "install", "--quiet", "--upgrade", "pip"])
     code = code or venv_run(["-m", "pip", "install", "--quiet", "-e", f"{ENGINE}[dev]"])
+    if code == 0:
+        code = build_native(required=False)
     if code == 0 and args.app:
         code = run([pnpm(), "install"], APP)
     return code
+
+
+def cargo() -> str | None:
+    return shutil.which("cargo")
+
+
+def build_native(required: bool) -> int:
+    """Build engine/native (Rust) and install it into .venv as saearth_native.
+
+    Without cargo this says so and, unless ``required``, carries on: the engine then
+    uses its pure-Python texture encoder, which gives the same bytes, only slower.
+    """
+    if cargo() is None:
+        print(
+            "cargo was not found, so the native module (engine/native) was not built; "
+            "the engine uses its Python texture encoder (same output, slower). "
+            "Install Rust from https://rustup.rs and run: python tools/dev.py native"
+        )
+        return 1 if required else 0
+    print("Building the native module (engine/native) with maturin...")
+    return venv_run(["-m", "pip", "install", "--quiet", "--force-reinstall", str(NATIVE)])
+
+
+def task_native(args: argparse.Namespace) -> int:
+    """Build the Rust native module (engine/native) into .venv; needs cargo."""
+    if args.remove:
+        return venv_run(["-m", "pip", "uninstall", "--yes", "saearth-native"])
+    return build_native(required=True)
+
+
+def native_check() -> int:
+    """cargo fmt, clippy and test for engine/native, when cargo is present."""
+    cargo_cmd = cargo()
+    if cargo_cmd is None:
+        print("cargo was not found: skipping the Rust checks of engine/native.")
+        return 0
+    env = dev_env()
+    env["PYO3_PYTHON"] = str(VENV_PYTHON)
+    steps = [
+        [cargo_cmd, "fmt", "--check"],
+        [cargo_cmd, "clippy", "--all-targets", "--", "-D", "warnings"],
+        [cargo_cmd, "clippy", "--all-targets", "--features", "python", "--", "-D", "warnings"],
+        [cargo_cmd, "test", "--release", "--quiet"],
+    ]
+    for step in steps:
+        code = subprocess.call(step, cwd=NATIVE, env=env)
+        if code:
+            return code
+    return 0
 
 
 def task_test(args: argparse.Namespace) -> int:
@@ -140,7 +192,16 @@ def task_typecheck(args: argparse.Namespace) -> int:
 def task_check(args: argparse.Namespace) -> int:
     """Lint, type-check and test: what CI runs."""
     args.rest = []
-    return task_lint(args) or task_typecheck(args) or task_test(args)
+    code = task_lint(args) or task_typecheck(args) or native_check() or task_test(args)
+    if code == 0:
+        # Say which encoder the tests ran with: the native gate skips without the module.
+        venv_run(
+            [
+                "-c",
+                "from saearth.writers import _txd_codec as c; print('DXT encoder:', c.backend())",
+            ]
+        )
+    return code
 
 
 def task_engine(args: argparse.Namespace) -> int:
@@ -220,6 +281,9 @@ def main() -> int:
     add("fmt", task_fmt)
     add("typecheck", task_typecheck)
     add("check", task_check)
+    add("native", task_native).add_argument(
+        "--remove", action="store_true", help="uninstall it (the engine falls back to Python)"
+    )
     add("engine", task_engine, passthrough=True)
     add("py", task_py, passthrough=True)
     app = tasks.add_parser("app", help=task_app.__doc__)

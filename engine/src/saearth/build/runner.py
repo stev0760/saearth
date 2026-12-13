@@ -538,9 +538,10 @@ def _build(
         building_preset=result.building_preset,
         country=result.country,
     )
+    resumed_from = getattr(result, "resumed_from", None)
     rebuilt = (
-        rebuildplan.CUT_MODE.get(result.resumed_from, "full")
-        if getattr(result, "resumed_from", None)
+        rebuildplan.CUT_MODE.get(resumed_from, "full")
+        if resumed_from
         else "scripts"
         if result.resumed
         else "full"

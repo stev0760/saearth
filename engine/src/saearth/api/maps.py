@@ -11,6 +11,7 @@ from saearth.edits import EditLog
 from saearth.library import MapEntry, Recipe
 from saearth.model.coords import MAX_CORE_KM
 from saearth.model.weather import SETTING
+from saearth.writers._txd_codec import backend as texture_encoder
 
 DEFAULT_RING_KM = 20.0
 """The scenic ring of a new map: the reach tested in game (docs/STATUS.md)."""
@@ -23,6 +24,7 @@ def ping(ctx: EngineContext) -> dict[str, Any]:
         "pong": True,
         "version": __version__,
         "generator_version": GENERATOR_VERSION,
+        "texture_encoder": texture_encoder(),
         "library": str(ctx.library.root),
     }
 

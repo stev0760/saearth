@@ -20,6 +20,7 @@ def test_ping(ctx: EngineContext) -> None:
     result = REGISTRY.call(ctx, "ping")
     assert result["pong"] is True
     assert result["version"] == __version__
+    assert result["texture_encoder"] in ("native", "python")
 
 
 def test_create_list_open(ctx: EngineContext) -> None:

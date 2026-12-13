@@ -46,11 +46,31 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_ERROR
 
 
+class _VersionAction(argparse.Action):
+    """``--version``: the version and which texture encoder this install uses (native or
+    python), so a packaged engine that lost its compiled module is noticed."""
+
+    def __init__(self, option_strings: list[str], dest: str, **kwargs: Any) -> None:
+        super().__init__(option_strings, dest, nargs=0, help="show the version and exit")
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: Any,
+        values: Any,
+        option_string: Any = None,
+    ) -> None:
+        from saearth.writers import _txd_codec
+
+        print(f"saearth {__version__} (texture encoder: {_txd_codec.backend()})")
+        parser.exit()
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="saearth", description="Turn a real-world area into a sandbox map."
     )
-    parser.add_argument("--version", action="version", version=f"saearth {__version__}")
+    parser.add_argument("--version", action=_VersionAction)
     parser.add_argument(
         "--library", type=Path, help="library folder (default: SAEARTH_LIBRARY or per-user data)"
     )

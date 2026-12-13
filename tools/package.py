@@ -11,7 +11,8 @@ Run through the task runner, inside the project environment:
 The result is dist/SAndbox-Earth-<version>-windows-x64/ and the same folder zipped:
 
     SAndbox Earth.exe            the app (Tauri); it starts the engine below
-    engine/saearth.exe           the engine, frozen with PyInstaller (engine/_internal)
+    engine/saearth.exe           the engine, frozen with PyInstaller (engine/_internal,
+                                 with the compiled saearth_native texture encoder)
     data/                        the tool's rules, presets and fonts (no game assets)
     engine/saearth.asi           the runtime plugin the app puts into the game copy
     README.txt, KNOWN_ISSUES.md, CHANGELOG.md, LICENSE.txt, NOTICE.md,
@@ -23,7 +24,9 @@ folder here (engine/_internal/saearth). That is why the engine sits in its own
 `engine` folder: no path in the engine differs between the two. The plugin is looked
 for next to the engine executable (saearth.setup.workcopy.bundled_plugin).
 
-Needs, besides the project environment: Node with pnpm, Rust (cargo), and for the
+Needs, besides the project environment: Node with pnpm, Rust (cargo, 1.100; it builds
+the app and the engine's native texture encoder, engine/native, which is frozen into
+the engine and checked in the smoke test: packaging fails without it), and for the
 plugin Visual Studio with the C++ x86 tools and plugin-sdk (see plugin/README.md).
 Nothing of the game is read or packed.
 """
@@ -31,6 +34,7 @@ Nothing of the game is read or packed.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -46,6 +50,7 @@ APP = ROOT / "app"
 PLUGIN_ASI = ROOT / "plugin" / "build" / "saearth.asi"
 WORK = ROOT / "build" / "package"
 DIST = ROOT / "dist"
+NATIVE_CRATE = ROOT / "engine" / "native"
 PRODUCT = "SAndbox Earth"
 APP_EXE = APP / "src-tauri" / "target" / "release" / "sa-earth-app.exe"
 
@@ -55,7 +60,9 @@ APP_EXE = APP / "src-tauri" / "target" / "release" / "sa-earth-app.exe"
 # rasterio and pyproj carry compiled modules that import each other out of sight and
 # the GDAL and PROJ data folders they read at run time.
 COLLECT_ALL = ("rwfury", "rasterio", "pyproj")
-HIDDEN_IMPORTS = ("anyio._backends._asyncio",)
+# saearth_native is the engine's compiled texture encoder (engine/native); the engine
+# loads it through importlib, which the freezer cannot see, so it is named here.
+HIDDEN_IMPORTS = ("anyio._backends._asyncio", "saearth_native")
 COLLECT_DATA = ("anyascii",)
 COLLECT_SUBMODULES = ("saearth", "websockets")
 EXCLUDE = ("tkinter", "pytest", "mypy", "ruff", "PyInstaller", "pip", "setuptools")
@@ -112,8 +119,63 @@ def dependency_closure(root: str) -> list[metadata.Distribution]:
     return [seen[k] for k in sorted(seen)]
 
 
+def cargo_env() -> dict[str, str]:
+    """The environment with cargo on PATH (rustup puts it in ~/.cargo/bin)."""
+    env = dict(os.environ)
+    cargo_home = Path.home() / ".cargo" / "bin"
+    if shutil.which("cargo", path=env.get("PATH")) is None and cargo_home.is_dir():
+        env["PATH"] = f"{cargo_home}{os.pathsep}{env.get('PATH', '')}"
+    if shutil.which("cargo", path=env.get("PATH")) is None:
+        fail("Rust (cargo) was not found; install it from https://rustup.rs")
+    return env
+
+
+def build_native_module() -> None:
+    """Build engine/native with maturin into the build environment, so the freezer
+    packs the current compiled texture encoder, and fail if it is not importable."""
+    env = cargo_env()
+    run(
+        [sys.executable, "-m", "pip", "install", "--quiet", "--force-reinstall", str(NATIVE_CRATE)],
+        env=env,
+    )
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import saearth_native, saearth.writers._txd_codec as c;"
+            "assert c.backend() == 'native', 'the encoder self-check failed';"
+            "print('native module:', saearth_native.__file__)",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode != 0:
+        fail(f"the native module was built but is not usable:\n{done.stdout}\n{done.stderr}")
+    print(done.stdout.strip(), flush=True)
+
+
+def native_crates() -> list[tuple[str, str, str]]:
+    """(name, version, licence) of the Rust crates of engine/native, from cargo itself."""
+    done = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--locked", "--features", "python"],
+        cwd=NATIVE_CRATE,
+        env=cargo_env(),
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode != 0:
+        fail(f"cargo metadata failed in engine/native:\n{done.stderr}")
+    packages = json.loads(done.stdout)["packages"]
+    return sorted(
+        (p["name"], p["version"], p.get("license") or "see the crate")
+        for p in packages
+        if p["name"] != "saearth_native"
+    )
+
+
 def freeze_engine() -> Path:
     """Freeze the engine into WORK/engine/saearth (saearth.exe and _internal)."""
+    build_native_module()
     try:
         import PyInstaller  # noqa: F401
     except ImportError:
@@ -204,6 +266,15 @@ def third_party_licenses() -> str:
         "Python itself: the Python Software Foundation License, https://docs.python.org/3/license.html",
         "The engine is started by the PyInstaller bootloader, which its licence allows to",
         "be distributed with any program (https://pyinstaller.org/en/stable/license.html).",
+        "",
+    ]
+    parts += [
+        "=" * 78,
+        "saearth_native (this project, MIT) and the Rust crates it is built from",
+        "Each crate is MIT, Apache 2.0 or both (one of them under the LLVM exception)",
+        "unless its line says otherwise; its licence texts are in the crate's own source.",
+        "=" * 78,
+        *(f"{name} {crate_ver}: {licence}" for name, crate_ver, licence in native_crates()),
         "",
     ]
     for dist in dependency_closure("saearth"):
@@ -310,6 +381,8 @@ def smoke_test(out: Path, ver: str) -> None:
     seen = call("--version").strip()
     if ver not in seen:
         fail(f"saearth.exe --version says {seen!r}, expected {ver}")
+    if "texture encoder: native" not in seen:
+        fail(f"the packaged engine does not use the native texture encoder: {seen!r}")
     # Each of these reads rule tables from the packed data folder.
     for args in (
         ("maps", "list"),

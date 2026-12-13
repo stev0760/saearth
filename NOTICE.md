@@ -39,6 +39,7 @@ Built by `tools/package.py`; `docs/release.md` describes the folder.
 | What | Licence | Where |
 |---|---|---|
 | The Python runtime and the Python packages the engine uses (NumPy, PyArrow, pyproj, rasterio with the GDAL and PROJ libraries inside its package, pydantic, the MCP SDK, websockets, rwfury, uharfbuzz, anyascii and what they depend on) | Each its own: MIT, BSD, Apache 2.0, PSF, MPL 2.0; none is GPL | `engine/_internal/`; every licence text is in `THIRD-PARTY-LICENSES.txt`, written from the build environment |
+| `saearth_native`, the engine's compiled texture encoder (`engine/native`, MIT), and the Rust crates it links: pyo3, pyo3-ffi, rayon, rayon-core, crossbeam-deque, crossbeam-epoch, crossbeam-utils, either, libc, once_cell, portable-atomic, target-lexicon | MIT or Apache 2.0 (portable-atomic: Apache 2.0 or MIT; target-lexicon: Apache 2.0 with the LLVM exception); the exact list is `engine/native/Cargo.lock`, and `THIRD-PARTY-LICENSES.txt` names each crate and its licence | `engine/_internal/saearth_native` |
 | The PyInstaller bootloader that starts the engine | GPL 2.0 or later with an exception that allows distributing it with any program | `engine/saearth.exe` |
 | The app shell: Tauri 2 and the Rust crates it is built from | MIT or Apache 2.0, a few others of the same kind; the exact list is `app/src-tauri/Cargo.lock` | `SAndbox Earth.exe` |
 | The app's screens: Svelte and SvelteKit (MIT), MapLibre GL JS (BSD 3-Clause), the Tauri JavaScript API (MIT or Apache 2.0) | as named | inside `SAndbox Earth.exe` |

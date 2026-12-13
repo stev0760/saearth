@@ -11,6 +11,7 @@ reference in ``_txd_dxt.py``. Both give the same bytes (the gate is
 from __future__ import annotations
 
 import importlib
+import logging
 import os
 from types import ModuleType
 from typing import Protocol, cast
@@ -18,6 +19,8 @@ from typing import Protocol, cast
 from . import _txd_dxt
 
 NATIVE_API_VERSION = 1
+
+_log = logging.getLogger(__name__)
 
 # (pixels, width, height, compression "dxt1" or "dxt5", has_alpha, mipmaps)
 Job = tuple[bytes, int, int, str, bool, bool]
@@ -47,10 +50,48 @@ def _load() -> NativeModule | None:
         return None
     if getattr(module, "API_VERSION", None) != NATIVE_API_VERSION:
         return None  # built from other sources: its bytes are not vouched for
-    return cast(NativeModule, module)
+    checked = cast(NativeModule, module)
+    if not _self_check(checked):
+        _log.warning(
+            "The compiled texture encoder (saearth_native) gives different bytes than the "
+            "Python reference, so it looks stale or damaged; using the Python encoder. "
+            "Rebuild it with: python tools/dev.py native"
+        )
+        return None
+    return checked
 
 
-_NATIVE = _load()
+def _check_jobs() -> list[Job]:
+    """A few small fixed textures that reach every encoder path: DXT1, DXT1 with alpha
+    and DXT5, with mipmaps and a size that is not a multiple of four."""
+    jobs: list[Job] = []
+    for width, height, compression, alpha in (
+        (16, 8, "dxt1", False),
+        (12, 12, "dxt1", True),
+        (8, 16, "dxt5", True),
+    ):
+        pixels = bytearray()
+        for y in range(height):
+            for x in range(width):
+                a = 255 if (not alpha or (x + y) % 5) else 0
+                pixels += bytes(
+                    ((x * 37 + y * 11) % 256, (x * y * 5 + 40) % 256, (x ^ y) * 13 % 256, a)
+                )
+        jobs.append((bytes(pixels), width, height, compression, alpha, True))
+    return jobs
+
+
+def _self_check(module: NativeModule) -> bool:
+    """True when ``module`` encodes the fixed textures to the Python reference's bytes.
+
+    Run once, when the module is first chosen: it catches a compiled module that is
+    older or newer than the Python sources although its API_VERSION is the same.
+    """
+    jobs = _check_jobs()
+    try:
+        return module.encode_textures(jobs) == [python_encode(job) for job in jobs]
+    except Exception:  # a broken build may fail in any way
+        return False
 
 
 def installed_native() -> NativeModule | None:
@@ -103,3 +144,6 @@ def encode_textures(jobs: list[Job]) -> list[list[bytes]]:
     if module is not None:
         return module.encode_textures(jobs)
     return [python_encode(job) for job in jobs]
+
+
+_NATIVE = _load()

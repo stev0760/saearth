@@ -26,8 +26,20 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: engine/pyproject.toml
+      # Rust 1.100 builds the engine's native texture encoder (engine/native). `setup`
+      # builds it, so the byte-equality tests in test_native_dxt.py run instead of skip.
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install 1.100 --profile minimal --component clippy rustfmt --no-self-update
+          rustup default 1.100
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine/native
       - name: Set up
         run: python tools/dev.py setup
+      - name: The native texture encoder is built and in use
+        run: python tools/dev.py engine --version | grep "texture encoder: native"
+        shell: bash
       - name: Lint, type-check, test
         run: python tools/dev.py check
       - name: CLI smoke test

@@ -22,6 +22,7 @@ __pycache__/
 .ruff_cache/
 /engine/dist/
 /engine/build/
+/engine/native/target/
 
 # Node / Tauri
 node_modules/

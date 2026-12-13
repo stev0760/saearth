@@ -1,0 +1,26 @@
+[package]
+name = "saearth_native"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+description = "Native helpers for the saearth engine: the DXT texture encoder"
+publish = false
+
+[lib]
+name = "saearth_native"
+# cdylib: the Python extension module; rlib: so `cargo test` can link the pure-Rust code.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# The Python bindings. maturin turns this on (see pyproject.toml); plain `cargo test`
+# and `cargo clippy` build the encoder without Python.
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "=0.30.1", optional = true, features = ["abi3-py312"] }
+rayon = "=1.12.0"
+
+[profile.release]
+codegen-units = 1

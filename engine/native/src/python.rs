@@ -194,5 +194,6 @@ fn saearth_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(encode_dxt1, m)?)?;
     m.add_function(wrap_pyfunction!(encode_dxt5, m)?)?;
     m.add_function(wrap_pyfunction!(encode_textures, m)?)?;
+    crate::python_water::register(m)?;
     Ok(())
 }

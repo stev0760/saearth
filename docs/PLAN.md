@@ -352,6 +352,22 @@ What follows from it, to settle with the owner:
 - First slice, started 2026-12-13: the texture encoder (bytes in, bytes out, exact,
   one texture at a time on all cores), with the gate.
 
+## The speed work is 0.9.0 (owner, 2026-12-13)
+
+"Target is 0.9.0, and my goal is to be able to rapidly iterate and fix maps." The
+release this work leads to is 0.9.0; the measure of it is how fast a map can be
+changed and seen again, not only the time of a full build.
+
+Done so far, on `main`, not pushed: the texture encoder in Rust (`engine/native`,
+called in process), the same bytes as the Python one by a gate of synthetic textures
+and by a full Lock Haven build with the output hash of the Python builds (927 s to
+830 s; the models stage 127 s to 3 s); the package step ships the module and refuses
+to ship without it. Not run yet: the changed CI and release workflows.
+
+In work: three rounds of speedups that keep the output hash (the streetscape code and
+its second run; the forest, banks and audit searches; the tile meshes, with a note on
+what keeps the tiles from running on all cores).
+
 ## Next work session: speed, a major version and a Rust rewrite (owner, 2026-12-12)
 
 The owner's word: "Iterating especially with larger maps is becoming tiresome. We need

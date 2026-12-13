@@ -36,6 +36,7 @@ import math
 from collections.abc import Sequence
 from pathlib import Path
 
+import numpy as np
 from rwfury import Col, ColBounds, ColBox, ColFace, ColFaceGroup, ColModel, ColSphere, ColSurface
 
 from ._rwnames import check_model_name
@@ -76,26 +77,30 @@ def group_faces(
     n = len(faces)
     if n == 0:
         return [], []
-    corners = [[vertices[i] for i in f] for f in faces]
-    centres = [tuple((c[0][k] + c[1][k] + c[2][k]) / 3.0 for k in range(3)) for c in corners]
+    # Arrays give the same numbers as the per-face Python sums and comparisons: each
+    # centre is (a + b + c) / 3 in that order, minima and maxima are exact, and the
+    # sort is by (centre, face index) as before.
+    vert = np.asarray(vertices, dtype=np.float64).reshape(-1, 3)
+    tri = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
+    corner = vert[tri]
+    centres = (corner[:, 0] + corner[:, 1] + corner[:, 2]) / 3.0
     order: list[int] = []
     groups: list[tuple[Vec3, Vec3, int, int]] = []
-    stack = [list(range(n))]
+    stack = [np.arange(n, dtype=np.int64)]
     while stack:
         idx = stack.pop()
         if len(idx) <= limit:
             first = len(order)
-            order.extend(idx)
-            pts = [p for i in idx for p in corners[i]]
-            lo = tuple(min(p[k] for p in pts) - FACE_GROUP_PAD_M for k in range(3))
-            hi = tuple(max(p[k] for p in pts) + FACE_GROUP_PAD_M for k in range(3))
-            groups.append((lo, hi, first, len(order) - 1))  # type: ignore[arg-type]
+            order.extend(idx.tolist())
+            pts = corner[idx].reshape(-1, 3)
+            lo = tuple((pts.min(axis=0) - FACE_GROUP_PAD_M).tolist())
+            hi = tuple((pts.max(axis=0) + FACE_GROUP_PAD_M).tolist())
+            groups.append((lo, hi, first, len(order) - 1))
             continue
-        spread = [
-            max(centres[i][k] for i in idx) - min(centres[i][k] for i in idx) for k in range(3)
-        ]
+        cen = centres[idx]
+        spread = (cen.max(axis=0) - cen.min(axis=0)).tolist()
         axis = max(range(3), key=lambda k: (spread[k], -k))
-        idx = sorted(idx, key=lambda i: (centres[i][axis], i))
+        idx = idx[np.lexsort((idx, cen[:, axis]))]
         half = len(idx) // 2
         # Second half pushed first, so the first half is taken (and numbered) first.
         stack.append(idx[half:])
@@ -187,6 +192,21 @@ def build_col_model(
     if mesh.triangle_count > MAX_FACES:
         raise ValueError(f"{mesh.triangle_count} faces; a COL3 model holds at most 65535")
 
+    fast = _faces_fast(mesh, materials, light)
+    if fast is not None:
+        kept_vertices, kept_faces, cloud = fast
+        model = _with_boxes(
+            model_name, kept_vertices, kept_faces, boxes, cover, light, spheres, cloud
+        )
+        if len(kept_faces) > FACE_GROUP_MIN:
+            order, groups = group_faces(kept_vertices, [(f.a, f.b, f.c) for f in kept_faces])
+            model.faces = [kept_faces[i] for i in order]
+            model.face_groups = [
+                ColFaceGroup(min=lo_g, max=hi_g, start_face=first, end_face=last)
+                for lo_g, hi_g, first, last in groups
+            ]
+        return model
+
     for i, m in enumerate(materials):
         _byte(int(m), f"face {i} material")
     dropped = set(degenerate_faces(mesh))
@@ -234,6 +254,56 @@ def build_col_model(
     return model
 
 
+def _faces_fast(
+    mesh: TriMesh, materials: Sequence[int], light: int
+) -> tuple[list[Vec3], list[ColFace], np.ndarray] | None:
+    """The kept vertices and faces ``build_col_model`` makes, computed on arrays, plus
+    the vertices as an array; None when a material or a corner is out of range (the
+    per-face code then raises its precise error) or when no face is left.
+
+    The same numbers: ``np.rint`` rounds half to even like ``round`` (on the same
+    product), the zero-area test is the same expression per face, a rounded -0 is made
+    +0 as ``round`` gives, and vertices keep the order of their index."""
+    try:
+        mats = np.array([int(m) for m in materials], dtype=np.int64)
+    except Exception:  # the per-face check raises the precise error
+        return None
+    if mats.size and (mats.min() < 0 or mats.max() > 255):
+        return None
+    pos = np.array(mesh.positions, dtype=np.float64).reshape(-1, 3)
+    tri = np.array(mesh.triangles, dtype=np.int64).reshape(-1, 3)
+    used = np.unique(tri)
+    q = np.rint(pos[used] * COL_SCALE) + 0.0
+    if not ((q >= -32768) & (q <= 32767)).all():
+        return None
+    quant = np.zeros_like(pos)
+    quant[used] = q / COL_SCALE
+    a, b, c = quant[tri[:, 0]], quant[tri[:, 1]], quant[tri[:, 2]]
+    ux, uy, uz = b[:, 0] - a[:, 0], b[:, 1] - a[:, 1], b[:, 2] - a[:, 2]
+    vx, vy, vz = c[:, 0] - a[:, 0], c[:, 1] - a[:, 1], c[:, 2] - a[:, 2]
+    zero = (uy * vz - uz * vy == 0) & (uz * vx - ux * vz == 0) & (ux * vy - uy * vx == 0)
+    keep = ~zero
+    if not keep.any():
+        return None
+    kept = tri[keep]
+    corners = np.unique(kept)
+    if len(corners) > MAX_VERTICES:
+        return None
+    remap = np.full(len(pos), -1, dtype=np.int64)
+    remap[corners] = np.arange(len(corners))
+    cloud = quant[corners]
+    vertices: list[Vec3] = list(map(tuple, cloud.tolist()))
+    r = remap[kept]
+    # Stored clockwise from the front: a counter-clockwise (a, b, c) becomes (a, c, b).
+    faces = [
+        ColFace(a=fa, b=fb, c=fc, material=m, light=light)
+        for fa, fc, fb, m in zip(
+            r[:, 0].tolist(), r[:, 1].tolist(), r[:, 2].tolist(), mats[keep].tolist(), strict=True
+        )
+    ]
+    return vertices, faces, cloud
+
+
 def _with_boxes(
     model_name: str,
     vertices: list[Vec3],
@@ -242,6 +312,7 @@ def _with_boxes(
     cover: Sequence[Vec3],
     light: int,
     spheres: Sequence[tuple[Vec3, float, int]] = (),
+    cloud: np.ndarray | None = None,
 ) -> ColModel:
     if len(spheres) > MAX_SPHERES:
         raise ValueError(f"{len(spheres)} spheres; a COL3 model holds at most 65535")
@@ -281,6 +352,29 @@ def _with_boxes(
         )
         corners += [lo_t, hi_t]
     corners += sphere_corners
+    if cloud is not None:
+        # The same bounds from the vertex array: minima and maxima are exact, and the
+        # radius is math.dist's over the points within a hair of the farthest one.
+        rest = list(cover) + corners
+        pts = np.concatenate([cloud, np.array(rest, dtype=np.float64).reshape(-1, 3)])
+        p_lo = pts.min(axis=0).tolist()
+        p_hi = pts.max(axis=0).tolist()
+        lo = (p_lo[0] - BOUNDS_PAD_M, p_lo[1] - BOUNDS_PAD_M, p_lo[2] - BOUNDS_PAD_M)
+        hi = (p_hi[0] + BOUNDS_PAD_M, p_hi[1] + BOUNDS_PAD_M, p_hi[2] + BOUNDS_PAD_M)
+        centre = ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2)
+        d2 = ((pts - np.array(centre)) ** 2).sum(axis=1)
+        far = np.flatnonzero(d2 >= float(d2.max()) * (1 - 1e-9))
+        radius = max(math.dist(centre, tuple(pts[i].tolist())) for i in far) + BOUNDS_PAD_M
+        return ColModel(
+            name=model_name,
+            model_id=0,
+            version=3,
+            bounds=ColBounds(center=centre, radius=radius, min=lo, max=hi),
+            spheres=col_spheres,
+            boxes=col_boxes,
+            vertices=vertices,
+            faces=faces,
+        )
     xs, ys, zs = zip(*(list(vertices) + list(cover) + corners), strict=True)
     lo = (min(xs) - BOUNDS_PAD_M, min(ys) - BOUNDS_PAD_M, min(zs) - BOUNDS_PAD_M)
     hi = (max(xs) + BOUNDS_PAD_M, max(ys) + BOUNDS_PAD_M, max(zs) + BOUNDS_PAD_M)

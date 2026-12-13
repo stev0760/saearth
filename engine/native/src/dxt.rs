@@ -181,7 +181,7 @@ fn trunc_clamp(x: f64, hi: i64) -> u16 {
     (x as i64).clamp(0, hi) as u16
 }
 
-fn quantise(c: Vec3) -> u16 {
+pub fn quantise(c: Vec3) -> u16 {
     let rq = trunc_clamp(c[0] * 31.0 / 255.0 + 0.5, 31);
     let gq = trunc_clamp(c[1] * 63.0 / 255.0 + 0.5, 63);
     let bq = trunc_clamp(c[2] * 31.0 / 255.0 + 0.5, 31);

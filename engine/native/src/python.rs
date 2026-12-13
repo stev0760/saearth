@@ -175,11 +175,18 @@ fn _refit(pts: Vec<(i32, i32, i32)>, idx: Vec<u8>, four: bool) -> PyResult<Optio
     Ok(fit.map(pair))
 }
 
+/// _quantise(r, g, b) -> int: the 565 value of float endpoints, for the gate.
+#[pyfunction]
+fn _quantise(r: f64, g: f64, b: f64) -> u16 {
+    dxt::quantise([r, g, b])
+}
+
 #[pymodule]
 fn saearth_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_pow_half, m)?)?;
     m.add_function(wrap_pyfunction!(_principal_endpoints, m)?)?;
     m.add_function(wrap_pyfunction!(_refit, m)?)?;
+    m.add_function(wrap_pyfunction!(_quantise, m)?)?;
     m.add("API_VERSION", API_VERSION)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add_function(wrap_pyfunction!(downsample, m)?)?;

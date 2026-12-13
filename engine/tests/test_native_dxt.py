@@ -468,6 +468,31 @@ def test_float_steps_bit_equal() -> None:
         ), (pts3, idx)
 
 
+@needs_native
+def test_quantise_equal_at_every_boundary() -> None:
+    """The 565 quantiser on the doubles around every rounding boundary of the 5- and
+    6-bit channels (2000 steps of one unit in the last place each way), and on random
+    values including ones the clamp cuts off. ``x * 31.0 / 255.0`` and
+    ``x * (31.0 / 255.0)`` disagree on a few of these doubles only, which block data
+    almost never reaches; this test does."""
+    nat = native()
+    checked = 0
+    for top in (31, 63):
+        for k in range(1, top + 1):
+            x = (k - 0.5) * 255 / top
+            for _ in range(2000):
+                x = math.nextafter(x, -math.inf)
+            for _ in range(4000):
+                assert nat._quantise(x, x, x) == _txd_dxt._quantise(x, x, x), x.hex()
+                x = math.nextafter(x, math.inf)
+                checked += 1
+    rng = random.Random("quantise")
+    for _ in range(200_000):
+        r, g, b = rng.uniform(-50, 300), rng.uniform(-50, 300), rng.uniform(-50, 300)
+        assert nat._quantise(r, g, b) == _txd_dxt._quantise(r, g, b), (r, g, b)
+    assert checked == (31 + 63) * 4000
+
+
 # ---------------------------------------------------------------------------
 # Batch call
 # ---------------------------------------------------------------------------

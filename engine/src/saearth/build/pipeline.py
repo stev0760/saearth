@@ -248,7 +248,8 @@ def _run(
     reads: dict[str, list[str]] | None = None,
     capture: dict[str, Any] | None = None,
 ) -> BuildResult:
-    """``capture`` (the reuse audit's fresh run): gets each cut's state digests."""
+    """``capture`` (the reuse audit's fresh run): {"cut": a cut} gets that cut's state
+    digests and module state under the cut's name."""
     import os
 
     opts = opts.normalised()
@@ -354,7 +355,7 @@ def _run(
             except Exception:
                 _log.warning("the %s cut of this build could not be stored", cut, exc_info=True)
                 saving = False
-        if capture is not None:
+        if capture is not None and capture.get("cut") == cut:
             from saearth.build import statedigest
 
             where = stages.places(out) if stages is not None else [("out", str(out))]
@@ -418,7 +419,7 @@ def _audit_reuse(
         shutil.rmtree(folder, ignore_errors=True)
     fresh_dir.mkdir(parents=True)
     store = gstages.StageStore(fresh_dir, stages.roots, stages.keyed)
-    capture: dict[str, Any] = {}
+    capture: dict[str, Any] = {"cut": cut}
     scratch = BuildLog()
     try:
         with logging_to(scratch), cached.recording():

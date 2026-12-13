@@ -348,9 +348,12 @@ BUILD_WORKERS_ENV = "SAEARTH_BUILD_WORKERS"
 process, no pool)."""
 
 BUILD_WORKERS_CAP = 12
-"""Most worker processes by default. Each one starts a fresh Python that imports the
-engine and receives the map's shared inputs, so past this the start-up costs more than
-the extra cores save (measured on the tiles of the Lock Haven and Cochem test maps)."""
+"""Most worker processes by default. Measured on the tiles of the Lock Haven test map
+(a 12-core, 24-thread machine shared with other work): 16 workers were no faster than
+12, and each worker holds its own copy of the engine and the map's shared inputs."""
+
+_MAX_WINDOWS_WORKERS = 61
+"""The most worker processes Python's pool takes on Windows."""
 
 
 def cpu_count() -> int:
@@ -365,7 +368,7 @@ def cpu_count() -> int:
 
 def build_workers(env: Mapping[str, str]) -> int:
     """Worker processes for a build: ``SAEARTH_BUILD_WORKERS`` when set to a whole number
-    of at least 1, else the CPUs up to ``BUILD_WORKERS_CAP``."""
+    of at least 1 (at most 61 on Windows), else the CPUs up to ``BUILD_WORKERS_CAP``."""
     raw = env.get(BUILD_WORKERS_ENV, "").strip()
     if raw:
         try:
@@ -374,7 +377,7 @@ def build_workers(env: Mapping[str, str]) -> int:
             raise ValueError(f"{BUILD_WORKERS_ENV} must be a whole number, got {raw!r}") from None
         if value < 1:
             raise ValueError(f"{BUILD_WORKERS_ENV} must be at least 1, got {value}")
-        return value
+        return min(value, _MAX_WINDOWS_WORKERS) if sys.platform == "win32" else value
     return min(cpu_count(), BUILD_WORKERS_CAP)
 
 

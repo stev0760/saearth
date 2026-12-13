@@ -6,6 +6,7 @@ checked by the output hash of full builds (docs/decisions/0018)."""
 from __future__ import annotations
 
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -235,6 +236,7 @@ def test_worker_count_comes_from_the_environment_or_the_cores() -> None:
     assert _platform.build_workers({env: "1"}) == 1
     assert _platform.build_workers({env: " 5 "}) == 5
     assert 1 <= _platform.build_workers({}) <= _platform.BUILD_WORKERS_CAP
+    assert _platform.build_workers({env: "100"}) == (61 if sys.platform == "win32" else 100)
     for bad in ("0", "-2", "many"):
         with pytest.raises(ValueError, match=env):
             _platform.build_workers({env: bad})

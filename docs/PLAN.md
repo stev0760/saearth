@@ -303,6 +303,55 @@ commits are pushed when the owner says.
   wanted-level changes that came with story generator 5, the icons chosen for the new
   templates, and the lines taken from the base game.
 
+## Rust work: the first measurements (2026-12-13)
+
+Measured on Lock Haven from a frozen copy of d3793fd into a private library (the full
+report, commands and raw files are untracked in `local/rust/`; one map only):
+
+- A full build: 927 s on one core of 24 (CPU time equals wall time in every stage;
+  no stage uses a second core), peak memory 3.6 GB. No stage is over 18 %:
+  buildings 162 s, tiles 145 s, models 127 s, forest 112 s, streetscape 80 s, files
+  62 s, banks 38 s, water 35 s, kit 33 s, road surface 24 s, script 24 s, the rest
+  under 15 s each.
+- Where the time is: 47 % in the Python interpreter, 39 % in NumPy (mostly very many
+  calls on tiny arrays from Python loops), other native libraries under 0.5 %.
+- Hot spots: the streetscape code 17 % (it runs twice, once as a probe inside
+  buildings); the texture encoder `writers/_txd_dxt.py` 14 % (pure Python per pixel;
+  97 % of the models stage, half of the script stage); the forest's occupancy test
+  and ring distances 13 %; mesh conversion in tiles about 7 %; the audits in files
+  7 %; `waterexit.trap_report` 4 %.
+- Reuse today: one stored cut ("world", before shops; 1.6 GB). A rebuild with no
+  change, or with only a story text changed, takes 44 s. Any change to a building,
+  road, sign, shop or garage choice, any service scan and any engine code change
+  means a full build; nothing is reused per tile or per stage below the cut.
+- The same inputs gave the same output hash on the full and the fast path.
+- Earlier build times kept in the dev library (not measured again): on larger and
+  denser maps buildings plus streetscape are 44 to 53 % of a build and banks up to
+  22 %.
+
+What follows from it, to settle with the owner:
+
+- Ten times is not reached by porting hot functions alone: with the encoder, the
+  streetscape and the tile meshes made free, Lock Haven would still build in a little
+  over half the time. It needs the tile and building work run on all cores (blocked
+  today: the tile loop reads the whole world state, and Python threads share one
+  lock) and work not done twice.
+- Minor edits in seconds need reuse per stage and per tile, keyed by what each
+  reads; the fast path's 44 s shows the floor of today's design.
+- Ported code that must give the same bytes meets NumPy's summation order (about 375
+  places), the platform's math functions (about 717), rounding rules (about 843),
+  and two unstable sorts (`buildings.py:1472`, `water.py:946`). The owner's call:
+  same bytes as the Python engine, or one generator bump per ported stage with the
+  new engine as the reference.
+- The rust-anything tool was read at v5.3.1, not installed: no telemetry or network
+  code found; it records single functions with plain arguments as JSON, cannot make
+  NumPy array arguments and does not compare files written to disk, so it does not
+  fit the array stages and writers. Proposed instead: our own gate (the Python stage
+  and the Rust stage on the same stored inputs, arrays and file hashes compared),
+  Rust called in process through PyO3.
+- First slice, started 2026-12-13: the texture encoder (bytes in, bytes out, exact,
+  one texture at a time on all cores), with the gate.
+
 ## Next work session: speed, a major version and a Rust rewrite (owner, 2026-12-12)
 
 The owner's word: "Iterating especially with larger maps is becoming tiresome. We need

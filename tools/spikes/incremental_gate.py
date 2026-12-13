@@ -12,9 +12,8 @@ For the map in the library named by ``SAEARTH_LIBRARY``:
 2. the edit command is run (a shell command, for example
    ``python tools/dev.py engine story edit <map> <mission> fields.json``; "" for none;
    on Windows the shell is cmd.exe, so give programs with backslashes or on the PATH);
-3. B: a plain build, which reuses what it may; its output is then hashed in full,
-   apart from its manifest, and checked against its manifest (the manifest's hashing
-   skips files);
+3. B: a plain build, which reuses what it may; its output is then hashed again and
+   checked against its own manifest;
 4. C: a full build of the same inputs;
 5. B and C are compared file by file (``compare_builds``), with the time of each build.
 
@@ -84,7 +83,10 @@ def main() -> int:
     if args.edit:
         start = time.perf_counter()
         subprocess.run(args.edit, shell=True, check=True, cwd=ROOT)
-        report["edit"] = {"command": args.edit, "seconds": round(time.perf_counter() - start, 1)}
+        report["edit"] = {
+            "command": args.edit,
+            "seconds": round(time.perf_counter() - start, 1),
+        }
     plan = REGISTRY.call(ctx, "check_build", {"map_id": args.map_id})["rebuild"]
     report["plan"] = plan
     done, seconds = build(ctx, args.map_id, False)
@@ -94,14 +96,13 @@ def main() -> int:
     report["b"] = {
         "seconds": seconds,
         "rebuilt": done.get("rebuilt"),
-        "hashed_files": done.get("hashed_files"),
         "saves_carry_over": done.get("saves_carry_over"),
         "output_sha256": done["output_sha256"],
         "manifest_matches_files": own["equal"],
     }
     print(
-        f"B (plain, {done.get('rebuilt')}): {seconds} s, hashed {done.get('hashed_files')} "
-        f"files, manifest matches the files: {own['equal']}",
+        f"B (plain, {done.get('rebuilt')}): {seconds} s, "
+        f"manifest matches the files: {own['equal']}",
         flush=True,
     )
     done, seconds = build(ctx, args.map_id, True)

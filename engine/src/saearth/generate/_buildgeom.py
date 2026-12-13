@@ -330,6 +330,71 @@ def triangulate(outer: F64, holes: Sequence[F64] = ()) -> tuple[F64, I64] | None
 # --------------------------------------------------------------------------------------
 
 
+def _edge_crossings_loop(p: F64, q: F64, fp: F64, fq: F64) -> F64 | None:
+    """``_edge_crossings`` one edge at a time (the reference the tests compare with; it
+    also takes the inputs that are not finite, and raises as before on them)."""
+    out: list[F64] = []
+    for e in range(len(p)):
+        ts: list[F64] = []
+        for g0, g1 in (
+            (fp[e, 0], fq[e, 0]),
+            (fp[e, 1], fq[e, 1]),
+            (fp[e, 0] - fp[e, 1], fq[e, 0] - fq[e, 1]),
+        ):
+            if abs(g1 - g0) < 1e-12:
+                continue
+            lo, hi = min(g0, g1), max(g0, g1)
+            ks = np.arange(math.ceil(lo), math.floor(hi) + 1, dtype=np.float64)
+            if ks.size:
+                ts.append((ks - g0) / (g1 - g0))
+        if ts:
+            t = np.concatenate(ts)
+            t = t[(t > 0) & (t < 1)]
+            out.append(p[e] + t[:, None] * (q[e] - p[e]))
+    return np.vstack(out) if out else None
+
+
+def _edge_crossings(p: F64, q: F64, fp: F64, fq: F64) -> F64 | None:
+    """Where each edge ``p[e] -> q[e]`` (``fp``, ``fq``: in grid units) crosses a grid
+    column, a grid row or a cell diagonal, strictly between its ends: per edge, the
+    columns, then the rows, then the diagonals, each in increasing grid order (None:
+    no edge crosses any). Every point is computed with the same operations as
+    ``_edge_crossings_loop``, so the result is the same to the bit."""
+    if not (np.isfinite(fp).all() and np.isfinite(fq).all()):
+        return _edge_crossings_loop(p, q, fp, fq)
+    n = len(p)
+    edge_of: list[NDArray[np.int64]] = []
+    t_of: list[F64] = []
+    for g0, g1 in (
+        (fp[:, 0], fq[:, 0]),
+        (fp[:, 1], fq[:, 1]),
+        (fp[:, 0] - fp[:, 1], fq[:, 0] - fq[:, 1]),
+    ):
+        d = g1 - g0
+        first = np.ceil(np.minimum(g0, g1))
+        count = (np.floor(np.maximum(g0, g1)) - first + 1.0).astype(np.int64)
+        count[(np.abs(d) < 1e-12) | (count < 0)] = 0
+        total = int(count.sum())
+        if total == 0:
+            continue
+        edge = np.repeat(np.arange(n, dtype=np.int64), count)
+        start = np.cumsum(count) - count
+        ks = first[edge] + (np.arange(total, dtype=np.int64) - start[edge]).astype(np.float64)
+        edge_of.append(edge)
+        t_of.append((ks - g0[edge]) / d[edge])
+    if not edge_of:
+        return None
+    edge = np.concatenate(edge_of)
+    order = np.argsort(edge, kind="stable")
+    edge = edge[order]
+    t = np.concatenate(t_of)[order]
+    keep = (t > 0) & (t < 1)
+    edge, t = edge[keep], t[keep]
+    pe = p[edge]
+    out: F64 = pe + t[:, None] * (q[edge] - pe)
+    return out
+
+
 def ground_samples(rings: Sequence[F64], spec: GridSpec) -> F64:
     """Points where the terrain mesh can reach its extremes over the solid bounded by
     ``rings``: vertices, crossings of every edge with grid lines and cell diagonals,
@@ -345,23 +410,9 @@ def ground_samples(rings: Sequence[F64], spec: GridSpec) -> F64:
         fq = np.column_stack(
             [(q[:, 0] - spec.x0) / spec.spacing, (q[:, 1] - spec.y0) / spec.spacing]
         )
-        for e in range(len(p)):
-            ts: list[F64] = []
-            for g0, g1 in (
-                (fp[e, 0], fq[e, 0]),
-                (fp[e, 1], fq[e, 1]),
-                (fp[e, 0] - fp[e, 1], fq[e, 0] - fq[e, 1]),
-            ):
-                if abs(g1 - g0) < 1e-12:
-                    continue
-                lo, hi = min(g0, g1), max(g0, g1)
-                ks = np.arange(math.ceil(lo), math.floor(hi) + 1, dtype=np.float64)
-                if ks.size:
-                    ts.append((ks - g0) / (g1 - g0))
-            if ts:
-                t = np.concatenate(ts)
-                t = t[(t > 0) & (t < 1)]
-                out.append(p[e] + t[:, None] * (q[e] - p[e]))
+        crossing = _edge_crossings(p, q, fp, fq)
+        if crossing is not None:
+            out.append(crossing)
     outer = rings[0]
     c0 = math.ceil((outer[:, 0].min() - spec.x0) / spec.spacing)
     c1 = math.floor((outer[:, 0].max() - spec.x0) / spec.spacing)

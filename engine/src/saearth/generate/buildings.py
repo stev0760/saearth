@@ -1946,6 +1946,14 @@ def build_building_meshes(
     )
 
 
+def _same_rings(a: Sequence[F64], b: Sequence[F64]) -> bool:
+    """The same rings to the bit (``ground_extremes`` of one is then that of the other)."""
+    return len(a) == len(b) and all(
+        x is y or (x.dtype == y.dtype and x.shape == y.shape and x.tobytes() == y.tobytes())
+        for x, y in zip(a, b, strict=True)
+    )
+
+
 def _building_piece(b: Building, ctx: _Context, moves: bool) -> _Piece:
     """One building's part of ``build_building_meshes`` (``moves``: the building is in
     its ``move_doors``). Reads only the building and ``ctx``; ``ctx.origins`` is a cache
@@ -2208,7 +2216,9 @@ def _building_piece(b: Building, ctx: _Context, moves: bool) -> _Piece:
             _flat(col_rings, bottom, None, cmesh, down=True, tri=c_tri)
             _posts(off_carriageways(canopy_posts(drawn[0]), lanes), base, bottom, None, cmesh)
         else:
-            cg_min, _ = ground_extremes(col_rings, h, spec)
+            cg_min = (
+                g_min if _same_rings(col_rings, drawn) else ground_extremes(col_rings, h, spec)[0]
+            )
             c_bottom = (
                 min(base, cg_min - FOUNDATION_M) if b.min_height_m <= 0 else floor + b.min_height_m
             )
@@ -2259,7 +2269,7 @@ def _building_piece(b: Building, ctx: _Context, moves: bool) -> _Piece:
     lod_base = None
     if form != "slab" and b.area_m2 >= LOD_MIN_AREA_M2:
         ring = _lod_ring(drawn[0])
-        l_min, _ = ground_extremes((ring,), h, spec)
+        l_min = g_min if _same_rings((ring,), drawn) else ground_extremes((ring,), h, spec)[0]
         if lod_h is not None and lod_spec is not None:
             l_min = min(l_min, ground_extremes((ring,), lod_h, lod_spec)[0])
         lod_base = l_min - FOUNDATION_M

@@ -241,15 +241,50 @@ class Shade:
     sun: tuple[float, float, float]
     base: float
     gain: float
+    _memo: dict[tuple[str, bytes], float] = field(
+        default_factory=dict, init=False, repr=False, compare=False, hash=False
+    )
+    """``factor`` and ``norm`` by the normal's bytes: pure functions of them, so a wall's
+    many faces with one normal compute them once (same values to the bit)."""
 
     def factor(self, normal: F64) -> float:
-        n = normal / max(float(np.linalg.norm(normal)), 1e-12)
-        return self.base + self.gain * max(float(n @ np.asarray(self.sun)), 0.0)
+        key = ("f" + normal.dtype.str + str(normal.shape), normal.tobytes())
+        out = self._memo.get(key)
+        if out is None:
+            n = normal / max(float(np.linalg.norm(normal)), 1e-12)
+            out = self.base + self.gain * max(float(n @ np.asarray(self.sun)), 0.0)
+            self._memo[key] = out
+        return out
+
+    def norm(self, normal: F64) -> float:
+        """``float(np.linalg.norm(normal))``."""
+        key = ("n" + normal.dtype.str + str(normal.shape), normal.tobytes())
+        out = self._memo.get(key)
+        if out is None:
+            out = float(np.linalg.norm(normal))
+            self._memo[key] = out
+        return out
 
 
 def _colour(paint: Rgb3, norm: Rgb3, k: float, n: int) -> U8:
     c = [min(max(round(128.0 * paint[i] / max(norm[i], 1.0) * k), 0), 255) for i in range(3)]
-    return np.tile(np.array([c[0], c[1], c[2], 255], dtype=np.uint8), (n, 1))
+    out = np.empty((n, 4), dtype=np.uint8)
+    out[:] = (c[0], c[1], c[2], 255)
+    return out
+
+
+_FANS: dict[int, I64] = {}
+
+
+def _fan(n: int) -> I64:
+    """``[[0, j, j + 1] for j in 1 .. n - 2]`` (int64), shared: callers never write to
+    it (``LookBuilder.add`` stores a shifted copy)."""
+    tri = _FANS.get(n)
+    if tri is None:
+        tri = np.array([[0, j, j + 1] for j in range(1, n - 1)], dtype=np.int64)
+        tri.setflags(write=False)
+        _FANS[n] = tri
+    return tri
 
 
 class Painter:
@@ -284,7 +319,7 @@ class Painter:
         if pts.shape[0] < 3:
             return
         normal = cross3(pts[1] - pts[0], pts[2] - pts[0])
-        if float(np.linalg.norm(normal)) < 1e-9:
+        if self.shade.norm(normal) < 1e-9:
             # Degenerate first corner: use the polygon's Newell normal.
             normal = np.zeros(3)
             for i in range(len(pts)):
@@ -296,12 +331,12 @@ class Painter:
                         (a[0] - b[0]) * (a[1] + b[1]),
                     ]
                 )
-            if float(np.linalg.norm(normal)) < 1e-9:
+            if self.shade.norm(normal) < 1e-9:
                 return
         spec = self.looks[key]
         k = self.shade.factor(normal) * scale
         col = _colour(self.paint_of(key), spec.norm, k, pts.shape[0])
-        tri = np.array([[0, j, j + 1] for j in range(1, pts.shape[0] - 1)], dtype=np.int64)
+        tri = _fan(pts.shape[0])
         self.out.add(pts.astype(np.float64), tri, col, uv.astype(np.float64), key)
         self.counter[self.what] = self.counter.get(self.what, 0) + tri.shape[0]
 
@@ -355,8 +390,10 @@ class Painter:
         bay = _colour(self.wall_paint, spec.norm, self.shade.factor(normal), 1)[0, :3]
         glass = spec.glass
         day = [min(max(round(glass[i] * float(bay[i]) / 128.0), 0), 255) for i in range(3)]
+        # One number per pane, as hash01 gives pane by pane (it works element-wise).
+        lit = hash01("night/pane/" + seed, np.arange(len(spec.panes), dtype=np.int64))
         for i, (u0, v0, u1, v1) in enumerate(spec.panes):
-            if float(hash01("night/pane/" + seed, i)) >= share:
+            if float(lit[i]) >= share:
                 continue
             pa, pb = a + d * u0 + out, a + d * u1 + out
             za, zb = z1 - v1 * (z1 - z0), z1 - v0 * (z1 - z0)
@@ -439,10 +476,10 @@ class Painter:
             pts = pts[::-1]
         e = pts[1] - pts[0]
         normal = cross3(pts[1] - pts[0], pts[2] - pts[0])
-        if abs(normal[2]) > 0.999 * float(np.linalg.norm(normal)):
+        if abs(normal[2]) > 0.999 * self.shade.norm(normal):
             uv = pts[:, :2] / np.array([spec.width_m, spec.height_m])
         else:
-            d = e / max(float(np.linalg.norm(e)), 1e-12)
+            d = e / max(self.shade.norm(e), 1e-12)
             rel = pts - pts[0]
             u = rel @ d
             up = rel - np.outer(u, d)

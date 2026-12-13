@@ -83,7 +83,6 @@ TAIL_OPTIONS = ("side_jobs",)
 """Build options only the stages after the world cut read."""
 LIBRARIES = ("numpy", "rwfury", "pyproj", "rasterio", "pyarrow", "uharfbuzz", "pydantic")
 
-_CHUNK = 8 << 20
 _DONE = "complete"
 
 
@@ -187,11 +186,8 @@ def _digest_json(value: Any) -> str:
 
 
 def _file_sha(path: Path) -> str:
-    h = hashlib.sha256()
     with path.open("rb") as handle:
-        while chunk := handle.read(_CHUNK):
-            h.update(chunk)
-    return h.hexdigest()
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 # --- the files a build opens ----------------------------------------------------------
@@ -202,11 +198,26 @@ _HOOK_LOCK = threading.Lock()
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 
 
+_WRITERS: list[tuple[str, dict[str, int]]] = []
+"""Active ``watching_writes`` blocks: (folder prefix, path -> number of its last
+opening for writing)."""
+_WRITERS_LOCK = threading.Lock()
+_WRITE_SEQ = [0]
+"""Counts openings for writing seen by ``watching_writes`` (``write_seq``)."""
+
+
+def write_seq() -> int:
+    """The number of the last opening for writing seen so far: a later opening has a
+    higher one."""
+    with _WRITERS_LOCK:
+        return _WRITE_SEQ[0]
+
+
 def _audit(event: str, args: tuple[Any, ...]) -> None:
     if event != "open":
         return
     seen = getattr(_WATCH, "seen", None)
-    if seen is None:
+    if seen is None and not _WRITERS:
         return
     try:
         path, mode, flags = args[0], args[1], args[2]
@@ -217,19 +228,58 @@ def _audit(event: str, args: tuple[Any, ...]) -> None:
         else:
             write = bool(isinstance(flags, int) and flags & _WRITE_FLAGS)
         if not write:
-            seen.add(os.fsdecode(path))
+            if seen is not None:
+                seen.add(os.fsdecode(path))
+            return
+        if _WRITERS:
+            full = write_key(os.fsdecode(path))
+            with _WRITERS_LOCK:
+                for prefix, written in _WRITERS:
+                    if full.startswith(prefix):
+                        _WRITE_SEQ[0] += 1
+                        written[full] = _WRITE_SEQ[0]
     except Exception:  # an audit hook must never fail the call it watches
         return
 
 
-@contextmanager
-def watching_opens() -> Iterator[set[str]]:
-    """Collect the paths of the files this thread opens for reading inside the block."""
+def write_key(path: str | Path) -> str:
+    """How ``watching_writes`` names a file: the absolute path, in the case and with the
+    separators of the system. Not resolved: the audit hook runs on every opening, and
+    the build names its own output folder the same way each time."""
+    return os.path.normcase(os.path.abspath(path))  # noqa: PTH100 (no resolving here)
+
+
+def _install_hook() -> None:
     global _HOOKED
     with _HOOK_LOCK:
         if not _HOOKED:
             sys.addaudithook(_audit)
             _HOOKED = True
+
+
+@contextmanager
+def watching_writes(folder: Path) -> Iterator[dict[str, int]]:
+    """Collect the files under ``folder`` that Python code opens for writing inside the
+    block, on any thread: ``os.path.normcase`` of the absolute path -> ``write_seq`` of
+    its last opening. Files a native library writes itself are not seen; their new
+    modification time shows them (``runner``)."""
+    _install_hook()
+    prefix = write_key(folder).rstrip("\\/") + os.sep
+    written: dict[str, int] = {}
+    entry = (prefix, written)
+    with _WRITERS_LOCK:
+        _WRITERS.append(entry)
+    try:
+        yield written
+    finally:
+        with _WRITERS_LOCK:
+            _WRITERS.remove(entry)
+
+
+@contextmanager
+def watching_opens() -> Iterator[set[str]]:
+    """Collect the paths of the files this thread opens for reading inside the block."""
+    _install_hook()
     before = getattr(_WATCH, "seen", None)
     seen: set[str] = set()
     _WATCH.seen = seen
@@ -274,6 +324,14 @@ class StageStore:
         self.roots = {tag: Path(p).resolve() for tag, p in roots.items()}
         self.keyed = {Path(p).resolve() for p in keyed}
         """Files whose content the static key covers (not compared as files)."""
+        self.restored: dict[str, tuple[int, int]] = {}
+        """After ``load``: each file copied back into the output folder (relative POSIX
+        path) with its size and modification time right after the copy."""
+        self.saved: dict[str, tuple[int, int]] = {}
+        self.saved_seq = 0
+        """After ``save``: each file of the output folder stored (relative POSIX path)
+        with the size and modification time of its stored copy, and ``write_seq`` just
+        before the copy (a file opened for writing after it may differ from its copy)."""
 
     def path(self, name: str) -> Path:
         return self.dir / name
@@ -326,7 +384,8 @@ class StageStore:
         try:
             with (tmp / "state.pickle").open("wb") as handle:
                 pickle.dump(dict(state), handle, protocol=pickle.HIGHEST_PROTOCOL)
-            _copy_tree(out, tmp / "out")
+            seq = write_seq()
+            copied = _copy_tree(out, tmp / "out")
             side = {"log": log_entries, "reads": dict(reads), "extra": dict(extra)}
             (tmp / "side.json").write_text(
                 json.dumps(side, ensure_ascii=False, sort_keys=True), encoding="utf-8"
@@ -346,6 +405,7 @@ class StageStore:
             final.rename(old)
         tmp.rename(final)
         shutil.rmtree(old, ignore_errors=True)
+        self.saved, self.saved_seq = copied, seq
 
     def load(self, name: str, out: Path) -> Restored:
         """Copy the stored output folder to ``out`` (which must not exist) and load the
@@ -354,7 +414,7 @@ class StageStore:
         side = json.loads((folder / "side.json").read_text(encoding="utf-8"))
         with (folder / "state.pickle").open("rb") as handle:
             state = pickle.load(handle)
-        _copy_tree(folder / "out", out)
+        self.restored = _copy_tree(folder / "out", out)
         return Restored(state, list(side["log"]), dict(side["reads"]), dict(side["extra"]))
 
     def load_state(self, name: str) -> dict[str, Any]:
@@ -426,17 +486,27 @@ class StageStore:
 _THREADS = max(1, min(8, os.cpu_count() or 1))
 
 
-def _copy_tree(src: Path, dst: Path) -> None:
-    """``shutil.copytree`` on several threads (copies with their times, as copy2)."""
+def _copy_tree(src: Path, dst: Path) -> dict[str, tuple[int, int]]:
+    """``shutil.copytree`` on several threads (copies with their times, as copy2).
+    Returns each copy (relative POSIX path) with its size and modification time."""
     pairs: list[tuple[Path, Path]] = []
     for root, _dirs, names in os.walk(src):
         here = Path(root)
         there = dst / here.relative_to(src)
         there.mkdir(parents=True, exist_ok=True)
         pairs += [(here / n, there / n) for n in sorted(names)]
+
+    def copy(pair: tuple[Path, Path]) -> tuple[int, int]:
+        shutil.copy2(*pair)
+        st = pair[1].stat()
+        return st.st_size, st.st_mtime_ns
+
     with ThreadPoolExecutor(_THREADS) as pool:
-        for _ in pool.map(lambda pair: shutil.copy2(*pair), pairs):
-            pass
+        stats = list(pool.map(copy, pairs))
+    return {
+        there.relative_to(dst).as_posix(): stat
+        for (_here, there), stat in zip(pairs, stats, strict=True)
+    }
 
 
 def _under(path: Path, root: Path) -> bool:

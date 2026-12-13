@@ -13,7 +13,18 @@ tracker in `docs/research/biomes-and-locales.md`, written from
 first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
 dated records of their day, not the current state.
 
-In work on 2026-12-12, not released and not seen in game (`docs/spikes/103`): cemeteries
+State on 2026-12-13 (`docs/spikes/104`). 0.8.7 (generator 35, story generator 5) is
+tagged and pushed; its GitHub release is a draft, not published. It carries everything
+in the 2026-12-12 notes below, which were written before the release: read their "not
+released", "not built" and "generator not bumped" as of that day. Seen in game so far:
+the owner's own play of the first few story missions on Lock Haven ("solid"); nothing
+else of 0.8.7 has a record of being seen. Not in 0.8.7: the car park work (PLAN:
+deferred until after the Rust rewrite). In code and unit-tested since the release, not
+built or seen in game, generator not bumped: lamps on a bridge stand with their foot on
+the parapet (they were placed by the model's origin, which is at mid-height, so half
+the pole hung below the deck).
+
+Written on 2026-12-12, before 0.8.7 (`docs/spikes/103`): cemeteries
 get stock gravestones. A kit rule `cemetery` with its table `data/kit/stock-cemetery.txt`
 fills every mapped cemetery with rows along its long axis: a stock plot model (29 stones
 in one placement) on level ground, single stock headstones elsewhere, off roads, walks,

@@ -2746,7 +2746,7 @@ def _world(
                     0,
                     lamp.x,
                     lamp.y,
-                    lamp.z - datum,
+                    gbridges.lamp_origin_z(lamp, lamp_entry) - datum,
                     *quaternion_from_heading(lamp.heading_deg),
                 )
                 for lamp in structures.lamps

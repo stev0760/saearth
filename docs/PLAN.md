@@ -273,6 +273,36 @@ Housekeeping: the agent worktrees under `.claude/worktrees/` (five from this bat
 four merged) are removed once the car park work is taken out of its one; the day's
 commits are pushed when the owner says.
 
+## The owner's word of 2026-12-13 (before the Rust work)
+
+- 0.8.7 was written by another model on his instruction, fast and straight to a
+  release; this session's review is the polish pass (`docs/spikes/104`). His verdict
+  after a few missions on Lock Haven: solid, the writing and design "drastically
+  better", funnier and more like the base game, but in places it reads as machine
+  writing. He will revise lines by hand (how: spike 104, "Editing the writing").
+- Car parks (spike 102, item 6) are deferred until after the Rust rewrite. The work
+  stays where it is: commit `20280b0` and the uncommitted step 2 in the worktree
+  `agent-a2948763a03c6813d`, which must not be removed.
+- The Rust rewrite's target: map generation at least 10 times faster ("MINIMUM"); the
+  limit should be disk speed and cores. He intends to use the rust-anything tool
+  (github.com/erkamyaman/rust-anything: record the original's behavior, port a slice,
+  replay and compare).
+- Wanted with it: a small edit must not need a whole world rebuild; minor edits in
+  seconds, not the hour or more a large map takes today.
+- After the Rust rewrite, on the list: a save upgrader or import tool, so a save
+  survives an update of the tool or a rebuild of its map ("I don't want to lose saves
+  after upgrades happen"; he expects the work to be complex and possibly unstable).
+  Today the plugin keeps saves in a folder per map and per build
+  (`saearth-saves/<map>/<build>/`), so a rebuilt map starts with no save. Nothing
+  designed yet: what a save holds that a rebuild moves (mission numbers and progress
+  flags, the player's place, owned houses, collectibles, zone holders, parked cars)
+  has to be listed first.
+- Other world-generation faults are minor and wait for fast iteration. One was fixed
+  now: lamps on bridges (spike 104).
+- Open, his to rule on (spike 104, "Changed without the owner's word"): the reward and
+  wanted-level changes that came with story generator 5, the icons chosen for the new
+  templates, and the lines taken from the base game.
+
 ## Next work session: speed, a major version and a Rust rewrite (owner, 2026-12-12)
 
 The owner's word: "Iterating especially with larger maps is becoming tiresome. We need
@@ -2116,7 +2146,9 @@ What the report pictures show (positions are in `saearth-reports.txt` in the gam
 - A very long building stands across a highway (159).
 - Riverside (148): boat-yard props broken up on the gravel bank.
 - Street lamps on highway bridges stand at about half height (owner): they look set
-  from the ground under the deck, not from the deck.
+  from the ground under the deck, not from the deck. Cause found and fixed in code on
+  2026-12-13 (`docs/spikes/104`): the lamp was placed by its model's origin, which is
+  at mid-height; not built or seen in game yet.
 - Downtown from the air (155 to 158): the towers are there and the scale reads as a
   city; they are plain brick and grey blocks with one flat look.
 

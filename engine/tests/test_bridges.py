@@ -382,6 +382,14 @@ def test_lamps_stand_on_the_parapets_of_long_decks() -> None:
     assert not none.lamps
 
 
+def test_a_lamp_stands_with_its_foot_on_the_parapet_not_its_origin() -> None:
+    lamp = gb.Lamp("b", 0.0, 0.0, 12.0, 0.0)
+    # A stock lamp whose origin is 4.5 m above its lowest vertex.
+    assert gb.lamp_origin_z(lamp, {"footprint": {"z_min": -4.5}}) == 16.5
+    assert gb.lamp_origin_z(lamp, {"footprint": {"z_min": 0.0}}) == 12.0
+    assert gb.lamp_origin_z(lamp, {}) == 12.0
+
+
 def test_an_edge_split_on_one_side_only_is_still_shared() -> None:
     from saearth.generate._roadmesh import _split_shared
 

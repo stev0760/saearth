@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "about": "The opening's help boxes at a new game (docs/spikes/68 and 73), our own words, shown once each in this order a while apart, never again after a load. Blanks: {city} the map's own name, {district} the district of the new-game start, {contact} and {place} the first available mission's contact and place; a blank the map cannot fill takes the fallback, and a box whose blank has no fallback is left out. Plain ASCII, at most 200 characters after filling.",
+  "about": "The opening's help boxes at a new game (docs/spikes/68 and 73), our own words, shown once each in this order a while apart, never again after a load. They carry the premise, said lightly: CJ is moved to a new place, gangs have taken it over, he and Grove Street bring it back to order. Blanks: {city} the map's own name, {district} the district of the new-game start, {contact} and {place} the first available mission's contact and place; a blank the map cannot fill takes the fallback, and a box whose blank has no fallback is left out. Plain ASCII, at most 200 characters after filling.",
   "fallbacks": {"city": "this town", "district": "some street you don't recognize"},
   "boxes": [
     {"key": "SAEOP01", "text": "Aw shit, here we go again. You woke up in {district}, {city}. Somebody swapped Los Santos for this place while you were out. Roll with it."},

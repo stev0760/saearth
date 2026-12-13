@@ -49,7 +49,7 @@ import shlex
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -370,6 +370,16 @@ class Lamp:
     y: float
     z: float
     heading_deg: float
+
+
+def lamp_origin_z(lamp: Lamp, record: Mapping[str, Any]) -> float:
+    """The height of a lamp model's origin so that its foot stands on the parapet top.
+    A stock lamp's origin is not at its foot (``lamppost3``'s is near mid-height), so
+    the placement is lifted by the model's lowest vertex, as street props are
+    (``props``: ``footprint.z_min``). A record with no footprint is placed by its
+    origin."""
+    fp = record.get("footprint") or {}
+    return lamp.z - float(fp.get("z_min", 0.0))
 
 
 @dataclass(frozen=True)

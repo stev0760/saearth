@@ -10,25 +10,42 @@ stable ids. Nothing here writes SA files.
 
 Rules, all deterministic for a map and its story number (no unseeded randomness,
 sorted iteration, choices by a stable hash of the map id, the story number and the
-mission):
+mission; the story number is left out of the hash when it is 0):
 
 - Contacts: the first is the one nearest the new-game start (another of the three
   nearest for a story number other than 0); each next one is the contact farthest from
   those already taken (spread over the map), up to the size's count; then the rest are
   ordered by distance from the start.
-- Chains per contact: each contact has a line of missions, drawn from templates whose
-  needs the map meets, preferring unused templates first, then templates suited to the
-  contact's role, never the same template twice for one contact; the story's very first
-  mission is an opener (delivery or heat) when possible; the final contact's last slot
-  becomes a multi-stage finale when the map supports one. The first contact's chain also
-  includes the size's everyday shop errands.
-- Exploration-first targeting: destination selection prioritizes unvisited places, real
-  named landmarks over unnamed footprints, unvisited districts, and unvisited map
-  quadrants, pulling the player across the whole map.
-- Voice and briefings: every contact speaks in a persona matched to their role
-  (``data/story/personas.json``), every mission opens with a short briefing and ends with
-  a completion quip (``outro``), and destinations use place-kind-aware comedy hooks.
-- Difficulty rises along the story by the data file's rows.
+- Chains per contact, as the base game paces its story (docs/spikes/73): each contact
+  has a line of missions (the player goes back to the same contact for the next), from
+  the templates whose needs its place meets: a template not used yet on the map first,
+  then one the contact's role prefers (``prefers`` in the persona), never the same one
+  twice for one contact; the story's very first mission is an opener (delivery or heat)
+  if it can be. The first contact's chain also has the size's everyday errands (eat, a
+  haircut, clothes, a tattoo) at the map's own shops, between its other missions. A
+  template whose needs the map lacks is skipped and reported.
+- The finale: the last contact's last mission is tried first as the multi-stage finale
+  (a wreck and a fight at a landmark, a last rival zone or a yard to hold, the way
+  home), when the story has at least two contacts; a map too sparse for it gets an
+  ordinary template there, with no skip reported.
+- Unlocks: a contact's missions are a line; the next contact's chain opens by the rule
+  in the data file (default: when the contact before has one mission left). So a
+  contact has one mission to give at a time: one icon, one contact standing there.
+- Where missions go (generator 5): among the places a template can use, one no mission
+  has used comes first, then a place with a name of its own over an unnamed one, then
+  a district not yet visited, then a quarter of the map (around the new-game start)
+  not yet visited, so a story takes the player across the whole map. A race runs to
+  such a place where the roads reach one (``_course_to_place``).
+- Voice: a contact speaks as the persona of their role (``roles`` in
+  ``data/story/personas.json``; an unknown role takes ``default``). A contact's first
+  mission opens with their introduction (the premise for the story's first, said
+  lightly); every later one with a short exchange for its template; every mission ends
+  with one closing line (``outro``), not repeated in a story while unused ones remain.
+  Objective lines at a place take a line written for the place's kind
+  (``place_lines``) where there is one. The job board's contact (persona ``work``)
+  has no briefings.
+- Difficulty rises along the story by the data file's rows (counts, weapons, timers,
+  the fleeing car's class), the same rule on every map.
 - Rewards and time limits come from distances by the rule in the data file.
 - Numbers: free registry numbers from 64 upwards, skipping those of hand-added missions.
 
@@ -445,7 +462,8 @@ def _reachable_spot(s: _Spot, blockers: Any, grid: _Grid) -> _Spot | None:
 
 def _reach_objectives(ctx: _Ctx, built: dict[str, Any]) -> dict[str, Any] | str:
     """Every objective point moved out of buildings (people and markers 1.5 m clear
-    of walls, a car or van made at a point clear of walls), and inside the playable map;
+    of walls; a car or van 2 m, one to be wrecked 3.5 m where there is room, so the
+    player can get round it), and inside the playable map;
     a reason when one cannot be (the template is then skipped, so the chain stays whole)."""
     b = ctx.inputs.blockers
     if b is not None:
@@ -557,7 +575,11 @@ def _dijkstra(
     ]
     | None
 ):
-    """Shortest road-graph paths on ordinary streets from the node nearest (x, y)."""
+    """Shortest road-graph paths on ordinary streets from the node nearest (x, y), out
+    to ``max_dist`` metres of road: (that node, every node's place, the distance to each
+    node reached, the way back from each). One-way streets are driven their way only, so
+    a node can be reached without being a place to start from; every node of the graph
+    has a place here for that reason."""
     if graph is None:
         return None
     adj: dict[str, list[tuple[float, str, tuple[tuple[float, float], ...]]]] = {}
@@ -612,7 +634,8 @@ def _reconstruct(
 
 def _course(graph: Any, x: float, y: float, key: str) -> list[tuple[float, float]] | None:
     """A point-to-point course on ordinary streets from the node nearest (x, y): the
-    shortest path to a node 1.2 to 4 km of road away."""
+    shortest path to a node 1.2 to 4 km of road away, the one nearest 2.4 km among a
+    few, chosen by hash. One-way streets are driven their way only."""
     solved = _dijkstra(graph, x, y, 4000.0)
     if solved is None:
         return None
@@ -1158,6 +1181,7 @@ def _pick_takeover_zone(
             if z.holds(s.x, s.y) and _visible(ctx, z, s.x, s.y) and ctx.clear(s.x, s.y)
         ]
         if len(pts) < 3 and not ctx.inputs.streets:
+            # A map with no streets known (no road data): points across the box.
             pts = [
                 Street(round(x1 + i * 25.0, 1), round(y1 + j * 25.0, 1), 0.0, "box")
                 for i in range(1, int((x2 - x1) // 25.0))
@@ -2001,7 +2025,9 @@ def remake_mission(
     """Make one mission again with another ``place``, ``kind`` or ``contact``: the
     fields to set on it (template, title, contact, start, objectives, time limit, fail,
     briefing, and outro; its reward and its place in the chain stay), or the reason it
-    cannot be."""
+    cannot be. ``docs`` are the map's missions as they are now, ``order`` the play order
+    (``storymissions.story_order``); ``variant`` (from 1) makes each remake of the same
+    mission another one. The same inputs give the same answer."""
     if what not in REMAKE_WHAT:
         return f"what: one of {', '.join(REMAKE_WHAT)}"
     doc = docs.get(mission_id)

@@ -137,13 +137,15 @@ def resample(points: F64, step: float = STATION_M) -> tuple[F64, F64, F64]:
 def upper_envelope(s: F64, z: F64, grade: float) -> F64:
     """The lowest profile at or above ``z`` that is nowhere steeper than ``grade``:
     ``max over t of z(t) - grade |s - t|`` (two passes over the stations)."""
-    out = np.asarray(z, dtype=np.float64).copy()
-    ds = np.diff(s)
+    # On Python floats: the same IEEE double arithmetic and comparisons as on the
+    # array's elements, without a NumPy scalar per step.
+    out = np.asarray(z, dtype=np.float64).tolist()
+    ds = np.diff(s).tolist()
     for i in range(1, len(out)):
         out[i] = max(out[i], out[i - 1] - grade * ds[i - 1])
     for i in range(len(out) - 2, -1, -1):
         out[i] = max(out[i], out[i + 1] - grade * ds[i])
-    return out
+    return np.array(out, dtype=np.float64)
 
 
 def _intervals(mask: NDArray[np.bool_]) -> list[tuple[int, int]]:

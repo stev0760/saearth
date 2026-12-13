@@ -702,6 +702,7 @@ def _world(
         air_note = mapextras.airfield_note(air_grade, air_meshes)
     progress.stage("buildings")
     building_meshes = None
+    street_prepared = None
     facade_plan = None
     standin_plan = None
     spray_set, spray_cat, spray_rule = None, None, None
@@ -1175,8 +1176,9 @@ def _world(
             and road_meshes.section == "level"
         ):
             # High doors for which no stair fits move down their wall to the ground
-            # instead (docs/spikes/30): a first door-walk pass finds them.
-            probe, _ = streetglue.build(
+            # instead (docs/spikes/30): a first door-walk pass finds them. The
+            # streetscape before the door walks is kept for the streetscape stage.
+            street_prepared = streetglue.Prepared(
                 road_graph,
                 road_meshes,
                 real,
@@ -1185,12 +1187,13 @@ def _world(
                 opts.building_preset,
                 typing,
                 built,
-                building_meshes.doors,
                 forecourts=forecourts,
+            )
+            refused = streetglue.refused_doors(
+                street_prepared,
+                building_meshes.doors,
                 shopfronts=streetglue.shopfront_buildings(bm_kwargs["styles"]),
             )
-            refused = streetglue.refused_high_doors(probe)
-            del probe
             if refused:
                 building_meshes = gbuildings.build_building_meshes(
                     roofed, real, SPACING, b_origin, move_doors=refused, **bm_kwargs
@@ -1398,7 +1401,9 @@ def _world(
             shopfronts=streetglue.shopfront_buildings(
                 facade_plan.styles if facade_plan is not None else None
             ),
+            prepared=street_prepared,
         )
+    street_prepared = None
     if biz_plan is not None and standin_cat is not None and road_meshes is not None and forecourts:
         # Canopies and pumps on their pads, off the sidewalks and door walks, before the
         # props, trees and parked cars, which keep off them (docs/spikes/30 and 38).

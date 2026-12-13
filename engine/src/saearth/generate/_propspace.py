@@ -70,20 +70,35 @@ class SegmentIndex:
                 for c in range(c0, c1 + 1):
                     self.cells.setdefault((r, c), []).append(i)
         self._arrays = {k: np.array(v, dtype=np.int64) for k, v in self.cells.items()}
+        self._prep: dict[tuple[int, int], tuple[NDArray[np.int64], tuple[F64, ...]]] = {}
 
     def _candidates(self, x: float, y: float) -> NDArray[np.int64]:
         key = (math.floor(y / CELL_M), math.floor(x / CELL_M))
         return self._arrays.get(key, np.zeros(0, dtype=np.int64))
 
+    def _cell(self, key: tuple[int, int]) -> tuple[NDArray[np.int64], tuple[F64, ...]] | None:
+        """A cell's segments and their (ax, ay, bx, by, half, dx, dy, dd) columns, made
+        once per cell (each column as every query made it before: the same arithmetic
+        on the same values)."""
+        got = self._prep.get(key)
+        if got is None:
+            idx = self._arrays.get(key)
+            if idx is None or idx.size == 0:
+                return None
+            s = self.data[idx]
+            ax, ay, bx, by, half = s[:, 0], s[:, 1], s[:, 2], s[:, 3], s[:, 4]
+            dx, dy = bx - ax, by - ay
+            dd = np.maximum(dx * dx + dy * dy, 1e-12)
+            got = (idx, (ax, ay, bx, by, half, dx, dy, dd))
+            self._prep[key] = got
+        return got
+
     def nearest(self, x: float, y: float) -> Nearest | None:
         """The segment whose edge is closest (smallest clearance), within the reach."""
-        idx = self._candidates(x, y)
-        if idx.size == 0:
+        cell = self._cell((math.floor(y / CELL_M), math.floor(x / CELL_M)))
+        if cell is None:
             return None
-        s = self.data[idx]
-        ax, ay, bx, by, half = s[:, 0], s[:, 1], s[:, 2], s[:, 3], s[:, 4]
-        dx, dy = bx - ax, by - ay
-        dd = np.maximum(dx * dx + dy * dy, 1e-12)
+        idx, (ax, ay, _bx, _by, half, dx, dy, dd) = cell
         t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
         px, py = ax + t * dx, ay + t * dy
         dist = np.hypot(x - px, y - py)
@@ -99,6 +114,45 @@ class SegmentIndex:
             float(dy[k]) / length,
             int(idx[k]),
         )
+
+    def nearest_many(self, x: F64, y: F64) -> list[Nearest | None]:
+        """``nearest`` for many points at once (the same result for each point: its
+        cell's segments, the same arithmetic, the first smallest clearance)."""
+        x = np.asarray(x, dtype=np.float64).ravel()
+        y = np.asarray(y, dtype=np.float64).ravel()
+        out: list[Nearest | None] = [None] * x.size
+        if x.size == 0:
+            return out
+        rows = np.floor(y / CELL_M)
+        cols = np.floor(x / CELL_M)
+        groups: dict[tuple[int, int], list[int]] = {}
+        for i, key in enumerate(zip(rows.tolist(), cols.tolist(), strict=True)):
+            groups.setdefault((int(key[0]), int(key[1])), []).append(i)
+        for key, members in groups.items():
+            cell = self._cell(key)
+            if cell is None:
+                continue
+            idx, columns = cell
+            sel = np.array(members, dtype=np.int64)
+            ax, ay, _bx, _by, half, dx, dy, dd = (c[None, :] for c in columns)
+            qx, qy = x[sel][:, None], y[sel][:, None]
+            t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
+            px, py = ax + t * dx, ay + t * dy
+            dist = np.hypot(qx - px, qy - py)
+            clear = dist - half
+            ks = np.argmin(clear, axis=1)
+            for j, k in enumerate(ks.tolist()):
+                length = math.sqrt(float(dd[0, k]))
+                out[members[j]] = Nearest(
+                    float(dist[j, k]),
+                    float(clear[j, k]),
+                    float(px[j, k]),
+                    float(py[j, k]),
+                    float(dx[0, k]) / length,
+                    float(dy[0, k]) / length,
+                    int(idx[k]),
+                )
+        return out
 
     def clearance_except(
         self,
@@ -149,14 +203,11 @@ class SegmentIndex:
         for s0, s1 in zip(starts, ends, strict=True):
             pts = order[s0:s1]
             px0, py0 = float(x[pts[0]]), float(y[pts[0]])
-            idx = self._candidates(px0, py0)
-            if idx.size == 0:
+            cell = self._cell((math.floor(py0 / CELL_M), math.floor(px0 / CELL_M)))
+            if cell is None:
                 continue
-            s = self.data[idx]
-            ax, ay, bx, by, half = (s[:, i][None, :] for i in range(5))
+            ax, ay, _bx, _by, half, dx, dy, dd = (c[None, :] for c in cell[1])
             qx, qy = x[pts][:, None], y[pts][:, None]
-            dx, dy = bx - ax, by - ay
-            dd = np.maximum(dx * dx + dy * dy, 1e-12)
             t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
             dist = np.hypot(qx - (ax + t * dx), qy - (ay + t * dy)) - half
             out[pts] = np.minimum(dist.min(axis=1), self.reach)
@@ -171,8 +222,18 @@ class BuildingIndex:
         self.buildings = [tuple(np.asarray(r, dtype=np.float64) for r in b) for b in buildings]
         self.reach = reach
         self.cells: dict[tuple[int, int], list[int]] = {}
+        self._boxes: list[tuple[float, float, float, float]] = []
+        """Per building: the smallest and largest x and y of all its rings' points."""
         for i, rings in enumerate(self.buildings):
             allp = np.concatenate(rings)
+            self._boxes.append(
+                (
+                    float(allp[:, 0].min()),
+                    float(allp[:, 0].max()),
+                    float(allp[:, 1].min()),
+                    float(allp[:, 1].max()),
+                )
+            )
             x0, y0 = allp.min(axis=0) - reach
             x1, y1 = allp.max(axis=0) + reach
             for r in range(math.floor(y0 / CELL_M), math.floor(y1 / CELL_M) + 1):
@@ -187,10 +248,11 @@ class BuildingIndex:
             return out
         margin = min(margin, self.reach)
         groups: dict[tuple[int, int], list[int]] = {}
-        for i in range(x.size):
-            groups.setdefault(
-                (math.floor(float(y[i]) / CELL_M), math.floor(float(x[i]) / CELL_M)), []
-            ).append(i)
+        # The cell of each point: floor(v / CELL_M) on the same doubles as one at a time.
+        rows = np.floor(y.ravel() / CELL_M).tolist()
+        cols = np.floor(x.ravel() / CELL_M).tolist()
+        for i, (r, c) in enumerate(zip(rows, cols, strict=True)):
+            groups.setdefault((int(r), int(c)), []).append(i)
         for key, members in groups.items():
             ids = self.cells.get(key)
             if not ids:
@@ -200,12 +262,12 @@ class BuildingIndex:
             hit = np.zeros(sel.size, dtype=bool)
             for b in ids:
                 rings = self.buildings[b]
-                allp = np.concatenate(rings)
+                bx0, bx1, by0, by1 = self._boxes[b]
                 near = (
-                    (qx >= allp[:, 0].min() - margin)
-                    & (qx <= allp[:, 0].max() + margin)
-                    & (qy >= allp[:, 1].min() - margin)
-                    & (qy <= allp[:, 1].max() + margin)
+                    (qx >= bx0 - margin)
+                    & (qx <= bx1 + margin)
+                    & (qy >= by0 - margin)
+                    & (qy <= by1 + margin)
                     & ~hit
                 )
                 if not near.any():

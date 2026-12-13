@@ -364,9 +364,30 @@ and by a full Lock Haven build with the output hash of the Python builds (927 s 
 830 s; the models stage 127 s to 3 s); the package step ships the module and refuses
 to ship without it. Not run yet: the changed CI and release workflows.
 
-In work: three rounds of speedups that keep the output hash (the streetscape code and
-its second run; the forest, banks and audit searches; the tile meshes, with a note on
-what keeps the tiles from running on all cores).
+Second round, on `main` at 1e6e5c1, not pushed: speedups in Python that keep the
+output hash (the streetscape's shared part built once and its lookups batched; grid
+indexes for the forest, water exits, banks and the audits; tile meshes checked once and
+kept as arrays). Measured from a frozen copy with nothing else running, full builds,
+still one core:
+
+| Map | Before | After | Output hash |
+|---|---:|---:|---|
+| Lock Haven | 927 s | 450 s | the same as before (`07b9ccb7...`) |
+| Cochem | 993 s (already with the Rust encoder) | 572 s | the same as before (`533686e0...`) |
+
+Largest stages now, Lock Haven: buildings 98 s, tiles 83 s, water 32 s, banks 30 s,
+streetscape 27 s, road surface 25 s, kit 24 s. Cochem: banks 207 s (the beach trials,
+each a full pass over the water lattice), buildings 91 s, tiles 58 s.
+
+Read from the tile code, not built yet: the map has 576 tiles of 250 m; a tile writes
+only files of its own name and appends to lists that can be merged in tile order;
+moving the loop body (about 330 lines of closures over the world state) into a function
+of the tile's own inputs would let the tiles run on all cores, estimated at 7 to 12 s
+for Lock Haven's 82 s.
+
+Next (decision 0018): the tiles on all cores; the banks stage's beach trials; the
+buildings stage; and the design of reuse per stage and per tile, so an edit rebuilds
+only what it touches.
 
 ## Next work session: speed, a major version and a Rust rewrite (owner, 2026-12-12)
 

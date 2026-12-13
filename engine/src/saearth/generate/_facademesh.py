@@ -241,28 +241,37 @@ class Shade:
     sun: tuple[float, float, float]
     base: float
     gain: float
-    _memo: dict[tuple[str, bytes], float] = field(
+    _factors: dict[bytes, float] = field(
         default_factory=dict, init=False, repr=False, compare=False, hash=False
     )
-    """``factor`` and ``norm`` by the normal's bytes: pure functions of them, so a wall's
-    many faces with one normal compute them once (same values to the bit)."""
+    _norms: dict[bytes, float] = field(
+        default_factory=dict, init=False, repr=False, compare=False, hash=False
+    )
+    """``factor`` and ``norm`` of float64 3-vectors by their bytes: pure functions of
+    them, so a wall's many faces with one normal compute them once (same values to the
+    bit). Other arrays are worked out every time."""
+
+    def _factor(self, normal: F64) -> float:
+        n = normal / max(float(np.linalg.norm(normal)), 1e-12)
+        return self.base + self.gain * max(float(n @ np.asarray(self.sun)), 0.0)
 
     def factor(self, normal: F64) -> float:
-        key = ("f" + normal.dtype.str + str(normal.shape), normal.tobytes())
-        out = self._memo.get(key)
+        if normal.dtype != np.float64 or normal.shape != (3,):
+            return self._factor(normal)
+        key = normal.tobytes()
+        out = self._factors.get(key)
         if out is None:
-            n = normal / max(float(np.linalg.norm(normal)), 1e-12)
-            out = self.base + self.gain * max(float(n @ np.asarray(self.sun)), 0.0)
-            self._memo[key] = out
+            out = self._factors[key] = self._factor(normal)
         return out
 
     def norm(self, normal: F64) -> float:
         """``float(np.linalg.norm(normal))``."""
-        key = ("n" + normal.dtype.str + str(normal.shape), normal.tobytes())
-        out = self._memo.get(key)
+        if normal.dtype != np.float64 or normal.shape != (3,):
+            return float(np.linalg.norm(normal))
+        key = normal.tobytes()
+        out = self._norms.get(key)
         if out is None:
-            out = float(np.linalg.norm(normal))
-            self._memo[key] = out
+            out = self._norms[key] = float(np.linalg.norm(normal))
         return out
 
 

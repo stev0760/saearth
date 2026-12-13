@@ -458,6 +458,52 @@ def join_arrays(parts: Sequence[MeshArrays]) -> MeshArrays:
     )
 
 
+def group_rows(key: Any) -> tuple[Any, Any]:
+    """Equal rows of the (n, k) int64 array ``key``: (first, inverse), the smallest row
+    index of each group and each row's group. The groups and their first rows are those
+    of ``np.unique(key, axis=0, return_index=True, return_inverse=True)``; only the
+    numbering of the groups may differ.
+
+    Faster than that: each column is shifted to start at 0 and the columns are packed
+    into as few 63-bit words as their ranges allow (each value keeps its own bits, so
+    rows are equal exactly when their words are), then sorted stably, so the first row
+    of each run of equal words is the group's smallest index."""
+    key = np.asarray(key, dtype=np.int64)
+    n, k = key.shape
+    if n == 0 or k == 0 or ((key.max(axis=0) - key.min(axis=0)) < 0).any():
+        # Nothing to pack, or a range past int64 (wrapped): the plain way.
+        _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        return first, inverse.reshape(-1)
+    lo = key.min(axis=0)
+    span = key.max(axis=0) - lo
+    words: list[Any] = []
+    word = None
+    used = 0
+    for c in range(k):
+        bits = int(span[c]).bit_length()
+        col = key[:, c] - lo[c]
+        if word is None or used + bits > 63:
+            if word is not None:
+                words.append(word)
+            word = col
+            used = bits
+        else:
+            word = (word << bits) | col
+            used += bits
+    if word is not None:
+        words.append(word)
+    change = np.zeros(n, dtype=bool)
+    change[:1] = True
+    perm = np.argsort(words[0], kind="stable") if len(words) == 1 else np.lexsort(words[::-1])
+    for w in words:
+        sw = w[perm]
+        change[1:] |= sw[1:] != sw[:-1]
+    first = perm[change]
+    inverse = np.empty(n, dtype=np.int64)
+    inverse[perm] = np.cumsum(change) - 1
+    return first, inverse
+
+
 POSITION_STEP_M = 1.0e-4
 """Welding grid for positions: vertices closer than this are one (0.1 mm)."""
 UV_STEP = 1.0e-5
@@ -479,9 +525,7 @@ def weld(mesh: TriMesh | MeshArrays) -> MeshArrays:
         cols.append(arr.colors.astype(np.int64))
     if arr.normals is not None:
         cols.append(np.rint(arr.normals * 1.0e4).astype(np.int64))
-    key = np.ascontiguousarray(np.concatenate(cols, axis=1))
-    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
-    inverse = inverse.reshape(-1)
+    first, inverse = group_rows(np.concatenate(cols, axis=1))
     tri = inverse[arr.triangles]
     ok = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
     tri = tri[ok]

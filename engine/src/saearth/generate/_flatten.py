@@ -16,6 +16,8 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.writers.mesh import group_rows
+
 FLAT_TOL_M = 0.01
 COLOUR_TOL = 6
 PASSES = 12
@@ -24,14 +26,13 @@ F64 = NDArray[np.float64]
 I64 = NDArray[np.int64]
 
 
-def _ring(v: int, faces: list[int], tri: I64) -> tuple[list[int], bool] | None:
-    """The vertices around ``v`` in order, from its triangles (all wound alike), and
-    whether they close into a loop (``v`` inside the surface) or form one open fan
-    (``v`` on its outline, the fan running from one outline neighbour to the other).
-    None for anything else (a vertex where separate pieces touch)."""
+def _ring(v: int, corners: list[list[int]]) -> tuple[list[int], bool] | None:
+    """The vertices around ``v`` in order, from the corners of its triangles (all wound
+    alike), and whether they close into a loop (``v`` inside the surface) or form one
+    open fan (``v`` on its outline, the fan running from one outline neighbour to the
+    other). None for anything else (a vertex where separate pieces touch)."""
     nxt: dict[int, int] = {}
-    for f in faces:
-        a, b, c = (int(x) for x in tri[f])
+    for a, b, c in corners:
         if a == v:
             p, q = b, c
         elif b == v:
@@ -124,8 +125,8 @@ def flatten(
     # A vertex whose position another vertex shares (a seam to a piece with other UVs,
     # such as a road beside its verge) stays: removing it would leave a T-junction.
     keys = np.rint(positions / 1.0e-4).astype(np.int64)
-    _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
-    shared = counts[inverse.reshape(-1)] > 1
+    _, inverse = group_rows(keys)
+    shared = np.bincount(inverse)[inverse] > 1
     removed = 0
     dirty: NDArray[np.bool_] | None = None
     for _ in range(PASSES):
@@ -139,26 +140,34 @@ def flatten(
         flat_f = np.repeat(live, 3)
         bad = np.zeros(n, dtype=bool)
         bad[flat_v[~np.repeat(cand[live], 3)]] = True
-        m_lo = np.full(n, np.iinfo(np.int64).max)
-        m_hi = np.full(n, np.iinfo(np.int64).min)
-        np.minimum.at(m_lo, flat_v, np.repeat(mats[live], 3))
-        np.maximum.at(m_hi, flat_v, np.repeat(mats[live], 3))
-        p0, p1, p2 = positions[t3[:, 0]], positions[t3[:, 1]], positions[t3[:, 2]]
-        nrm = np.cross(p1 - p0, p2 - p0)
-        nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
-        acc = np.zeros((n, 3))
-        cnt = np.zeros(n)
-        np.add.at(acc, flat_v, np.repeat(nrm, 3, axis=0))
-        np.add.at(cnt, flat_v, 1.0)
-        mean_len = np.linalg.norm(acc, axis=1) / np.maximum(cnt, 1.0)
-        ok = (cnt >= 2) & ~bad & ~shared & (m_lo == m_hi) & (mean_len > 1.0 - 1.0e-5)
-        if dirty is not None:
-            ok &= dirty
         order = np.argsort(flat_v, kind="stable")
         sv = flat_v[order]
         sf = flat_f[order]
         starts = np.searchsorted(sv, np.arange(n))
         ends = np.searchsorted(sv, np.arange(n), side="right")
+        # Lowest and highest material around each vertex (over its corners, sorted by
+        # vertex: one run per vertex that has any).
+        m_lo = np.full(n, np.iinfo(np.int64).max)
+        m_hi = np.full(n, np.iinfo(np.int64).min)
+        has = ends > starts
+        if has.any():
+            sm = mats[sf]
+            m_lo[has] = np.minimum.reduceat(sm, starts[has])
+            m_hi[has] = np.maximum.reduceat(sm, starts[has])
+        p0, p1, p2 = positions[t3[:, 0]], positions[t3[:, 1]], positions[t3[:, 2]]
+        nrm = np.cross(p1 - p0, p2 - p0)
+        nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
+        # Sums per vertex in corner order, as np.add.at adds them (bincount adds its
+        # weights in input order too).
+        rep = np.repeat(nrm, 3, axis=0)
+        acc = np.empty((n, 3))
+        for j in range(3):
+            acc[:, j] = np.bincount(flat_v, weights=rep[:, j], minlength=n)
+        cnt = np.bincount(flat_v, minlength=n).astype(np.float64)
+        mean_len = np.linalg.norm(acc, axis=1) / np.maximum(cnt, 1.0)
+        ok = (cnt >= 2) & ~bad & ~shared & (m_lo == m_hi) & (mean_len > 1.0 - 1.0e-5)
+        if dirty is not None:
+            ok &= dirty
         locked: set[int] = set()
         new_tris: list[tuple[int, int, int]] = []
         new_mats: list[int] = []
@@ -170,7 +179,7 @@ def flatten(
                 continue
             faces = sf[starts[v] : ends[v]].tolist()
             m0 = mats[faces[0]]
-            ring = _ring(v, faces, tri)
+            ring = _ring(v, tri[faces].tolist())
             if ring is None:
                 continue
             loop, closed = ring

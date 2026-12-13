@@ -172,3 +172,20 @@ def test_merges_equal_meshes_made_by_the_constructor() -> None:
         assert all(getattr(merged, f) == getattr(again, f) for f in fields)
     with pytest.raises(ValueError, match="colors has 3 entries for 6 vertices"):
         merge_coloured([a, b])
+
+
+def test_group_rows_matches_unique() -> None:
+    from saearth.writers.mesh import group_rows
+
+    rng = np.random.default_rng(7)
+    big = np.iinfo(np.int64)
+    for case in range(200):
+        n, k = int(rng.integers(1, 120)), int(rng.integers(1, 9))
+        key = rng.integers(-3, 3, (n, k)) * 10 ** int(rng.integers(0, 18))
+        if case % 5 == 0:
+            key[:, 0] = rng.choice([big.min, big.max, 0], n)  # a range past int64
+        _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        got_first, got_inverse = group_rows(key)
+        # The same groups with the same first rows (group numbers may differ).
+        assert (first[inverse.reshape(-1)] == got_first[got_inverse]).all()
+        assert sorted(first.tolist()) == sorted(got_first.tolist())

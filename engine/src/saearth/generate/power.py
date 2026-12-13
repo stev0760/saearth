@@ -487,11 +487,15 @@ class RingIndex:
             for rings in areas
         ]
         self.cells: dict[tuple[int, int], list[int]] = {}
+        self.boxes: dict[int, tuple[float, float, float, float, float]] = {}
         for i, rings in enumerate(self.areas):
             if not rings:
                 continue
             pts = np.concatenate(rings)
             (x0, y0), (x1, y1) = pts.min(axis=0), pts.max(axis=0)
+            if np.isfinite(pts).all():
+                scale = float(np.abs(pts).max())
+                self.boxes[i] = (float(x0), float(y0), float(x1), float(y1), scale)
             for c in range(math.floor(x0 / self.CELL), math.floor(x1 / self.CELL) + 1):
                 for k in range(math.floor(y0 / self.CELL), math.floor(y1 / self.CELL) + 1):
                     self.cells.setdefault((c, k), []).append(i)
@@ -509,8 +513,21 @@ class RingIndex:
         found: set[int] = set()
         for c, k in sorted(set(zip(cx.tolist(), cy.tolist(), strict=True))):
             found.update(self.cells.get((c, k), ()))
+        plain = x.ndim != 1 or not (np.isfinite(x).all() and np.isfinite(y).all())
         for i in sorted(found):
-            out |= points_inside(self.areas[i], x, y)
+            box = self.boxes.get(i)
+            if box is None or plain:
+                out |= points_inside(self.areas[i], x, y)
+                continue
+            # Only points that can be inside: no edge counts a point outside the rings'
+            # rows [y0, y1), and a point clear of their columns crosses an even number
+            # of edges (a closed ring crosses any row an even number of times), the
+            # margin far above the rounding of a crossing.
+            x0, y0, x1, y1, scale = box
+            margin = 1e-6 * (1.0 + max(scale, float(np.abs(x).max())))
+            sel = np.flatnonzero((y >= y0) & (y < y1) & (x >= x0 - margin) & (x <= x1 + margin))
+            if sel.size:
+                out[sel] |= points_inside(self.areas[i], x[sel], y[sel])
         return out
 
 

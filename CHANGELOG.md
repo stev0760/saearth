@@ -3,6 +3,45 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## 0.8.7 (2026-12-12)
+
+Maps build differently in this version (generator 35): build them again. Maps with an
+older generated story show a prompt in the Story panel to regenerate with story
+generator 5.
+
+New:
+
+- Overhauled story and mission generator (story generator 5):
+  - Rewritten opening help boxes, briefings, objective lines, shop errands, new-contact
+    notices, and completion quips in classic San Andreas voice with cheeky fourth-wall
+    humor tailored to the map's real place and district names.
+  - Role-based contact personas across all 19 story-place roles (crooked cop, preacher,
+    bartender, radio DJ, mechanic, farmer, gym trainer, club promoter, gambler, fixer,
+    pilot, hospitality worker) plus place-kind comedy hooks for 15 real landmark kinds
+    and overhauled GTA-style contact names weighted toward single-letter radar blips.
+  - Exploration-first destination targeting (preferring unvisited named landmarks across
+    districts and quadrants), landmark-to-landmark street races with non-repeating
+    district-aware checkpoints, and new mission templates: sabotage (multi-vehicle
+    wrecks), ambush (double-cross shootouts), cross-town shakedown tour, and a
+    multi-stage finale capping the final contact's chain.
+  - Repeatable job-board work now also draws from sabotage, ambush, and tour templates.
+- Custom building models (decision 0017): replace a mapped building with your own
+  `.glb` model textured by stock texture names (`export_ground_model`,
+  `check_building_model`, `set_building_model`, `list_building_models`).
+- Cemeteries: every mapped cemetery is filled with rows of stock gravestones,
+  removable per item via `remove_kit_item`.
+
+Fixes:
+
+- Land-cover forest stands now carry trunk collision like mapped woods.
+- Moored and hidden boats stand only on built water at least 1 m deep, and mapped
+  slipways grade down into the water instead of ending as dry pads.
+- Shop doors align to the facade's decided front; shops in a plaza row take distinct
+  door bays; name boards on canopied walls mount above the canopy.
+- Name boards on stock stand-in buildings hang on the stock model's own outer walls,
+  and stock exteriors replace only small single-business buildings (never shopping
+  centers or multi-business buildings).
+
 ## 0.8.6 (2026-12-06)
 
 Maps build differently in this version (generator 34): build them again.

@@ -1,8 +1,8 @@
 # Project status
 
-**Start here (2026-12-06).** Released: 0.8.6 (generator 34), tagged and published on
-GitHub as a pre-release on 2026-12-06, the newest download (before it 0.8.5, generator
-33, the same day; the 0.8.0 draft was never published). The "State on" notes below are newest first.
+**Start here (2026-12-12).** Released: 0.8.7 (generator 35), tagged on 2026-12-12 for
+CI pre-release (story generator 5 overhaul, custom building models, cemeteries, spike 102
+fixes; before it 0.8.6, generator 34, on 2026-12-06). The "State on" notes below are newest first.
 What is in work, in what order, and what is parked: `docs/PLAN.md`.
 To build from a fresh clone: `BUILDING.md`. How a release is made: `docs/release.md`.
 For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are: the

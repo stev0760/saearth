@@ -252,7 +252,7 @@ def get_map_biome_and_locale(ctx: EngineContext, map_id: str) -> dict[str, Any]:
 def _rebuild_plan(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
     """How much the next build redoes (``runner.plan``), with the time to expect."""
     try:
-        plan = runner.plan(ctx.library, entry, _game(ctx))
+        plan = runner.plan(ctx.library, entry, _game(ctx), _installed_save_id(ctx, entry))
     except Exception as exc:  # the plan is advice: it must never stop the checklist
         log.warning("rebuild plan of %s failed", entry.map_id, exc_info=True)
         plan = {"mode": "full", "why": [f"The stored work could not be read ({exc})."]}
@@ -262,6 +262,22 @@ def _rebuild_plan(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
     else:
         plan["estimate_s"] = round(sum(expect.values()))
     return plan
+
+
+def _installed_save_id(ctx: EngineContext, entry: MapEntry) -> str | None:
+    """The save build id of the map as installed in the game copy, or None (no game
+    copy, not installed, or no id). The installed copy keeps its exe-side files in
+    ``saearth-maps/<id>/exe`` whether or not it is active."""
+    copy = resolve(ctx.config).work_copy
+    if copy is None or not is_work_copy(copy):
+        return None
+    try:
+        text = (profiles.maps_root(copy) / entry.map_id / "exe" / "saearth-map.ini").read_text(
+            encoding="ascii"
+        )
+        return read_settings(text).saves.build or None
+    except (OSError, ValueError, MapSettingsError):
+        return None
 
 
 SCRIPTS_ONLY_S = 60.0

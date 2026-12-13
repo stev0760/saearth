@@ -10,7 +10,8 @@ For the map in the library named by ``SAEARTH_LIBRARY``:
 
 1. A: a full build (``--full``), so the stored work is this library's own;
 2. the edit command is run (a shell command, for example
-   ``python tools/dev.py engine story edit <map> <mission> fields.json``; "" for none);
+   ``python tools/dev.py engine story edit <map> <mission> fields.json``; "" for none;
+   on Windows the shell is cmd.exe, so give programs with backslashes or on the PATH);
 3. B: a plain build, which reuses what it may; its output is then hashed in full,
    apart from its manifest, and checked against its manifest (the manifest's hashing
    skips files);

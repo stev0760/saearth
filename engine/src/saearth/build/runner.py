@@ -493,15 +493,37 @@ def plain_why(why: list[str]) -> list[str]:
     return out
 
 
-def save_outlook(mode: str, changed: list[str] | None, builder_changed: bool) -> dict[str, Any]:
+def save_outlook(
+    mode: str,
+    changed: list[str] | None,
+    builder_changed: bool,
+    installed_differs: bool = False,
+) -> dict[str, Any]:
     """Whether the saved games of the installed build will load in the next build.
+    ``installed_differs``: the game copy holds another build of the map than the last
+    one (built again since the last install).
 
     The runtime plugin keeps saves per map and build (``saearth-saves/<map>/<build>/``);
     the build id is a fingerprint over the script, data, placement and zone files of the
     build (``houses.fingerprint``: .scm .dat .ipl .ide .zon .fxt, without
     saearth-map.ini). Same files, same id: the saves carry over. Models, collision and
-    textures are not in it."""
-    if changed is not None and not builder_changed and set(changed) <= SAVE_NEUTRAL:
+    textures are not in it. "yes" only when the stored world is used (so the ground,
+    roads, buildings and their placements come out as before) and nothing a save
+    depends on has changed since the build that is installed."""
+    if installed_differs:
+        return {
+            "carry_over": "no",
+            "summary": "The game copy holds an older build of this map than the last one, "
+            "so the saved games you play now are from that older build and will not load "
+            "in the next one; it starts a new save folder. The older saves stay in the "
+            "game copy.",
+        }
+    if (
+        mode == "scripts"
+        and changed is not None
+        and not builder_changed
+        and set(changed) <= SAVE_NEUTRAL
+    ):
         return {
             "carry_over": "yes",
             "summary": "Your saved games carry over: "
@@ -531,21 +553,30 @@ def save_outlook(mode: str, changed: list[str] | None, builder_changed: bool) ->
     }
 
 
-def plan(library: Library, entry: MapEntry, install: Path | None) -> dict[str, Any]:
+def plan(
+    library: Library,
+    entry: MapEntry,
+    install: Path | None,
+    installed_save_id: str | None = None,
+) -> dict[str, Any]:
     """How much the next build redoes, before it starts: "scripts" (the world of the
     last build is stored and nothing it was built from has changed: only the shops,
     safe houses, pickups, script, places and findings are made again) or "full", with
     the reasons in plain words (``why``), what changed since the last build in words
     (``changed``), and whether saved games carry over (``saves``). Reads the map, the
-    stored work and, to compare them, the files the stored world was built from."""
+    stored work and, to compare them, the files the stored world was built from.
+    ``installed_save_id``: the save build id of the map as installed in the game copy
+    (``[saves] build=``), when it is installed."""
     changed = changed_inputs(library, entry)
+    last_id = _save_id(out_dir(entry))
+    differs = installed_save_id is not None and installed_save_id != last_id
     words = list(dict.fromkeys(_input_words(k) for k in changed)) if changed is not None else None
     if install is None:
         return {
             "mode": "full",
             "why": ["The game folder is not chosen yet."],
             "changed": words,
-            "saves": save_outlook("full", changed, True),
+            "saves": save_outlook("full", changed, True, differs),
         }
     from saearth.build.pipeline import BuildInputs
 
@@ -578,7 +609,7 @@ def plan(library: Library, entry: MapEntry, install: Path | None) -> dict[str, A
             "why": why,
             "changed": words,
             "stored_bytes": verdict.stored_bytes,
-            "saves": save_outlook("scripts", changed, False),
+            "saves": save_outlook("scripts", changed, False, differs),
         }
     why = plain_why(verdict.why)
     if words:
@@ -587,7 +618,7 @@ def plan(library: Library, entry: MapEntry, install: Path | None) -> dict[str, A
         "mode": "full",
         "why": why,
         "changed": words,
-        "saves": save_outlook("full", changed, builder_changed),
+        "saves": save_outlook("full", changed, builder_changed, differs),
     }
 
 

@@ -466,6 +466,12 @@ def test_save_outlook_follows_the_fingerprint_rule() -> None:
     assert runner.save_outlook("full", ["edits:buildings"], False)["carry_over"] == "maybe"
     assert runner.save_outlook("full", [], True)["carry_over"] == "maybe"
     assert runner.save_outlook("full", None, False)["carry_over"] == "maybe"
+    # Nothing changed, but the world is not taken from the store (downloaded data or
+    # game files changed, or nothing stored): placements may move.
+    assert runner.save_outlook("full", [], False)["carry_over"] == "maybe"
+    # The game copy holds an older build than the last one: its saves do not load.
+    older = runner.save_outlook("scripts", [], False, installed_differs=True)
+    assert older["carry_over"] == "no" and "older build" in older["summary"]
 
 
 def test_the_plan_names_what_changed_in_words(
@@ -488,6 +494,7 @@ def test_the_plan_names_what_changed_in_words(
     assert found["changed"] == ["pinned places", "missions"]
     assert found["saves"]["carry_over"] in ("no", "maybe")
     assert not any(w == "nothing stored yet" for w in found["why"])
+    assert runner.plan(library, entry, install, "0123456789abcdef")["saves"]["carry_over"] == "no"
     assert runner.plain_why(["nothing stored yet"]) == [
         "No work from an earlier build of this map is stored, so everything is built."
     ]

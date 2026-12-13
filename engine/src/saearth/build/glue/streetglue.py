@@ -90,6 +90,90 @@ def match_entrances(roofed, fronts, frame, extent, library):
     return list(match.buildings), note
 
 
+class Prepared:
+    """The streetscape up to the door walks (``gss.StreetBase``), with the inputs it was
+    made from. The buildings stage makes it for its high-door pass; the streetscape
+    stage finishes it when it is given the same inputs (it does not read the doors),
+    else it starts again."""
+
+    def __init__(
+        self,
+        road_graph,
+        road_meshes,
+        real,
+        spacing,
+        origin,
+        preset,
+        typing,
+        roofed,
+        long_stairs=True,
+        forecourts=(),
+    ):
+        import dataclasses
+
+        from saearth.generate import buildings as gbuildings
+
+        style = load_street_style(preset)
+        if not long_stairs:
+            style = dataclasses.replace(style, door_long_rise_m=0.0)
+        groups = typing.preset.groups if typing is not None else {}
+        fronts = typing.fronts if typing is not None else {}
+        self.kinds, bkinds = gss.street_kinds(
+            road_graph, roofed, fronts, groups, style, gbuildings.rule_class
+        )
+        self.base = gss.prepare_streetscape(
+            road_graph,
+            road_meshes,
+            real,
+            spacing,
+            origin,
+            style,
+            kinds=self.kinds,
+            building_kinds=bkinds,
+            buildings=roofed,
+            forecourts=forecourts,
+        )
+        self._key = (road_graph, road_meshes, real, typing, roofed, forecourts)
+        self._items = (tuple(roofed), tuple(forecourts))
+        self._values = (spacing, tuple(origin), preset, bool(long_stairs))
+        self._heights = np.array(real, dtype=np.float64, copy=True)
+
+    def matches(
+        self,
+        road_graph,
+        road_meshes,
+        real,
+        spacing,
+        origin,
+        preset,
+        typing,
+        roofed,
+        long_stairs,
+        forecourts,
+    ) -> bool:
+        """The same inputs: the same objects, holding the same buildings and forecourts
+        and the same heights, and the same values; and not finished yet."""
+        key = (road_graph, road_meshes, real, typing, roofed, forecourts)
+        items = (tuple(roofed), tuple(forecourts))
+        return (
+            not self.base.used
+            and all(a is b for a, b in zip(key, self._key, strict=True))
+            and all(
+                len(a) == len(b) and all(x is y for x, y in zip(a, b, strict=True))
+                for a, b in zip(items, self._items, strict=True)
+            )
+            and (spacing, tuple(origin), preset, bool(long_stairs)) == self._values
+            and np.array_equal(np.asarray(real, dtype=np.float64), self._heights, equal_nan=True)
+        )
+
+
+def refused_doors(prepared: Prepared, doors, shopfronts=frozenset()) -> frozenset[str]:
+    """``refused_high_doors`` of the streetscape ``prepared`` would give with ``doors``,
+    from the high doors' outcomes alone (nothing is drawn; ``prepared`` is only read)."""
+    high = gss.high_door_outcomes(prepared.base, doors, frozenset(shopfronts))
+    return frozenset(h.building for h in high if h.how not in SERVED)
+
+
 def build(
     road_graph,
     road_meshes,
@@ -103,36 +187,38 @@ def build(
     long_stairs=True,
     forecourts=(),
     shopfronts=frozenset(),
+    prepared: Prepared | None = None,
 ):
     """(streetscape, note). ``shopfronts``: buildings with a shopfront (no stair along
-    their wall, docs/spikes/47)."""
-    import dataclasses
-
-    from saearth.generate import buildings as gbuildings
-
+    their wall, docs/spikes/47). ``prepared``: the part before the door walks, made
+    earlier from the same inputs (used only when they are the same)."""
     t0 = time.time()
-    style = load_street_style(preset)
-    if not long_stairs:
-        style = dataclasses.replace(style, door_long_rise_m=0.0)
-    groups = typing.preset.groups if typing is not None else {}
-    fronts = typing.fronts if typing is not None else {}
-    kinds, bkinds = gss.street_kinds(
-        road_graph, roofed, fronts, groups, style, gbuildings.rule_class
-    )
-    scape = gss.build_streetscape(
+    if prepared is None or not prepared.matches(
         road_graph,
         road_meshes,
         real,
         spacing,
         origin,
-        style,
-        kinds=kinds,
-        building_kinds=bkinds,
-        buildings=roofed,
-        doors=doors,
-        forecourts=forecourts,
-        shopfronts=frozenset(shopfronts),
-    )
+        preset,
+        typing,
+        roofed,
+        long_stairs,
+        forecourts,
+    ):
+        prepared = Prepared(
+            road_graph,
+            road_meshes,
+            real,
+            spacing,
+            origin,
+            preset,
+            typing,
+            roofed,
+            long_stairs=long_stairs,
+            forecourts=forecourts,
+        )
+    kinds = prepared.kinds
+    scape = gss.finish_streetscape(prepared.base, doors, frozenset(shopfronts))
     st = scape.structures
     looks = Counter()
     for t in st.tiles.values():

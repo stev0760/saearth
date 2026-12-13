@@ -497,6 +497,65 @@ def test_long_stair_keeps_clear_of_another_door() -> None:
     assert sum(1 for s in scape.stairs if s.id == "door:b2") == 1
 
 
+def test_high_door_outcomes_match_the_full_door_walks() -> None:
+    """The buildings stage's high-door pass (``high_door_outcomes``, nothing drawn)
+    gives the high doors the full streetscape reports, and leaves the base as it was:
+    the streetscape stage finishes the same base."""
+    import dataclasses
+
+    style = dataclasses.replace(STYLE, door_long_rise_m=8.0)
+    doors = [
+        DoorSpot("b2", -30.0, 25.0, 0.0, -1.0, 104.0, 104.3, 1.0, 1.6, "stoop"),
+        DoorSpot("b4", -30.0, 9.0, 0.0, -1.0, 102.5, 102.8, 1.0, 1.6, "stoop"),
+        DoorSpot("b1", -33.0, 9.0, 0.0, -1.0, 100.0, 100.0, 0.0, 1.2, "none"),
+        DoorSpot("b5", 40.0, 9.0, 0.0, -1.0, 102.5, 102.8, 1.0, 1.6, "stoop"),
+        DoorSpot("b6", 70.0, 12.0, 0.0, -1.0, 100.4, 100.6, 0.5, 1.2, "porch"),
+        DoorSpot("b3", 60.0, 14.0, 0.0, 1.0, 100.0, 100.0, 0.0, 1.2, "none"),
+    ]
+    g = street()
+    h, origin = ground()
+    res, meshes = built(g, h, origin)
+    for shop in (frozenset(), frozenset({"b5"})):
+        full = gss.build_streetscape(
+            g,
+            meshes,
+            res.heights,
+            SPACING,
+            origin,
+            style,
+            kinds={"st": "residential"},
+            extent=EXTENT,
+            tile_m=TILE,
+            doors=doors,
+            shopfronts=shop,
+        )
+        base = gss.prepare_streetscape(
+            g,
+            meshes,
+            res.heights,
+            SPACING,
+            origin,
+            style,
+            kinds={"st": "residential"},
+            extent=EXTENT,
+            tile_m=TILE,
+        )
+        high = gss.high_door_outcomes(base, doors, shop)
+        assert high == full.high_doors and len(high) == 3
+        again = gss.finish_streetscape(base, doors, shop)
+        assert again.high_doors == full.high_doors and again.counts == full.counts
+        assert all(
+            np.array_equal(a[0], b[0]) and a[1] == b[1]
+            for a, b in zip(again.walk_lines, full.walk_lines, strict=True)
+        )
+        for key, tile in full.structures.tiles.items():
+            other = again.structures.tiles[key]
+            assert np.array_equal(tile.positions, other.positions)
+            assert np.array_equal(tile.face_looks, other.face_looks)
+        with pytest.raises(ValueError):
+            gss.finish_streetscape(base, doors, shop)
+
+
 # --------------------------------------------------------------------------------------
 # Triangle budgets (docs/spikes/27-performance-and-distance.md)
 # --------------------------------------------------------------------------------------

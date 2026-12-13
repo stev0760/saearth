@@ -357,6 +357,28 @@ def test_manifest_rebuild_decision(tmp_path: Path, install: Path) -> None:
     assert needs_rebuild(install, out)[0]
 
 
+def test_hash_once_holds_one_answer_per_build_only(tmp_path: Path, install: Path) -> None:
+    from saearth.catalog.build import hash_inputs, hash_once
+
+    out = tmp_path / "catalog"
+    ensure_index(install, out)
+    before = hash_inputs(install)[1]
+    ide = install / "data" / "maps" / "country" / "countryS.IDE"
+    with hash_once():
+        assert hash_inputs(install)[1] == before
+        ide.write_text(ide.read_text(encoding="ascii") + "\n", encoding="ascii")
+        # Within one build the install is hashed once: the first answer stands.
+        assert hash_inputs(install)[1] == before
+        assert not needs_rebuild(install, out)[0]
+    # The next build hashes again and sees the change.
+    assert hash_inputs(install)[1] != before
+    assert needs_rebuild(install, out)[0]
+    with hash_once():
+        assert needs_rebuild(install, out)[0]
+        assert ensure_index(install, out).rebuilt
+        assert not needs_rebuild(install, out)[0]
+
+
 def test_new_model_changes_the_index(tmp_path: Path) -> None:
     plain = make_install(tmp_path / "a")
     extra = make_install(tmp_path / "b", extra_model=True)

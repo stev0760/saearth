@@ -98,3 +98,8 @@ ignore_missing_imports = true
 # saearth.build.pipeline.run and publish_reports.
 module = ["saearth.build.glue.*", "saearth.build.pipeline", "saearth.build.terrain"]
 ignore_errors = true
+
+[[tool.mypy.overrides]]
+# The tiles stage is typed and checked; it calls the untyped glue above.
+module = ["saearth.build.tilework"]
+disallow_untyped_calls = false

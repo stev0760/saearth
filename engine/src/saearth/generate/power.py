@@ -488,6 +488,7 @@ class RingIndex:
         ]
         self.cells: dict[tuple[int, int], list[int]] = {}
         self.boxes: dict[int, tuple[float, float, float, float, float]] = {}
+        self.edges = [sum(len(r) for r in rings) for rings in self.areas]
         for i, rings in enumerate(self.areas):
             if not rings:
                 continue
@@ -501,7 +502,7 @@ class RingIndex:
                     self.cells.setdefault((c, k), []).append(i)
 
     def inside(self, x: F64, y: F64) -> NDArray[np.bool_]:
-        from saearth.generate._propfeatures import points_inside
+        from saearth.generate._propfeatures import points_inside, points_inside_sorted
 
         x = np.asarray(x, dtype=np.float64)
         y = np.asarray(y, dtype=np.float64)
@@ -527,7 +528,8 @@ class RingIndex:
             margin = 1e-6 * (1.0 + max(scale, float(np.abs(x).max())))
             sel = np.flatnonzero((y >= y0) & (y < y1) & (x >= x0 - margin) & (x <= x1 + margin))
             if sel.size:
-                out[sel] |= points_inside(self.areas[i], x[sel], y[sel])
+                test = points_inside_sorted if self.edges[i] >= 32 else points_inside
+                out[sel] |= test(self.areas[i], x[sel], y[sel])
         return out
 
 

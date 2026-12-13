@@ -168,10 +168,15 @@ def _cases(seed: int, count: int) -> Any:
 def test_points_inside_matches_brute_force() -> None:
     for _, rings, x, y in _cases(1, 12):
         assert np.array_equal(pf.points_inside(rings, x, y), old_points_inside(rings, x, y))
+        assert np.array_equal(pf.points_inside_sorted(rings, x, y), old_points_inside(rings, x, y))
         # Points on vertices and edges.
         v = np.concatenate(rings)
         assert np.array_equal(
             pf.points_inside(rings, v[:, 0], v[:, 1]), old_points_inside(rings, v[:, 0], v[:, 1])
+        )
+        assert np.array_equal(
+            pf.points_inside_sorted(rings, v[:, 0], v[:, 1]),
+            old_points_inside(rings, v[:, 0], v[:, 1]),
         )
 
 

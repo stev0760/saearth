@@ -341,6 +341,59 @@ def points_inside(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
     return inside
 
 
+def points_inside_sorted(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
+    """``points_inside`` for rings of many edges: the points sorted by y, so each edge
+    finds the points of its rows by a binary search instead of a pass over all of them,
+    and every (point, edge) pair it counts gets the very crossing expression of
+    ``points_inside``; the parity of the count is the result (an XOR of the same toggles).
+    Falls back to ``points_inside`` for input it does not take (non-float64 or
+    non-finite values, points not one-dimensional)."""
+    if not (
+        isinstance(x, np.ndarray)
+        and isinstance(y, np.ndarray)
+        and x.dtype == np.float64
+        and y.dtype == np.float64
+        and x.ndim == 1
+        and x.shape == y.shape
+        and all(isinstance(r, np.ndarray) and r.dtype == np.float64 and r.ndim == 2 for r in rings)
+    ):
+        return points_inside(rings, x, y)
+    usable = [r for r in rings if len(r)]
+    if x.size == 0 or not usable:
+        return points_inside(rings, x, y)
+    px = np.concatenate([r[:, 0] for r in usable])
+    py = np.concatenate([r[:, 1] for r in usable])
+    qx = np.concatenate([np.roll(r[:, 0], -1) for r in usable])
+    qy = np.concatenate([np.roll(r[:, 1], -1) for r in usable])
+    if not all(np.isfinite(v).all() for v in (x, y, px, py)):
+        return points_inside(rings, x, y)
+    use = py != qy
+    px, py, qx, qy = px[use], py[use], qx[use], qy[use]
+    lo, hi = np.minimum(py, qy), np.maximum(py, qy)
+    order = np.argsort(y, kind="stable")
+    ys = y[order]
+    # The points with lo <= y < hi, as positions in the sorted order.
+    first = np.searchsorted(ys, lo, side="left")
+    count = np.searchsorted(ys, hi, side="left") - first
+    hits = np.zeros(x.size, dtype=np.int64)
+    ends = np.cumsum(count)
+    a = 0
+    while a < count.size:
+        # About four million pairs a pass.
+        done = int(ends[a - 1]) if a else 0
+        b = max(int(np.searchsorted(ends, done + (1 << 22), side="right")), a + 1)
+        n = count[a:b]
+        edge = np.repeat(np.arange(a, b, dtype=np.int64), n)
+        if edge.size:
+            pos = first[edge] + (np.arange(edge.size) - (np.cumsum(n) - n)[edge - a])
+            p = order[pos]
+            xc = px[edge] + (y[p] - py[edge]) * (qx[edge] - px[edge]) / (qy[edge] - py[edge])
+            hits += np.bincount(p[x[p] < xc], minlength=x.size)
+        a = b
+    out: NDArray[np.bool_] = (hits & 1).astype(bool)
+    return out
+
+
 def distance_to_rings(rings: Sequence[F64], x: F64, y: F64) -> F64:
     """Distance from each point to the nearest ring edge.
 

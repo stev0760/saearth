@@ -254,9 +254,9 @@ def ground_mesh(tex: Texturing, heights, spacing, origin, row0, col0, steps, shi
     used = sorted(set(int(i) for i in g.face_looks))
     remap = {old: new for new, old in enumerate(used)}
     return TriMesh(
-        positions=[tuple(p) for p in g.positions.tolist()],
+        positions=g.positions,
         triangles=[tuple(t) for t in g.triangles.tolist()],
-        uvs=[tuple(u) for u in g.uvs.tolist()],
+        uvs=g.uvs,
         colors=[tuple(c) for c in g.colors.tolist()],
         materials=[mats[i] for i in used],
         face_materials=[remap[int(i)] for i in g.face_looks],
@@ -427,19 +427,26 @@ def structure_mesh(tex, structures, part, shift, brightness: float = 1.0) -> Tri
                 s_ = shade[k * 3 + j] * brightness
                 cols.append((int(r * s_), int(g * s_), int(b * s_), 255))
         return TriMesh(
-            positions=[tuple(p) for p in pos.tolist()],
+            positions=pos,
             triangles=[tuple(t) for t in part.triangles.tolist()],
             colors=cols,
         )
     uvs = part.uvs.copy()
-    names = []
-    for k, role in enumerate(roles):
-        look = structures.looks[role]
-        spec = tex.table[look]
-        sl = slice(k * 3, k * 3 + 3)
-        uvs[sl, 0] = part.uvs[sl, 0] / spec.metres
-        uvs[sl, 1] = part.uvs[sl, 1] / spec.height_m
-        names.append(tex.ground_names[look])
+    looks = [structures.looks[role] for role in roles]
+    names = [tex.ground_names[look] for look in looks]
+    corners = 3 * len(roles)
+    if uvs.dtype == np.float64 and corners <= len(uvs):
+        # Each corner's UV over its look's repeat: the same divisions, all at once.
+        metres = np.repeat(np.array([float(tex.table[look].metres) for look in looks]), 3)
+        height = np.repeat(np.array([float(tex.table[look].height_m) for look in looks]), 3)
+        uvs[:corners, 0] = part.uvs[:corners, 0] / metres
+        uvs[:corners, 1] = part.uvs[:corners, 1] / height
+    else:
+        for k, look in enumerate(looks):
+            spec = tex.table[look]
+            sl = slice(k * 3, k * 3 + 3)
+            uvs[sl, 0] = part.uvs[sl, 0] / spec.metres
+            uvs[sl, 1] = part.uvs[sl, 1] / spec.height_m
     # Keep UVs small: shift by whole repeats, one shift per texture in the tile so the
     # corners neighbouring triangles share stay equal (they are welded into one vertex
     # when the model is written, ``writers.mesh.weld``).
@@ -453,9 +460,9 @@ def structure_mesh(tex, structures, part, shift, brightness: float = 1.0) -> Tri
     order = sorted(set(names))
     index = {n: i for i, n in enumerate(order)}
     return TriMesh(
-        positions=[tuple(p) for p in pos.tolist()],
+        positions=pos,
         triangles=[tuple(t) for t in part.triangles.tolist()],
-        uvs=[tuple(u) for u in uvs.tolist()],
+        uvs=uvs,
         colors=[(int(c), int(c), int(c), 255) for c in v.tolist()],
         materials=[Material(texture=t) for t in order],
         face_materials=[index[t] for t in names],
@@ -465,7 +472,7 @@ def structure_mesh(tex, structures, part, shift, brightness: float = 1.0) -> Tri
 def structure_collision(part, shift) -> TriMesh:
     pos = part.positions - np.asarray(shift, dtype=np.float64)
     return TriMesh(
-        positions=[tuple(p) for p in pos.tolist()],
+        positions=pos,
         triangles=[tuple(t) for t in part.triangles.tolist()],
         colors=[(128, 128, 128, 255)] * pos.shape[0],
     )

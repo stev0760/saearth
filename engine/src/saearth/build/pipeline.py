@@ -1951,7 +1951,7 @@ def _world(
         assert ground_part is not None
         textured = lodtex.textured_ground(
             TriMesh(
-                positions=[tuple(p) for p in ground_part.positions.tolist()],
+                positions=ground_part.positions,
                 triangles=[tuple(t) for t in ground_part.triangles.tolist()],
             ),
             index,

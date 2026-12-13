@@ -122,6 +122,8 @@ TOOL_NAMES = (
 - ``launch_game``: starting the game is the user's act (owner, 2026-11-26:
   "Assistants may copy and install mods into the copy. Not the original"; the
   game is started by the person at the computer).
+- ``compare_builds``: a developer's gate that hashes any folders it is given; it reads
+  paths outside the library, and an assistant has no use for it (the CLI has it).
 - ``remove_installed_map``: frees space by deleting an installed copy; the user's
   own housekeeping (it can be installed again from the library's build).
 

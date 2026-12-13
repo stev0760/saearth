@@ -25,7 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from saearth.build import cached, mapstyle
+from saearth.build import cached, mapstyle, rebuildplan
 from saearth.build import stages as gstages
 from saearth.build.log import LOG_FILE, BuildLog, logging_to, read_log
 from saearth.build.manifest import (
@@ -361,14 +361,31 @@ def stage_store(library: Library, entry: MapEntry, install: Path) -> gstages.Sta
     )
 
 
-def plan(library: Library, entry: MapEntry, install: Path | None) -> dict[str, Any]:
+def plan(
+    library: Library,
+    entry: MapEntry,
+    install: Path | None,
+    installed_save_id: str | None = None,
+) -> dict[str, Any]:
     """How much the next build redoes, before it starts: "scripts" (the world of the
     last build is stored and nothing it was built from has changed: only the shops,
     safe houses, pickups, script, places and findings are made again) or "full", with
-    the reasons in plain words. Reads the map, the stored work and, to compare them,
-    the files the stored world was built from."""
+    the reasons in plain words (``why``), what changed since the last build in words
+    (``changed``), and whether saved games carry over (``saves``). Reads the map, the
+    stored work and, to compare them, the files the stored world was built from.
+    ``installed_save_id``: the save build id of the map as installed in the game copy
+    (``[saves] build=``), when it is installed."""
+    changed = rebuildplan.changed_inputs(entry)
+    last_id = rebuildplan.save_id(out_dir(entry))
+    differs = installed_save_id is not None and installed_save_id != last_id
+    words = rebuildplan.changed_words(changed)
     if install is None:
-        return {"mode": "full", "why": ["The game folder is not chosen yet."]}
+        return {
+            "mode": "full",
+            "why": ["The game folder is not chosen yet."],
+            "changed": words,
+            "saves": rebuildplan.save_outlook("full", changed, True, differs),
+        }
     from saearth.build.pipeline import BuildInputs
 
     opts = options_for(entry).normalised()
@@ -378,17 +395,39 @@ def plan(library: Library, entry: MapEntry, install: Path | None) -> dict[str, A
     verdict = stage_store(library, entry, install).check(
         gstages.WORLD, gstages.world_key(world_opts, world_inputs)
     )
+    builder_changed = any("map builder" in w or "stored work" in w for w in verdict.why)
     if verdict.usable:
+        if changed == []:
+            why = [
+                "Nothing has changed since the last build: only the shops, safe houses, "
+                "pickups, the game script, the teleport places and the findings are made "
+                "again, from the stored ground, roads and buildings, and they come out "
+                "the same."
+            ]
+        else:
+            why = [
+                "The ground, roads and buildings of the last build are stored and nothing "
+                "they were made from has changed"
+                + (f" (what changed: {', '.join(words)})" if words else "")
+                + ": only the shops, safe houses, pickups, the game script, the teleport "
+                "places and the findings are made again."
+            ]
         return {
             "mode": "scripts",
-            "why": [
-                "The world of the last build is stored and nothing it was built from has "
-                "changed: only the shops, safe houses, pickups, the game script, the "
-                "teleport places and the findings are made again."
-            ],
+            "why": why,
+            "changed": words,
             "stored_bytes": verdict.stored_bytes,
+            "saves": rebuildplan.save_outlook("scripts", changed, False, differs),
         }
-    return {"mode": "full", "why": verdict.why}
+    why = rebuildplan.plain_why(verdict.why)
+    if words:
+        why.append("Changed since the last build: " + ", ".join(words) + ".")
+    return {
+        "mode": "full",
+        "why": why,
+        "changed": words,
+        "saves": rebuildplan.save_outlook("full", changed, builder_changed, differs),
+    }
 
 
 def build(
@@ -456,6 +495,7 @@ def _build(
         shutil.rmtree(partial)
     edits = EditLog(entry.edits_path).effective()
     inputs = BuildInputs(entry.recipe, library.root, install, entry, edits)
+    made_from = rebuildplan.input_digests(entry)
     log = BuildLog()
     progress = Progress(report, check_stop)
     try:
@@ -492,6 +532,8 @@ def _build(
         building_preset=result.building_preset,
         country=result.country,
     )
+    before = rebuildplan.save_id(final)
+    saves_carry_over = before is not None and before == rebuildplan.save_id(partial)
     # Swap in the new folder: the old one is moved aside first and removed last.
     old = entry.build_dir / (OUT_DIR + ".old")
     if old.exists():
@@ -502,6 +544,7 @@ def _build(
     shutil.rmtree(old, ignore_errors=True)
     publish_reports(final, entry)
     write_manifest(entry.build_dir / MANIFEST_FILE, manifest)
+    rebuildplan.write_inputs(entry.build_dir, made_from)
     for item in log.entries:
         item["message"] = _without_durations(item["message"])
     log.write(entry.build_dir / LOG_FILE)
@@ -514,6 +557,7 @@ def _build(
         "places": len([p for p in result.places if p and not p.startswith("#")]),
         "timings": {k: round(v, 1) for k, v in progress.timings.items()},
         "rebuilt": "scripts" if result.resumed else "full",
+        "saves_carry_over": saves_carry_over,
     }
 
 

@@ -30,6 +30,7 @@ from saearth.api.registry import (
 from saearth.api.setup import get_setup_status
 from saearth.build import mapstyle, runner
 from saearth.build.cached import MissingInput
+from saearth.build.manifest import MANIFEST_FILE, read_manifest
 from saearth.build.options import APP_SWITCHES, DRIVING_SIDES, FOREST_CHOICES
 from saearth.generate.biome import BiomeError
 from saearth.generate.locales import LocaleError
@@ -206,8 +207,11 @@ def check_build(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     what the last build needs in the game copy (requires, requires_note: the runtime
     plugin, up to date, when the map has more objects than the game's stock pools hold;
     install refuses without it). rebuild: how much the next build redoes, "scripts"
-    (the stored world of the last build is used: seconds) or "full", why, and the
-    seconds to expect."""
+    (the stored world of the last build is used: seconds) or "full", why (plain
+    sentences), changed (what changed since the last build, in words; null when the last
+    build did not record it), the seconds to expect, and saves: whether the saved games
+    of the last build will load in the next one (carry_over "yes", "no" or "maybe", with
+    a summary sentence)."""
     entry = ctx.library.open_map(map_id)
     out = _plain_size(runner.check(ctx.library, entry, _game(ctx)))
     requires = runner.status(entry).get("requires") or {}
@@ -248,7 +252,7 @@ def get_map_biome_and_locale(ctx: EngineContext, map_id: str) -> dict[str, Any]:
 def _rebuild_plan(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
     """How much the next build redoes (``runner.plan``), with the time to expect."""
     try:
-        plan = runner.plan(ctx.library, entry, _game(ctx))
+        plan = runner.plan(ctx.library, entry, _game(ctx), _installed_save_id(ctx, entry))
     except Exception as exc:  # the plan is advice: it must never stop the checklist
         log.warning("rebuild plan of %s failed", entry.map_id, exc_info=True)
         plan = {"mode": "full", "why": [f"The stored work could not be read ({exc})."]}
@@ -258,6 +262,22 @@ def _rebuild_plan(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
     else:
         plan["estimate_s"] = round(sum(expect.values()))
     return plan
+
+
+def _installed_save_id(ctx: EngineContext, entry: MapEntry) -> str | None:
+    """The save build id of the map as installed in the game copy, or None (no game
+    copy, not installed, or no id). The installed copy keeps its exe-side files in
+    ``saearth-maps/<id>/exe`` whether or not it is active."""
+    copy = resolve(ctx.config).work_copy
+    if copy is None or not is_work_copy(copy):
+        return None
+    try:
+        text = (profiles.maps_root(copy) / entry.map_id / "exe" / "saearth-map.ini").read_text(
+            encoding="ascii"
+        )
+        return read_settings(text).saves.build or None
+    except (OSError, ValueError, MapSettingsError):
+        return None
 
 
 SCRIPTS_ONLY_S = 60.0
@@ -703,7 +723,10 @@ def stop_build(ctx: EngineContext, map_id: str) -> dict[str, Any]:
 def install_map(ctx: EngineContext, map_id: str, activate: bool = True) -> dict[str, Any]:
     """Copy the map's last build into the game copy (never the game folder) and, unless
     activate is false, make it the map the game loads; the map active before stays
-    installed and can be switched back on. About 0.8 GB per installed map."""
+    installed and can be switched back on. About 0.8 GB per installed map. When the map
+    is installed already, only the files that changed since are copied (copy says how
+    many and why; a game copy whose installed files do not match their list gets a full
+    copy)."""
     entry = ctx.library.open_map(map_id)
     copy = _copy(ctx)
     status = runner.status(entry)
@@ -722,6 +745,8 @@ def install_map(ctx: EngineContext, map_id: str, activate: bool = True) -> dict[
             "The map has not been built yet",
             fix="Build it first.",
         )
+    manifest = read_manifest(entry.build_dir / MANIFEST_FILE) or {}
+    listed = manifest.get("files")
     try:
         result = profiles.install(
             copy,
@@ -729,12 +754,46 @@ def install_map(ctx: EngineContext, map_id: str, activate: bool = True) -> dict[
             runner.out_dir(entry),
             name=entry.recipe.name,
             output_sha256=str(status.get("output_sha256")),
+            files=listed if isinstance(listed, dict) else None,
             activate_now=activate,
             progress=ctx.progress,
         )
     except WorkCopyError as exc:
         raise _wc_error(exc) from exc
     return result | {"current": status.get("current", True)}
+
+
+@engine_function(read_only=True)
+def compare_builds(
+    ctx: EngineContext,
+    a: str | None = None,
+    b: str | None = None,
+    map_id: str | None = None,
+    limit: int = 200,
+) -> dict[str, Any]:
+    """For developers and tests: compare two builds file by file. a and b are each a
+    built folder (hashed now) or a build manifest file (its listed sizes and SHA-256).
+    With map_id, a defaults to the map's built folder and b to its manifest, so the
+    call checks that the build on disk is the one its manifest describes. Returns equal,
+    a summary of each side (files, bytes, output hash), the files only in a, only in b,
+    and those that differ with both sizes and hashes (each list at most limit long; the
+    counts are whole). Only reads."""
+    from saearth.build.compare import CompareError, compare_paths
+
+    left = Path(a) if a else None
+    right = Path(b) if b else None
+    if map_id is not None:
+        entry = ctx.library.open_map(map_id)
+        left = left or runner.out_dir(entry)
+        right = right or entry.build_dir / MANIFEST_FILE
+    if left is None or right is None:
+        raise EngineError(INVALID_INPUT, "Name two builds to compare (a and b), or a map_id")
+    if limit < 0:
+        raise EngineError(INVALID_INPUT, "limit must be 0 or more")
+    try:
+        return compare_paths(left, right, limit)
+    except CompareError as exc:
+        raise EngineError(NOT_FOUND, str(exc)) from exc
 
 
 @engine_function(read_only=True)

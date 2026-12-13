@@ -293,3 +293,44 @@ def test_ring_index_matches_every_area() -> None:
         for rings in areas:
             want |= old_points_inside(rings, px, py)
         assert np.array_equal(index.inside(px, py), want)
+
+
+def test_carried_by_matches_triangle_weights() -> None:
+    from saearth.generate._roadgrade import GridSpec
+    from saearth.generate._roadsink import triangle_weights
+    from saearth.generate.water import _carried_by
+
+    rng = np.random.default_rng(10)
+    spec = GridSpec(12.5, -300.0, -250.0, 40, 50)
+    region = rng.integers(-1, 4, (40, 50))
+    x = np.concatenate([rng.uniform(-320, 340, 20000), -300.0 + 12.5 * rng.integers(0, 50, 500)])
+    y = np.concatenate([rng.uniform(-270, 260, 20000), -250.0 + 12.5 * rng.integers(0, 40, 500)])
+    for ks in ([1], [0, 2], [], [7]):
+        idx, w = triangle_weights(spec, x, y)
+        want = (np.isin(region.ravel()[idx], np.asarray(ks)) & (w > 1e-9)).any(axis=1)
+        got = _carried_by(spec, np.isin(region.ravel(), np.asarray(ks)), x, y)
+        assert np.array_equal(got, want)
+
+
+def test_nearest_profile_matches_every_segment() -> None:
+    from saearth.generate.water import (
+        Lattice,
+        _nearest_profile_all,
+        _nearest_profile_z,
+        rasterise_line,
+    )
+
+    rng = np.random.default_rng(11)
+    lat = Lattice(-400.0, 400.0)
+    for trial in range(12):
+        n = int(rng.integers(2, 120))
+        xy = rng.normal(0, 4, (n, 2)).cumsum(axis=0) + rng.uniform(-300, 300, 2)
+        if trial % 3 == 0:
+            xy[n // 2] = xy[n // 2 - 1]  # a zero-length segment
+            xy = np.round(xy)  # on cell borders: ties between segments
+        z = rng.uniform(0, 30, n)
+        half = float(rng.uniform(2, 9))
+        r_idx, c_idx = np.nonzero(rasterise_line(xy, 2.0 * half, lat))
+        px, py = lat.x(c_idx), lat.y(r_idx)
+        want = _nearest_profile_all(xy, z, px, py)
+        assert _bits(_nearest_profile_z(xy, z, px, py, half)) == _bits(want)

@@ -1187,20 +1187,74 @@ def _road_footprint(
         if r_idx.size == 0:
             continue
         px, py = lat.x(c_idx), lat.y(r_idx)
-        a, d = xy[:-1], np.diff(xy, axis=0)
-        dd = np.maximum((d * d).sum(axis=1), 1e-12)
-        best = np.full(px.size, np.inf)
-        zc = np.zeros(px.size)
-        for i in range(a.shape[0]):
-            tt = np.clip(((px - a[i, 0]) * d[i, 0] + (py - a[i, 1]) * d[i, 1]) / dd[i], 0.0, 1.0)
-            dist = np.hypot(px - a[i, 0] - tt * d[i, 0], py - a[i, 1] - tt * d[i, 1])
-            better = dist < best
-            best[better] = dist[better]
-            zc[better] = (z[i] + tt * (z[i + 1] - z[i]))[better]
+        zc = _nearest_profile_z(xy, z, px, py, half)
         current = zmap[r_idx, c_idx]
         zmap[r_idx, c_idx] = np.where(np.isnan(current), zc, np.minimum(current, zc))
         surface |= foot
     return protect, surface, zmap, sorted(crossing)
+
+
+def _nearest_profile_z(xy: F64, z: F64, px: F64, py: F64, half: float) -> F64:
+    """Per point (cell centres of ``rasterise_line(xy, 2 * half)``): the profile height
+    ``z`` at the nearest point of the polyline ``xy``, from its first nearest segment.
+
+    Each segment is measured only against the points near its box: every point lies
+    within ``half`` of the polyline (that is how the footprint was drawn), so a segment
+    whose box is further than ``half`` plus a margin (far above the rounding of the
+    measured distances) is never the nearest nor tied with it. The rest are measured in
+    segment order with the very expressions of the full loop (``_nearest_profile_all``),
+    so the first nearest segment, and its height, are the same."""
+    a, d = xy[:-1], np.diff(xy, axis=0)
+    if not (
+        xy.dtype == np.float64
+        and np.isfinite(xy).all()
+        and np.isfinite(px).all()
+        and np.isfinite(py).all()
+        and math.isfinite(half)
+    ):
+        return _nearest_profile_all(xy, z, px, py)
+    dd = np.maximum((d * d).sum(axis=1), 1e-12)
+    best = np.full(px.size, np.inf)
+    zc = np.zeros(px.size)
+    scale = max(float(np.abs(xy).max()), float(np.abs(px).max()), float(np.abs(py).max()))
+    grow = half + 1e-6 * (1.0 + scale + abs(half))
+    order = np.argsort(px, kind="stable")
+    sx = px[order]
+    lo_x = np.minimum(xy[:-1, 0], xy[1:, 0]) - grow
+    hi_x = np.maximum(xy[:-1, 0], xy[1:, 0]) + grow
+    lo_y = np.minimum(xy[:-1, 1], xy[1:, 1]) - grow
+    hi_y = np.maximum(xy[:-1, 1], xy[1:, 1]) + grow
+    starts = np.searchsorted(sx, lo_x, side="left")
+    ends = np.searchsorted(sx, hi_x, side="right")
+    for i in range(a.shape[0]):
+        cand = order[starts[i] : ends[i]]
+        k = np.sort(cand[(py[cand] >= lo_y[i]) & (py[cand] <= hi_y[i])])
+        if k.size == 0:
+            continue
+        qx, qy = px[k], py[k]
+        tt = np.clip(((qx - a[i, 0]) * d[i, 0] + (qy - a[i, 1]) * d[i, 1]) / dd[i], 0.0, 1.0)
+        dist = np.hypot(qx - a[i, 0] - tt * d[i, 0], qy - a[i, 1] - tt * d[i, 1])
+        better = dist < best[k]
+        best[k[better]] = dist[better]
+        zc[k[better]] = (z[i] + tt * (z[i + 1] - z[i]))[better]
+    if np.isinf(best).any():  # not a footprint of the polyline: measure every segment
+        return _nearest_profile_all(xy, z, px, py)
+    return zc
+
+
+def _nearest_profile_all(xy: F64, z: F64, px: F64, py: F64) -> F64:
+    """``_nearest_profile_z`` over every segment (the reference rule)."""
+    a, d = xy[:-1], np.diff(xy, axis=0)
+    dd = np.maximum((d * d).sum(axis=1), 1e-12)
+    best = np.full(px.size, np.inf)
+    zc = np.zeros(px.size)
+    for i in range(a.shape[0]):
+        tt = np.clip(((px - a[i, 0]) * d[i, 0] + (py - a[i, 1]) * d[i, 1]) / dd[i], 0.0, 1.0)
+        dist = np.hypot(px - a[i, 0] - tt * d[i, 0], py - a[i, 1] - tt * d[i, 1])
+        better = dist < best
+        best[better] = dist[better]
+        zc[better] = (z[i] + tt * (z[i + 1] - z[i]))[better]
+    return zc
 
 
 def _mean_width(mask: B, lat: Lattice) -> float:
@@ -1799,12 +1853,33 @@ def _shore(
     gx, gy = np.meshgrid(lat.x(np.arange(c0, c0 + cols)), lat.y(np.arange(r0, r0 + rows)))
     inset = lat.m / 2 - 1e-3
     out: B = np.ones((rows, cols), dtype=bool)
+    in_regions = np.isin(carve.node_region.ravel(), np.asarray(ks))
     for dx, dy in ((0.0, 0.0), (-inset, -inset), (inset, -inset), (-inset, inset), (inset, inset)):
-        idx, w = triangle_weights(spec, gx.ravel() + dx, gy.ravel() + dy)
-        regions = carve.node_region.ravel()[idx]
-        hit = (np.isin(regions, np.asarray(ks)) & (w > 1e-9)).any(axis=1)
+        hit = _carried_by(spec, in_regions, gx.ravel() + dx, gy.ravel() + dy)
         out &= hit.reshape(rows, cols)
     return out
+
+
+def _carried_by(spec: GridSpec, nodes: B, x: F64, y: F64) -> B:
+    """Per point: whether a grid vertex of its terrain triangle with weight over 1e-9 is
+    one of ``nodes`` (flat mask of the grid), i.e. ``(nodes[idx] & (w > 1e-9)).any(1)``
+    for ``idx, w = triangle_weights(spec, x, y)``, from the same expressions without
+    the stacked (n, 3) arrays."""
+    fx = np.clip((x - spec.x0) / spec.spacing, 0.0, spec.cols - 1.0)
+    fy = np.clip((y - spec.y0) / spec.spacing, 0.0, spec.rows - 1.0)
+    c = np.minimum(np.floor(fx).astype(np.int64), spec.cols - 2)
+    r = np.minimum(np.floor(fy).astype(np.int64), spec.rows - 2)
+    u = fx - c
+    v = fy - r
+    a = r * spec.cols + c
+    cc = a + spec.cols
+    d = cc + 1
+    lower = u >= v
+    # Lower triangle (a, b, d) weights (1 - u, u - v, v); upper (a, d, cc) (1 - v, u, v - u).
+    hit: B = nodes[a] & (np.where(lower, 1 - u, 1 - v) > 1e-9)
+    hit |= nodes[np.where(lower, a + 1, d)] & (np.where(lower, u - v, u) > 1e-9)
+    hit |= nodes[np.where(lower, d, cc)] & (np.where(lower, v, v - u) > 1e-9)
+    return hit
 
 
 _ORDERS = (
@@ -2383,8 +2458,7 @@ def check_cover(carve: WaterCarve, cover: WaterCover, *, step: float = 1.0) -> C
         cc = np.clip(np.floor((x - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
         rr = np.clip(np.floor((y - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
         ks = [k for k, g in enumerate(levels.regions) if abs(g.level_m - r.level_m) < 1e-6]
-        idx, w = triangle_weights(spec, x, y)
-        near_water = (np.isin(carve.node_region.ravel()[idx], ks) & (w > 1e-9)).any(axis=1)
+        near_water = _carried_by(spec, np.isin(carve.node_region.ravel(), ks), x, y)
         dry = (label[rr, cc] < 0) & ~near_water
         z = sample_triangles(h, spec, x, y)
         zl = sample_triangles(lod_h, lod_spec, x, y)

@@ -389,6 +389,42 @@ Next (decision 0018): the tiles on all cores; the banks stage's beach trials; th
 buildings stage; and the design of reuse per stage and per tile, so an edit rebuilds
 only what it touches.
 
+## Rebuilding only what an edit touches: the agreed plan (owner, 2026-12-13)
+
+The design study is untracked in `local/rust/incremental-design.md` (read in code and
+in one stored build; nothing built). The owner on its proposal and its recommendations:
+"Agreed with the proposal. Go".
+
+What it found: mission text, contacts, zone gangs, weather, the starter house, pins and
+pickup moves already take the fast path (30 to 44 s). Other edits spread through shared
+things: one collision file for the map, the atlas plan, model ids taken in record
+order, service picks chosen as one selection, the height grid written in place by the
+buildings stage. Road, rail, bank and junction edits change the grading and are
+whole-map by nature; removing a building reaches the roads stage (outlines keep rivers
+off buildings). A save already survives an edit that changes only models.
+
+Steps, each with the gate "an incremental build equals a full build of the same
+inputs, file by file, on two test maps":
+
+1. Two more stored cuts (after road surface, after streetscape); the manifest hashes
+   only changed files; install copies only changed files. Estimated for Lock Haven,
+   with the tiles on all cores: a building, sign or look edit about 280 s, removing a
+   prop about 150 s.
+2. Each tile stored by the hash of its own inputs (needs the tile as a function of its
+   inputs; the in-place writes to the height grid made explicit first). About 250 s
+   and 125 s.
+3. Typed stage boundaries, and a stage whose output did not change stops the rebuild
+   there. About 180 s and 110 s.
+4. Seconds: the buildings, streetscape and placement stages per building or region.
+   That changes output: a generator bump (decision 0018).
+
+Agreed with it: keep all stored work on disk during the 0.9.0 work and show its size
+in the app before the release; stable model ids per tile after step 2; saves keep
+today's rule, the app says when an edit will start a new save, the rest waits for the
+save upgrader; before an incremental build the app shows what will be rebuilt and an
+estimated time; a fixed atlas per preset is decided at step 3 after its draw-call cost
+is measured.
+
 ## Next work session: speed, a major version and a Rust rewrite (owner, 2026-12-12)
 
 The owner's word: "Iterating especially with larger maps is becoming tiresome. We need

@@ -773,3 +773,45 @@ def test_switchback_landings_collide() -> None:
     z = top.top(pts[:, 0], pts[:, 1])
     assert np.isfinite(z).all(), z
     assert (z > 102.0).all(), z  # half way down a 6 m stair, over 100 m ground
+
+
+def test_a_zero_length_kerb_segment_is_passed_over() -> None:
+    """Two kerb points at the same place: the sidewalk skips that piece (the batched
+    lookups must not choke on it) and draws the rest as without it."""
+    g = street()
+    h, origin = ground()
+    res, meshes = built(g, h, origin)
+    outline = np.asarray(meshes.road_outline)
+    k = outline.shape[0] // 2
+    dup = np.repeat(outline[k : k + 1, :1], 2, axis=1)  # (1, 2, 3): start to start
+
+    class Meshes:
+        road_outline = np.concatenate([outline[:k], dup, outline[k:]])
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(meshes, name)
+
+    plain = gss.build_streetscape(
+        g,
+        meshes,
+        res.heights,
+        SPACING,
+        origin,
+        STYLE,
+        kinds={"st": "residential"},
+        extent=EXTENT,
+        tile_m=TILE,
+    )
+    odd = gss.build_streetscape(
+        g,
+        Meshes(),
+        res.heights,
+        SPACING,
+        origin,
+        STYLE,
+        kinds={"st": "residential"},
+        extent=EXTENT,
+        tile_m=TILE,
+    )
+    assert odd.counts["sidewalk_m"] == pytest.approx(plain.counts["sidewalk_m"], abs=1.0)
+    assert odd.counts["sidewalk_m"] > 0

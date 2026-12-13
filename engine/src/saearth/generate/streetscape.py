@@ -753,6 +753,9 @@ def _sidewalks(
         with np.errstate(divide="ignore", invalid="ignore"):
             # outward (road on the left); unused where the segment is too short
             nrm_all = np.column_stack([seg_all[:, 1], -seg_all[:, 0]]) / len_all[:, None]
+        # A zero-length segment (skipped below) gets a finite dummy normal so its
+        # probes, never read, do not break the per-point lookups.
+        nrm_all[~np.isfinite(nrm_all).all(axis=1)] = 0.0
         mid_all = (pts[:nseg, :2] + pts[(np.arange(nseg) + 1) % len(pts), :2]) / 2.0
         cut_all = np.zeros(nseg, dtype=bool)
         if cuts:

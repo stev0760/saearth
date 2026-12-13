@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import re
 import struct
 from pathlib import Path
 
@@ -265,3 +266,46 @@ def test_spheres_round_trip_and_bounds() -> None:
     assert lo[2] <= 0.37 - 0.2 and hi[2] >= 2.6 and hi[0] >= 0.4
     with pytest.raises(ValueError):
         build_col_model(None, model_name="post", spheres=[((0.0, 0.0, 0.0), 0.0, 53)])
+
+
+def test_array_path_gives_the_per_face_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The array path of build_col_model and the per-face loop it stands in for make the
+    same model, byte for byte: tiny coordinates that round to -0, zero-area faces,
+    unused vertices, face groups, cover points and boxes."""
+    from saearth.writers import col as wcol
+
+    pos, tris = grid(12, 180.0)
+    pos = [(x + 0.0013, y - 0.0021, z) for x, y, z in pos]
+    pos[3] = (-0.001, 0.002, -0.0039)
+    pos.append(pos[5])  # a duplicate corner: a zero-area face
+    pos.append((500.0, 0.0, 0.0))  # unused, outside the range: ignored
+    tris = [*tris, (5, len(pos) - 2, 6)]
+    mats = [(i * 7) % 200 for i in range(len(tris))]
+    kwargs = {
+        "model_name": "sae_t001",
+        "materials": mats,
+        "cover": [(-120.0, -0.0, -3.0), (120.5, 99.0, 70.0)],
+        "boxes": [((1.0, 2.0, 3.0), (2.0, 3.0, 4.0), 5)],
+    }
+    mesh = TriMesh(pos, tris)
+
+    def encoded() -> bytes:
+        col = Col()
+        col.models = [wcol.build_col_model(mesh, **kwargs)]  # type: ignore[arg-type]
+        return bytes(col.to_bytes())
+
+    fast = encoded()
+    monkeypatch.setattr(wcol, "_faces_fast", lambda *a: None)
+    assert encoded() == fast
+
+
+def test_bad_faces_raise_the_per_face_errors() -> None:
+    from saearth.writers.col import build_col_model
+
+    pos, tris = grid(2)
+    with pytest.raises(ValueError, match=re.escape("face 3 material must be 0..255, got 256")):
+        build_col_model(TriMesh(pos, tris), model_name="m", materials=[0, 1, 2, 256, 0, 0, 0, 0])
+    far = list(pos)
+    far[4] = (far[4][0], 300.0, far[4][2])
+    with pytest.raises(ValueError, match=re.escape("vertex 4 y=300.000 m is outside")):
+        build_col_model(TriMesh(far, tris), model_name="m")

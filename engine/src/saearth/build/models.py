@@ -92,7 +92,7 @@ class Collision:
         remap = np.full(len(self.positions), -1, dtype=np.int64)
         remap[used] = np.arange(len(used))
         return TriMesh(
-            positions=[tuple(p) for p in self.positions[used].tolist()],
+            positions=self.positions[used],
             triangles=[tuple(t) for t in remap[self.triangles].tolist()],
         )
 

@@ -219,7 +219,7 @@ def skirt_mesh(heights, colours, row0, col0, stride, origin, depth, tex=None) ->
     if tex is None:
         rgb = colours[r, c]
         return TriMesh(
-            positions=[tuple(p) for p in pos.tolist()],
+            positions=pos,
             triangles=[tuple(t) for t in tris.tolist()],
             colors=[(int(a), int(b), int(d), 255) for a, b, d in rgb.tolist()],
         )
@@ -241,9 +241,9 @@ def skirt_mesh(heights, colours, row0, col0, stride, origin, depth, tex=None) ->
     used = sorted(set(int(v) for v in face_look))
     remap = {old: new for new, old in enumerate(used)}
     return TriMesh(
-        positions=[tuple(p) for p in pos.tolist()],
+        positions=pos,
         triangles=[tuple(t) for t in tris.tolist()],
-        uvs=[tuple(u) for u in uvs.tolist()],
+        uvs=uvs,
         colors=[(a, b, d, 255) for a, b, d in rgb.tolist()],
         materials=[Material(texture=tex.ground_names[tex.looks.names[i]]) for i in used],
         face_materials=[remap[int(v)] for v in face_look],
@@ -404,7 +404,17 @@ def merge_meshes(parts: list[TriMesh]) -> TriMesh:
         base = len(positions)
         positions.extend(part.positions)
         colours.extend(part.colors or [])
-        triangles.extend((a + base, b + base, c + base) for a, b, c in part.triangles)
+        if base:
+            triangles.extend((a + base, b + base, c + base) for a, b, c in part.triangles)
+        else:
+            triangles.extend(part.triangles)
+    if (
+        positions
+        and len(colours) == len(positions)
+        and all(type(part) is TriMesh for part in parts)
+    ):
+        # Checked meshes, every one with colours: the joined fields are checked already.
+        return TriMesh._trusted(tuple(positions), tuple(triangles), colors=tuple(colours))
     return TriMesh(positions=positions, triangles=triangles, colors=colours)
 
 

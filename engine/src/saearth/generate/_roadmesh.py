@@ -171,11 +171,21 @@ class RoadTileMesh:
         ``origin``)."""
         pos = self.positions - np.asarray(origin, dtype=np.float64)
         return {
-            "positions": [tuple(map(float, p)) for p in pos],
-            "triangles": [tuple(map(int, t)) for t in self.triangles],
-            "colors": [tuple(map(int, c)) for c in self.colors],
-            "uvs": [tuple(map(float, uv)) for uv in self.uvs],
+            "positions": _rows(pos, float),
+            "triangles": _rows(self.triangles, int),
+            "colors": _rows(self.colors, int),
+            "uvs": _rows(self.uvs, float),
         }
+
+
+def _rows(values: Any, kind: type) -> list[tuple[Any, ...]]:
+    """The rows of ``values`` as tuples of ``kind``: ``tolist`` gives exactly those
+    numbers for a float array (float) or an integer array (int), at C speed."""
+    arr = np.asarray(values)
+    kinds = "f" if kind is float else "iu"
+    if arr.ndim == 2 and arr.dtype.kind in kinds and arr.dtype.itemsize <= 8:
+        return list(map(tuple, arr.tolist()))
+    return [tuple(map(kind, row)) for row in arr]
 
 
 @dataclass(frozen=True, eq=False)

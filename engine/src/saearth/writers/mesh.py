@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any
 
 import numpy as np
@@ -39,7 +40,47 @@ def _rgba(value: Sequence[int], what: str) -> Rgba:
     return (out[0], out[1], out[2], out[3])
 
 
+# Validation runs on every mesh a build makes, so each check has a fast path: whole-list
+# operations in C that give exactly what the element-by-element loop gives, and that
+# hand over to the loop (which raises the precise error) on anything they cannot vouch
+# for. Only lists and tuples of rows (and float arrays) take the fast path.
+
+
+def _rows_fast(values: Any, n: int, convert: Any) -> tuple[tuple[Any, ...], ...] | None:
+    """``values`` (a list or tuple of rows of ``n`` items) with ``convert`` applied to
+    every item, or None when that is not plainly so (the caller then checks one by one)."""
+    if type(values) is not list and type(values) is not tuple:
+        return None
+    try:
+        if set(map(len, values)) != {n}:
+            return None
+        out = tuple([tuple(map(convert, v)) for v in values])
+    except Exception:
+        return None
+    if set(map(len, out)) != {n}:
+        return None
+    return out
+
+
+def _vecs_fast(values: Any, n: int) -> tuple[tuple[float, ...], ...] | None:
+    if type(values) is np.ndarray:
+        if values.ndim != 2 or values.shape[1] != n or values.dtype.kind != "f":
+            return None
+        if values.dtype.itemsize > 8 or not np.isfinite(values).all():
+            return None
+        return tuple(map(tuple, values.astype(np.float64, copy=False).tolist()))
+    out = _rows_fast(values, n, float)
+    # The sum of all items is NaN or infinite when any item is (it may also overflow:
+    # then the loop decides).
+    if out is None or not math.isfinite(sum(map(sum, out))):
+        return None
+    return out
+
+
 def _vecs(values: Sequence[Sequence[float]], n: int, what: str) -> tuple[tuple[float, ...], ...]:
+    fast = _vecs_fast(values, n)
+    if fast is not None:
+        return fast
     out = []
     for i, v in enumerate(values):
         if len(v) != n:
@@ -49,6 +90,27 @@ def _vecs(values: Sequence[Sequence[float]], n: int, what: str) -> tuple[tuple[f
             raise ValueError(f"{what}[{i}] is not finite: {t}")
         out.append(t)
     return tuple(out)
+
+
+def _colors_fast(values: Any) -> tuple[Rgba, ...] | None:
+    out = _rows_fast(values, 4, int)
+    if out is None:
+        return None
+    flat = list(chain.from_iterable(out))
+    # Every component an integer already (int() changed nothing) and within 0..255.
+    if flat != list(chain.from_iterable(values)) or min(flat) < 0 or max(flat) > 255:
+        return None
+    return out
+
+
+def _triangles_fast(values: Any, n: int) -> tuple[Tri, ...] | None:
+    out = _rows_fast(values, 3, int)
+    if out is None:
+        return None
+    flat = list(chain.from_iterable(out))
+    if min(flat) < 0 or max(flat) >= n:
+        return None
+    return out
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,18 +158,21 @@ class TriMesh:
         n = len(positions)
         if n == 0:
             raise ValueError("mesh has no vertices")
-        tris = []
-        for i, t in enumerate(self.triangles):
-            if len(t) != 3:
-                raise ValueError(f"triangles[{i}] must have 3 indices, got {len(t)}")
-            a, b, c = (int(x) for x in t)
-            if not (0 <= a < n and 0 <= b < n and 0 <= c < n):
-                raise ValueError(f"triangles[{i}] = {tuple(t)} indexes outside 0..{n - 1}")
-            tris.append((a, b, c))
-        if not tris:
-            raise ValueError("mesh has no triangles")
+        tris = _triangles_fast(self.triangles, n)
+        if tris is None:
+            checked = []
+            for i, t in enumerate(self.triangles):
+                if len(t) != 3:
+                    raise ValueError(f"triangles[{i}] must have 3 indices, got {len(t)}")
+                a, b, c = (int(x) for x in t)
+                if not (0 <= a < n and 0 <= b < n and 0 <= c < n):
+                    raise ValueError(f"triangles[{i}] = {tuple(t)} indexes outside 0..{n - 1}")
+                checked.append((a, b, c))
+            if not checked:
+                raise ValueError("mesh has no triangles")
+            tris = tuple(checked)
         object.__setattr__(self, "positions", positions)
-        object.__setattr__(self, "triangles", tuple(tris))
+        object.__setattr__(self, "triangles", tris)
         for name, size in (("normals", 3), ("uvs", 2)):
             values = getattr(self, name)
             if values is not None:
@@ -116,7 +181,9 @@ class TriMesh:
                     raise ValueError(f"{name} has {len(vecs)} entries for {n} vertices")
                 object.__setattr__(self, name, vecs)
         if self.colors is not None:
-            colors = tuple(_rgba(c, f"colors[{i}]") for i, c in enumerate(self.colors))
+            colors = _colors_fast(self.colors)
+            if colors is None:
+                colors = tuple(_rgba(c, f"colors[{i}]") for i, c in enumerate(self.colors))
             if len(colors) != n:
                 raise ValueError(f"colors has {len(colors)} entries for {n} vertices")
             object.__setattr__(self, "colors", colors)
@@ -126,15 +193,44 @@ class TriMesh:
             mats = tuple(self.materials)
             if not mats or not all(isinstance(m, Material) for m in mats):
                 raise ValueError("materials must be a non-empty list of Material")
-            faces = tuple(int(i) for i in self.face_materials)
+            faces = tuple(map(int, self.face_materials))
             if len(faces) != len(tris):
                 raise ValueError(
                     f"face_materials has {len(faces)} entries for {len(tris)} triangles"
                 )
-            if any(not 0 <= i < len(mats) for i in faces):
+            if min(faces) < 0 or max(faces) >= len(mats):
                 raise ValueError(f"face_materials index outside 0..{len(mats) - 1}")
             object.__setattr__(self, "materials", mats)
             object.__setattr__(self, "face_materials", faces)
+
+    @classmethod
+    def _trusted(
+        cls,
+        positions: tuple[Vec3, ...],
+        triangles: tuple[Tri, ...],
+        *,
+        normals: tuple[Vec3, ...] | None = None,
+        uvs: tuple[Vec2, ...] | None = None,
+        colors: tuple[Rgba, ...] | None = None,
+        material: Material | None = None,
+        materials: tuple[Material, ...] | None = None,
+        face_materials: tuple[int, ...] | None = None,
+    ) -> TriMesh:
+        """A mesh from fields already in the form ``__post_init__`` stores (tuples of
+        floats, of ints in range, of RGBA ints; one entry per vertex or triangle), such
+        as the fields of meshes that were checked when they were made: not checked
+        again. For this module's own merges; outside input goes through the
+        constructor."""
+        self = object.__new__(cls)
+        object.__setattr__(self, "positions", positions)
+        object.__setattr__(self, "triangles", triangles)
+        object.__setattr__(self, "normals", normals)
+        object.__setattr__(self, "uvs", uvs)
+        object.__setattr__(self, "colors", colors)
+        object.__setattr__(self, "material", Material() if material is None else material)
+        object.__setattr__(self, "materials", materials)
+        object.__setattr__(self, "face_materials", face_materials)
+        return self
 
     def material_list(self) -> tuple[Material, ...]:
         """Every material of the mesh (one, unless ``materials`` is given)."""
@@ -195,7 +291,10 @@ def merge_meshes(parts: Sequence[TriMesh]) -> TriMesh:
     for part in parts:
         base = len(positions)
         positions.extend(part.positions)
-        triangles.extend((a + base, b + base, c + base) for a, b, c in part.triangles)
+        if base:
+            triangles.extend((a + base, b + base, c + base) for a, b, c in part.triangles)
+        else:
+            triangles.extend(part.triangles)
         n = part.vertex_count
         if want_uvs:
             uvs.extend(part.uvs if part.uvs is not None else [(0.0, 0.0)] * n)
@@ -210,15 +309,28 @@ def merge_meshes(parts: Sequence[TriMesh]) -> TriMesh:
             remap.append(materials.index(material))
         faces.extend(remap[i] for i in part.face_material_list())
     single = len(materials) == 1
-    return TriMesh(
-        positions=positions,
-        triangles=triangles,
-        normals=normals if want_normals else None,
-        uvs=uvs if want_uvs else None,
-        colors=colors if want_colors else None,
+    if not all(type(p) is TriMesh for p in parts):
+        return TriMesh(
+            positions=positions,
+            triangles=triangles,
+            normals=normals if want_normals else None,
+            uvs=uvs if want_uvs else None,
+            colors=colors if want_colors else None,
+            material=materials[0] if single else Material(),
+            materials=None if single else materials,
+            face_materials=None if single else faces,
+        )
+    # Every part was checked when it was made, so the merged fields are in checked form
+    # already: indices shifted into range, (0, 0) and white as the checks store them.
+    return TriMesh._trusted(
+        tuple(positions),
+        tuple(triangles),
+        normals=tuple(normals) if want_normals else None,
+        uvs=tuple(uvs) if want_uvs else None,
+        colors=tuple(colors) if want_colors else None,
         material=materials[0] if single else Material(),
-        materials=None if single else materials,
-        face_materials=None if single else faces,
+        materials=None if single else tuple(materials),
+        face_materials=None if single else tuple(faces),
     )
 
 
@@ -346,6 +458,52 @@ def join_arrays(parts: Sequence[MeshArrays]) -> MeshArrays:
     )
 
 
+def group_rows(key: Any) -> tuple[Any, Any]:
+    """Equal rows of the (n, k) int64 array ``key``: (first, inverse), the smallest row
+    index of each group and each row's group. The groups and their first rows are those
+    of ``np.unique(key, axis=0, return_index=True, return_inverse=True)``; only the
+    numbering of the groups may differ.
+
+    Faster than that: each column is shifted to start at 0 and the columns are packed
+    into as few 63-bit words as their ranges allow (each value keeps its own bits, so
+    rows are equal exactly when their words are), then sorted stably, so the first row
+    of each run of equal words is the group's smallest index."""
+    key = np.asarray(key, dtype=np.int64)
+    n, k = key.shape
+    if n == 0 or k == 0 or ((key.max(axis=0) - key.min(axis=0)) < 0).any():
+        # Nothing to pack, or a range past int64 (wrapped): the plain way.
+        _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        return first, inverse.reshape(-1)
+    lo = key.min(axis=0)
+    span = key.max(axis=0) - lo
+    words: list[Any] = []
+    word = None
+    used = 0
+    for c in range(k):
+        bits = int(span[c]).bit_length()
+        col = key[:, c] - lo[c]
+        if word is None or used + bits > 63:
+            if word is not None:
+                words.append(word)
+            word = col
+            used = bits
+        else:
+            word = (word << bits) | col
+            used += bits
+    if word is not None:
+        words.append(word)
+    change = np.zeros(n, dtype=bool)
+    change[:1] = True
+    perm = np.argsort(words[0], kind="stable") if len(words) == 1 else np.lexsort(words[::-1])
+    for w in words:
+        sw = w[perm]
+        change[1:] |= sw[1:] != sw[:-1]
+    first = perm[change]
+    inverse = np.empty(n, dtype=np.int64)
+    inverse[perm] = np.cumsum(change) - 1
+    return first, inverse
+
+
 POSITION_STEP_M = 1.0e-4
 """Welding grid for positions: vertices closer than this are one (0.1 mm)."""
 UV_STEP = 1.0e-5
@@ -367,9 +525,7 @@ def weld(mesh: TriMesh | MeshArrays) -> MeshArrays:
         cols.append(arr.colors.astype(np.int64))
     if arr.normals is not None:
         cols.append(np.rint(arr.normals * 1.0e4).astype(np.int64))
-    key = np.ascontiguousarray(np.concatenate(cols, axis=1))
-    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
-    inverse = inverse.reshape(-1)
+    first, inverse = group_rows(np.concatenate(cols, axis=1))
     tri = inverse[arr.triangles]
     ok = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
     tri = tri[ok]

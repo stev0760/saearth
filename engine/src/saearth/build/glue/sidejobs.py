@@ -342,14 +342,20 @@ def _shop_finder(doors):
     return shop_at
 
 
-def _intro(contact, place):
+def _intro(contact, place, city=None):
     """The help line that introduces a contact when their first mission appears."""
     from saearth.generate import story as gs
 
-    text = str(gs.templates()["briefings"]["contact_help"])
+    raw = gs.templates()["briefings"]["contact_help"]
+    text = (
+        str(gs._pick(raw, contact or "", place or "", "intro"))
+        if isinstance(raw, list)
+        else str(raw)
+    )
     blanks = {
         "contact": (gs.plain_name(contact), "Someone"),
         "place": (gs.plain_name(place), "their place"),
+        "city": (gs.city_name(city), "this town"),
     }
     return gs.fill(text, blanks, gs.MAX_HELP)
 
@@ -378,7 +384,7 @@ def story_entries(edits, ground, half: float = 2950.0, story=None):
         seen_contacts.add(cid)
         if k:
             place = places.get(str((docs[mid].get("start") or {}).get("place") or ""))
-            intros[mid] = _intro(names.get(cid), place)
+            intros[mid] = _intro(names.get(cid), place, story.city)
     shop_at = _shop_finder(story.shop_doors)
     wars = sorted(
         numbers[k]

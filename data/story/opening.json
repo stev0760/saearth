@@ -1,12 +1,12 @@
 {
   "format": 2,
-  "about": "The opening's help boxes at a new game (docs/spikes/68 and 73), our own words, shown once each in this order a while apart, never again after a load. They carry the premise, said lightly: CJ is moved to a new place, gangs have taken it over, he and Grove Street bring it back to order. Blanks: {city} the map's own name, {district} the district of the new-game start, {contact} and {place} the first available mission's contact and place; a blank the map cannot fill takes the word after the bar in the box's fallbacks, and a box whose blank has no fallback is left out. Plain ASCII, at most 200 characters after filling.",
-  "fallbacks": {"city": "this town", "district": "a street you have never seen"},
+  "about": "The opening's help boxes at a new game (docs/spikes/68 and 73), our own words, shown once each in this order a while apart, never again after a load. Blanks: {city} the map's own name, {district} the district of the new-game start, {contact} and {place} the first available mission's contact and place; a blank the map cannot fill takes the fallback, and a box whose blank has no fallback is left out. Plain ASCII, at most 200 characters after filling.",
+  "fallbacks": {"city": "this town", "district": "some street you don't recognize"},
   "boxes": [
-    {"key": "SAEOP01", "text": "You wake up in {district}, {city}. A minute ago this was Los Santos. Nobody here can explain it either. Best not to ask."},
-    {"key": "SAEOP05", "text": "Gangs have taken over {city}. The Ballas hold most of it. You and Grove Street are here to bring the place back to order."},
-    {"key": "SAEOP02", "text": "This house is yours now, apparently. Go inside and walk into the floppy disk to save. Saving is the only thing here that never lies."},
-    {"key": "SAEOP03", "text": "Open the map from the pause menu. A letter or a picture on it is someone with work for you. Shops and your house are on it too."},
-    {"key": "SAEOP04", "text": "{contact} at {place} has work for you. Follow the blip and walk into the marker. It beats sleeping in."}
+    {"key": "SAEOP01", "text": "Aw shit, here we go again. You woke up in {district}, {city}. Somebody swapped Los Santos for this place while you were out. Roll with it."},
+    {"key": "SAEOP05", "text": "Somehow the Ballas followed you all the way to {city} and claimed half the streets. You're still Grove Street, Carl -- time to paint this whole town green."},
+    {"key": "SAEOP02", "text": "Good news: you somehow own the house behind you. Step inside and hit the spinning floppy disk to save your game. Don't ask how the floating disk works."},
+    {"key": "SAEOP03", "text": "Check the pause map to get your bearings. Letters and icons mark locals with work -- plus shops, garages, and whatever passes for fast food out here."},
+    {"key": "SAEOP04", "text": "Start by linking up with {contact} over at {place}. Follow the blip on your radar and step into the marker. Might as well see what this town's about."}
   ]
 }

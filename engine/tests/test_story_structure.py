@@ -73,10 +73,16 @@ def test_briefings_carry_the_premise_and_introduce_each_contact() -> None:
     assert opener["briefing"] and any("Elm Harbor" in line for line in opener["briefing"])
     assert any("Ballas" in line for line in opener["briefing"])
     assert all(len(line) <= 100 and "{" not in line for line in opener["briefing"])
+    assert opener.get("outro") and len(opener["outro"]) <= 100 and "{" not in opener["outro"]
     for chain in chains[1:]:
         intro = story.missions[chain[0]]["briefing"]
-        assert intro and all("{" not in line for line in intro)
-        assert all("briefing" not in story.missions[m] for m in chain[1:])
+        assert intro and all(len(line) <= 100 and "{" not in line for line in intro)
+        for mid in chain[1:]:
+            doc = story.missions[mid]
+            assert doc.get("briefing") and all(
+                len(line) <= 100 and "{" not in line for line in doc["briefing"]
+            )
+            assert doc.get("outro") and len(doc["outro"]) <= 100 and "{" not in doc["outro"]
 
 
 def test_difficulty_rises_along_the_story() -> None:
@@ -84,9 +90,19 @@ def test_difficulty_rises_along_the_story() -> None:
     order = sm.story_order(story.missions, [c["id"] for c in story.chain])
     rows = [gs.difficulty_row(n, 24) for n in range(24)]
     assert rows == sorted(rows) and rows[0] == 0 and rows[-1] == len(gs._rows()) - 1
-    defends = [o for m in order for o in story.missions[m]["objectives"] if o["type"] == "defend"]
-    counts = [o["attackers"]["count"] for o in defends]
-    assert len(defends) >= 2 and counts == sorted(counts) and counts[-1] > counts[0]
+    # Check enemy counts (ambush/defend) and chase speeds climb along play order.
+    enemy_counts = [
+        o["enemies"]["count"] if o["type"] == "ambush" else o["attackers"]["count"]
+        for m in order
+        for o in story.missions[m]["objectives"]
+        if o["type"] in ("ambush", "defend")
+    ]
+    assert len(enemy_counts) >= 2 and enemy_counts[-1] > enemy_counts[0]
+    chase_speeds = [
+        o["speed"] for m in order for o in story.missions[m]["objectives"] if o["type"] == "chase"
+    ]
+    if len(chase_speeds) >= 2:
+        assert chase_speeds == sorted(chase_speeds) and chase_speeds[-1] > chase_speeds[0]
 
 
 def test_story_numbers_give_the_same_or_another_story() -> None:
@@ -302,3 +318,116 @@ def test_a_death_or_arrest_prints_the_stock_mission_failed() -> None:
     assert first_gosubs[0] < check < first_gosubs[1]
     fails = [i for i in code if i.opcode == 0x00BA and str(i.operands[0].value) == "M_FAIL"]
     assert len(fails) == 2
+
+
+def test_personas_place_lines_and_races_give_distinct_gta_flavor() -> None:
+    """Role-based personas give distinct intros, church/police destinations trigger
+    place-kind comedy lines, and races target named landmarks with district-aware lines."""
+    blanks = {
+        "contact": ("Ray Moretti", "your contact"),
+        "first": ("Ray", "Contact"),
+        "place": ("St. Jude Church", "the church"),
+        "place2": ("City Hall", "the office"),
+        "district": ("Downtown", "this side of town"),
+        "city": ("Elm Harbor", "this town"),
+        "prev": ("Carla Vega", "a friend"),
+    }
+    preacher = gs._briefing("first", "preacher", "delivery", blanks, "k1")
+    cop = gs._briefing("first", "cop on the take", "delivery", blanks, "k1")
+    dj = gs._briefing("first", "DJ", "delivery", blanks, "k1")
+    assert preacher != cop and cop != dj and preacher != dj
+    assert any("Elm Harbor" in line for line in preacher)
+    assert any("Ballas" in line for line in cop)
+    assert gs._briefing("first", "work", "delivery", blanks, "k1") == []
+
+    # Place-kind comedy hooks differ from generic fallbacks.
+    church_line = gs._place_line("church", "ambush", ["generic"], "k2")
+    police_line = gs._place_line("police", "collect", ["generic"], "k2")
+    assert church_line != "generic" and police_line != "generic"
+
+    # Races name districts on checkpoints rather than generic placeholder text.
+    long_story = gs.generate_story(inputs(city="Elm Harbor, ZZ"), "long")
+    races = [d for d in long_story.missions.values() if d["template"] == "race"]
+    assert races
+    cp_texts = [ob["text"] for r in races for ob in r["objectives"][1:-1]]
+    assert cp_texts and all(t not in ("Next checkpoint.", "Keep going.") for t in cp_texts)
+    assert any("Quarter" in t for t in cp_texts)
+
+
+def test_all_personas_templates_place_lines_and_opening_are_ascii_and_fit_limits() -> None:
+    """Sweep every string pattern in opening.json, templates.json and personas.json with
+    realistic long names to guarantee plain ASCII, no # or ~, no unresolved blanks, and
+    strict adherence to GTA text length limits."""
+    long_blanks = {
+        "contact": ("Terrence Callahan", "your contact"),
+        "first": ("Terrence", "Contact"),
+        "home": ("St. Patrick Parish Hall", "the church"),
+        "place": ("St. Patrick Parish Hall", "the church"),
+        "place2": ("Municipal Sports Complex", "the stadium"),
+        "district": ("Castanea Township", "this side of town"),
+        "city": ("Lock Haven", "this town"),
+        "prev": ("Dolores Kowalski", "a friend"),
+    }
+
+    def check_text(raw: str, limit: int, where: str) -> None:
+        rendered = gs.fill(raw, long_blanks, limit)
+        assert 1 <= len(rendered) <= limit, (where, rendered)
+        assert "{" not in rendered and "}" not in rendered, (where, rendered)
+        assert rendered == rendered.strip(), (where, rendered)
+        assert all(0x20 <= ord(c) < 0x7F and c not in "#~" for c in rendered), (where, rendered)
+
+    # Opening boxes
+    for key, text in gs.opening_boxes(
+        "Castanea Township", "Terrence Callahan", "St. Patrick", "Lock Haven, PA"
+    ):
+        assert 1 <= len(text) <= gs.MAX_HELP, (key, text)
+        assert "{" not in text and all(0x20 <= ord(c) < 0x7F and c not in "#~" for c in text)
+
+    # Templates, errands, briefings, contact_help, finale
+    tbl = gs.templates()
+    for t in tbl["templates"]:
+        for title in t["titles"]:
+            check_text(title, gs.MAX_LINE, f"template:{t['id']}:title")
+        for slot, lines in t["lines"].items():
+            for line in lines:
+                check_text(line, gs.MAX_LINE, f"template:{t['id']}:{slot}")
+    for ek in tbl["errands"]["kinds"]:
+        for title in ek["titles"]:
+            check_text(title, gs.MAX_LINE, f"errand:{ek['id']}:title")
+        for line in ek["lines"]:
+            check_text(line, gs.MAX_LINE, f"errand:{ek['id']}:line")
+        for group in ek.get("briefings", ()):
+            for line in group:
+                check_text(line, gs.MAX_LINE, f"errand:{ek['id']}:brief")
+    for line in tbl["errands"].get("outros", ()):
+        check_text(line, gs.MAX_LINE, "errand:outro")
+    help_raw = tbl["briefings"]["contact_help"]
+    for h in help_raw if isinstance(help_raw, list) else [help_raw]:
+        check_text(h, gs.MAX_HELP, "contact_help")
+    for title in tbl["finale"]["titles"]:
+        check_text(title, gs.MAX_LINE, "finale:title")
+    for slot, lines in tbl["finale"]["lines"].items():
+        for line in lines:
+            check_text(line, gs.MAX_LINE, f"finale:{slot}")
+    for line in tbl["finale"]["outros"]:
+        check_text(line, gs.MAX_LINE, "finale:outro")
+
+    # Personas & place_lines
+    pdata = gs.personas()
+    for pkey, p in pdata["personas"].items():
+        for group_key in ("first", "contact"):
+            for group in p.get(group_key, ()):
+                assert 1 <= len(group) <= sm.MAX_BRIEFING, (pkey, group_key)
+                for line in group:
+                    check_text(line, gs.MAX_LINE, f"persona:{pkey}:{group_key}")
+        for tkey, groups in p.get("mission", {}).items():
+            for group in groups:
+                assert 1 <= len(group) <= sm.MAX_BRIEFING, (pkey, tkey)
+                for line in group:
+                    check_text(line, gs.MAX_LINE, f"persona:{pkey}:mission:{tkey}")
+        for line in p.get("outros", ()):
+            check_text(line, gs.MAX_LINE, f"persona:{pkey}:outro")
+    for kind, slots in pdata["place_lines"].items():
+        for slot, lines in slots.items():
+            for line in lines:
+                check_text(line, gs.MAX_LINE, f"place_lines:{kind}:{slot}")

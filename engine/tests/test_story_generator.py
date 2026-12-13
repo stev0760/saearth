@@ -114,7 +114,8 @@ def long_story() -> gs.StoryResult:
 
 def test_every_template_is_used_and_compiles(long_story: gs.StoryResult) -> None:
     used = {c["template"] for c in long_story.chain}
-    assert used == {t["id"] for t in gs.templates()["templates"]}
+    assert {t["id"] for t in gs.templates()["templates"]} <= used
+    assert "finale" in used
     numbers = {k: int(d["number"]) for k, d in long_story.missions.items()}
     for doc in long_story.missions.values():
         assert sm.validate_mission(doc, check_refs=False) == [], doc["id"]
@@ -125,6 +126,10 @@ def test_every_template_is_used_and_compiles(long_story: gs.StoryResult) -> None
         assert walk.check_targets(walk.walk(compiled.entry.block), 0) == []
         for ob in doc["objectives"]:
             assert len(ob["text"]) <= 100 and "{" not in ob["text"]
+        for line in doc.get("briefing", ()):
+            assert len(line) <= 100 and "{" not in line
+        if doc.get("outro"):
+            assert len(doc["outro"]) <= 100 and "{" not in doc["outro"]
 
 
 def test_chain_shape_one_available_per_contact(long_story: gs.StoryResult) -> None:
@@ -204,8 +209,8 @@ def test_templates_are_skipped_when_the_map_lacks_their_needs() -> None:
         "long",
     )
     reasons = {s["template"] for s in bare.skipped}
-    assert {"chase", "race", "takeover", "dealing", "defend"} <= reasons
-    assert {c["template"] for c in bare.chain} <= {"delivery", "heat"}
+    assert {"chase", "race", "takeover", "dealing", "defend", "sabotage", "tour"} <= reasons
+    assert {c["template"] for c in bare.chain} <= {"delivery", "heat", "ambush"}
 
 
 def test_numbers_skip_hand_added_missions() -> None:

@@ -1,34 +1,34 @@
-"""The story generator: a chain of mission documents for any map (docs/spikes/68).
+"""The story generator: a chain of mission documents for any map (docs/spikes/68, 73).
 
-Templates are data (``data/story/templates.json``): what each one needs, and text
-patterns in our own words with blanks for the contact's name and for place and district
-names from the map. The generator fills them from the map's story places, contacts,
-zone boxes with their gang holders, and streets, and returns ordinary mission documents
-(``saearth.scm.storymissions``) with stable ids. Nothing here writes SA files.
+Templates (``data/story/templates.json``) and role-based contact personas
+(``data/story/personas.json``) are data: what each template needs, persona voices tied
+to each contact's role, place-kind comedy hooks, and text patterns in our own words with
+blanks for the contact and for place and district names from the map. The generator fills
+them from the map's story places, contacts, zone boxes with their gang holders, and
+streets, and returns ordinary mission documents (``saearth.scm.storymissions``) with
+stable ids. Nothing here writes SA files.
 
 Rules, all deterministic for a map and its story number (no unseeded randomness,
 sorted iteration, choices by a stable hash of the map id, the story number and the
-mission; story number 0 gives the same choices as before story numbers existed):
+mission):
 
 - Contacts: the first is the one nearest the new-game start (another of the three
   nearest for a story number other than 0); each next one is the contact farthest from
   those already taken (spread over the map), up to the size's count; then the rest are
   ordered by distance from the start.
-- Chains per contact, as the base game paces its story (docs/spikes/73): each contact
-  has a line of missions (the player goes back to the same contact for the next), from
-  the templates whose needs its place meets, a template not used yet on the map first,
-  never the same one twice for one contact; the story's very first mission is an
-  opener (delivery or heat) if it can be. The first contact's chain also has the
-  size's everyday errands (eat, a haircut, clothes, a tattoo) at the map's own shops,
-  between its other missions. A template whose needs the map lacks is skipped and
-  reported.
-- Unlocks: a contact's missions are a line; the next contact's chain opens by the rule
-  in the data file (default: when the contact before has one mission left). So a
-  contact has one mission to give at a time: one icon, one contact standing there.
-- Each contact's first mission opens with a few lines from the contact (the premise
-  for the story's first, said lightly; an introduction for the others).
-- Difficulty rises along the story by the data file's rows (counts, weapons, timers),
-  the same rule on every map.
+- Chains per contact: each contact has a line of missions, drawn from templates whose
+  needs the map meets, preferring unused templates first, then templates suited to the
+  contact's role, never the same template twice for one contact; the story's very first
+  mission is an opener (delivery or heat) when possible; the final contact's last slot
+  becomes a multi-stage finale when the map supports one. The first contact's chain also
+  includes the size's everyday shop errands.
+- Exploration-first targeting: destination selection prioritizes unvisited places, real
+  named landmarks over unnamed footprints, unvisited districts, and unvisited map
+  quadrants, pulling the player across the whole map.
+- Voice and briefings: every contact speaks in a persona matched to their role
+  (``data/story/personas.json``), every mission opens with a short briefing and ends with
+  a completion quip (``outro``), and destinations use place-kind-aware comedy hooks.
+- Difficulty rises along the story by the data file's rows.
 - Rewards and time limits come from distances by the rule in the data file.
 - Numbers: free registry numbers from 64 upwards, skipping those of hand-added missions.
 
@@ -60,13 +60,17 @@ __all__ = [
     "city_name",
     "generate_story",
     "opening_boxes",
+    "personas",
     "remake_mission",
     "streets_of",
     "templates",
 ]
 
-GENERATOR_VERSION = 4
-"""4: the first gang mission gives respect, which opens recruiting (docs/spikes/88).
+GENERATOR_VERSION = 5
+"""5: overhauled GTA writing, role-based contact personas, place-kind comedy hooks,
+exploration-first targeting, landmark-to-landmark races, sabotage/ambush/tour/finale
+templates, per-mission briefings and completion quips.
+4: the first gang mission gives respect, which opens recruiting (docs/spikes/88).
 3: chains per contact, errands, briefings, difficulty rows, story numbers
 (docs/spikes/73). 2: points kept out of buildings, a takeover held to one zone box
 (docs/spikes/69)."""
@@ -97,8 +101,15 @@ OPEN_GROUND_HOSTS = frozenset({"stronghold"})
 """Story places whose kind has a yard or open ground (farms, depots, scrapyards,
 airfields: the places that can host a stronghold)."""
 PICKUP_PACKAGE = 1210
-CHASE_CARS = (404, 410, 421, 426, 445, 467, 475, 491, 516, 542, 549, 576)
-"""Ordinary stock cars (vehicles.ide ids) a fleeing driver takes."""
+CHASE_TIERS: tuple[tuple[int, ...], ...] = (
+    (404, 410, 467, 491, 516, 542),
+    (421, 426, 445, 475, 549, 576),
+    (402, 411, 415, 429, 451, 506),
+)
+"""Stock cars (vehicles.ide ids) a fleeing driver takes, scaling by difficulty tier."""
+CHASE_CARS = tuple(m for tier in CHASE_TIERS for m in tier)
+SABOTAGE_VEHICLES = (413, 440, 459, 482, 499, 405, 426, 540)
+"""Stock vans, trucks and sedans parked as rival stash rides to wreck."""
 PROTECT_VANS = (413, 482)
 PROTECT_PEDS = (15, 22, 96, 167)
 """Stock civilians (peds.ide ids, the contact table's) to keep alive."""
@@ -132,6 +143,13 @@ def templates() -> dict[str, Any]:
 
 
 @cache
+def personas() -> dict[str, Any]:
+    """Role-based contact personas and place-kind flavor lines (``data/story/personas.json``)."""
+    doc: dict[str, Any] = json.loads((_data_dir() / "personas.json").read_text(encoding="utf-8"))
+    return doc
+
+
+@cache
 def _opening() -> dict[str, Any]:
     doc: dict[str, Any] = json.loads((_data_dir() / "opening.json").read_text(encoding="utf-8"))
     return doc
@@ -157,18 +175,51 @@ def plain_name(name: object) -> str | None:
     return plain
 
 
+def _first_name(name: object) -> str | None:
+    plain = plain_name(name)
+    return plain.split()[0] if plain else None
+
+
 def fill(pattern: str, blanks: Mapping[str, tuple[str | None, str]], limit: int = MAX_LINE) -> str:
     """A pattern with its blanks filled: each blank is (name, kind word); the name when
     it fits, else the kind word, so the line stays within ``limit``."""
-    names = {k: (v[0] or v[1]) for k, v in blanks.items()}
+    full = dict(blanks)
+    if "first" not in full and "contact" in full:
+        cname, cfallback = full["contact"]
+        full["first"] = (cname.split()[0] if cname else None, cfallback)
+    if "home" not in full and "place" in full:
+        full["home"] = full["place"]
+    names = {k: (v[0] or v[1]) for k, v in full.items()}
     text = pattern.format(**names)
-    for k in sorted(blanks):
+    for k in sorted(full):
         if len(text) <= limit:
             break
-        names[k] = blanks[k][1]
+        names[k] = full[k][1]
         text = pattern.format(**names)
     text = text[:1].upper() + text[1:]
     return text[:limit].rstrip()
+
+
+def _persona_key(role: object) -> str:
+    roles: Mapping[str, str] = personas().get("roles", {})
+    key = roles.get(str(role or ""), "default")
+    return key if key in personas().get("personas", {}) else "default"
+
+
+def _persona(role: object) -> Mapping[str, Any]:
+    table: Mapping[str, Any] = personas()["personas"]
+    p: Mapping[str, Any] = table.get(_persona_key(role), table["default"])
+    return p
+
+
+def _place_line(kind: str, slot: str, fallback: Sequence[str], key: str) -> str:
+    """Place-kind-specific comedy line when one exists for ``kind`` and ``slot``, else
+    a general line from ``fallback``."""
+    by_kind: Mapping[str, Any] = personas().get("place_lines", {})
+    pool = by_kind.get(kind, {}).get(slot)
+    if pool:
+        return str(_pick(pool, key, kind, slot))
+    return str(_pick(fallback, key, slot))
 
 
 # ---- inputs --------------------------------------------------------------------------
@@ -321,6 +372,14 @@ class _Spot:
     def id(self) -> str:
         return str(self.place["id"])
 
+    @property
+    def kind(self) -> str:
+        return str(self.place.get("kind") or "")
+
+    @property
+    def is_named(self) -> bool:
+        return plain_name(self.place.get("name")) is not None
+
     def blank(self) -> tuple[str | None, str]:
         label = str(self.place.get("label") or self.place.get("kind") or "place").lower()
         return plain_name(self.place.get("name")), f"the {label}"
@@ -386,8 +445,8 @@ def _reachable_spot(s: _Spot, blockers: Any, grid: _Grid) -> _Spot | None:
 
 def _reach_objectives(ctx: _Ctx, built: dict[str, Any]) -> dict[str, Any] | str:
     """Every objective point moved out of buildings (people and markers 1.5 m clear
-    of walls, a car or van made at a point 3.5 m), and inside the playable map; a
-    reason when one cannot be (the template is then skipped, so the chain stays whole)."""
+    of walls, a car or van made at a point clear of walls), and inside the playable map;
+    a reason when one cannot be (the template is then skipped, so the chain stays whole)."""
     b = ctx.inputs.blockers
     if b is not None:
         from saearth.generate.story_reach import PERSON_CLEAR_M, VEHICLE_CLEAR_M
@@ -408,24 +467,29 @@ def _reach_objectives(ctx: _Ctx, built: dict[str, Any]) -> dict[str, Any] | str:
                     return got
                 ob["at"] = got
             if isinstance(ob.get("vehicle"), dict) and "at" in ob["vehicle"]:
-                got = fix(ob["vehicle"]["at"], 2.0, "car")
+                want = VEHICLE_CLEAR_M if ob.get("type") == "destroy" else 2.0
+                got = fix(ob["vehicle"]["at"], want, "car")
+                if isinstance(got, str) and want > 2.0:
+                    got = fix(ob["vehicle"]["at"], 2.0, "car")
                 if isinstance(got, str):
                     return got
                 ob["vehicle"]["at"] = got
-            if ob.get("provokers_at"):
-                pts = []
-                for q in ob["provokers_at"]:
-                    got = fix(q, PERSON_CLEAR_M, "gang member")
-                    if isinstance(got, str):
-                        return got
-                    pts.append(got)
-                ob["provokers_at"] = pts
+            for field_name, label in (("provokers_at", "gang member"), ("enemies_at", "enemy")):
+                if ob.get(field_name):
+                    pts = []
+                    for q in ob[field_name]:
+                        got = fix(q, PERSON_CLEAR_M, label)
+                        if isinstance(got, str):
+                            return got
+                        pts.append(got)
+                    ob[field_name] = pts
     half = ctx.inputs.half
     for ob in built.get("objectives", ()):
         pts = [ob["at"]] if "at" in ob else []
         if isinstance(ob.get("vehicle"), dict) and "at" in ob["vehicle"]:
             pts.append(ob["vehicle"]["at"])
         pts += list(ob.get("provokers_at") or ())
+        pts += list(ob.get("enemies_at") or ())
         for q in pts:
             if max(abs(float(q[0])), abs(float(q[1]))) > half:
                 return f"a {ob['type']} point at ({q[0]:g}, {q[1]:g}) is outside the playable map"
@@ -482,10 +546,18 @@ def difficulty_row(n: int, planned: int) -> int:
 # ---- road courses --------------------------------------------------------------------
 
 
-def _course(graph: Any, x: float, y: float, key: str) -> list[tuple[float, float]] | None:
-    """A point-to-point course on ordinary streets from the node nearest (x, y): the
-    shortest path to a node 1.2 to 4 km of road away, the one nearest 2.4 km among a
-    few, chosen by hash. One-way streets are driven their way only."""
+def _dijkstra(
+    graph: Any, x: float, y: float, max_dist: float = 4500.0
+) -> (
+    tuple[
+        str,
+        dict[str, tuple[float, float]],
+        dict[str, float],
+        dict[str, tuple[str, tuple[tuple[float, float], ...]]],
+    ]
+    | None
+):
+    """Shortest road-graph paths on ordinary streets from the node nearest (x, y)."""
     if graph is None:
         return None
     adj: dict[str, list[tuple[float, str, tuple[tuple[float, float], ...]]]] = {}
@@ -510,7 +582,7 @@ def _course(graph: Any, x: float, y: float, key: str) -> list[tuple[float, float
     heap: list[tuple[float, str]] = [(0.0, first)]
     while heap:
         d, n = heapq.heappop(heap)
-        if d > dist.get(n, math.inf) or d > 4000.0:
+        if d > dist.get(n, math.inf) or d > max_dist:
             continue
         for length, m, pts in sorted(adj.get(n, ()), key=lambda t: (t[1], t[0])):
             nd = d + length
@@ -518,14 +590,16 @@ def _course(graph: Any, x: float, y: float, key: str) -> list[tuple[float, float
                 dist[m] = nd
                 back[m] = (n, pts)
                 heapq.heappush(heap, (nd, m))
-    ends = sorted(
-        (n for n, d in dist.items() if 1200.0 <= d <= 4000.0),
-        key=lambda n: (abs(dist[n] - 2400.0), n),
-    )[:5]
-    if not ends:
-        return None
-    n = _pick(ends, key, "end")
+    return first, nodes, dist, back
+
+
+def _reconstruct(
+    first: str,
+    end: str,
+    back: Mapping[str, tuple[str, tuple[tuple[float, float], ...]]],
+) -> list[tuple[float, float]]:
     legs: list[tuple[tuple[float, float], ...]] = []
+    n = end
     while n != first:
         n, pts = back[n][0], back[n][1]
         legs.append(pts)
@@ -533,6 +607,70 @@ def _course(graph: Any, x: float, y: float, key: str) -> list[tuple[float, float
     for pts in reversed(legs):
         path.extend(pts[1:] if path else pts)
     return path
+
+
+def _course(graph: Any, x: float, y: float, key: str) -> list[tuple[float, float]] | None:
+    """A point-to-point course on ordinary streets from the node nearest (x, y): the
+    shortest path to a node 1.2 to 4 km of road away."""
+    solved = _dijkstra(graph, x, y, 4000.0)
+    if solved is None:
+        return None
+    first, _, dist, back = solved
+    ends = sorted(
+        (n for n, d in dist.items() if 1200.0 <= d <= 4000.0),
+        key=lambda n: (abs(dist[n] - 2400.0), n),
+    )[:5]
+    if not ends:
+        return None
+    return _reconstruct(first, _pick(ends, key, "end"), back)
+
+
+def _course_to_place(
+    ctx: _Ctx, home: _Spot, x: float, y: float, key: str
+) -> tuple[list[tuple[float, float]], _Spot | None] | None:
+    """A road course from near ``home`` to a real story place 1.2 to 4.5 km of road
+    away (preferring unvisited named landmarks in unvisited districts/quadrants),
+    falling back to a plain road course when no story place is road-reachable."""
+    solved = _dijkstra(ctx.inputs.graph, x, y, 4500.0)
+    if solved is None:
+        return None
+    first, nodes, dist, back = solved
+    reachable_nodes = [n for n, d in dist.items() if 1200.0 <= d <= 4500.0]
+    if not reachable_nodes:
+        return None
+    candidates: list[tuple[tuple[bool, bool, bool, bool, float, str], _Spot, str]] = []
+    for pid in sorted(ctx.spots):
+        spot = ctx.spots[pid]
+        if pid == home.id:
+            continue
+        best_node = min(
+            reachable_nodes,
+            key=lambda n: (_dist(nodes[n], (spot.x, spot.y)), n),
+        )
+        if _dist(nodes[best_node], (spot.x, spot.y)) > 220.0:
+            continue
+        did = ctx.district_id(spot.x, spot.y)
+        rank = (
+            spot.id in ctx.used_places,
+            not spot.is_named,
+            bool(did and did in ctx.used_districts),
+            ctx.quadrant(spot.x, spot.y) in ctx.used_quadrants,
+            abs(dist[best_node] - 2600.0),
+            spot.id,
+        )
+        candidates.append((rank, spot, best_node))
+    if candidates:
+        candidates.sort(key=lambda item: item[0])
+        top = candidates[:4]
+        _, spot, node = _pick(top, key, "race_dest")
+        return _reconstruct(first, node, back), spot
+    ends = sorted(
+        (n for n, d in dist.items() if 1200.0 <= d <= 4000.0),
+        key=lambda n: (abs(dist[n] - 2400.0), n),
+    )[:5]
+    if not ends:
+        return None
+    return _reconstruct(first, _pick(ends, key, "end"), back), None
 
 
 def _along(path: Sequence[tuple[float, float]], every: float) -> list[tuple[float, float]]:
@@ -560,7 +698,7 @@ def _length(path: Sequence[tuple[float, float]]) -> float:
     return sum(_dist(a, b) for a, b in pairwise(path))
 
 
-# ---- the templates -------------------------------------------------------------------
+# ---- context & exploration -----------------------------------------------------------
 
 
 @dataclass
@@ -570,9 +708,13 @@ class _Ctx:
     spots: dict[str, _Spot]
     used_places: set[str] = field(default_factory=set)
     used_zones: set[str] = field(default_factory=set)
+    used_districts: set[str] = field(default_factory=set)
+    used_quadrants: set[tuple[bool, bool]] = field(default_factory=set)
     thugs: tuple[int, ...] = ()
     row: Mapping[str, Any] = field(default_factory=dict)
     """The difficulty row of the mission being made (``difficulty_row``)."""
+    row_idx: int = 0
+    """0-based index of ``row`` in ``difficulty.rows``."""
 
     def rule(self, name: str) -> Any:
         """A number of the difficulty row (the first row's without one)."""
@@ -585,11 +727,32 @@ class _Ctx:
         b = self.inputs.blockers
         return b is None or bool(b.clear(x, y, PERSON_CLEAR_M if clearance is None else clearance))
 
-    def district(self, x: float, y: float) -> tuple[str | None, str]:
+    def quadrant(self, x: float, y: float) -> tuple[bool, bool]:
+        sx, sy = self.inputs.start
+        return (x >= sx, y >= sy)
+
+    def zone_at(self, x: float, y: float) -> Zone | None:
         for z in sorted(self.inputs.zones, key=lambda z: (_area(z.box), z.id)):
             if z.holds(x, y):
-                return plain_name(z.name), "this part of town"
-        return None, "this part of town"
+                return z
+        return None
+
+    def district_id(self, x: float, y: float) -> str | None:
+        z = self.zone_at(x, y)
+        return z.district if z is not None else None
+
+    def district(self, x: float, y: float) -> tuple[str | None, str]:
+        z = self.zone_at(x, y)
+        if z is not None:
+            return plain_name(z.name), "this side of town"
+        return None, "this side of town"
+
+    def mark_visited(self, spot: _Spot) -> None:
+        self.used_places.add(spot.id)
+        did = self.district_id(spot.x, spot.y)
+        if did:
+            self.used_districts.add(did)
+        self.used_quadrants.add(self.quadrant(spot.x, spot.y))
 
 
 def _area(box: tuple[float, float, float, float]) -> float:
@@ -601,21 +764,50 @@ def _lines(t: Mapping[str, Any], what: str, key: str) -> str:
 
 
 def _others(
-    ctx: _Ctx, home: _Spot, lo: float, hi: float, hosts: frozenset[str] | None = None
+    ctx: _Ctx,
+    home: _Spot,
+    lo: float,
+    hi: float,
+    hosts: frozenset[str] | None = None,
+    exclude: frozenset[str] = frozenset(),
 ) -> list[_Spot]:
-    """Story places lo to hi metres from ``home`` (with one of ``hosts``), those no
-    other mission uses yet first; all of them when every one is used already."""
-    out = []
+    """Story places lo to hi metres from ``home`` (with one of ``hosts``), ranked to
+    push map exploration: unvisited places first, real named landmarks over unnamed
+    footprints, unvisited districts, then unvisited map quadrants."""
+    found: list[_Spot] = []
     for pid in sorted(ctx.spots):
         s = ctx.spots[pid]
-        if pid == home.id:
+        if pid == home.id or pid in exclude:
             continue
         if hosts is not None and not hosts & set(s.place.get("hosts", ())):
             continue
         if lo <= _dist((s.x, s.y), (home.x, home.y)) <= hi:
-            out.append(s)
-    fresh = [s for s in out if s.id not in ctx.used_places]
-    return fresh or out
+            found.append(s)
+    if not found:
+        return []
+
+    def priority(s: _Spot) -> tuple[bool, bool, bool, bool]:
+        did = ctx.district_id(s.x, s.y)
+        return (
+            s.id in ctx.used_places,
+            not s.is_named,
+            bool(did and did in ctx.used_districts),
+            ctx.quadrant(s.x, s.y) in ctx.used_quadrants,
+        )
+
+    found.sort(key=lambda s: (priority(s), s.id))
+    best = priority(found[0])
+    top = [s for s in found if priority(s) == best]
+    if len(top) < 3 and len(found) > len(top):
+        # Keep up to 4 candidates from the best exploration tiers so story numbers and
+        # remakes can vary without jumping to already-used places when fresh ones exist.
+        fresh = [s for s in found if s.id not in ctx.used_places]
+        pool = fresh or found
+        return pool[: max(4, len(top))]
+    return top
+
+
+# ---- the templates -------------------------------------------------------------------
 
 
 def _delivery(
@@ -625,32 +817,37 @@ def _delivery(
     if not firsts:
         return "no other story place 300 m to 3 km away"
     a = _pick(firsts, key, "a")
-    seconds = [s for s in _others(ctx, a, 300.0, 3000.0) if s.id != home.id]
+    seconds = _others(ctx, a, 300.0, 3500.0, exclude=frozenset({home.id, a.id}))
     if not seconds:
-        return "no second story place 300 m to 3 km from the first"
+        return "no second story place 300 m to 3.5 km from the first"
     b = _pick(seconds, key, "b")
-    ctx.used_places |= {a.id, b.id}
+    ctx.mark_visited(a)
+    ctx.mark_visited(b)
     fills = {**blanks, "place": a.blank(), "place2": b.blank()}
     metres = _dist((home.x, home.y), (a.x, a.y)) + _dist((a.x, a.y), (b.x, b.y))
+    collect_ob: dict[str, Any] = {
+        "type": "collect",
+        "at": [a.x, a.y],
+        "pickup_model": PICKUP_PACKAGE,
+        "text": fill(_place_line(a.kind, "collect", t["lines"]["collect"], key), fills),
+    }
+    if ctx.row_idx >= 2:
+        collect_ob["wanted"] = 1 if ctx.row_idx < 4 else 2
     return {
         "time_limit_s": _time(metres, row=ctx.row or _rows()[0]),
         "reward": {"money": _money(metres, step)},
         "fail": ["time_out"],
         "objectives": [
-            {
-                "type": "collect",
-                "at": [a.x, a.y],
-                "pickup_model": PICKUP_PACKAGE,
-                "text": fill(_lines(t, "collect", key), fills),
-            },
+            collect_ob,
             {
                 "type": "deliver",
                 "at": [b.x, b.y],
                 "radius": 5,
                 "in_vehicle": True,
-                "text": fill(_lines(t, "deliver", key), fills),
+                "text": fill(_place_line(b.kind, "deliver", t["lines"]["deliver"], key), fills),
             },
         ],
+        "_blanks": fills,
     }
 
 
@@ -661,59 +858,247 @@ def _heat(
     if not firsts:
         return "no other story place 300 m to 3 km away"
     a = _pick(firsts, key, "a")
-    ctx.used_places.add(a.id)
-    fills = {**blanks, "place": a.blank()}
-    metres = _dist((home.x, home.y), (a.x, a.y))
+    seconds = _others(ctx, a, 300.0, 3500.0, exclude=frozenset({home.id, a.id}))
+    b = _pick(seconds, key, "b") if seconds else home
+    ctx.mark_visited(a)
+    if b.id != home.id:
+        ctx.mark_visited(b)
+    fills = {**blanks, "place": a.blank(), "place2": b.blank()}
+    metres = _dist((home.x, home.y), (a.x, a.y)) + _dist((a.x, a.y), (b.x, b.y))
     return {
-        "reward": {"money": _money(metres, step, 200)},
+        "reward": {"money": _money(metres, step, 250)},
         "objectives": [
             {
                 "type": "collect",
                 "at": [a.x, a.y],
                 "pickup_model": PICKUP_PACKAGE,
                 "wanted": int(ctx.rule("wanted")),
-                "text": fill(_lines(t, "collect", key), fills),
+                "text": fill(_place_line(a.kind, "collect", t["lines"]["collect"], key), fills),
             },
             {"type": "lose_wanted", "text": fill(_lines(t, "lose_wanted", key), fills)},
+            {
+                "type": "deliver",
+                "at": [b.x, b.y],
+                "radius": 5,
+                "text": fill(_lines(t, "deliver", key), fills),
+            },
         ],
+        "_blanks": fills,
+    }
+
+
+def _sabotage(
+    ctx: _Ctx, t: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
+) -> dict[str, Any] | str:
+    """Wreck 2 or 3 rival stash vehicles parked near real landmarks across town."""
+    if not ctx.inputs.streets:
+        return "no street data for rival vehicles"
+    want = int(ctx.rule("destroy_count"))
+    targets: list[tuple[Street, _Spot | None]] = []
+    chosen_ids: set[str] = {home.id}
+    for idx in range(want):
+        pool = _others(ctx, home, 250.0, 3500.0, exclude=frozenset(chosen_ids))
+        placed: tuple[Street, _Spot | None] | None = None
+        if pool:
+            spot = _pick(pool, key, f"sab_{idx}")
+            st = ctx.grid.near(spot.x, spot.y, 120.0)
+            if st is not None and all(_dist((st.x, st.y), (q.x, q.y)) >= 200.0 for q, _ in targets):
+                placed = (st, spot)
+                chosen_ids.add(spot.id)
+        if placed is None:
+            ring = [
+                s
+                for s in ctx.grid.ring(home.x, home.y, 250.0, 2200.0)
+                if all(_dist((s.x, s.y), (q.x, q.y)) >= 250.0 for q, _ in targets)
+            ]
+            if not ring:
+                break
+            placed = (_pick(ring, key, f"sab_st_{idx}"), None)
+        targets.append(placed)
+    if len(targets) < 2:
+        return "fewer than two spread-out street spots for rival vehicles"
+    obs: list[dict[str, Any]] = []
+    metres, last = 0.0, (home.x, home.y)
+    first_place = home.blank()
+    for k, (st, spot) in enumerate(targets, start=1):
+        metres += _dist(last, (st.x, st.y))
+        last = (st.x, st.y)
+        if spot is not None:
+            ctx.mark_visited(spot)
+            p_blank = spot.blank()
+            if k == 1:
+                first_place = p_blank
+            line = (
+                _place_line(spot.kind, "sabotage", t["lines"]["destroy"], f"{key}:{k}")
+                if k == 1
+                else _lines(t, "destroy_next", f"{key}:{k}")
+            )
+        else:
+            p_blank = ctx.district(st.x, st.y)
+            line = _lines(t, "destroy" if k == 1 else "destroy_next", f"{key}:{k}")
+        fills_k = {**blanks, "place": p_blank, "district": ctx.district(st.x, st.y)}
+        ob: dict[str, Any] = {
+            "type": "destroy",
+            "vehicle": {
+                "model": _pick(SABOTAGE_VEHICLES, key, f"veh_{k}"),
+                "at": [st.x, st.y],
+                "heading": st.heading,
+            },
+            "wanted": min(k, int(ctx.rule("wanted"))),
+            "pay": 150 * k,
+            "text": fill(line, fills_k),
+        }
+        obs.append(ob)
+    fills = {**blanks, "place": first_place}
+    if ctx.row_idx >= 2:
+        obs.append({"type": "lose_wanted", "text": fill(_lines(t, "lose_wanted", key), fills)})
+    return {
+        "reward": {"money": _money(metres, step, 350)},
+        "objectives": obs,
+        "_blanks": fills,
+    }
+
+
+def _ambush(
+    ctx: _Ctx, t: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
+) -> dict[str, Any] | str:
+    """Routine pickup that turns into a double-cross shootout at a real landmark."""
+    firsts = _others(ctx, home, 300.0, 3000.0)
+    if not firsts:
+        return "no other story place 300 m to 3 km away"
+    a = _pick(firsts, key, "a")
+    ctx.mark_visited(a)
+    fills = {**blanks, "place": a.blank(), "district": ctx.district(a.x, a.y)}
+    metres = _dist((home.x, home.y), (a.x, a.y))
+    count = int(ctx.rule("ambush_count"))
+    # Prefer clear street points 25..55 m around the landmark so ambushers charge in
+    # cleanly instead of spawning inside nearby buildings.
+    ring = [s for s in ctx.grid.ring(a.x, a.y, 20.0, 55.0) if ctx.clear(s.x, s.y)]
+    enemies_at: list[list[float]] = []
+    for s in sorted(ring, key=lambda s: (_hash(key, "amb", s.x, s.y), s.x, s.y)):
+        if all(_dist((s.x, s.y), (q[0], q[1])) >= 6.0 for q in enemies_at):
+            enemies_at.append([s.x, s.y])
+        if len(enemies_at) == count:
+            break
+    ambush_ob: dict[str, Any] = {
+        "type": "ambush",
+        "at": [a.x, a.y],
+        "radius": 45,
+        "enemies": {
+            "model": _pick(ctx.thugs, key, "amb_enemy"),
+            "count": count,
+            "weapon": str(ctx.rule("weapon")),
+        },
+        "text": fill(_place_line(a.kind, "ambush", t["lines"]["ambush"], key), fills),
+    }
+    if len(enemies_at) >= min(3, count):
+        ambush_ob["enemies_at"] = enemies_at
+    obs: list[dict[str, Any]] = [
+        {
+            "type": "collect",
+            "at": [a.x, a.y],
+            "pickup_model": PICKUP_PACKAGE,
+            "text": fill(_lines(t, "collect", key), fills),
+        },
+        ambush_ob,
+    ]
+    if ctx.row_idx >= 3:
+        ambush_ob["wanted"] = 2
+        obs.append({"type": "lose_wanted", "text": fill(_lines(t, "lose_wanted", key), fills)})
+    return {
+        "reward": {"money": _money(metres, step, 350)},
+        "objectives": obs,
+        "_blanks": fills,
+    }
+
+
+def _tour(
+    ctx: _Ctx, t: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
+) -> dict[str, Any] | str:
+    """Three-stop timed cross-town shakedown hitting distinct landmarks across the map."""
+    stops: list[_Spot] = []
+    excluded: set[str] = {home.id}
+    origin = home
+    for idx in range(3):
+        pool = _others(ctx, origin, 350.0, 4200.0, exclude=frozenset(excluded))
+        if not pool:
+            return "fewer than three other story places for a cross-town tour"
+        pick = _pick(pool, key, f"stop_{idx}")
+        stops.append(pick)
+        excluded.add(pick.id)
+        ctx.mark_visited(pick)
+        origin = pick
+    metres, last = 0.0, (home.x, home.y)
+    obs: list[dict[str, Any]] = []
+    slot_names = ("stop1", "stop2", "stop3")
+    for k, spot in enumerate(stops, start=1):
+        metres += _dist(last, (spot.x, spot.y))
+        last = (spot.x, spot.y)
+        fills_k = {**blanks, "place": spot.blank(), "district": ctx.district(spot.x, spot.y)}
+        line = (
+            _place_line(spot.kind, "tour", t["lines"][slot_names[k - 1]], f"{key}:{k}")
+            if k in (1, 3)
+            else _lines(t, slot_names[k - 1], f"{key}:{k}")
+        )
+        ob: dict[str, Any] = {
+            "type": "collect",
+            "at": [spot.x, spot.y],
+            "pickup_model": PICKUP_PACKAGE,
+            "pay": 150 * k,
+            "text": fill(line, fills_k),
+        }
+        if k == 3 and ctx.row_idx >= 2:
+            ob["wanted"] = 2
+        obs.append(ob)
+    fills = {**blanks, "place": stops[0].blank(), "place2": stops[-1].blank()}
+    return {
+        "time_limit_s": _time(metres, row=ctx.row or _rows()[0]) + 30,
+        "reward": {"money": _money(metres, step, 300)},
+        "fail": ["time_out"],
+        "objectives": obs,
+        "_blanks": fills,
     }
 
 
 def _chase(
     ctx: _Ctx, t: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
 ) -> dict[str, Any] | str:
-    ring = ctx.grid.ring(home.x, home.y, 150.0, 600.0)
+    ring = ctx.grid.ring(home.x, home.y, 150.0, 800.0)
     if not ring:
-        return "no street 150 to 600 m from the contact"
-    s = _pick(ring, key, "street")
+        return "no street 150 to 800 m from the contact"
+    named_ring = [s for s in ring if ctx.district(s.x, s.y)[0] is not None]
+    s = _pick(named_ring or ring, key, "street")
+    tier_idx = max(0, min(len(CHASE_TIERS) - 1, int(ctx.rule("chase_tier"))))
+    fills = {**blanks, "district": ctx.district(s.x, s.y)}
     return {
         "reward": {"money": _money(_dist((home.x, home.y), (s.x, s.y)), step, 300)},
         "objectives": [
             {
                 "type": "chase",
                 "vehicle": {
-                    "model": _pick(CHASE_CARS, key, "car"),
+                    "model": _pick(CHASE_TIERS[tier_idx], key, "car"),
                     "at": [s.x, s.y],
                     "heading": s.heading,
                 },
                 "driver": _pick(ctx.thugs, key, "driver"),
                 "speed": int(ctx.rule("chase_speed")),
                 "escape_m": int(ctx.rule("escape_m")),
-                "text": fill(_lines(t, "chase", key), blanks),
+                "text": fill(_lines(t, "chase", key), fills),
             },
         ],
+        "_blanks": fills,
     }
 
 
 def _defend(
     ctx: _Ctx, t: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
 ) -> dict[str, Any] | str:
-    yards = _others(ctx, home, 200.0, 3000.0, OPEN_GROUND_HOSTS)
+    yards = _others(ctx, home, 200.0, 3500.0, OPEN_GROUND_HOSTS)
     if not yards:
-        return "no story place with open ground 200 m to 3 km away"
+        return "no story place with open ground 200 m to 3.5 km away"
     a = _pick(yards, key, "yard")
-    ctx.used_places.add(a.id)
-    fills = {**blanks, "place": a.blank()}
+    ctx.mark_visited(a)
+    fills = {**blanks, "place": a.blank(), "district": ctx.district(a.x, a.y)}
     variant = _pick(t.get("variants", ["hold"]), key, "variant")
     ob: dict[str, Any] = {
         "type": "defend",
@@ -725,7 +1110,7 @@ def _defend(
             "count": int(ctx.rule("attackers")),
             "weapon": str(ctx.rule("weapon")),
         },
-        "text": fill(_lines(t, "defend", key), fills),
+        "text": fill(_place_line(a.kind, "defend", t["lines"]["defend"], key), fills),
     }
     if variant == "ped":
         ob["protect"] = {"ped": _pick(PROTECT_PEDS, key, "ped")}
@@ -736,6 +1121,7 @@ def _defend(
     return {
         "reward": {"money": _money(_dist((home.x, home.y), (a.x, a.y)), step, 400)},
         "objectives": [ob],
+        "_blanks": fills,
     }
 
 
@@ -746,22 +1132,19 @@ def _visible(ctx: _Ctx, z: Zone, x: float, y: float) -> bool:
     return bool(holding) and min(holding, key=lambda w: (_area(w.box), w.id)).id == z.id
 
 
-def _takeover(
-    ctx: _Ctx, t: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
-) -> dict[str, Any] | str:
-    """One zone box: the start of the fight and the gang members who provoke it are
-    street points where the map shows that box (not a box nested inside it), so the
-    mission, its enemies and the stock war are all about the same box."""
+def _pick_takeover_zone(
+    ctx: _Ctx, home: _Spot, max_dist: float, key: str
+) -> tuple[Zone, Street, list[Street]] | str:
     held = [
         z
         for z in ctx.inputs.zones
         if z.gang in ("ballas", "vagos")
         and z.strength > 0
         and z.id not in ctx.used_zones
-        and _dist(z.centre, (home.x, home.y)) <= 1500.0
+        and _dist(z.centre, (home.x, home.y)) <= max_dist
     ]
     if not held:
-        return "no zone held by Ballas or Vagos within 1.5 km"
+        return f"no zone held by Ballas or Vagos within {max_dist / 1000.0:g} km"
     held.sort(key=lambda z: (_dist(z.centre, (home.x, home.y)), z.id))
     usable = []
     for z in held:
@@ -774,7 +1157,6 @@ def _takeover(
             if z.holds(s.x, s.y) and _visible(ctx, z, s.x, s.y) and ctx.clear(s.x, s.y)
         ]
         if len(pts) < 3 and not ctx.inputs.streets:
-            # A map with no streets known (no road data): points across the box.
             pts = [
                 Street(round(x1 + i * 25.0, 1), round(y1 + j * 25.0, 1), 0.0, "box")
                 for i in range(1, int((x2 - x1) // 25.0))
@@ -797,10 +1179,29 @@ def _takeover(
         if len(usable) == 3:
             break
     if not usable:
-        return "no zone held by Ballas or Vagos within 1.5 km with three street points inside it"
-    z, at, group = _pick(usable, key, "zone")
+        return (
+            f"no zone held by Ballas or Vagos within {max_dist / 1000.0:g} km "
+            "with three street points inside it"
+        )
+    chosen: tuple[Zone, Street, list[Street]] = _pick(usable, key, "zone")
+    return chosen
+
+
+def _takeover(
+    ctx: _Ctx, t: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
+) -> dict[str, Any] | str:
+    """One zone box: the start of the fight and the gang members who provoke it are
+    street points where the map shows that box (not a box nested inside it), so the
+    mission, its enemies and the stock war are all about the same box."""
+    picked = _pick_takeover_zone(ctx, home, 2000.0, key)
+    if isinstance(picked, str):
+        return picked
+    z, at, group = picked
     ctx.used_zones.add(z.id)
+    ctx.used_districts.add(z.district)
+    ctx.used_quadrants.add(ctx.quadrant(at.x, at.y))
     fills = {**blanks, "district": (plain_name(z.name), "the neighborhood")}
+    n_prov = max(3, int(ctx.rule("provokers")))
     return {
         "reward": {"money": _money(_dist((home.x, home.y), (at.x, at.y)), step, 500)},
         "objectives": [
@@ -809,11 +1210,12 @@ def _takeover(
                 "at": [at.x, at.y],
                 "gang": z.gang,
                 "strength": max(5, min(100, z.strength)),
-                "provokers": len(group[: max(3, int(ctx.rule("provokers")))]),
-                "provokers_at": [[q.x, q.y] for q in group[: max(3, int(ctx.rule("provokers")))]],
+                "provokers": len(group[:n_prov]),
+                "provokers_at": [[q.x, q.y] for q in group[:n_prov]],
                 "text": fill(_lines(t, "take_over_zone", key), fills),
             },
         ],
+        "_blanks": fills,
     }
 
 
@@ -823,9 +1225,12 @@ def _race(
     s = ctx.grid.near(home.x, home.y, 300.0)
     if s is None:
         return "no street within 300 m of the contact"
-    path = _course(ctx.inputs.graph, s.x, s.y, key)
-    if not path:
-        return "no road course of 1.2 to 4 km from the contact"
+    found = _course_to_place(ctx, home, s.x, s.y, key)
+    if found is None:
+        return "no road course of 1.2 to 4.5 km from the contact"
+    path, dest = found
+    if dest is not None:
+        ctx.mark_visited(dest)
     length = _length(path)
     every = max(250.0, length / 13.0)
     points = _along(path, every)
@@ -833,24 +1238,43 @@ def _race(
         every *= 1.15
         points = _along(path, every)
     head = (round(path[0][0], 1), round(path[0][1], 1))
+    end_pt = points[-1]
+    dest_blank = dest.blank() if dest is not None else ctx.district(end_pt[0], end_pt[1])
+    fills = {**blanks, "place2": dest_blank}
     obs: list[dict[str, Any]] = [
         {
             "type": "go_to",
             "at": [head[0], head[1]],
             "radius": 8,
             "in_vehicle": True,
-            "text": fill(_lines(t, "start", key), blanks),
+            "text": fill(_lines(t, "start", key), fills),
         },
     ]
+    total = len(points)
+    cp_pool = t["lines"]["checkpoint"]
+    late_pool = t["lines"]["checkpoint_late"]
+    cp_off = _hash(key, "cp") % len(cp_pool)
+    late_off = _hash(key, "cpl") % len(late_pool)
     for k, (x, y) in enumerate(points):
-        last = k == len(points) - 1
+        last = k == total - 1
+        cp_fills = {**fills, "district": ctx.district(x, y)}
+        if last:
+            line = (
+                _place_line(dest.kind, "race_finish", t["lines"]["finish"], key)
+                if dest is not None
+                else _lines(t, "finish", key)
+            )
+        elif k >= max(1, total - 3):
+            line = str(late_pool[(late_off + k) % len(late_pool)])
+        else:
+            line = str(cp_pool[(cp_off + k) % len(cp_pool)])
         obs.append(
             {
                 "type": "deliver" if last else "go_to",
                 "at": [x, y],
                 "radius": 8,
                 "in_vehicle": True,
-                "text": fill(_lines(t, "finish" if last else "checkpoint", f"{key}:{k}"), blanks),
+                "text": fill(line, cp_fills),
             }
         )
     to_start = _dist((home.x, home.y), head)
@@ -863,9 +1287,10 @@ def _race(
     )
     return {
         "time_limit_s": limit,
-        "reward": {"money": _money(length, step, 300)},
+        "reward": {"money": _money(length, step, 350)},
         "fail": ["time_out"],
         "objectives": obs,
+        "_blanks": fills,
     }
 
 
@@ -895,10 +1320,13 @@ def _dealing(
             if len(drops) == max(3, int(ctx.rule("drops"))):
                 break
         if len(drops) >= 3:
-            options.append((did, boxes, drops))
+            options.append((did in ctx.used_districts, did, boxes, drops))
     if not options:
         return "no district within 2 km with three street points 150 m apart"
-    did, boxes, drops = _pick(options, key, "district")
+    options.sort(key=lambda o: (o[0], o[1]))
+    fresh = [o for o in options if not o[0]]
+    _, did, boxes, drops = _pick(fresh or options, key, "district")
+    ctx.used_districts.add(did)
     name = next(
         (plain_name(z.name) for z in sorted(boxes, key=lambda z: z.id) if plain_name(z.name)), None
     )
@@ -912,6 +1340,8 @@ def _dealing(
         },
     ]
     metres, last = 0.0, (home.x, home.y)
+    drop_pool = t["lines"]["drop"]
+    drop_off = _hash(key, "drop") % len(drop_pool)
     for k, d in enumerate(drops, start=1):
         metres += _dist(last, (d.x, d.y))
         last = (d.x, d.y)
@@ -922,16 +1352,134 @@ def _dealing(
                 "radius": 4,
                 "wanted": min(k, 4),
                 "pay": 100 * k,
-                "text": fill(_lines(t, "drop", f"{key}:{k}"), fills),
+                "text": fill(str(drop_pool[(drop_off + k - 1) % len(drop_pool)]), fills),
             }
         )
     obs.append({"type": "lose_wanted", "text": fill(_lines(t, "lose_wanted", key), fills)})
-    return {"reward": {"money": _money(metres, step)}, "objectives": obs}
+    return {"reward": {"money": _money(metres, step)}, "objectives": obs, "_blanks": fills}
+
+
+def _finale(
+    ctx: _Ctx, home: _Spot, blanks: dict[str, Any], key: str, step: int
+) -> dict[str, Any] | str:
+    """Multi-stage story climax on the final contact's last mission: hit a rival war
+    wagon or crew at a landmark, take a final rival zone (or hold a stronghold), then
+    cruise home to claim the city for Grove Street."""
+    fin = templates()["finale"]
+    lines = fin["lines"]
+    obs: list[dict[str, Any]] = []
+    metres, last = 0.0, (home.x, home.y)
+    fills = dict(blanks)
+    other = _others(ctx, home, 300.0, 3500.0)
+    target = _pick(other, key, "fin_a") if other else None
+    if target is not None:
+        ctx.mark_visited(target)
+        fills["place"] = target.blank()
+        st = ctx.grid.near(target.x, target.y, 120.0)
+        if st is not None:
+            metres += _dist(last, (st.x, st.y))
+            last = (st.x, st.y)
+            obs.append(
+                {
+                    "type": "destroy",
+                    "vehicle": {
+                        "model": _pick(SABOTAGE_VEHICLES, key, "fin_veh"),
+                        "at": [st.x, st.y],
+                        "heading": st.heading,
+                    },
+                    "wanted": 2,
+                    "pay": 500,
+                    "text": fill(str(_pick(lines["destroy"], key, "d")), fills),
+                }
+            )
+        metres += _dist(last, (target.x, target.y))
+        last = (target.x, target.y)
+        obs.append(
+            {
+                "type": "ambush",
+                "at": [target.x, target.y],
+                "radius": 45,
+                "enemies": {
+                    "model": _pick(ctx.thugs, key, "fin_thug"),
+                    "count": int(ctx.rule("ambush_count")),
+                    "weapon": str(ctx.rule("weapon")),
+                },
+                "pay": 500,
+                "text": fill(str(_pick(lines["ambush"], key, "a")), fills),
+            }
+        )
+    zone_pick = _pick_takeover_zone(ctx, home, 3000.0, key)
+    if not isinstance(zone_pick, str):
+        z, at, group = zone_pick
+        ctx.used_zones.add(z.id)
+        fills["district"] = (plain_name(z.name), "the last rival block")
+        metres += _dist(last, (at.x, at.y))
+        last = (at.x, at.y)
+        n_prov = max(3, int(ctx.rule("provokers")))
+        obs.append(
+            {
+                "type": "take_over_zone",
+                "at": [at.x, at.y],
+                "gang": z.gang,
+                "strength": max(5, min(100, z.strength)),
+                "provokers": len(group[:n_prov]),
+                "provokers_at": [[q.x, q.y] for q in group[:n_prov]],
+                "text": fill(str(_pick(lines["takeover"], key, "tk")), fills),
+            }
+        )
+    else:
+        yards = _others(ctx, home, 200.0, 3500.0, OPEN_GROUND_HOSTS)
+        if yards:
+            yard = _pick(yards, key, "fin_yard")
+            fills_y = {**fills, "place": yard.blank()}
+            metres += _dist(last, (yard.x, yard.y))
+            last = (yard.x, yard.y)
+            obs.append(
+                {
+                    "type": "defend",
+                    "at": [yard.x, yard.y],
+                    "seconds": int(ctx.rule("defend_s")),
+                    "radius": 20,
+                    "attackers": {
+                        "model": _pick(ctx.thugs, key, "fin_def"),
+                        "count": int(ctx.rule("attackers")),
+                        "weapon": str(ctx.rule("weapon")),
+                    },
+                    "text": fill(str(_pick(lines["defend"], key, "df")), fills_y),
+                }
+            )
+    if len(obs) < 2:
+        return "map is too sparse for the multi-stage finale"
+    if any(ob.get("wanted") for ob in obs):
+        obs.append(
+            {
+                "type": "lose_wanted",
+                "text": fill(str(_pick(lines["lose_wanted"], key, "lw")), fills),
+            }
+        )
+    fills["place2"] = home.blank()
+    metres += _dist(last, (home.x, home.y))
+    obs.append(
+        {
+            "type": "deliver",
+            "at": [home.x, home.y],
+            "radius": 6,
+            "text": fill(str(_pick(lines["victory"], key, "v")), fills),
+        }
+    )
+    return {
+        "reward": {"money": _money(metres, step, 1000)},
+        "objectives": obs,
+        "_blanks": fills,
+    }
 
 
 _BUILDERS = {
     "delivery": _delivery,
     "heat": _heat,
+    "sabotage": _sabotage,
+    "ambush": _ambush,
+    "tour": _tour,
     "chase": _chase,
     "defend": _defend,
     "takeover": _takeover,
@@ -980,7 +1528,7 @@ def _errand(
     }
     if shop.get("pick"):
         ob["pick"] = str(shop["pick"])
-    return {"reward": {"money": _money(metres, step)}, "objectives": [ob]}
+    return {"reward": {"money": _money(metres, step)}, "objectives": [ob], "_blanks": fills}
 
 
 # ---- the chain -----------------------------------------------------------------------
@@ -1035,14 +1583,75 @@ def _mission_key(inputs: StoryInputs, contact: str, what: str) -> str:
     return f"{key}|s{inputs.number}" if inputs.number else key
 
 
-def _briefing(kind: str, blanks: Mapping[str, Any], key: str) -> list[str]:
-    lines = _pick(templates()["briefings"][kind], key, "briefing")
+def _briefing(
+    kind: str,
+    role: object,
+    what: str,
+    blanks: Mapping[str, Any],
+    key: str,
+) -> list[str]:
+    """Briefing lines in the contact's role persona: story opener (``first``), contact
+    intro (``contact``), or crisp per-mission banter (``mission``)."""
+    pkey = _persona_key(role)
+    if pkey == "work":
+        return []
+    p = _persona(role)
+    default = personas()["personas"]["default"]
+    if kind in ("first", "contact"):
+        pool = p.get(kind) or default.get(kind) or templates()["briefings"][kind]
+        lines = _pick(pool, key, "briefing", kind)
+        return [fill(str(line), blanks) for line in lines]
+    if what.startswith("errand:"):
+        ekind = next((k for k in _errand_kinds() if k["id"] == what[7:]), None)
+        epool = ekind.get("briefings") if ekind else None
+        if epool:
+            lines = _pick(epool, key, "ebrief")
+            return [fill(str(line), blanks) for line in lines]
+        template_id = "errand"
+    else:
+        template_id = what
+    mpool = p.get("mission", {}).get(template_id) or default.get("mission", {}).get(template_id)
+    if not mpool:
+        return []
+    lines = _pick(mpool, key, "mbrief", template_id)
     return [fill(str(line), blanks) for line in lines]
 
 
+def _outro(
+    role: object,
+    template_id: str,
+    blanks: Mapping[str, Any],
+    key: str,
+    avoid: frozenset[str] | set[str] = frozenset(),
+) -> str:
+    """One-line completion quip printed alongside MISSION PASSED, avoiding repeats when
+    unused lines remain in the pool."""
+    if template_id == "finale":
+        pool = templates()["finale"]["outros"]
+    elif template_id == "errand":
+        pool = templates()["errands"].get("outros") or personas()["personas"]["default"]["outros"]
+    else:
+        p = _persona(role)
+        default = personas()["personas"]["default"]
+        pool = p.get("outros") or default["outros"]
+    first = str(_pick(pool, key, "outro"))
+    ranked = sorted(pool, key=lambda line: (_hash(key, "outro", line), line))
+    for raw in [first, *ranked]:
+        rendered = fill(str(raw), blanks)
+        if rendered not in avoid:
+            return rendered
+    return fill(first, blanks)
+
+
 def _ranked(
-    inputs: StoryInputs, contact: str, used: Mapping[str, int], opening: bool
+    inputs: StoryInputs,
+    contact: str,
+    used: Mapping[str, int],
+    opening: bool,
+    prefers: Sequence[str] = (),
 ) -> list[Mapping[str, Any]]:
+    pref = set(prefers)
+
     def tie(t: Mapping[str, Any]) -> int:
         if inputs.number:
             return _hash(inputs.map_id, contact, t["id"], inputs.number)
@@ -1050,7 +1659,12 @@ def _ranked(
 
     return sorted(
         templates()["templates"],
-        key=lambda t: (not (opening and t.get("opener")), used.get(t["id"], 0), tie(t)),
+        key=lambda t: (
+            not (opening and t.get("opener")),
+            used.get(t["id"], 0),
+            t["id"] not in pref,
+            tie(t),
+        ),
     )
 
 
@@ -1091,7 +1705,10 @@ def _blanks(
 ) -> dict[str, Any]:
     return {
         "contact": (plain_name(contact.get("name")), "your contact"),
+        "first": (_first_name(contact.get("name")), "Contact"),
+        "home": home.blank(),
         "place": home.blank(),
+        "place2": home.blank(),
         "district": ctx.district(home.x, home.y),
         "city": (city_name(ctx.inputs.city), "this town"),
         "prev": (plain_name(prev.get("name")) if prev else None, "a friend"),
@@ -1106,15 +1723,18 @@ def _build(
     key: str,
     step: int,
     avoid: frozenset[str] | set[str] = frozenset(),
-) -> tuple[dict[str, Any], str, str] | str:
-    """One mission's fields by template id or ``errand:<kind>``: (fields, template,
-    title), or the reason it cannot be made."""
+) -> tuple[dict[str, Any], str, str, dict[str, Any]] | str:
+    """One mission's fields by template id, ``finale``, or ``errand:<kind>``:
+    (fields, template, title, fills), or the reason it cannot be made."""
     if what.startswith("errand:"):
         kind = next((k for k in _errand_kinds() if k["id"] == what[7:]), None)
         if kind is None:
             return f"no errand kind {what[7:]}"
         built = _errand(ctx, kind, home, blanks, key, step)
         titles, template = kind["titles"], "errand"
+    elif what == "finale":
+        built = _finale(ctx, home, blanks, key, step)
+        titles, template = templates()["finale"]["titles"], "finale"
     else:
         t = next((t for t in templates()["templates"] if t["id"] == what), None)
         if t is None:
@@ -1125,11 +1745,12 @@ def _build(
         built = _reach_objectives(ctx, built)
     if isinstance(built, str):
         return built
+    fills = dict(built.pop("_blanks", blanks))
     # The title by hash, one the story has not used yet when there is one.
     ranked = sorted(titles, key=lambda t: (_hash(key, "title", t), t))
     first = str(_pick(titles, key, "title"))
-    fresh = [t for t in [first, *ranked] if fill(str(t), {}) not in avoid]
-    return built, template, fill(str(fresh[0] if fresh else first), {})
+    fresh = [t for t in [first, *ranked] if fill(str(t), fills) not in avoid]
+    return built, template, fill(str(fresh[0] if fresh else first), fills), fills
 
 
 def _available_errands(ctx: _Ctx) -> list[str]:
@@ -1185,36 +1806,54 @@ def generate_story(
     errands = errands[: int(shape.get("errands", 0))]
     used_templates: dict[str, int] = {}
     titles_used: set[str] = set()
+    outros_used: set[str] = set()
     regular = 0
     gate: str | None = None
     prev_contact: Mapping[str, Any] | None = None
     full = False
+    is_work_only = len(chosen) == 1 and _persona_key(chosen[0][0].get("role")) == "work"
     for ci, (contact, home) in enumerate(chosen):
         cid = str(contact["id"])
+        role = contact.get("role")
+        prefers: Sequence[str] = _persona(role).get("prefers", ())
         cname = plain_name(contact.get("name"))
         blanks = _blanks(ctx, contact, home, prev_contact)
         slots = _slots(per_contact, errands) if ci == 0 else ["R"] * per_contact
+        last_contact = ci == len(chosen) - 1
         mine: list[str] = []
         kinds: set[str] = set()
-        for slot in slots:
+        for si, slot in enumerate(slots):
             step = len(result.missions)
+            is_climax = (
+                not is_work_only
+                and last_contact
+                and si == len(slots) - 1
+                and slot == "R"
+                and len(chosen) >= 2
+            )
             if slot == "R":
+                ridx = difficulty_row(regular, planned)
+                ctx.row_idx = ridx
+                ctx.row = rows[ridx]
                 tried = [
                     str(t["id"])
-                    for t in _ranked(inputs, cid, used_templates, not result.missions)
+                    for t in _ranked(inputs, cid, used_templates, not result.missions, prefers)
                     if t["id"] not in kinds
                 ]
-                ctx.row = rows[difficulty_row(regular, planned)]
+                if is_climax:
+                    tried = ["finale", *tried]
             else:
-                tried = [slot]
+                ctx.row_idx = 0
                 ctx.row = rows[0]
-            made: tuple[dict[str, Any], str, str] | None = None
+                tried = [slot]
+            made: tuple[dict[str, Any], str, str, dict[str, Any]] | None = None
             what = ""
             for what in tried:
                 key = _mission_key(inputs, cid, what)
                 got = _build(ctx, what, home, blanks, key, step, titles_used)
                 if isinstance(got, str):
-                    result.skipped.append({"template": what, "contact": cid, "reason": got})
+                    if what != "finale":
+                        result.skipped.append({"template": what, "contact": cid, "reason": got})
                     continue
                 made = got
                 break
@@ -1226,7 +1865,7 @@ def generate_story(
                 result.notes.append("the 64 mission numbers are used up")
                 full = True
                 break
-            built, template, title = made
+            built, template, title, fills = made
             titles_used.add(title)
             key = _mission_key(inputs, cid, what)
             mid = f"mission:g_{what.replace('errand:', 'errand_')}_{_hash(key):012x}"
@@ -1246,7 +1885,14 @@ def generate_story(
             }
             if not mine:
                 kind_b = "first" if not result.missions else "contact"
-                doc["briefing"] = _briefing(kind_b, blanks, key)
+                brief_lines = _briefing(kind_b, role, what, blanks, key)
+            else:
+                brief_lines = _briefing("mission", role, what, fills, key)
+            if brief_lines:
+                doc["briefing"] = brief_lines
+            outro = _outro(role, template, fills, key, outros_used)
+            outros_used.add(outro)
+            doc["outro"] = outro
             result.missions[mid] = doc
             result.chain.append(
                 {
@@ -1261,7 +1907,8 @@ def generate_story(
                 }
             )
             if slot == "R":
-                used_templates[what] = used_templates.get(what, 0) + 1
+                if what != "finale":
+                    used_templates[what] = used_templates.get(what, 0) + 1
                 kinds.add(what)
                 regular += 1
             mine.append(mid)
@@ -1352,17 +1999,15 @@ def remake_mission(
 ) -> dict[str, Any] | str:
     """Make one mission again with another ``place``, ``kind`` or ``contact``: the
     fields to set on it (template, title, contact, start, objectives, time limit, fail,
-    and its briefing if it had one; its reward and its place in the chain stay), or
-    the reason it cannot be. ``docs`` are the map's missions as they are now, ``order``
-    the play order (``storymissions.story_order``); ``variant`` (from 1) makes each
-    remake of the same mission another one. The same inputs give the same answer."""
+    briefing, and outro; its reward and its place in the chain stay), or the reason it
+    cannot be."""
     if what not in REMAKE_WHAT:
         return f"what: one of {', '.join(REMAKE_WHAT)}"
     doc = docs.get(mission_id)
     if doc is None:
         return f"this map has no mission {mission_id}"
     current = _current_kind(doc)
-    if current not in _BUILDERS and not current.startswith("errand:"):
+    if current not in _BUILDERS and current != "finale" and not current.startswith("errand:"):
         return f"a {current} mission is not one the generator makes: change it by hand"
     ctx, _, with_spot = _setup(inputs)
     by_id = {str(c["id"]): (c, s) for c, s in with_spot}
@@ -1374,10 +2019,12 @@ def remake_mission(
     shape = templates()["sizes"].get(size, templates()["sizes"]["medium"])
     planned = max(len(regular), int(shape["per_contact"]))
     if current.startswith("errand:"):
+        ctx.row_idx = 0
         ctx.row = _rows()[0]
     else:
         pos = regular.index(mission_id) if mission_id in regular else 0
-        ctx.row = _rows()[difficulty_row(pos, planned)]
+        ctx.row_idx = difficulty_row(pos, planned)
+        ctx.row = _rows()[ctx.row_idx]
     step = list(order).index(mission_id) if mission_id in order else len(order)
     salt = f"remake{variant}"
     if what == "contact":
@@ -1415,10 +2062,17 @@ def remake_mission(
         if str(a) in docs
     ]
     known = {str(c["id"]): c for c in inputs.contacts}
+    # Is this mission the contact's first in the chain (carries an intro briefing)?
+    first_for_contact = not any(
+        str(docs[str(a)].get("contact") or "") == cur_contact
+        for a in doc.get("unlocks_after", ())
+        if str(a) in docs
+    )
     for cid in contacts:
         contact, home = by_id[cid]
         prev = next((known[b] for b in before if b in known and b != cid), None)
         blanks = _blanks(ctx, contact, home, prev)
+        role = contact.get("role")
         for k in kinds:
             for v in range(REMAKE_TRIES):
                 key = _mission_key(inputs, cid, k) + f"|v{variant + v}"
@@ -1426,7 +2080,7 @@ def remake_mission(
                 if isinstance(got, str):
                     reasons.append(got)
                     break
-                built, template, title = got
+                built, template, title, fills = got
                 if what == "place" and built.get("objectives") == doc.get("objectives"):
                     continue
                 fields: dict[str, Any] = {
@@ -1437,10 +2091,17 @@ def remake_mission(
                     "objectives": built["objectives"],
                     "time_limit_s": int(built.get("time_limit_s", 0)),
                     "fail": list(built.get("fail", [])),
+                    "outro": _outro(role, template, fills, key),
                 }
-                if doc.get("briefing"):
-                    first = not doc.get("unlocks_after")
-                    fields["briefing"] = _briefing("first" if first else "contact", blanks, key)
+                if first_for_contact:
+                    is_first = not doc.get("unlocks_after")
+                    brief_lines = _briefing(
+                        "first" if is_first else "contact", role, k, blanks, key
+                    )
+                else:
+                    brief_lines = _briefing("mission", role, k, fills, key)
+                if brief_lines:
+                    fields["briefing"] = brief_lines
                 return fields
     why = reasons[0] if reasons else "every other choice gives the same mission"
     return f"no other {what} could be found for this mission ({why})"

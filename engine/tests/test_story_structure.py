@@ -431,3 +431,66 @@ def test_all_personas_templates_place_lines_and_opening_are_ascii_and_fit_limits
         for slot, lines in slots.items():
             for line in lines:
                 check_text(line, gs.MAX_LINE, f"place_lines:{kind}:{slot}")
+
+
+def test_race_course_handles_oneway_dead_end_nodes() -> None:
+    """Real OSM graphs have one-way/clipped dead-end nodes with incoming edges only;
+    _course_to_place must never KeyError on them."""
+    from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
+
+    nodes = (
+        RoadNode("n0", 0.0, 0.0),
+        RoadNode("n1", 800.0, 0.0),
+        RoadNode("n2", 1600.0, 0.0),
+        RoadNode("clip_end", 1700.0, 0.0),
+    )
+    base: dict[str, Any] = dict(
+        mode="both", lanes_forward=1, lanes_backward=1, width_m=7.0,
+        width_source="default", speed_kmh=50.0, highway="residential",
+    )  # fmt: skip
+    edges = (
+        RoadEdge(id="e0", start="n0", end="n1", points=((0, 0), (800, 0)), oneway=False, **base),
+        RoadEdge(id="e1", start="n1", end="n2", points=((800, 0), (1600, 0)), oneway=False, **base),
+        RoadEdge(
+            id="e2", start="n2", end="clip_end", points=((1600, 0), (1700, 0)), oneway=True, **base
+        ),
+    )
+    graph = RoadGraph(nodes, edges)
+    places = (
+        {
+            "id": "story:bar:a",
+            "kind": "bar",
+            "label": "Bar",
+            "name": "Start Bar",
+            "position": [0.0, 0.0],
+            "door": [0.0, 0.0, 0.0],
+            "hosts": ["contact"],
+            "zone": "z0",
+        },
+        {
+            "id": "story:diner:b",
+            "kind": "diner",
+            "label": "Diner",
+            "name": "End Diner",
+            "position": [1600.0, 0.0],
+            "door": [1600.0, 0.0, 0.0],
+            "hosts": ["contact"],
+            "zone": "z1",
+        },
+    )
+    contacts = (
+        {
+            "id": "contact:a",
+            "name": "Sal Vega",
+            "role": "bartender",
+            "model": 177,
+            "place": "story:bar:a",
+        },
+    )
+    inp = gs.StoryInputs(
+        map_id="oneway", places=places, contacts=contacts, zones=(),
+        streets=gs.streets_of(graph), graph=graph, start=(0.0, 0.0),
+    )  # fmt: skip
+    ctx, _, with_spot = gs._setup(inp)
+    found = gs._course_to_place(ctx, with_spot[0][1], 0.0, 0.0, "k")
+    assert found is not None and found[1] is not None and found[1].id == "story:diner:b"

@@ -571,10 +571,11 @@ def _dijkstra(
             adj.setdefault(e.end, []).append((length, e.start, tuple(reversed(pts))))
     if not adj:
         return None
-    nodes = {n.id: (float(n.x), float(n.y)) for n in graph.nodes if n.id in adj}
-    if not nodes:
+    nodes = {n.id: (float(n.x), float(n.y)) for n in graph.nodes}
+    starts = [nid for nid in sorted(nodes) if nid in adj]
+    if not starts:
         return None
-    first = min(sorted(nodes), key=lambda n: _dist(nodes[n], (x, y)))
+    first = min(starts, key=lambda n: _dist(nodes[n], (x, y)))
     if _dist(nodes[first], (x, y)) > 300.0:
         return None
     dist: dict[str, float] = {first: 0.0}
@@ -635,7 +636,7 @@ def _course_to_place(
     if solved is None:
         return None
     first, nodes, dist, back = solved
-    reachable_nodes = [n for n, d in dist.items() if 1200.0 <= d <= 4500.0]
+    reachable_nodes = [n for n, d in dist.items() if 1200.0 <= d <= 4500.0 and n in nodes]
     if not reachable_nodes:
         return None
     candidates: list[tuple[tuple[bool, bool, bool, bool, float, str], _Spot, str]] = []

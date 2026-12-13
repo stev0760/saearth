@@ -1,0 +1,242 @@
+"""The tiles stage's pool and merge (saearth.build.tilework): results folded in tile
+order whatever order the workers finish in, the first failing tile in tile order,
+worker crashes and stops. The tile function here is a stand-in; the real tiles are
+checked by the output hash of full builds (docs/decisions/0018)."""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from saearth import _platform
+from saearth.build import colfit, tilework
+from saearth.build.options import BuildOptions
+from saearth.generate import nightlook
+from saearth.generate.canopy import CanopyPoints, points_in_box
+from saearth.generate.stands import Stands
+from saearth.model import coords
+
+COUNT = 12
+
+
+def context(plan: dict[int, str]) -> tilework.TileContext:
+    """A context whose ``shells`` carry what each stand-in tile should do."""
+    return tilework.TileContext(
+        opts=BuildOptions(),
+        models=Path(),
+        heights=np.zeros((1, 1)),
+        colours=None,
+        lod_full=None,
+        lod_heights=np.zeros((1, 1)),
+        datum=0.0,
+        core_origin=(0.0, 0.0),
+        tex=None,
+        shells={"plan": plan},
+        stands=False,
+        stand_kit=None,
+        crown_prelit=None,
+        crowns=False,
+        surface_grid=None,
+        plant_budget=None,
+        looks=None,
+        atlas_plan=None,
+        night_rules=nightlook.NightRules(),
+        lod_img=False,
+        lod_tiles=frozenset(),
+    )
+
+
+def inputs(index: int) -> tilework.TileInputs:
+    return tilework.TileInputs(index, {}, {}, {}, None, None)
+
+
+def fake_tile(ctx: tilework.TileContext, given: tilework.TileInputs) -> tilework.TileResult:
+    """Stand-in for ``build_tile``: later tiles finish first; the plan can make a tile
+    fail, fail slowly, reach out of the collision range or kill its worker."""
+    i = given.index
+    action = ctx.shells["plan"].get(i, "")
+    time.sleep(0.01 * ((COUNT - i) % 5) + (0.8 if action == "slow-fail" else 0.0))
+    if action in ("fail", "slow-fail"):
+        raise ValueError(f"tile {i} failed")
+    if action == "reach":
+        raise tilework.CollisionReach(f"sae_t{i:03d}", (300.25, -1.5, 2.0), (100.0, 200.0, 7.0))
+    if action == "crash":
+        os._exit(3)
+    result = tilework.TileResult(i)
+    result.col_models += [f"col {i}a", f"col {i}b"]
+    result.records.append({"name": f"sae_t{i:03d}", "tile": i})
+    result.notes.append(f"note {i}")
+    result.largest["ground model"] = (i % 4, i, f"sae_t{i:03d}")
+    result.largest[f"kind{i % 3} model"] = (1, i, f"sae_t{i:03d}")
+    result.zero_area_faces = i
+    result.night["models"] = 2
+    result.stand["trees"] = i
+    result.flat["removed"] = 1
+    return result
+
+
+def totals() -> tilework.TileTotals:
+    return tilework.TileTotals(
+        col_models=[],
+        records=[],
+        notes=[],
+        largest=dict(tilework.LARGEST_START),
+        night={"models": 0, "night": 0, "lights": 0},
+        stand={"trees": 0, "dropped": 0, "boxes": 0, "tiles": 0},
+        flat={"removed": 0, "before": 0, "after": 0, "seconds": 0.0},
+    )
+
+
+def run(
+    plan: dict[int, str],
+    workers: int,
+    tmp_path: Path,
+    within: Any = None,
+    features: tuple[str, ...] = (),
+) -> tilework.TileTotals:
+    merged = totals()
+    tilework.run_tiles(
+        context(plan),
+        inputs,
+        COUNT,
+        within=within or (lambda done, total, detail: None),
+        features_at=lambda x, y: list(features),
+        fold=merged.fold,
+        workers=workers,
+        check_every=4,
+        scratch=tmp_path,
+        make=fake_tile,
+    )
+    return merged
+
+
+def test_the_pool_merges_in_tile_order_as_one_process_does(tmp_path: Path) -> None:
+    serial = run({}, 1, tmp_path)
+    pooled = run({}, 3, tmp_path)
+    assert pooled == serial
+    assert serial.notes == [f"note {i}" for i in range(COUNT)]
+    assert serial.col_models[:4] == ["col 0a", "col 0b", "col 1a", "col 1b"]
+    assert list(serial.largest)[:5] == [
+        "model",
+        "collision",
+        "stand-in",
+        "ground model",
+        "kind0 model",
+    ]
+    assert serial.largest["ground model"] == (3, 11, "sae_t011")
+    assert serial.zero_area_faces == sum(range(COUNT))
+    assert serial.stand == {"trees": sum(range(COUNT)), "dropped": 0, "boxes": 0, "tiles": 0}
+    assert not (tmp_path / tilework.CONTEXT_FILE).exists()
+
+
+def test_the_first_failing_tile_in_tile_order_fails_the_build(tmp_path: Path) -> None:
+    plan = {3: "slow-fail", 9: "fail"}
+    for workers in (1, 4):
+        with pytest.raises(ValueError, match="tile 3 failed"):
+            run(plan, workers, tmp_path)
+    assert not (tmp_path / tilework.CONTEXT_FILE).exists()
+
+
+def test_collision_out_of_range_names_the_features_as_the_serial_loop_did(
+    tmp_path: Path,
+) -> None:
+    positions = np.array([[1.0, 2.0, 3.0], [300.25, -1.5, 2.0], [-10.0, 0.0, 0.0]])
+    with pytest.raises(ValueError) as direct:
+        colfit.check_part(positions, (100.0, 200.0, 7.0), "sae_t005", lambda x, y: ["b:7"])
+    for workers in (1, 2):
+        with pytest.raises(ValueError) as pooled:
+            run({5: "reach"}, workers, tmp_path, features=("b:7",))
+        assert str(pooled.value) == str(direct.value)
+    assert "features there: b:7" in str(direct.value)
+
+
+def test_a_crashed_worker_fails_the_build_with_a_message(tmp_path: Path) -> None:
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="ended unexpectedly"):
+        run({6: "crash"}, 2, tmp_path)
+    assert time.monotonic() - started < 60
+    assert not (tmp_path / tilework.CONTEXT_FILE).exists()
+
+
+class Stop(Exception):
+    pass
+
+
+def test_a_stop_request_stops_the_pool(tmp_path: Path) -> None:
+    seen: list[int] = []
+
+    def within(done: int, total: int, detail: str) -> None:
+        seen.append(done)
+        if done >= 8:
+            raise Stop
+
+    with pytest.raises(Stop):
+        run({}, 2, tmp_path, within=within)
+    assert seen == [0, 4, 8]
+    assert not (tmp_path / tilework.CONTEXT_FILE).exists()
+
+
+def test_fold_refuses_a_tile_out_of_order() -> None:
+    merged = totals()
+    merged.fold(tilework.TileResult(0))
+    with pytest.raises(RuntimeError, match="out of order"):
+        merged.fold(tilework.TileResult(2))
+
+
+def test_each_tile_gets_its_own_trees_in_their_order() -> None:
+    rng = np.random.default_rng(7)
+    n = 500
+    tile = rng.integers(0, coords.TILE_COUNT, n)
+    stands = Stands(
+        x=rng.random(n),
+        y=rng.random(n),
+        z=rng.random(n),
+        scale=rng.random(n),
+        heading=rng.random(n),
+        lean=rng.random(n),
+        kind=rng.integers(0, 2, n),
+        variant=rng.integers(0, 3, n),
+        lean_dir=rng.random(n),
+        tone=rng.random(n),
+        collide=rng.random(n) < 0.5,
+        tile=tile,
+        rank=rng.random(n),
+        kinds=("oak", "pine"),
+    )
+    by_tile = tilework.stands_by_tile(stands, coords.TILE_COUNT)
+    for i in (0, int(tile[0]), int(tile[-1]), coords.TILE_COUNT - 1):
+        want = stands.select(np.flatnonzero(stands.tile == i))
+        got = by_tile[i]
+        assert got.kinds == want.kinds
+        for f in ("x", "y", "z", "kind", "variant", "collide", "tile", "rank", "tone"):
+            assert np.array_equal(getattr(got, f), getattr(want, f))
+
+
+def test_each_tile_gets_the_crowns_in_its_square() -> None:
+    rng = np.random.default_rng(3)
+    n = 400
+    xy = rng.uniform(-coords.CORE_HALF_M, coords.CORE_HALF_M, (2, n))
+    crowns = CanopyPoints(xy[0], xy[1], rng.random(n), rng.random(n), rng.random(n), rng.random(n))
+    by_tile = tilework.crowns_by_tile(crowns, coords.TILE_COUNT)
+    assert sum(len(c) for c in by_tile) == n
+    for i in (0, 300, coords.TILE_COUNT - 1):
+        b = coords.tile_bounds(i)
+        again = points_in_box(by_tile[i], b.min_x, b.min_y, b.max_x, b.max_y)
+        assert np.array_equal(again.x, by_tile[i].x)
+
+
+def test_worker_count_comes_from_the_environment_or_the_cores() -> None:
+    env = _platform.BUILD_WORKERS_ENV
+    assert _platform.build_workers({env: "1"}) == 1
+    assert _platform.build_workers({env: " 5 "}) == 5
+    assert 1 <= _platform.build_workers({}) <= _platform.BUILD_WORKERS_CAP
+    assert _platform.build_workers({env: "100"}) == (61 if sys.platform == "win32" else 100)
+    for bad in ("0", "-2", "many"):
+        with pytest.raises(ValueError, match=env):
+            _platform.build_workers({env: bad})

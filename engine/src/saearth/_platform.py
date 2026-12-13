@@ -339,3 +339,53 @@ class FileLock:
             self.release()
             return False
         return True
+
+
+# --- worker processes of a build ------------------------------------------------------
+
+BUILD_WORKERS_ENV = "SAEARTH_BUILD_WORKERS"
+"""Worker processes for the parallel stages of a build (1: everything in the build's own
+process, no pool)."""
+
+BUILD_WORKERS_CAP = 12
+"""Most worker processes by default. Measured on the tiles of the Lock Haven test map
+(a 12-core, 24-thread machine shared with other work): 16 workers were no faster than
+12, and each worker holds its own copy of the engine and the map's shared inputs."""
+
+_MAX_WINDOWS_WORKERS = 61
+"""The most worker processes Python's pool takes on Windows."""
+
+
+def cpu_count() -> int:
+    """Logical CPUs this process may run on."""
+    if hasattr(os, "sched_getaffinity"):
+        try:
+            return max(1, len(os.sched_getaffinity(0)))
+        except OSError:
+            pass
+    return max(1, os.cpu_count() or 1)
+
+
+def build_workers(env: Mapping[str, str]) -> int:
+    """Worker processes for a build: ``SAEARTH_BUILD_WORKERS`` when set to a whole number
+    of at least 1 (at most 61 on Windows), else the CPUs up to ``BUILD_WORKERS_CAP``."""
+    raw = env.get(BUILD_WORKERS_ENV, "").strip()
+    if raw:
+        try:
+            value = int(raw)
+        except ValueError:
+            raise ValueError(f"{BUILD_WORKERS_ENV} must be a whole number, got {raw!r}") from None
+        if value < 1:
+            raise ValueError(f"{BUILD_WORKERS_ENV} must be at least 1, got {value}")
+        return min(value, _MAX_WINDOWS_WORKERS) if sys.platform == "win32" else value
+    return min(cpu_count(), BUILD_WORKERS_CAP)
+
+
+def process_context() -> Any:
+    """The multiprocessing context for worker processes: spawn on every OS. A fork
+    would copy the whole build (gigabytes) and is unsafe beside the build's threads;
+    spawn behaves the same on Windows, Linux and in the packaged engine, whose entry
+    point calls ``multiprocessing.freeze_support``."""
+    import multiprocessing
+
+    return multiprocessing.get_context("spawn")

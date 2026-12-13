@@ -34,7 +34,7 @@ from typing import Any
 import numpy as np
 from rwfury import Col
 
-from saearth.build import cached, colfit, poolguard
+from saearth.build import cached, colfit, poolguard, tilework
 from saearth.build import ids as gids
 from saearth.build import models as gmodels
 from saearth.build import stages as gstages
@@ -80,22 +80,16 @@ from saearth.build.terrain import (
     RIVER_BED,
     ROCK,
     SPACING,
-    STEPS,
     STOCK_TXD,
     SUN,
     TRAFFIC_CLASSES,
     band_mesh,
-    bounds_only,
     build_props,
-    building_part,
-    grid_mesh,
-    merge_meshes,
     path_graph,
     pinned_place_lines,
     play_places,
     shade_colours,
     signal_report,
-    skirt_mesh,
     whole_bounds,
     write_props,
     write_radar,
@@ -103,7 +97,6 @@ from saearth.build.terrain import (
 from saearth.catalog.index import Catalog
 from saearth.edits import Edit
 from saearth.fetch.country import SOURCE as COUNTRY_SOURCE
-from saearth.generate import _flatten as gflatten
 from saearth.generate import airfield as gair
 from saearth.generate import analysis, nightlook, pathnodes, plantbudget
 from saearth.generate import bridges as gbridges
@@ -116,7 +109,6 @@ from saearth.generate import props as gprops
 from saearth.generate import roadcap as groadcap
 from saearth.generate import roadlook as groadlook
 from saearth.generate import sea as gsea
-from saearth.generate import surfaces as gsurfaces
 from saearth.generate import water as gwater
 from saearth.generate._roaddrape import abutment_points, ramp_weight
 from saearth.generate.building_edits import (
@@ -155,12 +147,9 @@ from saearth.model.coords import LocalFrame
 from saearth.model.roadgraph import RoadGraph, build_graph
 from saearth.scm.minimal import write_minimal_scm
 from saearth.writers import mapsettings
-from saearth.writers.col import build_col_model
 from saearth.writers.dff import write_dff
 from saearth.writers.gtadat import GtaDatLine, Kind, before_first_ipl, format_gta_dat
 from saearth.writers.ipl import IplInst, quaternion_from_heading, write_ipl
-from saearth.writers.mesh import MeshArrays, TriMesh, join_arrays, weld
-from saearth.writers.mesh import merge_meshes as merge_textured
 from saearth.writers.water import WaterPlane, WaterVertex, write_water
 
 _log = logging.getLogger(__name__)
@@ -1885,7 +1874,7 @@ def _world(
     if opts.lod_far:
         by_distance.reverse()
     lod_tiles = set(by_distance[: opts.lod_count])
-    largest = {"model": (0, 0, -1), "collision": (0, 0, -1, 0), "stand-in": (0, 0, -1)}
+    largest = dict(tilework.LARGEST_START)
     zero_area_faces = 0
     tile_records: list[dict[str, Any]] = []
     # Night colours and lights of the map's own models (docs/spikes/31).
@@ -1897,194 +1886,8 @@ def _world(
     )
     night_stats: dict[str, int] = {"models": 0, "night": 0, "lights": 0}
 
-    def night_extras(mesh, kind: str, lights: bool):  # type: ignore[no-untyped-def]
-        """(night colours or None, effects) of a model by the rules of
-        ``saearth.generate.nightlook``."""
-        arr = gmodels.as_arrays(mesh)
-        night_stats["models"] += 1
-        night = nightlook.night_colours(arr, night_rules, kind) if opts.night_colours else None
-        effects = nightlook.lights_for(arr, night_rules, kind) if (opts.lights and lights) else []
-        night_stats["night"] += int(night is not None)
-        night_stats["lights"] += len(effects)
-        return night, effects
-
     model_notes: list[str] = []
-    distances = {
-        "ground": (opts.tile_distance, opts.lod_distance),
-        "street": (opts.street_distance, 0.0),
-        "forest": (opts.forest_distance, opts.forest_lod_distance),
-    }
-    lod_prefix = {"ground": "LODsae", "forest": "LODsaf"}
-
     flat_stats = {"removed": 0, "before": 0, "after": 0, "seconds": 0.0}
-
-    def flat_ground(arr: MeshArrays) -> MeshArrays:
-        """The ground model with the flat interior vertices of its ground and road
-        surfaces removed (drawn only; ``generate._flatten``)."""
-        if not opts.flatten:
-            return arr
-        t0 = time.time()
-        names = [m.texture or "" for m in arr.materials]
-        ok = np.array([n.startswith(("sae_g_", "sae_r_")) for n in names], dtype=bool)
-        tri, mats, removed = gflatten.flatten(
-            arr.positions,
-            arr.triangles,
-            arr.face_materials,
-            arr.uvs,
-            arr.colors,
-            ok[arr.face_materials],
-        )
-        flat_stats["removed"] += removed
-        flat_stats["before"] += arr.triangle_count
-        flat_stats["after"] += len(tri)
-        flat_stats["seconds"] += time.time() - t0
-        if removed == 0:
-            return arr
-        return weld(
-            MeshArrays(
-                positions=arr.positions,
-                triangles=tri,
-                face_materials=mats,
-                materials=arr.materials,
-                uvs=arr.uvs,
-                colors=arr.colors,
-                normals=arr.normals,
-            )
-        )
-
-    def lod_textured(mesh: TriMesh, ground_tris: int, index: int) -> MeshArrays:
-        """The stand-in welded; with the stand-in picture its ground (grid, skirts,
-        decks: the first ``ground_tris`` triangles) on the tile's square of it, the rest
-        (building masses, crowns) in their own colours."""
-        arr = gmodels.as_arrays(mesh)
-        if lod_img is None:
-            return weld(arr)
-        first = np.arange(arr.triangle_count) < ground_tris
-        ground_part = gmodels.select_triangles(arr, first)
-        rest = gmodels.select_triangles(arr, ~first)
-        assert ground_part is not None
-        textured = lodtex.textured_ground(
-            TriMesh(
-                positions=ground_part.positions,
-                triangles=[tuple(t) for t in ground_part.triangles.tolist()],
-            ),
-            index,
-        )
-        if rest is not None:
-            # Untextured pieces (crowns of street trees) join the building masses'
-            # material on its plain point: one material less to draw (docs/spikes/28).
-            rest = lodtex.plain_on_bays(rest)
-        return weld(textured if rest is None else join_arrays([textured, rest]))
-
-    def features_at(x: float, y: float) -> list[str]:
-        """Building footprints within 5 m of a point (for the collision guard)."""
-        out = []
-        for b in built:
-            ring = np.asarray(b.outer, dtype=np.float64)
-            if (ring[:, 0].min() - 5 <= x <= ring[:, 0].max() + 5) and (
-                ring[:, 1].min() - 5 <= y <= ring[:, 1].max() + 5
-            ):
-                out.append(str(b.id) + (f" ({b.osm_ref})" if getattr(b, "osm_ref", None) else ""))
-        return out
-
-    def write_part(part: gmodels.ModelPart) -> dict[str, Any]:
-        """Write one model of a tile (drawn mesh, collision entry, stand-in and its
-        bounds entry); the ids are given later (``saearth.build.ids``)."""
-        nonlocal zero_area_faces
-        pname = part.name + part.part
-        atlasglue.check_unatlased(part.mesh, atlas_plan, pname)
-        night, effects = night_extras(part.mesh, part.kind, part.kind == "ground")
-        write_dff(
-            part.mesh,
-            models / f"{pname}.dff",
-            model_name=pname,
-            ambient=0.0,
-            diffuse=0.0,
-            night_colors=night,
-            effects=effects,
-        )
-        cmesh = part.collision.to_trimesh()
-        if cmesh is not None:
-            colfit.check_part(cmesh.positions, part.origin, pname, features_at)
-        # The collision box covers everything the model draws (big buildings reach past
-        # the tile; docs/spikes/22-junction-mouths.md).
-        col_model = build_col_model(
-            cmesh,
-            model_name=pname,
-            materials=[int(v) for v in part.collision.materials] if cmesh is not None else None,
-            cover=forest.bounds_corners(part.mesh),
-            boxes=part.collision.boxes,
-        )
-        col.models.append(col_model)
-        if cmesh is not None:
-            # Zero-area faces are left out by the writer (each would be an invisible wall).
-            zero_area_faces += cmesh.triangle_count - len(col_model.faces)
-        lo_c, hi_c = col_model.bounds.min, col_model.bounds.max
-        record: dict[str, Any] = {
-            "name": pname,
-            "kind": part.kind,
-            "tile": part.tile,
-            "origin": part.origin,
-            "txd": part.txd,
-            "distance": distances[part.kind][0],
-            "lod": None,
-            "vertices": part.mesh.vertex_count,
-            "triangles": part.mesh.triangle_count,
-            "cells": gmodels.cells_touched(
-                (lo_c[0] + part.origin[0], lo_c[1] + part.origin[1]),
-                (hi_c[0] + part.origin[0], hi_c[1] + part.origin[1]),
-            ),
-        }
-        key = part.kind
-        largest.setdefault(f"{key} model", (0, 0, ""))
-        largest[f"{key} model"] = max(
-            largest[f"{key} model"], (part.mesh.vertex_count, part.mesh.triangle_count, pname)
-        )
-        if part.kind == "ground" and building_meshes is not None:
-            one = Col()
-            one.models = [col_model]
-            entry = (len(col_model.vertices), len(col_model.faces), part.tile, len(one.to_bytes()))
-            largest["collision"] = max(largest["collision"], entry)
-            largest["model"] = max(
-                largest["model"], (part.mesh.vertex_count, part.mesh.triangle_count, part.tile)
-            )
-        if part.lod is not None:
-            lod_name = f"{lod_prefix[part.kind]}{part.tile:03d}{part.part}"
-            reach = None
-            if opts.lod_inset > 0:
-                reach = max(
-                    coords.CORE_HALF_M
-                    - opts.lod_inset
-                    - max(abs(part.origin[0]), abs(part.origin[1])),
-                    1.0,
-                )
-            lod_night, _ = night_extras(part.lod, "standin", False)
-            write_dff(
-                part.lod,
-                models / f"{lod_name}.dff",
-                model_name=lod_name,
-                ambient=0.0,
-                diffuse=0.0,
-                max_bounding_radius=reach,
-                night_colors=lod_night,
-            )
-            if opts.lod_col:
-                col.models.append(bounds_only(lod_name, part.lod, part.origin, opts.lod_inset))
-            record["lod"] = lod_name
-            record["lod_txd"] = part.lod_txd
-            record["lod_distance"] = distances[part.kind][1]
-            record["lod_vertices"] = part.lod.vertex_count
-            largest.setdefault(f"{key} stand-in", (0, 0, ""))
-            largest[f"{key} stand-in"] = max(
-                largest[f"{key} stand-in"],
-                (part.lod.vertex_count, part.lod.triangle_count, lod_name),
-            )
-            if part.kind == "ground" and building_meshes is not None:
-                largest["stand-in"] = max(
-                    largest["stand-in"],
-                    (part.lod.vertex_count, part.lod.triangle_count, part.tile),
-                )
-        return record
 
     # Collision that reaches past its tile model's COL3 range (a building 400 m long,
     # a long structure) moves, cut into pieces, to the tiles it lies in (docs/spikes/59).
@@ -2108,337 +1911,77 @@ def _world(
         col_moved += moved_w
     log.note(f"collision refit: {col_moved} triangles moved to the tile they lie in")
 
-    for index in range(tile_count):
-        if index % TILE_CHECK_EVERY == 0:
-            progress.within(index, tile_count, f"tile {index} of {tile_count}")
-        tile_col, tile_row = coords.tile_col_row(index)
-        bounds = coords.tile_bounds(index)
-        row0 = tile_row * STEPS
-        col0 = tile_col * STEPS
-        patch = heights[row0 : row0 + STEPS + 1, col0 : col0 + STEPS + 1]
-        origin = (
-            (bounds.min_x + bounds.max_x) / 2,
-            (bounds.min_y + bounds.max_y) / 2,
-            float((patch.min() + patch.max()) / 2),
+    # Each tile is made from its own inputs (``saearth.build.tilework``), on all cores,
+    # and merged in tile order: the same output however the tiles were scheduled.
+    tile_layers = {
+        "road_meshes": road_meshes,
+        "air_meshes": air_meshes,
+        "lots": lots,
+        "bed_meshes": bed_meshes,
+        "structures": structures,
+        "street_structures": scape.structures if scape is not None else None,
+        "building_meshes": building_meshes,
+    }
+    tile_ctx = tilework.TileContext(
+        opts=opts,
+        models=models,
+        heights=heights,
+        colours=colours,
+        lod_full=lod_full,
+        lod_heights=lod_heights,
+        datum=datum,
+        core_origin=core_origin,
+        tex=tilework.without_textures(tex),
+        shells={name: tilework.shell(layer, name) for name, layer in tile_layers.items()},
+        stands=stands is not None,
+        stand_kit=stand_kit,
+        crown_prelit=crown_prelit,
+        crowns=crowns is not None,
+        surface_grid=surface_grid,
+        plant_budget=plant_budget,
+        looks=facade_plan.looks if facade_plan is not None else None,
+        atlas_plan=atlas_plan,
+        night_rules=night_rules,
+        lod_img=lod_img is not None,
+        lod_tiles=frozenset(lod_tiles),
+    )
+    tile_stands = tilework.stands_by_tile(stands, tile_count) if stands is not None else None
+    tile_crowns = tilework.crowns_by_tile(crowns, tile_count) if crowns is not None else None
+
+    def tile_inputs(index: int) -> tilework.TileInputs:
+        return tilework.TileInputs(
+            index=index,
+            slices={
+                name: tilework.tile_slice(layer, name, index) for name, layer in tile_layers.items()
+            },
+            biz_parts={index: biz_parts[index]} if biz_parts and index in biz_parts else {},
+            sign_parts={index: sign_parts[index]} if sign_parts and index in sign_parts else {},
+            stands=tile_stands[index] if tile_stands is not None else None,
+            crowns=tile_crowns[index] if tile_crowns is not None else None,
         )
-        name = f"sae_t{index:03d}"
-        lod_name = f"LODsae{index:03d}"
-        mesh = grid_mesh(heights, colours, row0, col0, 1, origin)
-        visual = None
-        if tex is not None:
-            visual = [
-                texturing.ground_mesh(tex, heights, SPACING, core_origin, row0, col0, STEPS, origin)
-            ]
-        road_parts = []
-        if road_meshes is not None:
-            road_parts = [
-                part[index] for part in (road_meshes.tiles, road_meshes.decks) if index in part
-            ]
-        if air_meshes is not None and index in air_meshes.tiles:
-            # Paved airfield: drawn and collided like a road surface (grey: ROAD).
-            road_parts.append(air_meshes.tiles[index])
-        air_part = air_meshes.tiles.get(index) if air_meshes is not None else None
-        for road_part in road_parts:
-            if visual is not None:
-                visual.append(
-                    texturing.road_mesh(
-                        tex,
-                        road_part,
-                        (origin[0], origin[1], origin[2] + datum),
-                        airfield=road_part is air_part,
-                    )
-                )
-            # Road surface (with skirts) and bridge decks join the tile's own model and
-            # collision: no extra objects.
-            fields = road_part.trimesh_fields((origin[0], origin[1], origin[2] + datum))
-            road = TriMesh(
-                positions=fields["positions"],
-                triangles=fields["triangles"],
-                colors=[
-                    (int(r * BRIGHTNESS), int(g * BRIGHTNESS), int(b * BRIGHTNESS), a)
-                    for r, g, b, a in fields["colors"]
-                ],
-            )
-            mesh = merge_meshes([mesh, road])
-        if visual is not None and lots is not None and index in lots.tiles:
-            visual.append(texturing.area_mesh(tex, lots.tiles[index], origin, "paved"))
-        if visual is not None and bed_meshes is not None:
-            # Drawn only: the graded ground under the bed is the collision.
-            for bed_tiles, bed_look in (
-                (bed_meshes.ballast, "ballast"),
-                (bed_meshes.track, "track"),
-            ):
-                if index in bed_tiles:
-                    visual.append(texturing.area_mesh(tex, bed_tiles[index], origin, bed_look))
-            for bed_tiles, bed_look in (
-                (bed_meshes.old_ballast, railbed.OLD_BALLAST_LOOK),
-                (bed_meshes.old_track, "track"),
-            ):
-                if index in bed_tiles:
-                    visual.append(
-                        texturing.area_mesh(
-                            tex, bed_tiles[index], origin, bed_look, own_colours=True
-                        )
-                    )
-        lod_mesh = grid_mesh(
-            lod_heights,
-            lod_full if tex is not None else colours,
-            row0,
-            col0,
-            opts.lod_stride,
-            origin,
-        )
-        if opts.skirts > 0:
-            lod_mesh = merge_meshes(
-                [
-                    lod_mesh,
-                    skirt_mesh(
-                        lod_heights,
-                        lod_full if tex is not None else colours,
-                        row0,
-                        col0,
-                        opts.lod_stride,
-                        origin,
-                        opts.skirts,
-                    ),
-                ]
-            )
-            if visual is not None:
-                visual.append(skirt_mesh(heights, None, row0, col0, 1, origin, opts.skirts, tex))
-        lod_ground_tris = lod_mesh.triangle_count
-        if lod_img is not None and road_meshes is not None and index in road_meshes.decks:
-            # Bridge decks stand in the stand-in too (they draw as road in its picture).
-            fields = road_meshes.decks[index].trimesh_fields(
-                (origin[0], origin[1], origin[2] + datum)
-            )
-            lod_mesh = merge_meshes(
-                [
-                    lod_mesh,
-                    TriMesh(
-                        positions=fields["positions"],
-                        triangles=fields["triangles"],
-                        colors=[(128, 128, 128, 255)] * len(fields["positions"]),
-                    ),
-                ]
-            )
-            lod_ground_tris = lod_mesh.triangle_count
-        if lod_img is not None and structures is not None and index in structures.tiles:
-            # Piers, parapets and girders as they are built, on the stand-in's plain
-            # wall point (docs/spikes/28).
-            bridge_lod = texturing.stand_in_structures(
-                structures,
-                structures.tiles[index],
-                (origin[0], origin[1], origin[2] + datum),
-                BRIGHTNESS,
-            )
-            if bridge_lod is not None:
-                lod_mesh = merge_meshes([lod_mesh, lodtex.stand_in_masses(bridge_lod, plain=True)])
-        # Trees of the tile: a forest model of their own (docs/spikes/27).
-        tile_trees = None
-        if stands is not None:
-            tile_trees = stand_kit.tile(stands, index, origin, 1 << 30)
-            stand_stats["trees"] += tile_trees.trees
-            stand_stats["boxes"] += len(tile_trees.boxes)
-            stand_stats["tiles"] += int(tile_trees.trees > 0)
-        crown_mesh = None
-        tile_points = crowns
-        if (
-            crowns is not None
-            and opts.lod_look
-            and tile_trees is not None
-            and tile_trees.mesh is not None
-        ):
-            # The forest stand-in's crowns at the trees' own places (docs/spikes/27),
-            # lumpy tree tops in the trees' own colour and light (docs/spikes/28).
-            tile_points = forest.tile_crowns(stands, stand_kit, index)
-            tile_colours = (
-                forest.tile_crown_colours(stands, index, crown_prelit)
-                if crown_prelit is not None and tile_points is not None
-                else None
-            )
-        else:
-            tile_colours = None
-        if tile_points is not None:
-            crown_mesh = groundcover.lod_canopy(
-                tile_points,
-                lod_heights,
-                SPACING,
-                opts.lod_stride,
-                index,
-                origin,
-                BRIGHTNESS,
-                shape="lumpy"
-                if tile_colours is not None
-                else ("round" if opts.round_crowns else "cone"),
-                colour=forest.CROWN_COLOUR if stands is not None else None,
-                crown_colors=tile_colours,
-            )
-            if crown_mesh is not None and (tile_trees is None or tile_trees.mesh is None):
-                # No forest model here (stock trees only): the crowns stay in the tile's
-                # own stand-in.
-                lod_mesh = merge_meshes([lod_mesh, crown_mesh])
-                crown_mesh = None
-        col_mesh = mesh
-        struct_mats = []
-        shift = (origin[0], origin[1], origin[2] + datum)
-        if structures is not None:
-            # Bridge and roadside structures: drawn and collided from separate meshes
-            # (double-sided guardrails draw both faces, collide with one).
-            if index in structures.tiles:
-                part = texturing.structure_mesh(
-                    tex, structures, structures.tiles[index], shift, BRIGHTNESS
-                )
-                if visual is not None:
-                    visual.append(part)
-                else:
-                    mesh = merge_meshes([mesh, part])
-            if index in structures.collision:
-                cpart = structures.collision[index]
-                col_mesh = merge_meshes([col_mesh, texturing.structure_collision(cpart, shift)])
-                struct_mats = [gsurfaces.sa_id(gsurfaces.Surface(int(v))) for v in cpart.surfaces]
-        street_mesh = None
-        street_col = gmodels.Collision.empty()
-        if scape is not None:
-            # Walks, steps, sidewalks and kerbs (docs/spikes/23-streetscape-ground.md):
-            # a model of their own with their collision (docs/spikes/27).
-            sst = scape.structures
-            if index in sst.tiles:
-                street_mesh = texturing.structure_mesh(
-                    tex, sst, sst.tiles[index], shift, BRIGHTNESS
-                )
-            if index in sst.collision:
-                cpart = sst.collision[index]
-                street_col = gmodels.Collision.from_trimesh(
-                    texturing.structure_collision(cpart, shift),
-                    [gsurfaces.sa_id(gsurfaces.Surface(int(v))) for v in cpart.surfaces],
-                )
-            if street_mesh is None and street_col.face_count:
-                # Collision with nothing drawn stays with the ground.
-                col_mesh = merge_meshes([col_mesh, street_col.to_trimesh()])
-                struct_mats = struct_mats + [int(v) for v in street_col.materials]
-                street_col = gmodels.Collision.empty()
-        if visual is not None:
-            mesh = merge_textured(visual)
-        col_materials = None
-        if surface_grid is not None:
-            col_materials = (
-                groundcover.col_materials(
-                    plant_budget if plant_budget is not None else surface_grid,
-                    row0,
-                    col0,
-                    STEPS,
-                    road_parts,
-                    road_meshes,
-                    index,
-                    slivers=plant_budget is not None,
-                )
-                + struct_mats
-            )
-        if building_meshes is not None:
-            # Buildings join the tile's ground model, collision and stand-in.
-            if index in building_meshes.tiles:
-                if building_meshes.textured:
-                    part = facades.building_part(
-                        building_meshes.tiles[index],
-                        shift,
-                        building_meshes,
-                        facade_plan.looks,
-                    )
-                    part = atlasglue.apply(part, atlas_plan)
-                else:
-                    part = building_part(building_meshes.tiles[index], shift)
-                if tex is not None:
-                    mesh = merge_textured([mesh, part])
-                else:
-                    mesh = merge_meshes([mesh, part])
-            if tex is not None and index in biz_parts:
-                # Business fronts: fascia boards and awnings (docs/spikes/26).
-                mesh = merge_textured(
-                    [
-                        mesh,
-                        atlasglue.apply(bizfronts.faces_mesh(biz_parts[index], shift), atlas_plan),
-                    ]
-                )
-            if tex is not None and index in sign_parts:
-                # Name signs: the tile's own atlas (a TXD whose parent is the map's).
-                mesh = merge_textured([mesh, bizfronts.faces_mesh(sign_parts[index], shift)])
-            if index in building_meshes.collision:
-                col_mesh = merge_meshes(
-                    [col_mesh, building_part(building_meshes.collision[index], shift)]
-                )
-            if index in building_meshes.lod:
-                lod_part = building_part(building_meshes.lod[index], shift)
-                if lod_img is not None:
-                    # Walls with a window per bay and storey (docs/spikes/28).
-                    lod_part = lodtex.stand_in_masses(lod_part)
-                lod_mesh = merge_meshes([lod_mesh, lod_part])
-        tile_txd = texturing.TXD_NAME if tex is not None else STOCK_TXD
-        if tex is not None and index in sign_parts:
-            tile_txd = f"saes{index}"
-        want_lod = not (opts.no_lod or (opts.lod_count and index not in lod_tiles))
-        x0, y0, x1, y1 = bounds.min_x, bounds.min_y, bounds.max_x, bounds.max_y
-        planned = [
-            gmodels.ModelPart(
-                name=name,
-                kind="ground",
-                tile=index,
-                origin=origin,
-                mesh=flat_ground(weld(mesh)),
-                collision=gmodels.Collision.from_trimesh(
-                    col_mesh, groundcover.pad_building(col_materials, col_mesh)
-                ),
-                lod=(lod_textured(lod_mesh, lod_ground_tris, index) if want_lod else None),
-                bounds=(x0, y0, x1, y1),
-                txd=tile_txd,
-                lod_txd=lodtex.TXD_NAME if lod_img is not None else STOCK_TXD,
-            )
-        ]
-        if street_mesh is not None:
-            planned.append(
-                gmodels.ModelPart(
-                    name=f"sae_s{index:03d}",
-                    kind="street",
-                    tile=index,
-                    origin=origin,
-                    mesh=weld(street_mesh),
-                    collision=street_col,
-                    lod=None,
-                    bounds=(x0, y0, x1, y1),
-                    txd=texturing.TXD_NAME if tex is not None else STOCK_TXD,
-                )
-            )
-        if tile_trees is not None and tile_trees.mesh is not None:
-            planned.append(
-                gmodels.ModelPart(
-                    name=f"sae_f{index:03d}",
-                    kind="forest",
-                    tile=index,
-                    origin=origin,
-                    mesh=weld(tile_trees.mesh),
-                    collision=gmodels.Collision(
-                        np.zeros((0, 3)),
-                        np.zeros((0, 3), dtype=np.int64),
-                        np.zeros(0, dtype=np.int64),
-                        tuple(tile_trees.boxes),
-                    ),
-                    lod=(
-                        weld(
-                            lodtex.textured_crowns(crown_mesh)
-                            if lod_img is not None
-                            else crown_mesh
-                        )
-                        if (crown_mesh is not None and want_lod)
-                        else None
-                    ),
-                    bounds=(x0, y0, x1, y1),
-                    txd=texturing.TXD_NAME,
-                    lod_txd=lodtex.TXD_NAME if lod_img is not None else STOCK_TXD,
-                )
-            )
-        for whole in planned:
-            for part in gmodels.split_to_limit(whole):
-                model_notes.extend(part.notes)
-                tile_records.append(write_part(part))
+
+    tile_totals = tilework.TileTotals(
+        col_models=col.models,
+        records=tile_records,
+        notes=model_notes,
+        largest=largest,
+        night=night_stats,
+        stand=stand_stats,
+        flat=flat_stats,
+    )
+    tilework.run_tiles(
+        tile_ctx,
+        tile_inputs,
+        tile_count,
+        within=progress.within,
+        features_at=lambda x, y: tilework.features_near(built, x, y),
+        fold=tile_totals.fold,
+        workers=tilework.worker_count(tile_count),
+        check_every=TILE_CHECK_EVERY,
+        scratch=out.parent,
+    )
+    zero_area_faces = tile_totals.zero_area_faces
+    tile_stands = tile_crowns = None  # the slices are not kept with the world
     progress.stage("ring")
     ring_note = "no ring"
     ring_insts: list[IplInst] = []

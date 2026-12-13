@@ -163,6 +163,21 @@ def refit_collision_tiles[T](tiles: Mapping[int, T]) -> tuple[dict[int, T], int]
     return out, moved
 
 
+def outside_point(
+    positions: Sequence[Sequence[float]] | F64, limit: float = 255.99
+) -> tuple[float, float, float] | None:
+    """The collision vertex farthest outside the COL3 range around the model origin
+    (the first such when several are as far), or None when all are inside."""
+    p = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+    if p.size == 0:
+        return None
+    bad = np.flatnonzero((np.abs(p) > limit).any(axis=1))
+    if bad.size == 0:
+        return None
+    k = int(bad[np.argmax(np.abs(p[bad]).max(axis=1))])
+    return (float(p[k, 0]), float(p[k, 1]), float(p[k, 2]))
+
+
 def check_part(
     positions: Sequence[Sequence[float]] | F64,
     origin: Sequence[float],
@@ -172,13 +187,11 @@ def check_part(
 ) -> None:
     """Raise ValueError naming the model, the world point and the features there when a
     collision vertex lies outside the COL3 range around the model origin."""
-    p = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
-    if p.size == 0:
+    point = outside_point(positions, limit)
+    if point is None:
         return
-    bad = np.flatnonzero((np.abs(p) > limit).any(axis=1))
-    if bad.size == 0:
-        return
-    k = int(bad[np.argmax(np.abs(p[bad]).max(axis=1))])
+    p = np.asarray([point], dtype=np.float64)
+    k = 0
     wx, wy = float(p[k, 0] + origin[0]), float(p[k, 1] + origin[1])
     feats = sorted(set(features_at(wx, wy))) if features_at is not None else []
     raise ValueError(

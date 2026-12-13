@@ -47,6 +47,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from saearth.fetch.water import RawWater
+from saearth.generate import _terrain_native
 from saearth.generate._roadgrade import (
     SHOULDER_M,
     EdgeProfile,
@@ -1804,6 +1805,20 @@ def _cell_min_terrain(
 def _cell_min_rows(
     h: F64, spec: GridSpec, lat: Lattice, r0: int, c0: int, rows: int, cols: int
 ) -> F64:
+    """Lowest terrain-mesh height over each cell of the block (see ``_cell_min_terrain``),
+    by the compiled module when it is installed (``_terrain_native``), the same numbers."""
+    module = _terrain_native.native()
+    if module is not None:
+        got = _terrain_native.cell_min_rows(module, h, spec, lat, r0, c0, rows, cols)
+        if got is not None:
+            return got
+    return _cell_min_rows_py(h, spec, lat, r0, c0, rows, cols)
+
+
+def _cell_min_rows_py(
+    h: F64, spec: GridSpec, lat: Lattice, r0: int, c0: int, rows: int, cols: int
+) -> F64:
+    """``_cell_min_rows`` in numpy: the reference."""
     xs = lat.lo + (c0 + np.arange(cols + 1)) * lat.m
     ys = lat.lo + (r0 + np.arange(rows + 1)) * lat.m
     gx, gy = np.meshgrid(xs, ys)
@@ -1993,7 +2008,20 @@ def _greedy(
     todo: B, free: B, reject_small: bool, min_cells: float, min_side: int
 ) -> list[tuple[int, int, int, int]]:
     """Seed at the first cell to cover, grow in four side orders, keep the one covering
-    most; small candidates are skipped when ``reject_small`` (their fringe is filled)."""
+    most; small candidates are skipped when ``reject_small`` (their fringe is filled).
+    By the compiled module when it is installed (``_terrain_native``), the same boxes."""
+    module = _terrain_native.native()
+    if module is not None:
+        got = _terrain_native.greedy(module, todo, free, reject_small, min_cells, min_side)
+        if got is not None:
+            return got
+    return _greedy_py(todo, free, reject_small, min_cells, min_side)
+
+
+def _greedy_py(
+    todo: B, free: B, reject_small: bool, min_cells: float, min_side: int
+) -> list[tuple[int, int, int, int]]:
+    """``_greedy`` in numpy: the reference."""
     cols = todo.shape[1]
     out: list[tuple[int, int, int, int]] = []
     while todo.any():

@@ -747,11 +747,18 @@ def place_buildings(places, roofed):
     if not len(roofed):
         return building_of
     cents = np.array([b.centroid for b in roofed])
+    # An outline's lowest and highest y: a point at or above the top, or below the
+    # bottom, crosses none of its edges, so point_in_ring is False there (the test
+    # itself decides everything in between).
+    y_lo = np.array([float(b.outer[:, 1].min()) for b in roofed])
+    y_hi = np.array([float(b.outer[:, 1].max()) for b in roofed])
     for p in places:
         r = p.record
         near = np.nonzero(np.hypot(cents[:, 0] - p.x, cents[:, 1] - p.y) < 150.0)[0]
         hit = None
         for i in near:
+            if not y_lo[i] <= p.y < y_hi[i]:
+                continue
             if point_in_ring(p.x, p.y, roofed[i].outer):
                 hit = roofed[i].id
                 break

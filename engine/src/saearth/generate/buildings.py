@@ -62,6 +62,7 @@ from saearth.generate._buildgeom import (
     simplify_rings,
     triangulate,
 )
+from saearth.generate._buildgeom import triangulate as _triangulate
 from saearth.generate._doorpoint import door_point
 from saearth.generate._facademesh import (
     PARTY_GAP_M,
@@ -1960,6 +1961,17 @@ def _building_piece(b: Building, ctx: _Context, moves: bool) -> _Piece:
     of a pure function."""
     beat()
     piece = _Piece(moves)
+    memo: dict[tuple[tuple[str, tuple[int, ...], bytes], ...], tuple[F64, I64] | None] = {}
+
+    def triangulate(outer: F64, holes: Sequence[F64] = ()) -> tuple[F64, I64] | None:
+        # The building's rings are triangulated several times over (the textured
+        # checks, the roof, collision, the stand-in): once per set of rings, by their
+        # exact values. Callers never write to the arrays it returns.
+        key = tuple((r.dtype.str, r.shape, r.tobytes()) for r in (outer, *holes))
+        if key not in memo:
+            memo[key] = _triangulate(outer, holes)
+        return memo[key]
+
     h, spec, lo, tile_m, per_side = ctx.h, ctx.spec, ctx.lo, ctx.tile_m, ctx.per_side
     textured, styles, looks, replaced = ctx.textured, ctx.styles, ctx.looks, ctx.replaced
     skirts, lanes = ctx.skirts, ctx.lanes
@@ -2124,6 +2136,7 @@ def _building_piece(b: Building, ctx: _Context, moves: bool) -> _Piece:
                 ground_at=ground_at,
                 canopy_out=piece.canopy_runs,
                 unit_door_out=piece.unit_doors,
+                tri_fn=triangulate,
             )
             piece.looks.append((tile, one))
     piece.colour = (wall_rgb, roof_rgb)
@@ -2405,7 +2418,7 @@ class Overlaps:
 _BUCKET_M = 50.0
 
 
-def _drawn_rings(b: Building) -> tuple[F64, ...]:
+def _drawn_rings_of(b: Building) -> tuple[F64, ...]:
     """The footprint as drawn: the oriented rectangle for pitched houses, else the
     mapped rings."""
     if b.roof in ("gabled", "hipped"):
@@ -2449,6 +2462,14 @@ def find_overlaps(
     body (the body's own 2 m lattice outline, not the game's water rectangles, which
     spill under the banks on purpose). Pitched houses are tested on the rectangle they
     are drawn on. Nothing is changed; see ``needs_a_look``."""
+    drawn_of: dict[str, tuple[F64, ...]] = {}
+
+    def _drawn_rings(b: Building) -> tuple[F64, ...]:
+        # Once per building for both tests below.
+        if b.id not in drawn_of:
+            drawn_of[b.id] = _drawn_rings_of(b)
+        return drawn_of[b.id]
+
     roads: list[RoadOverlap] = []
     if graph is not None:
         seg_a: list[F64] = []

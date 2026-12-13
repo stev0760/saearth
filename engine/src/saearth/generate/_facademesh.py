@@ -318,7 +318,10 @@ class Painter:
         """A planar convex polygon (counter-clockwise seen from its front)."""
         if pts.shape[0] < 3:
             return
-        normal = cross3(pts[1] - pts[0], pts[2] - pts[0])
+        self._face(pts, uv, key, cross3(pts[1] - pts[0], pts[2] - pts[0]), scale)
+
+    def _face(self, pts: F64, uv: F64, key: str, normal: F64, scale: float) -> None:
+        """``face`` with its first-corner normal already worked out."""
         if self.shade.norm(normal) < 1e-9:
             # Degenerate first corner: use the polygon's Newell normal.
             normal = np.zeros(3)
@@ -357,7 +360,16 @@ class Painter:
             return
         pts = np.array([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]])
         u0, u1, v0, v1 = uv
-        self.face(pts, np.array([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]), key, scale=scale)
+        if pts.dtype != np.float64:
+            self.face(pts, np.array([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]), key, scale=scale)
+            return
+        # ``cross3(pts[1] - pts[0], pts[2] - pts[0])`` from the same float64 values: the
+        # same products and differences in the same order.
+        x0, y0, z0_, x1, y1, z1_ = (float(v) for v in (*pts[0], *pts[2]))
+        ax, ay, az = float(pts[1, 0]) - x0, float(pts[1, 1]) - y0, float(pts[1, 2]) - z0_
+        bx, by, bz = x1 - x0, y1 - y0, z1_ - z0_
+        normal = np.array([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
+        self._face(pts, np.array([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]), key, normal, scale)
 
     def panes(
         self,
@@ -1122,6 +1134,7 @@ def facade_building(
     ground_at: Callable[[F64], F64] | None = None,
     canopy_out: list[CanopyRun] | None = None,
     unit_door_out: list[UnitDoor] | None = None,
+    tri_fn: Callable[..., tuple[F64, I64] | None] = triangulate,
 ) -> list[tuple[F64, I64]]:
     """Add one building (see the module docstring); returns extra collision boxes.
 
@@ -1143,7 +1156,8 @@ def facade_building(
 
     ``canopy_out`` receives every canopy drawn along a wall (``CanopyRun``) and
     ``unit_door_out`` every door bay of a shopping centre's front walls
-    (``UnitDoor``), in ring and bay order."""
+    (``UnitDoor``), in ring and bay order. ``tri_fn``: ``triangulate`` or one that
+    gives the same answers (the caller's memo of it)."""
     fac = style.facade
     plain = band_key(fac, "plain")
     upper = band_key(fac, "upper")
@@ -1160,7 +1174,7 @@ def facade_building(
         canopy = "x/canopy"
         p.what = "canopy"
         bottom = floor + b.min_height_m
-        tri = triangulate(drawn[0], drawn[1:])
+        tri = tri_fn(drawn[0], drawn[1:])
         if tri is not None:
             pts, t = tri
             for z, down in ((eave_z, False), (bottom, True)):
@@ -1509,9 +1523,9 @@ def facade_building(
             sq = _rect(pos, axis, CHIMNEY_M / 2, CHIMNEY_M / 2)
             p.box(sq, eave_z, top_z + CHIMNEY_ABOVE_M, "x/chimney", "x/chimney")
     else:
-        tri = triangulate(drawn[0], drawn[1:])
+        tri = tri_fn(drawn[0], drawn[1:])
         if tri is None and len(drawn) > 1:
-            tri = triangulate(drawn[0])
+            tri = tri_fn(drawn[0])
         if tri is not None:
             pts2, t = tri
             spec = looks[roof_key]

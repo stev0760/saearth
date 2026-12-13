@@ -48,11 +48,13 @@ from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 STORE_DIR = "stages"
-FORMAT = 1
+FORMAT = 2
+"""2: paths in the stored state are kept relative to the output folder or a root, so a
+moved or copied library keeps its stored work and never writes outside itself."""
 WORLD = "world"
 """The cut point before the shops stage."""
 WORLD_CUT_STAGE = "shops"
@@ -274,6 +276,7 @@ class StageStore:
         self.roots = {tag: Path(p).resolve() for tag, p in roots.items()}
         self.keyed = {Path(p).resolve() for p in keyed}
         """Files whose content the static key covers (not compared as files)."""
+        self._out: Path | None = None
 
     def path(self, name: str) -> Path:
         return self.dir / name
@@ -325,7 +328,7 @@ class StageStore:
         tmp.mkdir()
         try:
             with (tmp / "state.pickle").open("wb") as handle:
-                pickle.dump(dict(state), handle, protocol=pickle.HIGHEST_PROTOCOL)
+                _StatePickler(handle, self._places(out)).dump(dict(state))
             _copy_tree(out, tmp / "out")
             side = {"log": log_entries, "reads": dict(reads), "extra": dict(extra)}
             (tmp / "side.json").write_text(
@@ -346,6 +349,7 @@ class StageStore:
             final.rename(old)
         tmp.rename(final)
         shutil.rmtree(old, ignore_errors=True)
+        self._out = out
 
     def load(self, name: str, out: Path) -> Restored:
         """Copy the stored output folder to ``out`` (which must not exist) and load the
@@ -353,14 +357,25 @@ class StageStore:
         folder = self.path(name)
         side = json.loads((folder / "side.json").read_text(encoding="utf-8"))
         with (folder / "state.pickle").open("rb") as handle:
-            state = pickle.load(handle)
+            state = _StateUnpickler(handle, self._places(out)).load()
         _copy_tree(folder / "out", out)
         return Restored(state, list(side["log"]), dict(side["reads"]), dict(side["extra"]))
 
-    def load_state(self, name: str) -> dict[str, Any]:
+    def load_state(self, name: str, out: Path | None = None) -> dict[str, Any]:
+        """The stored state, its paths bound to ``out`` (by default the output folder of
+        the last ``save``) and to this store's roots."""
+        where = out if out is not None else self._out
+        if where is None:
+            raise ValueError("load_state needs the output folder the state is used with")
         with (self.path(name) / "state.pickle").open("rb") as handle:
-            state: dict[str, Any] = pickle.load(handle)
+            state: dict[str, Any] = _StateUnpickler(handle, self._places(where)).load()
         return state
+
+    def _places(self, out: Path) -> list[tuple[str, str]]:
+        """Where a stored path may lie, by tag: the build's output folder first (it is
+        inside the library), then the roots, each as an absolute folder name."""
+        places = [(_OUT_TAG, out), *self.roots.items()]
+        return [(tag, os.path.abspath(p)) for tag, p in places]  # noqa: PTH100
 
     # The files read, by root: [tag, relative path, size, mtime_ns, sha256].
 
@@ -424,6 +439,45 @@ class StageStore:
 
 
 _THREADS = max(1, min(8, os.cpu_count() or 1))
+_OUT_TAG = "out"
+
+
+class _StatePickler(pickle.Pickler):
+    """Pickles the state with every absolute path that lies in the output folder or a
+    root kept as (tag, relative path): the stored state never holds where the library
+    was when it was stored."""
+
+    def __init__(self, handle: Any, places: list[tuple[str, str]]) -> None:
+        super().__init__(handle, protocol=pickle.HIGHEST_PROTOCOL)
+        self.places = [(tag, os.path.normcase(base).rstrip("\\/")) for tag, base in places]
+
+    def persistent_id(self, obj: Any) -> Any:
+        if not isinstance(obj, PurePath) or not obj.is_absolute():
+            return None
+        text = os.path.abspath(obj)  # noqa: PTH100 (normalises, does not follow links)
+        folded = os.path.normcase(text)
+        for tag, base in self.places:
+            if folded == base or folded.startswith(base + os.sep):
+                # The relative part in the path's own spelling (normcase may fold it).
+                rel = PurePath(text[len(base) :].lstrip("\\/")).as_posix()
+                return ("saearth-path", tag, "" if rel == "." else rel)
+        return None
+
+
+class _StateUnpickler(pickle.Unpickler):
+    """Binds the relative paths of ``_StatePickler`` to the folders of this build."""
+
+    def __init__(self, handle: Any, places: list[tuple[str, str]]) -> None:
+        super().__init__(handle)
+        self.places = dict(places)
+
+    def persistent_load(self, pid: Any) -> Any:
+        if not (isinstance(pid, tuple) and len(pid) == 3 and pid[0] == "saearth-path"):
+            raise pickle.UnpicklingError(f"unknown stored reference {pid!r}")
+        base = self.places.get(pid[1])
+        if base is None:
+            raise pickle.UnpicklingError(f"stored path under an unknown folder {pid[1]!r}")
+        return Path(base) / pid[2] if pid[2] else Path(base)
 
 
 def _copy_tree(src: Path, dst: Path) -> None:

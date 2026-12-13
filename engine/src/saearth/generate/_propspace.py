@@ -132,9 +132,9 @@ class SegmentIndex:
             cell = self._cell(key)
             if cell is None:
                 continue
-            idx, cols = cell
+            idx, columns = cell
             sel = np.array(members, dtype=np.int64)
-            ax, ay, _bx, _by, half, dx, dy, dd = (c[None, :] for c in cols)
+            ax, ay, _bx, _by, half, dx, dy, dd = (c[None, :] for c in columns)
             qx, qy = x[sel][:, None], y[sel][:, None]
             t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
             px, py = ax + t * dx, ay + t * dy

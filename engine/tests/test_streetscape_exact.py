@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 
 from saearth.generate import _stairs as st
@@ -10,7 +12,7 @@ from saearth.generate._propspace import SegmentIndex
 from saearth.generate.streetscape import _CentreHash, _near_any
 
 
-def _envelope_on_arrays(s, z, grade):  # type: ignore[no-untyped-def]
+def _envelope_on_arrays(s: Any, z: Any, grade: float) -> Any:
     """``upper_envelope`` as it was: NumPy scalars, one element at a time."""
     out = np.asarray(z, dtype=np.float64).copy()
     ds = np.diff(s)
@@ -56,7 +58,7 @@ def test_nearest_many_is_nearest_for_each_point() -> None:
     assert idx.clearance(x, y).tobytes() == want.tobytes()
 
 
-def _nearest_as_it_was(index, x, y):  # type: ignore[no-untyped-def]
+def _nearest_as_it_was(index: Any, x: float, y: float) -> Any:
     import math
 
     from saearth.generate._propspace import Nearest
@@ -85,7 +87,7 @@ def _nearest_as_it_was(index, x, y):  # type: ignore[no-untyped-def]
     )
 
 
-def _clearance_as_it_was(index, x, y):  # type: ignore[no-untyped-def]
+def _clearance_as_it_was(index: Any, x: Any, y: Any) -> Any:
     out = np.full(x.shape, index.reach)
     idx = index._candidates(float(x[0]), float(y[0]))
     if idx.size == 0:
@@ -100,7 +102,7 @@ def _clearance_as_it_was(index, x, y):  # type: ignore[no-untyped-def]
     return np.minimum(dist.min(axis=1), index.reach)
 
 
-def _blocked_one_at_a_time(index, x, y, margin):  # type: ignore[no-untyped-def]
+def _blocked_one_at_a_time(index: Any, x: Any, y: Any, margin: float) -> Any:
     """``BuildingIndex.blocked`` as it was: points grouped one by one, boxes measured
     on every call."""
     import math

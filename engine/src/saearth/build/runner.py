@@ -11,9 +11,10 @@ Library map layout after a build::
     <map>/build/build-log.jsonl   what each stage did
     <map>/build/findings.json, saearth-places.txt, data/script/main.scm
                                   copies the findings tools and the world map read
-    <map>/build/stages/           stored stage results: the world of the last build,
-                                  so a change to the script alone rebuilds in seconds
-                                  (``saearth.build.stages``)
+    <map>/build/stages/           stored stage results of the last build at three cuts
+                                  (the ground and roads; with the buildings and streets;
+                                  the whole world), so an edit rebuilds only from the
+                                  first stage that reads it (``saearth.build.stages``)
 """
 
 from __future__ import annotations
@@ -367,14 +368,18 @@ def plan(
     install: Path | None,
     installed_save_id: str | None = None,
 ) -> dict[str, Any]:
-    """How much the next build redoes, before it starts: "scripts" (the world of the
+    """How much the next build redoes, before it starts, with the reasons in plain
+    words (``why``), what changed since the last build in words (``changed``) and
+    whether saved games carry over (``saves``). ``mode``: "scripts" (the world of the
     last build is stored and nothing it was built from has changed: only the shops,
-    safe houses, pickups, script, places and findings are made again) or "full", with
-    the reasons in plain words (``why``), what changed since the last build in words
-    (``changed``), and whether saved games carry over (``saves``). Reads the map, the
-    stored work and, to compare them, the files the stored world was built from.
-    ``installed_save_id``: the save build id of the map as installed in the game copy
-    (``[saves] build=``), when it is installed."""
+    safe houses, pickups, script, places and findings are made again), "placements"
+    (the ground, roads, buildings and streets are kept: the props and everything after
+    are made again), "buildings" (the ground and roads are kept: the buildings and
+    everything after are made again) or "full"; ``redo_from``: the first stage made
+    again (a ``progress.STAGES`` id). Reads the map, the stored work and, to compare
+    them, the files the stored work was built from. ``installed_save_id``: the save
+    build id of the map as installed in the game copy (``[saves] build=``), when it is
+    installed."""
     changed = rebuildplan.changed_inputs(entry)
     last_id = rebuildplan.save_id(out_dir(entry))
     differs = installed_save_id is not None and installed_save_id != last_id
@@ -384,6 +389,7 @@ def plan(
             "mode": "full",
             "why": ["The game folder is not chosen yet."],
             "changed": words,
+            "redo_from": "elevation",
             "saves": rebuildplan.save_outlook("full", changed, True, differs),
         }
     from saearth.build.pipeline import BuildInputs
@@ -392,40 +398,40 @@ def plan(
     edits = EditLog(entry.edits_path).effective()
     inputs = BuildInputs(entry.recipe, library.root, install, entry, edits)
     world_opts, world_inputs = gstages.world_view(opts, inputs)
-    verdict = stage_store(library, entry, install).check(
-        gstages.WORLD, gstages.world_key(world_opts, world_inputs)
-    )
-    builder_changed = any("map builder" in w or "stored work" in w for w in verdict.why)
-    if verdict.usable:
-        if changed == []:
-            why = [
-                "Nothing has changed since the last build: only the shops, safe houses, "
-                "pickups, the game script, the teleport places and the findings are made "
-                "again, from the stored ground, roads and buildings, and they come out "
-                "the same."
-            ]
-        else:
-            why = [
-                "The ground, roads and buildings of the last build are stored and nothing "
-                "they were made from has changed"
-                + (f" (what changed: {', '.join(words)})" if words else "")
-                + ": only the shops, safe houses, pickups, the game script, the teleport "
-                "places and the findings are made again."
-            ]
+    keys = gstages.cut_keys(gstages.cut_views(world_opts, world_inputs))
+    store = stage_store(library, entry, install)
+    verdicts = {}
+    usable = None
+    for cut in reversed(gstages.CUTS):
+        verdicts[cut] = store.check(cut, keys[cut])
+        if verdicts[cut].usable:
+            usable = cut
+            break
+    if usable is not None:
+        mode = rebuildplan.CUT_MODE[usable]
+        builder_changed = False
         return {
-            "mode": "scripts",
-            "why": why,
+            "mode": mode,
+            "why": [rebuildplan.resume_words(mode, words)],
             "changed": words,
-            "stored_bytes": verdict.stored_bytes,
-            "saves": rebuildplan.save_outlook("scripts", changed, False, differs),
+            "redo_from": gstages.CUT_STAGE[usable],
+            "stored_bytes": verdicts[usable].stored_bytes,
+            "saves": rebuildplan.save_outlook(mode, changed, builder_changed, differs),
         }
-    why = rebuildplan.plain_why(verdict.why)
+    # Why not even the ground and roads can be kept: the earliest cut's reasons, unless
+    # it was never stored and a later one says more.
+    first = verdicts[gstages.CUTS[0]].why
+    if first == ["nothing stored yet"]:
+        first = next((v.why for v in verdicts.values() if v.why != ["nothing stored yet"]), first)
+    builder_changed = any("map builder" in w or "stored work" in w for w in first)
+    why = rebuildplan.plain_why(first)
     if words:
         why.append("Changed since the last build: " + ", ".join(words) + ".")
     return {
         "mode": "full",
         "why": why,
         "changed": words,
+        "redo_from": "elevation",
         "saves": rebuildplan.save_outlook("full", changed, builder_changed, differs),
     }
 
@@ -444,9 +450,9 @@ def build(
     renames it at the end, so a stopped or failed build never leaves a folder that
     looks finished; the previous build stays until the new one is complete.
 
-    The world of the build is stored (``plan``, ``saearth.build.stages``) and the next
-    build takes it from there when nothing it was built from has changed; a build
-    stopped after the world was stored keeps it. ``full``: build everything again.
+    The work of the build is stored at three cuts (``plan``, ``saearth.build.stages``)
+    and the next build carries on after the latest one whose inputs have not changed; a
+    build stopped after a cut was stored keeps it. ``full``: build everything again.
     ``opts`` given (a spike's own options): nothing is stored or taken from the store."""
     key = str(entry.path.resolve())
     with _RUNNING_LOCK:
@@ -532,6 +538,13 @@ def _build(
         building_preset=result.building_preset,
         country=result.country,
     )
+    rebuilt = (
+        rebuildplan.CUT_MODE.get(result.resumed_from, "full")
+        if getattr(result, "resumed_from", None)
+        else "scripts"
+        if result.resumed
+        else "full"
+    )
     before = rebuildplan.save_id(final)
     saves_carry_over = before is not None and before == rebuildplan.save_id(partial)
     # Swap in the new folder: the old one is moved aside first and removed last.
@@ -556,7 +569,8 @@ def _build(
         "output_sha256": manifest["output_sha256"],
         "places": len([p for p in result.places if p and not p.startswith("#")]),
         "timings": {k: round(v, 1) for k, v in progress.timings.items()},
-        "rebuilt": "scripts" if result.resumed else "full",
+        "rebuilt": rebuilt,
+        "rebuilt_note": rebuildplan.rebuilt_words(rebuilt),
         "saves_carry_over": saves_carry_over,
     }
 

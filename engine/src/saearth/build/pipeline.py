@@ -192,8 +192,9 @@ class BuildResult:
     """The country and region of the map's centre (``fetch.country``), empty when its
     data was fetched before the country was a source (the manifest records it)."""
     resumed: bool = False
-    """The world came from the map's stored stage results; only the stages from the
-    shops on ran."""
+    """Stored stage results were used: only the stages after ``resumed_from`` ran."""
+    resumed_from: str | None = None
+    """The stored cut the build carried on from (``stages.CUTS``), or None."""
 
 
 def run(
@@ -223,6 +224,18 @@ def run(
         )
 
 
+AUDIT_ENV = "SAEARTH_REUSE_AUDIT"
+"""Set to 1 for the reuse audit (developers): a build that carries on from stored work
+also runs the stages it skipped, from nothing, through a store of its own into a
+folder beside its output, and fails when the state at the cut or any output file
+differs (``_audit_reuse``). It takes the time of a full build more."""
+
+
+class ReuseAuditError(RuntimeError):
+    """The reuse audit found stored work that differs from a fresh run: a key misses an
+    input."""
+
+
 def _run(
     opts: BuildOptions,
     inputs: BuildInputs,
@@ -233,7 +246,11 @@ def _run(
     source: str,
     stages: gstages.StageStore | None = None,
     reads: dict[str, list[str]] | None = None,
+    capture: dict[str, Any] | None = None,
 ) -> BuildResult:
+    """``capture`` (the reuse audit's fresh run): gets each cut's state digests."""
+    import os
+
     opts = opts.normalised()
     for line in opts.notes():
         log.note(line)
@@ -243,46 +260,105 @@ def _run(
 
     script_settings = ScriptSettings.from_recipe(inputs.recipe.settings)
     start_money = script_settings.start_money if opts.start_money is None else opts.start_money
+    # The fuel stations of a map are kept per process by map id: a build in a
+    # long-running engine must read the map's picks of now, not of its last build.
+    fuelglue.clear_cache()
     # The world (every stage before the shops) sees only what it uses, so a change to
-    # the script's inputs never makes stored world work wrong.
+    # the script's inputs never makes stored world work wrong; each earlier cut sees
+    # less again (``stages.cut_views``).
     world_opts, world_inputs = gstages.world_view(opts, inputs)
-    key = gstages.world_key(world_opts, world_inputs) if stages is not None else None
+    views = gstages.cut_views(world_opts, world_inputs)
+    keys = gstages.cut_keys(views) if stages is not None else {}
+    cuts = gstages.CUTS
+    start = 0
     restored = None
-    if stages is not None and stages.check(gstages.WORLD, key).usable:
-        restored = stages.load(gstages.WORLD, out)
-    head_layers = None
+    if stages is not None:
+        for i in reversed(range(len(cuts))):
+            if stages.check(cuts[i], keys[cuts[i]]).usable:
+                restored = stages.load(cuts[i], out)
+                start = i + 1
+                break
+    mark = len(log.entries)
+    state: dict[str, Any] = {}
+    inherit: list[list[Any]] = []
+    audit_from = None
     if restored is not None:
+        assert stages is not None
         state = restored.state
         log.entries.extend(restored.log_entries)
         if reads is not None:
             for source_id, digests in restored.reads.items():
                 reads.setdefault(source_id, []).extend(digests)
         services.restore_state(restored.extra)
-    else:
-        mark = len(log.entries)
+        inherit = stages.rows(cuts[start - 1])
+        if os.environ.get(AUDIT_ENV, "").strip() not in ("", "0"):
+            from saearth.build import statedigest
+
+            audit_from = (
+                cuts[start - 1],
+                statedigest.digests(state, stages.places(out))[0],
+                dict(restored.extra),
+            )
+    head_layers: dict[str, Any] | None = {} if stages is None else None
+    opened_all: set[str] = set()
+    saving = stages is not None
+    for i in range(start, len(cuts)):
+        cut = cuts[i]
+        segment = _SEGMENTS[cut]
+        cut_opts, cut_inputs = views[cut]
         with gstages.watching_opens() as opened:
-            head = _world(world_opts, world_inputs, out, log=log, progress=progress, source=source)
-        state = {name: head[name] for name in _STATE if name in head}
-        if stages is None:
-            head_layers = head
-        else:
-            del head
+            produced = segment(
+                cut_opts,
+                cut_inputs,
+                out,
+                log=log,
+                progress=progress,
+                source=source,
+                **{k: v for k, v in state.items() if k in _SEGMENT_TAKES[cut]},
+            )
+        opened_all |= opened
+        if head_layers is not None:
+            head_layers.update(produced)
+        # The names the later stages read: a name a stage set wins over the one it was
+        # handed, as in one function.
+        merged = {**state, **produced}
+        del produced
+        state = {name: merged[name] for name in _CUT_STATE[cut] if name in merged}
+        del merged
+        if saving:
+            assert stages is not None
+            allowed = gstages.DIRECT_READS[cut]
+            direct = stages.keyed_opened(opened_all) if allowed is not None else set()
+            if direct - (allowed or set()):
+                _log.warning(
+                    "the %s cut of this build is not stored: its stages read %s themselves",
+                    cut,
+                    sorted(direct),
+                )
+                continue
             try:
                 stages.save(
-                    gstages.WORLD,
-                    key,
+                    cut,
+                    keys[cut],
                     state=state,
                     out=out,
-                    opened=opened,
+                    opened=opened_all,
+                    inherit=inherit,
                     log_entries=log.entries[mark:],
                     reads={k: sorted(set(v)) for k, v in (reads or {}).items()},
                     extra=services.state_extra(),
                 )
-                # The later stages run on the stored state, as a build that takes the
-                # world from the store does: both give the same bytes.
-                state = stages.load_state(gstages.WORLD)
+                # The later stages run on the stored state, as a build that takes it
+                # from the store does: both give the same bytes.
+                state = stages.load_state(cut)
             except Exception:
-                _log.warning("the world of this build could not be stored", exc_info=True)
+                _log.warning("the %s cut of this build could not be stored", cut, exc_info=True)
+                saving = False
+        if capture is not None:
+            from saearth.build import statedigest
+
+            where = stages.places(out) if stages is not None else [("out", str(out))]
+            capture[cut] = (statedigest.digests(state, where), services.state_extra())
     result = _finish(
         opts,
         inputs,
@@ -296,10 +372,101 @@ def _run(
         **state,
     )
     result.resumed = restored is not None
+    result.resumed_from = cuts[start - 1] if restored is not None else None
+    if audit_from is not None:
+        assert stages is not None
+        _audit_reuse(
+            opts,
+            inputs,
+            out,
+            log=log,
+            progress=progress,
+            source=source,
+            stages=stages,
+            audit_from=audit_from,
+        )
     return result
 
 
-def _world(
+def _audit_reuse(
+    opts: BuildOptions,
+    inputs: BuildInputs,
+    out: Path,
+    *,
+    log: BuildLog,
+    progress: Progress,
+    source: str,
+    stages: gstages.StageStore,
+    audit_from: tuple[str, dict[str, str], dict[str, Any]],
+) -> None:
+    """The reuse audit (``AUDIT_ENV``): the build in ``out`` carried on from the stored
+    cut ``audit_from[0]``, whose state had the digests ``audit_from[1]``. Runs every
+    stage again from nothing, through a store of its own, into a folder beside ``out``,
+    and raises ``ReuseAuditError`` when the state at that cut, the module state kept
+    with it, the files it was made from (a file read now that the stored cut does not
+    watch) or any output file differs."""
+    import shutil
+
+    from saearth.build import compare, statedigest
+    from saearth.build.log import logging_to
+    from saearth.build.manifest import output_files
+
+    cut, stored_digests, stored_extra = audit_from
+    fresh_out = out.with_name(out.name + ".audit")
+    fresh_dir = out.with_name(out.name + ".audit-store")
+    for folder in (fresh_out, fresh_dir):
+        shutil.rmtree(folder, ignore_errors=True)
+    fresh_dir.mkdir(parents=True)
+    store = gstages.StageStore(fresh_dir, stages.roots, stages.keyed)
+    capture: dict[str, Any] = {}
+    scratch = BuildLog()
+    try:
+        with logging_to(scratch), cached.recording():
+            _run(
+                opts,
+                inputs,
+                fresh_out,
+                log=scratch,
+                progress=Progress(None, progress._check),
+                source=source,
+                stages=store,
+                capture=capture,
+            )
+        (fresh_digests, shared), fresh_extra = capture[cut]
+        names = statedigest.differing(stored_digests, fresh_digests)
+        stored_rows = {(r[0], r[1]) for r in stages.rows(cut)}
+        unwatched = sorted(
+            f"{r[0]}/{r[1]}" for r in store.rows(cut) if (r[0], r[1]) not in stored_rows
+        )
+        files = compare.compare_files(output_files(out), output_files(fresh_out), limit=20)
+    finally:
+        shutil.rmtree(fresh_out, ignore_errors=True)
+        shutil.rmtree(fresh_dir, ignore_errors=True)
+    problems = []
+    if names:
+        problems.append(f"state at the {cut} cut differs in {names}")
+    if fresh_extra != stored_extra:
+        problems.append(f"the services module state kept at the {cut} cut differs")
+    if unwatched:
+        problems.append(f"files read before the {cut} cut that it does not watch: {unwatched}")
+    if not files["equal"]:
+        problems.append(
+            f"output differs: {files['differ_count']} files differ "
+            f"({[d['path'] for d in files['differ']]}), {files['only_in_a_count']} only in "
+            f"the build ({files['only_in_a']}), {files['only_in_b_count']} only in the fresh "
+            f"run ({files['only_in_b']})"
+        )
+    if problems:
+        raise ReuseAuditError("reuse audit: " + "; ".join(problems))
+    log.note(
+        f"reuse audit: carried on from the {cut} cut; a fresh run of every stage gave the "
+        f"same state at the cut ({len(fresh_digests)} names) and the same "
+        f"{files['a']['files']} output files"
+        + (f"; arrays that are views of each other at the cut: {shared}" if shared else "")
+    )
+
+
+def _terrain(
     opts: BuildOptions,
     inputs: BuildInputs,
     out: Path,
@@ -308,9 +475,9 @@ def _world(
     progress: Progress,
     source: str,
 ) -> dict[str, Any]:
-    """Every stage before the shops: the ground, roads, water, buildings, streets,
-    props, the terrain tiles and models and their placement files. Returns its locals;
-    ``_finish`` takes the ones it uses (``_STATE``)."""
+    """The stages up to the road surface: the ground, roads, water, flood banks and
+    the road surface. Returns its locals; the later stages take the ones they use
+    (``_TERRAIN_STATE``). Writes nothing into ``out``."""
     opts = opts.normalised()
     install = str(inputs.install)
     library = str(inputs.library)
@@ -689,6 +856,45 @@ def _world(
         final = graded.heights if graded is not None else real
         air_meshes = gair.airfield_meshes(air_grade, final)
         air_note = mapextras.airfield_note(air_grade, air_meshes)
+    return locals()
+
+
+def _streets(  # type: ignore[no-untyped-def]
+    opts: BuildOptions,
+    inputs: BuildInputs,
+    out: Path,
+    *,
+    log: BuildLog,
+    progress: Progress,
+    source: str,
+    preset_name=None,
+    air_keep=None,
+    core_origin=None,
+    extent=None,
+    farm_layout=None,
+    frame=None,
+    graded=None,
+    pier_plan=None,
+    rail_build=None,
+    real=None,
+    ride=None,
+    road_graph=None,
+    road_meshes=None,
+    struct_input=None,
+    struct_kwargs=None,
+    structures=None,
+    water=None,
+    water_bodies=None,
+) -> dict[str, Any]:
+    """The buildings and the streetscape (with the fuel and map-edge plans), on the
+    state of ``_terrain``. Returns its locals; the later stages take the ones they use
+    (``_STREETS_STATE``). Writes nothing into ``out``."""
+    del source
+    opts = opts.normalised().model_copy(update={"building_preset": preset_name})
+    install = str(inputs.install)
+    library = str(inputs.library)
+    recipe = inputs.recipe
+    map_entry, map_edits = inputs.map_entry, inputs.edits
     progress.stage("buildings")
     building_meshes = None
     street_prepared = None
@@ -1447,6 +1653,82 @@ def _world(
             core_origin,
             forest_fence=not forest.thicket_planned(opts),
         )
+    return locals()
+
+
+def _placements(  # type: ignore[no-untyped-def]
+    opts: BuildOptions,
+    inputs: BuildInputs,
+    out: Path,
+    *,
+    log: BuildLog,
+    progress: Progress,
+    source: str,
+    preset_name=None,
+    air_keep=None,
+    air_meshes=None,
+    air_surface=None,
+    atlas_plan=None,
+    bank_grade=None,
+    biome=None,
+    biz_parts=None,
+    biz_plan=None,
+    biz_textures=None,
+    building_meshes=None,
+    building_set=None,
+    built=None,
+    core_origin=None,
+    custom_plan=None,
+    edge_keep=None,
+    edge_plan=None,
+    extent=None,
+    facade_plan=None,
+    farm_features=None,
+    farm_layer=None,
+    farm_layout=None,
+    forecourts=None,
+    frame=None,
+    fuel_planned=None,
+    garage_pre=None,
+    graded=None,
+    locale_markings=None,
+    pier_plan=None,
+    rail_build=None,
+    real=None,
+    ride=None,
+    road_graph=None,
+    road_meshes=None,
+    roofed=None,
+    scape=None,
+    sea_rings=None,
+    sign_note=None,
+    sign_parts=None,
+    sign_plan=None,
+    sign_txds=None,
+    sites=None,
+    spray_cat=None,
+    spray_placed=None,
+    spray_rule=None,
+    spray_set=None,
+    standin_cat=None,
+    standin_floors=None,
+    standin_plan=None,
+    streaming_settings=None,
+    structures=None,
+    typing=None,
+    water=None,
+    water_bodies=None,
+    water_carve=None,
+) -> dict[str, Any]:
+    """Every stage from the props to the traffic paths, on the state of ``_streets``:
+    props, zones, kit, ground, forest, the terrain tiles and models and their placement
+    files. Returns its locals; ``_finish`` takes the ones it uses (``_STATE``)."""
+    del source
+    opts = opts.normalised().model_copy(update={"building_preset": preset_name})
+    install = str(inputs.install)
+    library = str(inputs.library)
+    recipe = inputs.recipe
+    map_entry, map_edits = inputs.map_entry, inputs.edits
     progress.stage("props")
 
     def forecourt_keep():
@@ -3614,6 +3896,29 @@ _STATE = tuple(
     )
 )
 """The world's locals the stages from the shops on use: what a stored world keeps."""
+
+
+def _takes(function: Any) -> frozenset[str]:
+    return frozenset(inspect.signature(function).parameters) - _NOT_STATE
+
+
+_NOT_STATE = frozenset(
+    {"opts", "inputs", "out", "log", "progress", "source", "script_settings", "start_money"}
+    | {"head_layers"}
+)
+_SEGMENTS = {gstages.TERRAIN: _terrain, gstages.STREETS: _streets, gstages.WORLD: _placements}
+"""The stages before each cut, from the cut before it."""
+_SEGMENT_TAKES = {cut: _takes(f) for cut, f in _SEGMENTS.items()}
+_CUT_STATE = {
+    gstages.WORLD: frozenset(_STATE),
+    gstages.STREETS: _SEGMENT_TAKES[gstages.WORLD] | frozenset(_STATE),
+    gstages.TERRAIN: _SEGMENT_TAKES[gstages.STREETS]
+    | _SEGMENT_TAKES[gstages.WORLD]
+    | frozenset(_STATE),
+}
+"""The names each cut keeps: those any later stage reads. The rest of the build's
+inputs (the options, the game folder and library as text, the recipe, the map and its
+edits) are taken from the build's own inputs after each cut, never from a stored one."""
 
 
 REPORT_FILES = (

@@ -139,7 +139,7 @@ def test_the_store_keeps_and_gives_back_the_world(tmp_path: Path) -> None:
     data.write_bytes(b"other heights")
     verdict = store.check(stages.WORLD, key)
     assert not verdict.usable
-    assert verdict.why == ["Changed since the world was built: the downloaded map data."]
+    assert verdict.why == ["Changed since the stored work was made: the downloaded map data."]
     store.clear()
     assert not store.check(stages.WORLD, key).usable
 
@@ -152,7 +152,7 @@ def test_the_later_stages_take_every_world_name_they_use() -> None:
     source = Path(pipeline.__file__).read_text(encoding="utf-8")
     table = symtable.symtable(source, pipeline.__file__, "exec")
     for child in table.get_children():
-        if child.get_name() not in ("_run", "_world", "_finish"):
+        if child.get_name() not in ("_run", "_terrain", "_streets", "_placements", "_finish"):
             continue
         missing = [
             s.get_name()

@@ -179,11 +179,65 @@ def wall_segments(
 
 
 def _wall_tops(field_: WaterField, walls: F64) -> F64:
-    """Highest wall top per lattice cell (-inf where none)."""
+    """Highest wall top per lattice cell (-inf where none).
+
+    Every wall is sampled every half cell along its line and a third of a cell either
+    side; the samples of all walls are made at once (``_wall_samples``) with the same
+    numbers a wall at a time gives (``_wall_tops_each``), and a maximum does not depend
+    on order."""
     rows, cols = field_.level.shape
     tops = np.full((rows, cols), -np.inf)
     if walls.shape[0] == 0 or rows == 0:
         return tops
+    if not (isinstance(walls, np.ndarray) and walls.dtype == np.float64 and walls.ndim == 2):
+        return _wall_tops_each(field_, walls)
+    m = field_.m
+    count = walls.shape[0]
+    ns = np.empty(count, dtype=np.int64)
+    nxs = np.empty(count, dtype=np.float64)
+    nys = np.empty(count, dtype=np.float64)
+    # Per wall, as the one-at-a-time loop: Python's hypot and ceil on the same values.
+    for i, (x0, y0, x1, y1, _top) in enumerate(walls):
+        length = math.hypot(x1 - x0, y1 - y0)
+        ns[i] = max(math.ceil(length / (m / 2)), 1)
+        nx, ny = ((y1 - y0) / length, -(x1 - x0) / length) if length > 1e-9 else (0.0, 0.0)
+        nxs[i] = nx
+        nys[i] = ny
+    x0s, y0s, x1s, y1s, top_s = (walls[:, k] for k in range(5))
+    counts = ns + 1
+    a = 0
+    while a < count:
+        # About a million samples a pass.
+        b = a + max(int(np.searchsorted(np.cumsum(counts[a:]), 1 << 20, side="right")), 1)
+        w, k = _wall_samples(counts[a:b])
+        w += a
+        n = ns[w]
+        # ``np.linspace(0, 1, n + 1)``: k * (1 / n), the last exactly 1.
+        t = k * (1.0 / n)
+        t[k == n] = 1.0
+        x0, y0 = x0s[w], y0s[w]
+        dx, dy = x1s[w] - x0, y1s[w] - y0
+        for off in (-0.3 * m, 0.0, 0.3 * m):
+            c = np.floor((x0 + dx * t + nxs[w] * off - field_.x0) / m).astype(np.int64)
+            r = np.floor((y0 + dy * t + nys[w] * off - field_.y0) / m).astype(np.int64)
+            ok = (c >= 0) & (c < cols) & (r >= 0) & (r < rows)
+            if ok.any():
+                np.maximum.at(tops, (r[ok], c[ok]), top_s[w][ok])
+        a = b
+    return tops
+
+
+def _wall_samples(counts: NDArray[np.int64]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """(wall, k) for k = 0 .. counts[wall] - 1 of every wall, in order."""
+    w = np.repeat(np.arange(counts.size, dtype=np.int64), counts)
+    first = np.cumsum(counts) - counts
+    return w, np.arange(w.size, dtype=np.int64) - first[w]
+
+
+def _wall_tops_each(field_: WaterField, walls: F64) -> F64:
+    """``_wall_tops`` a wall at a time (the reference rule)."""
+    rows, cols = field_.level.shape
+    tops = np.full((rows, cols), -np.inf)
     m = field_.m
     for x0, y0, x1, y1, top in walls:
         length = math.hypot(x1 - x0, y1 - y0)
@@ -418,9 +472,11 @@ def trap_report(
         # The map's edge is no bank: no way out past it, no trapped shore along it (the
         # edge guards and the plugin's rule look after the water there).
         half, band = edge
-        ar, ac = np.indices((rows, cols))
-        ex, ey = field_.centres(ar.ravel(), ac.ravel())
-        at_edge = (np.maximum(np.abs(ex), np.abs(ey)) > half - band).reshape(rows, cols)
+        # A cell is at the edge when its column's or its row's centre is (the larger of
+        # |x| and |y| is over the line exactly when either is): one test per column and
+        # per row, the same centres as cell by cell.
+        ex, ey = field_.centres(np.arange(rows), np.arange(cols))  # (per column, per row)
+        at_edge = (np.abs(ey) > half - band)[:, None] | (np.abs(ex) > half - band)[None, :]
         exits &= ~at_edge
     # Multi-source breadth-first distance from the exits through the water (swum or
     # waded).
@@ -439,25 +495,21 @@ def trap_report(
         shore_cell = np.where(at_edge, 0, shore_cell)
     trapped = shore & ~(dist <= reach_m)
     bodies, n_bodies = _label(swim)
-    no_exit = 0
-    for b in range(n_bodies):
-        if not np.isfinite(dist[bodies == b]).any():
-            no_exit += 1
+    # Bodies with a finite distance somewhere (one pass over the cells, not one per body).
+    reached = np.zeros(n_bodies, dtype=bool)
+    reached[bodies[(bodies >= 0) & np.isfinite(dist)]] = True
+    no_exit = int(n_bodies - int(reached.sum()))
     groups_lab, n_groups = _label(trapped, diagonal=True)
     groups: list[TrapGroup] = []
-    for k in range(n_groups):
-        sel = groups_lab == k
-        cells = np.nonzero(sel)
-        dvals = np.where(sel, np.nan_to_num(dist, nan=-1.0, posinf=1e12), -1.0)
-        flat = int(np.argmax(dvals))
-        rr, cc = divmod(flat, cols)
+    for first, cells, shore_sum, deepest in _group_rows(groups_lab, n_groups, dist, shore_cell):
+        rr, cc = divmod(deepest, cols)
         gx, gy = field_.centres(np.array([rr]), np.array([cc]))
         dmax = float(dist[rr, cc])
         groups.append(
             TrapGroup(
-                body=int(bodies[cells[0][0], cells[1][0]]),
-                cells=int(sel.sum()),
-                shore_m=float(shore_cell[sel].sum() * m),
+                body=int(bodies.ravel()[first]),
+                cells=cells,
+                shore_m=float(shore_sum * m),
                 x=float(gx[0]),
                 y=float(gy[0]),
                 distance_m=dmax,
@@ -478,6 +530,32 @@ def trap_report(
         exits=exits,
         swim=swim,
     )
+
+
+def _group_rows(
+    lab: NDArray[np.int64], n: int, dist: F64, shore_cell: NDArray[np.int64]
+) -> list[tuple[int, int, np.int64, int]]:
+    """Per label 0 .. n - 1 of ``lab`` (-1: none): (its first cell in row-major order as a
+    flat index, its cell count, the sum of ``shore_cell`` over it, the flat index of its
+    cell of greatest distance, the first such in row-major order, NaN as -1 and inf as
+    1e12). One sort of the labelled cells, not a pass over the lattice per label."""
+    if n == 0:
+        return []
+    flat = np.flatnonzero(lab.ravel() >= 0)
+    labs = lab.ravel()[flat]
+    vals = np.nan_to_num(dist, nan=-1.0, posinf=1e12).ravel()[flat]
+    cells = np.bincount(labs, minlength=n)
+    shore = np.zeros(n, dtype=np.int64)
+    np.add.at(shore, labs, shore_cell.ravel()[flat].astype(np.int64))
+    uniq, at = np.unique(labs, return_index=True)
+    first = np.full(n, -1, dtype=np.int64)
+    first[uniq] = flat[at]
+    # Greatest value first, then the lowest flat index: ``argmax``'s first maximum.
+    order = np.lexsort((flat, -vals, labs))
+    heads = np.flatnonzero(np.r_[True, labs[order][1:] != labs[order][:-1]])
+    far = np.full(n, -1, dtype=np.int64)
+    far[labs[order][heads]] = flat[order][heads]
+    return [(int(first[k]), int(cells[k]), shore[k], int(far[k])) for k in range(n)]
 
 
 # --------------------------------------------------------------------------------------
@@ -700,6 +778,9 @@ def protected_nodes(
         r1 = min(math.ceil((hi[1] - origin[1]) / spacing), rows - 1)
         if c1 < c0 or r1 < r0:
             continue
+        if np.isfinite(p).all():
+            _protect_by_segment(out, p, reach, spacing, origin, (r0, r1, c0, c1))
+            continue
         rr, cc = np.mgrid[r0 : r1 + 1, c0 : c1 + 1]
         nx = origin[0] + cc.ravel() * spacing
         ny = origin[1] + rr.ravel() * spacing
@@ -715,3 +796,43 @@ def protected_nodes(
             best = np.minimum(best, np.hypot(nx - a[0] - t * d[0], ny - a[1] - t * d[1]))
         out[rr.ravel()[best <= reach], cc.ravel()[best <= reach]] = True
     return out
+
+
+def _protect_by_segment(
+    out: B,
+    p: F64,
+    reach: float,
+    spacing: float,
+    origin: tuple[float, float],
+    window: tuple[int, int, int, int],
+) -> None:
+    """Mark the nodes of ``window`` (r0, r1, c0, c1) within ``reach`` of the polyline
+    ``p`` (finite), segment by segment over the nodes near each segment only.
+
+    The same nodes as the nearest distance over every segment and every node of the
+    window: a node is marked when some segment is within ``reach`` of it, and a node
+    further than ``reach + margin`` from a segment's box (``margin`` far above the
+    rounding of the measured distance) cannot be within ``reach`` of that segment. Each
+    distance is the very expression of the full window's, on the same node
+    coordinates."""
+    r0, r1, c0, c1 = window
+    grow = reach + 1e-6 * (1.0 + float(np.abs(p).max()) + abs(reach))
+    for a, b in itertools.pairwise(p):
+        d = b - a
+        L2 = float(d @ d)
+        sc0 = max(math.floor((min(a[0], b[0]) - grow - origin[0]) / spacing) - 1, c0)
+        sc1 = min(math.ceil((max(a[0], b[0]) + grow - origin[0]) / spacing) + 1, c1)
+        sr0 = max(math.floor((min(a[1], b[1]) - grow - origin[1]) / spacing) - 1, r0)
+        sr1 = min(math.ceil((max(a[1], b[1]) + grow - origin[1]) / spacing) + 1, r1)
+        if sc1 < sc0 or sr1 < sr0:
+            continue
+        rr, cc = np.mgrid[sr0 : sr1 + 1, sc0 : sc1 + 1]
+        nx = origin[0] + cc.ravel() * spacing
+        ny = origin[1] + rr.ravel() * spacing
+        t = (
+            np.zeros_like(nx)
+            if L2 < 1e-12
+            else np.clip(((nx - a[0]) * d[0] + (ny - a[1]) * d[1]) / L2, 0, 1)
+        )
+        near = np.hypot(nx - a[0] - t * d[0], ny - a[1] - t * d[1]) <= reach
+        out[rr.ravel()[near], cc.ravel()[near]] = True

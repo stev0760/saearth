@@ -20,7 +20,13 @@ from saearth.generate import surfaces as gsurfaces
 from saearth.generate.building_preset import default_presets_dir
 from saearth.generate.forest_style import parse_forest_style
 from saearth.generate.roads import terrain_height
-from saearth.generate.stands import StandKit, plan_stands, stand_crowns, thin_unmapped
+from saearth.generate.stands import (
+    StandKit,
+    plan_stands,
+    plan_stands_by_area,
+    stand_crowns,
+    thin_unmapped,
+)
 from saearth.model import coords
 from saearth.writers.mesh import MeshArrays, join_arrays
 
@@ -160,12 +166,18 @@ def plan(  # type: ignore[no-untyped-def]
         rock=rock,
         datum=datum,
     )
-    stands = plan_stands(areas + extra, style, **kwargs)
+    stands, area_from = plan_stands_by_area(areas + extra, style, **kwargs)
     thin_note = ""
     if extra and len(stands):
         # The land cover's woods kept cheap (docs/spikes/59): which trees are the mapped
         # woods' (a point both hold goes to the mapped area, so they are the same trees).
-        mapped_only = plan_stands(areas, style, **kwargs)
+        if _mapped_first(areas, extra):
+            # The mapped areas come first in ID order, so they take the same candidates
+            # as in a run of their own, and every later test is a test of the point
+            # alone: their trees here are the trees such a run plants.
+            mapped_only = stands.select(np.flatnonzero(area_from < len(areas)))
+        else:
+            mapped_only = plan_stands(areas, style, **kwargs)
         known = set(
             zip(mapped_only.x.round(4).tolist(), mapped_only.y.round(4).tolist(), strict=True)
         )
@@ -209,6 +221,14 @@ def plan(  # type: ignore[no-untyped-def]
         f"{time.time() - t0:.1f} s"
     )
     return stands, kit, note
+
+
+def _mapped_first(areas, extra):  # type: ignore[no-untyped-def]
+    """Whether every one of ``areas`` comes before every one of ``extra`` when
+    ``areas + extra`` is sorted by ID (a stable sort: equal IDs keep that order)."""
+    if not areas or not extra:
+        return True
+    return max(a.id for a in areas) <= min(e.id for e in extra)
 
 
 LAND_COVER_TILE_MIN = 150

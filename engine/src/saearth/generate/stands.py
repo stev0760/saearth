@@ -140,10 +140,96 @@ def _noise(key: str, x: F64, y: F64, cell: float) -> F64:
 
 
 def _occupied_clear(x: F64, y: F64, occupied: F64, radius: float) -> NDArray[np.bool_]:
-    """True where no occupied point lies within ``radius``."""
+    """True where no occupied point lies within ``radius``.
+
+    The rule: a point is blocked by an occupied point in its own or a neighbouring cell
+    of a ``max(radius, 1)`` grid with squared distance under ``radius ** 2``. The
+    occupied points are sorted by cell, so each point looks up only the nine cells round
+    it (``_occupied_clear_sorted``); the result is the same as testing every pair
+    (``_occupied_clear_cells``, kept for input the sorted lookup does not take)."""
     ok = np.ones(x.shape, dtype=bool)
     if occupied.size == 0 or radius <= 0:
         return ok
+    fast = _occupied_clear_sorted(x, y, occupied, radius)
+    if fast is not None:
+        return fast
+    return _occupied_clear_cells(x, y, occupied, radius)
+
+
+def _ranges(
+    starts: NDArray[np.int64], counts: NDArray[np.int64]
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """(owner, position): owner ``i`` once for each of ``starts[i] .. starts[i] +
+    counts[i] - 1``, in order."""
+    counts = np.asarray(counts, dtype=np.int64)
+    owner = np.repeat(np.arange(counts.size, dtype=np.int64), counts)
+    first = np.cumsum(counts) - counts
+    pos = np.asarray(starts, dtype=np.int64)[owner] + (
+        np.arange(owner.size, dtype=np.int64) - first[owner]
+    )
+    return owner, pos
+
+
+def _occupied_clear_sorted(
+    x: F64, y: F64, occupied: F64, radius: float
+) -> NDArray[np.bool_] | None:
+    """``_occupied_clear`` by a sorted cell index (None: input it does not take, such as
+    non-finite, huge or non-float64 coordinates or points not in one dimension)."""
+    if not (
+        isinstance(x, np.ndarray)
+        and isinstance(y, np.ndarray)
+        and isinstance(occupied, np.ndarray)
+        and x.dtype == np.float64
+        and y.dtype == np.float64
+        and occupied.dtype == np.float64
+        and x.ndim == 1
+        and x.shape == y.shape
+        and occupied.ndim == 2
+        and occupied.shape[1] == 2
+    ):
+        return None
+    cell = max(radius, 1.0)
+    ox = np.ascontiguousarray(occupied[:, 0])
+    oy = np.ascontiguousarray(occupied[:, 1])
+    scaled = (x / cell, y / cell, ox / cell, oy / cell)
+    if not all(np.isfinite(a).all() and bool((np.abs(a) < 2.0**52).all()) for a in scaled):
+        return None
+    # The same cells as the pairwise rule: floor of the same quotients.
+    cx, cy, kx, ky = (np.floor(a).astype(np.int64) for a in scaled)
+    ok = np.ones(x.shape, dtype=bool)
+    if x.size == 0:
+        return ok
+    y0 = int(min(ky.min(), cy.min())) - 1
+    span = int(max(ky.max(), cy.max())) - y0 + 2
+    # Cell key in (column, row) order; rows lie in 1 .. span - 2, so the three cells of
+    # a column next to a point are one run of keys.
+    key = kx * span + (ky - y0)
+    order = np.argsort(key, kind="stable")
+    skey = key[order]
+    r2 = radius * radius
+    chunk = 1 << 18
+    for a in range(0, x.size, chunk):
+        b = min(x.size, a + chunk)
+        ccx, ccy = cx[a:b], cy[a:b]
+        for dx in (-1, 0, 1):
+            base = (ccx + dx) * span
+            lo = np.searchsorted(skey, base + (ccy - 1 - y0), side="left")
+            hi = np.searchsorted(skey, base + (ccy + 1 - y0), side="right")
+            cnt = hi - lo
+            if not cnt.any():
+                continue
+            owner, pos = _ranges(lo, cnt)
+            pi = owner + a
+            oi = order[pos]
+            # The pairwise rule's own expression, per pair.
+            d2 = (x[pi] - ox[oi]) ** 2 + (y[pi] - oy[oi]) ** 2
+            ok[pi[d2 < r2]] = False
+    return ok
+
+
+def _occupied_clear_cells(x: F64, y: F64, occupied: F64, radius: float) -> NDArray[np.bool_]:
+    """``_occupied_clear`` cell by cell over every point (the reference rule)."""
+    ok = np.ones(x.shape, dtype=bool)
     cell = max(radius, 1.0)
     keys: dict[tuple[int, int], list[int]] = {}
     for n, (ox, oy) in enumerate(occupied):
@@ -193,7 +279,35 @@ def plan_stands(
     rock: Callable[[F64, F64], NDArray[np.bool_]] | None = None,
     datum: float = 0.0,
 ) -> Stands:
-    """The stand trees of the mapped areas (see the module docstring).
+    """The stand trees of the mapped areas (see the module docstring and
+    ``plan_stands_by_area``)."""
+    return plan_stands_by_area(
+        areas,
+        style,
+        extent=extent,
+        ground=ground,
+        free=free,
+        road_distance=road_distance,
+        occupied=occupied,
+        rock=rock,
+        datum=datum,
+    )[0]
+
+
+def plan_stands_by_area(
+    areas: Sequence[PropArea],
+    style: ForestStyle,
+    *,
+    extent: tuple[float, float],
+    ground: GroundFn,
+    free: FreeFn,
+    road_distance: Callable[[F64, F64], F64] | None = None,
+    occupied: F64 | None = None,
+    rock: Callable[[F64, F64], NDArray[np.bool_]] | None = None,
+    datum: float = 0.0,
+) -> tuple[Stands, NDArray[np.int64]]:
+    """The stand trees of the mapped areas (see the module docstring), and for each tree
+    the index in ``areas`` of the area that holds it.
 
     ``free(x, y)``: True where a trunk may stand (roads, walks, buildings, water and
     keep-out lines with the preset's clearances, as the caller's spatial indexes have
@@ -221,7 +335,7 @@ def plan_stands(
             empty,
             kinds,
             ("no forest kinds in the preset",),
-        )
+        ), none
     rule = style.stand
     step = rule.spacing_m
     lo, hi = extent
@@ -236,7 +350,10 @@ def plan_stands(
     mixes: list[tuple[tuple[int, float], ...]] = []
     mix_index: dict[str, int] = {}
     seen: set[tuple[int, int]] = set()
-    for area in sorted(areas, key=lambda a: a.id):
+    from_all: list[NDArray[np.int64]] = []
+    # The areas in ID order (a stable sort, as of the areas themselves).
+    for area_no in sorted(range(len(areas)), key=lambda i: areas[i].id):
+        area = areas[area_no]
         area_rule = style.areas.get(area.kind)
         if area_rule is None or area_rule.density <= 0:
             continue
@@ -286,9 +403,10 @@ def plan_stands(
         mix_all.append(np.full(px.size, mix_index[mix_name], dtype=np.int64))
         leaf_all.append(np.full(px.size, _LEAF_CODE.get(leaf if mix_name == leaf else None, 0)))
         scale_all.append(np.full(px.size, area_rule.scale))
+        from_all.append(np.full(px.size, area_no, dtype=np.int64))
     notes: list[str] = []
     if not xs_all:
-        return plan_stands([], ForestStyle(), extent=extent, ground=ground, free=free)
+        return plan_stands_by_area([], ForestStyle(), extent=extent, ground=ground, free=free)
     x = np.concatenate(xs_all)
     y = np.concatenate(ys_all)
     r = np.concatenate(rows_all)
@@ -297,6 +415,7 @@ def plan_stands(
     mix = np.concatenate(mix_all)
     leaf_code = np.concatenate(leaf_all)
     area_scale = np.concatenate(scale_all)
+    area_from = np.concatenate(from_all)
     candidates = x.size
     # Slope and rock.
     e = SLOPE_PROBE_M
@@ -321,6 +440,7 @@ def plan_stands(
     else:
         near_props = 0
     x, y, r, c, mix, area_scale = x[idx], y[idx], r[idx], c[idx], mix[idx], area_scale[idx]
+    area_from = area_from[idx]
     leaf_code = leaf_code[idx]
     n = x.size
     # Kind by weight from the area's mix.
@@ -401,7 +521,7 @@ def plan_stands(
         kinds=kinds,
         notes=tuple(notes),
     )
-    return out.select(order)
+    return out.select(order), area_from[order]
 
 
 @dataclass(frozen=True, eq=False)

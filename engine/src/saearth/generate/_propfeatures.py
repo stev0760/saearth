@@ -9,6 +9,7 @@ never instructions (rule 10).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -340,8 +341,166 @@ def points_inside(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
     return inside
 
 
+def points_inside_sorted(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
+    """``points_inside`` for rings of many edges: the points sorted by y, so each edge
+    finds the points of its rows by a binary search instead of a pass over all of them,
+    and every (point, edge) pair it counts gets the very crossing expression of
+    ``points_inside``; the parity of the count is the result (an XOR of the same toggles).
+    Falls back to ``points_inside`` for input it does not take (non-float64 or
+    non-finite values, points not one-dimensional)."""
+    if not (
+        isinstance(x, np.ndarray)
+        and isinstance(y, np.ndarray)
+        and x.dtype == np.float64
+        and y.dtype == np.float64
+        and x.ndim == 1
+        and x.shape == y.shape
+        and all(isinstance(r, np.ndarray) and r.dtype == np.float64 and r.ndim == 2 for r in rings)
+    ):
+        return points_inside(rings, x, y)
+    usable = [r for r in rings if len(r)]
+    if x.size == 0 or not usable:
+        return points_inside(rings, x, y)
+    px = np.concatenate([r[:, 0] for r in usable])
+    py = np.concatenate([r[:, 1] for r in usable])
+    qx = np.concatenate([np.roll(r[:, 0], -1) for r in usable])
+    qy = np.concatenate([np.roll(r[:, 1], -1) for r in usable])
+    if not all(np.isfinite(v).all() for v in (x, y, px, py)):
+        return points_inside(rings, x, y)
+    use = py != qy
+    px, py, qx, qy = px[use], py[use], qx[use], qy[use]
+    lo, hi = np.minimum(py, qy), np.maximum(py, qy)
+    order = np.argsort(y, kind="stable")
+    ys = y[order]
+    # The points with lo <= y < hi, as positions in the sorted order.
+    first = np.searchsorted(ys, lo, side="left")
+    count = np.searchsorted(ys, hi, side="left") - first
+    hits = np.zeros(x.size, dtype=np.int64)
+    ends = np.cumsum(count)
+    a = 0
+    while a < count.size:
+        # About four million pairs a pass.
+        done = int(ends[a - 1]) if a else 0
+        b = max(int(np.searchsorted(ends, done + (1 << 22), side="right")), a + 1)
+        n = count[a:b]
+        edge = np.repeat(np.arange(a, b, dtype=np.int64), n)
+        if edge.size:
+            pos = first[edge] + (np.arange(edge.size) - (np.cumsum(n) - n)[edge - a])
+            p = order[pos]
+            xc = px[edge] + (y[p] - py[edge]) * (qx[edge] - px[edge]) / (qy[edge] - py[edge])
+            hits += np.bincount(p[x[p] < xc], minlength=x.size)
+        a = b
+    out: NDArray[np.bool_] = (hits & 1).astype(bool)
+    return out
+
+
 def distance_to_rings(rings: Sequence[F64], x: F64, y: F64) -> F64:
-    """Distance from each point to the nearest ring edge."""
+    """Distance from each point to the nearest ring edge.
+
+    Many points against many edges go by tiles of nearby points
+    (``_distance_by_tiles``), which measure only the edges that can be nearest; the
+    distances are the same, bit for bit, as measuring every edge
+    (``_distance_every_edge``)."""
+    edges = sum(len(r) for r in rings)
+    if edges * np.size(x) >= _TILE_WORK:
+        got = _distance_by_tiles(rings, x, y)
+        if got is not None:
+            return got
+    return _distance_every_edge(rings, x, y)
+
+
+_TILE_WORK = 200_000
+"""Points times edges from which the tiled distance pays (below it the plain loop is as
+quick)."""
+_TILE_POINTS = 64
+"""About this many points to a tile."""
+
+
+def _distance_by_tiles(rings: Sequence[F64], x: F64, y: F64) -> F64 | None:
+    """``distance_to_rings`` by tiles of points (None: input it does not take, such as
+    non-float64 or non-finite coordinates).
+
+    Exact: for a tile (the box of its points) every edge has an upper bound on any of
+    the tile's distances to it (its farther end's farthest box corner) and a lower bound
+    (its box's distance to the tile's box). An edge whose lower bound exceeds the least
+    upper bound by more than ``margin`` is further from every point of the tile than
+    some other edge, by far more than the rounding of the measured distances (about
+    1e-16 of the coordinates), so it is never the nearest and is not measured. The rest
+    are measured with the very expressions of ``_distance_every_edge`` and the least
+    taken; a minimum does not depend on order."""
+    if not (isinstance(x, np.ndarray) and isinstance(y, np.ndarray)):
+        return None
+    if x.dtype != np.float64 or y.dtype != np.float64 or x.shape != y.shape:
+        return None
+    if not all(isinstance(r, np.ndarray) and r.dtype == np.float64 and r.ndim == 2 for r in rings):
+        return None
+    usable = [r for r in rings if len(r)]
+    if not usable:
+        return None
+    ax = np.concatenate([r[:, 0] for r in usable])
+    ay = np.concatenate([r[:, 1] for r in usable])
+    bx = np.concatenate([np.roll(r[:, 0], -1) for r in usable])
+    by = np.concatenate([np.roll(r[:, 1], -1) for r in usable])
+    xf, yf = x.reshape(-1), y.reshape(-1)
+    n = xf.size
+    if n == 0:
+        return None
+    allv = np.concatenate([xf, yf, ax, ay])
+    if not np.isfinite(allv).all():
+        return None
+    margin = 1e-6 * (1.0 + float(np.abs(allv).max()))
+    ex0, ex1 = np.minimum(ax, bx), np.maximum(ax, bx)
+    ey0, ey1 = np.minimum(ay, by), np.maximum(ay, by)
+    # Per-edge terms as the plain loop computes them (one edge at a time, same values).
+    dx, dy = bx - ax, by - ay
+    dd = dx * dx + dy * dy
+    flat = dd <= 0
+    x0, y0 = float(xf.min()), float(yf.min())
+    w = max(float(xf.max()) - x0, 1e-9)
+    h = max(float(yf.max()) - y0, 1e-9)
+    side = max(math.sqrt(w * h * _TILE_POINTS / n), 1e-3)
+    ntx = int(w // side) + 1
+    tx = np.minimum(((xf - x0) / side).astype(np.int64), ntx - 1)
+    ty = ((yf - y0) / side).astype(np.int64)
+    order = np.argsort(ty * ntx + tx, kind="stable")
+    skey = (ty * ntx + tx)[order]
+    cut = np.flatnonzero(np.diff(skey)) + 1
+    best = np.empty(n)
+    for s, e in zip(
+        np.concatenate([[0], cut]).tolist(), np.concatenate([cut, [n]]).tolist(), strict=True
+    ):
+        idx = order[s:e]
+        px, py = xf[idx], yf[idx]
+        bx0, bx1 = float(px.min()), float(px.max())
+        by0, by1 = float(py.min()), float(py.max())
+        far_a = np.hypot(
+            np.maximum(np.abs(bx0 - ax), np.abs(bx1 - ax)),
+            np.maximum(np.abs(by0 - ay), np.abs(by1 - ay)),
+        )
+        far_b = np.hypot(
+            np.maximum(np.abs(bx0 - bx), np.abs(bx1 - bx)),
+            np.maximum(np.abs(by0 - by), np.abs(by1 - by)),
+        )
+        tau = float(np.maximum(far_a, far_b).min())
+        gx = np.maximum(np.maximum(ex0 - bx1, bx0 - ex1), 0.0)
+        gy = np.maximum(np.maximum(ey0 - by1, by0 - ey1), 0.0)
+        k = np.flatnonzero(np.hypot(gx, gy) <= tau + margin)
+        if k.size == 0:
+            k = np.arange(ax.size)
+        kax, kay, kdx, kdy, kdd = ax[k], ay[k], dx[k], dy[k], dd[k]
+        X, Y = px[:, None], py[:, None]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = np.clip(((X - kax) * kdx + (Y - kay) * kdy) / kdd, 0.0, 1.0)
+            d = np.hypot(X - (kax + t * kdx), Y - (kay + t * kdy))
+        kflat = flat[k]
+        if kflat.any():
+            d[:, kflat] = np.hypot(X - kax[kflat], Y - kay[kflat])
+        best[idx] = d.min(axis=1)
+    return best.reshape(x.shape)
+
+
+def _distance_every_edge(rings: Sequence[F64], x: F64, y: F64) -> F64:
+    """``distance_to_rings`` edge by edge over every point (the reference rule)."""
     best = np.full(np.shape(x), np.inf)
     for ring in rings:
         ax, ay = ring[:, 0], ring[:, 1]

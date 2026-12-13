@@ -48,7 +48,10 @@
   ];
   const KINDS: Record<string, string> = {
     delivery: "Timed delivery",
-    heat: "Collect and lose the heat",
+    heat: "Smash and grab",
+    sabotage: "Sabotage",
+    ambush: "Ambush",
+    tour: "Cross-town shakedown",
     chase: "Chase",
     defend: "Defend",
     race: "Street race",

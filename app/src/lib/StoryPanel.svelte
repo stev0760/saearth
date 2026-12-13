@@ -63,12 +63,16 @@
 
   const KINDS: Record<string, string> = {
     delivery: "Timed delivery",
-    heat: "Collect and lose the heat",
+    heat: "Smash and grab",
+    sabotage: "Sabotage",
+    ambush: "Ambush",
+    tour: "Cross-town shakedown",
     chase: "Chase",
     defend: "Defend",
     takeover: "Take over a district",
     race: "Street race",
     dealing: "Dealing run",
+    finale: "Finale",
     errand: "Errand",
   };
   const SHOPS: Record<string, string> = {
@@ -303,8 +307,8 @@
     {#if story.generated && (story.generator ?? 0) < story.generator_now}
       <p class="warn">
         This story was made by an older version of the tool. Press "Make the story again"
-        to get contacts with their own chains of missions, errands at the map's shops and
-        the opening that explains the story. Changes you made to its missions are kept.
+        to get the updated mission templates, contact personas, cross-town routes and finale.
+        Changes you made to its missions are kept.
       </p>
     {/if}
     {#if story.generated}

@@ -404,7 +404,17 @@ def merge_meshes(parts: list[TriMesh]) -> TriMesh:
         base = len(positions)
         positions.extend(part.positions)
         colours.extend(part.colors or [])
-        triangles.extend((a + base, b + base, c + base) for a, b, c in part.triangles)
+        if base:
+            triangles.extend((a + base, b + base, c + base) for a, b, c in part.triangles)
+        else:
+            triangles.extend(part.triangles)
+    if (
+        positions
+        and len(colours) == len(positions)
+        and all(type(part) is TriMesh for part in parts)
+    ):
+        # Checked meshes, every one with colours: the joined fields are checked already.
+        return TriMesh._trusted(tuple(positions), tuple(triangles), colors=tuple(colours))
     return TriMesh(positions=positions, triangles=triangles, colors=colours)
 
 

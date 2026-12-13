@@ -88,65 +88,11 @@ def text_digest(text: str) -> str:
 
 def output_files(folder: Path) -> dict[str, list[Any]]:
     """Relative POSIX path -> [size, SHA-256] of every file under ``folder``, sorted."""
-    return hashed_outputs(folder)[0]
-
-
-Hint = tuple[int, int, str]
-"""(size, modification time in ns, SHA-256) of a file as it was hashed before."""
-
-
-def hashed_outputs(
-    folder: Path, reuse: Mapping[str, Hint] | None = None
-) -> tuple[dict[str, list[Any]], dict[str, Hint], int]:
-    """``output_files`` of ``folder``, taking the SHA-256 from ``reuse`` (relative path
-    -> hint) for a file whose size and modification time are still those of its hint;
-    every other file is hashed. Returns (files, hints for the next build, how many files
-    were hashed). The caller hands in only the hints of files the build did not write
-    (``runner``), so the times are a skip hint and nothing more; ``files`` holds no time,
-    and its hash is the same as hashing every file (rule 8)."""
-    reuse = reuse or {}
-    entries: list[tuple[str, Path, int, int]] = []
-    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-        st = path.stat()
-        entries.append((path.relative_to(folder).as_posix(), path, st.st_size, st.st_mtime_ns))
-    todo = [e for e in entries if (h := reuse.get(e[0])) is None or h[0] != e[2] or h[1] != e[3]]
-    fresh = dict(zip((e[0] for e in todo), digests(e[1] for e in todo), strict=True))
-    files: dict[str, list[Any]] = {}
-    hints: dict[str, Hint] = {}
-    for rel, _path, size, mtime in entries:
-        sha = fresh[rel] if rel in fresh else reuse[rel][2]
-        files[rel] = [size, sha]
-        hints[rel] = (size, mtime, sha)
-    return files, hints, len(todo)
-
-
-HINTS_FILE = "hash-hints.json"
-"""In the library map's build folder, beside the manifest (never in the output): each
-output file's size, modification time and SHA-256 when the last build hashed it."""
-_HINTS_FORMAT = 1
-
-
-def read_hints(path: Path) -> dict[str, Hint]:
-    """The hints of the last build; empty when missing or unreadable (then every file
-    is hashed)."""
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        if doc.get("format") != _HINTS_FORMAT:
-            return {}
-        return {
-            str(rel): (int(row[0]), int(row[1]), str(row[2]))
-            for rel, row in doc["files"].items()
-            if isinstance(row, list) and len(row) == 3
-        }
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-        return {}
-
-
-def write_hints(path: Path, hints: Mapping[str, Hint]) -> None:
-    doc = {"format": _HINTS_FORMAT, "files": {k: list(v) for k, v in sorted(hints.items())}}
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-    tmp.replace(path)
+    paths = sorted(p for p in folder.rglob("*") if p.is_file())
+    out: dict[str, list[Any]] = {}
+    for path, digest in zip(paths, digests(paths), strict=True):
+        out[path.relative_to(folder).as_posix()] = [path.stat().st_size, digest]
+    return out
 
 
 def files_hash(files: Mapping[str, list[Any]]) -> str:

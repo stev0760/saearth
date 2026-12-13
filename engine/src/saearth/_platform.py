@@ -339,3 +339,50 @@ class FileLock:
             self.release()
             return False
         return True
+
+
+# --- worker processes of a build ------------------------------------------------------
+
+BUILD_WORKERS_ENV = "SAEARTH_BUILD_WORKERS"
+"""Worker processes for the parallel stages of a build (1: everything in the build's own
+process, no pool)."""
+
+BUILD_WORKERS_CAP = 12
+"""Most worker processes by default. Each one starts a fresh Python that imports the
+engine and receives the map's shared inputs, so past this the start-up costs more than
+the extra cores save (measured on the tiles of the Lock Haven and Cochem test maps)."""
+
+
+def cpu_count() -> int:
+    """Logical CPUs this process may run on."""
+    if hasattr(os, "sched_getaffinity"):
+        try:
+            return max(1, len(os.sched_getaffinity(0)))
+        except OSError:
+            pass
+    return max(1, os.cpu_count() or 1)
+
+
+def build_workers(env: Mapping[str, str]) -> int:
+    """Worker processes for a build: ``SAEARTH_BUILD_WORKERS`` when set to a whole number
+    of at least 1, else the CPUs up to ``BUILD_WORKERS_CAP``."""
+    raw = env.get(BUILD_WORKERS_ENV, "").strip()
+    if raw:
+        try:
+            value = int(raw)
+        except ValueError:
+            raise ValueError(f"{BUILD_WORKERS_ENV} must be a whole number, got {raw!r}") from None
+        if value < 1:
+            raise ValueError(f"{BUILD_WORKERS_ENV} must be at least 1, got {value}")
+        return value
+    return min(cpu_count(), BUILD_WORKERS_CAP)
+
+
+def process_context() -> Any:
+    """The multiprocessing context for worker processes: spawn on every OS. A fork
+    would copy the whole build (gigabytes) and is unsafe beside the build's threads;
+    spawn behaves the same on Windows, Linux and in the packaged engine, whose entry
+    point calls ``multiprocessing.freeze_support``."""
+    import multiprocessing
+
+    return multiprocessing.get_context("spawn")

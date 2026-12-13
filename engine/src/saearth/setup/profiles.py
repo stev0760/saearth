@@ -7,7 +7,10 @@ the work copy::
     saearth-maps/<map id>/map/             the map's ModLoader folder, while inactive
     saearth-maps/<map id>/exe/             its files that belong beside gta_sa.exe
                                            (saearth-places.txt, saearth-map.ini)
-    saearth-maps/<map id>/installed.json   what was installed (name, output hash, size)
+    saearth-maps/<map id>/installed.json   what was installed (name, output hash, size);
+                                           written last, so its presence means complete
+    saearth-maps/<map id>/files.json       every installed file with its size and SHA-256,
+                                           so the next install copies only what changed
     modloader/saearth-map-<map id>/        the active map's folder (moved here)
     saearth-places.txt, saearth-map.ini    the active map's copies, beside the exe
     saearth-active.json                    which map is active
@@ -25,10 +28,14 @@ spike deactivates the active map, so the game never loads two maps.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -237,29 +244,222 @@ def install(
     *,
     name: str,
     output_sha256: str,
+    files: Mapping[str, Sequence[Any]] | None = None,
     activate_now: bool = True,
     progress: Progress = _no_progress,
 ) -> dict[str, Any]:
-    """Copy a built map folder into the work copy (into ``<id>.partial`` first, renamed
-    when complete), replacing an earlier install of the same map, and make it active
-    unless ``activate_now`` is false."""
+    """Install a built map folder into the work copy, replacing an earlier install of
+    the same map, and make it active unless ``activate_now`` is false.
+
+    ``files``: the build manifest's list (relative path -> [size, SHA-256]); without
+    it, or when it does not match the folder, the folder is hashed. When the map is
+    installed already and its record (``files.json``) checks out against the folder in
+    the work copy (``_delta_plan``), only new and changed files are copied and files that
+    are gone are removed; otherwise the whole map is copied into ``<id>.partial`` and
+    renamed when complete. Either way the result is the same folder, and the record
+    ``installed.json`` is written last: an install that stops halfway leaves the map
+    not installed (never a folder that looks complete), and the next install copies
+    everything."""
     require_work_copy(work_copy)
     _check_id(map_id)
     if not built.is_dir():
         raise WorkCopyError(f"There is no built map at {built}", fix="Build the map first.")
     _refuse_while_running(work_copy, "installed")
-    total, count = folder_size(built)
+    wanted = _built_files(built, files)
+    total = sum(size for size, _ in wanted.values())
+    count = len(wanted)
+    was_active = active_map(work_copy) == map_id
+    store = _store(work_copy, map_id)
+    plan, why = _delta_plan(work_copy, map_id, wanted)
+    need = total if plan is None else sum(wanted[rel][0] for rel in plan.copy)
     free = free_bytes(work_copy)
-    if free is not None and free < total + SPARE_BYTES:
+    if free is not None and free < need + SPARE_BYTES:
         raise WorkCopyError(
-            f"Not enough free space to install the map ({total / 1e9:.1f} GB needed, "
+            f"Not enough free space to install the map ({need / 1e9:.1f} GB needed, "
             f"{free / 1e9:.1f} GB free)",
             "Each installed map is a full copy of the built map in the work copy.",
             "Remove a map you no longer play from the game copy, or free some space.",
         )
-    was_active = active_map(work_copy) == map_id
     if was_active:
         deactivate(work_copy)
+    record = _record(map_id, name, output_sha256, wanted, total)
+    if plan is None:
+        _full_copy(work_copy, map_id, built, wanted, record, total, progress)
+        copied, copied_bytes, removed = count, total, 0
+    else:
+        _delta_copy(store, built, wanted, plan, record, progress)
+        copied, copied_bytes, removed = len(plan.copy), need, len(plan.remove)
+    out: dict[str, Any] = {
+        "map_id": map_id,
+        "bytes": total,
+        "files": count,
+        "active": False,
+        "copy": {
+            "mode": "full" if plan is None else "changed",
+            "why": why,
+            "copied_files": copied,
+            "copied_bytes": copied_bytes,
+            "removed_files": removed,
+        },
+    }
+    if activate_now or was_active:
+        out |= {"active": True, "activation": activate(work_copy, map_id)}
+    progress(1.0, "done")
+    return out
+
+
+# --- what is installed, and copying only what changed ---------------------------------
+
+RECORD_FILE = "files.json"
+"""In ``saearth-maps/<id>/``: the installed copy's own manifest, every file with its
+size and SHA-256 (paths as in the built folder), and one hash over that list."""
+RECORD_FORMAT = 1
+SMALL_FILE = 64 << 10
+"""Files up to this size that an install keeps are hashed before it trusts the record."""
+SAMPLE_EVERY = 16
+"""Of the larger files an install keeps, about one in this many (a fixed choice by path
+and build) is hashed too."""
+_NEW_SUFFIX = ".saearth-new"
+_HASH_THREADS = max(1, min(8, os.cpu_count() or 1))
+
+
+@dataclass(frozen=True)
+class _Plan:
+    copy: list[str]
+    remove: list[str]
+
+
+def _sha(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _list_hash(files: Mapping[str, tuple[int, str]]) -> str:
+    """The same form as the build manifest's ``output_sha256``."""
+    text = "".join(f"{k}\t{v[0]}\t{v[1]}\n" for k, v in sorted(files.items()))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _walk_files(folder: Path) -> dict[str, Path]:
+    if not folder.is_dir():
+        return {}
+    return {p.relative_to(folder).as_posix(): p for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def _built_files(
+    built: Path, files: Mapping[str, Sequence[Any]] | None
+) -> dict[str, tuple[int, str]]:
+    """Relative path -> (size, SHA-256) of the built folder: the manifest's list when
+    it names exactly the folder's files with their sizes, else hashed here."""
+    found = _walk_files(built)
+    sizes = {rel: p.stat().st_size for rel, p in found.items()}
+    if files is not None:
+        try:
+            listed = {str(k): (int(v[0]), str(v[1])) for k, v in files.items()}
+        except (TypeError, ValueError, IndexError):
+            listed = {}
+        if set(listed) == set(sizes) and all(listed[k][0] == sizes[k] for k in sizes):
+            return dict(sorted(listed.items()))
+    rels = sorted(found)
+    with ThreadPoolExecutor(_HASH_THREADS) as pool:
+        shas = list(pool.map(lambda rel: _sha(found[rel]), rels))
+    return {rel: (sizes[rel], sha) for rel, sha in zip(rels, shas, strict=True)}
+
+
+def _exe_side(rel: str) -> bool:
+    return "/" not in rel and rel in EXE_SIDE_FILES
+
+
+def _place(store: Path, rel: str) -> Path:
+    return store / ("exe" if _exe_side(rel) else "map") / rel
+
+
+def _record(
+    map_id: str, name: str, output_sha256: str, files: Mapping[str, tuple[int, str]], total: int
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(installed.json, files.json) of an install of ``files``."""
+    installed = {"map_id": map_id, "name": name, "output_sha256": output_sha256, "bytes": total}
+    listing = {
+        "format": RECORD_FORMAT,
+        "files_sha256": _list_hash(files),
+        "files": {k: [v[0], v[1]] for k, v in sorted(files.items())},
+    }
+    return installed, listing
+
+
+def _read_record(store: Path) -> dict[str, tuple[int, str]] | None:
+    try:
+        doc = json.loads((store / RECORD_FILE).read_text(encoding="utf-8"))
+        files = {str(k): (int(v[0]), str(v[1])) for k, v in doc["files"].items()}
+        if doc.get("format") != RECORD_FORMAT or doc.get("files_sha256") != _list_hash(files):
+            return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return None
+    return files
+
+
+def _sampled(rel: str, build_hash: str) -> bool:
+    digest = hashlib.sha256(f"{build_hash}|{rel}".encode()).digest()
+    return digest[0] % SAMPLE_EVERY == 0
+
+
+def _delta_plan(
+    work_copy: Path, map_id: str, wanted: Mapping[str, tuple[int, str]]
+) -> tuple[_Plan | None, str]:
+    """What to copy and remove to turn the installed copy into ``wanted``, or None
+    (with the reason in words) when the whole map must be copied: not installed, no
+    readable record, or the folder in the work copy does not match its record (a file
+    missing, extra or of another size, or a hash that differs among the small files and
+    a fixed sample of the large ones that would be kept)."""
+    store = _store(work_copy, map_id)
+    if not _read_installed(store):
+        return None, "The map was not installed in the game copy before."
+    record = _read_record(store)
+    if record is None:
+        return None, "The game copy has no readable list of the map's installed files."
+    folder = _active_folder(work_copy, map_id) if active_map(work_copy) == map_id else None
+    if folder is None or not folder.is_dir():
+        folder = store / "map"
+    present = {rel: p for rel, p in _walk_files(folder).items()}
+    for rel, p in _walk_files(store / "exe").items():
+        present[rel] = p
+    if set(present) != set(record):
+        return None, "The installed files are not the ones the game copy's list names."
+    if any(present[rel].stat().st_size != record[rel][0] for rel in record):
+        return None, "An installed file has another size than the game copy's list says."
+    keep = sorted(rel for rel in record if wanted.get(rel) == record[rel])
+    build_hash = _list_hash(wanted)
+    check = [rel for rel in keep if record[rel][0] <= SMALL_FILE or _sampled(rel, build_hash)]
+    with ThreadPoolExecutor(_HASH_THREADS) as pool:
+        shas = list(pool.map(lambda rel: _sha(present[rel]), check))
+    if any(sha != record[rel][1] for rel, sha in zip(check, shas, strict=True)):
+        return None, "An installed file's contents differ from the game copy's list."
+    kept = set(keep)
+    return (
+        _Plan(
+            copy=sorted(rel for rel in wanted if rel not in kept),
+            remove=sorted(rel for rel in record if rel not in wanted),
+        ),
+        "Only the files that changed since the last install were copied.",
+    )
+
+
+def _write_json(path: Path, doc: Mapping[str, Any]) -> None:
+    """Write a small JSON file in one step (a temporary file renamed over it)."""
+    tmp = path.with_name(path.name + _NEW_SUFFIX)
+    tmp.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
+    tmp.replace(path)
+
+
+def _full_copy(
+    work_copy: Path,
+    map_id: str,
+    built: Path,
+    wanted: Mapping[str, tuple[int, str]],
+    record: tuple[dict[str, Any], dict[str, Any]],
+    total: int,
+    progress: Progress,
+) -> None:
     root = maps_root(work_copy)
     root.mkdir(exist_ok=True)
     partial = root / f"{map_id}.partial"
@@ -268,36 +468,64 @@ def install(
     (partial / "map").mkdir(parents=True)
     (partial / "exe").mkdir()
     done = 0
-    files = sorted(p for p in built.rglob("*") if p.is_file())
-    for k, path in enumerate(files):
-        rel = path.relative_to(built)
-        exe_side = len(rel.parts) == 1 and rel.name in EXE_SIDE_FILES
-        dest = partial / ("exe" if exe_side else "map") / rel
+    for k, rel in enumerate(sorted(wanted)):
+        dest = _place(partial, rel)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(path, dest)
-        done += path.stat().st_size
+        shutil.copyfile(built / rel, dest)
+        done += wanted[rel][0]
         if k % 25 == 0:
             progress(
                 0.95 * done / max(total, 1), f"copying {done / 1e6:.0f} of {total / 1e6:.0f} MB"
             )
-    (partial / INSTALLED_FILE).write_text(
-        json.dumps(
-            {"map_id": map_id, "name": name, "output_sha256": output_sha256, "bytes": total},
-            indent=1,
-        )
-        + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    _write_json(partial / RECORD_FILE, record[1])
+    _write_json(partial / INSTALLED_FILE, record[0])
     store = _store(work_copy, map_id)
     if store.exists():
         shutil.rmtree(store)
     partial.rename(store)
-    out: dict[str, Any] = {"map_id": map_id, "bytes": total, "files": count, "active": False}
-    if activate_now or was_active:
-        out |= {"active": True, "activation": activate(work_copy, map_id)}
-    progress(1.0, "done")
-    return out
+
+
+def _delta_copy(
+    store: Path,
+    built: Path,
+    wanted: Mapping[str, tuple[int, str]],
+    plan: _Plan,
+    record: tuple[dict[str, Any], dict[str, Any]],
+    progress: Progress,
+) -> None:
+    # From here until the new record is written the map is not installed.
+    (store / INSTALLED_FILE).unlink()
+    (store / RECORD_FILE).unlink(missing_ok=True)
+    # Files that are gone first, so a file may take the place of a folder that went.
+    for rel in plan.remove:
+        _place(store, rel).unlink()
+    for side in ("map", "exe"):
+        _prune_empty(store / side)
+    total = sum(wanted[rel][0] for rel in plan.copy)
+    done = 0
+    for k, rel in enumerate(plan.copy):
+        dest = _place(store, rel)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + _NEW_SUFFIX)
+        shutil.copyfile(built / rel, tmp)
+        tmp.replace(dest)
+        done += wanted[rel][0]
+        if k % 25 == 0:
+            progress(
+                0.95 * done / max(total, 1),
+                f"copying {done / 1e6:.0f} of {total / 1e6:.0f} MB that changed",
+            )
+    _write_json(store / RECORD_FILE, record[1])
+    _write_json(store / INSTALLED_FILE, record[0])
+
+
+def _prune_empty(folder: Path) -> None:
+    """Remove the empty folders under ``folder`` (not ``folder`` itself)."""
+    if not folder.is_dir():
+        return
+    for path in sorted((p for p in folder.rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
+        if not any(path.iterdir()):
+            path.rmdir()
 
 
 def remove(work_copy: Path, map_id: str) -> dict[str, Any]:

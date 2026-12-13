@@ -13,6 +13,7 @@ tests at the end check the switch itself and run either way.
 from __future__ import annotations
 
 import functools
+import importlib
 import math
 import os
 import random
@@ -598,3 +599,35 @@ def test_python_fallback_when_module_missing(monkeypatch: Any) -> None:
         "odd",
         "raw",
     ]
+
+
+class _WrongModule:
+    """Stands in for a stale build: right API_VERSION, other bytes."""
+
+    API_VERSION = _txd_codec.NATIVE_API_VERSION
+
+    def encode_textures(self, jobs: list[Any], threads: int | None = None) -> list[list[bytes]]:
+        return [[b"\0" * 8] for _ in jobs]
+
+
+def test_self_check_rejects_a_module_with_other_bytes(
+    monkeypatch: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert not _txd_codec._self_check(_WrongModule())  # type: ignore[arg-type]
+    monkeypatch.setattr(importlib, "import_module", lambda name: _WrongModule())
+    with caplog.at_level("WARNING"):
+        assert _txd_codec._load() is None
+    assert "Python encoder" in caplog.text
+
+
+def test_self_check_rejects_a_module_that_raises() -> None:
+    class Broken(_WrongModule):
+        def encode_textures(self, jobs: list[Any], threads: int | None = None) -> Any:
+            raise RuntimeError("boom")
+
+    assert not _txd_codec._self_check(Broken())  # type: ignore[arg-type]
+
+
+@needs_native
+def test_self_check_accepts_the_built_module() -> None:
+    assert _txd_codec._self_check(native())

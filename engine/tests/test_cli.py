@@ -20,7 +20,7 @@ def test_version_through_the_real_entry_point() -> None:
     done = subprocess.run(
         [sys.executable, "-m", "saearth", "--version"], capture_output=True, text=True, check=True
     )
-    assert done.stdout.strip() == f"saearth {__version__}"
+    assert done.stdout.strip().startswith(f"saearth {__version__} (texture encoder: ")
 
 
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:

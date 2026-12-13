@@ -41,12 +41,18 @@ jobs:
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
 
+      # Rust 1.100 builds the app shell and the engine's native texture encoder
+      # (engine/native), which tools/package.py freezes into the engine and checks.
       - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal --no-self-update
+        run: |
+          rustup toolchain install 1.100 --profile minimal --component clippy rustfmt --no-self-update
+          rustup default 1.100
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri
+          workspaces: |
+            app/src-tauri
+            engine/native
 
       - name: The tag matches the version in the code
         if: startsWith(github.ref, 'refs/tags/v')
@@ -73,6 +79,7 @@ jobs:
         run: python tools/dev.py check
 
       - name: Build the application
+        # Fails if the native texture encoder is missing from the frozen engine.
         run: python tools/dev.py package
 
       - uses: actions/upload-artifact@v4

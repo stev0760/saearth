@@ -35,25 +35,30 @@ install to what to do when a step fails. In short:
     python tools/dev.py setup --app
     python tools/dev.py package
 
-Needs the project environment, Node with pnpm, Rust, and for the plugin Visual Studio
+Needs the project environment, Node with pnpm, Rust 1.100 (it builds the app shell and
+the engine's native texture encoder, `engine/native`), and for the plugin Visual Studio
 with the C++ x86 tools and plugin-sdk checked out as `plugin/README.md` says. The result
 is `dist/SAndbox-Earth-<version>-windows-x64/` and the same folder as a zip.
 `--skip-engine`, `--skip-app` and `--skip-plugin` reuse a part built before.
 
 The script (`tools/package.py`) does five things:
 
-1. Freezes the engine with PyInstaller into one folder (not one file: a one-file exe
+1. Builds `engine/native` (the compiled DXT texture encoder, `saearth_native`) and
+   freezes the engine with PyInstaller, the module included, into one folder (not one file: a one-file exe
    unpacks itself on every start, and the app and assistants start the engine often).
 2. Builds the app executable with `tauri build --no-bundle`.
 3. Builds the runtime plugin.
 4. Assembles the folder, with the licence texts of every Python package in the engine
    written out from the build environment (`THIRD-PARTY-LICENSES.txt`).
 5. Runs a smoke test on the result with none of the project's settings: the engine
-   starts, reports its version, and reads its rule tables from the packed `data`.
+   starts, reports its version, reports `texture encoder: native` (the build fails if
+   the module is missing: a release must not ship the slow Python fallback), and reads
+   its rule tables from the packed `data`.
 
 ## Release through GitHub
 
-`.github/workflows/release.yml` runs the same script on a Windows runner.
+`.github/workflows/release.yml` runs the same script on a Windows runner, with Rust 1.100.
+The module's crates are listed in `THIRD-PARTY-LICENSES.txt` and `NOTICE.md`.
 
 1. Set the version in one go: `engine/src/saearth/__init__.py` (`__version__`),
    `app/package.json`, `app/src-tauri/Cargo.toml`, `app/src-tauri/Cargo.lock` (the

@@ -385,9 +385,34 @@ moving the loop body (about 330 lines of closures over the world state) into a f
 of the tile's own inputs would let the tiles run on all cores, estimated at 7 to 12 s
 for Lock Haven's 82 s.
 
-Next (decision 0018): the tiles on all cores; the banks stage's beach trials; the
-buildings stage; and the design of reuse per stage and per tile, so an edit rebuilds
-only what it touches.
+Third round, on `main`, not pushed (each change kept the output hash of both maps):
+the tiles as a function of their own inputs, run in a process pool and folded in tile
+order (`build/tilework.py`; 12 workers by default, `SAEARTH_BUILD_WORKERS`); the beach
+planner checking each trial only where it can change, its core in Rust; the buildings
+stage's second mesh pass redoing only the buildings whose doors move. Measured from a
+frozen copy of dd22662, full builds:
+
+| Map | At the start | After round two | After round three | Output hash |
+|---|---:|---:|---:|---|
+| Lock Haven | 927 s | 450 s | 353 s | the same |
+| Cochem | 993 s | 572 s | 293 s | the same |
+
+Largest stages now, Lock Haven: buildings 68 s, water 36 s, streetscape 29 s, road
+surface 27 s, kit 26 s, files 19 s, tiles 16 s, script 14 s, zones 13 s, ring 13 s.
+No stage is over a fifth of the build: from here the time comes off many stages a
+little at a time, or by running the buildings on all cores as the tiles do (estimated
+20 to 25 s).
+
+Also on `main` (spike 105): install copies only the files that changed; `compare_builds`
+and `tools/spikes/incremental_gate.py` show a plain build after an edit equals a full
+build of the same inputs (seen on Lock Haven after a mission title edit); `check_build`
+says in plain words what a rebuild redoes and whether saves carry over; stored work
+keeps its paths relative (a copied library wrote into the one it came from); a rebuild
+with no change takes about 35 s. Owed: one muted game run after a delta install of an
+edit that changes placement files, to see that ModLoader serves nothing stale.
+
+Not tried: a build stopped from the app with the pool running; the pool on Linux; the
+full package step with the pool; the changed CI and release workflows.
 
 ## Rebuilding only what an edit touches: the agreed plan (owner, 2026-12-13)
 

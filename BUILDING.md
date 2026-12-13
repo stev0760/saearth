@@ -14,7 +14,7 @@ Players do not need this page. They download the zip from the Releases page.
 | Python | **3.12** (not 3.13 or newer: the engine pins 3.12) | the engine | `py -3.12 --version` |
 | Node.js | 22 or newer (tested with 24) | the app's screens | `node --version` |
 | pnpm | 10 (`corepack enable`, or `npm install -g pnpm`) | the app's screens | `pnpm --version` |
-| Rust | stable, installed with rustup (tested with 1.100) | the app shell | `cargo --version` |
+| Rust | stable, installed with rustup (tested with 1.100) | the app shell, and the engine's native texture encoder | `cargo --version` |
 | Visual Studio 2022 or 2026, Community or Build Tools, with the workload "Desktop development with C++" | includes the x86 compiler | the runtime plugin (the game is a 32-bit program) | the plugin build finds it by itself |
 
 To run the app you also need the Microsoft Edge WebView2 Runtime, which Windows 11 and
@@ -74,6 +74,12 @@ and every pull request.
     python tools/dev.py app web      the app's screens in a browser
     python tools/dev.py engine --help    the command line (the same engine)
     python tools/dev.py plugin       the runtime plugin alone
+    python tools/dev.py native       the native texture encoder alone (engine/native)
+
+`setup` also builds `engine/native`, a Rust module with a fast DXT texture encoder, when
+`cargo` is installed, and says so when it is not. Without it the engine uses its Python
+encoder, which writes the same bytes, only much slower; `check` runs either way and
+prints which encoder the tests used. `SAEARTH_NATIVE=0` forces the Python encoder.
 
 For development the game folder and the library are set in `local/dev.env`; see
 `docs/dev-setup.md`. A packaged application needs none of that: its Setup screen asks.

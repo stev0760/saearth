@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "saearth-native"
+version = "0.1.0"
+description = "Native helpers for the saearth engine (the DXT texture encoder)"
+license = "MIT"
+requires-python = ">=3.12"
+
+[tool.maturin]
+module-name = "saearth_native"
+features = ["python"]

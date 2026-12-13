@@ -2,7 +2,8 @@
 
 rwfury reads TXDs but cannot write them and has no DXT encoder (see
 ``docs/spikes/rwfury-audit.md``), so this is own code. The DXT encoder and mipmap box
-filter are in ``_txd_dxt.py``.
+filter are in ``_txd_dxt.py`` (the reference), with a compiled port in ``engine/native``
+that ``_txd_codec.py`` picks when it is installed (same bytes, faster).
 
 Layout, every chunk stamped 0x1803FFFF as in stock files::
 
@@ -48,7 +49,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from . import _txd_dxt
+from . import _txd_codec
 from ._rwnames import check_texture_name
 from .dff import RW_VERSION_3_6_0_3
 
@@ -256,17 +257,29 @@ def _bgra(pixels: bytes, alpha: bool) -> bytes:
 
 def encode_levels(tex: Texture) -> list[bytes]:
     """The stored data of each mip level (one level without mipmaps)."""
-    pixels = bytes(tex.pixels)
-    levels = _txd_dxt.mip_chain(pixels, tex.width, tex.height) if tex.mipmaps else [pixels]
-    dims = _txd_dxt.mip_dimensions(tex.width, tex.height)
-    out = []
-    for data, (w, h) in zip(levels, dims, strict=False):
-        if tex.compression == "dxt1":
-            out.append(_txd_dxt.encode_dxt1(data, w, h, alpha=tex.has_alpha))
-        elif tex.compression == "dxt5":
-            out.append(_txd_dxt.encode_dxt5(data, w, h))
+    return encode_many([tex])[0]
+
+
+def encode_many(textures: list[Texture]) -> list[list[bytes]]:
+    """``encode_levels`` of each texture, in input order. The compressed ones go to the
+    encoder in one call (``_txd_codec``: native and parallel when it is installed)."""
+    out: list[list[bytes]] = [[] for _ in textures]
+    jobs: list[_txd_codec.Job] = []
+    slots: list[int] = []
+    for i, tex in enumerate(textures):
+        pixels = bytes(tex.pixels)
+        if tex.compression == "none":
+            levels = (
+                _txd_codec.mip_chain(pixels, tex.width, tex.height) if tex.mipmaps else [pixels]
+            )
+            out[i] = [_bgra(data, tex.has_alpha) for data in levels]
         else:
-            out.append(_bgra(data, tex.has_alpha))
+            jobs.append(
+                (pixels, tex.width, tex.height, tex.compression, tex.has_alpha, tex.mipmaps)
+            )
+            slots.append(i)
+    for i, levels in zip(slots, _txd_codec.encode_textures(jobs), strict=True):
+        out[i] = levels
     return out
 
 
@@ -274,14 +287,14 @@ def _chunk(chunk_id: int, payload: bytes) -> bytes:
     return struct.pack("<III", chunk_id, len(payload), RW_VERSION_3_6_0_3) + payload
 
 
-def _texture_native(tex: Texture | EncodedTexture) -> bytes:
+def _texture_native(tex: Texture | EncodedTexture, encoded: list[bytes] | None = None) -> bytes:
     if isinstance(tex, EncodedTexture):
         raster, d3d, depth, flags = tex.raster_format, tex.d3d_format, tex.depth, tex.flags
         levels = list(tex.levels)
         filt = tex.filter_flags
     else:
         raster, d3d, depth, flags = raster_header(tex)
-        levels = encode_levels(tex)
+        levels = encode_levels(tex) if encoded is None else encoded
         filt = filter_flags(tex)
     body = bytearray(struct.pack("<II", PLATFORM_D3D, filt))
     body += tex.name.encode("ascii").ljust(NAME_FIELD, b"\x00")
@@ -321,9 +334,13 @@ def build_txd(textures: Iterable[Texture | EncodedTexture]) -> bytes:
         by_key[key] = tex
     if len(by_key) > MAX_TEXTURES:
         raise ValueError(f"{len(by_key)} textures; a TXD holds at most {MAX_TEXTURES}")
+    # Every texture to encode goes to the encoder in one call, so the native encoder can
+    # spread them over all cores; the dictionary is assembled in name order as before.
+    raw = [(key, tex) for key, tex in by_key.items() if isinstance(tex, Texture)]
+    encoded = dict(zip([k for k, _ in raw], encode_many([t for _, t in raw]), strict=True))
     body = bytearray(_chunk(CHUNK_STRUCT, struct.pack("<HH", len(by_key), DEVICE_D3D9)))
     for key in sorted(by_key):
-        body += _texture_native(by_key[key])
+        body += _texture_native(by_key[key], encoded.get(key))
     body += _chunk(CHUNK_EXTENSION, b"")
     return _chunk(CHUNK_TEXTURE_DICTIONARY, bytes(body))
 

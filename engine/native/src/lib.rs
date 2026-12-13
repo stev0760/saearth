@@ -1,0 +1,10 @@
+//! Native helpers for the saearth engine. The Python code in `saearth` stays the
+//! reference; everything here must give the same bytes (the gate is
+//! `engine/tests/test_native_dxt.py`).
+
+#![forbid(unsafe_code)]
+
+pub mod dxt;
+
+#[cfg(feature = "python")]
+mod python;

@@ -1253,6 +1253,16 @@ def audit_walls(
             for b in range(math.floor(a0 / bin_m), math.floor(a1 / bin_m) + 1):
                 bins.setdefault(b, []).append(ti)
         n = round(2 * half / step_m)
+        # The ground under every probe of the side in one call (the ground is a function
+        # of each point alone, so each value is the one a call per probe gives).
+        gx_all, gy_all = [], []
+        for k in range(n):
+            ex, ey = _side_point(side, (k + 0.5) * step_m, half, 0.0)
+            gx_all.append(ex + ix * 3.0)
+            gy_all.append(ey + iy * 3.0)
+        gz_all = ground(np.array(gx_all), np.array(gy_all)) if n else np.zeros(0)
+        bin_rows = {b: np.array(v, dtype=np.int64) for b, v in bins.items()}
+        no_rows = np.array([], dtype=np.int64)
         run_start: float | None = None
         for k in range(n):
             s = (k + 0.5) * step_m
@@ -1264,8 +1274,8 @@ def audit_walls(
             ex, ey = _side_point(side, s, half, 0.0)
             pa = np.array([ex + ix * probe_in_m, ey + iy * probe_in_m])
             pb = np.array([ex - ix * probe_out_m, ey - iy * probe_out_m])
-            gz = float(ground(np.array([ex + ix * 3.0]), np.array([ey + iy * 3.0]))[0])
-            idx = np.array(bins.get(math.floor(s / bin_m), []), dtype=np.int64)
+            gz = float(gz_all[k])
+            idx = bin_rows.get(math.floor(s / bin_m), no_rows)
             ok = True
             for hz in heights:
                 z = gz + hz

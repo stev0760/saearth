@@ -312,6 +312,86 @@ def _seg_clear(pts: F64, segs: F64) -> F64:
     return out
 
 
+class SegmentGrid:
+    """Segment rows (ax, ay, bx, by, half, ...) on a uniform grid by their boxes grown by
+    the half width: ``near`` keeps the rows ``_near`` keeps, in the same order, testing
+    only the rows registered in the cells the query box covers (a row whose box meets
+    the query box shares a cell with it: floor is monotone) and the rows too long to
+    register."""
+
+    CELL = 32.0
+    LONG_CELLS = 64
+    """A row covering more cells than this is tested on every query instead."""
+
+    def __init__(self, segs: F64) -> None:
+        self.segs = segs
+        self.lo_x = np.minimum(segs[:, 0], segs[:, 2]) - segs[:, 4]
+        self.hi_x = np.maximum(segs[:, 0], segs[:, 2]) + segs[:, 4]
+        self.lo_y = np.minimum(segs[:, 1], segs[:, 3]) - segs[:, 4]
+        self.hi_y = np.maximum(segs[:, 1], segs[:, 3]) + segs[:, 4]
+        bounds = (self.lo_x, self.hi_x, self.lo_y, self.hi_y)
+        self.indexed = bool(segs.shape[0]) and all(
+            bool(np.isfinite(v).all()) and bool((np.abs(v) < 1e12).all()) for v in bounds
+        )
+        self.long = np.zeros(0, dtype=np.int64)
+        self.keys = np.zeros(0, dtype=np.int64)
+        self.ids = np.zeros(0, dtype=np.int64)
+        self.y0 = 0
+        self.span = 1
+        if not self.indexed:
+            return
+        cx0, cx1, cy0, cy1 = (np.floor(v / self.CELL).astype(np.int64) for v in bounds)
+        nx, ny = cx1 - cx0 + 1, cy1 - cy0 + 1
+        long_ = nx * ny > self.LONG_CELLS
+        self.long = np.flatnonzero(long_)
+        short = np.flatnonzero(~long_)
+        per = (nx * ny)[short]
+        owner = np.repeat(np.arange(short.size, dtype=np.int64), per)
+        k = np.arange(owner.size, dtype=np.int64) - (np.cumsum(per) - per)[owner]
+        seg = short[owner]
+        gx = cx0[seg] + k % nx[seg]
+        gy = cy0[seg] + k // nx[seg]
+        if gy.size:
+            self.y0 = int(gy.min()) - 1
+            self.span = int(gy.max()) - self.y0 + 2
+        key = gx * self.span + (gy - self.y0)
+        order = np.lexsort((seg, key))
+        self.keys = key[order]
+        self.ids = seg[order]
+
+    def near(self, pts: F64, reach: float) -> F64:
+        """``_near(self.segs, pts, reach)``."""
+        segs = self.segs
+        if segs.shape[0] == 0:
+            return segs
+        x0, y0 = pts[:, 0].min() - reach, pts[:, 1].min() - reach
+        x1, y1 = pts[:, 0].max() + reach, pts[:, 1].max() + reach
+        box = (x0, y0, x1, y1)
+        if not self.indexed or not all(math.isfinite(v) and abs(v) < 1e12 for v in box):
+            return _near(segs, pts, reach)
+        c = self.CELL
+        qx0, qx1 = math.floor(x0 / c), math.floor(x1 / c)
+        qy0, qy1 = math.floor(y0 / c), math.floor(y1 / c)
+        if (qx1 - qx0 + 1) * (qy1 - qy0 + 1) > 4096:
+            idx = np.arange(segs.shape[0])
+        else:
+            parts = [self.long]
+            g0 = min(max(qy0 - self.y0, 0), self.span - 1)
+            g1 = min(max(qy1 - self.y0, 0), self.span - 1)
+            for gx in range(qx0, qx1 + 1):
+                a = int(np.searchsorted(self.keys, gx * self.span + g0, side="left"))
+                b = int(np.searchsorted(self.keys, gx * self.span + g1, side="right"))
+                parts.append(self.ids[a:b])
+            idx = np.unique(np.concatenate(parts))
+        keep = (
+            (self.hi_x[idx] >= x0)
+            & (self.lo_x[idx] <= x1)
+            & (self.hi_y[idx] >= y0)
+            & (self.lo_y[idx] <= y1)
+        )
+        return segs[idx[keep]]
+
+
 def _near(segs: F64, pts: F64, reach: float) -> F64:
     if segs.shape[0] == 0:
         return segs
@@ -337,22 +417,25 @@ def measure(
     junction discs for tall objects). Independent of the indexes the generator used."""
     out: dict[str, dict[str, int]] = {}
     seg = {
-        "carriageway": space.carriageway.segments[:, :5],
-        "walk": space.walk.segments[:, :5],
-        "stair": space.stair.segments[:, :5],
+        "carriageway": SegmentGrid(space.carriageway.segments[:, :5]),
+        "walk": SegmentGrid(space.walk.segments[:, :5]),
+        "stair": SegmentGrid(space.stair.segments[:, :5]),
     }
     if space.sidewalk is not None:
-        seg["sidewalk"] = space.sidewalk.segments[:, :5]
+        seg["sidewalk"] = SegmentGrid(space.sidewalk.segments[:, :5])
     rings_by = sorted(buildings, key=lambda b: b.id)
     boxes = np.array(
         [(*b.outer.min(axis=0), *b.outer.max(axis=0)) for b in rings_by],
         dtype=np.float64,
     ).reshape(-1, 4)
     wet = _raw_water(water)
+    discs = np.array(
+        [d for cell in space.sight.cells.values() for d in cell], dtype=np.float64
+    ).reshape(-1, 3)
     for _oid, kind, pts, tall in objects:
         hit: list[str] = []
         for name, s in seg.items():
-            near = _near(s, pts, 1.0)
+            near = s.near(pts, 1.0)
             if near.shape[0] and bool((_seg_clear(pts, near) < 0.0).any()):
                 hit.append(name)
         x0, y0 = pts.min(axis=0)
@@ -366,15 +449,35 @@ def measure(
                 break
         if wet is not None and bool(wet(pts).any()):
             hit.append("water")
-        if tall:
-            for dx, dy, r in (d for cell in space.sight.cells.values() for d in cell):
-                if bool((np.hypot(pts[:, 0] - dx, pts[:, 1] - dy) < r).any()):
-                    hit.append("sight")
-                    break
+        if tall and _sight_hit(pts, discs):
+            hit.append("sight")
         for name in hit:
             row = out.setdefault(name, {})
             row[kind] = row.get(kind, 0) + 1
     return {k: dict(sorted(v.items())) for k, v in sorted(out.items())}
+
+
+def _sight_hit(pts: F64, discs: F64) -> bool:
+    """Whether a point lies inside a disc (x, y, r): ``hypot(px - x, py - y) < r`` for
+    some pair. Discs whose centre is further than ``r`` plus a margin from the points'
+    box in x or y cannot pass (hypot is at least either leg) and are not measured; the
+    rest are measured as the pairwise test does."""
+    if discs.shape[0] == 0 or pts.shape[0] == 0:
+        return False
+    px, py = pts[:, 0], pts[:, 1]
+    x0, x1, y0, y1 = px.min(), px.max(), py.min(), py.max()
+    scale = max(abs(float(x0)), abs(float(x1)), abs(float(y0)), abs(float(y1)))
+    reach = discs[:, 2] + 1e-6 * (1.0 + scale + np.abs(discs[:, 2]))
+    cand = discs[
+        (discs[:, 0] >= x0 - reach)
+        & (discs[:, 0] <= x1 + reach)
+        & (discs[:, 1] >= y0 - reach)
+        & (discs[:, 1] <= y1 + reach)
+    ]
+    if cand.shape[0] == 0:
+        return False
+    d = np.hypot(px[:, None] - cand[:, 0], py[:, None] - cand[:, 1])
+    return bool((d < cand[:, 2]).any())
 
 
 def _raw_water(water: WaterBuild | None):  # type: ignore[no-untyped-def]

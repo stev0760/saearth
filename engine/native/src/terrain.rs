@@ -1,0 +1,333 @@
+//! Terrain and surface lookups of the build stages, point by point: the height of the
+//! terrain mesh (`saearth.generate._roadgrade.sample_triangles`, the reference) and the
+//! highest surface triangle over a point (`saearth.generate.roadride.SurfaceSampler.top`).
+//!
+//! Each point is worked out with the reference's own double operations in its order:
+//! the same subtractions, products and quotients, written out one by one (no fused
+//! multiply-add), `floor` and the integer clamps as numpy's, `np.clip`, `np.maximum`
+//! and `np.where` as numpy decides ties, signed zeros and NaN. A point that is not
+//! finite is not handled here: the functions return `false` and the caller takes the
+//! Python path, which is the reference for such input.
+
+/// Read access to an array of numbers, whatever holds them (a slice, or a Python
+/// buffer read in place). Values come back as doubles: float32 widens exactly.
+pub trait Values {
+    fn len(&self) -> usize;
+    fn at(&self, i: usize) -> f64;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl Values for [f64] {
+    fn len(&self) -> usize {
+        <[f64]>::len(self)
+    }
+    fn at(&self, i: usize) -> f64 {
+        self[i]
+    }
+}
+
+impl Values for [f32] {
+    fn len(&self) -> usize {
+        <[f32]>::len(self)
+    }
+    fn at(&self, i: usize) -> f64 {
+        f64::from(self[i])
+    }
+}
+
+/// Read access to an array of integers.
+pub trait Ints {
+    fn len(&self) -> usize;
+    fn at(&self, i: usize) -> i64;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl Ints for [i64] {
+    fn len(&self) -> usize {
+        <[i64]>::len(self)
+    }
+    fn at(&self, i: usize) -> i64 {
+        self[i]
+    }
+}
+
+/// `np.clip(v, lo, hi)` for a finite `v`: `lo` only when `v < lo`, `hi` only when
+/// `v > hi`, so a tie keeps `v` (and its sign of zero) as numpy does.
+fn clip(v: f64, lo: f64, hi: f64) -> f64 {
+    let v = if v < lo { lo } else { v };
+    if v > hi { hi } else { v }
+}
+
+/// The terrain grid of `sample_triangles`: `rows` x `cols` heights, row-major, the
+/// first node at (`x0`, `y0`), `spacing` apart.
+pub struct Grid<'a, H: Values + ?Sized> {
+    pub heights: &'a H,
+    pub rows: usize,
+    pub cols: usize,
+    pub x0: f64,
+    pub y0: f64,
+    pub spacing: f64,
+}
+
+/// `sample_triangles(heights, spec, x, y)` into `out`. Returns false (and leaves `out`
+/// partly written) when a coordinate is not finite or the grid is smaller than 2 x 2;
+/// the caller then uses the reference.
+pub fn sample_triangles<H: Values + ?Sized, X: Values + ?Sized, Y: Values + ?Sized>(
+    grid: &Grid<'_, H>,
+    x: &X,
+    y: &Y,
+    out: &mut [f64],
+) -> bool {
+    let n = out.len();
+    if x.len() != n || y.len() != n || grid.rows < 2 || grid.cols < 2 {
+        return false;
+    }
+    if grid.heights.len() != grid.rows * grid.cols {
+        return false;
+    }
+    let cols_hi = (grid.cols - 1) as f64;
+    let rows_hi = (grid.rows - 1) as f64;
+    let c_max = (grid.cols - 2) as i64;
+    let r_max = (grid.rows - 2) as i64;
+    for (i, slot) in out.iter_mut().enumerate() {
+        let (xi, yi) = (x.at(i), y.at(i));
+        if !xi.is_finite() || !yi.is_finite() {
+            return false;
+        }
+        let fx = clip((xi - grid.x0) / grid.spacing, 0.0, cols_hi);
+        let fy = clip((yi - grid.y0) / grid.spacing, 0.0, rows_hi);
+        if !fx.is_finite() || !fy.is_finite() {
+            return false; // a spacing of zero: the reference decides
+        }
+        // fx, fy lie in [0, cols - 1]: floor converts to an integer exactly.
+        let c = (fx.floor() as i64).min(c_max);
+        let r = (fy.floor() as i64).min(r_max);
+        let u = fx - c as f64;
+        let v = fy - r as f64;
+        let base = r as usize * grid.cols + c as usize;
+        let a = grid.heights.at(base);
+        let b = grid.heights.at(base + 1);
+        let cc = grid.heights.at(base + grid.cols);
+        let d = grid.heights.at(base + grid.cols + 1);
+        // lower = a + u * (b - a) + v * (d - b); upper = a + v * (cc - a) + u * (d - cc)
+        let lower = a + u * (b - a) + v * (d - b);
+        let upper = a + v * (cc - a) + u * (d - cc);
+        *slot = if u >= v { lower } else { upper };
+    }
+    true
+}
+
+/// The bins of a `SurfaceSampler`: triangles (n, 3, 3) row-major, the sorted bin key of
+/// every (triangle, bin) pair and its triangle.
+pub struct Sampler<'a, T: Values + ?Sized, K: Ints + ?Sized, O: Ints + ?Sized> {
+    pub tris: &'a T,
+    pub keys: &'a K,
+    pub owner: &'a O,
+    pub bin_m: f64,
+    pub x0: f64,
+    pub y0: f64,
+    pub cols: i64,
+}
+
+/// First index in the sorted `keys` not below `key` (`side="left"`).
+fn lower_bound<K: Ints + ?Sized>(keys: &K, key: i64) -> usize {
+    let (mut lo, mut hi) = (0usize, keys.len());
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if keys.at(mid) < key {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// First index in the sorted `keys` above `key` (`side="right"`).
+fn upper_bound<K: Ints + ?Sized>(keys: &K, key: i64) -> usize {
+    let (mut lo, mut hi) = (0usize, keys.len());
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if keys.at(mid) <= key {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// The bin of a coordinate, `np.floor((v - v0) / bin_m).astype(np.int64)`, or None
+/// where that is not a small integer (numpy's conversion then gives a value outside
+/// every bin, as None does here).
+fn bin_of(v: f64, v0: f64, bin_m: f64) -> Option<i64> {
+    let f = ((v - v0) / bin_m).floor();
+    if f.is_finite() && f.abs() < 4.0e18 {
+        Some(f as i64)
+    } else {
+        None
+    }
+}
+
+/// `SurfaceSampler.top(x, y, below)` into `out` (NaN where no triangle covers a point).
+/// Returns false when a coordinate is not finite (the caller uses the reference).
+pub fn surface_top<
+    T: Values + ?Sized,
+    K: Ints + ?Sized,
+    O: Ints + ?Sized,
+    X: Values + ?Sized,
+    Y: Values + ?Sized,
+    B: Values + ?Sized,
+>(
+    s: &Sampler<'_, T, K, O>,
+    x: &X,
+    y: &Y,
+    below: Option<&B>,
+    out: &mut [f64],
+) -> bool {
+    let n = out.len();
+    if x.len() != n || y.len() != n || s.keys.len() != s.owner.len() {
+        return false;
+    }
+    if let Some(cap) = below
+        && cap.len() != n
+        && cap.len() != 1
+    {
+        return false;
+    }
+    let ntri = s.tris.len() / 9;
+    let eps = 1e-7;
+    for (i, slot) in out.iter_mut().enumerate() {
+        let (px, py) = (x.at(i), y.at(i));
+        if !px.is_finite() || !py.is_finite() {
+            return false;
+        }
+        *slot = f64::NAN;
+        let (Some(col), Some(row)) = (bin_of(px, s.x0, s.bin_m), bin_of(py, s.y0, s.bin_m)) else {
+            continue;
+        };
+        if col < 0 || col >= s.cols || row < 0 || row >= s.cols {
+            continue;
+        }
+        let key = row * s.cols + col;
+        let lo = lower_bound(s.keys, key);
+        let hi = upper_bound(s.keys, key);
+        if lo >= hi {
+            continue;
+        }
+        let cap = below.map(|c| if c.len() == 1 { c.at(0) } else { c.at(i) });
+        let mut best = f64::NEG_INFINITY;
+        for pair in lo..hi {
+            let t = s.owner.at(pair);
+            if t < 0 || t as usize >= ntri {
+                return false;
+            }
+            let k = t as usize * 9;
+            let ax = s.tris.at(k);
+            let ay = s.tris.at(k + 1);
+            let az = s.tris.at(k + 2);
+            let bx = s.tris.at(k + 3) - ax;
+            let by = s.tris.at(k + 4) - ay;
+            let bz = s.tris.at(k + 5);
+            let cx = s.tris.at(k + 6) - ax;
+            let cy = s.tris.at(k + 7) - ay;
+            let cz = s.tris.at(k + 8);
+            let det = bx * cy - by * cx;
+            let solid = det.abs() > 1e-12;
+            let safe = if solid { det } else { 1.0 };
+            let dx = px - ax;
+            let dy = py - ay;
+            let u = (dx * cy - dy * cx) / safe;
+            let v = (bx * dy - by * dx) / safe;
+            let mut hit = solid && u >= -eps && v >= -eps && u + v <= 1.0 + eps;
+            let z = az + u * (bz - az) + v * (cz - az);
+            if let Some(c) = cap {
+                hit = hit && z <= c;
+            }
+            let z = if hit { z } else { f64::NEG_INFINITY };
+            // np.maximum(best, z): NaN wins, otherwise best only when strictly larger.
+            best = if best.is_nan() || z.is_nan() {
+                f64::NAN
+            } else if best > z {
+                best
+            } else {
+                z
+            };
+        }
+        if best.is_finite() {
+            *slot = best;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn samples_a_plane_exactly() {
+        // z = 2x + 3y on a 3 x 4 grid of spacing 1: every triangle holds the plane.
+        let mut h = Vec::new();
+        for r in 0..3 {
+            for c in 0..4 {
+                h.push(2.0 * c as f64 + 3.0 * r as f64);
+            }
+        }
+        let grid = Grid {
+            heights: &h[..],
+            rows: 3,
+            cols: 4,
+            x0: 0.0,
+            y0: 0.0,
+            spacing: 1.0,
+        };
+        let x = [0.5, 2.25, 3.0, -5.0];
+        let y = [0.25, 1.75, 2.0, 0.0];
+        let mut out = [0.0; 4];
+        assert!(sample_triangles(&grid, &x[..], &y[..], &mut out));
+        assert_eq!(out, [1.75, 9.75, 12.0, 0.0]);
+        let bad = [f64::NAN];
+        let mut one = [0.0];
+        assert!(!sample_triangles(&grid, &bad[..], &bad[..], &mut one));
+    }
+
+    #[test]
+    fn top_takes_the_highest_covering_triangle() {
+        // Two triangles over the unit square's lower half, at heights 1 and 2.
+        let tris: Vec<f64> = vec![
+            0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, //
+            0.0, 0.0, 2.0, 1.0, 0.0, 2.0, 1.0, 1.0, 2.0,
+        ];
+        let keys: Vec<i64> = vec![0, 0];
+        let owner: Vec<i64> = vec![0, 1];
+        let s = Sampler {
+            tris: &tris[..],
+            keys: &keys[..],
+            owner: &owner[..],
+            bin_m: 4.0,
+            x0: 0.0,
+            y0: 0.0,
+            cols: 1,
+        };
+        let x = [0.75, 0.25, 9.0];
+        let y = [0.25, 0.75, 0.0];
+        let mut out = [0.0; 3];
+        assert!(surface_top::<_, _, _, _, _, [f64]>(
+            &s,
+            &x[..],
+            &y[..],
+            None,
+            &mut out
+        ));
+        assert_eq!(out[0], 2.0);
+        assert!(out[1].is_nan() && out[2].is_nan());
+        let cap = [1.5];
+        assert!(surface_top(&s, &x[..], &y[..], Some(&cap[..]), &mut out));
+        assert_eq!(out[0], 1.0);
+    }
+}

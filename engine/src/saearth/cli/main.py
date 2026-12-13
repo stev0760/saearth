@@ -134,6 +134,17 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-activate", dest="activate", action="store_false", help="install, keep it off"
     )
     install.set_defaults(handler=_call("install_map", ("map_id", "activate")))
+    compare = commands.add_parser(
+        "compare",
+        help="compare two builds file by file (built folders or manifest files)",
+    )
+    compare.add_argument("a", nargs="?", help="a built folder or a manifest.json")
+    compare.add_argument("b", nargs="?", help="a built folder or a manifest.json")
+    compare.add_argument(
+        "--map", dest="map_id", help="a map: its built folder and manifest by default"
+    )
+    compare.add_argument("--limit", type=int, default=200, help="entries per list")
+    compare.set_defaults(handler=_call("compare_builds", ("a", "b", "map_id", "limit")))
     installed = commands.add_parser("installed", help="maps installed in the game copy")
     installed.set_defaults(handler=_call("list_installed_maps", ()))
     activate = commands.add_parser("activate", help="make an installed map the one the game loads")

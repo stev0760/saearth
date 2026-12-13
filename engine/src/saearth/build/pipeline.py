@@ -1166,8 +1166,10 @@ def _world(
             if pier_floors:
                 bm_kwargs["min_floors"] = pier_floors
                 log.note(f"buildings on pier decks: {len(pier_floors)}")
+        # The second pass for high doors redoes only the buildings it moves doors of.
+        mesh_reuse: gbuildings.BuildingMeshReuse | None = gbuildings.BuildingMeshReuse()
         building_meshes = gbuildings.build_building_meshes(
-            roofed, real, SPACING, b_origin, **bm_kwargs
+            roofed, real, SPACING, b_origin, reuse=mesh_reuse, **bm_kwargs
         )
         if (
             bm_kwargs["door_move_rise_m"]
@@ -1196,12 +1198,19 @@ def _world(
             )
             if refused:
                 building_meshes = gbuildings.build_building_meshes(
-                    roofed, real, SPACING, b_origin, move_doors=refused, **bm_kwargs
+                    roofed,
+                    real,
+                    SPACING,
+                    b_origin,
+                    move_doors=refused,
+                    reuse=mesh_reuse,
+                    **bm_kwargs,
                 )
             log.note(
                 f"doors moved down their wall to the ground: {len(building_meshes.moved_doors)} "
                 f"({len(refused)} high doors with no stair that fits)"
             )
+        mesh_reuse = None  # the per-building results are not needed again
         if custom_plan is not None and custom_plan.doors:
             # The models' doors get door walks and steps as the generated doors do.
             building_meshes = replace(

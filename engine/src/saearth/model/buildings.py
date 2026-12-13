@@ -366,12 +366,49 @@ def point_in_ring(x: float, y: float, ring: F64) -> bool:
     return bool(np.count_nonzero(straddle & (x < xc)) % 2)
 
 
+_PARITY_CELLS = 1 << 20
+"""Edges times points worked on at once by ``_ring_parity`` (bounds its memory)."""
+
+
+def _ring_parity(px: F64, py: F64, qx: F64, qy: F64, x: F64, y: F64) -> NDArray[np.bool_]:
+    """For each point (``x``, ``y``, 1-D float64): an odd number of the edges
+    ``(px, py) -> (qx, qy)`` cross the ray to its right; the edges at once, each with
+    the same operations as ``points_in_rings``' loop (horizontal edges left out), so the
+    parity is the same to the bit."""
+    use = py != qy
+    px, py, qx, qy = px[use], py[use], qx[use], qy[use]
+    out = np.zeros(x.shape, dtype=bool)
+    if px.size == 0:
+        return out
+    dx = (qx - px)[:, None]
+    dy = (qy - py)[:, None]
+    px1, py1, qy1 = px[:, None], py[:, None], qy[:, None]
+    step = max(1, _PARITY_CELLS // px.size)
+    for k in range(0, x.size, step):
+        xs, ys = x[None, k : k + step], y[None, k : k + step]
+        straddle = (py1 > ys) != (qy1 > ys)
+        xc = px1 + (ys - py1) * dx / dy
+        out[k : k + step] = np.logical_xor.reduce(straddle & (xs < xc), axis=0)
+    return out
+
+
 def points_in_rings(x: F64, y: F64, rings: Sequence[F64]) -> NDArray[np.bool_]:
     """Even-odd test of many points against a set of rings."""
     inside = np.zeros(np.shape(x), dtype=bool)
+    xa, ya = np.asarray(x), np.asarray(y)
+    fast = (
+        xa.dtype == np.float64
+        and ya.dtype == np.float64
+        and xa.shape == ya.shape
+        and xa.ndim >= 1
+        and xa.size > 0
+    )
     for ring in rings:
         px, py = ring[:, 0], ring[:, 1]
         qx, qy = np.roll(px, -1), np.roll(py, -1)
+        if fast and ring.dtype == np.float64:
+            inside ^= _ring_parity(px, py, qx, qy, xa.ravel(), ya.ravel()).reshape(xa.shape)
+            continue
         for i in range(len(px)):
             if py[i] == qy[i]:
                 continue

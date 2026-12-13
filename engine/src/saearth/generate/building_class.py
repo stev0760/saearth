@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import itertools
 import math
+import struct
+import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
@@ -184,52 +186,68 @@ def attached_groups(buildings: Sequence[Building]) -> dict[str, str]:
     return out
 
 
-def road_fronts(
-    buildings: Sequence[Building], roads: RoadGraph | None, *, reach_m: float = FRONT_REACH_M
-) -> dict[str, Front]:
-    """The nearest street (vehicle edge on the ground, not a motorway, driveway or
-    track) within ``reach_m`` of each building's centroid: direction, setback from the
-    outline to the street's edge, class and side. Buildings with no street in reach are
-    left out."""
-    a_list: list[F64] = []
-    b_list: list[F64] = []
-    owner: list[int] = []
-    edges = [
-        e
-        for e in (roads.edges if roads is not None else ())
-        if e.for_vehicles and not e.bridge and not e.tunnel and e.highway not in FRONT_SKIP
-    ]
-    for k, e in enumerate(edges):
-        pts = np.asarray(e.points, dtype=np.float64)
-        for p0, p1 in itertools.pairwise(pts):
-            # Long segments are cut into pieces of at most SPLIT_M for the buckets.
-            m = max(1, math.ceil(float(np.hypot(*(p1 - p0))) / SPLIT_M))
-            f = np.linspace(0.0, 1.0, m + 1)[:, None]
-            seg = p0 + f * (p1 - p0)
-            a_list.append(seg[:-1])
-            b_list.append(seg[1:])
-            owner += [k] * m
-    out: dict[str, Front] = {}
-    if not owner:
-        return out
-    a = np.concatenate(a_list)
-    b = np.concatenate(b_list)
-    own = np.asarray(owner)
-    mid = (a + b) / 2
-    grid: dict[tuple[int, int], list[int]] = {}
-    cell = 50.0
-    for i, (x, y) in enumerate(mid):
-        grid.setdefault((math.floor(x / cell), math.floor(y / cell)), []).append(i)
-    for bld in sorted(buildings, key=lambda x: x.id):
+class _FrontIndex:
+    """The street segments ``road_fronts`` searches, and its answers by building (a
+    pure function of the building's centroid and outline, the roads and the reach),
+    kept for the life of one road graph: the buildings stage asks for the same fronts
+    of the same footprints many times (the facades, the door finders of the services,
+    garages and businesses)."""
+
+    def __init__(self, roads: RoadGraph | None) -> None:
+        a_list: list[F64] = []
+        b_list: list[F64] = []
+        owner: list[int] = []
+        self.edges = [
+            e
+            for e in (roads.edges if roads is not None else ())
+            if e.for_vehicles and not e.bridge and not e.tunnel and e.highway not in FRONT_SKIP
+        ]
+        for k, e in enumerate(self.edges):
+            pts = np.asarray(e.points, dtype=np.float64)
+            for p0, p1 in itertools.pairwise(pts):
+                # Long segments are cut into pieces of at most SPLIT_M for the buckets.
+                m = max(1, math.ceil(float(np.hypot(*(p1 - p0))) / SPLIT_M))
+                f = np.linspace(0.0, 1.0, m + 1)[:, None]
+                seg = p0 + f * (p1 - p0)
+                a_list.append(seg[:-1])
+                b_list.append(seg[1:])
+                owner += [k] * m
+        self.empty = not owner
+        self.grid: dict[tuple[int, int], list[int]] = {}
+        self.cell = 50.0
+        self.answers: dict[tuple[bytes, str, tuple[int, ...], bytes], Front | None] = {}
+        if self.empty:
+            return
+        self.a = np.concatenate(a_list)
+        self.b = np.concatenate(b_list)
+        self.own = np.asarray(owner)
+        mid = (self.a + self.b) / 2
+        for i, (x, y) in enumerate(mid):
+            self.grid.setdefault((math.floor(x / self.cell), math.floor(y / self.cell)), []).append(
+                i
+            )
+
+    def front(self, bld: Building, reach_m: float) -> Front | None:
+        ring = bld.outer
         cx, cy = bld.centroid
+        # Exact values, the sign of a zero included.
+        key = (struct.pack("<3d", reach_m, cx, cy), ring.dtype.str, ring.shape, ring.tobytes())
+        if key in self.answers:
+            return self.answers[key]
+        out = self._front(cx, cy, ring, reach_m)
+        self.answers[key] = out
+        return out
+
+    def _front(self, cx: float, cy: float, ring: F64, reach_m: float) -> Front | None:
+        a, b, cell = self.a, self.b, self.cell
         r = math.ceil((reach_m + SPLIT_M / 2) / cell)
         gx, gy = math.floor(cx / cell), math.floor(cy / cell)
         cand: list[int] = []
         for dx in range(-r, r + 1):
             for dy in range(-r, r + 1):
-                cand += grid.get((gx + dx, gy + dy), [])
+                cand += self.grid.get((gx + dx, gy + dy), [])
         if not cand:
-            continue
+            return None
         idx = np.array(sorted(cand))
         sa, sb = a[idx], b[idx]
         d = sb - sa
@@ -239,23 +257,58 @@ def road_fronts(
         dist = np.hypot(p[:, 0] - cx, p[:, 1] - cy)
         k = int(np.argmin(dist))
         if dist[k] > reach_m:
-            continue
-        edge = edges[int(own[idx[k]])]
+            return None
+        edge = self.edges[int(self.own[idx[k]])]
         q = p[k]
         to = q - np.array([cx, cy])
         n = float(np.hypot(*to))
         direction = (float(to[0] / n), float(to[1] / n)) if n > 1e-6 else (0.0, 1.0)
-        ring = bld.outer
         inside = bool(points_in_rings(np.array([q[0]]), np.array([q[1]]), [ring])[0])
         gap = 0.0 if inside else float(_seg_dist(q[None, :], ring, np.roll(ring, -1, axis=0)).min())
         cross = d[k, 0] * (cy - sa[k, 1]) - d[k, 1] * (cx - sa[k, 0])
-        out[bld.id] = Front(
+        return Front(
             direction,
             gap - edge.width_m / 2.0,
             edge.highway,
             edge.id,
             1 if cross >= 0 else -1,
         )
+
+
+_FRONT_INDEX: dict[int, tuple[weakref.ref[RoadGraph], _FrontIndex]] = {}
+"""``_FrontIndex`` by road graph (by identity, while the graph lives)."""
+
+
+def _front_index(roads: RoadGraph | None) -> _FrontIndex:
+    if roads is None:
+        return _FrontIndex(None)
+    have = _FRONT_INDEX.get(id(roads))
+    if have is not None and have[0]() is roads:
+        return have[1]
+    index = _FrontIndex(roads)
+    key = id(roads)
+    _FRONT_INDEX[key] = (weakref.ref(roads), index)
+    weakref.finalize(roads, _FRONT_INDEX.pop, key, None)
+    return index
+
+
+def road_fronts(
+    buildings: Sequence[Building], roads: RoadGraph | None, *, reach_m: float = FRONT_REACH_M
+) -> dict[str, Front]:
+    """The nearest street (vehicle edge on the ground, not a motorway, driveway or
+    track) within ``reach_m`` of each building's centroid: direction, setback from the
+    outline to the street's edge, class and side. Buildings with no street in reach are
+    left out. Each building's answer depends only on its own centroid and outline (and
+    the roads), so answers are kept per road graph and given again for the same
+    footprint (``_FrontIndex``)."""
+    index = _front_index(roads)
+    out: dict[str, Front] = {}
+    if index.empty:
+        return out
+    for bld in sorted(buildings, key=lambda x: x.id):
+        front = index.front(bld, reach_m)
+        if front is not None:
+            out[bld.id] = front
     return out
 
 

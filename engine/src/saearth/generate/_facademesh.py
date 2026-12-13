@@ -241,15 +241,59 @@ class Shade:
     sun: tuple[float, float, float]
     base: float
     gain: float
+    _factors: dict[bytes, float] = field(
+        default_factory=dict, init=False, repr=False, compare=False, hash=False
+    )
+    _norms: dict[bytes, float] = field(
+        default_factory=dict, init=False, repr=False, compare=False, hash=False
+    )
+    """``factor`` and ``norm`` of float64 3-vectors by their bytes: pure functions of
+    them, so a wall's many faces with one normal compute them once (same values to the
+    bit). Other arrays are worked out every time."""
 
-    def factor(self, normal: F64) -> float:
+    def _factor(self, normal: F64) -> float:
         n = normal / max(float(np.linalg.norm(normal)), 1e-12)
         return self.base + self.gain * max(float(n @ np.asarray(self.sun)), 0.0)
+
+    def factor(self, normal: F64) -> float:
+        if normal.dtype != np.float64 or normal.shape != (3,):
+            return self._factor(normal)
+        key = normal.tobytes()
+        out = self._factors.get(key)
+        if out is None:
+            out = self._factors[key] = self._factor(normal)
+        return out
+
+    def norm(self, normal: F64) -> float:
+        """``float(np.linalg.norm(normal))``."""
+        if normal.dtype != np.float64 or normal.shape != (3,):
+            return float(np.linalg.norm(normal))
+        key = normal.tobytes()
+        out = self._norms.get(key)
+        if out is None:
+            out = self._norms[key] = float(np.linalg.norm(normal))
+        return out
 
 
 def _colour(paint: Rgb3, norm: Rgb3, k: float, n: int) -> U8:
     c = [min(max(round(128.0 * paint[i] / max(norm[i], 1.0) * k), 0), 255) for i in range(3)]
-    return np.tile(np.array([c[0], c[1], c[2], 255], dtype=np.uint8), (n, 1))
+    out = np.empty((n, 4), dtype=np.uint8)
+    out[:] = (c[0], c[1], c[2], 255)
+    return out
+
+
+_FANS: dict[int, I64] = {}
+
+
+def _fan(n: int) -> I64:
+    """``[[0, j, j + 1] for j in 1 .. n - 2]`` (int64), shared: callers never write to
+    it (``LookBuilder.add`` stores a shifted copy)."""
+    tri = _FANS.get(n)
+    if tri is None:
+        tri = np.array([[0, j, j + 1] for j in range(1, n - 1)], dtype=np.int64)
+        tri.setflags(write=False)
+        _FANS[n] = tri
+    return tri
 
 
 class Painter:
@@ -283,8 +327,11 @@ class Painter:
         """A planar convex polygon (counter-clockwise seen from its front)."""
         if pts.shape[0] < 3:
             return
-        normal = cross3(pts[1] - pts[0], pts[2] - pts[0])
-        if float(np.linalg.norm(normal)) < 1e-9:
+        self._face(pts, uv, key, cross3(pts[1] - pts[0], pts[2] - pts[0]), scale)
+
+    def _face(self, pts: F64, uv: F64, key: str, normal: F64, scale: float) -> None:
+        """``face`` with its first-corner normal already worked out."""
+        if self.shade.norm(normal) < 1e-9:
             # Degenerate first corner: use the polygon's Newell normal.
             normal = np.zeros(3)
             for i in range(len(pts)):
@@ -296,12 +343,12 @@ class Painter:
                         (a[0] - b[0]) * (a[1] + b[1]),
                     ]
                 )
-            if float(np.linalg.norm(normal)) < 1e-9:
+            if self.shade.norm(normal) < 1e-9:
                 return
         spec = self.looks[key]
         k = self.shade.factor(normal) * scale
         col = _colour(self.paint_of(key), spec.norm, k, pts.shape[0])
-        tri = np.array([[0, j, j + 1] for j in range(1, pts.shape[0] - 1)], dtype=np.int64)
+        tri = _fan(pts.shape[0])
         self.out.add(pts.astype(np.float64), tri, col, uv.astype(np.float64), key)
         self.counter[self.what] = self.counter.get(self.what, 0) + tri.shape[0]
 
@@ -322,7 +369,16 @@ class Painter:
             return
         pts = np.array([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]])
         u0, u1, v0, v1 = uv
-        self.face(pts, np.array([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]), key, scale=scale)
+        if pts.dtype != np.float64:
+            self.face(pts, np.array([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]), key, scale=scale)
+            return
+        # ``cross3(pts[1] - pts[0], pts[2] - pts[0])`` from the same float64 values: the
+        # same products and differences in the same order.
+        x0, y0, z0_, x1, y1, z1_ = (float(v) for v in (*pts[0], *pts[2]))
+        ax, ay, az = float(pts[1, 0]) - x0, float(pts[1, 1]) - y0, float(pts[1, 2]) - z0_
+        bx, by, bz = x1 - x0, y1 - y0, z1_ - z0_
+        normal = np.array([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
+        self._face(pts, np.array([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]), key, normal, scale)
 
     def panes(
         self,
@@ -355,8 +411,10 @@ class Painter:
         bay = _colour(self.wall_paint, spec.norm, self.shade.factor(normal), 1)[0, :3]
         glass = spec.glass
         day = [min(max(round(glass[i] * float(bay[i]) / 128.0), 0), 255) for i in range(3)]
+        # One number per pane, as hash01 gives pane by pane (it works element-wise).
+        lit = hash01("night/pane/" + seed, np.arange(len(spec.panes), dtype=np.int64))
         for i, (u0, v0, u1, v1) in enumerate(spec.panes):
-            if float(hash01("night/pane/" + seed, i)) >= share:
+            if float(lit[i]) >= share:
                 continue
             pa, pb = a + d * u0 + out, a + d * u1 + out
             za, zb = z1 - v1 * (z1 - z0), z1 - v0 * (z1 - z0)
@@ -439,10 +497,10 @@ class Painter:
             pts = pts[::-1]
         e = pts[1] - pts[0]
         normal = cross3(pts[1] - pts[0], pts[2] - pts[0])
-        if abs(normal[2]) > 0.999 * float(np.linalg.norm(normal)):
+        if abs(normal[2]) > 0.999 * self.shade.norm(normal):
             uv = pts[:, :2] / np.array([spec.width_m, spec.height_m])
         else:
-            d = e / max(float(np.linalg.norm(e)), 1e-12)
+            d = e / max(self.shade.norm(e), 1e-12)
             rel = pts - pts[0]
             u = rel @ d
             up = rel - np.outer(u, d)
@@ -1085,6 +1143,7 @@ def facade_building(
     ground_at: Callable[[F64], F64] | None = None,
     canopy_out: list[CanopyRun] | None = None,
     unit_door_out: list[UnitDoor] | None = None,
+    tri_fn: Callable[..., tuple[F64, I64] | None] = triangulate,
 ) -> list[tuple[F64, I64]]:
     """Add one building (see the module docstring); returns extra collision boxes.
 
@@ -1106,7 +1165,8 @@ def facade_building(
 
     ``canopy_out`` receives every canopy drawn along a wall (``CanopyRun``) and
     ``unit_door_out`` every door bay of a shopping centre's front walls
-    (``UnitDoor``), in ring and bay order."""
+    (``UnitDoor``), in ring and bay order. ``tri_fn``: ``triangulate`` or one that
+    gives the same answers (the caller's memo of it)."""
     fac = style.facade
     plain = band_key(fac, "plain")
     upper = band_key(fac, "upper")
@@ -1123,7 +1183,7 @@ def facade_building(
         canopy = "x/canopy"
         p.what = "canopy"
         bottom = floor + b.min_height_m
-        tri = triangulate(drawn[0], drawn[1:])
+        tri = tri_fn(drawn[0], drawn[1:])
         if tri is not None:
             pts, t = tri
             for z, down in ((eave_z, False), (bottom, True)):
@@ -1472,9 +1532,9 @@ def facade_building(
             sq = _rect(pos, axis, CHIMNEY_M / 2, CHIMNEY_M / 2)
             p.box(sq, eave_z, top_z + CHIMNEY_ABOVE_M, "x/chimney", "x/chimney")
     else:
-        tri = triangulate(drawn[0], drawn[1:])
+        tri = tri_fn(drawn[0], drawn[1:])
         if tri is None and len(drawn) > 1:
-            tri = triangulate(drawn[0])
+            tri = tri_fn(drawn[0])
         if tri is not None:
             pts2, t = tri
             spec = looks[roof_key]

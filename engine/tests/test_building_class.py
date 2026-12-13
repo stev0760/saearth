@@ -162,6 +162,27 @@ def test_road_fronts_direction_setback_side() -> None:
     assert "far" not in bc.road_fronts([far], graph)
 
 
+def test_road_fronts_kept_per_graph_are_the_fronts_worked_out_afresh() -> None:
+    """Answers kept for a road graph are given again only for the same footprint on
+    the same graph; another graph or another outline is worked out afresh."""
+    houses = [make(f"h{k}", 20.0 * k - 60, 8 + 3 * k, 10, 10) for k in range(7)]
+    graph = road("e1", [(-80, 0), (80, 0)])
+    full = bc.road_fronts(houses, graph)
+    assert bc.road_fronts(houses[2:5], graph) == {k: full[k] for k in ("h2", "h3", "h4")}
+    fresh = bc._FrontIndex(graph)
+    assert full == {k: f for k in sorted(full) if (f := fresh._front(*_front_args(houses, k)))}
+    # Same IDs on another graph (the same values, another object): its own answers.
+    other = road("e1", [(-80, 30), (80, 30)])
+    assert bc.road_fronts(houses, other) != full
+    moved = [make(f"h{k}", 20.0 * k - 60, 40 + 3 * k, 10, 10) for k in range(7)]
+    assert bc.road_fronts(moved, graph) != full
+
+
+def _front_args(houses: list[Any], bid: str) -> tuple[float, float, Any, float]:
+    b = next(h for h in houses if h.id == bid)
+    return b.centroid[0], b.centroid[1], b.outer, bc.FRONT_REACH_M
+
+
 def test_attached_groups() -> None:
     a = make("a", 0, 0, 6, 10, attached=True)
     b = make("b", 6, 0, 6, 10, attached=True)

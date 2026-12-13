@@ -4,6 +4,7 @@ No game data: every image here is made in the test."""
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import numpy as np
@@ -573,6 +574,86 @@ def test_door_far_above_the_street_moves_down_its_wall() -> None:
     assert d0.floor - d1.floor > 3.0
     assert d1.step_top == pytest.approx(d1.floor) and d1.step == "none"
     assert d1.floor == pytest.approx(100.0 + 0.6 * (d1.y - 1.0), abs=0.2)
+
+
+def _same(a: Any, b: Any) -> bool:
+    """Equal to the bit: arrays by dtype, shape and bytes; containers item by item."""
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        return (
+            isinstance(a, np.ndarray)
+            and isinstance(b, np.ndarray)
+            and a.dtype == b.dtype
+            and a.shape == b.shape
+            and a.tobytes() == b.tobytes()
+        )
+    if isinstance(a, dict):
+        return isinstance(b, dict) and list(a) == list(b) and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)):
+        return (
+            type(a) is type(b)
+            and len(a) == len(b)
+            and all(_same(x, y) for x, y in zip(a, b, strict=True))
+        )
+    if dataclasses.is_dataclass(a) and not isinstance(a, type):
+        return type(a) is type(b) and all(
+            _same(getattr(a, f.name), getattr(b, f.name)) for f in dataclasses.fields(a)
+        )
+    return bool(a == b) and type(a) is type(b)
+
+
+def test_reused_buildings_give_the_same_meshes_as_a_fresh_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second pass for high doors (``move_doors``) with ``reuse`` redoes only the
+    buildings whose doors it moves; the output is the same to the bit as a fresh call."""
+    houses = [
+        _house("h1", 0, 12, 12, 8),
+        _house("h2", 20, 12, 10, 9),
+        _house("h3", 40, 14, 9, 8, cls="detached"),
+    ]
+    row = [
+        _house(f"r{k}", 60 + 8 * k, 12, 8, 10, cls="commercial", attached=True) for k in range(3)
+    ]
+    decided = gb.decide_heights([*houses, *row]).buildings
+    roofed = gb.decide_roofs(decided, rules=roof_rules(PRESET)).buildings
+    fronts = bc.road_fronts(roofed, _graph())
+    styles = choose_styles(roofed, PRESET, fronts, bc.attached_groups(roofed))
+    keys = needed_keys(
+        {b.id: b for b in roofed}, styles, {b.id: gb.ground_band_m(b) for b in roofed}
+    )
+    looks, _ = build_facade_looks(PRESET, TABLE, images(), keys)
+    axis = np.arange(481) * 12.5 - 3000.0
+    _, gy = np.meshgrid(axis, axis)
+    grid = (100.0 + 0.6 * gy).astype(np.float32)
+    kw: dict[str, Any] = dict(styles=styles, looks=looks, door_move_rise_m=6.0)
+    reuse = gb.BuildingMeshReuse()
+    first = gb.build_building_meshes(roofed, grid, 12.5, (-3000.0, -3000.0), reuse=reuse, **kw)
+    assert _same(first, gb.build_building_meshes(roofed, grid, 12.5, (-3000.0, -3000.0), **kw))
+    made: list[str] = []
+    piece = gb._building_piece
+
+    def counted(b: Building, ctx: Any, moves: bool) -> Any:
+        made.append(b.id)
+        return piece(b, ctx, moves)
+
+    monkeypatch.setattr(gb, "_building_piece", counted)
+    moves = frozenset({"h2", "r1"})
+    again = gb.build_building_meshes(
+        roofed, grid, 12.5, (-3000.0, -3000.0), move_doors=moves, reuse=reuse, **kw
+    )
+    assert sorted(made) == ["h2", "r1"]  # only those were done again
+    fresh = gb.build_building_meshes(roofed, grid, 12.5, (-3000.0, -3000.0), move_doors=moves, **kw)
+    assert {bid for bid, _ in fresh.moved_doors} >= {"h2"}
+    assert _same(again, fresh)
+    # Other heights: nothing is reused, and the output is still the fresh one.
+    other = grid + np.float32(1.0)
+    changed = gb.build_building_meshes(
+        roofed, other, 12.5, (-3000.0, -3000.0), move_doors=moves, reuse=reuse, **kw
+    )
+    assert _same(
+        changed,
+        gb.build_building_meshes(roofed, other, 12.5, (-3000.0, -3000.0), move_doors=moves, **kw),
+    )
 
 
 def test_a_long_shopfront_is_a_row_of_shop_units() -> None:

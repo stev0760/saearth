@@ -62,6 +62,7 @@ from saearth.generate._buildgeom import (
     simplify_rings,
     triangulate,
 )
+from saearth.generate._buildgeom import triangulate as _triangulate
 from saearth.generate._doorpoint import door_point
 from saearth.generate._facademesh import (
     PARTY_GAP_M,
@@ -1552,6 +1553,165 @@ DOOR_GROUND_PROBE_M = 1.0
 """The ground in front of a door is read this far out from the wall."""
 
 
+@dataclass(eq=False)
+class _Piece:
+    """What one building adds to ``build_building_meshes``' output, in the order the
+    building adds it (see ``_building_piece``). Merged in building-ID order, the pieces
+    give the same output as one loop over the buildings writing into shared lists."""
+
+    moves: bool
+    """Whether the building was in ``move_doors`` when the piece was made."""
+    skipped: list[tuple[str, str]] = field(default_factory=list)
+    squared: list[tuple[str, float]] = field(default_factory=list)
+    flattened: list[tuple[str, str]] = field(default_factory=list)
+    excluded: list[tuple[str, str]] = field(default_factory=list)
+    split: list[tuple[str, int]] = field(default_factory=list)
+    moved_doors: list[tuple[str, float]] = field(default_factory=list)
+    door_spots: list[DoorSpot] = field(default_factory=list)
+    canopy_runs: list[CanopyRun] = field(default_factory=list)
+    unit_doors: list[UnitDoor] = field(default_factory=list)
+    colour: tuple[Rgb, Rgb] | None = None
+    extras: dict[str, int] = field(default_factory=dict)
+    looks: list[tuple[int, LookBuilder]] = field(default_factory=list)
+    """Textured detailed faces: (tile, builder with the piece's own look registry)."""
+    detail: list[tuple[int, F64, I64, U8 | None, F64 | None]] = field(default_factory=list)
+    collision: list[tuple[int, F64, I64]] = field(default_factory=list)
+    lod: list[tuple[int, F64, I64, U8 | None]] = field(default_factory=list)
+    standing: Standing | None = None
+
+
+@dataclass(eq=False)
+class _Context:
+    """The inputs every building of one ``build_building_meshes`` call reads."""
+
+    h: F64
+    spec: GridSpec
+    spacing: float
+    lod_h: F64 | None
+    lod_spec: GridSpec | None
+    lo: float
+    tile_m: float
+    per_side: int
+    extent: tuple[float, float]
+    lanes: tuple[F64, F64, F64]
+    textured: bool
+    styles: Mapping[str, BuildingStyle] | None
+    looks: FacadeLooks | None
+    replaced: frozenset[str]
+    door_move_rise_m: float
+    skirts: Mapping[str, tuple[F64, float]] | None
+    min_floors: Mapping[str, float] | None
+    party: Callable[[str, F64, F64], bool] | None
+    shade: Shade
+    origins: dict[int, tuple[float, float, float]]
+    """``tile_origin`` per tile, filled as tiles are met (a pure function of the grid)."""
+
+    def origin(self, tile: int) -> tuple[float, float, float]:
+        if tile not in self.origins:
+            self.origins[tile] = tile_origin(
+                tile, self.h, self.spacing, tile_m=self.tile_m, extent=self.extent
+            )
+        return self.origins[tile]
+
+
+class BuildingMeshReuse:
+    """Carries one ``build_building_meshes`` call's per-building results to a later call
+    with the same inputs but other ``move_doors`` (the pipeline's second pass for high
+    doors with no stair, docs/spikes/30): that call redoes only the buildings whose
+    ``move_doors`` membership changed and takes every other building's result as it
+    was. The inputs must be the same objects holding the same values (as
+    ``streetglue.Prepared.matches`` asks); otherwise every building is done again."""
+
+    def __init__(self) -> None:
+        self._key: tuple[Any, ...] | None = None
+        self._heights: F64 | None = None
+        self._pieces: dict[str, _Piece] = {}
+        self._party: Callable[[str, F64, F64], bool] | None = None
+        self._origins: dict[int, tuple[float, float, float]] = {}
+
+    @staticmethod
+    def _snapshot(mapping: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
+        return None if mapping is None else tuple(mapping.items())
+
+    @staticmethod
+    def _same(a: Any, b: Any) -> bool:
+        """Element by element: the same objects (tuples of items compared in turn)."""
+        if isinstance(a, tuple) and isinstance(b, tuple):
+            return len(a) == len(b) and all(
+                BuildingMeshReuse._same(x, y) for x, y in zip(a, b, strict=True)
+            )
+        return a is b
+
+    def matches(self, key: tuple[Any, ...], heights: F64) -> bool:
+        if self._key is None or self._heights is None:
+            return False
+        buildings, values, objects = key
+        old_b, old_values, old_objects = self._key
+        return (
+            len(buildings) == len(old_b)
+            and all(x is y for x, y in zip(buildings, old_b, strict=True))
+            and values == old_values
+            and self._same(objects, old_objects)
+            and heights.shape == self._heights.shape
+            and np.array_equal(heights, self._heights, equal_nan=True)
+        )
+
+    def store(
+        self,
+        key: tuple[Any, ...],
+        heights: F64,
+        pieces: dict[str, _Piece],
+        party: Callable[[str, F64, F64], bool] | None,
+        origins: dict[int, tuple[float, float, float]],
+    ) -> None:
+        if self._heights is None or not (
+            heights.shape == self._heights.shape
+            and np.array_equal(heights, self._heights, equal_nan=True)
+        ):
+            self._heights = np.array(heights, dtype=np.float64, copy=True)
+        self._key = key
+        self._pieces = pieces
+        self._party = party
+        self._origins = origins
+
+
+def _reuse_key(
+    buildings: Sequence[Building],
+    spacing: float,
+    origin: tuple[float, float],
+    lod_stride: int | None,
+    tile_m: float,
+    extent: tuple[float, float],
+    roads: RoadGraph | None,
+    styles: Mapping[str, BuildingStyle] | None,
+    looks: FacadeLooks | None,
+    replaced: frozenset[str],
+    door_move_rise_m: float,
+    skirts: Mapping[str, tuple[F64, float]] | None,
+    min_floors: Mapping[str, float] | None,
+) -> tuple[Any, ...]:
+    values = (
+        float(spacing),
+        (float(origin[0]), float(origin[1])),
+        lod_stride,
+        float(tile_m),
+        (float(extent[0]), float(extent[1])),
+        frozenset(replaced),
+        float(door_move_rise_m),
+        None if min_floors is None else tuple((k, float(v)) for k, v in min_floors.items()),
+    )
+    snap = BuildingMeshReuse._snapshot
+    objects = (
+        roads,
+        styles,
+        snap(styles),
+        looks,
+        skirts,
+        None if skirts is None else tuple((k, v[0], v[1]) for k, v in skirts.items()),
+    )
+    return (tuple(buildings), values, objects)
+
+
 def build_building_meshes(
     buildings: Sequence[Building],
     heights: NDArray[np.floating],
@@ -1569,6 +1729,7 @@ def build_building_meshes(
     move_doors: frozenset[str] = frozenset(),
     skirts: Mapping[str, tuple[F64, float]] | None = None,
     min_floors: Mapping[str, float] | None = None,
+    reuse: BuildingMeshReuse | None = None,
 ) -> BuildingMeshes:
     """Per-tile detailed, collision and stand-in meshes (after ``decide_roofs``).
 
@@ -1606,6 +1767,15 @@ def build_building_meshes(
     covers (``BuildingMeshes.collision_split``); if a piece is still out of range (only
     possible in height) the building is drawn without collision and listed in
     ``collision_excluded``.
+
+    ``reuse`` (``BuildingMeshReuse``): a call with the same inputs as the one before it
+    on the same ``reuse``, other than ``move_doors``, takes the earlier results of the
+    buildings whose ``move_doors`` membership is unchanged; the output is the same as
+    without it.
+
+    Each building is worked out on its own (``_building_piece``, reading only the
+    building, the grid and the shared inputs above) and the pieces are merged in
+    building-ID order.
     """
     h = np.asarray(heights, dtype=np.float64)
     spec = GridSpec(float(spacing), float(origin[0]), float(origin[1]), h.shape[0], h.shape[1])
@@ -1616,18 +1786,65 @@ def build_building_meshes(
         lod_spec = GridSpec(spacing * lod_stride, spec.x0, spec.y0, lod_h.shape[0], lod_h.shape[1])
     lo, hi = extent
     per_side = round((hi - lo) / tile_m)
+    textured = styles is not None and looks is not None
+    reuse_key = None
+    old: dict[str, _Piece] = {}
+    party = None
+    origins: dict[int, tuple[float, float, float]] = {}
+    if reuse is not None:
+        reuse_key = _reuse_key(
+            buildings,
+            spacing,
+            origin,
+            lod_stride,
+            tile_m,
+            extent,
+            roads,
+            styles,
+            looks,
+            replaced,
+            door_move_rise_m,
+            skirts,
+            min_floors,
+        )
+        if reuse.matches(reuse_key, h):
+            old = reuse._pieces
+            party = reuse._party
+            origins = reuse._origins
+    if party is None and textured:
+        party = _party_test(buildings)
+    ctx = _Context(
+        h,
+        spec,
+        float(spacing),
+        lod_h,
+        lod_spec,
+        lo,
+        tile_m,
+        per_side,
+        extent,
+        _carriageways(roads),
+        textured,
+        styles,
+        looks,
+        replaced,
+        door_move_rise_m,
+        skirts,
+        min_floors,
+        party,
+        Shade(SUN, SHADE_BASE, SHADE_GAIN),
+        origins,
+    )
+
     detail: dict[int, _Builder] = {}
     collision: dict[int, _Builder] = {}
-    lanes = _carriageways(roads)
     lod: dict[int, _Builder] = {}
-    origins: dict[int, tuple[float, float, float]] = {}
     standing: list[Standing] = []
     skipped: list[tuple[str, str]] = []
     excluded: list[tuple[str, str]] = []
     squared: list[tuple[str, float]] = []
     flattened: list[tuple[str, str]] = []
     split: list[tuple[str, int]] = []
-    textured = styles is not None and looks is not None
     registry: dict[str, int] = {}
     tdetail: dict[int, LookBuilder] = {}
     extras: dict[str, int] = {}
@@ -1636,363 +1853,57 @@ def build_building_meshes(
     unit_doors: list[UnitDoor] = []
     moved_doors: list[tuple[str, float]] = []
     colours: dict[str, tuple[Rgb, Rgb]] = {}
-    party = _party_test(buildings) if textured else None
-    shade = Shade(SUN, SHADE_BASE, SHADE_GAIN)
+    pieces: dict[str, _Piece] = {}
 
     for b in sorted(buildings, key=lambda x: x.id):
-        beat()
-        if b.roof is None or b.eave_m is None or b.height_m is None or b.levels is None:
-            raise ValueError(f"{b.id}: decide_heights and decide_roofs must run first")
-        if b.has_parts:
-            skipped.append((b.id, "outline drawn by its building:part pieces"))
-            continue
-        cx, cy = b.centroid
-        col = min(max(math.floor((cx - lo) / tile_m), 0), per_side - 1)
-        row = min(max(math.floor((cy - lo) / tile_m), 0), per_side - 1)
-        tile = row * per_side + col
-        wall_rgb, roof_rgb = building_colours(b)
-        form = b.roof
-        rect_info = None
-        if form in ("gabled", "hipped"):
-            centre, axis, half_l, half_w = oriented_rectangle(b.outer)
-            rect = rectangle_ring(centre, axis, half_l, half_w)
-            rect_info = (rect, axis, half_l, half_w)
-            if b.ridge_across or b.row_trim is not None:
-                # The roof's own frame (``roof_frame``): the same rectangle with its
-                # ridge across the long side, its ends cut back to meet the
-                # neighbours' roofs. The walls stay on ``rect`` as drawn.
-                _, r_axis, r_l, r_w = roof_frame(b)
-                rect_info = (rectangle_ring(centre, r_axis, r_l, r_w), r_axis, r_l, r_w)
-            drawn: tuple[F64, ...] = (rect,)
-            squared.append((b.id, 100.0 * (4 * half_l * half_w - b.area_m2) / b.area_m2))
+        moves = b.id in move_doors
+        piece = old.get(b.id)
+        if piece is None or piece.moves != moves:
+            piece = _building_piece(b, ctx, moves)
         else:
-            drawn = simplify_rings(b.rings, SIMPLIFY_M) or b.rings
-        g_min, g_max = ground_extremes(drawn, h, spec)
-        floor = g_max
-        if min_floors is not None and b.id in min_floors:
-            # A building on a pier deck stands on the deck, not on the bed below it
-            # (``saearth.generate.piers``, docs/spikes/81).
-            floor = max(floor, float(min_floors[b.id]))
-        base = g_min - FOUNDATION_M
-        eave_z = floor + b.eave_m
-        top_z = floor + b.height_m
-        storey = max(b.eave_m / max(b.levels, 1.0), 1.0)
-
-        style = styles.get(b.id) if styles is not None else None
-        extra_col: list[tuple[F64, I64]] = []
-        # Where a walk-out basement's facade ends and its foundation starts (None: no
-        # walk-out); the stand-in model below takes the same split (docs/spikes/100).
-        walk_low: float | None = None
-        found_rgb: Rgb | None = None
-        if textured and style is not None and looks is not None:
-            wall_c, roof_c = lod_colours(style, looks)
-            wall_rgb = (
-                min(round(wall_c[0]), 255),
-                min(round(wall_c[1]), 255),
-                min(round(wall_c[2]), 255),
+            beat()
+        pieces[b.id] = piece
+        # Merge, in the order the building added its parts.
+        skipped += piece.skipped
+        squared += piece.squared
+        flattened += piece.flattened
+        excluded += piece.excluded
+        split += piece.split
+        moved_doors += piece.moved_doors
+        door_spots += piece.door_spots
+        canopy_runs += piece.canopy_runs
+        unit_doors += piece.unit_doors
+        if piece.colour is not None:
+            colours[b.id] = piece.colour
+        for name, count in piece.extras.items():
+            extras[name] = extras.get(name, 0) + count
+        for tile, one in piece.looks:
+            # The piece's look keys into the shared registry in the order the building
+            # first used them, as one shared registry would have numbered them.
+            lut = np.array(
+                [registry.setdefault(k, len(registry)) for k in one.registry], dtype=np.int64
             )
-            roof_rgb = (
-                min(round(roof_c[0]), 255),
-                min(round(roof_c[1]), 255),
-                min(round(roof_c[2]), 255),
-            )
-            g_band = ground_band_m(b)
-            upper_storey = (
-                (b.eave_m - g_band) / max(b.levels - 1.0, 1.0) if b.levels > 1 else storey
-            )
-            placed = Placed(floor, base, eave_z, top_z, max(upper_storey, 1.0), g_band, g_min)
-            posts = off_carriageways(canopy_posts(drawn[0]), lanes) if form == "slab" else None
-            if form == "slab" and triangulate(drawn[0], drawn[1:]) is None:
-                skipped.append((b.id, "canopy did not triangulate"))
-                continue
-            if form == "flat" and triangulate(drawn[0], drawn[1:]) is None:
-                if triangulate(drawn[0]) is None:
-                    skipped.append((b.id, "footprint did not triangulate"))
-                    continue
-                flattened.append((b.id, "courtyard roof did not triangulate; roofed over"))
-            upper_spec = looks.specs.get(f"f/{style.facade}/upper")
-            bay = 3.0
-            if upper_spec is not None and not upper_spec.metric:
-                bay = upper_spec.width_m
-            elif upper_spec is not None:
-                bay = _facade_bay(style.facade, looks)
-            one = LookBuilder(registry)
-            door_at = door_point(b, style.front)
-            door_low = None
-            ground_at = None
-            if style.store and form == "flat":
-                # A shopping centre stands on the ground in front of its main door, not
-                # on the highest ground under its outline (the elevation data's own
-                # bump of its roof); its bays stand on their own ground
-                # (docs/spikes/99).
-                def ground_at(pts: F64) -> F64:
-                    return sample_triangles(h, spec, pts[:, 0], pts[:, 1])
-
-                if door_at is not None:
-                    dx, dy, ux, uy = door_at
-                    g_door = float(
-                        ground_at(
-                            np.array(
-                                [[dx + ux * STORE_FLOOR_PROBE_M, dy + uy * STORE_FLOOR_PROBE_M]]
-                            )
-                        )[0]
-                    )
-                    floor = min(max(g_door, g_min), g_max)
-                    eave_z = floor + b.eave_m
-                    top_z = floor + b.height_m
-                    placed = Placed(floor, base, eave_z, top_z, placed.storey, g_band, g_min)
-            elif (
-                (door_move_rise_m > 0 or b.id in move_doors)
-                and door_at is not None
-                and form != "slab"
+            tb = tdetail.setdefault(tile, LookBuilder(registry))
+            shift = tb.count
+            for pos, tri, col, uv, lk in zip(
+                one.pos, one.tri, one.col, one.uv, one.looks, strict=True
             ):
-                dx, dy, ux, uy = door_at
-                g_out = float(
-                    sample_triangles(
-                        h,
-                        spec,
-                        np.array([dx + ux * DOOR_GROUND_PROBE_M]),
-                        np.array([dy + uy * DOOR_GROUND_PROBE_M]),
-                    )[0]
-                )
-                limit = MOVE_MIN_M if b.id in move_doors else door_move_rise_m
-                if floor - g_out > limit:
-                    door_low = g_out
-                    moved_doors.append((b.id, round(floor - g_out, 2)))
-            if (
-                b.id not in replaced
-                and not style.store
-                and form != "slab"
-                and floor - g_min > WALKOUT_M
-                and "x/foundation" in looks.specs
-            ):
-                walk_low = walkout_bottom(floor, base, placed.storey)
-                fr = looks["x/foundation"].reading
-                found_rgb = (min(round(fr[0]), 255), min(round(fr[1]), 255), min(round(fr[2]), 255))
-            if b.id in replaced:
-                sk = (skirts or {}).get(b.id)
-                skirt_mesh = skirt(sk[0], sk[1], h, spec) if sk is not None else None
-                if skirt_mesh is not None and "x/foundation" in looks.specs:
-                    painter = Painter(
-                        one,
-                        looks,
-                        shade,
-                        wall_paint=(128, 128, 128),
-                        roof_paint=(128, 128, 128),
-                        counter=extras,
-                    )
-                    painter.what = "skirt"
-                    fspec = looks.specs["x/foundation"]
-                    for t in skirt_mesh.triangles[::2]:
-                        quad = skirt_mesh.positions[[t[0], t[1], t[2], t[0] + 3]]
-                        run = skirt_mesh.runs[[t[0], t[1], t[2], t[0] + 3]]
-                        uv = np.column_stack([run / fspec.width_m, -quad[:, 2] / fspec.height_m])
-                        painter.face(quad, uv, "x/foundation")
-                    tdetail.setdefault(tile, LookBuilder(registry)).extend(one)
-            else:
-                extra_col = facade_building(
-                    b,
-                    style,
-                    looks,
-                    drawn,
-                    rect_info,
-                    placed,
-                    shade,
-                    one,
-                    extras,
-                    party=party,
-                    bay_m=bay,
-                    canopy_posts=posts,
-                    door_at=door_at,
-                    door_out=door_spots,
-                    door_low=door_low,
-                    ground_at=ground_at,
-                    canopy_out=canopy_runs,
-                    unit_door_out=unit_doors,
-                )
-                tdetail.setdefault(tile, LookBuilder(registry)).extend(one)
-        colours[b.id] = (wall_rgb, roof_rgb)
-        # Detailed model.
-        dmesh = _Builder(with_uv=True, with_colour=True)
-        if textured:
-            pass
-        elif form == "slab":
-            bottom = floor + b.min_height_m
-            tri = triangulate(drawn[0], drawn[1:])
-            if tri is None:
-                skipped.append((b.id, "canopy did not triangulate"))
-                continue
-            _flat(drawn, eave_z, roof_rgb, dmesh, tri=tri)
-            _flat(drawn, bottom, roof_rgb, dmesh, down=True, tri=tri)
-            for ring in drawn:
-                _walls(ring, bottom, np.full(len(ring), eave_z), floor, storey, wall_rgb, dmesh)
-            posts = off_carriageways(canopy_posts(drawn[0]), lanes)
-            _posts(posts, base, bottom, wall_rgb, dmesh)
-        elif rect_info is not None:
-            rect, axis, half_l, half_w = rect_info
-            ridge = b.height_m - b.eave_m
-            apex = None
-            if form == "gabled":
-                centre = rect.mean(axis=0)
-                apex = {
-                    1: (centre + half_l * axis, top_z),
-                    3: (centre - half_l * axis, top_z),
-                }
-            bottom = base if b.min_height_m <= 0 else floor + b.min_height_m
-            _walls(rect, bottom, np.full(4, eave_z), floor, storey, wall_rgb, dmesh, apex=apex)
-            _pitched_roof(rect, axis, half_l, half_w, form, eave_z, ridge, roof_rgb, dmesh)
-        else:
-            bottom = base if b.min_height_m <= 0 else floor + b.min_height_m
-            tri = triangulate(drawn[0], drawn[1:])
-            if tri is None and len(drawn) > 1:
-                tri = triangulate(drawn[0])
-                if tri is not None:
-                    flattened.append((b.id, "courtyard roof did not triangulate; roofed over"))
-            if tri is None:
-                skipped.append((b.id, "footprint did not triangulate"))
-                continue
-            for ring in drawn:
-                _walls(ring, bottom, np.full(len(ring), eave_z), floor, storey, wall_rgb, dmesh)
-            _flat(drawn, eave_z, roof_rgb, dmesh, tri=tri)
-            if b.min_height_m > 0:
-                _flat(drawn, bottom, roof_rgb, dmesh, down=True, tri=tri)
-        if not textured and b.id in replaced and (skirts or {}).get(b.id) is not None:
-            sk = (skirts or {})[b.id]
-            plain_skirt = skirt(sk[0], sk[1], h, spec)
-            if plain_skirt is not None:
-                n_sk = plain_skirt.positions.shape[0]
-                normals = np.zeros((n_sk, 3))
-                sk_col = np.empty((n_sk, 4), dtype=np.uint8)
-                for k in range(0, n_sk, 4):
-                    q = plain_skirt.positions[k : k + 4]
-                    normals[k] = np.cross(q[1] - q[0], q[2] - q[0])
-                    sk_col[k : k + 4] = _shade(wall_rgb, normals[k])
-                sk_uv = np.column_stack(
-                    [plain_skirt.runs / FACADE_BAY_M, plain_skirt.positions[:, 2] - sk[1]]
-                )
-                detail.setdefault(tile, _Builder(True, True)).add(
-                    plain_skirt.positions, plain_skirt.triangles, sk_col, sk_uv
-                )
-        if not textured and b.id not in replaced:
-            detail.setdefault(tile, _Builder(True, True))
-            dfinal = dmesh.finish(tile)
-            assert dfinal is not None
-            detail[tile].add(dfinal.positions, dfinal.triangles, dfinal.colors, dfinal.uvs)
-
-        # Collision: walls and the roof as drawn (pitched roofs as their slopes and
-        # gables, flat roofs as a flat top; canopies: the slab's top and bottom).
-        if tile not in origins:
-            origins[tile] = tile_origin(tile, h, spacing, tile_m=tile_m, extent=extent)
-        cmesh = _Builder(with_uv=False, with_colour=False)
-        col_rings = (
-            drawn
-            if rect_info is not None
-            else (simplify_rings(drawn, COLLISION_SIMPLIFY_M) or drawn)
-        )
-        c_tri = triangulate(col_rings[0], col_rings[1:]) or triangulate(col_rings[0])
-        if b.id in replaced:
-            sk = (skirts or {}).get(b.id)
-            skirt_col = skirt(sk[0], sk[1], h, spec) if sk is not None else None
-            if skirt_col is not None:
-                cmesh.add(skirt_col.positions, skirt_col.triangles)
-                sk_final = cmesh.finish(tile)
-                if sk_final is not None:
-                    sk_pos, sk_tri = _weld(sk_final.positions, sk_final.triangles)
-                    if _in_reach(sk_pos, origins[tile]):
-                        collision.setdefault(tile, _Builder(False, False)).add(sk_pos, sk_tri)
-        elif c_tri is not None:
-            if form == "slab":
-                bottom = floor + b.min_height_m
-                _flat(col_rings, eave_z, None, cmesh, tri=c_tri)
-                _flat(col_rings, bottom, None, cmesh, down=True, tri=c_tri)
-                _posts(off_carriageways(canopy_posts(drawn[0]), lanes), base, bottom, None, cmesh)
-            else:
-                cg_min, _ = ground_extremes(col_rings, h, spec)
-                c_bottom = (
-                    min(base, cg_min - FOUNDATION_M)
-                    if b.min_height_m <= 0
-                    else floor + b.min_height_m
-                )
-                for ring in col_rings:
-                    _walls(ring, c_bottom, np.full(len(ring), eave_z), floor, storey, None, cmesh)
-                if rect_info is not None and b.height_m > b.eave_m + 1e-3:
-                    # Every roof is walkable (docs/spikes/30): pitched roofs collide as
-                    # drawn, slopes and gables, not as a flat lid at the eaves.
-                    rr, ra, rl, rw = rect_info
-                    cmesh.add(
-                        *pitched_roof_collision(
-                            rr,
-                            ra,
-                            rl,
-                            rw,
-                            form,
-                            eave_z,
-                            top_z,
-                            style.overhang_m if (textured and style is not None) else 0.0,
-                            verge=0.0 if b.row_trim is not None else None,
-                        )
-                    )
-                else:
-                    _flat(col_rings, eave_z, None, cmesh, tri=c_tri)
-            for e_pos, e_tri in extra_col:
-                cmesh.add(e_pos, e_tri)
-            cfinal = cmesh.finish(tile)
-            if cfinal is not None:
-                c_pos, c_tri_idx = _weld(cfinal.positions, cfinal.triangles)
-                if _in_reach(c_pos, origins[tile]):
-                    collision.setdefault(tile, _Builder(False, False)).add(c_pos, c_tri_idx)
-                else:
-                    # Too big for one tile's collision range: cut it at the tile lines
-                    # and give every piece to the tile it lies in.
-                    pieces = _split_by_tiles(c_pos, c_tri_idx, lo, tile_m, per_side)
-                    for key in pieces:
-                        if key not in origins:
-                            origins[key] = tile_origin(
-                                key, h, spacing, tile_m=tile_m, extent=extent
-                            )
-                    if all(_in_reach(pp, origins[key]) for key, (pp, _) in pieces.items()):
-                        for key, (pp, tt) in sorted(pieces.items()):
-                            collision.setdefault(key, _Builder(False, False)).add(pp, tt)
-                        split.append((b.id, len(pieces)))
-                    else:
-                        excluded.append(
-                            (b.id, f"beyond {COL_REACH_M:.0f} m of its tiles' origins in height")
-                        )
-        else:
-            excluded.append((b.id, "collision footprint did not triangulate"))
-
-        # Stand-in: a simplified box to the middle of the roof.
-        lod_base = None
-        if form != "slab" and b.area_m2 >= LOD_MIN_AREA_M2:
-            ring = _lod_ring(drawn[0])
-            l_min, _ = ground_extremes((ring,), h, spec)
-            if lod_h is not None and lod_spec is not None:
-                l_min = min(l_min, ground_extremes((ring,), lod_h, lod_spec)[0])
-            lod_base = l_min - FOUNDATION_M
-            lmesh = _Builder(with_uv=False, with_colour=True)
-            l_top = eave_z + 0.5 * (b.height_m - b.eave_m)
-            l_tri = triangulate(ring)
-            if l_tri is not None:
-                if walk_low is not None and found_rgb is not None and walk_low > lod_base + 1e-6:
-                    # A walk-out basement's foundation reads as the foundation from afar.
-                    low = np.full(len(ring), walk_low)
-                    _walls(ring, lod_base, low, floor, storey, found_rgb, lmesh)
-                    _walls(
-                        ring, walk_low, np.full(len(ring), l_top), floor, storey, wall_rgb, lmesh
-                    )
-                else:
-                    _walls(
-                        ring, lod_base, np.full(len(ring), l_top), floor, storey, wall_rgb, lmesh
-                    )
-                _flat((ring,), l_top, roof_rgb, lmesh, tri=l_tri)
-                lfinal = lmesh.finish(tile)
-                assert lfinal is not None
-                lod.setdefault(tile, _Builder(False, True)).add(
-                    lfinal.positions, lfinal.triangles, lfinal.colors
-                )
-            else:
-                lod_base = None
-        standing.append(Standing(b.id, tile, floor, g_min, base, eave_z, top_z, lod_base))
+                tb.pos.append(pos)
+                tb.tri.append(tri + shift)
+                tb.col.append(col)
+                tb.uv.append(uv)
+                tb.looks.append(lut[lk] if lut.size else lk)
+            tb.count += one.count
+        for d_tile, d_pos, d_tri, d_col, d_uv in piece.detail:
+            detail.setdefault(d_tile, _Builder(True, True)).add(d_pos, d_tri, d_col, d_uv)
+        for c_tile, c_pos, c_tri in piece.collision:
+            collision.setdefault(c_tile, _Builder(False, False)).add(c_pos, c_tri)
+        for l_tile, l_pos, l_tri, l_col in piece.lod:
+            lod.setdefault(l_tile, _Builder(False, True)).add(l_pos, l_tri, l_col)
+        if piece.standing is not None:
+            standing.append(piece.standing)
+    if reuse is not None and reuse_key is not None:
+        reuse.store(reuse_key, h, pieces, party, origins)
 
     def done(builders: dict[int, _Builder]) -> dict[int, BuildingTileMesh]:
         out: dict[int, BuildingTileMesh] = {}
@@ -2034,6 +1945,366 @@ def build_building_meshes(
         tuple(canopy_runs),
         tuple(unit_doors),
     )
+
+
+def _same_rings(a: Sequence[F64], b: Sequence[F64]) -> bool:
+    """The same rings to the bit (``ground_extremes`` of one is then that of the other)."""
+    return len(a) == len(b) and all(
+        x is y or (x.dtype == y.dtype and x.shape == y.shape and x.tobytes() == y.tobytes())
+        for x, y in zip(a, b, strict=True)
+    )
+
+
+def _building_piece(b: Building, ctx: _Context, moves: bool) -> _Piece:
+    """One building's part of ``build_building_meshes`` (``moves``: the building is in
+    its ``move_doors``). Reads only the building and ``ctx``; ``ctx.origins`` is a cache
+    of a pure function."""
+    beat()
+    piece = _Piece(moves)
+    memo: dict[tuple[tuple[str, tuple[int, ...], bytes], ...], tuple[F64, I64] | None] = {}
+
+    def triangulate(outer: F64, holes: Sequence[F64] = ()) -> tuple[F64, I64] | None:
+        # The building's rings are triangulated several times over (the textured
+        # checks, the roof, collision, the stand-in): once per set of rings, by their
+        # exact values. Callers never write to the arrays it returns.
+        key = tuple((r.dtype.str, r.shape, r.tobytes()) for r in (outer, *holes))
+        if key not in memo:
+            memo[key] = _triangulate(outer, holes)
+        return memo[key]
+
+    h, spec, lo, tile_m, per_side = ctx.h, ctx.spec, ctx.lo, ctx.tile_m, ctx.per_side
+    textured, styles, looks, replaced = ctx.textured, ctx.styles, ctx.looks, ctx.replaced
+    skirts, lanes = ctx.skirts, ctx.lanes
+    lod_h, lod_spec = ctx.lod_h, ctx.lod_spec
+    if b.roof is None or b.eave_m is None or b.height_m is None or b.levels is None:
+        raise ValueError(f"{b.id}: decide_heights and decide_roofs must run first")
+    if b.has_parts:
+        piece.skipped.append((b.id, "outline drawn by its building:part pieces"))
+        return piece
+    cx, cy = b.centroid
+    col = min(max(math.floor((cx - lo) / tile_m), 0), per_side - 1)
+    row = min(max(math.floor((cy - lo) / tile_m), 0), per_side - 1)
+    tile = row * per_side + col
+    wall_rgb, roof_rgb = building_colours(b)
+    form = b.roof
+    rect_info = None
+    if form in ("gabled", "hipped"):
+        centre, axis, half_l, half_w = oriented_rectangle(b.outer)
+        rect = rectangle_ring(centre, axis, half_l, half_w)
+        rect_info = (rect, axis, half_l, half_w)
+        if b.ridge_across or b.row_trim is not None:
+            # The roof's own frame (``roof_frame``): the same rectangle with its
+            # ridge across the long side, its ends cut back to meet the
+            # neighbours' roofs. The walls stay on ``rect`` as drawn.
+            _, r_axis, r_l, r_w = roof_frame(b)
+            rect_info = (rectangle_ring(centre, r_axis, r_l, r_w), r_axis, r_l, r_w)
+        drawn: tuple[F64, ...] = (rect,)
+        piece.squared.append((b.id, 100.0 * (4 * half_l * half_w - b.area_m2) / b.area_m2))
+    else:
+        drawn = simplify_rings(b.rings, SIMPLIFY_M) or b.rings
+    g_min, g_max = ground_extremes(drawn, h, spec)
+    floor = g_max
+    if ctx.min_floors is not None and b.id in ctx.min_floors:
+        # A building on a pier deck stands on the deck, not on the bed below it
+        # (``saearth.generate.piers``, docs/spikes/81).
+        floor = max(floor, float(ctx.min_floors[b.id]))
+    base = g_min - FOUNDATION_M
+    eave_z = floor + b.eave_m
+    top_z = floor + b.height_m
+    storey = max(b.eave_m / max(b.levels, 1.0), 1.0)
+
+    style = styles.get(b.id) if styles is not None else None
+    extra_col: list[tuple[F64, I64]] = []
+    # Where a walk-out basement's facade ends and its foundation starts (None: no
+    # walk-out); the stand-in model below takes the same split (docs/spikes/100).
+    walk_low: float | None = None
+    found_rgb: Rgb | None = None
+    if textured and style is not None and looks is not None:
+        wall_c, roof_c = lod_colours(style, looks)
+        wall_rgb = (
+            min(round(wall_c[0]), 255),
+            min(round(wall_c[1]), 255),
+            min(round(wall_c[2]), 255),
+        )
+        roof_rgb = (
+            min(round(roof_c[0]), 255),
+            min(round(roof_c[1]), 255),
+            min(round(roof_c[2]), 255),
+        )
+        g_band = ground_band_m(b)
+        upper_storey = (b.eave_m - g_band) / max(b.levels - 1.0, 1.0) if b.levels > 1 else storey
+        placed = Placed(floor, base, eave_z, top_z, max(upper_storey, 1.0), g_band, g_min)
+        posts = off_carriageways(canopy_posts(drawn[0]), lanes) if form == "slab" else None
+        if form == "slab" and triangulate(drawn[0], drawn[1:]) is None:
+            piece.skipped.append((b.id, "canopy did not triangulate"))
+            return piece
+        if form == "flat" and triangulate(drawn[0], drawn[1:]) is None:
+            if triangulate(drawn[0]) is None:
+                piece.skipped.append((b.id, "footprint did not triangulate"))
+                return piece
+            piece.flattened.append((b.id, "courtyard roof did not triangulate; roofed over"))
+        upper_spec = looks.specs.get(f"f/{style.facade}/upper")
+        bay = 3.0
+        if upper_spec is not None and not upper_spec.metric:
+            bay = upper_spec.width_m
+        elif upper_spec is not None:
+            bay = _facade_bay(style.facade, looks)
+        one = LookBuilder({})
+        door_at = door_point(b, style.front)
+        door_low = None
+        ground_at = None
+        if style.store and form == "flat":
+            # A shopping centre stands on the ground in front of its main door, not
+            # on the highest ground under its outline (the elevation data's own
+            # bump of its roof); its bays stand on their own ground
+            # (docs/spikes/99).
+            def ground_at(pts: F64) -> F64:
+                return sample_triangles(h, spec, pts[:, 0], pts[:, 1])
+
+            if door_at is not None:
+                dx, dy, ux, uy = door_at
+                g_door = float(
+                    ground_at(
+                        np.array([[dx + ux * STORE_FLOOR_PROBE_M, dy + uy * STORE_FLOOR_PROBE_M]])
+                    )[0]
+                )
+                floor = min(max(g_door, g_min), g_max)
+                eave_z = floor + b.eave_m
+                top_z = floor + b.height_m
+                placed = Placed(floor, base, eave_z, top_z, placed.storey, g_band, g_min)
+        elif (ctx.door_move_rise_m > 0 or moves) and door_at is not None and form != "slab":
+            dx, dy, ux, uy = door_at
+            g_out = float(
+                sample_triangles(
+                    h,
+                    spec,
+                    np.array([dx + ux * DOOR_GROUND_PROBE_M]),
+                    np.array([dy + uy * DOOR_GROUND_PROBE_M]),
+                )[0]
+            )
+            limit = MOVE_MIN_M if moves else ctx.door_move_rise_m
+            if floor - g_out > limit:
+                door_low = g_out
+                piece.moved_doors.append((b.id, round(floor - g_out, 2)))
+        if (
+            b.id not in replaced
+            and not style.store
+            and form != "slab"
+            and floor - g_min > WALKOUT_M
+            and "x/foundation" in looks.specs
+        ):
+            walk_low = walkout_bottom(floor, base, placed.storey)
+            fr = looks["x/foundation"].reading
+            found_rgb = (min(round(fr[0]), 255), min(round(fr[1]), 255), min(round(fr[2]), 255))
+        if b.id in replaced:
+            sk = (skirts or {}).get(b.id)
+            skirt_mesh = skirt(sk[0], sk[1], h, spec) if sk is not None else None
+            if skirt_mesh is not None and "x/foundation" in looks.specs:
+                painter = Painter(
+                    one,
+                    looks,
+                    ctx.shade,
+                    wall_paint=(128, 128, 128),
+                    roof_paint=(128, 128, 128),
+                    counter=piece.extras,
+                )
+                painter.what = "skirt"
+                fspec = looks.specs["x/foundation"]
+                for t in skirt_mesh.triangles[::2]:
+                    quad = skirt_mesh.positions[[t[0], t[1], t[2], t[0] + 3]]
+                    run = skirt_mesh.runs[[t[0], t[1], t[2], t[0] + 3]]
+                    uv = np.column_stack([run / fspec.width_m, -quad[:, 2] / fspec.height_m])
+                    painter.face(quad, uv, "x/foundation")
+                piece.looks.append((tile, one))
+        else:
+            extra_col = facade_building(
+                b,
+                style,
+                looks,
+                drawn,
+                rect_info,
+                placed,
+                ctx.shade,
+                one,
+                piece.extras,
+                party=ctx.party,
+                bay_m=bay,
+                canopy_posts=posts,
+                door_at=door_at,
+                door_out=piece.door_spots,
+                door_low=door_low,
+                ground_at=ground_at,
+                canopy_out=piece.canopy_runs,
+                unit_door_out=piece.unit_doors,
+                tri_fn=triangulate,
+            )
+            piece.looks.append((tile, one))
+    piece.colour = (wall_rgb, roof_rgb)
+    # Detailed model.
+    dmesh = _Builder(with_uv=True, with_colour=True)
+    if textured:
+        pass
+    elif form == "slab":
+        bottom = floor + b.min_height_m
+        tri = triangulate(drawn[0], drawn[1:])
+        if tri is None:
+            piece.skipped.append((b.id, "canopy did not triangulate"))
+            return piece
+        _flat(drawn, eave_z, roof_rgb, dmesh, tri=tri)
+        _flat(drawn, bottom, roof_rgb, dmesh, down=True, tri=tri)
+        for ring in drawn:
+            _walls(ring, bottom, np.full(len(ring), eave_z), floor, storey, wall_rgb, dmesh)
+        posts = off_carriageways(canopy_posts(drawn[0]), lanes)
+        _posts(posts, base, bottom, wall_rgb, dmesh)
+    elif rect_info is not None:
+        rect, axis, half_l, half_w = rect_info
+        ridge = b.height_m - b.eave_m
+        apex = None
+        if form == "gabled":
+            centre = rect.mean(axis=0)
+            apex = {
+                1: (centre + half_l * axis, top_z),
+                3: (centre - half_l * axis, top_z),
+            }
+        bottom = base if b.min_height_m <= 0 else floor + b.min_height_m
+        _walls(rect, bottom, np.full(4, eave_z), floor, storey, wall_rgb, dmesh, apex=apex)
+        _pitched_roof(rect, axis, half_l, half_w, form, eave_z, ridge, roof_rgb, dmesh)
+    else:
+        bottom = base if b.min_height_m <= 0 else floor + b.min_height_m
+        tri = triangulate(drawn[0], drawn[1:])
+        if tri is None and len(drawn) > 1:
+            tri = triangulate(drawn[0])
+            if tri is not None:
+                piece.flattened.append((b.id, "courtyard roof did not triangulate; roofed over"))
+        if tri is None:
+            piece.skipped.append((b.id, "footprint did not triangulate"))
+            return piece
+        for ring in drawn:
+            _walls(ring, bottom, np.full(len(ring), eave_z), floor, storey, wall_rgb, dmesh)
+        _flat(drawn, eave_z, roof_rgb, dmesh, tri=tri)
+        if b.min_height_m > 0:
+            _flat(drawn, bottom, roof_rgb, dmesh, down=True, tri=tri)
+    if not textured and b.id in replaced and (skirts or {}).get(b.id) is not None:
+        sk = (skirts or {})[b.id]
+        plain_skirt = skirt(sk[0], sk[1], h, spec)
+        if plain_skirt is not None:
+            n_sk = plain_skirt.positions.shape[0]
+            normals = np.zeros((n_sk, 3))
+            sk_col = np.empty((n_sk, 4), dtype=np.uint8)
+            for k in range(0, n_sk, 4):
+                q = plain_skirt.positions[k : k + 4]
+                normals[k] = np.cross(q[1] - q[0], q[2] - q[0])
+                sk_col[k : k + 4] = _shade(wall_rgb, normals[k])
+            sk_uv = np.column_stack(
+                [plain_skirt.runs / FACADE_BAY_M, plain_skirt.positions[:, 2] - sk[1]]
+            )
+            piece.detail.append((tile, plain_skirt.positions, plain_skirt.triangles, sk_col, sk_uv))
+    if not textured and b.id not in replaced:
+        dfinal = dmesh.finish(tile)
+        assert dfinal is not None
+        piece.detail.append((tile, dfinal.positions, dfinal.triangles, dfinal.colors, dfinal.uvs))
+
+    # Collision: walls and the roof as drawn (pitched roofs as their slopes and
+    # gables, flat roofs as a flat top; canopies: the slab's top and bottom).
+    tile_origin_here = ctx.origin(tile)
+    cmesh = _Builder(with_uv=False, with_colour=False)
+    col_rings = (
+        drawn if rect_info is not None else (simplify_rings(drawn, COLLISION_SIMPLIFY_M) or drawn)
+    )
+    c_tri = triangulate(col_rings[0], col_rings[1:]) or triangulate(col_rings[0])
+    if b.id in replaced:
+        sk = (skirts or {}).get(b.id)
+        skirt_col = skirt(sk[0], sk[1], h, spec) if sk is not None else None
+        if skirt_col is not None:
+            cmesh.add(skirt_col.positions, skirt_col.triangles)
+            sk_final = cmesh.finish(tile)
+            if sk_final is not None:
+                sk_pos, sk_tri = _weld(sk_final.positions, sk_final.triangles)
+                if _in_reach(sk_pos, tile_origin_here):
+                    piece.collision.append((tile, sk_pos, sk_tri))
+    elif c_tri is not None:
+        if form == "slab":
+            bottom = floor + b.min_height_m
+            _flat(col_rings, eave_z, None, cmesh, tri=c_tri)
+            _flat(col_rings, bottom, None, cmesh, down=True, tri=c_tri)
+            _posts(off_carriageways(canopy_posts(drawn[0]), lanes), base, bottom, None, cmesh)
+        else:
+            cg_min = (
+                g_min if _same_rings(col_rings, drawn) else ground_extremes(col_rings, h, spec)[0]
+            )
+            c_bottom = (
+                min(base, cg_min - FOUNDATION_M) if b.min_height_m <= 0 else floor + b.min_height_m
+            )
+            for ring in col_rings:
+                _walls(ring, c_bottom, np.full(len(ring), eave_z), floor, storey, None, cmesh)
+            if rect_info is not None and b.height_m > b.eave_m + 1e-3:
+                # Every roof is walkable (docs/spikes/30): pitched roofs collide as
+                # drawn, slopes and gables, not as a flat lid at the eaves.
+                rr, ra, rl, rw = rect_info
+                cmesh.add(
+                    *pitched_roof_collision(
+                        rr,
+                        ra,
+                        rl,
+                        rw,
+                        form,
+                        eave_z,
+                        top_z,
+                        style.overhang_m if (textured and style is not None) else 0.0,
+                        verge=0.0 if b.row_trim is not None else None,
+                    )
+                )
+            else:
+                _flat(col_rings, eave_z, None, cmesh, tri=c_tri)
+        for e_pos, e_tri in extra_col:
+            cmesh.add(e_pos, e_tri)
+        cfinal = cmesh.finish(tile)
+        if cfinal is not None:
+            c_pos, c_tri_idx = _weld(cfinal.positions, cfinal.triangles)
+            if _in_reach(c_pos, tile_origin_here):
+                piece.collision.append((tile, c_pos, c_tri_idx))
+            else:
+                # Too big for one tile's collision range: cut it at the tile lines
+                # and give every piece to the tile it lies in.
+                pieces = _split_by_tiles(c_pos, c_tri_idx, lo, tile_m, per_side)
+                if all(_in_reach(pp, ctx.origin(key)) for key, (pp, _) in pieces.items()):
+                    for key, (pp, tt) in sorted(pieces.items()):
+                        piece.collision.append((key, pp, tt))
+                    piece.split.append((b.id, len(pieces)))
+                else:
+                    piece.excluded.append(
+                        (b.id, f"beyond {COL_REACH_M:.0f} m of its tiles' origins in height")
+                    )
+    else:
+        piece.excluded.append((b.id, "collision footprint did not triangulate"))
+
+    # Stand-in: a simplified box to the middle of the roof.
+    lod_base = None
+    if form != "slab" and b.area_m2 >= LOD_MIN_AREA_M2:
+        ring = _lod_ring(drawn[0])
+        l_min = g_min if _same_rings((ring,), drawn) else ground_extremes((ring,), h, spec)[0]
+        if lod_h is not None and lod_spec is not None:
+            l_min = min(l_min, ground_extremes((ring,), lod_h, lod_spec)[0])
+        lod_base = l_min - FOUNDATION_M
+        lmesh = _Builder(with_uv=False, with_colour=True)
+        l_top = eave_z + 0.5 * (b.height_m - b.eave_m)
+        l_tri = triangulate(ring)
+        if l_tri is not None:
+            if walk_low is not None and found_rgb is not None and walk_low > lod_base + 1e-6:
+                # A walk-out basement's foundation reads as the foundation from afar.
+                low = np.full(len(ring), walk_low)
+                _walls(ring, lod_base, low, floor, storey, found_rgb, lmesh)
+                _walls(ring, walk_low, np.full(len(ring), l_top), floor, storey, wall_rgb, lmesh)
+            else:
+                _walls(ring, lod_base, np.full(len(ring), l_top), floor, storey, wall_rgb, lmesh)
+            _flat((ring,), l_top, roof_rgb, lmesh, tri=l_tri)
+            lfinal = lmesh.finish(tile)
+            assert lfinal is not None
+            piece.lod.append((tile, lfinal.positions, lfinal.triangles, lfinal.colors))
+        else:
+            lod_base = None
+    piece.standing = Standing(b.id, tile, floor, g_min, base, eave_z, top_z, lod_base)
+    return piece
 
 
 def _facade_bay(facade: str, looks: FacadeLooks) -> float:
@@ -2147,7 +2418,7 @@ class Overlaps:
 _BUCKET_M = 50.0
 
 
-def _drawn_rings(b: Building) -> tuple[F64, ...]:
+def _drawn_rings_of(b: Building) -> tuple[F64, ...]:
     """The footprint as drawn: the oriented rectangle for pitched houses, else the
     mapped rings."""
     if b.roof in ("gabled", "hipped"):
@@ -2191,6 +2462,14 @@ def find_overlaps(
     body (the body's own 2 m lattice outline, not the game's water rectangles, which
     spill under the banks on purpose). Pitched houses are tested on the rectangle they
     are drawn on. Nothing is changed; see ``needs_a_look``."""
+    drawn_of: dict[str, tuple[F64, ...]] = {}
+
+    def _drawn_rings(b: Building) -> tuple[F64, ...]:
+        # Once per building for both tests below.
+        if b.id not in drawn_of:
+            drawn_of[b.id] = _drawn_rings_of(b)
+        return drawn_of[b.id]
+
     roads: list[RoadOverlap] = []
     if graph is not None:
         seg_a: list[F64] = []

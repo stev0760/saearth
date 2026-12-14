@@ -134,6 +134,7 @@ from saearth.generate.roads import (
     grade_terrain,
     ground_shallow_bridges,
     settle_ground_under_roads,
+    settled_surface_pieces,
     terrain_height,
     widen_for_game_lanes,
 )
@@ -795,8 +796,13 @@ def _terrain(
         log.note(farm_note)
     progress.stage("road_surface")
     if road_graph is not None and graded is not None:
+        surface = None
         if not opts.no_drape:
-            graded = settle_ground_under_roads(road_graph, graded, section=opts.road_section)
+            # The road surface's pieces made once, for the settle and the meshes.
+            surface = settled_surface_pieces(road_graph, graded, section=opts.road_section)
+            graded = settle_ground_under_roads(
+                road_graph, graded, section=opts.road_section, shared=surface
+            )
             real = graded.heights
         if rail_build is not None:
             bed_heights, rail_settle_note = railway.settle(graded.heights, rail_build, SPACING)
@@ -808,7 +814,9 @@ def _terrain(
             graded,
             drape=not opts.no_drape,
             section=opts.road_section,
+            shared=surface,
         )
+        surface = None
         ride, ride_note = needslook.ride_report(road_graph, graded, road_meshes)
         if not opts.no_structures and road_meshes.section == "level":
             # Bridges and roadside (docs/spikes/21-bridges-and-motorways.md).

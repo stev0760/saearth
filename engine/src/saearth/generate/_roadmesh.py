@@ -415,6 +415,78 @@ def surface_pieces(
     return out, stats
 
 
+@dataclass(eq=False)
+class SurfacePieces:
+    """``surface_pieces`` made once for the two calls of a build that ask for the same
+    ones (``roads.settle_ground_under_roads``, then ``build``): they read the graph, the
+    edge profiles and the node heights, never the ground, so the settled ground gives the
+    same pieces. ``fits`` holds when a call's inputs are the very objects and values these
+    were made from; ``build`` takes them once (it adds to ``stats``)."""
+
+    graph: RoadGraph
+    profiles: Mapping[str, EdgeProfile]
+    node_heights: Mapping[str, float]
+    lift: float
+    decks: bool
+    grade_tol: float | None
+    junction_surface: bool
+    pieces: list[_Piece]
+    stats: _Stats
+    taken: bool = False
+
+    def fits(
+        self,
+        graph: RoadGraph,
+        grade: GradeResult,
+        *,
+        lift: float,
+        decks: bool,
+        grade_tol: float | None,
+        junction_surface: bool,
+    ) -> bool:
+        return (
+            not self.taken
+            and graph is self.graph
+            and grade.profiles is self.profiles
+            and grade.node_heights is self.node_heights
+            and lift == self.lift
+            and decks == self.decks
+            and grade_tol == self.grade_tol
+            and junction_surface == self.junction_surface
+        )
+
+
+def shared_surface_pieces(
+    graph: RoadGraph,
+    grade: GradeResult,
+    *,
+    lift: float,
+    decks: bool,
+    grade_tol: float | None,
+    junction_surface: bool,
+) -> SurfacePieces:
+    """``surface_pieces`` kept with the inputs it was made from (``SurfacePieces``)."""
+    pieces, stats = surface_pieces(
+        graph,
+        grade,
+        lift=lift,
+        decks=decks,
+        grade_tol=grade_tol,
+        junction_surface=junction_surface,
+    )
+    return SurfacePieces(
+        graph,
+        grade.profiles,
+        grade.node_heights,
+        lift,
+        decks,
+        grade_tol,
+        junction_surface,
+        pieces,
+        stats,
+    )
+
+
 def surface_triangles(pieces: list[_Piece]) -> F64:
     """All top-surface triangles (ground road and decks) as an (n, 3, 3) array."""
     blocks = [p.positions[p.triangles] for p in pieces]
@@ -435,16 +507,21 @@ def build(
     ramp_m: float = _roaddrape.ABUTMENT_RAMP_M,
     section: Section = "level",
     junction_surface: bool = True,
+    shared: SurfacePieces | None = None,
 ) -> RoadMeshes:
     level = drape and section == "level"
-    pieces, stats = surface_pieces(
-        graph,
-        grade,
+    piece_args: dict[str, Any] = dict(
         lift=lift,
         decks=decks,
         grade_tol=MESH_GRADE_TOL if level else None,
         junction_surface=junction_surface and level,
     )
+    if shared is not None and shared.fits(graph, grade, **piece_args):
+        # The settle's pieces, made from the same inputs (``SurfacePieces``).
+        shared.taken = True
+        pieces, stats = shared.pieces, shared.stats
+    else:
+        pieces, stats = surface_pieces(graph, grade, **piece_args)
     road = [p for p in pieces if not p.deck]
     deck = [p for p in pieces if p.deck]
     if drape:
@@ -874,21 +951,12 @@ def _split_shared(a: F64, b: F64) -> NDArray[np.bool_]:
     bin_m = 8.0
     lo = np.minimum(a[:, :2], b[:, :2])
     hi = np.maximum(a[:, :2], b[:, :2])
-    c0 = np.floor(lo / bin_m).astype(np.int64)
-    c1 = np.floor(hi / bin_m).astype(np.int64)
-    bins: dict[tuple[int, int], list[int]] = {}
-    for i in np.flatnonzero(ok):
-        for cx in range(int(c0[i, 0]), int(c1[i, 0]) + 1):
-            for cy in range(int(c0[i, 1]), int(c1[i, 1]) + 1):
-                bins.setdefault((cx, cy), []).append(int(i))
     unit = np.zeros_like(d)
     unit[ok] = d[ok] / length[ok, None]
     covered: dict[int, float] = {}
-    for i in np.flatnonzero(ok):
-        mid = (a[i] + b[i]) / 2
-        key = (int(np.floor(mid[0] / bin_m)), int(np.floor(mid[1] / bin_m)))
-        for j in bins.get(key, ()):
-            if j == i or float(np.dot(unit[i], unit[j])) > -0.9999:
+    for i, cands in _split_candidates(a, b, ok, lo, hi, unit, bin_m):
+        for j in cands:
+            if float(np.dot(unit[i], unit[j])) > -0.9999:
                 continue
             # i lies along j: both its ends on j's line, inside j's span (with tolerance)
             ok_ends = True
@@ -905,6 +973,89 @@ def _split_shared(a: F64, b: F64) -> NDArray[np.bool_]:
     for j, run in covered.items():
         if run >= float(length[j]) - SPLIT_TOL_M:
             out[j] = True
+    return out
+
+
+_SPLIT_BOX_M = 3 * SPLIT_TOL_M + 1e-6
+"""An edge whose two ends both pass ``_split_shared``'s test against another edge lies
+within ``2 * SPLIT_TOL_M`` of that edge's box (its ends' offsets and the span's
+tolerance); with this margin the box test only leaves out pairs that cannot pass."""
+
+_SPLIT_CHUNK = 20000
+"""Edges whose candidate pairs are worked out together (bounds the memory)."""
+
+
+def _split_candidates(
+    a: F64,
+    b: F64,
+    ok: NDArray[np.bool_],
+    lo: F64,
+    hi: F64,
+    unit: F64,
+    bin_m: float,
+) -> list[tuple[int, list[int]]]:
+    """For each edge ``i`` with ``ok`` (in order) the edges ``j`` ``_split_shared`` tests
+    it against, in the order it tests them: the edges whose box overlaps the bin of
+    ``i``'s midpoint, in index order, less ``i`` itself and the pairs that cannot pass
+    its test (directions not opposite to well within -0.9999, or an end of ``i`` outside
+    ``j``'s box grown by ``_SPLIT_BOX_M``). Edges left with none are not listed."""
+    idx = np.flatnonzero(ok)
+    if idx.size == 0:
+        return []
+    c0 = np.floor(lo[idx] / bin_m).astype(np.int64)
+    c1 = np.floor(hi[idx] / bin_m).astype(np.int64)
+    ny = c1[:, 1] - c0[:, 1] + 1
+    cnt = (c1[:, 0] - c0[:, 0] + 1) * ny
+    starts = np.cumsum(cnt) - cnt
+    local = np.arange(int(cnt.sum()), dtype=np.int64) - np.repeat(starts, cnt)
+    rep_ny = np.repeat(ny, cnt)
+    cx = np.repeat(c0[:, 0], cnt) + local // rep_ny
+    cy = np.repeat(c0[:, 1], cnt) + local % rep_ny
+    member = np.repeat(idx, cnt)
+    x0, y0 = int(cx.min()), int(cy.min())
+    span = int(cy.max()) - y0 + 1
+    key = (cx - x0) * span + (cy - y0)
+    order = np.lexsort((member, key))
+    key_s, member_s = key[order], member[order]
+    mid = (a[idx] + b[idx]) / 2
+    mx = np.floor(mid[:, 0] / bin_m).astype(np.int64)
+    my = np.floor(mid[:, 1] / bin_m).astype(np.int64)
+    inside = (mx >= x0) & (my >= y0) & (my - y0 < span)
+    mkey = np.where(inside, (mx - x0) * span + (my - y0), -1)
+    g0 = np.searchsorted(key_s, mkey, side="left")
+    g1 = np.searchsorted(key_s, mkey, side="right")
+    g1 = np.where(inside, g1, g0)
+    out: list[tuple[int, list[int]]] = []
+    m = _SPLIT_BOX_M
+    for c in range(0, idx.size, _SPLIT_CHUNK):
+        ii, s0, s1 = idx[c : c + _SPLIT_CHUNK], g0[c : c + _SPLIT_CHUNK], g1[c : c + _SPLIT_CHUNK]
+        n_pairs = s1 - s0
+        total = int(n_pairs.sum())
+        if total == 0:
+            continue
+        pi = np.repeat(ii, n_pairs)
+        first = np.cumsum(n_pairs) - n_pairs
+        pos = np.repeat(s0, n_pairs) + (
+            np.arange(total, dtype=np.int64) - np.repeat(first, n_pairs)
+        )
+        pj = member_s[pos]
+        dot = unit[pi, 0] * unit[pj, 0] + unit[pi, 1] * unit[pj, 1] + unit[pi, 2] * unit[pj, 2]
+        keep = (pj != pi) & (dot <= -0.9999 + 1e-9)
+        for p in (a, b):
+            keep &= (
+                (p[pi, 0] >= lo[pj, 0] - m)
+                & (p[pi, 0] <= hi[pj, 0] + m)
+                & (p[pi, 1] >= lo[pj, 1] - m)
+                & (p[pi, 1] <= hi[pj, 1] + m)
+            )
+        pi, pj = pi[keep], pj[keep]
+        if pi.size == 0:
+            continue
+        cut = np.flatnonzero(np.r_[True, pi[1:] != pi[:-1]])
+        ends = np.r_[cut[1:], pi.size]
+        pj_list = pj.tolist()
+        for s, e in zip(cut.tolist(), ends.tolist(), strict=True):
+            out.append((int(pi[s]), pj_list[s:e]))
     return out
 
 
@@ -1158,18 +1309,9 @@ def _ribbon(
     rights: list[tuple[float, float, float]] = [start.right]
     if pts.shape[0]:
         # Mitre offsets at interior stations, using the dense profile around each.
-        for s, p in zip(stations, pts, strict=True):
-            n_prev = _perp(_point_at(prof, max(float(s) - 1e-6, 0.0))[1])
-            n_next = _perp(_point_at(prof, min(float(s) + 1e-6, prof.length))[1])
-            m = n_prev + n_next
-            mn = float(np.hypot(*m))
-            m = n_next if mn < 1e-9 else m / mn
-            k = h / max(float(np.dot(m, n_next)), 0.5)
-            zz = float(prof.z_at(float(s))) + lift
-            lp = p + m * k
-            rp = p - m * k
-            lefts.append((float(lp[0]), float(lp[1]), zz))
-            rights.append((float(rp[0]), float(rp[1]), zz))
+        lefts_in, rights_in = _mitres(prof, stations, pts, h, lift)
+        lefts += lefts_in
+        rights += rights_in
     # At the far end the outward direction points backwards: its left is our right.
     lefts.append(end.right)
     rights.append(end.left)
@@ -1189,6 +1331,52 @@ def _ribbon(
         positions, uvs, _with_look(edge_color(edge), look), np.array(tris, dtype=np.int64)
     )
     return _keep_up(piece, stats)
+
+
+def _tangents_at(prof: EdgeProfile, s: F64) -> F64:
+    """``_point_at(prof, s)[1]`` for every value of ``s`` (1-D) at once: the same
+    clamping, search, difference, ``hypot`` and division, element by element."""
+    s = np.minimum(np.maximum(s, 0.0), prof.length)
+    i = np.clip(np.searchsorted(prof.s, s, side="right") - 1, 0, prof.s.size - 2)
+    d = prof.xy[i + 1] - prof.xy[i]
+    n = np.hypot(d[:, 0], d[:, 1])
+    out = np.empty_like(d)
+    pos = n > 0
+    out[pos] = d[pos] / n[pos, None]
+    out[~pos] = (1.0, 0.0)
+    return out
+
+
+def _mitres(
+    prof: EdgeProfile, stations: F64, pts: F64, h: float, lift: float
+) -> tuple[list[tuple[float, float, float]], list[tuple[float, float, float]]]:
+    """The left and right ribbon points at interior ``stations`` (on ``pts``): the mitre
+    of the tangents just before and just after each, ``h`` either side, at the profile
+    height plus ``lift``. Worked out for all stations at once with the operations of the
+    per-station loop it replaced (``_point_at``, ``np.hypot``, division), element by
+    element; the dot product stays ``np.dot`` per station (its sum order is BLAS's)."""
+    s_prev = np.maximum(stations - 1e-6, 0.0)
+    s_next = np.minimum(stations + 1e-6, prof.length)
+    t_prev = _tangents_at(prof, s_prev)
+    t_next = _tangents_at(prof, s_next)
+    n_prev = np.column_stack([-t_prev[:, 1], t_prev[:, 0]])
+    n_next = np.column_stack([-t_next[:, 1], t_next[:, 0]])
+    m = n_prev + n_next
+    mn = np.hypot(m[:, 0], m[:, 1])
+    small = mn < 1e-9
+    m[~small] = m[~small] / mn[~small, None]
+    m[small] = n_next[small]
+    k = np.array(
+        [h / max(float(np.dot(m[j], n_next[j])), 0.5) for j in range(stations.shape[0])],
+        dtype=np.float64,
+    )
+    zz = (np.asarray(np.interp(stations, prof.s, prof.z), dtype=np.float64) + lift).tolist()
+    mk = m * k[:, None]
+    lp = (pts + mk).tolist()
+    rp = (pts - mk).tolist()
+    lefts = [(a[0], a[1], z) for a, z in zip(lp, zz, strict=True)]
+    rights = [(a[0], a[1], z) for a, z in zip(rp, zz, strict=True)]
+    return lefts, rights
 
 
 def _decimate(

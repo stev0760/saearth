@@ -493,3 +493,20 @@ def test_check_build_reports_the_save_outlook(ctx: EngineContext, library: Libra
     rebuild = REGISTRY.call(ctx, "check_build", {"map_id": entry.map_id})["rebuild"]
     assert {"mode", "why", "estimate_s", "saves", "changed"} <= set(rebuild)
     assert rebuild["saves"]["carry_over"] in ("yes", "no", "maybe")
+
+
+def test_the_plan_says_what_each_cut_keeps_in_words() -> None:
+    words = rebuildplan.resume_words("buildings", ["buildings"])
+    assert words.startswith("The ground, water and roads of the last build are stored")
+    assert "(what changed: buildings)" in words and "the buildings and everything" in words
+    same = rebuildplan.resume_words("placements", [])
+    assert same.startswith("Nothing has changed since the last build")
+    assert rebuildplan.rebuilt_words("full") == ""
+    assert rebuildplan.rebuilt_words("placements").startswith(
+        "The ground, water, roads, buildings and streets were taken from the last build"
+    )
+    assert set(rebuildplan.CUT_MODE) == set(gstages.CUTS)
+    assert rebuildplan.plain_why(["Hand edits that shape the stored work have changed."]) == [
+        "Hand edits of roads, road junctions, railways or river banks, or which buildings are "
+        "removed, have changed: they shape the ground, so everything is built again."
+    ]

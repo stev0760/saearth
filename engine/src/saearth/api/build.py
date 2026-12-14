@@ -32,6 +32,7 @@ from saearth.build import mapstyle, runner
 from saearth.build.cached import MissingInput
 from saearth.build.manifest import MANIFEST_FILE, read_manifest
 from saearth.build.options import APP_SWITCHES, DRIVING_SIDES, FOREST_CHOICES
+from saearth.build.progress import STAGE_IDS
 from saearth.catalog.build import hash_once
 from saearth.generate.biome import BiomeError
 from saearth.generate.locales import LocaleError
@@ -207,12 +208,14 @@ def check_build(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     the user can set (set_build_switches), the space a build and an install need, and
     what the last build needs in the game copy (requires, requires_note: the runtime
     plugin, up to date, when the map has more objects than the game's stock pools hold;
-    install refuses without it). rebuild: how much the next build redoes, "scripts"
-    (the stored world of the last build is used: seconds) or "full", why (plain
-    sentences), changed (what changed since the last build, in words; null when the last
-    build did not record it), the seconds to expect, and saves: whether the saved games
-    of the last build will load in the next one (carry_over "yes", "no" or "maybe", with
-    a summary sentence)."""
+    install refuses without it). rebuild: how much the next build redoes, "scripts" (the
+    stored world of the last build is used: seconds), "placements" (the ground, roads,
+    buildings and streets are kept), "buildings" (the ground and roads are kept) or
+    "full", redo_from (the first stage made again), why (plain sentences), changed (what
+    changed since the last build, in words; null when the last build did not record it),
+    the seconds to expect, and saves: whether the saved games of the last build will
+    load in the next one (carry_over "yes", "no" or "maybe", with a summary
+    sentence)."""
     entry = ctx.library.open_map(map_id)
     out = _plain_size(runner.check(ctx.library, entry, _game(ctx)))
     requires = runner.status(entry).get("requires") or {}
@@ -258,8 +261,16 @@ def _rebuild_plan(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
         log.warning("rebuild plan of %s failed", entry.map_id, exc_info=True)
         plan = {"mode": "full", "why": [f"The stored work could not be read ({exc})."]}
     expect, _ = buildtrack.expected(ctx.library.root, entry.map_id)
+    redo = plan.get("redo_from")
     if plan["mode"] == "scripts":
         plan["estimate_s"] = round(SCRIPTS_ONLY_S)
+    elif plan["mode"] != "full" and redo in STAGE_IDS:
+        # The stages from the first one made again, by the last full build's times, and
+        # the stored work read back.
+        later = STAGE_IDS[STAGE_IDS.index(redo) :]
+        plan["estimate_s"] = round(
+            sum(expect.get(s, 0.0) for s in later) + expect.get(buildtrack.FINISH, 0.0) + RESTORE_S
+        )
     else:
         plan["estimate_s"] = round(sum(expect.values()))
     return plan
@@ -282,6 +293,8 @@ def _installed_save_id(ctx: EngineContext, entry: MapEntry) -> str | None:
 
 
 SCRIPTS_ONLY_S = 60.0
+RESTORE_S = 10.0
+"""Seconds to read stored work back at an earlier cut (its state alone)."""
 """About how long a build takes that only makes the script and the small files again:
 measured well under a minute on the test maps (docs/spikes/70)."""
 
@@ -417,11 +430,14 @@ def build_map(ctx: EngineContext, map_id: str, full: bool = False) -> dict[str, 
     and can be stopped (what was built before stays). A full build takes minutes; when
     only what the game script uses changed since the last build (missions, gangs, side
     jobs, contacts, pins, weather, the starter house), the stored world of the last
-    build is used and the build takes seconds (check_build says which before it
-    starts; full: build everything again). Never downloads and never touches the game
-    copy. Returns the size, the output hash, rebuilt ("scripts" or "full") and how many
-    places need a look (list_findings). Refuses while the same map is being built by
-    another engine process on this computer (a lock file in the map's folder)."""
+    build is used and the build takes seconds; after an edit of buildings, signs, shops
+    or garages the ground and roads are kept, after an edit of props or street furniture
+    the buildings and streets too (check_build says which before it starts; full: build
+    everything again). Never downloads and never touches the game copy. Returns the
+    size, the output hash, rebuilt ("scripts", "placements", "buildings" or "full", with
+    rebuilt_note in words) and how many places need a look (list_findings). Refuses
+    while the same map is being built by another engine process on this computer (a lock
+    file in the map's folder)."""
     entry = ctx.library.open_map(map_id)
     lock = FileLock(entry.path / LOCK_FILE)
     if not lock.acquire():

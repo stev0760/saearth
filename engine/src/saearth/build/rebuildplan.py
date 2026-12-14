@@ -1,6 +1,10 @@
 """What the next build of a map will redo, in words a user reads, and whether saved
 games carry over to it (``runner.plan``, ``check_build``'s ``rebuild`` answer).
 
+A build carries on after the latest stored cut it can use (``stages.CUTS``): the mode
+of a rebuild names what is made again (``CUT_MODE``), from the scripts alone to
+everything.
+
 A build records what it was made from (``build/inputs.json``: one digest per hand-edit
 layer, recipe setting and scan, no timestamps and no paths), so the next plan can say
 what has changed since.
@@ -57,6 +61,50 @@ SAVE_NEUTRAL = frozenset(
 pins go only to saearth-places.txt, the weather mix only to saearth-map.ini (whose own
 text the fingerprint leaves out; the script starts the weather the same way for every
 mix), reviewed findings only to findings.json."""
+
+
+CUT_MODE = {"world": "scripts", "streets": "placements", "terrain": "buildings"}
+"""The rebuild mode when a build carries on after each stored cut; "full" without one."""
+MODE_WORDS = {
+    "scripts": (
+        "ground, roads, buildings and everything placed on the map",
+        "only the shops, safe houses, pickups, the game script, the teleport places and the "
+        "findings are made again",
+    ),
+    "placements": (
+        "ground, water, roads, buildings and streets",
+        "the trees, street furniture, parked cars, ground looks, terrain tiles, models, "
+        "placement files, traffic paths and everything after them are made again",
+    ),
+    "buildings": (
+        "ground, water and roads",
+        "the buildings and everything after them (streets, trees, street furniture, terrain "
+        "tiles, models, placement files, traffic paths, shops and the script) are made again",
+    ),
+}
+"""Mode -> (what is kept, what is made again), in words."""
+
+
+def resume_words(mode: str, words: list[str] | None) -> str:
+    """One sentence on a rebuild that carries on from stored work."""
+    kept, redone = MODE_WORDS[mode]
+    if words == []:
+        return (
+            f"Nothing has changed since the last build: {redone}, from the stored {kept}, "
+            "and they come out the same."
+        )
+    return (
+        f"The {kept} of the last build are stored and nothing they were made from has "
+        "changed" + (f" (what changed: {', '.join(words)})" if words else "") + f": {redone}."
+    )
+
+
+def rebuilt_words(mode: str) -> str:
+    """What a finished build took from stored work, in words ("" for a full build)."""
+    if mode not in MODE_WORDS:
+        return ""
+    kept, redone = MODE_WORDS[mode]
+    return f"The {kept} were taken from the last build; {redone}."
 
 
 def input_digests(entry: MapEntry) -> dict[str, str]:
@@ -141,7 +189,13 @@ _PLAIN_WHY = {
     "Hand edits of the world (buildings, roads, signs, shops) have changed.": "Hand edits "
     "of buildings, roads, signs, shops or other things on the ground have changed, so "
     "everything is built again.",
+    "Hand edits that shape the stored work have changed.": "Hand edits of roads, road "
+    "junctions, railways or river banks, or which buildings are removed, have changed: "
+    "they shape the ground, so everything is built again.",
 }
+
+
+_FILES_PREFIX = "Changed since the stored work was made: "
 
 
 def plain_why(why: list[str]) -> list[str]:
@@ -149,12 +203,13 @@ def plain_why(why: list[str]) -> list[str]:
     out = []
     for item in why:
         text = _PLAIN_WHY.get(item)
-        if text is None and item.startswith("Changed since the world was built: "):
-            text = (
-                "Files the ground, roads and buildings were made from have changed ("
-                + item.removeprefix("Changed since the world was built: ").rstrip(".")
-                + "), so everything is built again."
-            )
+        for prefix in ("Changed since the world was built: ", _FILES_PREFIX):
+            if text is None and item.startswith(prefix):
+                text = (
+                    "Files the ground and roads were made from have changed ("
+                    + item.removeprefix(prefix).rstrip(".")
+                    + "), so everything is built again."
+                )
         text = text or item
         if text not in out:
             out.append(text)

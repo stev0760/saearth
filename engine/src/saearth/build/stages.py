@@ -24,10 +24,23 @@ the hand-edit layers that only the script and the small files after the cut use
 A setting the stages before the cut do read (the safe houses' garages, which replace a
 building's shape) stays in their view and in the key, so changing it rebuilds the world.
 
-One cut point now: ``WORLD``, before the shops stage. Everything before it (ground,
-roads, buildings, tiles, models) is the world; everything after it (shops, safe houses,
-pickups, the script, the teleport places, the findings) is quick. The mechanism is the
-same for more cut points later (a stopped build would then keep more of its work).
+Three cut points (``CUTS``), each with its own view of the inputs and its own key:
+
+- ``TERRAIN``, before the buildings stage: the ground, roads, water, flood banks and the
+  road surface. Its view hides the hand edits of buildings (all but which buildings are
+  deleted: their outlines keep rivers off them), name boards, shop and service spots,
+  props and street furniture, and the safe houses' garages, none of which those stages
+  read (``terrain_view``).
+- ``STREETS``, before the props stage: also the buildings, the streetscape and the fuel
+  and map-edge plans. Its view hides only the props and street-furniture edits.
+- ``WORLD``, before the shops stage: everything before the script (the terrain tiles,
+  models and placement files too).
+
+A build carries on after the latest cut whose stored work it can use. Each later cut is
+stored again with the files read before it (those of the cut it resumed from and those
+opened since), so its key always covers the inputs of every stage before it. Nothing is
+written into the output folder before the tiles stage, so only the world cut stores
+an output folder; the two earlier cuts store their state alone.
 
 Files a build opens are seen through Python's audit hook (``sys.addaudithook``), for
 the build's own thread only. Files a C library opens itself (GDAL, Arrow) are not
@@ -52,12 +65,21 @@ from pathlib import Path, PurePath
 from typing import Any
 
 STORE_DIR = "stages"
-FORMAT = 2
-"""2: paths in the stored state are kept relative to the output folder or a root, so a
-moved or copied library keeps its stored work and never writes outside itself."""
+FORMAT = 3
+"""3: three cut points, edits keyed with their sequence numbers. 2: paths in the stored
+state are kept relative to the output folder or a root, so a moved or copied library
+keeps its stored work and never writes outside itself."""
+TERRAIN = "terrain"
+"""The cut point before the buildings stage."""
+STREETS = "streets"
+"""The cut point before the props stage."""
 WORLD = "world"
 """The cut point before the shops stage."""
-WORLD_CUT_STAGE = "shops"
+CUTS = (TERRAIN, STREETS, WORLD)
+"""In build order."""
+CUT_STAGE = {TERRAIN: "buildings", STREETS: "props", WORLD: "shops"}
+"""The first stage that runs after each cut (``progress.STAGES`` ids)."""
+WORLD_CUT_STAGE = CUT_STAGE[WORLD]
 
 TAIL_SETTINGS = (
     "weather",
@@ -83,6 +105,22 @@ TAIL_EDIT_LAYERS = (
 """Hand-edit layers only the stages after the world cut read."""
 TAIL_OPTIONS = ("side_jobs",)
 """Build options only the stages after the world cut read."""
+TERRAIN_HIDDEN_LAYERS = ("buildings", "name_signs", "service_spots", "props", "kit")
+"""Hand-edit layers the stages before the terrain cut never read (traced: they read the
+roads, junctions, railways and banks layers through ``inputs.edits``, open no edit log
+of their own and take no library map); which buildings are deleted they do read, so the
+terrain view keeps those as plain deletes. A layer not named here stays in the view."""
+TERRAIN_HIDDEN_SETTINGS = ("safe_houses",)
+"""Recipe settings the stages before the terrain cut never read (they read the biome,
+locale, streaming memory and driving side settings and the options)."""
+STREETS_HIDDEN_LAYERS = ("props", "kit")
+"""Hand-edit layers the stages before the streets cut never read."""
+DIRECT_READS = {TERRAIN: frozenset(), STREETS: frozenset({"edits"}), WORLD: None}
+"""Which of the map's own keyed files (``StageStore.keyed``: its recipe and edit log)
+the stages before each cut may open themselves, besides what their view hands them:
+None for any. The services glue reads the shop and service spots from the edit log
+(``api.services``), which the streets view keeps. A cut whose stages opened another is
+not stored, since its view might not cover what was read."""
 LIBRARIES = ("numpy", "rwfury", "pyproj", "rasterio", "pyarrow", "uharfbuzz", "pydantic")
 
 _CHUNK = 8 << 20
@@ -121,15 +159,59 @@ def world_view(opts: Any, inputs: Any) -> tuple[Any, Any]:
     return opts.model_copy(update=dict.fromkeys(TAIL_OPTIONS, "")), view
 
 
-def world_key(opts: Any, inputs: Any) -> dict[str, Any]:
-    """The static key of the world stages: what they read besides files. ``opts`` and
-    ``inputs`` as ``world_view`` gives them."""
+def terrain_view(opts: Any, inputs: Any) -> tuple[Any, Any]:
+    """(options, build inputs) as the stages before the terrain cut see them, from
+    the world view: without ``TERRAIN_HIDDEN_LAYERS`` (the deleted buildings kept as
+    plain deletes, one per building, in id order) and ``TERRAIN_HIDDEN_SETTINGS``."""
+    import dataclasses
+
+    from saearth.edits import Edit
+    from saearth.generate.road_edits import BUILDINGS_LAYER, deleted_features
+
+    gone = deleted_features(inputs.edits, BUILDINGS_LAYER)
+    edits = [e for e in inputs.edits if e.layer not in TERRAIN_HIDDEN_LAYERS]
+    edits += [Edit(0, "delete", BUILDINGS_LAYER, fid) for fid in sorted(gone)]
+    settings = {
+        k: v for k, v in (inputs.recipe.settings or {}).items() if k not in TERRAIN_HIDDEN_SETTINGS
+    }
+    recipe = inputs.recipe.model_copy(update={"settings": settings})
+    entry = inputs.map_entry
+    if entry is not None:
+        entry = dataclasses.replace(entry, recipe=recipe)
+    return opts, dataclasses.replace(inputs, recipe=recipe, map_entry=entry, edits=edits)
+
+
+def streets_view(opts: Any, inputs: Any) -> tuple[Any, Any]:
+    """(options, build inputs) as the stages before the streets cut see them, from the
+    world view: without ``STREETS_HIDDEN_LAYERS``."""
+    import dataclasses
+
+    edits = [e for e in inputs.edits if e.layer not in STREETS_HIDDEN_LAYERS]
+    return opts, dataclasses.replace(inputs, edits=edits)
+
+
+def cut_views(opts: Any, inputs: Any) -> dict[str, tuple[Any, Any]]:
+    """Each cut's (options, build inputs), from the world view (``world_view``). The
+    stages before a cut run on its view, so what the view hides can never make stored
+    work at that cut wrong."""
+    return {
+        TERRAIN: terrain_view(opts, inputs),
+        STREETS: streets_view(opts, inputs),
+        WORLD: (opts, inputs),
+    }
+
+
+def world_key(opts: Any, inputs: Any, code: str | None = None) -> dict[str, Any]:
+    """The static key of the stages before a cut: what they read besides files.
+    ``opts`` and ``inputs`` as the cut's view gives them (``cut_views``); ``code``: the
+    ``code_digest`` when the caller has it already."""
     from saearth import GENERATOR_VERSION, __version__
 
     recipe = inputs.recipe.to_dict()
     recipe = {k: v for k, v in recipe.items() if k not in ("generator_version", "snapshot_id")}
     edits = [
-        {"op": e.op, "layer": e.layer, "feature": e.feature, "props": e.props} for e in inputs.edits
+        {"seq": e.seq, "op": e.op, "layer": e.layer, "feature": e.feature, "props": e.props}
+        for e in inputs.edits
     ]
     return {
         "format": FORMAT,
@@ -137,11 +219,17 @@ def world_key(opts: Any, inputs: Any) -> dict[str, Any]:
         "engine_version": __version__,
         "python": sys.version.split()[0],
         "libraries": library_versions(),
-        "code": code_digest(),
+        "code": code if code is not None else code_digest(),
         "options": _digest_json(opts.to_json()),
         "recipe": _digest_json(recipe),
         "edits": _digest_json(edits),
     }
+
+
+def cut_keys(views: Mapping[str, tuple[Any, Any]]) -> dict[str, dict[str, Any]]:
+    """Each cut's key from its view (``cut_views``)."""
+    code = code_digest()
+    return {cut: world_key(*view, code=code) for cut, view in views.items()}
 
 
 def library_versions() -> dict[str, str]:
@@ -317,9 +405,13 @@ class StageStore:
         log_entries: list[dict[str, Any]],
         reads: Mapping[str, list[str]],
         extra: Mapping[str, Any],
+        inherit: Iterable[list[Any]] = (),
     ) -> None:
         """Store the work done up to the cut ``name``: the state the later stages need,
-        the output folder as it is now, the log entries and the data read. Raises
+        the output folder as it is now (when there is one), the log entries and the data
+        read. ``opened``: the files opened by the stages that ran in this build;
+        ``inherit``: the file rows of the stored cut it carried on from (``rows``), so
+        the files read before that cut stay part of this one. Raises
         ``pickle.PicklingError`` (or another error) when the state cannot be stored;
         nothing half-written is left then."""
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -329,12 +421,16 @@ class StageStore:
         try:
             with (tmp / "state.pickle").open("wb") as handle:
                 _StatePickler(handle, self._places(out)).dump(dict(state))
-            _copy_tree(out, tmp / "out")
+            if out.is_dir():
+                _copy_tree(out, tmp / "out")
             side = {"log": log_entries, "reads": dict(reads), "extra": dict(extra)}
             (tmp / "side.json").write_text(
                 json.dumps(side, ensure_ascii=False, sort_keys=True), encoding="utf-8"
             )
             files = self._file_list(opened, out)
+            seen = {(r[0], r[1]) for r in files}
+            files += [list(r) for r in inherit if (r[0], r[1]) not in seen]
+            files.sort(key=lambda r: (r[0], r[1]))
             size = sum(p.stat().st_size for p in tmp.rglob("*") if p.is_file())
             doc = {"format": FORMAT, "key": dict(key), "files": files, "bytes": size}
             (tmp / "key.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
@@ -345,20 +441,27 @@ class StageStore:
         final = self.path(name)
         old = self.dir / (name + ".old")
         shutil.rmtree(old, ignore_errors=True)
-        if final.exists():
-            final.rename(old)
-        tmp.rename(final)
+        try:
+            if final.exists():
+                final.rename(old)
+            tmp.rename(final)
+        except BaseException:
+            # Another program holds the folder (Windows refuses the rename then): the
+            # new work is dropped, and no half-swapped folder is left behind.
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
         shutil.rmtree(old, ignore_errors=True)
         self._out = out
 
     def load(self, name: str, out: Path) -> Restored:
-        """Copy the stored output folder to ``out`` (which must not exist) and load the
-        stored state. Call ``check`` first."""
+        """Copy the stored output folder, if the cut has one, to ``out`` (which must not
+        exist) and load the stored state. Call ``check`` first."""
         folder = self.path(name)
         side = json.loads((folder / "side.json").read_text(encoding="utf-8"))
         with (folder / "state.pickle").open("rb") as handle:
             state = _StateUnpickler(handle, self._places(out)).load()
-        _copy_tree(folder / "out", out)
+        if (folder / "out").is_dir():
+            _copy_tree(folder / "out", out)
         return Restored(state, list(side["log"]), dict(side["reads"]), dict(side["extra"]))
 
     def load_state(self, name: str, out: Path | None = None) -> dict[str, Any]:
@@ -370,6 +473,44 @@ class StageStore:
         with (self.path(name) / "state.pickle").open("rb") as handle:
             state: dict[str, Any] = _StateUnpickler(handle, self._places(where)).load()
         return state
+
+    def rows(self, name: str) -> list[list[Any]]:
+        """The files the stored cut ``name`` was made from: [tag, relative path, size,
+        mtime_ns, sha256] each."""
+        try:
+            doc = json.loads((self.path(name) / "key.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [list(r) for r in doc.get("files") or []]
+
+    def cut_bytes(self) -> dict[str, int]:
+        """Bytes on disk of each stored cut."""
+        out = {}
+        for name in CUTS:
+            folder = self.path(name)
+            if folder.is_dir():
+                out[name] = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+        return out
+
+    def keyed_opened(self, opened: Iterable[str]) -> set[str]:
+        """Which of the keyed files (``keyed``) were opened: "recipe", "edits" or the
+        file name."""
+        found = set()
+        for raw in opened:
+            try:
+                path = Path(raw).resolve()
+            except (OSError, ValueError):
+                continue
+            if path in self.keyed:
+                name = path.name
+                found.add(
+                    "edits" if name.startswith("edits") else "recipe" if "recipe" in name else name
+                )
+        return found
+
+    def places(self, out: Path) -> list[tuple[str, str]]:
+        """Where a stored path may lie (``_places``)."""
+        return self._places(out)
 
     def _places(self, out: Path) -> list[tuple[str, str]]:
         """Where a stored path may lie, by tag: the build's output folder first (it is
@@ -393,13 +534,14 @@ class StageStore:
                 if _under(path, root):
                     found[(tag, path.relative_to(root).as_posix())] = path
                     break
-        # Digests of the last stored world's files, for those unchanged since.
+        # Digests of the stored cuts' files, for those unchanged since.
         known: dict[tuple[str, str], list[Any]] = {}
-        try:
-            old = json.loads((self.dir / WORLD / "key.json").read_text(encoding="utf-8"))
-            known = {(r[0], r[1]): r for r in old.get("files") or []}
-        except (OSError, ValueError, IndexError, TypeError):
-            known = {}
+        for cut in CUTS:
+            try:
+                old = json.loads((self.dir / cut / "key.json").read_text(encoding="utf-8"))
+                known.update({(r[0], r[1]): r for r in old.get("files") or []})
+            except (OSError, ValueError, IndexError, TypeError):
+                continue
         todo = []
         for (tag, rel), path in sorted(found.items()):
             if path in self.keyed:
@@ -510,7 +652,7 @@ _KEY_WORDS = {
     "code": "The map builder has changed.",
     "options": "Build switches that shape the world have changed.",
     "recipe": "Map settings that shape the world have changed.",
-    "edits": "Hand edits of the world (buildings, roads, signs, shops) have changed.",
+    "edits": "Hand edits that shape the stored work have changed.",
 }
 
 
@@ -540,4 +682,4 @@ def _files_why(changed: list[str]) -> str:
             kind = "files the world was built from"
         if kind not in kinds:
             kinds.append(kind)
-    return "Changed since the world was built: " + ", ".join(kinds) + "."
+    return "Changed since the stored work was made: " + ", ".join(kinds) + "."

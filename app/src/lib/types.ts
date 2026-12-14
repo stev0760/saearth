@@ -357,16 +357,22 @@ export interface BuildCheck {
   requires_note: string;
   /** How much the next build makes again: "scripts" when the world of the last build
    *  is stored and unchanged (only the script and the small files are made again),
-   *  else "full"; why, in plain words, and the seconds to expect. */
+   *  "placements" (the ground, roads, buildings and streets are kept), "buildings" (the
+   *  ground and roads are kept), else "full"; why, in plain words, and the seconds to
+   *  expect. */
   rebuild?: RebuildPlan;
 }
 
 export interface RebuildPlan {
-  mode: "scripts" | "full";
+  mode: RebuildMode;
   why: string[];
   estimate_s: number;
   stored_bytes?: number;
+  /** The first stage made again. */
+  redo_from?: string;
 }
+
+export type RebuildMode = "scripts" | "placements" | "buildings" | "full";
 
 export interface FindingGroup {
   kind: string;
@@ -413,8 +419,10 @@ export interface BuildResult {
   places: number;
   timings: Record<string, number>;
   findings: FindingCounts;
-  /** "scripts": the stored world of the last build was used. */
-  rebuilt?: "scripts" | "full";
+  /** What was taken from the last build's stored work ("full": nothing). */
+  rebuilt?: RebuildMode;
+  /** The same in words ("" for a full build). */
+  rebuilt_note?: string;
   /** Missions were switched on and the map had none: the story the build made, in words. */
   story_note?: string;
 }

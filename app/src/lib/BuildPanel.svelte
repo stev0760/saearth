@@ -597,6 +597,10 @@
               The next build makes only the game script and the small files again (missions,
               gangs, pins, weather, the starter house): about {minutes(check.rebuild.estimate_s)}.
               The rest of the map is taken from the last build.
+            {:else if check.rebuild.mode !== "full"}
+              The next build keeps part of the last build: about {minutes(
+                check.rebuild.estimate_s,
+              )}. {check.rebuild.why.join(" ")}
             {:else}
               The next build makes the whole map again: about {minutes(
                 check.rebuild.estimate_s,
@@ -638,7 +642,9 @@
           <p class="ok">
             Built: {built.files} files, {gb(built.bytes)}.{built.rebuilt === "scripts"
               ? " Only the script and the small files were made again."
-              : ""}
+              : built.rebuilt_note
+                ? ` ${built.rebuilt_note}`
+                : ""}
           </p>
           {#if built.story_note}
             <p class="note">{built.story_note}</p>

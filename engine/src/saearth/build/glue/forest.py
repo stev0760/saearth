@@ -128,6 +128,7 @@ def plan(  # type: ignore[no-untyped-def]
                 gsurfaces.Surface.UNDER_ROAD,
                 gsurfaces.Surface.PAVED,
                 gsurfaces.Surface.RIVER_BED,
+                gsurfaces.Surface.CREEK_BED,
                 gsurfaces.Surface.RAIL,
                 gsurfaces.Surface.STAIRS,
             ],

@@ -119,6 +119,7 @@ def prepare(
         forest = gprops.forest_weight(prop_features, origin, spacing, heights.shape)
     rings = [] if building_set is None else [(b.outer, *b.holes) for b in building_set.buildings]
     bed = None if water is None else water.bed
+    creek = None if water is None else water.creek_cells
     if surface_grid is None:
         layers = gsurfaces.ground_layers(
             heights.shape,
@@ -129,6 +130,7 @@ def prepare(
             graph=road_graph,
             building_rings=rings,
             bed=bed,
+            creek=creek,
             paved_rings=paved_rings,
             yards=True,
             rail_lines=rail_lines,
@@ -144,6 +146,7 @@ def prepare(
         graph=None,
         building_rings=rings,
         bed=bed,
+        creek=creek,
         paved_rings=paved_rings,
         yards=True,
         fields=fields,

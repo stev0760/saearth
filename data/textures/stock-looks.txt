@@ -26,6 +26,9 @@ wood          texture=forestfloor256      txd=cs_forest        metres=8.33   tin
 rock          texture=cs_rockdetail2      txd=ce_ground01      metres=20.83
 bank          texture=grasstype3          txd=cuntwland        metres=8.33
 river_bed     texture=sw_stones           txd=ce_ground01      metres=8.33
+# A creek too narrow to be game water is a bed in the ground (docs/spikes/110): the
+# river bed's stones tinted dark, as wet stones read (their mean is 116,108,95).
+creek_bed     texture=sw_stones           txd=ce_ground01      metres=8.33   tint=74,70,60
 paved         texture=ws_carpark2         txd=cs_town          metres=10.42
 concrete      texture=ws_airpt_concrete   txd=airportgnd_sfse  metres=15.63
 # farmland (saearth.generate.farmland, data/biomes/biomes.txt): Red County's own field

@@ -50,6 +50,7 @@ GROUND_LOOK: Mapping[Surface, str] = {
     Surface.BANK: "bank",
     Surface.PAVED: "paved",
     Surface.RIVER_BED: "river_bed",
+    Surface.CREEK_BED: "creek_bed",
 }
 """The one table from ground surface class to look. ``UNDER_ROAD`` has no entry: it
 takes the look of the class the cell would have without the road."""

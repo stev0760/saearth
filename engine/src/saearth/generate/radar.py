@@ -67,6 +67,8 @@ CLEAN = RadarStyle(
         Surface.BANK: (160, 180, 130),
         Surface.PAVED: (190, 188, 182),
         Surface.RIVER_BED: (110, 150, 200),
+        # A creek drawn as ground is still a stream on a map (docs/spikes/110).
+        Surface.CREEK_BED: (128, 160, 186),
     },
     default_ground=(170, 190, 130),
     water=(110, 150, 200),

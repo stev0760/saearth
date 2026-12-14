@@ -80,6 +80,7 @@ def surface_grid(
         graph=road_graph,
         building_rings=rings,
         bed=None if water is None else water.bed,
+        creek=None if water is None else water.creek_cells,
         paved_rings=paved_rings,
         yards=yards,
         rail_lines=rail_lines,
@@ -144,6 +145,7 @@ def canopy_points(prop_features, prop_plan, heights, spacing, grid):
             (c == S.UNDER_ROAD)
             | (c == S.PAVED)
             | (c == S.RIVER_BED)
+            | (c == S.CREEK_BED)
             | (c == S.ROCK)
             | (c == S.RAIL)
         )

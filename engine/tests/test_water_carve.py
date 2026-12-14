@@ -119,10 +119,12 @@ def test_a_buffered_river_cuts_no_trench_through_high_ground() -> None:
     assert carve.grade.heights[r, c] < 100.0  # the river itself is carved
 
 
-def test_a_narrow_creek_between_grid_nodes_gets_its_channel_cut() -> None:
-    # A 6 m wide mapped creek running between two rows of 12.5 m grid nodes, with the
+def test_a_narrow_channel_between_grid_nodes_gets_its_channel_cut() -> None:
+    # A 6 m wide mapped stream running between two rows of 12.5 m grid nodes, with the
     # elevation 1 m above its level everywhere: no node lies in it, yet the nodes of the
-    # cells it runs through are cut under its level so the water shows.
+    # cells it runs through are cut under its level so the water shows. With the
+    # handover width at 0 it is a channel (by default so narrow a stream is a creek,
+    # drawn as ground: test_water_creeks).
     from saearth.generate.water import CHANNEL_DEPTH_M
     from test_water_scene import RawBuilder
 
@@ -134,7 +136,7 @@ def test_a_narrow_creek_between_grid_nodes_gets_its_channel_cut() -> None:
     h = np.full(gx.shape, 100.0, dtype=np.float32)
     levels = estimate_levels(build, h - 1.0, SPACING, ORIGIN)
     graded = grade_terrain(h, SPACING, ORIGIN, RoadGraph((), ()), road_clearance_m=0.05)
-    carve = carve_water(graded, RoadGraph((), ()), levels)
+    carve = carve_water(graded, RoadGraph((), ()), levels, creek_width_m=0.0)
     level = levels.regions[0].level_m
     for y in (0.0, 12.5):
         r, c = node(0.0, y)

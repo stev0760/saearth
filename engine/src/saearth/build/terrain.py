@@ -66,6 +66,7 @@ FIELD = (120, 150, 80)
 
 
 RIVER_BED = (92, 80, 60)  # tiles under water (--water)
+CREEK_BED = (74, 70, 60)  # a creek drawn as ground (docs/spikes/110)
 
 
 FOREST = (50, 90, 50)

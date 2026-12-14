@@ -70,6 +70,7 @@ from saearth.build.progress import Progress
 from saearth.build.terrain import (
     BRIGHTNESS,
     CANOPY_TINT,
+    CREEK_BED,
     FIELD,
     FIRST_ID,
     HIGHWAY_CLEAR_M,
@@ -754,7 +755,10 @@ def _terrain(
             f"({', '.join(f'{r.level_m:.1f}' for r in levels.regions[:6])}...), "
             f"{len(water.rects)} quads (stock limit 301), {water.unique_corners} corners "
             f"(1021), {water.block_entries} block entries (701), dropped "
-            f"{len(water.dropped_regions)} small pieces; {mapextras.slipway_note(carve)}"
+            f"{len(water.dropped_regions)} small pieces; narrow streams: "
+            f"{len(water.creeks)} creek reaches drawn as ground, {len(water.channels)} "
+            f"channel reaches ({len(water.channels_as_creeks)} of them left out for the "
+            f"stock limits and drawn as creek beds); {mapextras.slipway_note(carve)}"
         )
     # Piers over the water (docs/spikes/81): their decks, and the buildings on them.
     pier_plan = None
@@ -1991,6 +1995,13 @@ def _placements(  # type: ignore[no-untyped-def]
         tinted = colours.astype(np.float64) * np.array(CANOPY_TINT)
         colours = np.clip(colours * (1 - weight) + tinted * weight, 0, 255).astype(np.uint8)
     if water is not None:
+        if water.creek_cells is not None:
+            cells = water.creek_cells
+            creek_nodes = np.zeros(heights.shape, dtype=bool)
+            for dr in (0, 1):
+                for dc in (0, 1):
+                    creek_nodes[dr : dr + cells.shape[0], dc : dc + cells.shape[1]] |= cells
+            colours[creek_nodes] = (np.array(CREEK_BED) * BRIGHTNESS).astype(np.uint8)
         colours[water.bed] = (np.array(RIVER_BED) * BRIGHTNESS).astype(np.uint8)
     rail_lines = []
     bed_meshes = None
@@ -3780,12 +3791,20 @@ def _finish(  # type: ignore[no-untyped-def]
         # river (docs/spikes/46). One note, so its finding ID stays stable.
         areas = {f"{r.body_id}#{r.reach}": r.patch.area_m2 for r in water_carve.levels.regions}
         biggest = sorted(water.dropped_regions, key=lambda d: (-areas.get(d[0], 0.0), d[0]))
+        as_creeks = set(water.channels_as_creeks)
         stage_notes.append(
             (
                 "water",
                 f"{len(water.dropped_regions)} water pieces not drawn "
-                f"({sum(areas.get(d[0], 0.0) for d in biggest):.0f} m2); largest: "
-                + "; ".join(f"{n} {areas.get(n, 0.0):.0f} m2 ({w})" for n, w in biggest[:6]),
+                f"({sum(areas.get(d[0], 0.0) for d in biggest):.0f} m2"
+                + (f"; {len(as_creeks)} of them drawn as creek beds" if as_creeks else "")
+                + "); largest: "
+                + "; ".join(
+                    f"{n} {areas.get(n, 0.0):.0f} m2 ({w}"
+                    + (", drawn as a creek bed" if n in as_creeks else "")
+                    + ")"
+                    for n, w in biggest[:6]
+                ),
             )
         )
     stage_notes += edgeglue.findings(edge_audit, traps_after)

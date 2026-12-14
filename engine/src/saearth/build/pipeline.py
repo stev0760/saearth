@@ -835,7 +835,11 @@ def _terrain(
                 right_hand=opts.right_hand,
             )
             struct_input = (road_graph, graded, road_meshes)
-            structures = gbridges.build_structures(*struct_input, **struct_kwargs)
+            # Kept for the guardrails opened at forecourts in the buildings stage.
+            struct_reuse = gbridges.StructureReuse()
+            structures = gbridges.build_structures(
+                *struct_input, **struct_kwargs, reuse=struct_reuse
+            )
             road_extra.append(
                 f"structures: {len(structures.piers)} piers, {structures.abutments} abutments, "
                 f"{structures.parapet_m:.0f} m parapet, {structures.guardrail_m:.0f} m guardrail "
@@ -891,6 +895,7 @@ def _streets(  # type: ignore[no-untyped-def]
     road_meshes=None,
     struct_input=None,
     struct_kwargs=None,
+    struct_reuse=None,
     structures=None,
     water=None,
     water_bodies=None,
@@ -1274,12 +1279,14 @@ def _streets(  # type: ignore[no-untyped-def]
             if structures is not None and forecourts and not opts.no_guardrails:
                 # Guardrails open where a forecourt pad or driveway meets the road, as
                 # at a side road (docs/spikes/47, report 106): built again with the
-                # paved rings as mouths, on the same ground as before.
+                # paved rings as mouths, on the same ground as before (only the
+                # guardrails are drawn again: ``StructureReuse``).
                 before_m = structures.guardrail_m
                 structures = gbridges.build_structures(
                     *struct_input,
                     **struct_kwargs,
                     openings=[r for f in forecourts for r in f.rings()],
+                    reuse=struct_reuse,
                 )
                 log.note(
                     f"guardrails opened at {len(forecourts)} forecourts: "

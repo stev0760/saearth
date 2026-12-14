@@ -761,6 +761,14 @@ def _on_map_edge(seg: F64, half: float) -> bool:
     return False
 
 
+def _on_map_edge_all(segs: F64, half: float) -> NDArray[np.bool_]:
+    """``_on_map_edge`` of every segment of ``segs`` (n, 2, >=2) at once."""
+    band = half - MAP_EDGE_BAND_M
+    a = np.abs(segs[:, :, :2]) >= band
+    out: NDArray[np.bool_] = (a[:, 0, 0] & a[:, 1, 0]) | (a[:, 0, 1] & a[:, 1, 1])
+    return out
+
+
 # --------------------------------------------------------------------------------------
 # Out of the carriageway (PT-1)
 # --------------------------------------------------------------------------------------
@@ -1600,9 +1608,44 @@ def _guardrails(
     mouths like a side road (docs/spikes/47). With ``clear``, a run is cut where the
     rail would stand in or too near a driven surface (``_clear_parts``), approach rails
     too; a piece left shorter than ``CUT_MIN_M`` is dropped."""
+    plan = _guardrail_plan(
+        meshes, graph, grade, ground, style, deck_ends, extent, surface, ground_road
+    )
+    return _guardrail_draw(b, plan, style, openings, clear)
+
+
+@dataclass(eq=False)
+class _GuardrailPlan:
+    """What ``_guardrails`` works out before the paved openings are known: the outline,
+    each segment's rule before the mouths are opened (``rule``), the mouths that open
+    it (``mouth``, approach rails kept), the median crossovers, and the chains."""
+
+    segs: F64
+    nrm: F64
+    length: F64
+    near_m: float
+    rule: NDArray[np.int8]
+    mouth: NDArray[np.bool_]
+    crossover: NDArray[np.bool_]
+    chains: list[NDArray[np.int64]]
+
+
+def _guardrail_plan(
+    meshes: RoadMeshes,
+    graph: RoadGraph,
+    grade: GradeResult,
+    ground: _Ground,
+    style: StructureStyle,
+    deck_ends: Sequence[tuple[F64, F64, float, float]],
+    extent: tuple[float, float],
+    surface: SurfaceSampler,
+    ground_road: SurfaceSampler | None = None,
+) -> _GuardrailPlan | None:
+    """The part of ``_guardrails`` that does not depend on the openings (None: no road
+    outline)."""
     segs = meshes.road_outline
     if segs.shape[0] == 0:
-        return 0.0, {}
+        return None
     names = meshes.look_names
     looks = meshes.road_outline_looks
     lanes = _Carriageways.build(graph, grade, style.median_groups)
@@ -1619,7 +1662,7 @@ def _guardrails(
     probe = mid[:, :2] + nrm * style.probe_m
     g_out = ground.at(probe[:, 0], probe[:, 1])
     garr = np.array(groups)
-    valid = ok & np.array([not _on_map_edge(seg, half_map) for seg in segs], dtype=bool)
+    valid = ok & ~_on_map_edge_all(segs, half_map)
     # Not where another carriageway lies just outside the edge (a gore at a merge or a
     # split, two roads side by side): a rail there would stand in the traffic.
     near_m = style.offset_m + 1.2
@@ -1628,7 +1671,6 @@ def _guardrails(
         top = surface.top(q[:, 0], q[:, 1])
         valid &= ~(np.isfinite(top) & (np.abs(top - mid[:, 2]) < 1.5))
     mouth = _at_mouths(segs, nrm, ground_road if ground_road is not None else surface, near_m)
-    opened = _at_openings(segs, nrm, openings, near_m)
     approach = np.zeros(n, dtype=bool)
     in_app = np.isin(garr, sorted(style.approach_groups))
     for p, dirn, z, half in deck_ends:
@@ -1652,10 +1694,6 @@ def _guardrails(
     # rail keeps leading into the parapet (the mouth probe cannot tell a tight ramp's
     # own surface from a side road's).
     mouth &= rule != 1
-    # A forecourt or driveway is never the ramp's own surface: it opens every rail,
-    # an approach rail too (docs/spikes/47, report 106).
-    mouth |= opened
-    rule[mouth] = 0
     # The median crossover at the map edge (turn-round traffic) stays open: no median or
     # drop rail on the median side there.
     edge_dist = half_map - np.maximum(np.abs(mid[:, 0]), np.abs(mid[:, 1]))
@@ -1664,12 +1702,33 @@ def _guardrails(
         valid & (edge_dist < style.median_edge_open_m) & np.isin(garr, sorted(style.median_groups))
     ):
         crossover[i] = lanes.median_side(mid[i, :2], nrm[i], style.median_max_m)
+    return _GuardrailPlan(segs, nrm, length, near_m, rule, mouth, crossover, chain_segments(segs))
+
+
+def _guardrail_draw(
+    b: _Builder,
+    plan: _GuardrailPlan | None,
+    style: StructureStyle,
+    openings: Sequence[F64] = (),
+    clear: _Clear | None = None,
+) -> tuple[float, dict[str, float]]:
+    """The guardrails of ``plan`` with the paved ``openings`` opened (``_guardrails``):
+    drawn into ``b``; returns the metres drawn and the metres by rule."""
+    if plan is None:
+        return 0.0, {}
+    segs, length, chains = plan.segs, plan.length, plan.chains
+    # A forecourt or driveway is never the ramp's own surface: it opens every rail,
+    # an approach rail too (docs/spikes/47, report 106).
+    mouth = plan.mouth | _at_openings(segs, plan.nrm, openings, plan.near_m)
+    rule = plan.rule.copy()
+    rule[mouth] = 0
+    crossover = plan.crossover
     rule[crossover] = 0
     total = 0.0
     by_rule = {"approach": 0.0, "drop": 0.0, "median": 0.0}
     label = {1: "approach", 2: "drop", 3: "median"}
     look = LOOK_INDEX["guardrail"]
-    for chain in chain_segments(segs):
+    for chain in chains:
         marks = rule[chain] > 0
         if not marks.any():
             continue
@@ -1780,12 +1839,36 @@ def _at_openings(segs: F64, nrm: F64, rings: Sequence[F64], near_m: float) -> ND
         return out
     tang = np.column_stack([-nrm[cand, 1], nrm[cand, 0]])
     half = np.hypot(*(segs[cand, 1, :2] - segs[cand, 0, :2]).T) / 2
+    # Each ring's box: a point outside it (by more than rounding) crosses an even number
+    # of the ring's edges or none, so the ring leaves its parity as it was; the parity of
+    # the points in the box is the one ``points_in_rings`` works out ring by ring.
+    # A ring with a value that is not finite is tested against every point.
+    boxes = [
+        (r.min(axis=0) - _RING_BOX_M, r.max(axis=0) + _RING_BOX_M)
+        if np.isfinite(r).all()
+        else (np.full(2, -np.inf), np.full(2, np.inf))
+        for r in rings
+    ]
     for shift in (-1.0, -0.5, 0.0, 0.5, 1.0):
         along = shift * (half + MOUTH_CLEAR_M)
         for k in (0.5, 1.0):
             q = mid[cand, :2] + tang * along[:, None] + nrm[cand] * (near_m * k + 0.3)
-            out[cand] |= points_in_rings(q[:, 0], q[:, 1], rings)
+            inside = np.zeros(q.shape[0], dtype=bool)
+            for ring, (lo_r, hi_r) in zip(rings, boxes, strict=True):
+                sel = np.flatnonzero(
+                    (q[:, 0] >= lo_r[0])
+                    & (q[:, 0] <= hi_r[0])
+                    & (q[:, 1] >= lo_r[1])
+                    & (q[:, 1] <= hi_r[1])
+                )
+                if sel.size:
+                    inside[sel] ^= points_in_rings(q[sel, 0], q[sel, 1], [ring])
+            out[cand] |= inside
     return out
+
+
+_RING_BOX_M = 1e-6
+"""Rounding margin of the ring boxes in ``_at_openings``."""
 
 
 def _road_sampler(meshes: RoadMeshes, *, decks: bool = True) -> SurfaceSampler:
@@ -2135,6 +2218,64 @@ def _clear_lamps(
 # --------------------------------------------------------------------------------------
 
 
+@dataclass(eq=False)
+class StructureReuse:
+    """What a ``build_structures`` call keeps for a later call on the same road surface
+    that differs only in its ``openings`` (the guardrails opened at forecourts): the
+    structures it made, how many of each tile's triangles came before the guardrails,
+    and the guardrail plan (``_GuardrailPlan``), which does not depend on the openings.
+    The later call draws only the guardrails and portal walls again, after the same
+    triangles in the same order, so its structures are those a full call makes.
+
+    ``inputs`` are the call's arguments (all but ``openings``); a call with other
+    objects or values makes everything again. The road sampler for keeping clear of the
+    carriageways is kept in this process only, not pickled."""
+
+    inputs: tuple[Any, ...] | None = None
+    structures: Structures | None = None
+    render_before: dict[int, int] = field(default_factory=dict)
+    coll_before: dict[int, int] = field(default_factory=dict)
+    plan: _GuardrailPlan | None = None
+    _clear: _Clear | None = None
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = dict(self.__dict__)
+        state["_clear"] = None
+        return state
+
+    def matches(self, inputs: tuple[Any, ...]) -> bool:
+        """The same arguments: the same objects, and equal values."""
+        if self.inputs is None or self.structures is None or len(inputs) != len(self.inputs):
+            return False
+        for a, b in zip(inputs, self.inputs, strict=True):
+            if a is b:
+                continue
+            if isinstance(a, (bool, int, float, str, tuple)) and type(a) is type(b) and a == b:
+                continue
+            return False
+        return True
+
+
+def _seeded(reuse: StructureReuse, extent: tuple[float, float], tile_m: float) -> _Builder:
+    """A builder holding the triangles the kept call made before its guardrails, each
+    tile's in its order."""
+    st = reuse.structures
+    assert st is not None
+    b = _Builder(extent, tile_m)
+    for key, count in reuse.render_before.items():
+        tile = st.tiles[key]
+        b.render[key] = (
+            [tile.positions[: 3 * count]],
+            [tile.uvs[: 3 * count]],
+            tile.face_looks[:count].tolist(),
+        )
+        b.parts[key] = st.face_parts[key][:count].tolist()
+    for key, count in reuse.coll_before.items():
+        ctile = st.collision[key]
+        b.coll[key] = ([ctile.positions[: 3 * count]], ctile.surfaces[:count].tolist())
+    return b
+
+
 def build_structures(
     graph: RoadGraph,
     grade: GradeResult,
@@ -2150,6 +2291,7 @@ def build_structures(
     right_hand: bool = True,
     openings: Sequence[F64] = (),
     rail_portals: Sequence[PortalLike] = (),
+    reuse: StructureReuse | None = None,
 ) -> Structures:
     """Parapets, piers, abutments, rail decks and guardrails (module notes).
 
@@ -2159,11 +2301,31 @@ def build_structures(
     bridges, which get a deck. ``right_hand``: the traffic side (where a divided
     carriageway's lamps stand). ``rail_portals`` get a headwall each
     (``_portal_walls``).
+
+    ``reuse``: an empty ``StructureReuse`` is filled by this call; one filled by an
+    earlier call with the same arguments but ``openings`` makes only the guardrails and
+    portal walls again (the same structures as a full call).
     """
-    b = _Builder(extent, tile_m)
+    inputs = (
+        graph,
+        grade,
+        meshes,
+        style,
+        rail_bridges,
+        rail_beds,
+        lift,
+        extent,
+        tile_m,
+        guardrails,
+        right_hand,
+        rail_portals,
+    )
     h = np.asarray(grade.heights, dtype=np.float64)
     spec = GridSpec(grade.spacing, grade.origin[0], grade.origin[1], h.shape[0], h.shape[1])
     ground = _Ground(h, spec)
+    if reuse is not None and reuse.matches(inputs):
+        return _rebuilt(reuse, ground, style, extent, tile_m, guardrails, openings, rail_portals)
+    b = _Builder(extent, tile_m)
     half_map = min(abs(extent[0]), abs(extent[1]))
     # Nothing along a road edge stands in or too near a driven surface (PT-1).
     driven = _road_sampler(meshes)
@@ -2175,7 +2337,7 @@ def build_structures(
     segs = meshes.deck_outline
     names = meshes.look_names
     if segs.shape[0]:
-        keep = np.array([not _on_map_edge(seg, half_map) for seg in segs], dtype=bool)
+        keep = ~_on_map_edge_all(segs, half_map)
         segs = segs[keep]
         seg_looks = meshes.deck_outline_looks[keep]
         for chain in chain_segments(segs):
@@ -2244,9 +2406,14 @@ def build_structures(
         if _rail_deck(b, rb, style, clear) > 0:
             rail_decks += 1
 
+    if reuse is not None:
+        # What the guardrails are drawn after (``StructureReuse``).
+        reuse.render_before = {k: sum(a.shape[0] for a in v[0]) // 3 for k, v in b.render.items()}
+        reuse.coll_before = {k: sum(a.shape[0] for a in v[0]) // 3 for k, v in b.coll.items()}
     # Guardrails.
     guard_m = 0.0
     by_rule: dict[str, float] = {}
+    plan = None
     if guardrails:
         ends: list[tuple[F64, F64, float, float]] = []
         for span in spans:
@@ -2262,8 +2429,7 @@ def build_structures(
                     continue
                 ends.append((p, dirn / nd, float(span.z_top[k]), span.width_m / 2))
         b.part = PARTS.index("guardrail")
-        guard_m, by_rule = _guardrails(
-            b,
+        plan = _guardrail_plan(
             meshes,
             graph,
             grade,
@@ -2273,15 +2439,14 @@ def build_structures(
             extent,
             driven,
             _road_sampler(meshes, decks=False),
-            openings,
-            clear,
         )
+        guard_m, by_rule = _guardrail_draw(b, plan, style, openings, clear)
 
     b.part = PARTS.index("portal")
     _portal_walls(b, rail_portals, ground)
 
     tiles, coll = b.finish()
-    return Structures(
+    out = Structures(
         tiles=tiles,
         collision=coll,
         look_names=ROLES,
@@ -2297,6 +2462,50 @@ def build_structures(
         lamps=tuple(lamps),
         lamp_model=style.lamp_model,
         notes=tuple(notes),
+        face_parts=b.face_parts(),
+    )
+    if reuse is not None:
+        reuse.inputs = inputs
+        reuse.structures = out
+        reuse.plan = plan
+        reuse._clear = clear
+    return out
+
+
+def _rebuilt(
+    reuse: StructureReuse,
+    ground: _Ground,
+    style: StructureStyle,
+    extent: tuple[float, float],
+    tile_m: float,
+    guardrails: bool,
+    openings: Sequence[F64],
+    rail_portals: Sequence[PortalLike],
+) -> Structures:
+    """``build_structures`` again with other ``openings``, from what ``reuse`` kept: the
+    triangles before the guardrails as they were, then the guardrails and portal walls
+    drawn again, as a full call draws them."""
+    st = reuse.structures
+    assert st is not None
+    meshes = reuse.inputs[2] if reuse.inputs is not None else None
+    clear = reuse._clear
+    if clear is None and style.road_clear_m > 0 and meshes is not None:
+        clear = _Clear(_road_sampler(meshes), style.road_clear_m, ground.at)
+    b = _seeded(reuse, extent, tile_m)
+    guard_m = 0.0
+    by_rule: dict[str, float] = {}
+    if guardrails:
+        b.part = PARTS.index("guardrail")
+        guard_m, by_rule = _guardrail_draw(b, reuse.plan, style, openings, clear)
+    b.part = PARTS.index("portal")
+    _portal_walls(b, rail_portals, ground)
+    tiles, coll = b.finish()
+    return replace(
+        st,
+        tiles=tiles,
+        collision=coll,
+        guardrail_m=round(guard_m, 1),
+        guardrail_by_rule=by_rule,
         face_parts=b.face_parts(),
     )
 

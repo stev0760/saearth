@@ -374,7 +374,24 @@ def _fill_even_odd_py(
 
 
 def points_inside(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
-    """Even-odd test of many points against rings, vectorised over the points."""
+    """Even-odd test of many points against rings, vectorised over the points. Many
+    points against many edges go to ``points_inside_sorted`` (the same answer: the
+    same crossings, counted by edge instead of by point)."""
+    if (
+        isinstance(x, np.ndarray)
+        and x.ndim == 1
+        and x.size * sum(len(r) for r in rings) >= _SORTED_WORK
+    ):
+        return points_inside_sorted(rings, x, y)
+    return _points_inside_loop(rings, x, y)
+
+
+_SORTED_WORK = 200_000
+"""Points times edges from which the sorted test pays."""
+
+
+def _points_inside_loop(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
+    """``points_inside`` edge by edge over every point: the reference."""
     inside = np.zeros(np.shape(x), dtype=bool)
     for ring in rings:
         px, py = ring[:, 0], ring[:, 1]
@@ -408,16 +425,16 @@ def points_inside_sorted(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.boo
         and x.shape == y.shape
         and all(isinstance(r, np.ndarray) and r.dtype == np.float64 and r.ndim == 2 for r in rings)
     ):
-        return points_inside(rings, x, y)
+        return _points_inside_loop(rings, x, y)
     usable = [r for r in rings if len(r)]
     if x.size == 0 or not usable:
-        return points_inside(rings, x, y)
+        return _points_inside_loop(rings, x, y)
     px = np.concatenate([r[:, 0] for r in usable])
     py = np.concatenate([r[:, 1] for r in usable])
     qx = np.concatenate([np.roll(r[:, 0], -1) for r in usable])
     qy = np.concatenate([np.roll(r[:, 1], -1) for r in usable])
     if not all(np.isfinite(v).all() for v in (x, y, px, py)):
-        return points_inside(rings, x, y)
+        return _points_inside_loop(rings, x, y)
     use = py != qy
     px, py, qx, qy = px[use], py[use], qx[use], qy[use]
     lo, hi = np.minimum(py, qy), np.maximum(py, qy)

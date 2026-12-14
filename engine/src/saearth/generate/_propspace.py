@@ -107,13 +107,30 @@ class SegmentIndex:
             np.array(segments, dtype=np.float64) if len(segments) else np.zeros((0, 6), np.float64)
         )
         self.reach = reach
-        self.cells: dict[tuple[int, int], list[int]] = (
+        cells = (
             _segment_cells(self.data, reach)
             if np.isfinite(self.data[:, :5]).all()
             else _segment_cells_loop(self.data, reach)
         )
-        self._arrays = {k: np.array(v, dtype=np.int64) for k, v in self.cells.items()}
+        self._cells: dict[tuple[int, int], list[int]] | None = cells
+        self._arrays = {k: np.array(v, dtype=np.int64) for k, v in cells.items()}
         self._prep: dict[tuple[int, int], tuple[NDArray[np.int64], tuple[F64, ...]]] = {}
+
+    @property
+    def cells(self) -> dict[tuple[int, int], list[int]]:
+        """Cell -> the segments in it, in order (the lists ``_arrays`` holds)."""
+        if self._cells is None:
+            self._cells = {k: v.tolist() for k, v in self._arrays.items()}
+        return self._cells
+
+    def __getstate__(self) -> dict[str, object]:
+        """Pickled without the cells' lists (made again from their arrays when asked
+        for) and the per-cell columns cache: a worker process is sent a fraction of
+        the memory, and every answer is the same."""
+        state = dict(self.__dict__)
+        state["_cells"] = None
+        state["_prep"] = {}
+        return state
 
     def _candidates(self, x: float, y: float) -> NDArray[np.int64]:
         key = (math.floor(y / CELL_M), math.floor(x / CELL_M))

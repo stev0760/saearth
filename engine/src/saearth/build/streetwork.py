@@ -30,6 +30,12 @@ LEAST_DOORS = 400
 """Fewer items than these are done in this process: starting the workers would take
 longer than the work."""
 
+MOST_WORKERS = 6
+"""At most this many worker processes (fewer with ``SAEARTH_BUILD_WORKERS``): each holds
+the ground, the road surfaces and the street indexes, about 0.3 GB on the Lock Haven
+test map, and six keep the build's peak memory under the tiles stage's while the
+longest kerb chains, not the worker count, bound the time."""
+
 RUNS_PER_WORKER = 8
 """Runs per worker: the kerb chains differ much in length, so many short runs keep the
 workers busy to the end."""
@@ -72,7 +78,7 @@ def run(
 ) -> list[Any]:
     """``fn(ctx, run)`` for consecutive runs of ``items``, in their order: in worker
     processes, or as one run here."""
-    count = workpool.worker_count(len(items)) if workers is None else workers
+    count = min(workpool.worker_count(len(items)), MOST_WORKERS) if workers is None else workers
     if count <= 1 or len(items) < least:
         return [fn(ctx, items)]
     runs = workpool.batches(items, count, per_worker=RUNS_PER_WORKER)

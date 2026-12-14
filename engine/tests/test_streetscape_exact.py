@@ -298,3 +298,22 @@ def test_thin_keeps_the_points_it_kept() -> None:
         run[n // 2 : n // 2 + 2] = run[n // 2]  # a repeated point
         for step in (5.0, 0.5):
             assert _thin(run, step).tobytes() == _thin_as_it_was(run, step).tobytes()
+
+
+def test_a_pickled_segment_index_answers_as_the_original() -> None:
+    import pickle
+
+    rng = np.random.default_rng(13)
+    segs = []
+    for k in range(200):
+        ax, ay = rng.uniform(-300.0, 300.0, 2)
+        segs.append((ax, ay, ax + rng.normal(0.0, 20.0), ay + rng.normal(0.0, 20.0), 1.5, k))
+    idx = SegmentIndex(segs, reach=8.0)
+    x, y = rng.uniform(-320.0, 320.0, 2000), rng.uniform(-320.0, 320.0, 2000)
+    idx.nearest_many(x[:50], y[:50])  # fills the columns cache
+    raw = pickle.dumps(idx)
+    again = pickle.loads(raw)
+    assert again._prep == {} and again._cells is None
+    assert list(again.cells.items()) == list(idx.cells.items())
+    assert again.clearance(x, y).tobytes() == idx.clearance(x, y).tobytes()
+    assert again.nearest_many(x, y) == idx.nearest_many(x, y)

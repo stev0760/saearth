@@ -486,6 +486,16 @@ Reference hashes at generator 37 (full builds from a frozen copy of 15f40d7, the
 library): Lock Haven `c02026fd...4e86f7`, Cochem `ac8ff7ed...41189c`. Same-output work
 from here is held to these.
 
+Round seven (085e022, same output): eight all-against-all searches in kit, road signs,
+parking, crossings and fuel forecourts now look only nearby; they were cheap on the
+mid-sized maps and multiplied on the largest. Verified from frozen copies at generator
+37: Lock Haven and Cochem give the reference hashes above, and the largest test map
+gives `1871d0ac...20d974` both before (8df404a) and after the merge, which is its
+generator 37 reference. Its full build went from 1,113 s (two other builds alongside for
+the first third) to 785 s alone; the agent's own before figures were 1,048 and 1,118 s.
+Left, measured and unchanged: the buildings stage (roof decisions), land cover and land
+use in props, map data parsed more than once, and the walk layout in streetscape.
+
 Later on 2026-12-14: the country fetch is on `main` (8df404a; a real build of a map
 without its country downloaded it and gave the reference hash). Creeks, the owner:
 "D and A" of spike 108: a stream under a set width is ground with a wet bed and no game

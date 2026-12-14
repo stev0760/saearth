@@ -57,6 +57,7 @@ from saearth.generate._roadgrade import GridSpec, sample_triangles
 from saearth.generate._stairs import StairPlan, StairSpec, plan_stair
 from saearth.generate.bridges import (
     Structures,
+    _BatchBuilder,
     _Builder,
     chain_segments,
     offsets,
@@ -444,7 +445,7 @@ def prepare_streetscape(
     spec = GridSpec(spacing, origin[0], origin[1], h.shape[0], h.shape[1])
     carriage, top = _road_samplers(road_meshes)
     ground = _Ground(h, spec, carriage, top)
-    b = _Builder(extent, tile_m)
+    b = _BatchBuilder(extent, tile_m)
     counts: dict[str, float] = {}
     notes: list[str] = []
     walk_lines: list[tuple[F64, float]] = []

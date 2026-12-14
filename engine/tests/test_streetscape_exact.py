@@ -180,3 +180,68 @@ def test_centre_hash_with_skips_is_near_any_of_the_others() -> None:
             else np.zeros(len(points), dtype=bool)
         )
         assert np.array_equal(got, want)
+
+
+def _builder_calls(b: Any, rng: Any, n: int, start: int = 0) -> None:
+    """Random quads (some degenerate, some facing away) and triangle blocks."""
+    from saearth.generate.surfaces import Surface
+
+    for k in range(start, start + n):
+        tile = int(rng.integers(0, 9))
+        b.part = int(rng.integers(0, 3))
+        if k % 7 == 3:
+            m = int(rng.integers(0, 4))
+            tris = rng.uniform(-50.0, 50.0, (m, 3, 3))
+            if m:
+                tris[0, 2] = tris[0, 0]  # a degenerate one
+            b._add(
+                tile,
+                tris,
+                rng.uniform(0.0, 5.0, (m, 3, 2)),
+                int(rng.integers(0, 8)),
+                render=bool(k % 2),
+                both_sides=False,
+                collide=None if k % 3 else Surface.PAVED,
+            )
+            continue
+        q = rng.uniform(-50.0, 50.0, (4, 3))
+        if k % 11 == 0:
+            q[2] = q[1]
+        if k % 13 == 0:
+            q[:, 2] = 5.0  # flat, its normal along z
+        normal = rng.normal(size=3) if k % 2 else tuple(float(v) for v in rng.normal(size=3))
+        b.quad(
+            tile,
+            q,
+            rng.uniform(0.0, 5.0, (4, 2)),
+            int(rng.integers(0, 8)),
+            normal,
+            render=k % 5 != 0,
+            collide=[None, Surface.PAVED, Surface.STAIRS][k % 3],
+        )
+
+
+def test_batch_builder_is_the_builder_to_the_bit() -> None:
+    from saearth.generate.bridges import _BatchBuilder, _Builder
+
+    for seed in (1, 2, 3):
+        plain = _Builder((-750.0, 750.0), 500.0)
+        batch = _BatchBuilder((-750.0, 750.0), 500.0)
+        _builder_calls(plain, np.random.default_rng(seed), 600)
+        rng = np.random.default_rng(seed)
+        _builder_calls(batch, rng, 300)
+        batch.flush()  # a flush midway changes nothing
+        _builder_calls(batch, rng, 300, 300)
+        assert plain.face_parts().keys() == batch.face_parts().keys()
+        for k, v in plain.face_parts().items():
+            assert v.tobytes() == batch.face_parts()[k].tobytes()
+        (pt, pc), (bt, bc) = plain.finish(), batch.finish()
+        assert list(pt) == list(bt) and list(pc) == list(bc)
+        for k in pt:
+            for name in ("positions", "triangles", "uvs", "face_looks"):
+                a, c = getattr(pt[k], name), getattr(bt[k], name)
+                assert a.dtype == c.dtype and a.tobytes() == c.tobytes()
+        for k in pc:
+            for name in ("positions", "triangles", "surfaces"):
+                a, c = getattr(pc[k], name), getattr(bc[k], name)
+                assert a.dtype == c.dtype and a.tobytes() == c.tobytes()

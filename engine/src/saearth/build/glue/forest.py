@@ -128,10 +128,13 @@ def plan(  # type: ignore[no-untyped-def]
                 gsurfaces.Surface.UNDER_ROAD,
                 gsurfaces.Surface.PAVED,
                 gsurfaces.Surface.RIVER_BED,
+                gsurfaces.Surface.CREEK_BED,
                 gsurfaces.Surface.RAIL,
                 gsurfaces.Surface.STAIRS,
             ],
         )
+        if surface_grid.keep_off is not None:
+            blocked = blocked | surface_grid.keep_off
         is_rock = classes == gsurfaces.Surface.ROCK
         base_free = keep.free
 

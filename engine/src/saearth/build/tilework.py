@@ -82,6 +82,7 @@ TILE_FIELDS: dict[str, tuple[str, ...]] = {
     "structures": ("tiles", "collision"),
     "street_structures": ("tiles", "collision"),
     "building_meshes": ("tiles", "collision", "lod"),
+    "channel_meshes": ("tiles",),
 }
 """The per-tile layers and their fields keyed by tile index. A tile's inputs carry its
 own entries of these fields; the rest of each layer (its look names, its looks) is in
@@ -801,6 +802,7 @@ def _tile_parts(
     structures = layers["structures"]
     street_structures = layers["street_structures"]
     building_meshes = layers["building_meshes"]
+    channel_meshes = layers.get("channel_meshes")
     biz_parts = inputs.biz_parts
     sign_parts = inputs.sign_parts
     stands = inputs.stands
@@ -861,6 +863,24 @@ def _tile_parts(
             ],
         )
         mesh = merge_meshes([mesh, road])
+    chan_part = None
+    if channel_meshes is not None and index in channel_meshes.tiles:
+        # The channels' finer ground (docs/spikes/110): drawn and collided over the
+        # grid, which is lowered under it.
+        chan_part = channel_meshes.tiles[index]
+        local = chan_part.positions - np.asarray(origin, dtype=np.float64)
+        mesh = merge_meshes(
+            [
+                mesh,
+                TriMesh(
+                    positions=[tuple(p) for p in local.tolist()],
+                    triangles=[tuple(t) for t in chan_part.triangles.tolist()],
+                    colors=[(128, 128, 128, 255)] * len(local),
+                ),
+            ]
+        )
+        if visual is not None:
+            visual.append(texturing.channel_mesh(tex, chan_part, origin))
     if visual is not None and lots is not None and index in lots.tiles:
         visual.append(texturing.area_mesh(tex, lots.tiles[index], origin, "paved"))
     if visual is not None and bed_meshes is not None:
@@ -1018,19 +1038,21 @@ def _tile_parts(
     surface_grid = ctx.surface_grid
     plant_budget = ctx.plant_budget
     if surface_grid is not None:
-        col_materials = (
-            groundcover.col_materials(
-                plant_budget if plant_budget is not None else surface_grid,
-                row0,
-                col0,
-                STEPS,
-                road_parts,
-                road_meshes,
-                index,
-                slivers=plant_budget is not None,
-            )
-            + struct_mats
+        col_materials = groundcover.col_materials(
+            plant_budget if plant_budget is not None else surface_grid,
+            row0,
+            col0,
+            STEPS,
+            road_parts,
+            road_meshes,
+            index,
+            slivers=plant_budget is not None,
         )
+        if channel_meshes is not None:
+            col_materials = groundcover.channel_materials(
+                col_materials, channel_meshes, chan_part, row0, col0, STEPS
+            )
+        col_materials = col_materials + struct_mats
     if building_meshes is not None:
         # Buildings join the tile's ground model, collision and stand-in.
         if index in building_meshes.tiles:

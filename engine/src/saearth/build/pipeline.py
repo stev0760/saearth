@@ -70,6 +70,7 @@ from saearth.build.progress import Progress
 from saearth.build.terrain import (
     BRIGHTNESS,
     CANOPY_TINT,
+    CREEK_BED,
     FIELD,
     FIRST_ID,
     HIGHWAY_CLEAR_M,
@@ -102,6 +103,7 @@ from saearth.generate import airfield as gair
 from saearth.generate import analysis, nightlook, pathnodes, plantbudget
 from saearth.generate import bridges as gbridges
 from saearth.generate import buildings as gbuildings
+from saearth.generate import channelbank as gchannel
 from saearth.generate import clouds as gclouds
 from saearth.generate import junctioncontrol as gjunctions
 from saearth.generate import parking as gpark
@@ -754,7 +756,10 @@ def _terrain(
             f"({', '.join(f'{r.level_m:.1f}' for r in levels.regions[:6])}...), "
             f"{len(water.rects)} quads (stock limit 301), {water.unique_corners} corners "
             f"(1021), {water.block_entries} block entries (701), dropped "
-            f"{len(water.dropped_regions)} small pieces; {mapextras.slipway_note(carve)}"
+            f"{len(water.dropped_regions)} small pieces; narrow streams: "
+            f"{len(water.creeks)} creek reaches drawn as ground, {len(water.channels)} "
+            f"channel reaches ({len(water.channels_as_creeks)} of them left out for the "
+            f"stock limits and drawn as creek beds); {mapextras.slipway_note(carve)}"
         )
     # Piers over the water (docs/spikes/81): their decks, and the buildings on them.
     pier_plan = None
@@ -1902,6 +1907,7 @@ def _placements(  # type: ignore[no-untyped-def]
             edits=map_edits,
             fields=farmglue.edges(farm_layout, farm_features, farm_layer, map_edits),
             power=opts.power_lines,
+            keep_cells=None if water is None else water.bed_cells,
         )
         log.note(kit_note)
         if opts.textures:
@@ -1991,6 +1997,13 @@ def _placements(  # type: ignore[no-untyped-def]
         tinted = colours.astype(np.float64) * np.array(CANOPY_TINT)
         colours = np.clip(colours * (1 - weight) + tinted * weight, 0, 255).astype(np.uint8)
     if water is not None:
+        if water.creek_cells is not None:
+            cells = water.creek_cells
+            creek_nodes = np.zeros(heights.shape, dtype=bool)
+            for dr in (0, 1):
+                for dc in (0, 1):
+                    creek_nodes[dr : dr + cells.shape[0], dc : dc + cells.shape[1]] |= cells
+            colours[creek_nodes] = (np.array(CREEK_BED) * BRIGHTNESS).astype(np.uint8)
         colours[water.bed] = (np.array(RIVER_BED) * BRIGHTNESS).astype(np.uint8)
     rail_lines = []
     bed_meshes = None
@@ -2074,6 +2087,17 @@ def _placements(  # type: ignore[no-untyped-def]
             fields=farmglue.cells(farm_layout, heights.shape, SPACING, farm_layer),
             markings=locale_markings,
             right_hand=opts.right_hand,
+            # The channels' finer ground draws bed and bank faces (docs/spikes/110).
+            extra_ground=(
+                tuple(
+                    biome.ground_look_table(fields=farm_layout is not None)[s]
+                    for s in (gchannel.BED_SURFACE, gchannel.BANK_SURFACE)
+                )
+                if water is not None
+                and water.channel_cut is not None
+                and not water.channel_cut.empty
+                else ()
+            ),
         )
         tex_note = tex.note
         if facade_plan is not None:
@@ -2243,6 +2267,21 @@ def _placements(  # type: ignore[no-untyped-def]
         col_moved += moved_w
     log.note(f"collision refit: {col_moved} triangles moved to the tile they lie in")
 
+    # The channels' banks (docs/spikes/110): their finer ground over the grid, which
+    # is drawn lowered under it.
+    channel_ground = None
+    draw_heights = heights
+    if water is not None and water.channel_cut is not None and not water.channel_cut.empty:
+        channel_ground = gchannel.channel_ground(
+            heights,
+            SPACING,
+            core_origin,
+            water.channel_cut,
+            datum,
+            planes=tuple((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in water.rects),
+        )
+        draw_heights = channel_ground.draw_heights
+        log.note(channel_ground.note())
     # Each tile is made from its own inputs (``saearth.build.tilework``), on all cores,
     # and merged in tile order: the same output however the tiles were scheduled.
     tile_layers = {
@@ -2253,11 +2292,12 @@ def _placements(  # type: ignore[no-untyped-def]
         "structures": structures,
         "street_structures": scape.structures if scape is not None else None,
         "building_meshes": building_meshes,
+        "channel_meshes": channel_ground,
     }
     tile_ctx = tilework.TileContext(
         opts=opts,
         models=models,
-        heights=heights,
+        heights=draw_heights,
         colours=colours,
         lod_full=lod_full,
         lod_heights=lod_heights,
@@ -3780,12 +3820,20 @@ def _finish(  # type: ignore[no-untyped-def]
         # river (docs/spikes/46). One note, so its finding ID stays stable.
         areas = {f"{r.body_id}#{r.reach}": r.patch.area_m2 for r in water_carve.levels.regions}
         biggest = sorted(water.dropped_regions, key=lambda d: (-areas.get(d[0], 0.0), d[0]))
+        as_creeks = set(water.channels_as_creeks)
         stage_notes.append(
             (
                 "water",
                 f"{len(water.dropped_regions)} water pieces not drawn "
-                f"({sum(areas.get(d[0], 0.0) for d in biggest):.0f} m2); largest: "
-                + "; ".join(f"{n} {areas.get(n, 0.0):.0f} m2 ({w})" for n, w in biggest[:6]),
+                f"({sum(areas.get(d[0], 0.0) for d in biggest):.0f} m2"
+                + (f"; {len(as_creeks)} of them drawn as creek beds" if as_creeks else "")
+                + "); largest: "
+                + "; ".join(
+                    f"{n} {areas.get(n, 0.0):.0f} m2 ({w}"
+                    + (", drawn as a creek bed" if n in as_creeks else "")
+                    + ")"
+                    for n, w in biggest[:6]
+                ),
             )
         )
     stage_notes += edgeglue.findings(edge_audit, traps_after)

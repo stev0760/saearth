@@ -119,11 +119,13 @@ def test_a_buffered_river_cuts_no_trench_through_high_ground() -> None:
     assert carve.grade.heights[r, c] < 100.0  # the river itself is carved
 
 
-def test_a_narrow_creek_between_grid_nodes_gets_its_channel_cut() -> None:
-    # A 6 m wide mapped creek running between two rows of 12.5 m grid nodes, with the
-    # elevation 1 m above its level everywhere: no node lies in it, yet the nodes of the
-    # cells it runs through are cut under its level so the water shows.
-    from saearth.generate.water import CHANNEL_DEPTH_M
+def test_a_narrow_channel_between_grid_nodes_shows_its_water() -> None:
+    # A 6 m wide mapped stream running between two rows of 12.5 m grid nodes, with the
+    # elevation 1 m above its level everywhere: no node lies in it, yet its drawn ground
+    # (the channel's own surface, ``channelbank``) lies under its level inside it and
+    # over it beside it, and the grid itself is not cut. With the handover width at 0
+    # it is a channel (by default so narrow a stream is a creek: test_water_creeks).
+    from saearth.generate._roadgrade import GridSpec, sample_triangles
     from test_water_scene import RawBuilder
 
     b = RawBuilder()
@@ -134,14 +136,17 @@ def test_a_narrow_creek_between_grid_nodes_gets_its_channel_cut() -> None:
     h = np.full(gx.shape, 100.0, dtype=np.float32)
     levels = estimate_levels(build, h - 1.0, SPACING, ORIGIN)
     graded = grade_terrain(h, SPACING, ORIGIN, RoadGraph((), ()), road_clearance_m=0.05)
-    carve = carve_water(graded, RoadGraph((), ()), levels)
+    carve = carve_water(graded, RoadGraph((), ()), levels, creek_width_m=0.0)
     level = levels.regions[0].level_m
-    for y in (0.0, 12.5):
-        r, c = node(0.0, y)
-        assert carve.grade.heights[r, c] <= level - CHANNEL_DEPTH_M + 1e-4
-        assert carve.node_region[r, c] >= 0
-    r, c = node(0.0, 25.0)
-    assert carve.grade.heights[r, c] == pytest.approx(100.0)
+    assert carve.channel_cut is not None
+    assert (np.asarray(carve.grade.heights) >= np.asarray(graded.heights) - 1e-6).all()
+    xs = np.arange(-300.0, 300.0, 10.0)
+    spec = GridSpec(SPACING, ORIGIN[0], ORIGIN[1], AXIS.size, AXIS.size)
+    for y, under in ((6.0, True), (1.0, False), (11.0, False)):
+        ys = np.full(xs.size, y)
+        g = sample_triangles(np.asarray(carve.grade.heights, dtype=np.float64), spec, xs, ys)
+        v, _ = carve.channel_cut.visible(xs, ys, g)
+        assert ((v < level) if under else (v >= level)).all(), y
 
 
 def test_a_map_without_water_is_left_as_graded() -> None:

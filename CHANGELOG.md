@@ -18,6 +18,11 @@ Fixed:
   them first and says so. When that download fails, nothing is built and the message
   says what to do: build again when online, or choose the locale and driving side by
   hand. Not needed when both are set by hand.
+- A narrow stream on a slope is no longer a zigzag of flat water strips. Streams under
+  13 m wide are a dark creek bed in the ground, with no water. Wider narrow streams
+  are water between smooth banks that follow the mapped shore; where the game's water
+  limits leave one out, it is a creek bed too. Pylons and other street kit no longer
+  stand in creek beds.
 
 ## 0.8.7 (2026-12-12)
 

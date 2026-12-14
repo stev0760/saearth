@@ -20,12 +20,14 @@ Priority, highest first (``classify_surfaces``):
 3. ``PAVED``: parking areas, cells whose centre is inside a building footprint and, in
    commercial and industrial land, the cells around buildings (``PAVED_YARD_CELLS``).
 4. ``BANK``: next to a river-bed cell.
-5. ``ROCK``: slope of at least ``ROCK_SLOPE_DEG``.
-6. ``WOOD`` / ``WOOD_EDGE``: mean forest weight of the corners (``forest_weight`` of
+5. ``CREEK_BED``: a creek's bed (``saearth.generate.water.CREEK_WIDTH_M``): a stream
+   too narrow to be game water, drawn as ground (docs/spikes/110).
+6. ``ROCK``: slope of at least ``ROCK_SLOPE_DEG``.
+7. ``WOOD`` / ``WOOD_EDGE``: mean forest weight of the corners (``forest_weight`` of
    the props stage) at least ``WOOD_WEIGHT`` / ``WOOD_EDGE_WEIGHT``.
-7. Farmland (``FIELD_1`` .. ``FIELD_6``, ``saearth.generate.farmland``): crop fields,
+8. Farmland (``FIELD_1`` .. ``FIELD_6``, ``saearth.generate.farmland``): crop fields,
    pasture, meadow and orchards, one slot per look of the biome's field table.
-8. ``SCRUB``, ``PARK_GRASS`` (parks, cemeteries, sport grounds, mapped grass),
+9. ``SCRUB``, ``PARK_GRASS`` (parks, cemeteries, sport grounds, mapped grass),
    ``URBAN_GRASS`` (residential, commercial and industrial land, and cells near
    buildings), then ``FIELD`` for everything else.
 
@@ -82,6 +84,7 @@ class Surface(IntEnum):
     FIELD_6 = 21
     FIELD_7 = 22
     FIELD_8 = 23
+    CREEK_BED = 24
 
 
 FIELD_SLOTS: tuple[Surface, ...] = (
@@ -124,6 +127,12 @@ SA_SURFACES: Mapping[Surface, SaSurface] = {
     Surface.PAVED: SaSurface(4, "PAVEMENT", "no scatter, peds treat it as pavement"),
     Surface.UNDER_ROAD: SaSurface(20, "MEADOW", "grass sounds, no scatter"),
     Surface.RIVER_BED: SaSurface(38, "WATER_RIVERBED", "stock river bed, no scatter"),
+    Surface.CREEK_BED: SaSurface(
+        154,
+        "P_RIVERBEDSTONE",
+        "stock river-bed stone: loose ground, not water (WATER_RIVERBED is flagged as "
+        "water, which wets cars and peds), no plants; docs/spikes/110",
+    ),
     Surface.ROAD: SaSurface(1, "TARMAC", "road"),
     Surface.TRACK: SaSurface(27, "DIRTTRACK", "unpaved road, no scatter"),
     Surface.BUILDING: SaSurface(0, "DEFAULT", "unchanged for buildings"),
@@ -182,6 +191,8 @@ class GroundLayers:
     """Per node, 0..1."""
     bed: B | None = None
     """Per node: under water."""
+    creek: B | None = None
+    """Per cell: a creek's bed (``water.WaterCover.creek_cells``)."""
     road: B | None = None
     paved: B | None = None
     scrub: B | None = None
@@ -203,6 +214,9 @@ NO_FIELD = 255
 class SurfaceGrid:
     classes: NDArray[np.uint8]
     """``Surface`` code per cell, shape (rows - 1, cols - 1) of the node grid."""
+    keep_off: B | None = None
+    """Cells kept free of trees and kit though drawn as their class: the creeks' and
+    channels' beds and banks (``water.WaterCover.bed_cells``, docs/spikes/110)."""
     overrides: tuple[tuple[int, int], ...] = ()
     """(``Surface`` code, SA id) pairs that replace ``SA_SURFACES`` for this map: the
     biome's ground and field surfaces (``saearth.generate.biome``). Empty: the stock
@@ -299,6 +313,7 @@ def classify_surfaces(
         corners = _corner_mean(layers.bed.astype(np.float64))
         bed = corners >= 0.5
         put(_dilate(bed, 1) & ~bed, Surface.BANK)
+    put(cell_mask(layers.creek), Surface.CREEK_BED)
     put(cell_mask(layers.paved), Surface.PAVED)
     put(cell_mask(layers.road), Surface.UNDER_ROAD)
     put(cell_mask(layers.rail), Surface.RAIL)
@@ -464,6 +479,7 @@ def ground_layers(
     graph: RoadGraph | None = None,
     building_rings: Iterable[Sequence[F64]] = (),
     bed: B | None = None,
+    creek: B | None = None,
     paved_rings: Iterable[Sequence[F64]] = (),
     yards: bool = False,
     rail_lines: Iterable[tuple[F64, float]] = (),
@@ -481,7 +497,8 @@ def ground_layers(
     (``UNDER_ROAD``: no grass through the paving; drawn as the ground they lie on).
     ``fields``: farmland slot codes per cell (``farmland.field_cells``); cells in
     residential, commercial or industrial land use and the cells of buildings and
-    those next to them (one cell) are left out, so a farmhouse keeps its yard."""
+    those next to them (one cell) are left out, so a farmhouse keeps its yard.
+    ``creek``: per cell, a creek's bed (``water.WaterCover.creek_cells``)."""
     cells = (shape[0] - 1, shape[1] - 1)
     buildings = ring_cells(building_rings, origin, spacing, cells)
     paved = buildings | ring_cells(paved_rings, origin, spacing, cells)
@@ -514,6 +531,7 @@ def ground_layers(
     return GroundLayers(
         forest=forest,
         bed=bed,
+        creek=creek,
         road=road,
         paved=paved,
         scrub=scrub,

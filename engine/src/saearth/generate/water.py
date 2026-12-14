@@ -145,7 +145,27 @@ CHANNEL_WIDTH_M = 20.0
 half terrain cells) gets its channel cut through every terrain cell it crosses, and
 its level profile sampled along its own cells where the grid has no node in it."""
 CHANNEL_DEPTH_M = 0.8
-"""Own choice: those cells' nodes are cut this far under the water level."""
+"""Own choice: those cells' nodes are cut this far under the water level, a flat
+bottom over whole terrain cells (``_band``, docs/spikes/110)."""
+CREEK_WIDTH_M = 13.0
+"""The handover width between a creek drawn as ground and a channel drawn as water
+(docs/spikes/110), for the owner to tune in game. A river or canal reach whose mean
+width (``_mean_width``), or that of any reach upstream of it in the same body, is at
+least this gets a channel of water; narrower ones are never game water but a creek bed
+in the ground (``CREEK_DEPTH_M``). Why 13 m: the least band of water the 12.5 m terrain
+grid draws is one terrain cell between two rows of cut nodes, so a stream narrower than
+a cell would be drawn wider than it is; half a metre over the cell keeps the decision
+off the cell size itself, and on the three test maps no stream measures between 12.8
+and 13.6 m."""
+CREEK_DEPTH_M = 0.5
+"""Own choice: a creek bed lies this far under the ground beside it (a shallow groove,
+read by its look, not a trench)."""
+CREEK_MAX_DEPTH_M = 1.5
+"""Own choice: where the ground along a creek rises again downstream (a culvert bank, a
+wooded bank read as canopy), its bed follows the lowest ground upstream, but never more
+than this under the ground at the node."""
+CREEK_BIN_M = 25.0
+"""Bins along a creek for its bed profile (about two terrain cells)."""
 BUFFERED_MAX_ABOVE_M = 3.0
 """Own choice: ground inside a buffered centreline river standing more than this above
 its level is left as ground (see ``carve_water``)."""
@@ -1116,6 +1136,29 @@ class WaterCarve:
     """Mapped slipways graded down into the water (their profiles in ``grade``)."""
     slipway_notes: tuple[str, ...] = ()
     """Mapped slipways left as they were, each with the reason."""
+    creek_regions: frozenset[int] = frozenset()
+    """Regions narrower than ``CREEK_WIDTH_M``: never water, their bed is ground."""
+    channel_regions: frozenset[int] = frozenset()
+    """Narrow regions (under ``CHANNEL_WIDTH_M``) at least ``CREEK_WIDTH_M`` wide: a cut
+    channel of water (``_band``)."""
+    creek_beds: Mapping[int, CreekBed] = field(default_factory=dict)
+    """Every narrow region's creek bed: carved here for the creeks, and by
+    ``cover_water`` for a channel the stock limits leave out."""
+    creek_cells: NDArray[np.bool_] | None = None
+    """Terrain cells (node grid shape minus one) drawn as creek bed."""
+    channel_cut: Any = None
+    """The channels' ground as a surface (``channelbank.ChannelCut``), or None."""
+
+
+@dataclass(frozen=True, eq=False)
+class CreekBed:
+    """A creek's bed in the ground (``_creek_bed``): grid nodes (flat indices) and the
+    height each is lowered to at most, and the terrain cells (flat indices of the cell
+    grid) its look covers."""
+
+    nodes: NDArray[np.int64]
+    z: F64
+    cells: NDArray[np.int64]
 
 
 def _region_lookup(levels: WaterLevels) -> tuple[NDArray[np.int32], F64]:
@@ -1177,16 +1220,18 @@ def _road_footprint(
     widen: float,
     water: B,
     skip: Collection[str] = (),
-) -> tuple[B, B, F64, list[str]]:
+) -> tuple[B, B, F64, list[str], B]:
     """For vehicle roads that are not bridges or tunnels, near water: the widened core
     (carving protection), the surface footprint (half width + shoulder) with the road
-    surface height on it, and the IDs of edges whose carriageway crosses water. Bridge
-    decks add their footprint and deck height only (no protection), so a deck less than
-    ``ROAD_DRY_M`` above the water gets none drawn over it (docs/spikes/46). Edges in
-    ``skip`` (slipways graded into the water) are left out of all three."""
+    surface height on it, the IDs of edges whose carriageway crosses ``water``, and the
+    surface footprint of those roads alone (no bridges). Bridge decks add their
+    footprint and deck height only (no protection), so a deck less than ``ROAD_DRY_M``
+    above the water gets none drawn over it (docs/spikes/46). Edges in ``skip``
+    (slipways graded into the water) are left out of all of them."""
     n = lat.n
     protect = np.zeros((n, n), dtype=bool)
     surface = np.zeros((n, n), dtype=bool)
+    ground = np.zeros((n, n), dtype=bool)
     zmap = np.full((n, n), np.nan)
     crossing: list[str] = []
     for e in graph.edges:
@@ -1219,6 +1264,8 @@ def _road_footprint(
         if foot is None:
             continue
         r0, c0, m = foot
+        if not e.bridge:
+            ground[r0 : r0 + m.shape[0], c0 : c0 + m.shape[1]] |= m
         r_idx, c_idx = np.nonzero(m)  # row-major, as over the full lattice
         if r_idx.size == 0:
             continue
@@ -1229,7 +1276,7 @@ def _road_footprint(
         current = zmap[r_idx, c_idx]
         zmap[r_idx, c_idx] = np.where(np.isnan(current), zc, np.minimum(current, zc))
         surface[r0 : r0 + m.shape[0], c0 : c0 + m.shape[1]] |= m
-    return protect, surface, zmap, sorted(crossing)
+    return protect, surface, zmap, sorted(crossing), ground
 
 
 def _nearest_profile_z(xy: F64, z: F64, px: F64, py: F64, half: float) -> F64:
@@ -1303,35 +1350,147 @@ def _mean_width(mask: B, lat: Lattice) -> float:
     return 2.0 * float(mask.sum()) * lat.m / max(edge, 1)
 
 
-def _channel_nodes(
-    levels: WaterLevels, lat: Lattice, spec: GridSpec, protected: B
-) -> dict[tuple[int, int], int]:
-    """Grid nodes to cut for narrow channels: (row, col) -> region index. A region is
-    narrow when its mean width (twice its area over its outline length) is under
-    ``CHANNEL_WIDTH_M``; every terrain cell one of its water cells lies in gives its four
-    corner nodes. A node two regions claim keeps the lower one."""
-    out: dict[tuple[int, int], int] = {}
-    lvl = [r.level_m for r in levels.regions]
+def _narrow_regions(levels: WaterLevels, lat: Lattice) -> list[bool]:
+    """Per region: a river or canal reach whose mean width (twice its area over its
+    outline length) is under ``CHANNEL_WIDTH_M``."""
+    return [
+        reg.patch.mask.size > 0
+        and reg.kind in ("river", "canal")
+        and _mean_width(reg.patch.mask, lat) < CHANNEL_WIDTH_M
+        for reg in levels.regions
+    ]
+
+
+def creek_regions(levels: WaterLevels, width_m: float = CREEK_WIDTH_M) -> frozenset[int]:
+    """The narrow regions that are creeks, drawn as ground (``CREEK_WIDTH_M``): within
+    each body the reaches are taken in downstream order (``estimate_levels`` numbers
+    them so), and a reach is a creek while neither it nor any reach upstream of it is
+    ``width_m`` wide. A stream so changes at most once, from creek to channel, going
+    downstream, however its measured width wavers from reach to reach."""
+    lat = levels.build.lattice
+    narrow = _narrow_regions(levels, lat)
+    by_body: dict[str, list[int]] = {}
     for k, reg in enumerate(levels.regions):
-        p = reg.patch
-        if p.mask.size == 0 or reg.kind not in ("river", "canal"):
+        by_body.setdefault(reg.body_id, []).append(k)
+    out: set[int] = set()
+    for ks in by_body.values():
+        widest = 0.0
+        for k in sorted(ks, key=lambda i: levels.regions[i].reach):
+            reg = levels.regions[k]
+            if reg.patch.mask.size:
+                widest = max(widest, _mean_width(reg.patch.mask, lat))
+            if narrow[k] and widest < width_m:
+                out.add(k)
+    return frozenset(out)
+
+
+def _band_cells(reg: WaterRegion, lat: Lattice, spec: GridSpec) -> list[tuple[int, int]]:
+    """Terrain cells (row, col of their low corner node) one of the region's water cells
+    lies in, inside the grid, in order."""
+    p = reg.patch
+    rows, cols = np.nonzero(p.mask)
+    x = lat.x(cols + p.c0)
+    y = lat.y(rows + p.r0)
+    ci = np.floor((x - spec.x0) / spec.spacing).astype(np.int64)
+    ri = np.floor((y - spec.y0) / spec.spacing).astype(np.int64)
+    ok = (ri >= 0) & (ri < spec.rows - 1) & (ci >= 0) & (ci < spec.cols - 1)
+    return sorted(set(zip(ri[ok].tolist(), ci[ok].tolist(), strict=True)))
+
+
+def _band(
+    cells: Sequence[tuple[int, int]], ok: B
+) -> tuple[list[tuple[int, int]], set[tuple[int, int]]]:
+    """The band of a narrow stream (docs/spikes/110): of the terrain cells it runs
+    through, those whose four corner nodes may all be moved (``ok``), and the corner
+    nodes of those cells. Every node of the band is so a corner of a whole cell of it:
+    the band is at least two nodes across and has no single-node notch, so cut under a
+    flat level its water is whole cells with stepped edges, not wedges round a node."""
+    whole = [
+        (r, c) for r, c in cells if ok[r, c] and ok[r + 1, c] and ok[r, c + 1] and ok[r + 1, c + 1]
+    ]
+    nodes = {(r + dr, c + dc) for r, c in whole for dr in (0, 1) for dc in (0, 1)}
+    return whole, nodes
+
+
+def _creek_beds(
+    levels: WaterLevels,
+    regions: Collection[int],
+    lines: Sequence[WaterLine],
+    spec: GridSpec,
+    heights: F64,
+    fixed: B,
+) -> dict[int, CreekBed]:
+    """The creek bed of each of ``regions`` (docs/spikes/110): its band (``_band``) of
+    nodes not in ``fixed`` (the ground of roads that are not bridges), lowered to a
+    shallow bed that never rises downstream. Along the body's centreline (``_stem``,
+    else its principal axis) the band's nodes go into ``CREEK_BIN_M`` bins; the bed
+    under a bin is the lowest ground of that bin and every bin upstream of it, less
+    ``CREEK_DEPTH_M``, and no node goes more than ``CREEK_MAX_DEPTH_M`` under its own
+    ground. Downstream is the way the reaches are numbered, else the way the ground
+    falls. Its look covers every cell the creek runs through, also where a road keeps
+    a corner from being lowered (the road is drawn over its own ground)."""
+    lat = levels.build.lattice
+    bodies = {b.id: b for b in levels.build.bodies}
+    by_body: dict[str, list[int]] = {}
+    for k in sorted(regions):
+        by_body.setdefault(levels.regions[k].body_id, []).append(k)
+    out: dict[int, CreekBed] = {}
+    cols = spec.cols
+    for body_id in sorted(by_body):
+        ks = by_body[body_id]
+        bands: dict[int, tuple[list[tuple[int, int]], NDArray[np.int64]]] = {}
+        for k in ks:
+            cells = _band_cells(levels.regions[k], lat, spec)
+            corners = {(r + dr, c + dc) for r, c in cells for dr in (0, 1) for dc in (0, 1)}
+            ok = np.zeros((spec.rows, spec.cols), dtype=bool)
+            for r, c in corners:
+                ok[r, c] = not fixed[r, c]
+            _, nodes = _band(cells, ok)
+            flat = np.array(sorted(r * cols + c for r, c in nodes), dtype=np.int64)
+            bands[k] = (cells, flat)
+        every = np.unique(np.concatenate([b[1] for b in bands.values()] or [np.zeros(0, np.int64)]))
+        if every.size == 0:
+            for k in ks:
+                out[k] = CreekBed(np.zeros(0, np.int64), np.zeros(0), np.zeros(0, np.int64))
             continue
-        m = p.mask
-        if _mean_width(m, lat) >= CHANNEL_WIDTH_M:
-            continue
-        rows, cols = np.nonzero(m)
-        x = lat.x(cols + p.c0)
-        y = lat.y(rows + p.r0)
-        ci = np.floor((x - spec.x0) / spec.spacing).astype(np.int64)
-        ri = np.floor((y - spec.y0) / spec.spacing).astype(np.int64)
-        cells = set(zip(ri.tolist(), ci.tolist(), strict=True))
-        for r0, c0 in sorted(cells):
-            for r, c in ((r0, c0), (r0 + 1, c0), (r0, c0 + 1), (r0 + 1, c0 + 1)):
-                if not (0 <= r < spec.rows and 0 <= c < spec.cols) or protected[r, c]:
-                    continue
-                have = out.get((r, c))
-                if have is None or lvl[k] < lvl[have] or (lvl[k] == lvl[have] and k < have):
-                    out[(r, c)] = k
+        x = spec.x0 + (every % cols) * spec.spacing
+        y = spec.y0 + (every // cols) * spec.spacing
+        h = heights.ravel()[every].astype(np.float64)
+        stem = _stem(bodies[body_id], lines, lat)
+        if stem is None:
+            pts = np.column_stack([x, y])
+            centre = pts.mean(axis=0)
+            if len(pts) >= 2 and np.ptp(pts, axis=0).max() > 0:
+                _, _, vt = np.linalg.svd(pts - centre, full_matrices=False)
+                axis = vt[0] if vt[0][0] >= 0 else -vt[0]
+            else:
+                axis = np.array([1.0, 0.0])
+            span = (pts - centre) @ axis
+            stem = np.stack([centre + axis * (span.min() - 1), centre + axis * (span.max() + 1)])
+        s = _chainage(stem, x, y)
+        reach_s = [
+            (levels.regions[k].reach, float(s[np.isin(every, bands[k][1])].mean()))
+            for k in ks
+            if bands[k][1].size
+        ]
+        if len({r for r, _ in reach_s}) >= 2:
+            first, last = min(reach_s), max(reach_s)
+            down = last[1] >= first[1]
+        else:
+            down = s.size < 2 or np.ptp(s) == 0 or np.polyfit(s, h, 1)[0] <= 0
+        sd = s if down else -s
+        b = np.floor((sd - sd.min()) / CREEK_BIN_M).astype(np.int64)
+        lowest = np.full(int(b.max()) + 1, np.inf)
+        np.minimum.at(lowest, b, h)
+        profile = _running_min(lowest)
+        z = np.maximum(profile[b] - CREEK_DEPTH_M, h - CREEK_MAX_DEPTH_M)
+        z = np.minimum(z, h - CREEK_DEPTH_M)
+        cell_cols = cols - 1
+        for k in ks:
+            looks, flat = bands[k]
+            pos = np.searchsorted(every, flat)
+            cells_flat = np.array(sorted(r * cell_cols + c for r, c in looks), dtype=np.int64)
+            out[k] = CreekBed(flat, z[pos], cells_flat)
     return out
 
 
@@ -1500,6 +1659,7 @@ def carve_water(
     levels: WaterLevels,
     *,
     slipways: Collection[str] = (),
+    creek_width_m: float = CREEK_WIDTH_M,
 ) -> WaterCarve:
     """Carve every water region's bed into the road-graded grid.
 
@@ -1524,6 +1684,16 @@ def carve_water(
     like any other, so a vehicle drives down the road and on into the water. The edge
     is not protected, not listed in ``roads_in_water`` and gets water drawn over it.
     The profile and the node height in ``grade`` are the lowered ones.
+
+    Narrow rivers and canals (under ``CHANNEL_WIDTH_M``, docs/spikes/110) are not
+    carved as above. Those under ``creek_width_m`` (``creek_regions``) are creeks: never
+    water, their nodes are land, and their bed is a shallow groove in the ground
+    (``_creek_beds``) drawn with the creek look (``creek_cells``). The others get a
+    channel: the band of whole terrain cells their water runs through (``_band``) cut
+    flat at ``CHANNEL_DEPTH_M`` under the level. A road's protection yields for a
+    channel beyond its surface (half width + shoulder) where the road stands at least
+    ``ROAD_DRY_M`` above the channel's level everywhere within the protection's reach;
+    the road keeps its own profile.
     """
     if road_grade.spacing <= 0:
         raise ValueError("carve_water needs the GradeResult of grade_terrain (roads first)")
@@ -1532,6 +1702,15 @@ def carve_water(
     lat = levels.build.lattice
     label, lvl = _region_lookup(levels)
     water = label >= 0
+    narrow = np.array(_narrow_regions(levels, lat), dtype=bool)
+    creeks = creek_regions(levels, creek_width_m)
+    channels = frozenset(int(k) for k in np.nonzero(narrow)[0]) - creeks
+    # A creek is not water for the roads that cross it nor for a slipway.
+    if creeks:
+        dry_label = label.copy()
+        dry_label[np.isin(label, sorted(creeks))] = -1
+    else:
+        dry_label = label
 
     # Grid nodes: which region holds them.
     xs = spec.x0 + np.arange(spec.cols) * spec.spacing
@@ -1541,14 +1720,16 @@ def carve_water(
     rr = np.clip(np.floor((gy - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
     region = label[rr, cc]
     inside = (region >= 0) & (gx >= lat.lo) & (gx <= lat.hi) & (gy >= lat.lo) & (gy <= lat.hi)
+    if creeks:
+        inside &= ~np.isin(region, sorted(creeks))
 
     widen = spec.spacing * math.sqrt(2.0)
     near = dilate(water, math.ceil(50.0 / lat.m))
     ramp_profiles, ramps, ramp_notes = _plan_slipways(
-        graph, road_grade, lat, label, lvl, frozenset(slipways)
+        graph, road_grade, lat, dry_label, lvl, frozenset(slipways)
     )
-    protect, surface, zmap, crossing = _road_footprint(
-        graph, road_grade, lat, near, widen, water, frozenset(ramp_profiles)
+    protect, surface, zmap, crossing, road_ground = _road_footprint(
+        graph, road_grade, lat, near, widen, dry_label >= 0, frozenset(ramp_profiles)
     )
     protected = inside & protect[rr, cc]
 
@@ -1590,6 +1771,8 @@ def carve_water(
         step = (other >= 0) & (other != reg) & (lvl[np.maximum(other, 0)] < lvl[reg] - 1e-6)
         bed = np.where(step, np.maximum(bed, level.ravel()[ids] - SILL_M), bed)
     keep = ~protected.ravel()[ids]
+    # Narrow channels are cut as bands below, not ramped from their banks.
+    keep &= ~narrow[reg]
     # A river buffered from its centreline is a guess of its outline: where the ground
     # inside it stands well above its level (a valley side, an embankment over a
     # culvert), it is not water and no trench is cut (docs/spikes/46).
@@ -1604,26 +1787,23 @@ def carve_water(
     flat[ids] = new_vals
     carved = flat.reshape(h0.shape)
 
-    # Narrow channels (docs/spikes/46): a creek narrower than ``CHANNEL_WIDTH_M`` has
-    # almost no terrain node inside it, so the terrain never dips below its level and
-    # the water stays hidden. The nodes of every terrain cell its water passes through
-    # are cut to ``CHANNEL_DEPTH_M`` under the level (roads that are not bridges keep
-    # theirs), and count as that reach's water from here on.
-    chan = _channel_nodes(levels, lat, spec, protect[rr, cc])
-    if chan:
-        region = region.copy()
-        level = level.copy()
-        inside = inside.copy()
-        for (nr, nc), k in sorted(chan.items()):
-            if region_buffered[k] and carved[nr, nc] - lvl[k] > BUFFERED_MAX_ABOVE_M:
-                continue  # no trench through high ground (see above)
-            target = lvl[k] - CHANNEL_DEPTH_M
-            if carved[nr, nc] > target:
-                carved[nr, nc] = target
-            if not inside[nr, nc]:
-                inside[nr, nc] = True
-                region[nr, nc] = k
-                level[nr, nc] = lvl[k]
+    # Narrow channels (docs/spikes/46, 110): a channel's ground is not cut into the
+    # 12.5 m grid but drawn from its own surface (``channelbank``): a bed under its
+    # level inside the mapped outline and banks rising from the water's edge, so the
+    # shore follows the outline. The cover reads that surface for the channels' water.
+    road_node = road_ground[rr, cc] & (gx >= lat.lo) & (gx <= lat.hi) & (gy >= lat.lo)
+    road_node &= gy <= lat.hi
+    from saearth.generate import channelbank
+
+    # The creeks' cells are not water a point may belong to: at a creek's mouth the
+    # ground is the channel's bank.
+    seed = np.where(np.isin(label, sorted(creeks)), -1, label) if creeks else label
+    road_lines = [
+        (np.asarray(e.points, dtype=np.float64), e.width_m / 2.0 + SHOULDER_M)
+        for e in sorted(graph.edges, key=lambda q: q.id)
+        if e.for_vehicles and not e.bridge and not e.tunnel and len(e.points) >= 2
+    ]
+    channel_cut = channelbank.build_cut(levels, sorted(channels), seed, road_lines)
 
     # Bank lip: land nodes next to water that sit within LIP_RANGE_M below the level up
     # to LIP_M above it are raised to level + LIP_M, so the water's edge is a clean
@@ -1643,21 +1823,41 @@ def carve_water(
         lip = np.maximum(lip, moved)
     road_nodes = protect[rr, cc]
     raise_to = lip + LIP_M
+    # Creek beds (docs/spikes/110): every narrow region's, carved for the creeks here
+    # and kept for a channel the stock limits may leave out (``cover_water``). Water
+    # nodes keep their own bed.
+    beds = _creek_beds(
+        levels,
+        sorted(creeks | channels),
+        levels.build.lines,
+        spec,
+        h0,
+        road_node,
+    )
+    creek_node = np.zeros(h0.shape, dtype=bool)
+    creek_cells = np.zeros((h0.shape[0] - 1, h0.shape[1] - 1), dtype=bool)
+    for k in sorted(creeks):
+        creek_node.ravel()[beds[k].nodes] = True
+        creek_cells.ravel()[beds[k].cells] = True
+    creek_node &= ~inside
     raise_me = (
         ~inside
         & np.isfinite(lip)
         & ~road_nodes
+        & ~creek_node
         & (carved < raise_to)
         & (carved >= lip - LIP_RANGE_M)
     )
     carved = np.where(raise_me, raise_to, carved)
+    for k in sorted(creeks):
+        bed = beds[k]
+        free = creek_node.ravel()[bed.nodes]
+        flat_c = carved.ravel()
+        flat_c[bed.nodes[free]] = np.minimum(flat_c[bed.nodes[free]], bed.z[free])
     depth = np.zeros(h0.shape)
     dflat = depth.ravel()
     dflat[ids] = np.maximum(level.ravel()[ids] - new_vals, 0.0)
     depth = dflat.reshape(h0.shape)
-    if chan:
-        for (nr, nc), k in chan.items():
-            depth[nr, nc] = max(depth[nr, nc], lvl[k] - carved[nr, nc], 0.0)
     # Slipways: the ground goes under the lowered ramp, after the lip so it stays
     # there. A node the ramp takes under the level is that region's water from here on
     # (the cover then draws water over the ramp), and none of them is raised again.
@@ -1712,6 +1912,11 @@ def carve_water(
         lip_nodes=int(raise_me.sum()),
         slipways=tuple(ramps),
         slipway_notes=tuple(ramp_notes),
+        creek_regions=creeks,
+        channel_regions=channels,
+        creek_beds=beds,
+        creek_cells=creek_cells,
+        channel_cut=channel_cut,
     )
 
 
@@ -1772,6 +1977,22 @@ class WaterCover:
     block_list: int = 0
     """Entries of the game's shared block list taken (``block_list_cost``, at most
     ``MAX_BLOCK_LIST``)."""
+    creek_cells: NDArray[np.bool_] | None = None
+    """Terrain cells (node grid shape minus one) drawn with the creek look: the creeks'
+    beds and those of the channels left out for the stock limits."""
+    creeks: tuple[str, ...] = ()
+    """Regions (``body#reach``) drawn as creek beds, never water (``CREEK_WIDTH_M``)."""
+    channels: tuple[str, ...] = ()
+    """Regions drawn as a channel of water."""
+    channels_as_creeks: tuple[str, ...] = ()
+    """Channels the stock limits left out, drawn as creek beds instead (also in
+    ``dropped_regions``)."""
+    channel_cut: Any = None
+    """The drawn channels' ground as a surface (``channelbank.ChannelCut``, the channels
+    left out removed), for the tiles' finer ground; None when there is none."""
+    bed_cells: NDArray[np.bool_] | None = None
+    """Terrain cells kept free of trees and kit: the creek beds' and the cells whose
+    ground a channel's banks change (docs/spikes/110)."""
 
 
 def _cell_min_terrain(
@@ -2090,10 +2311,13 @@ def _group_masks(
     r1: int,
     c1: int,
     blockwise: bool,
-) -> tuple[B, B, B, B]:
+) -> tuple[B, B, B, B, B]:
     """What ``_cover_group`` uses that does not depend on the heights, over its window:
-    the group's own cells, the reach of its rectangles, other levels' cells and the
-    shore strip (without other levels' cells)."""
+    the group's own cells, the reach of its rectangles, other levels' cells, the shore
+    strip (without other levels' cells) and the cells whose water is drawn: the own
+    cells and the shore, or for a group of channels their own cells only: their banks
+    are drawn from the channels' surface (``channelbank``, docs/spikes/110), so the
+    shore is the outline, not the slope of a 12.5 m cell."""
     rows, cols = r1 - r0, c1 - c0
     block_label = label[r0:r1, c0:c1]
     mine = np.isin(block_label, ks)
@@ -2114,7 +2338,12 @@ def _group_masks(
         reach = dilate(mine, math.ceil(SPILL_MAX_M / lat.m))
     others = (block_label >= 0) & ~mine
     shore = _shore(carve, ks, lat, r0, c0, rows, cols) & ~others
-    return mine, reach, others, shore
+    wet = mine | shore
+    if ks and carve.channel_cut is not None and all(k in carve.channel_regions for k in ks):
+        # A channel's water is its outline's (the shore its banks draw); under the
+        # banks it may spill like any other water.
+        wet = mine & ~others
+    return mine, reach, others, shore, wet
 
 
 def _cover_group(
@@ -2159,13 +2388,27 @@ def _cover_group(
     rows, cols = r1 - r0, c1 - c0
     window = (r0, c0, r1, c1, blockwise)
     if memo is not None and memo.get("window") == window:
-        mine, reach, others, shore = memo["masks"]
+        mine, reach, others, shore, wet = memo["masks"]
     else:
-        mine, reach, others, shore = _group_masks(carve, label, ks, lat, r0, c0, r1, c1, blockwise)
+        mine, reach, others, shore, wet = _group_masks(
+            carve, label, ks, lat, r0, c0, r1, c1, blockwise
+        )
         if memo is not None:
             memo["window"] = window
-            memo["masks"] = (mine, reach, others, shore)
+            memo["masks"] = (mine, reach, others, shore, wet)
     tmin = _cell_min_terrain(h, spec, lat, r0, c0, rows, cols, reach)
+    zone = np.zeros_like(reach)
+    if carve.channel_cut is not None:
+        # Where a channel's banks are drawn, the ground is theirs (``channelbank``).
+        from saearth.generate import channelbank
+
+        own, vmin = channelbank.cell_min(carve.channel_cut, h, spec, lat, r0, c0, rows, cols)
+        zone = own >= 0
+        tmin = np.where(zone, vmin, tmin)
+        if all(k in carve.channel_regions for k in ks):
+            # The channel's own ground under its level is its water, the outline's
+            # cells or not (the outline is measured exactly, the cells on 2 m).
+            wet = wet | (np.isin(own, np.asarray(ks)) & ~others)
     lmin = (
         np.full_like(tmin, np.inf)
         if blockwise
@@ -2174,8 +2417,11 @@ def _cover_group(
     roads = road_dry[r0:r1, c0:c1]
     road_z = carve.road_level[r0:r1, c0:c1]
     road_wet = roads & ~(road_z >= level + ROAD_DRY_M)
-    hidden = (tmin >= level + HIDE_MARGIN_M) & (lmin >= level + HIDE_MARGIN_M)
-    wet_zone = mine | shore
+    # A channel's banks never stand under its level (``channelbank``: the lip), so its
+    # water may lie under them right from the shore.
+    near = (tmin >= level + HIDE_MARGIN_M) | (zone & (tmin >= level - 1e-3))
+    hidden = near & (lmin >= level + HIDE_MARGIN_M)
+    wet_zone = wet
     todo = wet_zone & (tmin < level) & ~road_wet
     free = (todo | (hidden & reach) | (mine & ~road_wet)) & ~others & ~road_wet
     water_cells = int(todo.sum())
@@ -2208,7 +2454,7 @@ def _cover_group(
         )
     covered = int(covered_mask.sum())
     spill = int((covered_mask & ~mine).sum())
-    flooded = int((covered_mask & ~wet_zone & (tmin < level)).sum())
+    flooded = int((covered_mask & ~(wet_zone | mine | shore) & (tmin < level)).sum())
     left = wet_zone & (tmin < level) & ~road_wet & ~covered_mask
     lr, lc = np.nonzero(left)
     return (
@@ -2394,7 +2640,7 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
     border = round(BORDER_M / lat.m)
     groups: dict[float, list[int]] = {}
     for k, region in enumerate(levels.regions):
-        if region.patch.mask.size:
+        if region.patch.mask.size and k not in carve.creek_regions:
             # Levels within ``LEVEL_SNAP_M`` are one plane: adjacent pieces of one river
             # then share their corners (the stock limit that binds).
             groups.setdefault(round(region.level_m / LEVEL_SNAP_M) * LEVEL_SNAP_M, []).append(k)
@@ -2407,12 +2653,16 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
     for key, ks in by_size:
         level = levels.regions[ks[0]].level_m
         memo: dict[str, Any] = {}  # the group's masks, made once for all its passes
+        # A channel's banks are its own surface: no fringe of the grid to fill.
+        channel_group = carve.channel_cut is not None and all(
+            k in carve.channel_regions for k in ks
+        )
         for attempt in range(FILL_PASSES + 1):
             lod_h = h[::LOD_STRIDE, ::LOD_STRIDE]
             lod_spec = GridSpec(
                 spec.spacing * LOD_STRIDE, spec.x0, spec.y0, lod_h.shape[0], lod_h.shape[1]
             )
-            last = attempt == FILL_PASSES
+            last = attempt == FILL_PASSES or channel_group
             # The sea's rectangles reach the border: the game's own ocean begins there
             # at the same level (its border corners are forced to Z 0, which is the
             # sea's level under the sea datum).
@@ -2453,6 +2703,29 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
             reg = levels.regions[k]
             dropped.append((f"{reg.body_id}#{reg.reach}", why_not[i]))
     done = kept
+    # A channel left out is a creek bed instead (docs/spikes/110), where no water that
+    # is drawn holds the node.
+    creek_cells = (
+        None if carve.creek_cells is None else np.asarray(carve.creek_cells, dtype=bool).copy()
+    )
+    dropped_names = {d for d, _ in dropped}
+    as_creeks: list[str] = []
+    drawn = (carve.node_region >= 0) & ~np.isin(
+        carve.node_region,
+        [k for k, r in enumerate(levels.regions) if f"{r.body_id}#{r.reach}" in dropped_names],
+    )
+    for k in sorted(carve.channel_regions):
+        reg = levels.regions[k]
+        name = f"{reg.body_id}#{reg.reach}"
+        bed = carve.creek_beds.get(k)
+        if name not in dropped_names or bed is None or bed.nodes.size == 0:
+            continue
+        free = ~drawn.ravel()[bed.nodes]
+        flat_h = h.reshape(-1)
+        flat_h[bed.nodes[free]] = np.minimum(flat_h[bed.nodes[free]], bed.z[free])
+        if creek_cells is not None:
+            creek_cells.ravel()[bed.cells] = True
+        as_creeks.append(name)
     dropped_ks = [
         k
         for k, r in enumerate(levels.regions)
@@ -2492,6 +2765,23 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
         heights=h.astype(np.float32),
         max_raise_m=max(carve.grade.max_raise_m, float(diff.max()) if diff.size else 0.0),
     )
+    kept_cut = (
+        None
+        if carve.channel_cut is None
+        else carve.channel_cut.without(
+            [
+                k
+                for k in sorted(carve.channel_regions)
+                if f"{levels.regions[k].body_id}#{levels.regions[k].reach}" in dropped_names
+            ]
+        )
+    )
+    bed_cells = None if creek_cells is None else creek_cells.copy()
+    if kept_cut is not None and not kept_cut.empty:
+        from saearth.generate import channelbank
+
+        changed = channelbank.channel_ground(h, spec.spacing, (spec.x0, spec.y0), kept_cut, 0.0)
+        bed_cells = changed.changed if bed_cells is None else bed_cells | changed.changed
     return WaterCover(
         rects=tuple(rects_all),
         unique_corners=len(corners),
@@ -2510,6 +2800,18 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
         & ~np.isin(carve.node_region, dropped_ks),
         hidden_regions=tuple(hidden_regions),
         block_list=block_list_cost(rects_all),
+        creek_cells=creek_cells,
+        creeks=tuple(
+            f"{levels.regions[k].body_id}#{levels.regions[k].reach}"
+            for k in sorted(carve.creek_regions)
+        ),
+        channels=tuple(
+            f"{levels.regions[k].body_id}#{levels.regions[k].reach}"
+            for k in sorted(carve.channel_regions)
+        ),
+        channels_as_creeks=tuple(as_creeks),
+        channel_cut=kept_cut,
+        bed_cells=bed_cells,
     )
 
 
@@ -2568,6 +2870,8 @@ def check_cover(carve: WaterCarve, cover: WaterCover, *, step: float = 1.0) -> C
         p = region.patch
         if p.mask.size == 0 or f"{region.body_id}#{region.reach}" in dropped:
             continue
+        if k in carve.creek_regions:
+            continue  # a creek is ground, never water
         rr, cc = np.nonzero(p.mask)
         x = lat.x(cc + p.c0)
         y = lat.y(rr + p.r0)

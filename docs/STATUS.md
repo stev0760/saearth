@@ -15,7 +15,8 @@ dated records of their day, not the current state.
 
 State on 2026-12-14, after the night's speed work (`docs/spikes/105` to `107`, `109`;
 `docs/decisions/0018`; the numbers in `docs/PLAN.md`, "The speed work is 0.9.0"). On
-`main`, not pushed, not released, version still 0.8.7: generator 36 (the bridge lamps).
+`main`, not pushed, not released, version still 0.8.7: generator 36 then (the bridge
+lamps), 37 since (below).
 The build is 4 to 8 times faster with the same output bytes at every step: full builds
 of the towns take 2 to 4 minutes (Lock Haven 189 s, was 927 s), York 402 s, Pittsburgh
 792 s, Cork 1,106 s (was 6,471 s). What did it: a compiled module in Rust
@@ -31,9 +32,10 @@ in a throwaway copy (spike 107): every dev map and Cork load; the lamps stand on
 parapet; a delta install after an edit shows in game. What that survey found wrong with
 the look of the maps is listed in spike 107 and is not fixed. Not tried: the changed CI
 and release workflows (never pushed), Linux, a build stopped from the app while worker
-processes run, the package step since the pools. On branches, waiting for the owner: a
-fix for river beds drawn over inland water (`docs/spikes/108` on its branch; needs
-generator 37).
+processes run, the package step since the pools. Since then on `main` (2026-12-14): generator 37, ground under inland water is drawn
+before the water (`docs/spikes/108`, seen in game); a build downloads the country and
+region of a map that lacks them and stops if it cannot (one real download and build
+run; the offline stop only unit-tested). In work on a branch: creeks (PLAN).
 
 State on 2026-12-13 (`docs/spikes/104`). 0.8.7 (generator 35, story generator 5) is
 tagged and pushed; its GitHub release is a draft, not published. It carries everything

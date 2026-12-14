@@ -486,6 +486,12 @@ Reference hashes at generator 37 (full builds from a frozen copy of 15f40d7, the
 library): Lock Haven `c02026fd...4e86f7`, Cochem `ac8ff7ed...41189c`. Same-output work
 from here is held to these.
 
+Later on 2026-12-14: the country fetch is on `main` (8df404a; a real build of a map
+without its country downloaded it and gave the reference hash). Creeks, the owner:
+"D and A" of spike 108: a stream under a set width is ground with a wet bed and no game
+water, wider narrow channels are cut as a flat-bottomed band; in work on a branch
+(spike 110), to be merged with a generator bump after his look at the pictures.
+
 ## Rebuilding only what an edit touches: the agreed plan (owner, 2026-12-13)
 
 The design study is untracked in `local/rust/incremental-design.md` (read in code and

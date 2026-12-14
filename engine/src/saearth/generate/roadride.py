@@ -46,9 +46,48 @@ HeightFn = Callable[[F64, F64], F64]
 
 class TopFn(Protocol):
     """Height of the highest surface at points, at most ``below`` where given; NaN
-    where there is none."""
+    where there is none. Point by point: a point's answer does not depend on the other
+    points asked with it (the measures below ask for the points of many edges at once)."""
 
     def __call__(self, x: F64, y: F64, below: F64 | None = None) -> F64: ...
+
+
+class _Probes:
+    """Points gathered from many edges for one point-by-point function (a ``TopFn`` with
+    ``below``, or a ``HeightFn``), asked in one call; each caller takes back its own
+    slice. The answers are those of one call per edge (the function works point by
+    point), without the per-call cost."""
+
+    def __init__(self) -> None:
+        self.x: list[F64] = []
+        self.y: list[F64] = []
+        self.cap: list[F64] = []
+        self.n = 0
+
+    def add(self, x: F64, y: F64, cap: F64 | None = None) -> slice:
+        x = np.asarray(x, dtype=np.float64).ravel()
+        y = np.asarray(y, dtype=np.float64).ravel()
+        self.x.append(x)
+        self.y.append(y)
+        if cap is not None:
+            self.cap.append(np.broadcast_to(np.asarray(cap, dtype=np.float64).ravel(), x.shape))
+        out = slice(self.n, self.n + x.size)
+        self.n += x.size
+        return out
+
+    def top(self, fn: TopFn) -> F64:
+        if self.n == 0:
+            return np.zeros(0)
+        return fn(np.concatenate(self.x), np.concatenate(self.y), np.concatenate(self.cap))
+
+    def height(self, fn: HeightFn) -> F64:
+        if self.n == 0:
+            return np.zeros(0)
+        return fn(np.concatenate(self.x), np.concatenate(self.y))
+
+
+_EDGES_AT_ONCE = 2000
+"""Edges whose probe points are asked for together (bounds the memory)."""
 
 
 RIDE_STEP_M = 1.0
@@ -373,70 +412,90 @@ def measure_ride(
     not measured."""
     radius = _junction_radius(graph)
     out: dict[str, RideEdge] = {}
+    todo = []
     for e in sorted(graph.edges, key=lambda e: e.id):
         prof = profiles.get(e.id)
         if not e.for_vehicles or prof is None or prof.kind == "tunnel" or prof.length < 2 * step:
             continue
-        n = math.floor(prof.length / step) + 1
-        s = np.linspace(0.0, (n - 1) * step, n)
-        x = np.interp(s, prof.s, prof.xy[:, 0])
-        y = np.interp(s, prof.s, prof.xy[:, 1])
-        tx = np.gradient(x, s)
-        ty = np.gradient(y, s)
-        norm = np.hypot(tx, ty)
-        norm[norm == 0] = 1.0
-        nx, ny = -ty / norm, tx / norm
-        off = wheel_offset(e)
-        cap = np.interp(s, prof.s, prof.z) + ABOVE_M
-        zc = top(x, y, cap)
-        zl = top(x + nx * off, y + ny * off, cap)
-        zr = top(x - nx * off, y - ny * off, cap)
-        crossfall = (zl - zr) / (2.0 * off)
-        grade = _centred(zc, s)
-        grade_change = _centred(grade, s)
-        twist = _centred(crossfall, s)
-        edge_step = np.full(n, np.nan)
-        if ground is not None and prof.kind != "bridge":
-            # A deck edge stands over what it spans by design (no railings yet).
-            reach = e.width_m / 2.0
-            steps = []
-            for sgn in (1.0, -1.0):
-                ix = x + sgn * nx * (reach - EDGE_PROBE_M)
-                iy = y + sgn * ny * (reach - EDGE_PROBE_M)
-                ox = x + sgn * nx * (reach + EDGE_PROBE_M)
-                oy = y + sgn * ny * (reach + EDGE_PROBE_M)
-                inner = top(ix, iy, cap)
-                outer = top(ox, oy, cap)
-                g = ground(ox, oy)
-                outer = np.where(np.isfinite(outer), np.maximum(outer, g), g)
-                steps.append(np.maximum(inner - outer, 0.0))
-            edge_step = np.fmax(steps[0], steps[1])
-        valid = np.isfinite(zc) & np.isfinite(zl) & np.isfinite(zr)
-        # Differences reach two stations either side.
-        bad = ~valid
-        for k in (1, 2):
-            bad[k:] |= ~valid[:-k]
-            bad[:-k] |= ~valid[k:]
-        valid = ~bad
-        for node_id in (e.start, e.end):
-            r = radius.get(node_id)
-            if r is None:
-                continue
-            node = graph.node(node_id)
-            valid &= np.hypot(x - node.x, y - node.y) > r
-        out[e.id] = RideEdge(
-            e.id,
-            e.highway,
-            s,
-            np.column_stack([x, y]),
-            zc,
-            crossfall,
-            grade,
-            grade_change,
-            twist,
-            edge_step,
-            valid,
-        )
+        todo.append((e, prof))
+    for c0 in range(0, len(todo), _EDGES_AT_ONCE):
+        chunk = todo[c0 : c0 + _EDGES_AT_ONCE]
+        tops, grounds = _Probes(), _Probes()
+        asked = []
+        for e, prof in chunk:
+            n = math.floor(prof.length / step) + 1
+            s = np.linspace(0.0, (n - 1) * step, n)
+            x = np.interp(s, prof.s, prof.xy[:, 0])
+            y = np.interp(s, prof.s, prof.xy[:, 1])
+            tx = np.gradient(x, s)
+            ty = np.gradient(y, s)
+            norm = np.hypot(tx, ty)
+            norm[norm == 0] = 1.0
+            nx, ny = -ty / norm, tx / norm
+            off = wheel_offset(e)
+            cap = np.interp(s, prof.s, prof.z) + ABOVE_M
+            at_c = tops.add(x, y, cap)
+            at_l = tops.add(x + nx * off, y + ny * off, cap)
+            at_r = tops.add(x - nx * off, y - ny * off, cap)
+            sides = []
+            if ground is not None and prof.kind != "bridge":
+                # A deck edge stands over what it spans by design (no railings yet).
+                reach = e.width_m / 2.0
+                for sgn in (1.0, -1.0):
+                    ix = x + sgn * nx * (reach - EDGE_PROBE_M)
+                    iy = y + sgn * ny * (reach - EDGE_PROBE_M)
+                    ox = x + sgn * nx * (reach + EDGE_PROBE_M)
+                    oy = y + sgn * ny * (reach + EDGE_PROBE_M)
+                    sides.append(
+                        (tops.add(ix, iy, cap), tops.add(ox, oy, cap), grounds.add(ox, oy))
+                    )
+            asked.append((n, s, x, y, off, at_c, at_l, at_r, sides))
+        tz = tops.top(top)
+        gz = grounds.height(ground) if grounds.n and ground is not None else np.zeros(0)
+        for (e, _prof), (n, s, x, y, off, at_c, at_l, at_r, sides) in zip(
+            chunk, asked, strict=True
+        ):
+            zc, zl, zr = tz[at_c].copy(), tz[at_l], tz[at_r]
+            crossfall = (zl - zr) / (2.0 * off)
+            grade = _centred(zc, s)
+            grade_change = _centred(grade, s)
+            twist = _centred(crossfall, s)
+            edge_step = np.full(n, np.nan)
+            if sides:
+                steps = []
+                for at_i, at_o, at_g in sides:
+                    inner = tz[at_i]
+                    outer = tz[at_o]
+                    g = gz[at_g]
+                    outer = np.where(np.isfinite(outer), np.maximum(outer, g), g)
+                    steps.append(np.maximum(inner - outer, 0.0))
+                edge_step = np.fmax(steps[0], steps[1])
+            valid = np.isfinite(zc) & np.isfinite(zl) & np.isfinite(zr)
+            # Differences reach two stations either side.
+            bad = ~valid
+            for k in (1, 2):
+                bad[k:] |= ~valid[:-k]
+                bad[:-k] |= ~valid[k:]
+            valid = ~bad
+            for node_id in (e.start, e.end):
+                r = radius.get(node_id)
+                if r is None:
+                    continue
+                node = graph.node(node_id)
+                valid &= np.hypot(x - node.x, y - node.y) > r
+            out[e.id] = RideEdge(
+                e.id,
+                e.highway,
+                s,
+                np.column_stack([x, y]),
+                zc,
+                crossfall,
+                grade,
+                grade_change,
+                twist,
+                edge_step,
+                valid,
+            )
     return RideReport(out, limits or RideLimits())
 
 
@@ -537,15 +596,22 @@ def measure_mouths(
     the map edge (``extent``) are left out: the road ends there."""
     radius = _junction_radius(graph)
     out: list[Mouth] = []
+    walks = []
     for e in sorted(graph.edges, key=lambda e: e.id):
         prof = profiles.get(e.id)
         if not e.for_vehicles or prof is None or prof.kind != "graded" or prof.length < step * 2:
             continue
-        off = wheel_offset(e)
         for node_id, at_start in ((e.start, True), (e.end, False)):
             r = radius.get(node_id)
             if r is None:
                 continue
+            walks.append((e, prof, node_id, at_start, r))
+    for c0 in range(0, len(walks), _EDGES_AT_ONCE):
+        chunk = walks[c0 : c0 + _EDGES_AT_ONCE]
+        probes = _Probes()
+        asked = []
+        for e, prof, _node_id, at_start, r in chunk:
+            off = wheel_offset(e)
             reach = min(r + MOUTH_BEYOND_M, prof.length)
             s = np.arange(0.0, reach + 1e-9, step)
             ss = s if at_start else prof.length - s
@@ -556,13 +622,21 @@ def measure_mouths(
             norm[norm == 0] = 1.0
             nx, ny = -ty / norm, tx / norm
             cap = np.interp(ss, prof.s, prof.z) + ABOVE_M
-            worst, wx, wy = 0.0, float(x[0]), float(y[0])
-            ramp = 0.0
+            tracks = []
             for o in (0.0, off, -off):
                 px, py = x + nx * o, y + ny * o
-                zr = road(px, py, cap)
-                zo = other(px, py, cap)
-                g = ground(px, py)
+                tracks.append((o, px, py, probes.add(px, py, cap)))
+            asked.append((x, y, tracks))
+        z_road = probes.top(road)
+        z_other = probes.top(other)
+        z_ground = probes.height(ground)
+        for (e, _prof, node_id, _at_start, _r), (x, y, tracks) in zip(chunk, asked, strict=True):
+            worst, wx, wy = 0.0, float(x[0]), float(y[0])
+            ramp = 0.0
+            for o, px, py, at in tracks:
+                zr = z_road[at]
+                zo = z_other[at]
+                g = z_ground[at]
                 beside = np.where(np.isfinite(zo), np.maximum(zo, g), g)
                 on = np.isfinite(zr) & (zr >= beside - 0.02)
                 z = np.where(on, zr, beside)

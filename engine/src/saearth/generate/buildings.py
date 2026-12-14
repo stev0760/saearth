@@ -2507,6 +2507,17 @@ def _seg_seg_distance(p: F64, q: F64, r: F64, s: F64) -> F64:
     return out
 
 
+def drawn_rings(buildings: Sequence[Building]) -> dict[str, tuple[F64, ...]]:
+    """Every building's footprint as drawn (``_drawn_rings_of``) by ID, as
+    ``find_overlaps`` works it out (the first of a repeated ID in ID order), for several
+    ``find_overlaps`` calls on the same buildings."""
+    out: dict[str, tuple[F64, ...]] = {}
+    for b in sorted(buildings, key=lambda x: x.id):
+        if b.id not in out:
+            out[b.id] = _drawn_rings_of(b)
+    return out
+
+
 def find_overlaps(
     buildings: Sequence[Building],
     graph: RoadGraph | None = None,
@@ -2514,14 +2525,16 @@ def find_overlaps(
     *,
     road_tolerance_m: float = ROAD_TOLERANCE_M,
     water_min_m2: float = WATER_MIN_M2,
+    drawn: Mapping[str, tuple[F64, ...]] | None = None,
 ) -> Overlaps:
     """Buildings whose footprint reaches more than ``road_tolerance_m`` into a vehicle
     carriageway (half the edge width either side of its centreline; bridges and tunnels
     left out), and buildings standing on at least ``water_min_m2`` of a mapped water
     body (the body's own 2 m lattice outline, not the game's water rectangles, which
     spill under the banks on purpose). Pitched houses are tested on the rectangle they
-    are drawn on. Nothing is changed; see ``needs_a_look``."""
-    drawn_of: dict[str, tuple[F64, ...]] = {}
+    are drawn on. Nothing is changed; see ``needs_a_look``. ``drawn``: ``drawn_rings``
+    of these same buildings, when several calls share it."""
+    drawn_of: dict[str, tuple[F64, ...]] = dict(drawn) if drawn is not None else {}
 
     def _drawn_rings(b: Building) -> tuple[F64, ...]:
         # Once per building for both tests below.

@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -56,7 +57,9 @@ from saearth.generate._roadmesh import (
     RoadMeshes,
     RoadTileMesh,
     Section,
+    SurfacePieces,
     build,
+    shared_surface_pieces,
     surface_pieces,
     surface_triangles,
 )
@@ -95,6 +98,7 @@ __all__ = [
     "GradeResult",
     "RoadMeshes",
     "RoadTileMesh",
+    "SurfacePieces",
     "build_road_meshes",
     "clean_graph",
     "drop_plazas",
@@ -106,6 +110,7 @@ __all__ = [
     "keep_largest_component",
     "merge_close_junctions",
     "settle_ground_under_roads",
+    "settled_surface_pieces",
     "split_carriageways",
     "surface_clearance",
     "terrain_height",
@@ -1041,6 +1046,7 @@ def build_road_meshes(
     ramp_m: float = ABUTMENT_RAMP_M,
     section: Section = "level",
     junction_surface: bool = True,
+    shared: SurfacePieces | None = None,
 ) -> RoadMeshes:
     """Road surface triangles per tile from the vehicle edges and their graded profiles.
 
@@ -1067,6 +1073,10 @@ def build_road_meshes(
     ``decks`` bridge edges become a plain slab in ``RoadMeshes.decks``; tunnels are
     always left out (listed in ``excluded``). Each tile converts to a ``TriMesh`` with
     ``TriMesh(**mesh.trimesh_fields(origin))``.
+
+    ``shared``: the pieces ``settle_ground_under_roads`` was given
+    (``settled_surface_pieces``), taken when they were made from the same graph,
+    profiles, node heights and settings; else the pieces are made again.
     """
     if lift is None:
         default = DRAPE_LIFT_M if drape else ROAD_LIFT_M
@@ -1084,6 +1094,28 @@ def build_road_meshes(
         ramp_m=ramp_m,
         section=section,
         junction_surface=junction_surface,
+        shared=shared,
+    )
+
+
+def settled_surface_pieces(
+    graph: RoadGraph,
+    grade_result: GradeResult,
+    *,
+    lift: float = DRAPE_LIFT_M,
+    decks: bool = True,
+    section: Section = "level",
+) -> SurfacePieces:
+    """The road surface pieces ``settle_ground_under_roads`` makes with the same
+    arguments, kept for it and for ``build_road_meshes(..., drape=True)`` on the settled
+    result (pass both ``shared=``): made once instead of twice."""
+    return shared_surface_pieces(
+        graph,
+        grade_result,
+        lift=lift,
+        decks=decks,
+        grade_tol=MESH_GRADE_TOL if section == "level" else None,
+        junction_surface=section == "level",
     )
 
 
@@ -1096,6 +1128,7 @@ def settle_ground_under_roads(
     ramp_m: float = ABUTMENT_RAMP_M,
     decks: bool = True,
     section: Section = "level",
+    shared: SurfacePieces | None = None,
 ) -> GradeResult:
     """The final grid (after water carving) sunk only where the ground stands more than
     ``rise`` above a road's smoothed profile (no rise at bridge abutments, easing in
@@ -1103,19 +1136,22 @@ def settle_ground_under_roads(
     point. Then ``build_road_meshes(graph, result, drape=True)`` lays the road on it.
     ``lift`` (stored as ``lift_m``) is the draped surface's height above the ground.
     ``rise`` defaults to ``LEVEL_RISE_M`` (0: the ground goes under the profile) for
-    level sections and ``DRAPE_RISE_M`` for ``section="follow"``."""
+    level sections and ``DRAPE_RISE_M`` for ``section="follow"``. ``shared``: the
+    pieces of ``settled_surface_pieces`` with the same arguments (only read here)."""
     if rise is None:
         rise = LEVEL_RISE_M if section == "level" else DRAPE_RISE_M
     if grade_result.spacing <= 0:
         raise ValueError("settle_ground_under_roads needs the GradeResult of grade_terrain")
-    pieces, _ = surface_pieces(
-        graph,
-        grade_result,
+    piece_args: dict[str, Any] = dict(
         lift=lift,
         decks=decks,
         grade_tol=MESH_GRADE_TOL if section == "level" else None,
         junction_surface=section == "level",
     )
+    if shared is not None and shared.fits(graph, grade_result, **piece_args):
+        pieces = shared.pieces
+    else:
+        pieces, _ = surface_pieces(graph, grade_result, **piece_args)
     road = [p for p in pieces if not p.deck]
     deck = [p for p in pieces if p.deck]
     abut = abutment_points(graph, grade_result.profiles)

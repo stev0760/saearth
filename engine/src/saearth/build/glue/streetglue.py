@@ -169,10 +169,15 @@ class Prepared:
         )
 
 
-def refused_doors(prepared: Prepared, doors, shopfronts=frozenset()) -> frozenset[str]:
+def refused_doors(
+    prepared: Prepared, doors, shopfronts=frozenset(), door_runner=None
+) -> frozenset[str]:
     """``refused_high_doors`` of the streetscape ``prepared`` would give with ``doors``,
-    from the high doors' outcomes alone (nothing is drawn; ``prepared`` is only read)."""
-    high = gss.high_door_outcomes(prepared.base, doors, frozenset(shopfronts))
+    from the high doors' outcomes alone (nothing is drawn; ``prepared`` is only read).
+    ``door_runner``: the door walks on all cores (``streetwork.door_runner``)."""
+    high = gss.high_door_outcomes(
+        prepared.base, doors, frozenset(shopfronts), door_runner=door_runner
+    )
     return frozenset(h.building for h in high if h.how not in SERVED)
 
 

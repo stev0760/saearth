@@ -134,6 +134,7 @@ from saearth.generate.roads import (
     grade_terrain,
     ground_shallow_bridges,
     settle_ground_under_roads,
+    settled_surface_pieces,
     terrain_height,
     widen_for_game_lanes,
 )
@@ -795,8 +796,13 @@ def _terrain(
         log.note(farm_note)
     progress.stage("road_surface")
     if road_graph is not None and graded is not None:
+        surface = None
         if not opts.no_drape:
-            graded = settle_ground_under_roads(road_graph, graded, section=opts.road_section)
+            # The road surface's pieces made once, for the settle and the meshes.
+            surface = settled_surface_pieces(road_graph, graded, section=opts.road_section)
+            graded = settle_ground_under_roads(
+                road_graph, graded, section=opts.road_section, shared=surface
+            )
             real = graded.heights
         if rail_build is not None:
             bed_heights, rail_settle_note = railway.settle(graded.heights, rail_build, SPACING)
@@ -808,7 +814,9 @@ def _terrain(
             graded,
             drape=not opts.no_drape,
             section=opts.road_section,
+            shared=surface,
         )
+        surface = None
         ride, ride_note = needslook.ride_report(road_graph, graded, road_meshes)
         if not opts.no_structures and road_meshes.section == "level":
             # Bridges and roadside (docs/spikes/21-bridges-and-motorways.md).
@@ -827,7 +835,11 @@ def _terrain(
                 right_hand=opts.right_hand,
             )
             struct_input = (road_graph, graded, road_meshes)
-            structures = gbridges.build_structures(*struct_input, **struct_kwargs)
+            # Kept for the guardrails opened at forecourts in the buildings stage.
+            struct_reuse = gbridges.StructureReuse()
+            structures = gbridges.build_structures(
+                *struct_input, **struct_kwargs, reuse=struct_reuse
+            )
             road_extra.append(
                 f"structures: {len(structures.piers)} piers, {structures.abutments} abutments, "
                 f"{structures.parapet_m:.0f} m parapet, {structures.guardrail_m:.0f} m guardrail "
@@ -883,6 +895,7 @@ def _streets(  # type: ignore[no-untyped-def]
     road_meshes=None,
     struct_input=None,
     struct_kwargs=None,
+    struct_reuse=None,
     structures=None,
     water=None,
     water_bodies=None,
@@ -1266,12 +1279,14 @@ def _streets(  # type: ignore[no-untyped-def]
             if structures is not None and forecourts and not opts.no_guardrails:
                 # Guardrails open where a forecourt pad or driveway meets the road, as
                 # at a side road (docs/spikes/47, report 106): built again with the
-                # paved rings as mouths, on the same ground as before.
+                # paved rings as mouths, on the same ground as before (only the
+                # guardrails are drawn again: ``StructureReuse``).
                 before_m = structures.guardrail_m
                 structures = gbridges.build_structures(
                     *struct_input,
                     **struct_kwargs,
                     openings=[r for f in forecourts for r in f.rings()],
+                    reuse=struct_reuse,
                 )
                 log.note(
                     f"guardrails opened at {len(forecourts)} forecourts: "
@@ -1400,6 +1415,7 @@ def _streets(  # type: ignore[no-untyped-def]
                 street_prepared,
                 building_meshes.doors,
                 shopfronts=streetglue.shopfront_buildings(bm_kwargs["styles"]),
+                door_runner=streetwork.door_runner(out.parent),
             )
             if refused:
                 building_meshes = gbuildings.build_building_meshes(
@@ -1422,15 +1438,20 @@ def _streets(  # type: ignore[no-untyped-def]
             building_meshes = replace(
                 building_meshes, doors=building_meshes.doors + custom_plan.doors
             )
-        overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies)
+        # The footprints as drawn, worked out once for the three tests.
+        drawn = gbuildings.drawn_rings(roofed)
+        overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies, drawn=drawn)
         on_air = (
-            gbuildings.find_overlaps(roofed, gair.keep_out_graph(air_keep)).roads
+            gbuildings.find_overlaps(roofed, gair.keep_out_graph(air_keep), drawn=drawn).roads
             if air_keep
             else ()
         )
         if rail_build is not None:
-            on_bed = gbuildings.find_overlaps(roofed, gair.keep_out_graph(rail_build.keep)).roads
+            on_bed = gbuildings.find_overlaps(
+                roofed, gair.keep_out_graph(rail_build.keep), drawn=drawn
+            ).roads
             rail_build.buildings_on_bed = tuple(on_bed)
+        drawn = None
         stats = building_meshes.stats()
         if typing is not None and building_meshes.textured and facade_plan is not None:
             from saearth.text import load_font_set

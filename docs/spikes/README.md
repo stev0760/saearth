@@ -49,6 +49,7 @@
 | `65-building-styles-by-biome.md` | Building styles for the biomes (owner: "get the building styles in"); spike 64's fence and Socorro faults | The preset follows the biome unless a recipe names one (temperate maps byte-identical); `sw-us-desert-town`, adobe and stucco, one storey, flat roofs, stock Bone County stand-ins; field fences are the stock Red County post-and-rail piece with a knock-over row; arid street trees and desert plants. Offline only |
 | `rwfury-audit.md` | What does the rwfury library really read and write? | See file; path files now use our own codec |
 | `research-ring-and-shops.md` | Early research for spikes 1 and 3 | Partly superseded by the spikes above |
+| `107-all-dev-maps-at-generator-36.md` | Every dev map built again after the speed work and looked at in game (about 970 pictures): build times, the bridge lamps, the delta install, how the world looks | All built and loaded; towns 2 to 5 minutes, the dense city 25, Cork 38 (was 108); lamps on the parapet; delta install shows in game with no stale cache; water off broad rivers, silent default locale, teleport places and locale gaps recur |
 
 Not run yet from the first list of spikes: the kit-bashed building half of spike 5.
 

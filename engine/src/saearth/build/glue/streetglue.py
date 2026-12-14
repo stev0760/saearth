@@ -108,6 +108,7 @@ class Prepared:
         roofed,
         long_stairs=True,
         forecourts=(),
+        chain_runner=None,
     ):
         import dataclasses
 
@@ -132,6 +133,7 @@ class Prepared:
             building_kinds=bkinds,
             buildings=roofed,
             forecourts=forecourts,
+            chain_runner=chain_runner,
         )
         self._key = (road_graph, road_meshes, real, typing, roofed, forecourts)
         self._items = (tuple(roofed), tuple(forecourts))
@@ -188,10 +190,14 @@ def build(
     forecourts=(),
     shopfronts=frozenset(),
     prepared: Prepared | None = None,
+    chain_runner=None,
+    door_runner=None,
 ):
     """(streetscape, note). ``shopfronts``: buildings with a shopfront (no stair along
     their wall, docs/spikes/47). ``prepared``: the part before the door walks, made
-    earlier from the same inputs (used only when they are the same)."""
+    earlier from the same inputs (used only when they are the same). ``chain_runner``,
+    ``door_runner``: how the kerb chains and the door walks are shared out
+    (``saearth.build.streetwork``)."""
     t0 = time.time()
     if prepared is None or not prepared.matches(
         road_graph,
@@ -216,9 +222,12 @@ def build(
             roofed,
             long_stairs=long_stairs,
             forecourts=forecourts,
+            chain_runner=chain_runner,
         )
     kinds = prepared.kinds
-    scape = gss.finish_streetscape(prepared.base, doors, frozenset(shopfronts))
+    scape = gss.finish_streetscape(
+        prepared.base, doors, frozenset(shopfronts), door_runner=door_runner
+    )
     st = scape.structures
     looks = Counter()
     for t in st.tiles.values():

@@ -65,7 +65,7 @@ from saearth.generate.bridges import (
     offsets,
 )
 from saearth.generate.forecourts import Forecourt
-from saearth.generate.roadride import SurfaceSampler, surface_sampler
+from saearth.generate.roadride import SurfaceSampler, sampled, surface_sampler
 from saearth.generate.street_style import ROLES, StreetStyle
 from saearth.generate.surfaces import Surface
 from saearth.heartbeat import beat
@@ -231,7 +231,10 @@ class Streetscape:
 
 
 class _Ground:
-    """Terrain and road surfaces under the streetscape."""
+    """Terrain and road surfaces under the streetscape. ``carriage_of_top``: which of
+    ``top``'s triangles are ``carriage``'s, in its order; then a pickled ground leaves
+    ``carriage`` out and makes it again from ``top`` (the same sampler: the same
+    triangles in the same order), so a worker process is sent the road once."""
 
     def __init__(
         self,
@@ -239,11 +242,24 @@ class _Ground:
         spec: GridSpec,
         carriage: SurfaceSampler,
         top: SurfaceSampler,
+        carriage_of_top: NDArray[np.bool_] | None = None,
     ) -> None:
         self.h = np.asarray(heights, dtype=np.float64)
         self.spec = spec
         self.carriage = carriage
         self.top_all = top
+        self.carriage_of_top = carriage_of_top
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = dict(self.__dict__)
+        if self.carriage_of_top is not None:
+            del state["carriage"]
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        if "carriage" not in state:
+            self.carriage = surface_sampler([self.top_all.tris[self.carriage_of_top]])
 
     def terrain(self, x: F64, y: F64) -> F64:
         lo, hi = self.spec.x0, self.spec.x0 + (self.spec.cols - 1) * self.spec.spacing
@@ -267,17 +283,33 @@ class _Ground:
 
 def _road_samplers(road_meshes: object) -> tuple[SurfaceSampler, SurfaceSampler]:
     """(carriageways and junctions only, everything drawn on the ground road)."""
+    carriage, top, _ = _road_samplers_of_top(road_meshes)
+    return carriage, top
+
+
+def _road_samplers_of_top(
+    road_meshes: object,
+) -> tuple[SurfaceSampler, SurfaceSampler, NDArray[np.bool_]]:
+    """``_road_samplers`` and which of the second's triangles are the first's."""
     names = tuple(getattr(road_meshes, "look_names", ()))
     verge = names.index(roadlook.VERGE_LOOK) if roadlook.VERGE_LOOK in names else -1
     skirt = names.index(roadlook.SKIRT_LOOK) if roadlook.SKIRT_LOOK in names else -1
     carriage: list[F64] = []
     allt: list[F64] = []
+    of_top: list[NDArray[np.bool_]] = []
     for part in getattr(road_meshes, "tiles", {}).values():
         tris = part.positions[part.triangles]
         looks = part.face_looks()
         allt.append(tris[looks != skirt])
         carriage.append(tris[(looks != verge) & (looks != skirt)])
-    return surface_sampler(carriage), surface_sampler(allt)
+        of_top.append((looks != verge)[looks != skirt])
+    top = surface_sampler(allt)
+    mask = np.zeros(0, dtype=bool)
+    if allt:
+        joined = np.concatenate([np.asarray(t, dtype=np.float64).reshape(-1, 3, 3) for t in allt])
+        if joined.shape[0]:
+            mask = np.concatenate(of_top)[sampled(joined)]
+    return surface_sampler(carriage), top, mask
 
 
 def _polyline_s(points: F64) -> F64:
@@ -441,12 +473,14 @@ def prepare_streetscape(
     extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
     tile_m: float = TILE_M,
     forecourts: Sequence[Forecourt] = (),
+    chain_runner: ChainRunner | None = None,
 ) -> StreetBase:
-    """Steps 1 to 3 of ``build_streetscape``: everything before the door walks."""
+    """Steps 1 to 3 of ``build_streetscape``: everything before the door walks.
+    ``chain_runner``: how the kerb chains' runs are made (``_sidewalks``)."""
     h = np.asarray(heights, dtype=np.float64)
     spec = GridSpec(spacing, origin[0], origin[1], h.shape[0], h.shape[1])
-    carriage, top = _road_samplers(road_meshes)
-    ground = _Ground(h, spec, carriage, top)
+    carriage, top, carriage_of_top = _road_samplers_of_top(road_meshes)
+    ground = _Ground(h, spec, carriage, top, carriage_of_top)
     b = _BatchBuilder(extent, tile_m)
     counts: dict[str, float] = {}
     notes: list[str] = []
@@ -493,6 +527,7 @@ def prepare_streetscape(
         walk_index,
         counts,
         forecourts,
+        chain_runner,
     )
     side_index = SegmentIndex(side_strips, reach=8.0)
 
@@ -601,9 +636,13 @@ def _building_index(buildings: Sequence[Building]) -> BuildingIndex | None:
 
 
 def finish_streetscape(
-    base: StreetBase, doors: Sequence[DoorSpot] = (), shopfronts: frozenset[str] = frozenset()
+    base: StreetBase,
+    doors: Sequence[DoorSpot] = (),
+    shopfronts: frozenset[str] = frozenset(),
+    door_runner: DoorRunner | None = None,
 ) -> Streetscape:
-    """Steps 4 and 5 of ``build_streetscape`` on ``base`` (which it consumes)."""
+    """Steps 4 and 5 of ``build_streetscape`` on ``base`` (which it consumes).
+    ``door_runner``: how the door walks' runs are made (``_door_walks``)."""
     if base.used:
         raise ValueError("a streetscape base is finished only once")
     base.used = True
@@ -639,6 +678,7 @@ def finish_streetscape(
             stairs,
             high_doors,
             shopfronts,
+            runner=door_runner,
         )
 
     # 5. Downtown paving rings.
@@ -2277,11 +2317,12 @@ def _door_walks(
             | (walk_index.clearance(flat[:, 0], flat[:, 1]) <= 0.0)
         )
         targets = list(flat_target.reshape(len(todo), len(dd)))
+    if carriage is not ground.carriage:
+        raise ValueError("the door walks' carriageways are the ground's")
     ctx = _DoorContext(
         ground,
         style,
         spec,
-        carriage,
         walk_index,
         side_index,
         vehicle_index,
@@ -2362,7 +2403,6 @@ class _DoorContext:
     ground: _Ground
     style: StreetStyle
     spec: StairSpec
-    carriage: SurfaceSampler
     walk_index: SegmentIndex
     side_index: SegmentIndex
     vehicle_index: SegmentIndex
@@ -2470,7 +2510,7 @@ def _door_walk(
         tally["sideways"] += 1
     drop = door.step_top - g_start
     # The walk ends at the first sidewalk or kerb it reaches (docs/spikes/30).
-    line, reached = _clip_at_street(line, ctx.carriage, ctx.side_index)
+    line, reached = _clip_at_street(line, ctx.ground.carriage, ctx.side_index)
     dist = float(_polyline_s(line)[-1])
     if dist < 0.5 and drop < ctx.style.door_steps_from_m:
         return
@@ -2489,7 +2529,7 @@ def _door_walk(
                 start,
                 n,
                 drop,
-                ctx.carriage,
+                ctx.ground.carriage,
                 ctx.bindex,
                 (ctx.side_index, ctx.walk_index, ctx.vehicle_index),
                 ctx.side_index,
@@ -2538,7 +2578,7 @@ def _door_walk(
     foot_pts = _footprint_points(
         plan, ctx.style.door_walk_m / 2.0, float(plan.s[0]), float(plan.s[-1]) - 0.3
     )
-    if np.isfinite(ctx.carriage.top(foot_pts[:, 0], foot_pts[:, 1])).any():
+    if np.isfinite(ctx.ground.carriage.top(foot_pts[:, 0], foot_pts[:, 1])).any():
         tally["on_road"] += 1
         return
     add_stair(

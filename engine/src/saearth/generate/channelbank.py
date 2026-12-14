@@ -607,7 +607,7 @@ def channel_ground(
         r0 = max(math.floor((y0 - origin[1]) / spacing), 0)
         r1 = min(math.ceil((y1 - origin[1]) / spacing), crows)
         if c1 > c0 and r1 > r0:
-            cand[r0:r1, c0:c1] |= corner_min[r0:r1, c0:c1] < z + LIP_M
+            cand[r0:r1, c0:c1] |= corner_min[r0:r1, c0:c1] < z + LIP_M + 0.5
     cand = _dilate8(cand, 1)
     cr, cc = np.nonzero(cand)
     sx, sy = _sub_points(cr, cc, spacing, origin)
@@ -621,8 +621,17 @@ def channel_ground(
         idx = np.flatnonzero(dry)
         if idx.size:
             lift = np.full(idx.size, -np.inf)
+            # A finer square beside a rectangle's edge has corners on both sides: the
+            # lift reaches one square past the edge, so no sliver of the square dips
+            # under the water inside it.
+            m = 1.5 * spacing / SUB
             for x0, y0, x1, y1, z in own_planes:
-                hit = (px[idx] >= x0) & (px[idx] <= x1) & (py[idx] >= y0) & (py[idx] <= y1)
+                hit = (
+                    (px[idx] >= x0 - m)
+                    & (px[idx] <= x1 + m)
+                    & (py[idx] >= y0 - m)
+                    & (py[idx] <= y1 + m)
+                )
                 own_ok = ~np.isfinite(lvl[idx]) | (np.abs(lvl[idx] - z) < 1e-6)
                 ramp = np.where(
                     np.isfinite(sdist[idx]), np.minimum(BANK_SLOPE * sdist[idx], LIP_M), LIP_M

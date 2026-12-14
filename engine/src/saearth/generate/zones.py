@@ -51,6 +51,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from saearth.fetch.places import RawPlaces
+from saearth.generate import _propfeatures
 from saearth.model.coords import CORE_HALF_M, LocalFrame
 
 F64 = NDArray[np.float64]
@@ -376,32 +377,9 @@ def join_rings(ways: Sequence[tuple[str, ...]]) -> list[tuple[str, ...]]:
 def fill_even_odd(
     rings: Sequence[F64], x0: float, y0: float, step: float, shape: tuple[int, int]
 ) -> NDArray[np.bool_]:
-    """Nodes (r, c) at (x0 + c * step, y0 + r * step) inside the rings (even-odd), by
-    scanline: for every row, the crossings of all ring edges toggle the parity."""
-    rows, cols = shape
-    out = np.zeros(shape, dtype=bool)
-    for ring in rings:
-        if len(ring) < 3:
-            continue
-        ax, ay = ring[:, 0], ring[:, 1]
-        bx, by = np.roll(ax, -1), np.roll(ay, -1)
-        for i in range(len(ax)):
-            ya, yb = ay[i], by[i]
-            if ya == yb:
-                continue
-            ylo, yhi = (ya, yb) if ya < yb else (yb, ya)
-            r0 = max(int(np.ceil((ylo - y0) / step)), 0)
-            r1 = min(int(np.ceil((yhi - y0) / step)) - 1, rows - 1)
-            if r1 < r0:
-                continue
-            ys = y0 + np.arange(r0, r1 + 1) * step
-            xc = ax[i] + (ys - ya) * (bx[i] - ax[i]) / (yb - ya)
-            # Toggle every node left of the crossing: nodes with x < xc.
-            cut = np.clip(np.ceil((xc - x0) / step).astype(np.int64), 0, cols)
-            for k, r in enumerate(range(r0, r1 + 1)):
-                if cut[k] > 0:
-                    out[r, : cut[k]] ^= True
-    return out
+    """Nodes (r, c) at (x0 + c * step, y0 + r * step) inside the rings (even-odd): the
+    scanline fill of ``_propfeatures.fill_even_odd`` (the same rule)."""
+    return _propfeatures.fill_even_odd(rings, x0, y0, step, shape)
 
 
 # --------------------------------------------------------------------------------------
@@ -932,26 +910,31 @@ def _fold_small(
 def _rectangles(labels: I32) -> list[tuple[int, int, int, int, int]]:
     """(label, row0, col0, row1, col1) inclusive, covering every cell once: the first
     uncovered cell in row-major order grows right while the label holds, then down
-    while the whole row segment holds."""
+    while the whole row segment holds. (On Python lists: the same comparisons as on
+    the array, without numpy's cost per cell.)"""
     n_rows, n_cols = labels.shape
-    done = np.zeros(labels.shape, dtype=bool)
+    grid: list[list[int]] = labels.tolist()
+    done = [[False] * n_cols for _ in range(n_rows)]
     out: list[tuple[int, int, int, int, int]] = []
     for r in range(n_rows):
+        row, row_done = grid[r], done[r]
         for c in range(n_cols):
-            if done[r, c]:
+            if row_done[c]:
                 continue
-            lab = labels[r, c]
+            lab = row[c]
             c1 = c
-            while c1 + 1 < n_cols and not done[r, c1 + 1] and labels[r, c1 + 1] == lab:
+            while c1 + 1 < n_cols and not row_done[c1 + 1] and row[c1 + 1] == lab:
                 c1 += 1
+            width = c1 - c + 1
             r1 = r
             while r1 + 1 < n_rows:
-                seg = labels[r1 + 1, c : c1 + 1]
-                if (seg == lab).all() and not done[r1 + 1, c : c1 + 1].any():
+                below = grid[r1 + 1]
+                if below[c : c1 + 1] == [lab] * width and not any(done[r1 + 1][c : c1 + 1]):
                     r1 += 1
                 else:
                     break
-            done[r : r1 + 1, c : c1 + 1] = True
+            for rr in range(r, r1 + 1):
+                done[rr][c : c1 + 1] = [True] * width
             out.append((int(lab), r, c, r1, c1))
     return out
 
@@ -1022,11 +1005,16 @@ def _nested_cover(labels: I32) -> list[tuple[int, int, int, int, int]]:
         full[r0 : r1 + 1, c0 : c1 + 1] = sub | ~seen[1:-1, 1:-1]
         filled[k] = full
     lab_of = {k: int(labels[comp == k].flat[0]) for k in range(count)}
+    # A patch's cut depends only on its mask (filled, or exact once listed), so each is
+    # made once and kept for the later rounds.
+    cuts: dict[tuple[int, bool], list[tuple[int, int, int, int]]] = {}
     for _ in range(count + 1):
         boxes: list[tuple[int, int, int, int, int, int]] = []  # + owning component
         for k in range(count):
-            mask = (comp == k) if k in exact else filled[k]
-            for r0, c0, r1, c1 in _cut(mask):
+            key = (k, k in exact)
+            if key not in cuts:
+                cuts[key] = _cut((comp == k) if k in exact else filled[k])
+            for r0, c0, r1, c1 in cuts[key]:
                 boxes.append((lab_of[k], r0, c0, r1, c1, k))
         boxes.sort(key=lambda b: (_box_size(b[:5]), b[1], b[2], b[5]))
         win = np.full(labels.shape, -1, dtype=np.int32)

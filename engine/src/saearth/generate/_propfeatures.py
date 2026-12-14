@@ -295,7 +295,63 @@ def fill_even_odd(
     rings: Sequence[F64], x0: float, y0: float, step: float, shape: tuple[int, int]
 ) -> NDArray[np.bool_]:
     """Nodes (r, c) at (x0 + c * step, y0 + r * step) inside the rings (even-odd), by
-    scanline: for every row, the crossings of all ring edges toggle the parity."""
+    scanline: for every row, the crossings of all ring edges toggle the parity.
+
+    All edges at once: every (edge, row) crossing gets the very expressions of the loop
+    per edge (``_fill_even_odd_py``, the reference), and a node's parity is the count of
+    crossings right of it, odd or even, which is what the toggles give in any order.
+    Rings the arrays do not take (not float64, not finite) go to the reference."""
+    rows, cols = shape
+    usable = [r for r in rings if len(r) >= 3]
+    if not all(
+        isinstance(r, np.ndarray) and r.dtype == np.float64 and r.ndim == 2 for r in usable
+    ) or not all(np.isfinite(r[:, :2]).all() for r in usable):
+        return _fill_even_odd_py(rings, x0, y0, step, shape)
+    out = np.zeros(shape, dtype=bool)
+    if not usable or rows <= 0 or cols <= 0:
+        return out
+    ax = np.concatenate([r[:, 0] for r in usable])
+    ay = np.concatenate([r[:, 1] for r in usable])
+    bx = np.concatenate([np.roll(r[:, 0], -1) for r in usable])
+    by = np.concatenate([np.roll(r[:, 1], -1) for r in usable])
+    moving = ay != by
+    ax, ay, bx, by = ax[moving], ay[moving], bx[moving], by[moving]
+    ylo = np.where(ay < by, ay, by)
+    yhi = np.where(ay < by, by, ay)
+    r0 = np.maximum(np.ceil((ylo - y0) / step), 0)
+    r1 = np.minimum(np.ceil((yhi - y0) / step) - 1, rows - 1)
+    if not (np.isfinite(r0).all() and np.isfinite(r1).all()):
+        return _fill_even_odd_py(rings, x0, y0, step, shape)
+    lo = r0.astype(np.int64)
+    hi = r1.astype(np.int64)
+    counts = np.maximum(hi - lo + 1, 0)
+    total = int(counts.sum())
+    if total == 0:
+        return out
+    owner = np.repeat(np.arange(lo.size, dtype=np.int64), counts)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    r = lo[owner] + (np.arange(total, dtype=np.int64) - np.repeat(starts, counts))
+    ys = y0 + r * step
+    xc = ax[owner] + (ys - ay[owner]) * (bx[owner] - ax[owner]) / (by[owner] - ay[owner])
+    cut = np.clip(np.ceil((xc - x0) / step).astype(np.int64), 0, cols)
+    # The parity of the crossings at each (row, cut), then of those right of node c
+    # (cut > c): an exclusive-or running from the row's end. Only the rows crossed and
+    # the columns left of the furthest cut can change.
+    r_lo, r_hi = int(r.min()), int(r.max())
+    width = int(cut.max())
+    if width == 0:
+        return out
+    hits = np.zeros((r_hi - r_lo + 1, width + 1), dtype=np.uint8)
+    np.bitwise_xor.at(hits, (r - r_lo, cut), 1)
+    right = np.bitwise_xor.accumulate(hits[:, ::-1], axis=1)[:, ::-1]
+    out[r_lo : r_hi + 1, :width] = right[:, 1:].astype(bool)
+    return out
+
+
+def _fill_even_odd_py(
+    rings: Sequence[F64], x0: float, y0: float, step: float, shape: tuple[int, int]
+) -> NDArray[np.bool_]:
+    """``fill_even_odd`` edge by edge and row by row: the reference."""
     rows, cols = shape
     out = np.zeros(shape, dtype=bool)
     for ring in rings:
@@ -323,7 +379,24 @@ def fill_even_odd(
 
 
 def points_inside(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
-    """Even-odd test of many points against rings, vectorised over the points."""
+    """Even-odd test of many points against rings, vectorised over the points. Many
+    points against many edges go to ``points_inside_sorted`` (the same answer: the
+    same crossings, counted by edge instead of by point)."""
+    if (
+        isinstance(x, np.ndarray)
+        and x.ndim == 1
+        and x.size * sum(len(r) for r in rings) >= _SORTED_WORK
+    ):
+        return points_inside_sorted(rings, x, y)
+    return _points_inside_loop(rings, x, y)
+
+
+_SORTED_WORK = 200_000
+"""Points times edges from which the sorted test pays."""
+
+
+def _points_inside_loop(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
+    """``points_inside`` edge by edge over every point: the reference."""
     inside = np.zeros(np.shape(x), dtype=bool)
     for ring in rings:
         px, py = ring[:, 0], ring[:, 1]
@@ -357,16 +430,16 @@ def points_inside_sorted(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.boo
         and x.shape == y.shape
         and all(isinstance(r, np.ndarray) and r.dtype == np.float64 and r.ndim == 2 for r in rings)
     ):
-        return points_inside(rings, x, y)
+        return _points_inside_loop(rings, x, y)
     usable = [r for r in rings if len(r)]
     if x.size == 0 or not usable:
-        return points_inside(rings, x, y)
+        return _points_inside_loop(rings, x, y)
     px = np.concatenate([r[:, 0] for r in usable])
     py = np.concatenate([r[:, 1] for r in usable])
     qx = np.concatenate([np.roll(r[:, 0], -1) for r in usable])
     qy = np.concatenate([np.roll(r[:, 1], -1) for r in usable])
     if not all(np.isfinite(v).all() for v in (x, y, px, py)):
-        return points_inside(rings, x, y)
+        return _points_inside_loop(rings, x, y)
     use = py != qy
     px, py, qx, qy = px[use], py[use], qx[use], qy[use]
     lo, hi = np.minimum(py, qy), np.maximum(py, qy)

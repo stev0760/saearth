@@ -4,10 +4,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cover;
 pub mod dxt;
+pub mod terrain;
 pub mod water;
 
 #[cfg(feature = "python")]
 mod python;
+#[cfg(feature = "python")]
+mod python_terrain;
 #[cfg(feature = "python")]
 mod python_water;

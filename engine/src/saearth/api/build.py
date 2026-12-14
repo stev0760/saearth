@@ -32,6 +32,7 @@ from saearth.build import mapstyle, runner
 from saearth.build.cached import MissingInput
 from saearth.build.manifest import MANIFEST_FILE, read_manifest
 from saearth.build.options import APP_SWITCHES, DRIVING_SIDES, FOREST_CHOICES
+from saearth.catalog.build import hash_once
 from saearth.generate.biome import BiomeError
 from saearth.generate.locales import LocaleError
 from saearth.library import MapEntry, Recipe
@@ -438,6 +439,12 @@ def build_map(ctx: EngineContext, map_id: str, full: bool = False) -> dict[str, 
 
 
 def _build_locked(ctx: EngineContext, entry: MapEntry, full: bool = False) -> dict[str, Any]:
+    # The game install is hashed once per build, not at every catalogue check.
+    with hash_once():
+        return _build_hashed_once(ctx, entry, full)
+
+
+def _build_hashed_once(ctx: EngineContext, entry: MapEntry, full: bool) -> dict[str, Any]:
     install = _game(ctx)
     check = _plain_size(runner.check(ctx.library, entry, install))
     if not check["ready"]:

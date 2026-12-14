@@ -298,7 +298,6 @@ def walk_test(
     def on(x: Any, y: Any) -> NDArray[np.bool_]:
         xs = np.atleast_1d(np.asarray(x, dtype=np.float64))
         ys = np.atleast_1d(np.asarray(y, dtype=np.float64))
-        out: NDArray[np.bool_] = index.clearance(xs, ys) < margin
-        return out
+        return index.hits(xs, ys, margin)
 
     return on

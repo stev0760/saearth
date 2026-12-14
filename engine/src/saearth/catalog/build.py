@@ -20,9 +20,10 @@ are ignored; a clump with no atomics uses all its geometries untransformed.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from saearth.catalog import rules, store
+from saearth.catalog import _memo, rules, store
 from saearth.catalog.colread import ColError, ColSummary, read_col_archive
 from saearth.catalog.dffread import DffData, DffError, read_dff
 from saearth.catalog.footprint import Footprint, Outline, compute_footprint
@@ -143,9 +144,36 @@ def input_paths(install: Path) -> list[Path]:
     return sorted(paths, key=lambda p: _relative(install, p).lower())
 
 
+@contextlib.contextmanager
+def hash_once() -> Iterator[None]:
+    """Within this block (one build), the install is hashed once and that answer is
+    reused by every ``hash_inputs`` call for the same install folder, and the catalogue
+    is read once (``Catalog.load`` hands each caller its own copy). Outside it, and in
+    the next build, the work is done again, so a changed install is still seen at the
+    start of every build. Threads started inside the block do not share it (they work
+    as before)."""
+    token = _memo.BUILD_MEMO.set({})
+    try:
+        yield
+    finally:
+        _memo.BUILD_MEMO.reset(token)
+
+
 def hash_inputs(install: Path) -> tuple[list[InputFile], str]:
     """(per-file hashes, combined hash). The combined hash also covers the builder and
-    rules versions and the store format, so a code change triggers a rebuild."""
+    rules versions and the store format, so a code change triggers a rebuild. Inside
+    ``hash_once`` the answer for an install folder is computed once."""
+    memo = _memo.current()
+    if memo is None:
+        return _hash_inputs(install)
+    key = ("install hash", str(Path(install).resolve()))
+    if key not in memo:
+        memo[key] = _hash_inputs(install)
+    files, combined = memo[key]
+    return list(files), combined
+
+
+def _hash_inputs(install: Path) -> tuple[list[InputFile], str]:
     files = []
     for path in input_paths(install):
         digest = hashlib.sha256()

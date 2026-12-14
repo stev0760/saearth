@@ -196,9 +196,16 @@ def sample_bilinear(heights: NDArray[np.floating], spec: GridSpec, x: F64, y: F6
     r = np.minimum(np.floor(fy).astype(np.int64), spec.rows - 2)
     wx = fx - c
     wy = fy - r
-    h = np.asarray(heights, dtype=np.float64)
-    south = h[r, c] * (1 - wx) + h[r, c + 1] * wx
-    north = h[r + 1, c] * (1 - wx) + h[r + 1, c + 1] * wx
+    h = np.asarray(heights)
+    if h.dtype != np.float64 and h.dtype.kind == "f":
+        # The four corners widened after gathering (see ``sample_triangles``).
+        a, b = h[r, c].astype(np.float64), h[r, c + 1].astype(np.float64)
+        cc, d = h[r + 1, c].astype(np.float64), h[r + 1, c + 1].astype(np.float64)
+    else:
+        h = np.asarray(heights, dtype=np.float64)
+        a, b, cc, d = h[r, c], h[r, c + 1], h[r + 1, c], h[r + 1, c + 1]
+    south = a * (1 - wx) + b * wx
+    north = cc * (1 - wx) + d * wx
     out: F64 = south * (1 - wy) + north * wy
     return out
 
@@ -213,8 +220,15 @@ def sample_triangles(heights: NDArray[np.floating], spec: GridSpec, x: F64, y: F
     r = np.minimum(np.floor(fy).astype(np.int64), spec.rows - 2)
     u = fx - c
     v = fy - r
-    h = np.asarray(heights, dtype=np.float64)
-    a, b, cc, d = h[r, c], h[r, c + 1], h[r + 1, c], h[r + 1, c + 1]
+    h = np.asarray(heights)
+    if h.dtype != np.float64 and h.dtype.kind == "f":
+        # A float32 grid: the four corners gathered first, then widened (exactly, as
+        # widening the whole grid would), not a float64 copy of the grid per call.
+        a, b = h[r, c].astype(np.float64), h[r, c + 1].astype(np.float64)
+        cc, d = h[r + 1, c].astype(np.float64), h[r + 1, c + 1].astype(np.float64)
+    else:
+        h = np.asarray(heights, dtype=np.float64)
+        a, b, cc, d = h[r, c], h[r, c + 1], h[r + 1, c], h[r + 1, c + 1]
     lower = a + u * (b - a) + v * (d - b)
     upper = a + v * (cc - a) + u * (d - cc)
     out: F64 = np.where(u >= v, lower, upper)

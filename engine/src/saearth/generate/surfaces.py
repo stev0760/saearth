@@ -47,6 +47,7 @@ from enum import IntEnum
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate import _terrain_native
 from saearth.generate._propfeatures import PropFeatures, fill_even_odd
 from saearth.model.roadgraph import RoadGraph
 
@@ -383,7 +384,45 @@ def line_cells(
     spacing: float,
     shape: tuple[int, int],
 ) -> B:
-    """Cells (squares) touched by any (polyline, half width) strip."""
+    """Cells (squares) touched by any (polyline, half width) strip. By the compiled
+    module when it is installed (``_terrain_native``), the same cells."""
+    lines = list(lines)
+    if _terrain_native.native() is not None:
+        got = _terrain_native.line_cells(_line_points(lines, spacing), origin, spacing, shape)
+        if got is not None:
+            return got
+    return _line_cells_py(lines, origin, spacing, shape)
+
+
+def _line_points(
+    lines: Sequence[tuple[F64, float]], spacing: float
+) -> tuple[F64, F64, NDArray[np.int64]] | None:
+    """Every line's densified points with its radius and reach (as ``_line_cells_py``
+    makes them), or None when there are none."""
+    parts: list[F64] = []
+    radii: list[F64] = []
+    reaches: list[NDArray[np.int64]] = []
+    for points, half_width in lines:
+        if len(points) < 2:
+            continue
+        pts = _densify(np.asarray(points, dtype=np.float64)[:, :2], ROAD_SAMPLE_M)
+        radius = half_width + ROAD_SAMPLE_M / 2.0
+        reach = math.ceil(radius / spacing) + 1
+        parts.append(pts)
+        radii.append(np.full(len(pts), radius, dtype=np.float64))
+        reaches.append(np.full(len(pts), reach, dtype=np.int64))
+    if not parts:
+        return None
+    return np.concatenate(parts), np.concatenate(radii), np.concatenate(reaches)
+
+
+def _line_cells_py(
+    lines: Iterable[tuple[F64, float]],
+    origin: tuple[float, float],
+    spacing: float,
+    shape: tuple[int, int],
+) -> B:
+    """``line_cells`` in numpy, line by line: the reference."""
     rows, cols = shape
     out = np.zeros(shape, dtype=bool)
     for points, half_width in lines:

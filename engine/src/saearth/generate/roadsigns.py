@@ -147,9 +147,9 @@ class SignSpace:
         lo, hi = sp.extent
         if bool(((px < lo + 1) | (px > hi - 1) | (py < lo + 1) | (py > hi - 1)).any()):
             return "outside"
-        if bool((sp.carriageway.clearance(px, py) < self.clear).any()):
+        if bool(sp.carriageway.hits(px, py, self.clear).any()):
             return "carriageway"
-        if bool((sp.walk.clearance(px, py) < -self.band).any()):
+        if bool(sp.walk.hits(px, py, -self.band).any()):
             return "walk"
         if bool(sp.stair.hits(px, py, 0.2).any()):
             return "stair"

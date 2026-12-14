@@ -41,11 +41,13 @@ import itertools
 import math
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
 from saearth.fetch.water import RawWater
+from saearth.generate import _terrain_native
 from saearth.generate._roadgrade import (
     SHOULDER_M,
     EdgeProfile,
@@ -331,7 +333,20 @@ def rasterise_line(points: F64, width: float, lat: Lattice) -> B:
     """Cells whose centre lies within width / 2 of the polyline."""
     n = lat.n
     out = np.zeros((n, n), dtype=bool)
+    drawn = rasterise_line_patch(points, width, lat)
+    if drawn is not None:
+        r0, c0, patch = drawn
+        out[r0 : r0 + patch.shape[0], c0 : c0 + patch.shape[1]] = patch
+    return out
+
+
+def rasterise_line_patch(points: F64, width: float, lat: Lattice) -> tuple[int, int, B] | None:
+    """``rasterise_line`` over the rows and columns its segments reach only: (first row,
+    first column, mask), or None when no segment reaches the lattice. Each segment is
+    drawn with the very expressions of the full-lattice rule, into its own box."""
+    n = lat.n
     half = width / 2.0
+    boxes: list[tuple[int, int, int, int, float, float, float, float]] = []
     for (ax, ay), (bx, by) in itertools.pairwise(points):
         c0 = max(math.floor((min(ax, bx) - half - lat.lo) / lat.m), 0)
         c1 = min(math.ceil((max(ax, bx) + half - lat.lo) / lat.m), n - 1)
@@ -339,13 +354,22 @@ def rasterise_line(points: F64, width: float, lat: Lattice) -> B:
         r1 = min(math.ceil((max(ay, by) + half - lat.lo) / lat.m), n - 1)
         if c1 < c0 or r1 < r0:
             continue
+        boxes.append((r0, r1, c0, c1, ax, ay, bx, by))
+    if not boxes:
+        return None
+    pr0 = min(b[0] for b in boxes)
+    pr1 = max(b[1] for b in boxes)
+    pc0 = min(b[2] for b in boxes)
+    pc1 = max(b[3] for b in boxes)
+    out = np.zeros((pr1 - pr0 + 1, pc1 - pc0 + 1), dtype=bool)
+    for r0, r1, c0, c1, ax, ay, bx, by in boxes:
         gx, gy = np.meshgrid(lat.x(np.arange(c0, c1 + 1)), lat.y(np.arange(r0, r1 + 1)))
         dx, dy = bx - ax, by - ay
         dd = dx * dx + dy * dy
         t = np.clip(((gx - ax) * dx + (gy - ay) * dy) / dd, 0.0, 1.0) if dd > 0 else 0.0
         dist = np.hypot(gx - (ax + t * dx), gy - (ay + t * dy))
-        out[r0 : r1 + 1, c0 : c1 + 1] |= dist <= half
-    return out
+        out[r0 - pr0 : r1 - pr0 + 1, c0 - pc0 : c1 - pc0 + 1] |= dist <= half
+    return pr0, pc0, out
 
 
 # --------------------------------------------------------------------------------------
@@ -1178,19 +1202,33 @@ def _road_footprint(
         if not ok.any() or not near[rr[ok], cc[ok]].any():
             continue
         half = e.width_m / 2.0 + SHOULDER_M
+        # Each mask over the rows and columns it reaches (``rasterise_line_patch``): the
+        # same cells as the full-lattice masks, without a lattice-sized array per edge.
         if not e.bridge:
-            protect |= rasterise_line(xy, 2.0 * (half + widen), lat)
-        foot = rasterise_line(xy, 2.0 * half, lat)
-        if not e.bridge and (rasterise_line(xy, e.width_m, lat) & water).any():
-            crossing.append(e.id)
-        r_idx, c_idx = np.nonzero(foot)
+            drawn = rasterise_line_patch(xy, 2.0 * (half + widen), lat)
+            if drawn is not None:
+                r0, c0, m = drawn
+                protect[r0 : r0 + m.shape[0], c0 : c0 + m.shape[1]] |= m
+        foot = rasterise_line_patch(xy, 2.0 * half, lat)
+        if not e.bridge:
+            core = rasterise_line_patch(xy, e.width_m, lat)
+            if core is not None:
+                r0, c0, m = core
+                if (m & water[r0 : r0 + m.shape[0], c0 : c0 + m.shape[1]]).any():
+                    crossing.append(e.id)
+        if foot is None:
+            continue
+        r0, c0, m = foot
+        r_idx, c_idx = np.nonzero(m)  # row-major, as over the full lattice
         if r_idx.size == 0:
             continue
+        r_idx = r_idx + r0
+        c_idx = c_idx + c0
         px, py = lat.x(c_idx), lat.y(r_idx)
         zc = _nearest_profile_z(xy, z, px, py, half)
         current = zmap[r_idx, c_idx]
         zmap[r_idx, c_idx] = np.where(np.isnan(current), zc, np.minimum(current, zc))
-        surface |= foot
+        surface[r0 : r0 + m.shape[0], c0 : c0 + m.shape[1]] |= m
     return protect, surface, zmap, sorted(crossing)
 
 
@@ -1767,6 +1805,20 @@ def _cell_min_terrain(
 def _cell_min_rows(
     h: F64, spec: GridSpec, lat: Lattice, r0: int, c0: int, rows: int, cols: int
 ) -> F64:
+    """Lowest terrain-mesh height over each cell of the block (see ``_cell_min_terrain``),
+    by the compiled module when it is installed (``_terrain_native``), the same numbers."""
+    module = _terrain_native.native()
+    if module is not None:
+        got = _terrain_native.cell_min_rows(module, h, spec, lat, r0, c0, rows, cols)
+        if got is not None:
+            return got
+    return _cell_min_rows_py(h, spec, lat, r0, c0, rows, cols)
+
+
+def _cell_min_rows_py(
+    h: F64, spec: GridSpec, lat: Lattice, r0: int, c0: int, rows: int, cols: int
+) -> F64:
+    """``_cell_min_rows`` in numpy: the reference."""
     xs = lat.lo + (c0 + np.arange(cols + 1)) * lat.m
     ys = lat.lo + (r0 + np.arange(rows + 1)) * lat.m
     gx, gy = np.meshgrid(xs, ys)
@@ -1956,7 +2008,20 @@ def _greedy(
     todo: B, free: B, reject_small: bool, min_cells: float, min_side: int
 ) -> list[tuple[int, int, int, int]]:
     """Seed at the first cell to cover, grow in four side orders, keep the one covering
-    most; small candidates are skipped when ``reject_small`` (their fringe is filled)."""
+    most; small candidates are skipped when ``reject_small`` (their fringe is filled).
+    By the compiled module when it is installed (``_terrain_native``), the same boxes."""
+    module = _terrain_native.native()
+    if module is not None:
+        got = _terrain_native.greedy(module, todo, free, reject_small, min_cells, min_side)
+        if got is not None:
+            return got
+    return _greedy_py(todo, free, reject_small, min_cells, min_side)
+
+
+def _greedy_py(
+    todo: B, free: B, reject_small: bool, min_cells: float, min_side: int
+) -> list[tuple[int, int, int, int]]:
+    """``_greedy`` in numpy: the reference."""
     cols = todo.shape[1]
     out: list[tuple[int, int, int, int]] = []
     while todo.any():
@@ -2015,6 +2080,43 @@ def _cover_blocks(
     return out
 
 
+def _group_masks(
+    carve: WaterCarve,
+    label: NDArray[np.int32],
+    ks: Sequence[int],
+    lat: Lattice,
+    r0: int,
+    c0: int,
+    r1: int,
+    c1: int,
+    blockwise: bool,
+) -> tuple[B, B, B, B]:
+    """What ``_cover_group`` uses that does not depend on the heights, over its window:
+    the group's own cells, the reach of its rectangles, other levels' cells and the
+    shore strip (without other levels' cells)."""
+    rows, cols = r1 - r0, c1 - c0
+    block_label = label[r0:r1, c0:c1]
+    mine = np.isin(block_label, ks)
+    if blockwise:
+        # The sea's rectangles may spread anywhere in the 500 m blocks it touches where
+        # the near terrain hides them: a broken coast (Lunenburg: 1,034 rings of islands
+        # and coves) needed 488 quads under the river rule's 100 m reach and far-terrain
+        # test and lost the whole sea to the budget (docs/spikes/81). At long range a thin
+        # line of water may then show along the shore.
+        size = round(WATER_BLOCK_M / lat.m)
+        br = (np.arange(rows) + r0) // size
+        bc = (np.arange(cols) + c0) // size
+        touched = np.zeros((int(br.max()) + 1, int(bc.max()) + 1), dtype=bool)
+        mr, mc = np.nonzero(mine)
+        touched[br[mr], bc[mc]] = True
+        reach = touched[br][:, bc]
+    else:
+        reach = dilate(mine, math.ceil(SPILL_MAX_M / lat.m))
+    others = (block_label >= 0) & ~mine
+    shore = _shore(carve, ks, lat, r0, c0, rows, cols) & ~others
+    return mine, reach, others, shore
+
+
 def _cover_group(
     h: F64,
     spec: GridSpec,
@@ -2027,12 +2129,15 @@ def _cover_group(
     border: int,
     reject_small: bool,
     blockwise: bool = False,
+    memo: dict[str, Any] | None = None,
 ) -> tuple[list[WaterRect], tuple[int, int, int, int], F64, F64]:
     """Greedy cover of one level group. Returns the rectangles, counters (water cells,
     covered, spill, flooded) and the centres of water cells left uncovered.
     ``blockwise`` (the sea): rectangles are grown inside each 500 m water block on its
     own, so a block of open sea is one rectangle and costs the game's shared block list
-    nothing (``MAX_BLOCK_LIST``)."""
+    nothing (``MAX_BLOCK_LIST``). ``memo`` is a dict the caller keeps across the passes
+    of one group: what does not depend on the heights (``_group_masks``) is made once.
+    """
     levels = carve.levels
     lat = levels.build.lattice
     first = levels.regions[ks[0]]
@@ -2052,31 +2157,20 @@ def _cover_group(
     if r1 <= r0 or c1 <= c0:
         return [], (0, 0, 0, 0), empty, empty
     rows, cols = r1 - r0, c1 - c0
-    block_label = label[r0:r1, c0:c1]
-    mine = np.isin(block_label, ks)
-    if blockwise:
-        # The sea's rectangles may spread anywhere in the 500 m blocks it touches where
-        # the near terrain hides them: a broken coast (Lunenburg: 1,034 rings of islands
-        # and coves) needed 488 quads under the river rule's 100 m reach and far-terrain
-        # test and lost the whole sea to the budget (docs/spikes/81). At long range a thin
-        # line of water may then show along the shore.
-        size = round(WATER_BLOCK_M / lat.m)
-        br = (np.arange(rows) + r0) // size
-        bc = (np.arange(cols) + c0) // size
-        touched = np.zeros((int(br.max()) + 1, int(bc.max()) + 1), dtype=bool)
-        mr, mc = np.nonzero(mine)
-        touched[br[mr], bc[mc]] = True
-        reach = touched[br][:, bc]
+    window = (r0, c0, r1, c1, blockwise)
+    if memo is not None and memo.get("window") == window:
+        mine, reach, others, shore = memo["masks"]
     else:
-        reach = dilate(mine, math.ceil(SPILL_MAX_M / lat.m))
+        mine, reach, others, shore = _group_masks(carve, label, ks, lat, r0, c0, r1, c1, blockwise)
+        if memo is not None:
+            memo["window"] = window
+            memo["masks"] = (mine, reach, others, shore)
     tmin = _cell_min_terrain(h, spec, lat, r0, c0, rows, cols, reach)
     lmin = (
         np.full_like(tmin, np.inf)
         if blockwise
         else _cell_min_terrain(lod_h, lod_spec, lat, r0, c0, rows, cols, reach)
     )
-    others = (block_label >= 0) & ~mine
-    shore = _shore(carve, ks, lat, r0, c0, rows, cols) & ~others
     roads = road_dry[r0:r1, c0:c1]
     road_z = carve.road_level[r0:r1, c0:c1]
     road_wet = roads & ~(road_z >= level + ROAD_DRY_M)
@@ -2312,6 +2406,7 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
     filled = 0
     for key, ks in by_size:
         level = levels.regions[ks[0]].level_m
+        memo: dict[str, Any] = {}  # the group's masks, made once for all its passes
         for attempt in range(FILL_PASSES + 1):
             lod_h = h[::LOD_STRIDE, ::LOD_STRIDE]
             lod_spec = GridSpec(
@@ -2324,7 +2419,7 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
             is_sea = any(levels.regions[k].kind == "sea" for k in ks)
             edge = 0 if is_sea else border
             rects, counts, lx, ly = _cover_group(
-                h, spec, lod_h, lod_spec, carve, label, road_dry, ks, edge, not last, is_sea
+                h, spec, lod_h, lod_spec, carve, label, road_dry, ks, edge, not last, is_sea, memo
             )
             if last or lx.size == 0:
                 break
@@ -2335,7 +2430,7 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
             nodes = nodes[ok & (flat[nodes] < level + LIP_M)]
             if nodes.size == 0:
                 rects, counts, lx, ly = _cover_group(
-                    h, spec, lod_h, lod_spec, carve, label, road_dry, ks, edge, False, is_sea
+                    h, spec, lod_h, lod_spec, carve, label, road_dry, ks, edge, False, is_sea, memo
                 )
                 break
             flat[nodes] = level + LIP_M

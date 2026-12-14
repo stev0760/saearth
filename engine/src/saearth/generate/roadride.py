@@ -36,6 +36,7 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate import _terrain_native
 from saearth.generate._roadgrade import EdgeProfile
 from saearth.model.roadgraph import RoadEdge, RoadGraph
 
@@ -101,47 +102,59 @@ class SurfaceSampler:
 
     def top(self, x: F64, y: F64, below: F64 | None = None) -> F64:
         """Surface height at the points; NaN where no triangle covers a point. With
-        ``below``, triangles higher than it at a point are ignored there."""
+        ``below``, triangles higher than it at a point are ignored there. The compiled
+        lookup answers when it is installed (``_terrain_native``), the same numbers."""
         x = np.asarray(x, dtype=np.float64).ravel()
         y = np.asarray(y, dtype=np.float64).ravel()
-        out = np.full(x.size, np.nan)
-        if self.tris.shape[0] == 0 or x.size == 0:
-            return out
-        col = np.floor((x - self.x0) / self.bin_m).astype(np.int64)
-        row = np.floor((y - self.y0) / self.bin_m).astype(np.int64)
-        inside = (col >= 0) & (col < self.cols) & (row >= 0) & (row < self.cols)
-        key = np.where(inside, row * self.cols + col, -1)
-        lo = np.searchsorted(self.keys, key, side="left")
-        hi = np.searchsorted(self.keys, key, side="right")
-        hi = np.where(inside, hi, lo)
-        counts = hi - lo
-        total = int(counts.sum())
-        if total == 0:
-            return out
-        q = np.repeat(np.arange(x.size, dtype=np.int64), counts)
-        starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
-        pair = lo[q] + (np.arange(total, dtype=np.int64) - np.repeat(starts, counts))
-        t = self.tris[self.owner[pair]]
-        px, py = x[q], y[q]
-        ax, ay = t[:, 0, 0], t[:, 0, 1]
-        bx, by = t[:, 1, 0] - ax, t[:, 1, 1] - ay
-        cx, cy = t[:, 2, 0] - ax, t[:, 2, 1] - ay
-        det = bx * cy - by * cx
-        safe = np.where(np.abs(det) > 1e-12, det, 1.0)
-        dx, dy = px - ax, py - ay
-        u = (dx * cy - dy * cx) / safe
-        v = (bx * dy - by * dx) / safe
-        eps = 1e-7
-        hit = (np.abs(det) > 1e-12) & (u >= -eps) & (v >= -eps) & (u + v <= 1 + eps)
-        z = t[:, 0, 2] + u * (t[:, 1, 2] - t[:, 0, 2]) + v * (t[:, 2, 2] - t[:, 0, 2])
-        if below is not None:
-            cap = np.broadcast_to(np.asarray(below, dtype=np.float64).ravel(), x.shape)
-            hit &= z <= cap[q]
-        z = np.where(hit, z, -np.inf)
-        best = np.full(x.size, -np.inf)
-        np.maximum.at(best, q, z)
-        out = np.where(np.isfinite(best), best, np.nan)
+        if self.tris.shape[0] and x.size:
+            got = _terrain_native.surface_top(self, x, y, below)
+            if got is not None:
+                return got
+        return _top_py(self, x, y, below)
+
+
+def _top_py(s: SurfaceSampler, x: F64, y: F64, below: F64 | None = None) -> F64:
+    """``SurfaceSampler.top`` in numpy: the reference."""
+    x = np.asarray(x, dtype=np.float64).ravel()
+    y = np.asarray(y, dtype=np.float64).ravel()
+    out = np.full(x.size, np.nan)
+    if s.tris.shape[0] == 0 or x.size == 0:
         return out
+    col = np.floor((x - s.x0) / s.bin_m).astype(np.int64)
+    row = np.floor((y - s.y0) / s.bin_m).astype(np.int64)
+    inside = (col >= 0) & (col < s.cols) & (row >= 0) & (row < s.cols)
+    key = np.where(inside, row * s.cols + col, -1)
+    lo = np.searchsorted(s.keys, key, side="left")
+    hi = np.searchsorted(s.keys, key, side="right")
+    hi = np.where(inside, hi, lo)
+    counts = hi - lo
+    total = int(counts.sum())
+    if total == 0:
+        return out
+    q = np.repeat(np.arange(x.size, dtype=np.int64), counts)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    pair = lo[q] + (np.arange(total, dtype=np.int64) - np.repeat(starts, counts))
+    t = s.tris[s.owner[pair]]
+    px, py = x[q], y[q]
+    ax, ay = t[:, 0, 0], t[:, 0, 1]
+    bx, by = t[:, 1, 0] - ax, t[:, 1, 1] - ay
+    cx, cy = t[:, 2, 0] - ax, t[:, 2, 1] - ay
+    det = bx * cy - by * cx
+    safe = np.where(np.abs(det) > 1e-12, det, 1.0)
+    dx, dy = px - ax, py - ay
+    u = (dx * cy - dy * cx) / safe
+    v = (bx * dy - by * dx) / safe
+    eps = 1e-7
+    hit = (np.abs(det) > 1e-12) & (u >= -eps) & (v >= -eps) & (u + v <= 1 + eps)
+    z = t[:, 0, 2] + u * (t[:, 1, 2] - t[:, 0, 2]) + v * (t[:, 2, 2] - t[:, 0, 2])
+    if below is not None:
+        cap = np.broadcast_to(np.asarray(below, dtype=np.float64).ravel(), x.shape)
+        hit &= z <= cap[q]
+    z = np.where(hit, z, -np.inf)
+    best = np.full(x.size, -np.inf)
+    np.maximum.at(best, q, z)
+    out = np.where(np.isfinite(best), best, np.nan)
+    return out
 
 
 def surface_sampler(

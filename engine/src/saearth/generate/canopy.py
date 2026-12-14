@@ -23,6 +23,7 @@ import hashlib
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -191,6 +192,22 @@ def points_in_box(points: CanopyPoints, x0: float, y0: float, x1: float, y1: flo
     return points.select(keep)
 
 
+def _shade(base: F64, values: list[float], factor: float) -> Rgba:
+    """``np.clip(np.rint(base * factor), 0, 255)`` as ints, with alpha 255. ``values`` is
+    ``base.tolist()``: the same products on Python floats, and ``round`` rounds half to
+    even as ``np.rint`` does; numpy itself for a product that is not finite."""
+    f = float(factor)
+    out = []
+    for c in values:
+        v = c * f
+        if not math.isfinite(v):
+            r, g, b = (int(w) for w in np.clip(np.rint(base * factor), 0, 255))
+            return (r, g, b, 255)
+        k = round(v)
+        out.append(0 if k < 0 else 255 if k > 255 else k)
+    return (out[0], out[1], out[2], 255)
+
+
 def canopy_mesh(
     points: CanopyPoints,
     ground: GroundFn,
@@ -224,10 +241,12 @@ def canopy_mesh(
     colors: list[Rgba] = []
     triangles: list[tuple[int, int, int]] = []
     base = np.asarray(color, dtype=np.float64)
+    base_of: list[Any] = [base, base.tolist()]
 
     def rgba(factor: float) -> Rgba:
-        r, gg, b = (int(v) for v in np.clip(np.rint(base * factor), 0, 255))
-        return (r, gg, b, 255)
+        if base_of[0] is not base:
+            base_of[:] = [base, base.tolist()]
+        return _shade(base, base_of[1], factor)
 
     jit = (
         hash01(

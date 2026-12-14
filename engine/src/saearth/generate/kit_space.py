@@ -32,7 +32,6 @@ check at zero margin (the build's offline measure: target zero overlaps).
 
 from __future__ import annotations
 
-import itertools
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -88,11 +87,17 @@ class LineLayer:
 
     def __init__(self, name: str, lines: Iterable[tuple[F64, float]], reach: float = 30.0) -> None:
         self.name = name
-        segs: list[tuple[float, float, float, float, float, int]] = []
+        # Rows (ax, ay, bx, by, half, line) of every segment, line by line in order.
+        rows: list[F64] = []
         for n, (pts, half) in enumerate(lines):
             p = np.asarray(pts, dtype=np.float64).reshape(-1, np.asarray(pts).shape[-1])[:, :2]
-            for (ax, ay), (bx, by) in itertools.pairwise(p):
-                segs.append((float(ax), float(ay), float(bx), float(by), float(half), n))
+            if len(p) < 2:
+                continue
+            k = len(p) - 1
+            rows.append(
+                np.column_stack([p[:-1], p[1:], np.full(k, float(half)), np.full(k, float(n))])
+            )
+        segs = np.concatenate(rows) if rows else np.zeros((0, 6), dtype=np.float64)
         self.index = SegmentIndex(segs, reach=reach)
         self.segments = self.index.data
 
@@ -101,8 +106,7 @@ class LineLayer:
         return out
 
     def hits(self, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
-        out: NDArray[np.bool_] = self.index.clearance(x, y) < margin
-        return out
+        return self.index.hits(x, y, margin)
 
 
 class DiscLayer:

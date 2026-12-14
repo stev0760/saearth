@@ -228,7 +228,13 @@ def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, 
                 "warning",
                 "Not downloaded: " + ", ".join(labels[s] for s in missing_optional) + ".",
                 "The map can be built without it (no railway stations, fewer shop names, "
-                "no country); downloading it gives a fuller map.",
+                "no country); downloading it gives a fuller map."
+                + (
+                    " Without the country the map gets the default building style, road "
+                    "markings and street furniture (North American), wherever it is."
+                    if "country" in missing_optional
+                    else ""
+                ),
                 action=fetch | {"only": missing_optional},
                 required=False,
             )

@@ -579,7 +579,7 @@ def test_the_finer_collision_grows_nothing_on_its_small_faces() -> None:
         triangles=np.array([[0, 1, 2], [0, 3, 4]], dtype=np.int64),
     )
     channel = SimpleNamespace(covered=np.zeros((steps, steps), dtype=bool))
-    out = groundcover.channel_materials(mats, channel, part, 0, 0, steps)
+    out = groundcover.channel_materials(mats, channel, part, 0, 0, steps)  # type: ignore[no-untyped-call]
     assert out[-2:] == [plantbudget.MEADOW, grass]
 
 

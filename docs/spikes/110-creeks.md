@@ -401,3 +401,266 @@ shows. Compare `night-bellefonte-pa/air_centre_low` (the zigzag) and
   before this spike). Another agent was building on the machine, so these are noise.
   The finer ground is about 0.3 s of array work per map, read from the replay; the
   tiles stage was not timed apart.
+
+## Second follow-up: far view, dry beds, mouths, bank colour, frame rate (after generator 38)
+
+The owner approved the smooth shore (merged as generator 38). He asked for four
+follow-ups: the far view, the creek mouths and dry beds, the bank colour, and the tree
+on a bank. The in-game survey of generator 38 then added eight findings:
+
+1. frame rate;
+2. black smears from the air;
+3. cell-shaped look edges beside the shore;
+4. green banks in the Karoo;
+5. a gravel rectangle for a channel left out;
+6. dry flats at York;
+7. deep trenches;
+8. beds drawn as water on the radar.
+
+All of it was built on this branch. `GENERATOR_VERSION` is not changed.
+
+### What was run
+
+- Builds in `local/rust/lib-creek` of Bellefonte, Lock Haven, Cochem, York,
+  Graaff-Reinet, New Freedom and Cork. The last four were copied from the dev library
+  and from `night-lib-cork`, and their cache manifests merged.
+- Pictures from the survey's own cameras (`survey38/shots38-<map>.txt`), plus my own
+  close views, mouths, joins, a straight-down view and an approach from 1500 to 150 m.
+  They are in `local/shots/creek-<map>-followup/`.
+- The game ran in my own copy, `local/spikes/creek/work-copy`, only through
+  `run_unattended.py`. Every run logged `audio muted`.
+- Frame rate: the survey's bench routes (`survey38/bench-bf.txt`: chanA and chanB
+  along Spring Creek, 22 m/s, camera 5 m up), two runs per build, all in the same
+  session and the same game copy. The generator 37 build (`lib-water`) was benched in
+  the same session as the control.
+
+### Frame rate (measured in game, Bellefonte)
+
+Mean average fps over two runs per build.
+
+| build | chanA | chanB | finer collision faces |
+|---|---|---|---|
+| generator 37 (`lib-water`), same session | 504 | 329 | none |
+| generator 38 as merged (this branch before the fix) | 299 | 192 | about 440,000 |
+| finer ground drawn, not in the collision (test only) | 523 | 319 | 0 |
+| collision on 4.2 m squares | 421 | 272 | 107,000 |
+| ... and the grid under it out of the collision | 428 | 275 | 107,000 |
+| ... and its small faces grow nothing | 441 | 275 | 107,000 |
+| collision on 6.25 m squares (test only) | 429 | 292 | 61,000 |
+| collision on the 12.5 m cells (test only) | 499 | 311 | about 16,000 |
+| **as built**: flat cells as two triangles, neighbours as two | **457** | **288** | 80,000 |
+
+- **The cause.** It was the collision, not the drawing. Every finer square was also a
+  collision face. The game's line tests (the camera, every ped's and wheel's ground
+  probe) try every face of a tile's collision; face groups help only sphere tests
+  (`writers/col.py`). Drawing the same 427,000 triangles without them as collision ran
+  as fast as generator 37.
+- **The fix, by rule.**
+  - The collision is the drawn ground on 3 squares a cell side (`SUB_COL`, 4.2 m). Its
+    vertices are vertices of the drawn ground.
+  - A changed cell whose drawn ground lies within `COL_FLAT_M` (0.1 m) of its two
+    corner triangles collides as those two triangles.
+  - The cells beside it collide as their own two triangles.
+  - The grid faces hidden under the finer ground leave the collision.
+  - Collision faces under 10 m2 on a grass surface take its no-scatter twin (the plant
+    budget's sliver rule). They grow nothing anyway, and they took plant slots. Banks
+    therefore grow no grass tufts.
+- **What is left.** Along these two routes the build runs 9 % (chanA) and 12 % (chanB)
+  under generator 37 in the same session. Before the fix it ran 41 % under. Every run
+  stays far above 60 fps; the lowest 1% low was 131 fps. Only the collision on the
+  whole 12.5 m cells came back fully. It lies 0.6 m off the drawn bank at the 90th
+  percentile and 1.4 m at the 99th (offline, test scene). It stays a test only.
+- **How far the collision lies from the drawn ground** (offline, the test scene):
+  - median 0, 90th percentile 0.08 m, 99th percentile 0.55 m;
+  - up to 3 m on a weir's step, where a reach drops within one square.
+- **Not re-checked in play:** wading, a car crossing a channel, a car along a bed.
+  The survey checked these at generator 38; the collision has changed since.
+
+### The rules as built
+
+- **Banks take the ground beside them (findings 3 and 4).**
+  - A channel's or creek's nodes no longer give their cells the river-bed and bank
+    ground classes (`WaterCover.narrow_bed`, `class_bed`). Their cells keep the class
+    they would have without the water, so no cell-shaped look edge lies beside the
+    smooth shore.
+  - Broad rivers keep their bed and bank cells (tested).
+  - The finer faces take the look, tint and shading of the cell under them
+    (`draped_look`).
+  - Only a strip up to `WET_M` (0.4 m) over the water and within `WET_REACH_M` (3 m) of
+    the outline is wet stones. It is cut along its own line.
+- **Dry beds (findings 2 and 5).**
+  - A creek, or a channel left out for the stock limits, is a groove `DRY_DEPTH_M`
+    (0.5 m) deep in the finer ground, inside its outline, with no water. Its edge is a
+    smooth line.
+  - It is drawn with the river bed's plain stones (`river_bed`), not the dark wet look.
+  - The cell-wide creek look and its dark vertex tint are gone, so there is no smear
+    one cell wider than the bed.
+- **Far view.** The stand-ins' picture paints a channel's water in `FAR_WATER_RGB`. It
+  paints a dry bed in `FAR_BED_RGB` (104,98,84), the stones' colour, not a dark one.
+- **Radar and pause map (finding 8).**
+  - Channels are drawn in the water colour.
+  - Dry beds are drawn in a stony ground colour (164,154,132), never blue, at least a
+    pixel wide.
+  - The creek surface's radar colour is the same ground colour.
+- **Outline cleaning, by shape only.**
+  - Rings under 100 m2 are dropped.
+  - Outlines are simplified within 1 m (Douglas-Peucker).
+  - Edges with water on both sides or on neither are not shore.
+  - A body with no edge left is far from every point. Cork crashed on this before the
+    guard was added.
+- **Ground beside a channel under its water (finding 6).**
+  - It is still held at the lip where a later stage lowered it.
+  - Where the cover itself saw it low, it is no longer raised: the lift goes no higher
+    than the ground the cover saw (`cover_heights`).
+  - York's (-2737, -1887) lies about 20 m outside the mapped outline. The reach level
+    there is 4 to 7 m over the ground, and the cover drew water over that low ground.
+  - Before, the lift made it a flat at the lip, 0.16 m over the water. Now it is water
+    over the low ground (`creek-york-followup/chan_step_low.png`): a pool beyond the
+    outline, with stepped edges where the water's rectangles end.
+  - Neither is right. The cause is a reach level perched over the ground beside it; see
+    finding 7.
+- **Props (the leaning tree).**
+  - No prop stands on a cell the finer ground changes.
+  - No prop stands within `PROP_CLEAR_M` (5 m) of a stream's outline.
+  - The spruce in `creek_chan_reach5` was a props-stage forest tree (`forest/0040_0049`)
+    on the cell beside a changed one, about 2 m from the water.
+- **Deep trenches (finding 7): not changed.**
+  - Shorter reaches where a cut runs deep would each need their own water rectangles.
+    Bellefonte uses 278 of 301 quads and York 287 (1017 of 1021 corners), so there is
+    no room on the maps that show it.
+  - A rule would have to trade broad water or other reaches for it. That is the owner's
+    call.
+
+### Numbers (full builds)
+
+Generator 38 (the dev library and `night-lib-cork`) against this branch
+(`lib-creek`). Quads are out of 301 and corners out of 1021. Finer ground counts
+triangles drawn; the collision count is in brackets. Build time is wall-clock seconds,
+with other agents building on the machine.
+
+| map | quads | corners | dropped | creeks (D) | channels (A) | left out as beds | finer ground | build s |
+|---|---|---|---|---|---|---|---|---|
+| Bellefonte, gen 38 | 280 | 1015 | 4 | 33 | 16 | 2 | 276,480 | 215 |
+| Bellefonte, branch | 278 | 1013 | 4 | 33 | 16 | 2 | 440,185 (82,542) | 199 |
+| Lock Haven, gen 38 | 268 | 994 | 2 | 16 | 2 | 2 | none | 209 |
+| Lock Haven, branch | 265 | 986 | 2 | 16 | 2 | 2 | 110,081 (19,872) | 194 |
+| Cochem, gen 38 | 57 | 219 | 1 | 0 | 0 | 0 | none | 192 |
+| Cochem, branch | 57 | 219 | 1 | 0 | 0 | 0 | none | 169 |
+| York, gen 38 | 287 | 1017 | 2 | 0 | 4 | 1 | 123,120 | 394 |
+| York, branch | 287 | 1017 | 2 | 0 | 4 | 1 | 122,057 (22,692) | 336 |
+| Graaff-Reinet, gen 38 | 171 | 632 | 0 | 0 | 14 | 0 | 261,576 | 123 |
+| Graaff-Reinet, branch | 171 | 632 | 0 | 0 | 14 | 0 | 167,738 (30,162) | 99 |
+| New Freedom, gen 38 | 50 | 186 | 0 | 12 | 0 | 0 | none | 194 |
+| New Freedom, branch | 50 | 186 | 0 | 12 | 0 | 0 | 78,367 (14,012) | 151 |
+| Cork, gen 38 | 271 | 1017 | 11 | 16 | 19 | 6 | 151,848 | 954 |
+| Cork, branch | 274 | 1021 | 11 | 16 | 19 | 7 | 196,623 (36,460) | 795 |
+
+- **Finer ground.** More of it is drawn now that dry beds use it: Bellefonte 4,370 changed
+  cells (2,319 at generator 38), Lock Haven 1,015 (none). The cells beside it are fans
+  of about 16 triangles. It is no wider than the bed and banks plus one cell.
+- **Outline cleaning** (`WaterCarve.outline_stats`), outline points before and after,
+  and edges that are not shore. No ring under 100 m2 was dropped on any map.
+
+  | map | points before | points after | edges not shore |
+  |---|---|---|---|
+  | Bellefonte | 1158 | 842 | 251 |
+  | Lock Haven | 239 | 174 | 14 |
+  | York | 799 | 613 | 238 |
+  | Cork | 753 | 395 | 9 |
+
+  Graaff-Reinet and New Freedom have centre-line streams only.
+- **Props off beds and banks:** Bellefonte 87, York 10, New Freedom 5, Cork 38, Lock
+  Haven 0.
+- **Build time** is not slower: every map built in about the same time or less than at
+  generator 38, within the noise of a shared machine.
+
+### The controls
+
+Water layers compared with `control.py`: rectangles per body, reach levels, and the
+heights of broad water nodes.
+
+- **Cochem:** identical. Same rectangles, same levels, 0 of 6,136 broad water nodes
+  differ.
+- **Lock Haven, against generator 37:**
+  - The river (`17264773`, 78 quads) and the pool (`17264774`, 105) are identical.
+  - Same as round 2: `1393004889` 18 to 37 quads, `274311303` the same 14 quads in a
+    different shape, and 100 of 11,255 broad nodes. The creek beds no longer lower the
+    grid near their mouths.
+- **Bellefonte:** levels identical; 14 of 62 broad nodes differ, as in round 3.
+- **Cork, against generator 38:**
+  - Levels identical; 22 of 3,968 broad nodes differ.
+  - Broad `80412` went from 24 to 23 quads.
+  - Broad `96621378` went from left out to 5 quads, and the narrow channel `31350320`
+    is now left out instead.
+  - The cleaned outlines change the narrow channels' quads (`379655436` 40 to 30,
+    `553277411` 0 to 22), so the stock-limit choice picks a different set.
+  - This is the only map where broad water moved.
+- **York, Graaff-Reinet, New Freedom:** water quads, corners and dropped pieces are as
+  at generator 38.
+- **Nothing in this round changes the cover.** The ground classes, the collision, the
+  looks, the radar and the props come after the water layers.
+
+### Seen in game
+
+Seen in my own pictures (`local/shots/creek-<map>-followup/`). The survey's pictures
+are in `g38-<map>/`, from the same cameras.
+
+- **Dry beds from the air** (New Freedom `air_quad_NW`, Lock Haven `air_quad_SW` and
+  `creek_bed_60up`): a thin light stony line where generator 38 drew a black band 20 to
+  40 m wide.
+- **Bellefonte's railway tributary** (`top_creek3`): the 12 to 15 m dark stepped band
+  seen in round 3 is now a stony groove with smooth edges. Changing the dry look turned
+  it stony, which confirms it was the dry bed's look. Its edges are wavy, not cell
+  steps.
+- **Banks:**
+  - York `chan0_low`: no sawtooth. The near bank is lawn down to the water; the far bank
+    is its own long grass with a thin dark waterline.
+  - Bellefonte `chan1_bank`: a green bank with a smooth thin wet strip; no lighter
+    rectangle.
+- **Graaff-Reinet** (`chan0_60up`, `chan1_low`): the banks are the Karoo's own dry
+  ground, not green.
+- **Cork** (`chan1_low`, `chan_step_low`):
+  - The grey gravel rectangle is gone. The ground there is the plain's own sandy
+    ground, flat, with trees and bushes.
+  - I could not pick out the bed of the channel that was left out in these views.
+- **York's dry flat** (`chan_step_low`): a flat meadow, as at generator 38 but in the
+  ground's own look. A build with the lift capped drew a pool with stepped edges there
+  instead (and at Cork); I reverted that.
+- **Far approach** (Bellefonte `far_1500` to `far_150`): the channel reads as a blue
+  line at 800 and 400 m and as water from 250 m. In stills I saw no dry bed or gap at
+  the hand-over. A moving approach was not recorded.
+- **Mouths and joins:**
+  - `join17_low`: a stony dry reach meets the water across a strip of grass a few
+    metres wide.
+  - `mouth3_low`: small cyan water triangles show through at a dry/wet join, with a
+    dark band along it.
+  - `creek_mouth_low`: the stony bed reaches the broad river, whose own shore is still
+    the old stepped one.
+  - Lock Haven `mouth_a_low`: stony dry beds beside the channel. A lighter square of
+    grass at the bottom is a mapped park or field cell, not water.
+- **The spruce in `creek_chan_reach5`** is still there. It stands 10.8 m from the
+  outline on the near bank and is seen in front of the water from that camera. It does
+  not stand in it.
+
+### What still looks wrong, and what was not checked
+
+- **Frame rate:** 9 to 12 % under generator 37 on Bellefonte's channel routes (41 %
+  before). A coarser collision closes it but lies up to 1.4 m off the drawn bank.
+- **Joins:**
+  - At a dry reach meeting a channel's water: a grass strip (`join17_low`), cyan
+    slivers of water and a dark band (`mouth3_low`).
+  - The broad river's shore at a creek mouth is still stepped.
+- **Perched reaches** (findings 6 and 7) are not fixed by rule:
+  - The ground beside a channel lying under its reach level is a flat at the lip (York),
+    as at generator 38.
+  - Deep trenches stay. A reach-splitting rule needs quads the maps do not have.
+- **York from far off** (`air_quad_SW`): the channel shows as a zigzag of water, as at
+  generator 38.
+- **Not verified:**
+  - play on the new collision (wading, car across a channel, car along a bed);
+  - the pause map in game (only `radar-preview.png` was read);
+  - a moving far approach (only stills);
+  - Graaff-Reinet and New Freedom were shot with the lift cap that was later reverted.
+    Their pictures show no stepped pools, and the cap touched only the ground beside a
+    channel under its water.
+  - Cochem was built, not shot.

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -163,7 +164,7 @@ def channel_materials(mats, channel, part, row0, col0, steps):
     return mats + gplantbudget.sliver_ids(extra, part.positions, part.triangles)
 
 
-def without_covered(col, channel, row0, col0, steps):
+def without_covered(col: Any, channel: Any, row0: int, col0: int, steps: int) -> Any:
     """The tile's collision without the grid faces the channels' finer ground covers
     (``channelbank``): they lie lowered under its own collision, which closes over
     them, and only add to the game's collision tests (docs/spikes/110)."""

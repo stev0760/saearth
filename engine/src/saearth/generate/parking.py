@@ -1426,14 +1426,57 @@ def _choose_spots(
 
 
 def _building_walls(ctx: _Ctx, x0: float, y0: float, x1: float, y1: float) -> list[F64]:
+    """The rings of every building whose outer ring's box meets the box (x0, y0, x1,
+    y1), in list order. The boxes are made once per building list; the test is the
+    same comparisons on the same float64 values (NaN boxes are kept, as before)."""
+    boxes = _outer_boxes_of(ctx.building_list)
+    if boxes is None:
+        return _building_walls_loop(ctx.building_list, x0, y0, x1, y1)
+    bx0, by0, bx1, by1 = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
+    out = (bx1 < x0) | (bx0 > x1) | (by1 < y0) | (by0 > y1)
+    rings: list[F64] = []
+    blist = ctx.building_list
+    for i in np.flatnonzero(~out).tolist():
+        rings += list(blist[i].rings)
+    return rings
+
+
+def _building_walls_loop(
+    buildings: Sequence[Building], x0: float, y0: float, x1: float, y1: float
+) -> list[F64]:
+    """``_building_walls`` building by building (the reference, and the path for rings
+    that are not float64)."""
     rings = []
-    for b in ctx.building_list:
+    for b in buildings:
         bx0, by0 = b.outer.min(axis=0)
         bx1, by1 = b.outer.max(axis=0)
         if bx1 < x0 or bx0 > x1 or by1 < y0 or by0 > y1:
             continue
         rings += list(b.rings)
     return rings
+
+
+_OUTER_BOXES: dict[int, tuple[tuple[Building, ...], F64 | None]] = {}
+"""Per building list (by identity): each outer ring's box (x0, y0, x1, y1) as
+``outer.min``/``outer.max`` give it; None when a ring is not a float64 array."""
+
+
+def _outer_boxes_of(buildings: tuple[Building, ...]) -> F64 | None:
+    got = _OUTER_BOXES.get(id(buildings))
+    if got is not None and got[0] is buildings:
+        return got[1]
+    boxes: F64 | None = np.zeros((len(buildings), 4), dtype=np.float64)
+    for i, b in enumerate(buildings):
+        o = b.outer
+        if not isinstance(o, np.ndarray) or o.dtype != np.float64 or o.ndim != 2:
+            boxes = None
+            break
+        assert boxes is not None
+        boxes[i, :2] = o.min(axis=0)
+        boxes[i, 2:] = o.max(axis=0)
+    _OUTER_BOXES.clear()  # one list at a time: the build's
+    _OUTER_BOXES[id(buildings)] = (buildings, boxes)
+    return boxes
 
 
 def _airfields(sites: VehicleSites, air: AirfieldSurface, ctx: _Ctx) -> list[_Cand]:

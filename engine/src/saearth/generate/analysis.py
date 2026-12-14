@@ -861,7 +861,8 @@ def detect_water_without_bridge(
     shore and a culvert are what the game should show."""
     edges = {e.id: e for e in graph.edges}
     hits: dict[str, list[tuple[float, float, str]]] = {}
-    for c in find_crossings(graph, [w for w in water if w.kind == "water"]):
+    # The edge pairs are not asked for: only the crossings with water lines are used.
+    for c in find_crossings(graph, [w for w in water if w.kind == "water"], edge_pairs=False):
         if c.b_is_edge:
             continue
         e = edges[c.a]

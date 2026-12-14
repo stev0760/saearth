@@ -182,7 +182,10 @@ def polyline_crossings(
     q_hi_x = np.maximum(qa[:-1, 0], qa[1:, 0])
     q_lo_y = np.minimum(qa[:-1, 1], qa[1:, 1])
     q_hi_y = np.maximum(qa[:-1, 1], qa[1:, 1])
-    sp, sq = _stations(p), _stations(q)
+    # The stations are measured at the first crossing found (most pairs of lines have
+    # none): the same sums whenever they are made.
+    sp: list[float] = []
+    sq: list[float] = []
     out: list[tuple[float, float, float, float, float]] = []
     eps = 1e-9
     for i, (a0, a1) in enumerate(itertools.pairwise(p)):
@@ -207,6 +210,8 @@ def polyline_crossings(
             cos = abs(rx * sx + ry * sy) / (la * lb) if la > 0 and lb > 0 else 1.0
             angle = math.degrees(math.acos(min(1.0, cos)))
             x, y = a0[0] + t * rx, a0[1] + t * ry
+            if not sp:
+                sp, sq = _stations(p), _stations(q)
             hit = (x, y, sp[i] + t * la, sq[j] + u * lb, angle)
             if any(math.hypot(x - o[0], y - o[1]) < 1e-6 for o in out):
                 continue
@@ -257,20 +262,23 @@ def find_crossings(
     lines: Sequence[UnderLine] = (),
     *,
     edges: Iterable[str] | None = None,
+    edge_pairs: bool = True,
 ) -> tuple[Crossing, ...]:
     """Every crossing in plan between two edges of ``graph`` that share no node, and
     between an edge and a line. ``edges`` limits the ``a`` side to those edge ids
     (both sides of an edge pair still come from the whole graph). Each edge pair is
-    listed once, with ``a`` the smaller id; sorted by (a, b, s_a)."""
+    listed once, with ``a`` the smaller id; sorted by (a, b, s_a). ``edge_pairs=False``:
+    the crossings with the lines alone (those of the full answer, in its order)."""
     keep = None if edges is None else set(edges)
     index: dict[tuple[int, int], list[int]] = {}
     all_edges = graph.edges
-    for k, e in enumerate(all_edges):
+    pair_edges = all_edges if edge_pairs else ()
+    for k, e in enumerate(pair_edges):
         for c in _cells(e.points, GRID_M):
             index.setdefault(c, []).append(k)
     out: list[Crossing] = []
     seen: set[tuple[int, int]] = set()
-    for k, e in enumerate(all_edges):
+    for k, e in enumerate(pair_edges):
         cand: set[int] = set()
         for c in _cells(e.points, GRID_M):
             cand.update(index.get(c, ()))

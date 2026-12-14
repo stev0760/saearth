@@ -177,7 +177,21 @@ def ramp_weight(x: F64, y: F64, abutments: F64, ramp_m: float = ABUTMENT_RAMP_M)
         return out
     flat_x, flat_y = x.ravel(), y.ravel()
     best = np.full(flat_x.size, np.inf)
-    for k in range(abutments.shape[0]):
+    ks: range | list[int] = range(abutments.shape[0])
+    if np.isfinite(flat_x).all() and np.isfinite(flat_y).all():
+        # Only the abutments whose reach meets the points' box (grown by a metre) can
+        # have a point near them; the others changed nothing. Same order, same test.
+        ax_, ay_, rad_ = abutments[:, 0], abutments[:, 1], abutments[:, 2]
+        reach_ = ramp_m + rad_ + 1.0
+        meet = (
+            (ax_ + reach_ > float(flat_x.min()))
+            & (ax_ - reach_ < float(flat_x.max()))
+            & (ay_ + reach_ > float(flat_y.min()))
+            & (ay_ - reach_ < float(flat_y.max()))
+        )
+        # A NaN in an abutment row fails every comparison: no point was near it either.
+        ks = np.flatnonzero(meet).tolist()
+    for k in ks:
         ax, ay, radius = abutments[k]
         reach = ramp_m + radius
         near = (np.abs(flat_x - ax) < reach) & (np.abs(flat_y - ay) < reach)

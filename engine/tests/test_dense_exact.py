@@ -390,3 +390,36 @@ def test_kit_tall_is_the_tall_items_kept() -> None:
     old = frozenset(i for i in tall if any(p.id == i for p, _ in kept))
     assert frozenset(tall & {p.id for p, _ in kept}) == old
     assert math.isfinite(len(old))
+
+
+def old_footprint_points(x: float, y: float, heading: float, box: Any, step: float = 1.0) -> Any:
+    x0, y0, x1, y1 = box
+    nx = max(1, math.ceil((x1 - x0) / step))
+    ny = max(1, math.ceil((y1 - y0) / step))
+    us = np.linspace(x0, x1, nx + 1)
+    vs = np.linspace(y0, y1, ny + 1)
+    pts = [(u, v) for u in us for v in (y0, y1)] + [(u, v) for v in vs for u in (x0, x1)]
+    pts += [(u, (y0 + y1) / 2) for u in us] + [((x0 + x1) / 2, v) for v in vs]
+    p = np.unique(np.round(np.array(pts, dtype=np.float64), 4), axis=0)
+    c, s = math.cos(math.radians(heading)), math.sin(math.radians(heading))
+    return np.column_stack([x + p[:, 0] * c - p[:, 1] * s, y + p[:, 0] * s + p[:, 1] * c])
+
+
+def test_footprint_points_made_once_per_box_match_the_old() -> None:
+    from saearth.generate.kit_space import footprint_points
+
+    rng = np.random.default_rng(800)
+    boxes: list[Any] = [(-0.0, -0.5, 0.0, 0.5), (0.0, -0.5, 0.0, 0.5), (-1.0, -1.0, 1.0, 1.0)]
+    boxes += [
+        tuple(float(v) for v in np.sort(rng.uniform(-6, 6, 4))[[0, 1, 3, 2]]) for _ in range(30)
+    ]
+    boxes += [
+        (np.float32(-0.3), np.float32(-0.7), np.float32(0.3), np.float32(0.7)),
+        (-1, -2, 1, 2),
+    ]
+    for _ in range(3):  # the second and third passes come from the cache
+        for box in boxes:
+            for step in (1.0, 0.5, 0.3):
+                x, y, h = (float(v) for v in rng.uniform(-500, 500, 3))
+                got = footprint_points(x, y, h, box, step=step)
+                assert got.tobytes() == old_footprint_points(x, y, h, box, step).tobytes()

@@ -32,10 +32,11 @@ check at zero margin (the build's offline measure: target zero overlaps).
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -187,17 +188,36 @@ def footprint_points(
     """Sample points over a model's plan box (x0, y0, x1, y1, model space) turned by
     ``heading`` degrees and moved to (x, y): corners, edge points every ``step`` metres
     and the centre line, (n, 2)."""
-    x0, y0, x1, y1 = box
+    nums = (*box, step)
+    if all(type(v) is float for v in nums):
+        # Made once per box, keyed by the exact bits (0.0 and -0.0 are two keys).
+        p = _box_pattern(tuple(v.hex() for v in nums))
+    else:  # other number types keep their own arithmetic
+        p = _make_box_pattern(*nums)
+    c, s = math.cos(math.radians(heading)), math.sin(math.radians(heading))
+    out = np.column_stack([x + p[:, 0] * c - p[:, 1] * s, y + p[:, 0] * s + p[:, 1] * c])
+    return out
+
+
+@functools.lru_cache(maxsize=4096)
+def _box_pattern(key: tuple[str, ...]) -> F64:
+    """The unturned sample points of a plan box (``footprint_points``; ``key``: x0, y0,
+    x1, y1 and the step as ``float.hex``), made once per box: a model's box is the same
+    for every item of it. Read only."""
+    p = _make_box_pattern(*(float.fromhex(v) for v in key))
+    p.flags.writeable = False
+    return p
+
+
+def _make_box_pattern(x0: Any, y0: Any, x1: Any, y1: Any, step: Any) -> F64:
     nx = max(1, math.ceil((x1 - x0) / step))
     ny = max(1, math.ceil((y1 - y0) / step))
     us = np.linspace(x0, x1, nx + 1)
     vs = np.linspace(y0, y1, ny + 1)
     pts = [(u, v) for u in us for v in (y0, y1)] + [(u, v) for v in vs for u in (x0, x1)]
     pts += [(u, (y0 + y1) / 2) for u in us] + [((x0 + x1) / 2, v) for v in vs]
-    p = np.unique(np.round(np.array(pts, dtype=np.float64), 4), axis=0)
-    c, s = math.cos(math.radians(heading)), math.sin(math.radians(heading))
-    out = np.column_stack([x + p[:, 0] * c - p[:, 1] * s, y + p[:, 0] * s + p[:, 1] * c])
-    return out
+    p: F64 = np.unique(np.round(np.array(pts, dtype=np.float64), 4), axis=0)
+    return p
 
 
 @dataclass

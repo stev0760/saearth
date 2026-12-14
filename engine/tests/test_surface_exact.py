@@ -493,3 +493,118 @@ def test_road_table_matches_the_loop_over_every_road() -> None:
         h0 = float(rng.uniform(0, 5))
         assert table.clear_of(dense, c, h0) == old_clear_of(edges, dense, c, h0)
     assert business._RoadTable([]).clear_of(dense, c, 1.5) == (True, 1.5)
+
+
+def old_tile(pieces: Any, tile_m: float, extent: Any, stats: Any) -> Any:
+    lo, hi = extent
+    per_side = round((hi - lo) / tile_m)
+    builders: dict[int, Any] = {}
+
+    def builder(col: int, row: int) -> Any:
+        return builders.setdefault(row * per_side + col, rm._TileBuilder())
+
+    for piece in pieces:
+        p = piece.positions
+        t = piece.triangles
+        xs, ys = p[t, 0], p[t, 1]
+        c0 = np.floor((xs.min(axis=1) - lo) / tile_m).astype(np.int64)
+        c1 = np.ceil((xs.max(axis=1) - lo) / tile_m).astype(np.int64) - 1
+        r0 = np.floor((ys.min(axis=1) - lo) / tile_m).astype(np.int64)
+        r1 = np.ceil((ys.max(axis=1) - lo) / tile_m).astype(np.int64) - 1
+        c1 = np.maximum(c1, c0)
+        r1 = np.maximum(r1, r0)
+        simple = (c0 == c1) & (r0 == r1) & (c0 >= 0) & (r0 >= 0) & (c0 < per_side) & (r0 < per_side)
+        if simple.any():
+            keys = r0[simple] * per_side + c0[simple]
+            for key in np.unique(keys):
+                col, row = int(key % per_side), int(key // per_side)
+                builder(col, row).add_block(piece, t[simple][keys == key])
+        for k in np.nonzero(~simple)[0]:
+            tri = [(p[i, 0], p[i, 1], p[i, 2], piece.uvs[i, 0], piece.uvs[i, 1]) for i in t[k]]
+            verts = [tuple(float(x) for x in v) for v in tri]
+            for col in range(max(int(c0[k]), 0), min(int(c1[k]), per_side - 1) + 1):
+                x_lo, x_hi = lo + col * tile_m, lo + (col + 1) * tile_m
+                strip = rm._clip(rm._clip(verts, 0, x_lo, True), 0, x_hi, False)  # type: ignore[arg-type]
+                if len(strip) < 3:
+                    continue
+                for row in range(max(int(r0[k]), 0), min(int(r1[k]), per_side - 1) + 1):
+                    y_lo, y_hi = lo + row * tile_m, lo + (row + 1) * tile_m
+                    poly = rm._clip(rm._clip(strip, 1, y_lo, True), 1, y_hi, False)
+                    if len(poly) >= 3 and rm._area2(poly) > 1e-9:
+                        builder(col, row).add_loose(poly, piece.color)
+    return builders
+
+
+def test_tiles_of_pieces_match_the_tile_by_tile_selection() -> None:
+    rng = np.random.default_rng(29)
+    pieces = []
+    for k in range(40):
+        n = int(rng.integers(3, 400))
+        pos = np.column_stack([rng.uniform(-420, 420, (n, 2)), rng.uniform(90, 110, n)])
+        if k % 3 == 0:
+            pos[:, :2] = np.round(pos[:, :2] / 50.0) * 50.0  # on tile borders
+        tris = rng.integers(0, n, (int(rng.integers(1, 600)), 3)).astype(np.int64)
+        uvs = rng.uniform(0, 1, (n, 2))
+        pieces.append(rm._Piece(pos, uvs, (10, 20, 30, k % 7), tris))
+    for tile_m in (100.0, 200.0):
+        old = old_tile(pieces, tile_m, (-400.0, 400.0), None)
+        new = rm._tile(pieces, tile_m, (-400.0, 400.0), None)  # type: ignore[arg-type]
+        assert sorted(old) == sorted(new)
+        for key in old:
+            assert pickle.dumps(old[key].finish(key)) == pickle.dumps(new[key].finish(key))
+
+
+def test_ramp_weight_by_cells_matches_every_point() -> None:
+    from saearth.generate import _roaddrape as rd
+
+    rng = np.random.default_rng(31)
+    n = 60000
+    x = np.round(rng.uniform(-1500, 1500, n) * 2) / 2
+    y = np.round(rng.uniform(-1500, 1500, n) * 2) / 2
+    ab = np.column_stack(
+        [rng.uniform(-1500, 1500, 120), rng.uniform(-1500, 1500, 120), rng.uniform(0, 40, 120)]
+    )
+    ab[:10, :2] = np.round(ab[:10, :2] / rd._RAMP_CELL_M) * rd._RAMP_CELL_M  # on cell lines
+    ab[10, 2] = np.inf
+    assert len(ab) * n > rd._RAMP_GRID_WORK
+    from test_dense_exact import old_ramp_weight
+
+    got = rd.ramp_weight(x, y, ab, 12.0)
+    assert got.tobytes() == old_ramp_weight(x, y, ab, 12.0).tobytes()
+
+
+def test_ride_and_mouths_asked_together_match_edge_by_edge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from saearth.generate import roadride
+    from saearth.generate._roadgrade import GridSpec, sample_triangles
+    from test_junction_mouths import build, grid, hill, t_junction
+
+    g = t_junction()
+    res, m = build(g, grid(hill))
+    h = np.asarray(res.heights, dtype=np.float64)
+    spec = GridSpec(res.spacing, res.origin[0], res.origin[1], h.shape[0], h.shape[1])
+    parts = list(m.tiles.values()) + list(m.decks.values())
+    sampler = roadride.surface_sampler([p.positions[p.triangles] for p in parts])
+    road, other = roadride.mouth_samplers(m)
+
+    def ground(x: Any, y: Any) -> Any:
+        return sample_triangles(h, spec, x, y)
+
+    def both() -> tuple[bytes, bytes]:
+        ride = roadride.measure_ride(g, res.profiles, sampler.top, ground)
+        mouths = roadride.measure_mouths(g, res.profiles, road.top, other.top, ground)
+        return pickle.dumps(ride), pickle.dumps(mouths)
+
+    together = both()
+    monkeypatch.setattr(roadride, "_EDGES_AT_ONCE", 1)
+    one_by_one = both()
+    assert together == one_by_one
+    # Point by point: the sampler's answer for a point does not depend on the others.
+    rng = np.random.default_rng(37)
+    px, py = rng.uniform(-300, 300, 5000), rng.uniform(-300, 300, 5000)
+    cap = rng.uniform(150, 300, 5000)
+    whole = sampler.top(px, py, cap)
+    pieces = [sampler.top(px[i : i + 7], py[i : i + 7], cap[i : i + 7]) for i in range(0, 5000, 7)]
+    assert whole.tobytes() == np.concatenate(pieces).tobytes()
+    assert roadride._top_py(sampler, px, py, cap).tobytes() == whole.tobytes()

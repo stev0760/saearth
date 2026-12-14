@@ -462,6 +462,19 @@ stand on the parapet; a delta install after an edit shows in game with no stale 
 beds drawn over inland water (spike 108, changes `terrain.col`, needs generator 37),
 and the options for creeks on slopes.
 
+Round six, same night, `main` at 593407f (not pushed), the same output hashes on all
+five maps: road surface and buildings without their all-against-all searches and with
+the surface pieces made once; the tile store (spike 109: a terrain tile kept by the
+hash of its inputs, 10 to 12 s off an edit rebuild, about 1 GB a map). Full builds:
+Lock Haven 189 s, Cochem 176 s, York 402 s, Pittsburgh 792 s, Cork 1,106 s. Largest
+stages: Lock Haven buildings 35 s, tiles 16 s, files 15 s; Cork buildings 223 s, kit
+183 s, findings 110 s, streetscape 99 s. An edit on Lock Haven: prop or kit about 100 s,
+building height about 150 s. Spike 109 measured what runs after an edit although its
+output does not change (zones, ground, forest, ring, the collision half of the files
+stage: 35 to 50 s): that is step 3, typed stage boundaries. Under 30 s for an edit
+needs props and kit made per region and buildings and streetscape per building, which
+changes output: the owner's decision.
+
 ## Rebuilding only what an edit touches: the agreed plan (owner, 2026-12-13)
 
 The design study is untracked in `local/rust/incremental-design.md` (read in code and

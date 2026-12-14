@@ -738,6 +738,44 @@ def far_boards(plan, drawn, limit_m=0.5):
     return out
 
 
+_NEAR_MARGIN_M = 1e-6
+"""Rounding margin of the box tests that leave out outlines no test could pass for."""
+
+
+class _CentroidGrid:
+    """``np.nonzero(np.hypot(cents[:, 0] - x, cents[:, 1] - y) < radius)[0]`` for a
+    point, from the centroids in the grid cells within reach of it (cells of the radius;
+    a centroid outside them is at least the radius away): the same test on those, the
+    same indices in the same order."""
+
+    def __init__(self, cents, radius):
+        self.cents = np.asarray(cents, dtype=np.float64).reshape(-1, 2)
+        self.radius = radius
+        self.cells = {}
+        finite = np.isfinite(self.cents).all(axis=1)
+        keys = np.zeros((self.cents.shape[0], 2), dtype=np.int64)
+        keys[finite] = np.floor(self.cents[finite] / radius).astype(np.int64)
+        for i in np.flatnonzero(finite).tolist():
+            self.cells.setdefault((int(keys[i, 0]), int(keys[i, 1])), []).append(i)
+
+    def __call__(self, x, y):
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return np.zeros(0, dtype=np.int64)
+        r = self.radius
+        reach = r + 1.0
+        c0, c1 = math.floor((x - reach) / r), math.floor((x + reach) / r)
+        r0, r1 = math.floor((y - reach) / r), math.floor((y + reach) / r)
+        found = []
+        for cx in range(c0, c1 + 1):
+            for cy in range(r0, r1 + 1):
+                found.extend(self.cells.get((cx, cy), ()))
+        if not found:
+            return np.zeros(0, dtype=np.int64)
+        cand = np.array(sorted(found), dtype=np.int64)
+        c = self.cents[cand]
+        return cand[np.hypot(c[:, 0] - x, c[:, 1] - y) < r]
+
+
 def place_buildings(places, roofed):
     """{place ID: building ID} for the named places: the building a place stands in,
     else the nearest outline within 3 m of it."""
@@ -752,9 +790,12 @@ def place_buildings(places, roofed):
     # itself decides everything in between).
     y_lo = np.array([float(b.outer[:, 1].min()) for b in roofed])
     y_hi = np.array([float(b.outer[:, 1].max()) for b in roofed])
+    x_lo = np.array([float(b.outer[:, 0].min()) for b in roofed])
+    x_hi = np.array([float(b.outer[:, 0].max()) for b in roofed])
+    near_of = _CentroidGrid(cents, 150.0)
     for p in places:
         r = p.record
-        near = np.nonzero(np.hypot(cents[:, 0] - p.x, cents[:, 1] - p.y) < 150.0)[0]
+        near = near_of(p.x, p.y)
         hit = None
         for i in near:
             if not y_lo[i] <= p.y < y_hi[i]:
@@ -764,7 +805,18 @@ def place_buildings(places, roofed):
                 break
         if hit is None:
             best = None
+            # A point further than 3 m (with a margin for rounding) outside an
+            # outline's box is further than 3 m from every one of its edges: the
+            # distance test below cannot pass there.
+            reach = 3.0 + _NEAR_MARGIN_M
             for i in near:
+                if (
+                    p.x < x_lo[i] - reach
+                    or p.x > x_hi[i] + reach
+                    or p.y < y_lo[i] - reach
+                    or p.y > y_hi[i] + reach
+                ):
+                    continue
                 ring = roofed[i].outer
                 q = np.roll(ring, -1, axis=0)
                 ab = q - ring

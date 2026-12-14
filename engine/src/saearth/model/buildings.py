@@ -51,7 +51,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -334,17 +334,23 @@ class DroppedShape:
 # --------------------------------------------------------------------------------------
 
 
+def _next(a: NDArray[Any]) -> NDArray[Any]:
+    """``np.roll(a, -1, axis=0)``: each element's successor, the first after the last
+    (the same values in a new array, without ``np.roll``'s per-call overhead)."""
+    return np.concatenate((a[1:], a[:1]))
+
+
 def signed_area(ring: F64) -> float:
     """Shoelace area; positive for counter-clockwise."""
     if len(ring) < 3:
         return 0.0
     x, y = ring[:, 0], ring[:, 1]
-    return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
+    return 0.5 * float(np.dot(x, _next(y)) - np.dot(_next(x), y))
 
 
 def ring_centroid(ring: F64) -> tuple[float, float]:
     x, y = ring[:, 0], ring[:, 1]
-    xn, yn = np.roll(x, -1), np.roll(y, -1)
+    xn, yn = _next(x), _next(y)
     cross = x * yn - xn * y
     a = cross.sum() / 2.0
     if abs(a) < 1e-12:
@@ -359,7 +365,7 @@ def _ring_area(outer: F64, holes: Sequence[F64]) -> float:
 def point_in_ring(x: float, y: float, ring: F64) -> bool:
     """Even-odd test against one ring (closing edge implied)."""
     px, py = ring[:, 0], ring[:, 1]
-    qx, qy = np.roll(px, -1), np.roll(py, -1)
+    qx, qy = _next(px), _next(py)
     straddle = (py > y) != (qy > y)
     with np.errstate(divide="ignore", invalid="ignore"):
         xc = px + (y - py) * (qx - px) / (qy - py)
@@ -405,7 +411,7 @@ def points_in_rings(x: F64, y: F64, rings: Sequence[F64]) -> NDArray[np.bool_]:
     )
     for ring in rings:
         px, py = ring[:, 0], ring[:, 1]
-        qx, qy = np.roll(px, -1), np.roll(py, -1)
+        qx, qy = _next(px), _next(py)
         if fast and ring.dtype == np.float64:
             inside ^= _ring_parity(px, py, qx, qy, xa.ravel(), ya.ravel()).reshape(xa.shape)
             continue
@@ -456,7 +462,7 @@ def self_intersections(ring: F64, eps: float = DUPLICATE_M) -> list[tuple[int, i
     if n < 4:
         return []
     a = ring
-    b = np.roll(ring, -1, axis=0)
+    b = _next(ring)
     i, j = np.triu_indices(n, k=2)
     keep = ~((i == 0) & (j == n - 1))
     i, j = i[keep], j[keep]
@@ -568,8 +574,8 @@ def oriented(ring: F64, ccw: bool) -> F64:
 
 
 def rings_touch(a: F64, b: F64, eps: float = DUPLICATE_M) -> bool:
-    pa, qa = a, np.roll(a, -1, axis=0)
-    pb, qb = b, np.roll(b, -1, axis=0)
+    pa, qa = a, _next(a)
+    pb, qb = b, _next(b)
     hit = _segments_touch(pa[:, None], qa[:, None], pb[None], qb[None], eps)
     return bool(hit.any())
 

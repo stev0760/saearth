@@ -600,11 +600,16 @@ def prepare_streetscape(
 
 
 def high_door_outcomes(
-    base: StreetBase, doors: Sequence[DoorSpot], shopfronts: frozenset[str] = frozenset()
+    base: StreetBase,
+    doors: Sequence[DoorSpot],
+    shopfronts: frozenset[str] = frozenset(),
+    door_runner: DoorRunner | None = None,
 ) -> tuple[HighDoor, ...]:
     """The ``high_doors`` that ``finish_streetscape(base, doors, shopfronts)`` would
     report, without drawing anything: the doors no higher than ``doors max_rise`` are
-    passed over, and the long stairs are planned but not built. ``base`` is only read."""
+    passed over, and the long stairs are planned but not built. ``base`` is only read.
+    ``door_runner``: as for ``finish_streetscape`` (the door walks on all cores, folded
+    in their order)."""
     high: list[HighDoor] = []
     if doors:
         _door_walks(
@@ -626,6 +631,7 @@ def high_door_outcomes(
             high,
             shopfronts,
             decide_only=True,
+            runner=door_runner,
         )
     return tuple(high)
 

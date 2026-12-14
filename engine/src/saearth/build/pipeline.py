@@ -1415,6 +1415,7 @@ def _streets(  # type: ignore[no-untyped-def]
                 street_prepared,
                 building_meshes.doors,
                 shopfronts=streetglue.shopfront_buildings(bm_kwargs["styles"]),
+                door_runner=streetwork.door_runner(out.parent),
             )
             if refused:
                 building_meshes = gbuildings.build_building_meshes(
@@ -1437,15 +1438,20 @@ def _streets(  # type: ignore[no-untyped-def]
             building_meshes = replace(
                 building_meshes, doors=building_meshes.doors + custom_plan.doors
             )
-        overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies)
+        # The footprints as drawn, worked out once for the three tests.
+        drawn = gbuildings.drawn_rings(roofed)
+        overlaps = gbuildings.find_overlaps(roofed, road_graph, water_bodies, drawn=drawn)
         on_air = (
-            gbuildings.find_overlaps(roofed, gair.keep_out_graph(air_keep)).roads
+            gbuildings.find_overlaps(roofed, gair.keep_out_graph(air_keep), drawn=drawn).roads
             if air_keep
             else ()
         )
         if rail_build is not None:
-            on_bed = gbuildings.find_overlaps(roofed, gair.keep_out_graph(rail_build.keep)).roads
+            on_bed = gbuildings.find_overlaps(
+                roofed, gair.keep_out_graph(rail_build.keep), drawn=drawn
+            ).roads
             rail_build.buildings_on_bed = tuple(on_bed)
+        drawn = None
         stats = building_meshes.stats()
         if typing is not None and building_meshes.textured and facade_plan is not None:
             from saearth.text import load_font_set

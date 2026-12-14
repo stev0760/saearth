@@ -396,6 +396,81 @@ def _densify(ring: F64, step: float = 1.0) -> F64:
     return np.array(out)
 
 
+_GAP_MARGIN_M = 1e-6
+"""Rounding margin of the box tests in ``generate_buildings``."""
+
+
+def _box(ring: F64) -> F64:
+    """(x0, y0, x1, y1) of a ring's points."""
+    return np.concatenate([ring.min(axis=0), ring.max(axis=0)])
+
+
+def _boxes(rings: Sequence[F64]) -> F64:
+    if not rings:
+        return np.zeros((0, 4))
+    return np.array([_box(r) for r in rings], dtype=np.float64).reshape(-1, 4)
+
+
+def _box_gap(box: F64, boxes: F64) -> F64:
+    """Distance from ``box`` to each of ``boxes`` (0 where they meet): no point of one
+    lies nearer than this to a point of the other. 0 where a value is not finite (the
+    test it guards is then made)."""
+    gx = np.maximum(np.maximum(boxes[:, 0] - box[2], box[0] - boxes[:, 2]), 0.0)
+    gy = np.maximum(np.maximum(boxes[:, 1] - box[3], box[1] - boxes[:, 3]), 0.0)
+    out: F64 = np.hypot(gx, gy)
+    out[~np.isfinite(out)] = 0.0
+    return out
+
+
+class _RoadTable:
+    """The vehicle roads ``generate_buildings`` keeps a building clear of, with what
+    its test needs of each worked out once."""
+
+    def __init__(self, edges: Sequence[tuple[F64, float]]) -> None:
+        self.edges = list(edges)
+        self.halves = np.array([h for _, h in self.edges], dtype=np.float64)
+        if self.edges:
+            pts = np.concatenate([p for p, _ in self.edges])
+            self.starts = np.cumsum([0] + [len(p) for p, _ in self.edges[:-1]])
+            self.pts = pts
+            self.boxes = _boxes([p for p, _ in self.edges])
+        else:
+            self.starts = np.zeros(0, dtype=np.int64)
+            self.pts = np.zeros((0, 2))
+            self.boxes = np.zeros((0, 4))
+
+    def clear_of(self, dense: F64, c: F64, half_road: float) -> tuple[bool, float]:
+        """The loop over the edges that tests a building's outline points ``dense``
+        (centre ``c``) against every road near it, in order: (no road within its half
+        width plus ``KERB_M``, ``half_road`` raised by the half widths of the roads
+        tested before the first one that fails). The roads with no point within 150 m
+        of ``c`` in x and none in y are passed over; a road whose box is at least the
+        clearance from the outline's box cannot fail and is not measured."""
+        if not self.edges:
+            return True, half_road
+        far = np.abs(self.pts - c)
+        mins = np.minimum.reduceat(far, self.starts, axis=0)
+        tested = np.flatnonzero(~(mins > 150.0).all(axis=1))
+        if tested.size == 0:
+            return True, half_road
+        limit = self.halves[tested] + KERB_M
+        gap = _box_gap(_box(dense), self.boxes[tested])
+        fail_at = tested.size
+        for k in np.flatnonzero(gap < limit + _GAP_MARGIN_M).tolist():
+            pts, half = self.edges[int(tested[k])]
+            dmin = math.inf
+            for j in range(len(pts) - 1):
+                dmin = min(
+                    dmin, float(_seg_dist(dense[:, 0], dense[:, 1], pts[j], pts[j + 1]).min())
+                )
+            if dmin < half + KERB_M:
+                fail_at = k
+                break
+        for h in self.halves[tested[:fail_at]].tolist():
+            half_road = max(half_road, h)
+        return fail_at == tested.size, half_road
+
+
 def generate_buildings(
     sites: Sequence[tuple[str, str, float, float, float, float]],
     buildings: Sequence[Building],
@@ -411,11 +486,13 @@ def generate_buildings(
     failed: list[tuple[str, str]] = []
     rings = [b.outer for b in buildings]
     cents = np.array([b.centroid for b in buildings]) if buildings else np.zeros((0, 2))
+    ring_boxes = _boxes(rings)
     edges = []
     if roads is not None:
         for e in roads.edges:
             if e.highway in VEHICLE_ROADS:
                 edges.append((np.asarray(e.points, dtype=np.float64), e.width_m / 2.0))
+    road_table = _RoadTable(edges)
     lo, hi = extent
     for pick_id, service, dx, dy, heading, dist in sites:
         kind = kinds.get(service)
@@ -451,7 +528,10 @@ def generate_buildings(
                     ok = True
                     if len(cents):
                         near = np.nonzero(np.hypot(*(cents - c).T) < 120.0)[0]
-                        for i in near:
+                        # A footprint whose box is CLEAR_M or more from the ring's box is
+                        # as far from the ring: its gap test cannot fail.
+                        gap = _box_gap(_box(ring), ring_boxes[near])
+                        for i in near[gap < CLEAR_M + _GAP_MARGIN_M]:
                             if _ring_gap(ring, rings[i]) < CLEAR_M:
                                 ok = False
                                 break
@@ -459,21 +539,7 @@ def generate_buildings(
                         continue
                     # Carriageways: kerb gap round the building, forecourt in front.
                     dense = _densify(ring, 1.0)
-                    for pts, half in edges:
-                        if (np.abs(pts - c).min(axis=0) > 150.0).all():
-                            continue
-                        dmin = math.inf
-                        for k in range(len(pts) - 1):
-                            dmin = min(
-                                dmin,
-                                float(
-                                    _seg_dist(dense[:, 0], dense[:, 1], pts[k], pts[k + 1]).min()
-                                ),
-                            )
-                        if dmin < half + KERB_M:
-                            ok = False
-                            break
-                        half_road = max(half_road, half)
+                    ok, half_road = road_table.clear_of(dense, c, half_road)
                     if not ok:
                         continue
                     best = (ring, extra, shift, scale, c)

@@ -284,6 +284,32 @@ def _boxes_meet(a: Building, b: Building, pad: float = 0.0) -> bool:
     )
 
 
+Box = tuple[float, float, float, float]
+
+
+def _box(b: Building) -> Box:
+    """The outer ring's (x0, y0, x1, y1)."""
+    x0, y0 = b.outer.min(axis=0).tolist()
+    x1, y1 = b.outer.max(axis=0).tolist()
+    return x0, y0, x1, y1
+
+
+def _boxes_meet_b(a: Box, b: Box, pad: float = 0.0) -> bool:
+    """``_boxes_meet`` on boxes from ``_box``: the same comparisons."""
+    return a[0] - pad <= b[2] and a[1] - pad <= b[3] and b[0] - pad <= a[2] and b[1] - pad <= a[3]
+
+
+def _near_b(box: Box, buckets: dict[tuple[int, int], list[int]], pad: float) -> list[int]:
+    """``_near`` on a box from ``_box``."""
+    x0, y0 = box[0] - pad, box[1] - pad
+    x1, y1 = box[2] + pad, box[3] + pad
+    found: set[int] = set()
+    for cx in range(math.floor(x0 / _BUCKET_M), math.floor(x1 / _BUCKET_M) + 1):
+        for cy in range(math.floor(y0 / _BUCKET_M), math.floor(y1 / _BUCKET_M) + 1):
+            found.update(buckets.get((cx, cy), ()))
+    return sorted(found)
+
+
 def clean_machine_footprints(
     bset: BuildingSet,
     roads: RoadGraph | None = None,
@@ -322,13 +348,15 @@ def clean_machine_footprints(
     # Duplicates: mapped footprints first, then machine ones by falling area.
     order = sorted(shaped, key=lambda x: (x.machine, -x.area_m2 if x.machine else 0.0, x.id))
     kept: list[Building] = []
+    kept_box: list[Box] = []
     grid: dict[tuple[int, int], list[int]] = {}
     for b in order:
+        box = _box(b)
         if b.machine:
             hit = None
-            for i in _near(b, grid, 0.0):
+            for i in _near_b(box, grid, 0.0):
                 other = kept[i]
-                if not _boxes_meet(b, other):
+                if not _boxes_meet_b(box, kept_box[i]):
                     continue
                 share = overlap_share(b, other)
                 if share >= DUPLICATE_SHARE:
@@ -341,8 +369,8 @@ def clean_machine_footprints(
                 )
                 continue
         kept.append(b)
-        x0, y0 = b.outer.min(axis=0)
-        x1, y1 = b.outer.max(axis=0)
+        kept_box.append(box)
+        x0, y0, x1, y1 = box
         for cx in range(math.floor(x0 / _BUCKET_M), math.floor(x1 / _BUCKET_M) + 1):
             for cy in range(math.floor(y0 / _BUCKET_M), math.floor(y1 / _BUCKET_M) + 1):
                 grid.setdefault((cx, cy), []).append(len(kept) - 1)
@@ -362,13 +390,14 @@ def clean_machine_footprints(
     # Shared walls by geometry for machine footprints (and their neighbours).
     kept.sort(key=lambda x: x.id)
     buckets = _buckets(kept, ATTACH_GAP_M)
+    boxes = [_box(b) for b in kept]
     newly: set[int] = set()
     for i, b in enumerate(kept):
         if not b.machine or b.attached:
             continue
         pts = _edge_points(b.outer)
-        for j in _near(b, buckets, ATTACH_GAP_M):
-            if j == i or not _boxes_meet(b, kept[j], ATTACH_GAP_M):
+        for j in _near_b(boxes[i], buckets, ATTACH_GAP_M):
+            if j == i or not _boxes_meet_b(boxes[i], boxes[j], ATTACH_GAP_M):
                 continue
             if _near_length(pts, kept[j].outer, ATTACH_GAP_M) >= ATTACH_MIN_M:
                 newly.update((i, j))

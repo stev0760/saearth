@@ -152,6 +152,54 @@ def _stations(points: Sequence[Point]) -> list[float]:
 _ARRAY_TEST_SEGMENTS = 64
 """From this many points in ``q`` the box test over arrays pays."""
 
+_LineInfo = tuple[
+    tuple[float, float, float, float],
+    tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+]
+"""A polyline's box and its segments' boxes (``_line_info``)."""
+
+
+def _line_info(points: Sequence[Point]) -> _LineInfo | None:
+    """A polyline's box (x0, y0, x1, y1) and its segments' boxes (lo x, hi x, lo y,
+    hi y arrays), from its points as float64; None when they make no finite array of
+    two or more columns."""
+    info: _LineInfo | None = None
+    try:
+        a = np.asarray(points, dtype=np.float64)
+    except (ValueError, TypeError):
+        a = None
+    if a is not None and a.ndim == 2 and a.shape[0] >= 2 and a.shape[1] >= 2:
+        xy = a[:, :2]
+        if bool(np.isfinite(xy).all()):
+            info = (
+                (
+                    float(xy[:, 0].min()),
+                    float(xy[:, 1].min()),
+                    float(xy[:, 0].max()),
+                    float(xy[:, 1].max()),
+                ),
+                (
+                    np.minimum(a[:-1, 0], a[1:, 0]),
+                    np.maximum(a[:-1, 0], a[1:, 0]),
+                    np.minimum(a[:-1, 1], a[1:, 1]),
+                    np.maximum(a[:-1, 1], a[1:, 1]),
+                ),
+            )
+    return info
+
+
+class _Infos:
+    """``_line_info`` of each polyline of a list, made at its first use."""
+
+    def __init__(self, lines: Sequence[Sequence[Point]]) -> None:
+        self.lines = lines
+        self.got: dict[int, _LineInfo | None] = {}
+
+    def __getitem__(self, k: int) -> _LineInfo | None:
+        if k not in self.got:
+            self.got[k] = _line_info(self.lines[k])
+        return self.got[k]
+
 
 def polyline_crossings(
     p: Sequence[Point], q: Sequence[Point]
@@ -167,21 +215,46 @@ def polyline_crossings(
         return []
     if len(q) < _ARRAY_TEST_SEGMENTS:
         return _polyline_crossings_py(p, q)  # few pairs: the plain loop is quicker
-    pa = np.asarray(p, dtype=np.float64)
-    qa = np.asarray(q, dtype=np.float64)
-    if (
-        pa.ndim != 2
-        or qa.ndim != 2
-        or pa.shape[1] < 2
-        or qa.shape[1] < 2
-        or not np.isfinite(pa[:, :2]).all()
-        or not np.isfinite(qa[:, :2]).all()
-    ):
+    return _crossings_by_boxes(p, q, _line_info(p), _line_info(q))
+
+
+def _crossings_of(
+    p: Sequence[Point], q: Sequence[Point], pi: _LineInfo | None, qi: _LineInfo | None
+) -> list[tuple[float, float, float, float, float]]:
+    """``polyline_crossings(p, q)`` with the two lines' ``_line_info`` made beforehand
+    (``find_crossings`` makes each once). Lines whose whole boxes do not meet have no
+    segment pair whose boxes meet: the answer is empty without the loop."""
+    if len(p) < 2 or len(q) < 2:
+        return []
+    if pi is not None and qi is not None:
+        pb, qb = pi[0], qi[0]
+        if qb[2] < pb[0] or qb[0] > pb[2] or qb[3] < pb[1] or qb[1] > pb[3]:
+            return []
+    if len(q) < _ARRAY_TEST_SEGMENTS:
         return _polyline_crossings_py(p, q)
-    q_lo_x = np.minimum(qa[:-1, 0], qa[1:, 0])
-    q_hi_x = np.maximum(qa[:-1, 0], qa[1:, 0])
-    q_lo_y = np.minimum(qa[:-1, 1], qa[1:, 1])
-    q_hi_y = np.maximum(qa[:-1, 1], qa[1:, 1])
+    return _crossings_by_boxes(p, q, pi, qi)
+
+
+def _crossings_by_boxes(
+    p: Sequence[Point], q: Sequence[Point], pi: _LineInfo | None, qi: _LineInfo | None
+) -> list[tuple[float, float, float, float, float]]:
+    """``polyline_crossings`` for a long ``q``: the segment boxes as arrays."""
+    if pi is None or qi is None:
+        # Not finite arrays of two or more columns: the plain loop, as before (and the
+        # same error as before for points that make no array).
+        np.asarray(p, dtype=np.float64)
+        np.asarray(q, dtype=np.float64)
+        return _polyline_crossings_py(p, q)
+    q_lo_x, q_hi_x, q_lo_y, q_hi_y = qi[1]
+    # The segments of q whose box meets p's whole box, in their order: the others meet
+    # no segment box of p.
+    pb = pi[0]
+    near = np.flatnonzero(
+        ~((q_hi_x < pb[0]) | (q_lo_x > pb[2]) | (q_hi_y < pb[1]) | (q_lo_y > pb[3]))
+    )
+    if near.size == 0:
+        return []
+    q_lo_x, q_hi_x, q_lo_y, q_hi_y = q_lo_x[near], q_hi_x[near], q_lo_y[near], q_hi_y[near]
     # The stations are measured at the first crossing found (most pairs of lines have
     # none): the same sums whenever they are made.
     sp: list[float] = []
@@ -193,7 +266,7 @@ def polyline_crossings(
         ax0, ax1 = min(a0[0], a1[0]), max(a0[0], a1[0])
         ay0, ay1 = min(a0[1], a1[1]), max(a0[1], a1[1])
         meet = ~((q_hi_x < ax0) | (q_lo_x > ax1) | (q_hi_y < ay0) | (q_lo_y > ay1))
-        for j in np.flatnonzero(meet).tolist():
+        for j in near[np.flatnonzero(meet)].tolist():
             b0, b1 = q[j], q[j + 1]
             sx, sy = b1[0] - b0[0], b1[1] - b0[1]
             den = rx * sy - ry * sx
@@ -278,6 +351,8 @@ def find_crossings(
             index.setdefault(c, []).append(k)
     out: list[Crossing] = []
     seen: set[tuple[int, int]] = set()
+    # Each line's boxes are made once, at its first use (``_crossings_of``).
+    edge_info = _Infos([e.points for e in all_edges])
     for k, e in enumerate(pair_edges):
         cand: set[int] = set()
         for c in _cells(e.points, GRID_M):
@@ -293,13 +368,14 @@ def find_crossings(
             if (k, m) in seen:
                 continue
             seen.add((k, m))
-            for x, y, sa, sb, ang in polyline_crossings(e.points, o.points):
+            for x, y, sa, sb, ang in _crossings_of(e.points, o.points, edge_info[k], edge_info[m]):
                 out.append(Crossing(e.id, o.id, True, x, y, sa, sb, ang))
     line_index: dict[tuple[int, int], list[int]] = {}
     for k, line in enumerate(lines):
         for c in _cells(line.points, GRID_M):
             line_index.setdefault(c, []).append(k)
-    for e in all_edges:
+    line_info = _Infos([line.points for line in lines])
+    for k, e in enumerate(all_edges):
         if keep is not None and e.id not in keep:
             continue
         cand = set()
@@ -307,7 +383,9 @@ def find_crossings(
             cand.update(line_index.get(c, ()))
         for m in sorted(cand):
             line = lines[m]
-            for x, y, sa, sb, ang in polyline_crossings(e.points, line.points):
+            for x, y, sa, sb, ang in _crossings_of(
+                e.points, line.points, edge_info[k], line_info[m]
+            ):
                 out.append(Crossing(e.id, line.id, False, x, y, sa, sb, ang))
     out.sort(key=lambda c: (c.a, c.b, c.s_a))
     return tuple(out)

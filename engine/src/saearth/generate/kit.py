@@ -811,6 +811,23 @@ def _fence_class(line: KitLine, style: KitStyle, land: Sequence[F64]) -> tuple[s
 
 
 def _resample(points: F64, step: float) -> F64:
+    """The first point, then each segment's ``n`` points ``a + d * (i / n)``; a segment's
+    points are made at once (``i / n`` as float64 is the same correctly rounded quotient
+    as Python's)."""
+    if not isinstance(points, np.ndarray) or points.dtype != np.float64 or points.ndim != 2:
+        return _resample_loop(points, step)
+    seg = np.diff(points, axis=0)
+    lens = np.hypot(seg[:, 0], seg[:, 1])
+    out = [np.asarray(points[0], dtype=np.float64)[None, :]]
+    for a, d, length in zip(points[:-1], seg, lens, strict=True):
+        n = max(1, math.ceil(length / step))
+        f = np.arange(1, n + 1, dtype=np.float64) / n
+        out.append(a + d * f[:, None])
+    return np.concatenate(out).astype(np.float64, copy=False)
+
+
+def _resample_loop(points: F64, step: float) -> F64:
+    """``_resample`` point by point (the reference)."""
     seg = np.diff(points, axis=0)
     lens = np.hypot(seg[:, 0], seg[:, 1])
     out = [points[0]]
@@ -973,8 +990,8 @@ def _lot_fences(
     look = style.text("lots", "look", "wood")
     planned = DiscLayer("lots")
     for r in mapped:
-        for q in _resample(np.asarray(r.points, dtype=np.float64), 1.0):
-            planned.add(float(q[0]), float(q[1]), 0.0)
+        for qx, qy in _resample(np.asarray(r.points, dtype=np.float64), 1.0)[:, :2].tolist():
+            planned.add(qx, qy, 0.0)
     out: list[FenceRun] = []
     for b in buildings:
         if rule_class(b) not in classes or _h("lots", b.id) >= share:
@@ -1010,8 +1027,8 @@ def _lot_fences(
             for run in _cut(pts, free):
                 out.append(FenceRun(f"kit/lots/{b.id}/{n}", b.id, "panel", look, run, height, 0.0))
                 n += 1
-                for q in _resample(run, 1.0):
-                    planned.add(float(q[0]), float(q[1]), 0.0)
+                for qx, qy in _resample(run, 1.0)[:, :2].tolist():
+                    planned.add(qx, qy, 0.0)
     return out
 
 
@@ -1039,8 +1056,8 @@ def _field_runs(
         pts = np.asarray(line, dtype=np.float64)
         if len(pts) < 2:
             continue
-        for q in _resample(pts, 1.0):
-            planned.add(float(q[0]), float(q[1]), 0.0)
+        for qx, qy in _resample(pts, 1.0)[:, :2].tolist():
+            planned.add(qx, qy, 0.0)
     hedge_h = style.num("fences", "hedge_height", 1.6)
     hedge_t = style.num("fences", "hedge_thick", 0.9)
     bounds = edges.bounds or {}
@@ -1067,8 +1084,8 @@ def _field_runs(
             out.append(
                 FenceRun(f"kit/fields/{side.id}/{n}", side.id, kind, look, run, height, thick)
             )
-            for q in _resample(run, 1.0):
-                planned.add(float(q[0]), float(q[1]), 0.0)
+            for qx, qy in _resample(run, 1.0)[:, :2].tolist():
+                planned.add(qx, qy, 0.0)
     return out
 
 
@@ -1603,6 +1620,80 @@ def _fenced(line: KitLine, features: KitFeatures, style: KitStyle) -> bool:
     """A mapped fence or wall runs within ``substation fence_clear`` metres of the
     substation's outline (it is fenced already)."""
     clear = style.num("substation", "fence_clear", 3.0)
+    ring = np.asarray(line.points, dtype=np.float64)
+    barriers = _barrier_points(features)
+    if (
+        barriers is None
+        or ring.ndim != 2
+        or ring.shape[0] < 2
+        or ring.shape[1] != 2
+        or not bool(np.isfinite(ring).all())
+        or not math.isfinite(clear)
+    ):
+        return _fenced_loop(line, features, clear)
+    pts, owner, ids = barriers
+    # Only the points within ``clear`` (plus a rounding margin) of the outline's box can
+    # be within ``clear`` of the outline; they are measured as below, point by point.
+    m = abs(clear) + 1e-6 * (1.0 + float(np.abs(ring).max()) + abs(clear))
+    x0, y0 = ring.min(axis=0) - m
+    x1, y1 = ring.max(axis=0) + m
+    mine = np.array([i for i, v in enumerate(ids) if v == line.id], dtype=np.int64)
+    sel = (pts[:, 0] >= x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= y0) & (pts[:, 1] <= y1)
+    if mine.size:
+        sel &= ~np.isin(owner, mine)
+    a, b = ring[:-1], ring[1:]
+    d = b - a
+    ll = np.maximum((d**2).sum(axis=1), 1e-12)
+    for i in np.flatnonzero(sel).tolist():
+        q = pts[i]
+        t = np.clip(((q - a) * d).sum(axis=1) / ll, 0.0, 1.0)
+        dist = np.hypot(*(a + d * t[:, None] - q).T)
+        if float(dist.min()) <= clear:
+            return True
+    return False
+
+
+_BARRIERS: dict[int, tuple[KitFeatures, tuple[F64, NDArray[np.int64], list[str]] | None]] = {}
+"""Per feature set (by identity): ``_barrier_points``."""
+
+
+def _barrier_points(features: KitFeatures) -> tuple[F64, NDArray[np.int64], list[str]] | None:
+    """Every point of the mapped fences and walls as one (n, 2) array, the index of its
+    line in ``ids`` per point and the lines' ids; None when a line's points are not an
+    (n, 2) array (``_fenced`` then measures line by line)."""
+    got = _BARRIERS.get(id(features))
+    if got is not None and got[0] is features:
+        return got[1]
+    parts: list[F64] = []
+    owner: list[NDArray[np.int64]] = []
+    ids: list[str] = []
+    result: tuple[F64, NDArray[np.int64], list[str]] | None = None
+    ok = True
+    for other in features.lines:
+        if other.kind not in ("fence", "wall"):
+            continue
+        p = np.asarray(other.points, dtype=np.float64)
+        if p.size == 0:
+            continue
+        if p.ndim != 2 or p.shape[1] != 2:
+            ok = False
+            break
+        parts.append(p)
+        owner.append(np.full(p.shape[0], len(ids), dtype=np.int64))
+        ids.append(other.id)
+    if ok:
+        result = (
+            np.concatenate(parts) if parts else np.zeros((0, 2), dtype=np.float64),
+            np.concatenate(owner) if owner else np.zeros(0, dtype=np.int64),
+            ids,
+        )
+    _BARRIERS.clear()  # one feature set at a time: the build's
+    _BARRIERS[id(features)] = (features, result)
+    return result
+
+
+def _fenced_loop(line: KitLine, features: KitFeatures, clear: float) -> bool:
+    """``_fenced`` line by line, point by point (the reference)."""
     ring = np.asarray(line.points, dtype=np.float64)
     a, b = ring[:-1], ring[1:]
     for other in features.lines:

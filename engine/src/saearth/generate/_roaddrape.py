@@ -235,10 +235,13 @@ def _ramp_by_cells(x: F64, y: F64, abutments: F64, ks: list[int], ramp_m: float,
                 d = np.maximum(np.hypot(x[near_all] - ax, y[near_all] - ay) - radius, 0.0)
                 best[near_all] = np.minimum(best[near_all], d)
             continue
-        c_lo = max(math.floor((ax - reach) / _RAMP_CELL_M), x0)
-        c_hi = min(math.floor((ax + reach) / _RAMP_CELL_M), x1)
-        r_lo = max(math.floor((ay - reach) / _RAMP_CELL_M), y0)
-        r_hi = min(math.floor((ay + reach) / _RAMP_CELL_M), y1)
+        # The cells of the reach grown by a metre: a point the test passes lies in one
+        # of them whatever the rounding of the bounds.
+        grown = reach + 1.0
+        c_lo = max(math.floor((ax - grown) / _RAMP_CELL_M), x0)
+        c_hi = min(math.floor((ax + grown) / _RAMP_CELL_M), x1)
+        r_lo = max(math.floor((ay - grown) / _RAMP_CELL_M), y0)
+        r_hi = min(math.floor((ay + grown) / _RAMP_CELL_M), y1)
         if c_lo > c_hi or r_lo > r_hi:
             continue
         rows = np.arange(r_lo - y0, r_hi - y0 + 1, dtype=np.int64) * width

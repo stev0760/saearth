@@ -173,9 +173,9 @@ def old_ring_centroid(ring: Any) -> tuple[float, float]:
 
 def _profile(rng: np.random.Generator) -> EdgeProfile:
     n = int(rng.integers(2, 40))
-    steps = rng.uniform(0.0, 2.0, n - 1)
-    steps[rng.random(n - 1) < 0.1] = 0.0  # repeated samples
     xy = np.cumsum(np.vstack([rng.uniform(-500, 500, (1, 2)), rng.normal(0, 1.5, (n - 1, 2))]), 0)
+    repeat = np.flatnonzero(rng.random(n - 1) < 0.15) + 1
+    xy[repeat] = xy[repeat - 1]  # repeated samples: zero-length steps (the [1, 0] tangent)
     s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
     if rng.random() < 0.3:
         xy = np.round(xy * 4) / 4

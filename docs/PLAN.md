@@ -496,6 +496,16 @@ the first third) to 785 s alone; the agent's own before figures were 1,048 and 1
 Left, measured and unchanged: the buildings stage (roof decisions), land cover and land
 use in props, map data parsed more than once, and the walk layout in streetscape.
 
+Generator 38 (b22859f; the owner on the pictures of spike 110: "merge and bump"): creeks
+as ground beds and smooth-shored channels. Every test map was rebuilt in full from a
+frozen copy, two builds side by side: 126 to 277 s for the nine smaller maps, 397 s and
+839 s for the two dense ones, 967 s for the largest (785 s at generator 37 when run
+alone; the share of the finer channel ground in that is not measured). One map stopped
+at Buildings on an index error left by round six, which no gate map could reach; fixed
+in 550536e with a test, and that map then built. In work on a branch, to merge only on
+the owner's word: channels and beds in the far view, smooth beds and creek mouths, banks
+that take the look of the ground beside them.
+
 Later on 2026-12-14: the country fetch is on `main` (8df404a; a real build of a map
 without its country downloaded it and gave the reference hash). Creeks, the owner:
 "D and A" of spike 108: a stream under a set width is ground with a wet bed and no game

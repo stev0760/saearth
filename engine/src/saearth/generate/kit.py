@@ -911,6 +911,13 @@ def _pieces(
 
 def _runs(line: KitLine, kind: str, look: str, style: KitStyle, space: KitSpace) -> list[FenceRun]:
     """The line cut into free stretches (samples every 1 m), each at least 2 m long."""
+    height, thick, pts = _run_shape(line, kind, style)
+    free = _free_samples(space, pts, max(thick, 0.1))
+    return _run_pieces(line, kind, look, height, thick, pts, free)
+
+
+def _run_shape(line: KitLine, kind: str, style: KitStyle) -> tuple[float, float, F64]:
+    """(height, thickness, 1 m samples) of a mapped barrier line built as runs."""
     tags = dict(line.tags)
     try:
         height = float(tags.get("height", "").removesuffix("m").strip())
@@ -927,7 +934,19 @@ def _runs(line: KitLine, kind: str, look: str, style: KitStyle, space: KitSpace)
     else:
         thick = style.num("fences", "wall_thick", 0.3)
     pts = _resample(np.asarray(line.points, dtype=np.float64), 1.0)
-    free = _free_samples(space, pts, max(thick, 0.1))
+    return height, thick, pts
+
+
+def _run_pieces(
+    line: KitLine,
+    kind: str,
+    look: str,
+    height: float,
+    thick: float,
+    pts: F64,
+    free: NDArray[np.bool_],
+) -> list[FenceRun]:
+    """``_runs`` from the samples and their free flags."""
     out = []
     n = 0
     start = None
@@ -945,6 +964,20 @@ def _runs(line: KitLine, kind: str, look: str, style: KitStyle, space: KitSpace)
                 n += 1
             start = None
     return out
+
+
+def _free_samples_many(
+    space: KitSpace, parts: Sequence[F64], thick: float
+) -> list[NDArray[np.bool_]]:
+    """``_free_samples`` of each sample array, asked once for all of them: every
+    keep-out answers each point on its own (its cell, its rings, its water cell), so
+    the flags are those of one call per array."""
+    if not parts:
+        return []
+    allp = np.concatenate(parts)
+    free = _free_samples(space, allp, thick)
+    ends = np.cumsum([len(q) for q in parts])
+    return [free[e - len(q) : e] for q, e in zip(parts, ends.tolist(), strict=True)]
 
 
 def _cut(pts: F64, free: NDArray[np.bool_], min_len: int = 3) -> list[F64]:
@@ -992,7 +1025,10 @@ def _lot_fences(
     for r in mapped:
         for qx, qy in _resample(np.asarray(r.points, dtype=np.float64), 1.0)[:, :2].tolist():
             planned.add(qx, qy, 0.0)
-    out: list[FenceRun] = []
+    # Every lot's three lines first, and their samples' keep-out flags asked once for
+    # all (each point is answered on its own); the planned fences, which grow lot by
+    # lot, are then tested lot by lot in order as before.
+    lots: list[tuple[str, list[F64]]] = []
     for b in buildings:
         if rule_class(b) not in classes or _h("lots", b.id) >= share:
             continue
@@ -1018,14 +1054,25 @@ def _lot_fences(
             np.array([corners["fl"], corners["bl"]]),
             np.array([corners["fr"], corners["br"]]),
         ]
+        lots.append((b.id, [_resample(line, 1.0) for line in lines]))
+    parts = [pts for _bid, samples in lots for pts in samples]
+    frees = _free_samples_many(space, parts, 0.1)
+    if parts:
+        allp = np.concatenate(parts)
+        walls = space.buildings.blocked(allp[:, 0], allp[:, 1], 0.5)
+        ends = np.cumsum([len(q) for q in parts]).tolist()
+        for k, (q, e) in enumerate(zip(parts, ends, strict=True)):
+            frees[k] &= ~walls[e - len(q) : e]
+    out: list[FenceRun] = []
+    k = 0
+    for bid, samples in lots:
         n = 0
-        for line in lines:
-            pts = _resample(line, 1.0)
-            free = _free_samples(space, pts, 0.1)
-            free &= ~space.buildings.blocked(pts[:, 0], pts[:, 1], 0.5)
+        for pts in samples:
+            free = frees[k]
+            k += 1
             free &= ~planned.hits(pts[:, 0], pts[:, 1], clear)
             for run in _cut(pts, free):
-                out.append(FenceRun(f"kit/lots/{b.id}/{n}", b.id, "panel", look, run, height, 0.0))
+                out.append(FenceRun(f"kit/lots/{bid}/{n}", bid, "panel", look, run, height, 0.0))
                 n += 1
                 for qx, qy in _resample(run, 1.0)[:, :2].tolist():
                     planned.add(qx, qy, 0.0)
@@ -1339,12 +1386,29 @@ def decide_kit(
     if "fences" in rules and features is not None:
         chain = models.get("chainlink", ())
         step_max = style.num("fences", "step", 0.25)
+        # Each line's class first (no side effects), then the free flags of every line
+        # built as runs, asked once per thickness (``_free_samples_many``).
+        line_cls: list[tuple[str, str] | None] = []
         for line in features.lines:
             if line.id in deleted:
+                line_cls.append(None)
                 continue
             cls = _fence_class(line, style, land_rings)
             if line.kind == "substation" and "power" in rules:
                 cls = ("chainlink", "") if not _fenced(line, features, style) else None
+            line_cls.append(cls)
+        shapes: dict[int, tuple[float, float, F64]] = {}
+        by_thick: dict[float, list[int]] = {}
+        for i, (line, cls) in enumerate(zip(features.lines, line_cls, strict=True)):
+            if cls is not None and cls[0] != "chainlink":
+                shapes[i] = _run_shape(line, cls[0], style)
+                by_thick.setdefault(max(shapes[i][1], 0.1), []).append(i)
+        run_free: dict[int, NDArray[np.bool_]] = {}
+        for t_key, idx in by_thick.items():
+            frees = _free_samples_many(space, [shapes[i][2] for i in idx], t_key)
+            run_free.update(zip(idx, frees, strict=True))
+        for i, line in enumerate(features.lines):
+            cls = line_cls[i]
             if cls is None:
                 continue
             kind, look = cls
@@ -1386,7 +1450,12 @@ def decide_kit(
                         )
                     )
             else:
-                runs += [r for r in _runs(line, kind, look, style, space) if r.id not in deleted]
+                height, thick, pts = shapes[i]
+                runs += [
+                    r
+                    for r in _run_pieces(line, kind, look, height, thick, pts, run_free[i])
+                    if r.id not in deleted
+                ]
     if "lots" in rules:
         runs += [
             r

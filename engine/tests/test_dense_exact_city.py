@@ -14,6 +14,7 @@ import pytest
 
 from saearth.generate import crossings, kit, parking
 from saearth.generate import roadsigns as grs
+from saearth.generate.buildings import rule_class
 from saearth.generate.crossings import UnderLine
 from saearth.generate.kit_space import DiscLayer, KitSpace
 from saearth.generate.roadsign_rules import parse_roadsign_rules
@@ -557,3 +558,214 @@ def test_line_layer_rows_match_line_by_line(seed: int) -> None:
     got = LineLayer("t", lines).segments
     want = LineLayer("t", []).index.__class__(old_line_rows(lines), reach=30.0).data
     assert got.shape == want.shape and got.tobytes() == want.tobytes()
+
+
+# --- kit: fence runs and back-lot fences asked in one go -------------------------------
+
+
+def old_runs(line: Any, kind: str, look: str, style: Any, space: Any) -> list[Any]:
+    tags = dict(line.tags)
+    try:
+        height = float(tags.get("height", "").removesuffix("m").strip())
+    except ValueError:
+        height = 0.0
+    key = {"panel": "fence_height", "hedge": "hedge_height"}.get(kind, "wall_height")
+    default = style.num("fences", key, 1.2)
+    if not (0.3 <= height <= 4.0):
+        height = default
+    if kind == "panel":
+        thick = 0.0
+    elif kind == "hedge":
+        thick = style.num("fences", "hedge_thick", 0.9)
+    else:
+        thick = style.num("fences", "wall_thick", 0.3)
+    pts = old_resample(np.asarray(line.points, dtype=np.float64), 1.0)
+    free = kit._free_samples(space, pts, max(thick, 0.1))
+    out = []
+    n = 0
+    start = None
+    for i in range(len(pts) + 1):
+        ok = i < len(pts) and bool(free[i])
+        if ok and start is None:
+            start = i
+        elif not ok and start is not None:
+            run = pts[start:i]
+            if len(run) >= 3:
+                keep = run[::2] if len(run) % 2 == 1 else np.vstack([run[::2], run[-1:]])
+                out.append(
+                    kit.FenceRun(
+                        f"kit/fences/{line.id}/r{n}", line.id, kind, look, keep, height, thick
+                    )
+                )
+                n += 1
+            start = None
+    return out
+
+
+def old_lot_fences(buildings: Any, fronts: Any, style: Any, space: Any, mapped: Any) -> list[Any]:
+    classes = style.words("lots", "classes")
+    share = style.num("lots", "share", 0.0)
+    if share <= 0 or not classes:
+        return []
+    rear = style.num("lots", "rear", 8.0)
+    side = style.num("lots", "side", 2.5)
+    clear = style.num("lots", "clear", 1.5)
+    height = style.num("lots", "height", style.num("fences", "fence_height", 1.2))
+    look = style.text("lots", "look", "wood")
+    planned = DiscLayer("lots")
+    for r in mapped:
+        for q in old_resample(np.asarray(r.points, dtype=np.float64), 1.0):
+            planned.add(float(q[0]), float(q[1]), 0.0)
+    out = []
+    for b in buildings:
+        if rule_class(b) not in classes or kit._h("lots", b.id) >= share:
+            continue
+        f = fronts.get(b.id)
+        if f is None:
+            continue
+        fd = np.asarray(f.direction, dtype=np.float64)
+        td = np.array([-fd[1], fd[0]])
+        ring = np.asarray(b.outer, dtype=np.float64)
+        c = np.asarray(b.centroid, dtype=np.float64)
+        a = (ring - c) @ fd
+        t = (ring - c) @ td
+        back, front = float(a.min()) - rear, float(a.max())
+        left, right = float(t.min()) - side, float(t.max()) + side
+        corners = {
+            "fl": c + fd * front + td * left,
+            "fr": c + fd * front + td * right,
+            "bl": c + fd * back + td * left,
+            "br": c + fd * back + td * right,
+        }
+        lines = [
+            np.array([corners["bl"], corners["br"]]),
+            np.array([corners["fl"], corners["bl"]]),
+            np.array([corners["fr"], corners["br"]]),
+        ]
+        n = 0
+        for line in lines:
+            pts = old_resample(line, 1.0)
+            free = kit._free_samples(space, pts, 0.1)
+            free &= ~space.buildings.blocked(pts[:, 0], pts[:, 1], 0.5)
+            free &= ~old_disc_hits(planned, pts[:, 0], pts[:, 1], clear)
+            for run in kit._cut(pts, free):
+                out.append(
+                    kit.FenceRun(f"kit/lots/{b.id}/{n}", b.id, "panel", look, run, height, 0.0)
+                )
+                n += 1
+                for q in old_resample(run, 1.0):
+                    planned.add(float(q[0]), float(q[1]), 0.0)
+    return out
+
+
+class _Style:
+    def __init__(self, **nums: float) -> None:
+        self.nums = nums
+
+    def num(self, _section: str, key: str, default: float) -> float:
+        return self.nums.get(key, default)
+
+    def words(self, _section: str, _key: str) -> frozenset[str]:
+        return frozenset({"house"})
+
+    def text(self, _section: str, _key: str, default: str = "") -> str:
+        return default
+
+
+def _town(seed: int) -> tuple[Any, list[Any], KitSpace]:
+    rng = np.random.default_rng(seed)
+    nodes, edges = [], []
+    for k in range(12):
+        pts = _wiggle(
+            rng, int(rng.integers(2, 12)), *(float(v) for v in rng.integers(-30, 30, 2) * 5.0)
+        )
+        nodes += [RoadNode(f"n{k}a", *pts[0]), RoadNode(f"n{k}b", *pts[-1])]
+        edges.append(_road(f"e{k:02d}", f"n{k}a", f"n{k}b", pts, "residential", False))
+    graph = RoadGraph(tuple(nodes), tuple(edges))
+    blds = []
+    for k in range(70):
+        cx, cy = (float(v) for v in rng.integers(-40, 40, 2) * 4.0)
+        w, h = (float(v) for v in rng.choice([6.0, 8.0, 12.0], 2))
+        ring = np.array([[cx, cy], [cx + w, cy], [cx + w, cy + h], [cx, cy + h]], dtype=np.float64)
+        blds.append(
+            SimpleNamespace(
+                id=f"b{k:02d}",
+                outer=ring,
+                rings=(ring,),
+                centroid=(cx + w / 2, cy + h / 2),
+                type_class="house",
+                inferred_class=None,
+                area_m2=w * h,
+            )
+        )
+    walks = [(np.array(_wiggle(rng, 6, 0.0, 0.0)), 1.0)]
+    space = KitSpace.build(
+        graph=graph,
+        buildings=blds,  # type: ignore[arg-type]
+        water=None,
+        extent=(-3000.0, 3000.0),
+        walk_lines=walks,
+    )
+    return rng, blds, space
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_lot_fences_match_the_old(seed: int) -> None:
+    rng, blds, space = _town(seed)
+    fronts = {}
+    for b in blds:
+        ang = float(rng.choice([0.0, 90.0, 33.0, 180.0]))
+        fronts[b.id] = SimpleNamespace(
+            direction=(math.cos(math.radians(ang)), math.sin(math.radians(ang)))
+        )
+    mapped = [
+        kit.FenceRun("m", "m", "panel", "wood", np.array(_wiggle(rng, 8, 0.0, 0.0)), 1.2, 0.0)
+    ]
+    style = _Style(share=0.7)
+    got = kit._lot_fences(blds, fronts, style, space, mapped)  # type: ignore[arg-type]
+    want = old_lot_fences(blds, fronts, style, space, mapped)
+    assert got and len(got) == len(want)
+    for a, b in zip(got, want, strict=True):
+        assert (a.id, a.feature, a.kind, a.look, a.height_m, a.thick_m) == (
+            b.id,
+            b.feature,
+            b.kind,
+            b.look,
+            b.height_m,
+            b.thick_m,
+        )
+        assert a.points.tobytes() == b.points.tobytes()
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_fence_runs_asked_at_once_match_line_by_line(seed: int) -> None:
+    rng, _blds, space = _town(seed)
+    lines = []
+    for k in range(40):
+        pts = np.array(
+            _wiggle(
+                rng, int(rng.integers(2, 9)), *(float(v) for v in rng.integers(-30, 30, 2) * 5.0)
+            )
+        )
+        tags = (("height", str(rng.choice(["2", "0.1", "x", "3m"]))),) if k % 3 else ()
+        lines.append(kit.KitLine(f"w{k}", ("fence", "wall", "hedge")[k % 3], pts, tags))
+    style = _Style()
+    kinds = [("panel", "wood"), ("wall", "wall"), ("hedge", "hedge")]
+    shapes = [kit._run_shape(ln, kinds[k % 3][0], style) for k, ln in enumerate(lines)]  # type: ignore[arg-type]
+    frees: dict[int, Any] = {}
+    for t in sorted({max(s[1], 0.1) for s in shapes}):
+        idx = [k for k, s in enumerate(shapes) if max(s[1], 0.1) == t]
+        frees.update(
+            zip(idx, kit._free_samples_many(space, [shapes[k][2] for k in idx], t), strict=True)
+        )
+    n_runs = 0
+    for k, ln in enumerate(lines):
+        kind, look = kinds[k % 3]
+        got = kit._run_pieces(ln, kind, look, *shapes[k], frees[k])
+        want = old_runs(ln, kind, look, style, space)
+        n_runs += len(got)
+        assert len(got) == len(want)
+        for a, b in zip(got, want, strict=True):
+            assert (a.id, a.height_m, a.thick_m) == (b.id, b.height_m, b.thick_m)
+            assert a.points.tobytes() == b.points.tobytes()
+    assert n_runs

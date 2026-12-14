@@ -240,3 +240,14 @@ def test_worker_count_comes_from_the_environment_or_the_cores() -> None:
     for bad in ("0", "-2", "many"):
         with pytest.raises(ValueError, match=env):
             _platform.build_workers({env: bad})
+
+
+def test_work_items_go_to_the_workers_in_consecutive_runs() -> None:
+    from saearth.build import workpool
+
+    items = list(range(103))
+    runs = workpool.batches(items, 4, least=5)
+    assert [x for run in runs for x in run] == items
+    assert len(runs) == 15 and all(len(run) == 7 for run in runs[:-1])
+    assert workpool.batches(items, 12, least=16)[0] == items[:16]
+    assert workpool.batches([], 4) == []

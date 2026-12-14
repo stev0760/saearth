@@ -5,6 +5,8 @@ No game data: every image here is made in the test."""
 from __future__ import annotations
 
 import dataclasses
+import functools
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -654,6 +656,71 @@ def test_reused_buildings_give_the_same_meshes_as_a_fresh_call(
         changed,
         gb.build_building_meshes(roofed, other, 12.5, (-3000.0, -3000.0), move_doors=moves, **kw),
     )
+
+
+def test_pieces_made_in_worker_processes_give_the_same_meshes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The build's pool (``saearth.build.buildingwork``) gives the meshes of one process
+    to the bit: textured houses and an attached row (party walls), a stock model's
+    skirt, a pier floor, the stand-in grid, and the second pass for high doors through
+    ``reuse`` (done in this process: few buildings)."""
+    from saearth.build import buildingwork, workpool
+
+    pooled_runs: list[int] = []
+    real_map = workpool.map_ordered
+
+    def counted(fn: Any, ctx: Any, items: Any, **kw: Any) -> Any:
+        pooled_runs.append(sum(len(run) for run in items))
+        return real_map(fn, ctx, items, **kw)
+
+    monkeypatch.setattr(workpool, "map_ordered", counted)
+    monkeypatch.setattr(buildingwork, "LEAST_IN_RUN", 1)  # several runs for two workers
+
+    houses = [
+        _house("h1", 0, 12, 12, 8),
+        _house("h2", 20, 12, 10, 9),
+        _house("h3", 40, 14, 9, 8, cls="detached"),
+        _house("h4", 0, 40, 14, 10),
+    ]
+    row = [
+        _house(f"r{k}", 60 + 8 * k, 12, 8, 10, cls="commercial", attached=True) for k in range(4)
+    ]
+    decided = gb.decide_heights([*houses, *row]).buildings
+    roofed = gb.decide_roofs(decided, rules=roof_rules(PRESET)).buildings
+    fronts = bc.road_fronts(roofed, _graph())
+    styles = choose_styles(roofed, PRESET, fronts, bc.attached_groups(roofed))
+    keys = needed_keys(
+        {b.id: b for b in roofed}, styles, {b.id: gb.ground_band_m(b) for b in roofed}
+    )
+    looks, _ = build_facade_looks(PRESET, TABLE, images(), keys)
+    axis = np.arange(481) * 12.5 - 3000.0
+    _, gy = np.meshgrid(axis, axis)
+    grid = (100.0 + 0.6 * gy).astype(np.float32)
+    h4 = next(b for b in roofed if b.id == "h4")
+    kw: dict[str, Any] = dict(
+        styles=styles,
+        looks=looks,
+        door_move_rise_m=6.0,
+        lod_stride=4,
+        replaced=frozenset({"h4"}),
+        skirts={"h4": (np.asarray(h4.outer, dtype=np.float64), 140.0)},
+        min_floors={"h3": 130.0},
+    )
+    pool = buildingwork.runner(tmp_path, workers=2)
+    fast = functools.partial(buildingwork.make_pieces, scratch=tmp_path, workers=2, least_in_pool=0)
+    args = (roofed, grid, 12.5, (-3000.0, -3000.0))
+    reuse = gb.BuildingMeshReuse()
+    pooled = gb.build_building_meshes(*args, reuse=reuse, piece_runner=fast, **kw)
+    assert _same(pooled, gb.build_building_meshes(*args, **kw))
+    assert pooled.extras and pooled.tiles and pooled.lod and pooled.collision
+    assert pooled_runs and sum(pooled_runs) == len(roofed)  # made in the workers
+    assert pooled.moved_doors and any(s.id == "h4" for s in pooled.standing)
+    moves = frozenset({"h2", "r1"})
+    again = gb.build_building_meshes(*args, move_doors=moves, reuse=reuse, piece_runner=pool, **kw)
+    assert _same(again, gb.build_building_meshes(*args, move_doors=moves, **kw))
+    assert len(pooled_runs) == 1  # two buildings again: in this process
+    assert not list(tmp_path.iterdir())  # the context file is gone
 
 
 def test_a_long_shopfront_is_a_row_of_shop_units() -> None:

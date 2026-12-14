@@ -34,7 +34,7 @@ from typing import Any
 import numpy as np
 from rwfury import Col
 
-from saearth.build import cached, colfit, poolguard, tilework
+from saearth.build import buildingwork, cached, colfit, poolguard, tilework
 from saearth.build import ids as gids
 from saearth.build import models as gmodels
 from saearth.build import stages as gstages
@@ -1364,8 +1364,16 @@ def _streets(  # type: ignore[no-untyped-def]
                 log.note(f"buildings on pier decks: {len(pier_floors)}")
         # The second pass for high doors redoes only the buildings it moves doors of.
         mesh_reuse: gbuildings.BuildingMeshReuse | None = gbuildings.BuildingMeshReuse()
+        # Each building's meshes on all cores, merged in building order (rule 8).
+        piece_runner = buildingwork.runner(out.parent)
         building_meshes = gbuildings.build_building_meshes(
-            roofed, real, SPACING, b_origin, reuse=mesh_reuse, **bm_kwargs
+            roofed,
+            real,
+            SPACING,
+            b_origin,
+            reuse=mesh_reuse,
+            piece_runner=piece_runner,
+            **bm_kwargs,
         )
         if (
             bm_kwargs["door_move_rise_m"]
@@ -1400,6 +1408,7 @@ def _streets(  # type: ignore[no-untyped-def]
                     b_origin,
                     move_doors=refused,
                     reuse=mesh_reuse,
+                    piece_runner=piece_runner,
                     **bm_kwargs,
                 )
             log.note(

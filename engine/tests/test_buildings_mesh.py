@@ -3,6 +3,9 @@ determinism, overlaps."""
 
 from __future__ import annotations
 
+import dataclasses
+import functools
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -368,6 +371,62 @@ def test_meshes_are_deterministic() -> None:
     assert first.stats() == second.stats()
     fields = first.tiles[next(iter(first.tiles))].trimesh_fields((1.0, 2.0, 3.0))
     assert set(fields) == {"positions", "triangles", "colors", "uvs"}
+
+
+def _bits(value: Any) -> Any:
+    """A value with every array as its dtype, shape and bytes (for exact comparison)."""
+    if isinstance(value, np.ndarray):
+        return ("array", value.dtype.str, value.shape, value.tobytes())
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return (
+            type(value).__name__,
+            *(_bits(getattr(value, f.name)) for f in dataclasses.fields(value)),
+        )
+    if isinstance(value, dict):
+        return ("dict", tuple((k, _bits(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        return (type(value).__name__, tuple(_bits(v) for v in value))
+    return value
+
+
+def test_pieces_made_in_worker_processes_give_the_same_meshes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The build's pool gives the plain (untextured) meshes of one process to the bit,
+    with a collision cut at the tile lines, a courtyard and the stand-in grid; with one
+    worker it makes them in this process."""
+    from saearth.build import buildingwork, workpool
+
+    h = slope_grid()
+    bs = decided(
+        make("osm:way/9", [(-300, -40), (300, -40), (300, 40), (-300, 40)], cls="industrial"),
+        make("osm:way/1", [(x - 15, y - 15) for x, y in ELL]),
+        make("osm:way/2", square(-30, -20, 12), cls="house", tag="house"),
+        make("osm:way/3", square(300, 300, 30), holes=(square(310, 310, 10),)),
+        *(make(f"osm:way/{k}", square(-900 + 40 * k, 600, 15)) for k in range(10, 30)),
+    )
+    monkeypatch.setattr(buildingwork, "LEAST_IN_RUN", 1)
+    serial = gb.build_building_meshes(bs, h, SPACING, ORIGIN, lod_stride=10)
+    assert serial.collision_split
+    calls: list[int] = []
+    real_map = workpool.map_ordered
+
+    def counted(fn: Any, ctx: Any, items: Any, **kw: Any) -> Any:
+        calls.append(len(items))
+        return real_map(fn, ctx, items, **kw)
+
+    monkeypatch.setattr(workpool, "map_ordered", counted)
+    for workers in (1, 3):
+        calls.clear()
+        runner = functools.partial(
+            buildingwork.make_pieces, scratch=tmp_path, workers=workers, least_in_pool=0
+        )
+        pooled = gb.build_building_meshes(
+            bs, h, SPACING, ORIGIN, lod_stride=10, piece_runner=runner
+        )
+        assert _bits(pooled) == _bits(serial)
+        assert bool(calls) == (workers > 1)
+    assert not list(tmp_path.iterdir())
 
 
 # --------------------------------------------------------------------------------------

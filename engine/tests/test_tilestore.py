@@ -253,3 +253,25 @@ def test_the_audit_variable_is_the_pipelines() -> None:
     from saearth.build import pipeline
 
     assert pipeline.AUDIT_ENV == tilestore.AUDIT_ENV
+
+
+def test_the_tiles_texturing_has_no_images_and_no_timed_note() -> None:
+    from saearth.build.glue.texturing import Texturing
+
+    tex = Texturing(
+        looks=None,  # type: ignore[arg-type]
+        cell_looks=np.zeros((1, 1)),
+        node_rgb=np.zeros((1, 1)),
+        shade=np.zeros((1, 1)),
+        cell_rgb=np.zeros((1, 1)),
+        ground_names={},
+        road_names={},
+        road_look_names=(),
+        textures=["image"],
+        note="textures: 3 ground looks; 2.4 s",
+    )
+    bare = tilework.without_textures(tex)
+    assert bare.textures == [] and bare.note == ""
+    assert statedigest.strict_digest(bare) == statedigest.strict_digest(
+        tilework.without_textures(dataclasses.replace(tex, note="textures: 3 ground looks; 0.9 s"))
+    )

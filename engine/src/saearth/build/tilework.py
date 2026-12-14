@@ -274,10 +274,12 @@ def crowns_by_tile(crowns: Any, count: int) -> list[Any]:
 
 
 def without_textures(tex: Any) -> Any:
-    """The ground texturing as the tiles use it: its texture images stay behind."""
+    """The ground texturing as the tiles use it: its texture images and its note stay
+    behind (the note ends with the seconds it took, which no tile reads and which would
+    change the tiles' keys in the store from one build to the next)."""
     if tex is None:
         return None
-    return dataclasses.replace(tex, textures=[])
+    return dataclasses.replace(tex, textures=[], note="")
 
 
 def features_near(buildings: Iterable[Any], x: float, y: float) -> list[str]:

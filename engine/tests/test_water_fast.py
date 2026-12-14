@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from typing import Any
 
 import numpy as np
 
@@ -60,7 +61,7 @@ def test_line_patch_matches_the_full_lattice_rule() -> None:
             assert np.array_equal(full, want)
 
 
-def test_cover_passes_share_the_masks_without_changing_the_cover(monkeypatch) -> None:
+def test_cover_passes_share_the_masks_without_changing_the_cover(monkeypatch: Any) -> None:
     """``_cover_group`` with and without the kept masks gives the same cover on a
     scene that takes fill passes."""
     from test_water_cover import run

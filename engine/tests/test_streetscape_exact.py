@@ -268,3 +268,33 @@ def test_bare_clip_and_interp_are_numpys() -> None:
     assert _interp(xs, xp, fp).tobytes() == np.interp(xs, xp, fp).tobytes()
     for x in xs[:40].tolist() + xs[-6:].tolist():
         assert float(_interp(x, xp, fp)) == float(np.interp(x, xp, fp))
+
+
+def _thin_as_it_was(run: Any, step: float = 5.0) -> Any:
+    if len(run) <= 2:
+        return run
+    keep = [0]
+    acc = 0.0
+    for k in range(1, len(run) - 1):
+        acc += float(np.hypot(*(run[k] - run[k - 1])))
+        d0 = run[k] - run[k - 1]
+        d1 = run[k + 1] - run[k]
+        cross = abs(d0[0] * d1[1] - d0[1] * d1[0]) / max(
+            float(np.hypot(*d0) * np.hypot(*d1)), 1e-12
+        )
+        if acc >= step or cross > 0.05:
+            keep.append(k)
+            acc = 0.0
+    keep.append(len(run) - 1)
+    return run[keep]
+
+
+def test_thin_keeps_the_points_it_kept() -> None:
+    from saearth.generate.streetscape import _thin
+
+    rng = np.random.default_rng(11)
+    for n in (2, 3, 10, 400):
+        run = np.cumsum(rng.normal(0.0, 0.6, (n, 2)), axis=0)
+        run[n // 2 : n // 2 + 2] = run[n // 2]  # a repeated point
+        for step in (5.0, 0.5):
+            assert _thin(run, step).tobytes() == _thin_as_it_was(run, step).tobytes()

@@ -1417,14 +1417,18 @@ def _thin(run: F64, step: float = 5.0) -> F64:
         return run
     keep = [0]
     acc = 0.0
+    # Each step's length and each corner's turn measured for all at once: the same
+    # element-wise arithmetic as one point at a time.
+    d = run[1:] - run[:-1]
+    hyp = np.hypot(d[:, 0], d[:, 1])
+    turn = np.abs(d[:-1, 0] * d[1:, 1] - d[:-1, 1] * d[1:, 0]) / np.maximum(
+        hyp[:-1] * hyp[1:], 1e-12
+    )
+    steps = hyp.tolist()
+    turns = turn.tolist()
     for k in range(1, len(run) - 1):
-        acc += float(np.hypot(*(run[k] - run[k - 1])))
-        d0 = run[k] - run[k - 1]
-        d1 = run[k + 1] - run[k]
-        cross = abs(d0[0] * d1[1] - d0[1] * d1[0]) / max(
-            float(np.hypot(*d0) * np.hypot(*d1)), 1e-12
-        )
-        if acc >= step or cross > 0.05:
+        acc += steps[k - 1]
+        if acc >= step or turns[k - 1] > 0.05:
             keep.append(k)
             acc = 0.0
     keep.append(len(run) - 1)

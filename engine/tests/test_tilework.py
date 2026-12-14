@@ -251,3 +251,47 @@ def test_work_items_go_to_the_workers_in_consecutive_runs() -> None:
     assert len(runs) == 15 and all(len(run) == 7 for run in runs[:-1])
     assert workpool.batches(items, 12, least=16)[0] == items[:16]
     assert workpool.batches([], 4) == []
+
+
+def _bed_tile() -> tuple[np.ndarray, tuple[float, float, float]]:
+    """A 250 m ground tile placed at game Z 40 whose middle dips 6 m (a river bed)."""
+    xs = np.linspace(-125.0, 125.0, 5)
+    gx, gy = np.meshgrid(xs, xs)
+    z = np.where((np.abs(gx) < 60.0), -6.0, 2.0)
+    return np.column_stack([gx.ravel(), gy.ravel(), z.ravel()]), (125.0, -375.0, 40.0)
+
+
+def test_a_model_under_drawn_water_reaches_under_game_zero() -> None:
+    from saearth.writers.col import build_col_model
+    from saearth.writers.mesh import TriMesh
+
+    pos, origin = _bed_tile()
+    # The river's water plane at game Z 37 (3 m under the tile origin) over the bed.
+    planes = ((60.0, -600.0, 190.0, 0.0, 37.0),)
+    extra = tilework.below_water_cover(pos, origin, planes)
+    assert len(extra) == 1
+    assert extra[0][2] + origin[2] == pytest.approx(-tilework.UNDER_ZERO_M)
+    mesh = TriMesh(positions=[tuple(p) for p in pos.tolist()], triangles=[(0, 1, 5), (1, 6, 5)])
+    col = build_col_model(mesh, model_name="sae_t252", cover=[*pos.tolist(), *extra])
+    assert col.bounds.min[2] + origin[2] < 0.0  # the game flags it underwater
+    assert col.bounds.max == build_col_model(mesh, model_name="sae_t252", cover=pos).bounds.max
+    # The same answer every time (rule 8).
+    assert tilework.below_water_cover(pos, origin, planes) == extra
+
+
+def test_a_model_clear_of_drawn_water_keeps_its_collision_entry() -> None:
+    from saearth.writers.col import build_col_model
+    from saearth.writers.mesh import TriMesh
+
+    pos, origin = _bed_tile()
+    elsewhere = ((1000.0, 1000.0, 1200.0, 1200.0, 37.0),)  # does not overlap the tile
+    below = ((60.0, -600.0, 190.0, 0.0, 30.0),)  # overlaps; the tile stays above it
+    for planes in ((), elsewhere, below):
+        assert tilework.below_water_cover(pos, origin, planes) == ()
+    # Already under game Z 0 (a coast at sea level): the game flags it as it is.
+    sea = ((-500.0, -500.0, 500.0, 500.0, 0.0),)
+    assert tilework.below_water_cover(pos, (0.0, 0.0, 3.0), sea) == ()
+    mesh = TriMesh(positions=[tuple(p) for p in pos.tolist()], triangles=[(0, 1, 5)])
+    plain = build_col_model(mesh, model_name="sae_t001", cover=pos)
+    again = build_col_model(mesh, model_name="sae_t001", cover=[*pos.tolist()])
+    assert again.bounds == plain.bounds

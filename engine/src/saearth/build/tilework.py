@@ -86,6 +86,56 @@ TILE_FIELDS: dict[str, tuple[str, ...]] = {
 own entries of these fields; the rest of each layer (its look names, its looks) is in
 the context as a shell with these fields empty."""
 
+UNDER_ZERO_M = 1.0
+"""How far under the game's Z 0 the collision box of a model that reaches under drawn
+water is extended (``below_water_cover``)."""
+
+
+def below_water_cover(
+    positions: Any,
+    origin: tuple[float, float, float],
+    planes: Sequence[tuple[float, float, float, float, float]],
+) -> tuple[tuple[float, float, float], ...]:
+    """One more point for a model's collision bounds when it reaches under drawn water,
+    else none.
+
+    The game draws a model in its distance fade (the last stretch before its draw
+    distance, where it is drawn half see-through) after the water, unless it flagged
+    the model as underwater when it loaded the placement: its collision box reaching
+    under world Z 0 (gta-reversed, read as documentation: ``CFileLoader``'s object
+    instance load sets ``m_bUnderwater``; ``RenderScene`` draws the underwater fading
+    list, then the water, then the other fading entities). Stock coast models reach
+    under the sea at Z 0 and are flagged; a map's inland water stands well above Z 0,
+    so its ground tiles were never flagged, and a tile fading in drew its carved river
+    bed over the water: a dry river bed with streaks of water, seen at about 300 m in
+    game (docs/spikes/108).
+
+    ``positions``: the drawn vertices in the model's frame; ``origin``: its placement
+    (map x, y, game Z); ``planes``: the water rectangles as (min x, min y, max x, max y,
+    game Z). A model whose box overlaps a rectangle and whose lowest vertex is below its
+    level gets a point ``UNDER_ZERO_M`` under game Z 0 (in the model's frame, over the
+    middle of its box), so the game flags it and draws it before the water like a stock
+    coast model; a stand-in with this model as its only child inherits the flag. The
+    fading model still writes depth, so water behind its banks stays hidden. Any other
+    model gets nothing and keeps its collision entry byte for byte."""
+    if not planes:
+        return ()
+    pos = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+    if pos.size == 0:
+        return ()
+    lo, hi = pos.min(axis=0), pos.max(axis=0)
+    ox, oy, oz = (float(v) for v in origin)
+    x0, y0, z0 = lo[0] + ox, lo[1] + oy, lo[2] + oz
+    x1, y1 = hi[0] + ox, hi[1] + oy
+    under = -oz - UNDER_ZERO_M
+    if under >= lo[2]:
+        return ()  # already reaches under Z 0: the game flags it as it is
+    for px0, py0, px1, py1, level in planes:
+        if px0 < x1 and px1 > x0 and py0 < y1 and py1 > y0 and z0 < level:
+            return ((float((lo[0] + hi[0]) / 2), float((lo[1] + hi[1]) / 2), float(under)),)
+    return ()
+
+
 LARGEST_START: dict[str, tuple[Any, ...]] = {
     "model": (0, 0, -1),
     "collision": (0, 0, -1, 0),
@@ -127,6 +177,9 @@ class TileContext:
     lod_img: bool
     """The stand-ins have their picture (``lodtex.picture``)."""
     lod_tiles: frozenset[int]
+    water_planes: tuple[tuple[float, float, float, float, float], ...] = ()
+    """The drawn water rectangles as (min x, min y, max x, max y, game Z): models that
+    reach under one are flagged for the game (``below_water_cover``)."""
 
 
 @dataclass(frozen=True)
@@ -521,12 +574,17 @@ def _write_part(
         if bad is not None:
             raise CollisionReach(pname, bad, tuple(part.origin))
     # The collision box covers everything the model draws (big buildings reach past
-    # the tile; docs/spikes/22-junction-mouths.md).
+    # the tile; docs/spikes/22-junction-mouths.md), and reaches under game Z 0 when
+    # the model reaches under drawn water (docs/spikes/108).
+    cover = forest.bounds_corners(part.mesh)
+    under = below_water_cover(part.mesh.positions, part.origin, ctx.water_planes)
+    if under:
+        cover = [*cover, *under]
     col_model = build_col_model(
         cmesh,
         model_name=pname,
         materials=[int(v) for v in part.collision.materials] if cmesh is not None else None,
-        cover=forest.bounds_corners(part.mesh),
+        cover=cover,
         boxes=part.collision.boxes,
     )
     result.col_models.append(col_model)

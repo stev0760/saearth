@@ -27,11 +27,12 @@ rectangles may lie wide under the banks, as the stock map's do, and the banks hi
 
 ``channel_ground`` turns the cut into drawn ground for the tiles: every terrain cell
 where the cut changes the ground is drawn as a finer mesh (``SUB`` by ``SUB`` squares
-per cell, the grid's own diagonal), and every cell next to one as its two plain
-triangles. Under them the grid's nodes inside that area are lowered below the finer
-ground, so the plain grid, which stays in the model and its collision, never shows
-through; the area's outer edge is plain grid, so the finer ground meets the terrain
-without a gap. Deterministic: array work in fixed order.
+per cell, the grid's own diagonal), and every cell next to one as its plain ground on
+the same finer squares (shared edges then have the same vertices). Under them the
+grid's nodes inside that area are lowered below the finer ground, so the plain grid,
+which stays in the model and its collision, never shows through; the area's outer
+edge is plain grid, so the finer ground meets the terrain without a gap.
+Deterministic: array work in fixed order.
 """
 
 from __future__ import annotations
@@ -682,16 +683,14 @@ def channel_ground(
                 np.where(np.abs(mid_v - mid_g) > 0.05, FACE_BANK, FACE_GROUND),
             ).astype(np.int8)
         else:
-            p = np.array(
-                [
-                    (x0, y0, real[r, c] - datum),
-                    (x0 + spacing, y0, real[r, c + 1] - datum),
-                    (x0, y0 + spacing, real[r + 1, c] - datum),
-                    (x0 + spacing, y0 + spacing, real[r + 1, c + 1] - datum),
-                ]
-            )
-            tri = np.array([(0, 1, 3), (0, 3, 2)], dtype=np.int64)
-            kinds = np.zeros(2, dtype=np.int8)
+            # A neighbour of a changed cell: its own plain ground, on the same finer
+            # squares, so the edge it shares with a changed cell has the same vertices
+            # (no hairline crack down to the lowered grid and the water under it).
+            qx, qy = _sub_points(np.array([r]), np.array([c]), spacing, origin)
+            qz = sample_triangles(real, spec, qx.ravel(), qy.ravel())
+            p = np.column_stack([qx.ravel(), qy.ravel(), qz - datum])
+            tri = sub_tris
+            kinds = np.zeros(len(tri), dtype=np.int8)
         tile = coords.tile_index(x0 + spacing / 2, y0 + spacing / 2)
         per_tile.setdefault(tile, []).append((p, tri, kinds, np.full(len(tri), cell, np.int64)))
         total += len(tri)

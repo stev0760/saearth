@@ -129,6 +129,18 @@ def _ground(real):  # type: ignore[no-untyped-def]
     return ground
 
 
+def _grow_cells(cells):  # type: ignore[no-untyped-def]
+    """The cells and every cell beside them (8 neighbours)."""
+    out = np.asarray(cells, dtype=bool).copy()
+    src = out.copy()
+    out[1:, :] |= src[:-1, :]
+    out[:-1, :] |= src[1:, :]
+    grown = out.copy()
+    out[:, 1:] |= grown[:, :-1]
+    out[:, :-1] |= grown[:, 1:]
+    return out
+
+
 def build(  # type: ignore[no-untyped-def]
     frame,
     extent,
@@ -194,7 +206,8 @@ def build(  # type: ignore[no-untyped-def]
         objects=objects,
         sidewalk_lines=tuple(getattr(scape, "sidewalk_lines", ())) if scape is not None else (),
         # Creek and channel beds and banks (docs/spikes/110), as trees keep off them.
-        extra=(gspace.CellLayer("bed", keep_cells, ORIGIN, SPACING),)
+        # The look of a bed blends over one cell beside it: kept clear too.
+        extra=(gspace.CellLayer("bed", _grow_cells(keep_cells), ORIGIN, SPACING),)
         if keep_cells is not None
         else (),
     )

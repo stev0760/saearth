@@ -501,45 +501,6 @@ def test_the_far_picture_keeps_the_streams() -> None:
     assert (cells == 1).any() and (cells == 2).any()
 
 
-def test_low_ground_beside_a_channel_under_its_water_is_lifted_only_if_later_lowered() -> None:
-    # Ground beside the outline under a channel's water is held at its lip only where a
-    # stage after the cover lowered it; ground the cover already saw low stays as it
-    # is, under the water the cover drew there (no dry flat at the lip).
-    _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
-    cover = cover_water(carve)
-    cut = cover.channel_cut
-    assert cut is not None
-    h = np.asarray(cover.grade.heights, dtype=np.float64)
-    # A spot 8 to 12 m outside the outline, in a reach's zone, away from the weirs.
-    gx, gy = np.meshgrid(np.arange(-200.0, 200.0, 2.0), np.arange(-200.0, 200.0, 2.0))
-    _, lv, sd, _, _ = surface_at(carve, gx.ravel(), gy.ravel())
-    pick = np.isfinite(lv) & (sd > 8.0) & (sd < 12.0)
-    pick &= ~on_sill(carve, gx.ravel(), gy.ravel(), reach=20.0)
-    i = int(np.flatnonzero(pick)[0])
-    px, py, level = float(gx.ravel()[i]), float(gy.ravel()[i]), float(lv[i])
-    plane = (px - 15.0, py - 15.0, px + 15.0, py + 15.0, level)
-    planes = (*((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in cover.rects), plane)
-    low = h.copy()
-    gx2, gy2 = np.meshgrid(AXIS, AXIS)
-    near = (np.abs(gx2 - px) < 20.0) & (np.abs(gy2 - py) < 20.0)
-    low[near] = np.minimum(low[near], level - 3.0)
-
-    def drawn(cover_heights: NDArray[np.float64]) -> F64:
-        ground = channelbank.channel_ground(
-            low, SPACING, ORIGIN, cut, 0.0, planes=planes, cover_heights=cover_heights
-        )
-        pts = np.concatenate([t.positions for t in ground.tiles.values()])
-        inside = (np.abs(pts[:, 0] - px) < 6.0) & (np.abs(pts[:, 1] - py) < 6.0)
-        assert inside.sum() > 10
-        return pts[inside, 2]
-
-    # Lowered after the cover: held over the water.
-    assert (drawn(h) >= level + 0.1).all()
-    # Low when the cover was planned: left low, under the water drawn there (but for
-    # the odd vertex of a cell beside a raised one).
-    assert (drawn(low) < level - 2.0).mean() > 0.8
-
-
 def test_the_collision_is_the_finer_ground_on_coarser_squares() -> None:
     # The collision has a fraction of the drawn ground's triangles, its vertices are
     # vertices of the drawn ground, and it lies close to it everywhere.
@@ -641,3 +602,34 @@ def test_a_flat_changed_cell_collides_as_two_triangles() -> None:
     groove = plane.copy()
     groove[2:5, 2:5] -= 0.5  # a groove across the middle
     assert not channelbank._flat_cell(groove.ravel())
+
+
+def test_the_distance_to_a_streams_outline() -> None:
+    # Negative inside a channel, small just outside it, unknown (inf) far away: what
+    # keeps props off a stream's banks.
+    _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
+    cut = carve.channel_cut
+    assert cut is not None
+    # The stream runs from (-380, -300) to (380, 300); its normal is (-0.62, 0.79).
+    nx, ny = -0.6195, 0.7849
+    off = np.array([0.0, 12.0, 200.0])
+    d = cut.distance(nx * off, ny * off)
+    assert d[0] < -5.0
+    assert 0.0 < d[1] < 5.0
+    assert np.isinf(d[2])
+
+
+def test_an_outline_cleaned_away_entirely_is_far_from_everything() -> None:
+    # A body whose every edge the shape rules dropped has no shore: no point is near
+    # it (seen at Cork: a dry bed whose outline had no edge left).
+    import dataclasses
+
+    _graded, carve = scene(stream_raw(DIAGONAL, [8.0]), slope())
+    cut = carve.channel_cut
+    assert cut is not None
+    empty = channelbank.Outline(np.zeros((0, 4)), np.zeros(0, dtype=np.int8), 0.0)
+    cut = dataclasses.replace(cut, outlines=tuple(empty for _ in cut.outlines))
+    x = np.array([0.0, 5.0])
+    assert np.isinf(cut.signed_distance(0, x, x)).all()
+    v, _, _, _ = cut.surface(x, x, np.full(2, 100.0))
+    assert np.array_equal(v, np.full(2, 100.0))

@@ -1829,13 +1829,19 @@ def _placements(  # type: ignore[no-untyped-def]
         )
         # No prop stands on ground a stream's bed or banks reshape (docs/spikes/110): the
         # cells the channels' and creeks' finer ground changes, as trees and kit keep
-        # off them.
+        # off them, nor within ``PROP_CLEAR_M`` of a stream's outline.
         if prop_plan is not None and water is not None and water.bed_cells is not None:
             cells = water.bed_cells
+            px = np.array([p.x for p in prop_plan.placements], dtype=np.float64)
+            py = np.array([p.y for p in prop_plan.placements], dtype=np.float64)
+            near = np.zeros(px.shape, dtype=bool)
+            if water.channel_cut is not None and px.size:
+                near = water.channel_cut.distance(px, py) < gchannel.PROP_CLEAR_M
             kept = tuple(
                 p
-                for p in prop_plan.placements
-                if not cells[
+                for i, p in enumerate(prop_plan.placements)
+                if not near[i]
+                and not cells[
                     min(max(int((p.y + coords.CORE_HALF_M) // SPACING), 0), cells.shape[0] - 1),
                     min(max(int((p.x + coords.CORE_HALF_M) // SPACING), 0), cells.shape[1] - 1),
                 ]
@@ -2301,7 +2307,6 @@ def _placements(  # type: ignore[no-untyped-def]
             water.channel_cut,
             datum,
             planes=tuple((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in water.rects),
-            cover_heights=water.grade.heights,
         )
         draw_heights = channel_ground.draw_heights
         log.note(channel_ground.note())

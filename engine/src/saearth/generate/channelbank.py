@@ -256,10 +256,28 @@ class ChannelCut:
         r, c, ok = self._cells(x, y)
         return np.where(ok, self.owner[r, c], -1).astype(np.int64)
 
+    def distance(self, x: F64, y: F64) -> F64:
+        """Per point: signed distance to the outline of the channel or dry bed it lies
+        by (negative inside); +inf where none is near."""
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        own = self.owners(x, y)
+        out = np.full(x.shape, np.inf)
+        bodies = np.where(own >= 0, self.region_body[np.maximum(own, 0)], -1)
+        for b in sorted(set(bodies.tolist())):
+            if b < 0:
+                continue
+            m = bodies == b
+            out[m] = self.signed_distance(b, x[m], y[m])
+        return out
+
     def signed_distance(self, body: int, x: F64, y: F64) -> F64:
         """Signed distance of points to a body's outline (negative inside); +inf where
         no edge lies within ``ZONE_M`` plus a bucket."""
         o = self.outlines[body]
+        if o.segs.shape[0] == 0:
+            # Every edge cleaned away (no shore left): no outline near any point.
+            return np.full(np.shape(x), np.inf)
         d, idx, side = _nearest(o.segs, x, y, ZONE_M + 2.0)
         if o.offset > 0.0:
             return np.where(idx >= 0, d - o.offset, np.inf)
@@ -733,6 +751,9 @@ def _sub_triangles(sub: int = SUB) -> NDArray[np.int64]:
     return np.asarray(tris, dtype=np.int64)
 
 
+PROP_CLEAR_M = 5.0
+"""Props (trees, street furniture) stand at least this far outside a stream's outline:
+a tree on the cut bank stood with its crown over the water (docs/spikes/110)."""
 FAR_WATER_RGB = (46, 96, 98)
 """Own choice: the colour a channel's water is painted in the far stand-ins' picture
 (the game's inland water as it reads from far off, measured by eye on the pictures)."""
@@ -876,17 +897,13 @@ def channel_ground(
     cut: ChannelCut,
     datum: float,
     planes: Sequence[tuple[float, float, float, float, float]] = (),
-    cover_heights: NDArray[np.floating] | None = None,
 ) -> ChannelGround:
     """The finer ground of the channels over the final grid ``heights`` (game Z, node
     (0, 0) at ``origin``) and the grid to draw under it (module notes). ``planes``: the
     water drawn (min x, min y, max x, max y, real level). Outside a channel's outline
     under its own water the ground is kept at its lip (``LIP_M``): stages after the
     water (rail beds, the ground settled under roads) may have lowered the terrain
-    there, and the water must not show on it. With ``cover_heights`` (the grid the
-    water's cover was planned on, real metres) the lift goes no higher than the ground
-    the cover saw: low ground beside the outline that the cover drew water over stays
-    water, not a flat at the lip."""
+    there, and the water must not show on it."""
     h = np.asarray(heights, dtype=np.float64)
     real = h + datum
     rows, cols = h.shape
@@ -925,12 +942,6 @@ def channel_ground(
     sx, sy = _sub_points(cr, cc, spacing, origin)
     g = sample_triangles(real, spec, sx.ravel(), sy.ravel())
     v, lvl, sdist, dry_bed = cut.surface(sx.ravel(), sy.ravel(), g)
-    seen = None
-    if cover_heights is not None and own_planes:
-        g0 = sample_triangles(
-            np.asarray(cover_heights, dtype=np.float64), spec, sx.ravel(), sy.ravel()
-        )
-        seen = cut.surface(sx.ravel(), sy.ravel(), g0)[0]
     # A dry bed's look keeps its groove's depth before any lift under a channel's water
     # (where a dry reach meets the water it runs on into the wet strip).
     groove = np.where(dry_bed, g - v, 0.0)
@@ -958,8 +969,6 @@ def channel_ground(
                     np.isfinite(sdist[idx]), np.minimum(BANK_SLOPE * sdist[idx], LIP_M), LIP_M
                 )
                 lift = np.where(hit & own_ok, np.maximum(lift, z + ramp), lift)
-            if seen is not None:
-                lift = np.minimum(lift, np.maximum(seen[idx], v[idx]))
             v[idx] = np.maximum(v[idx], lift)
     v = v.reshape(sx.shape)
     g = g.reshape(sx.shape)

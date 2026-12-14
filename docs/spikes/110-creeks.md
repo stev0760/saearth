@@ -27,8 +27,12 @@ over that width is cut as a band at least two grid nodes wide with a flat bottom
   line, a bridge over a creek, a stream that became ground, one that got a channel, a
   channel left out for the limits, a road beside a channel. Folders under
   `local/shots/`: `creek-bellefonte-pa-after` (first look), `-after2` (darker look),
-  `-final`, `creek-bellefonte-pa-before` (the same close views on the generator 37
-  build before this change), `creek-lock-haven-pa-after`, `creek-cochem-after`.
+  `-final` (the branch as committed), `creek-bellefonte-pa-before` (the same close
+  views on the generator 37 build before this change), `creek-lock-haven-pa-after`,
+  `creek-cochem-after`.
+  - The close views' heights come from the new ground, so on the old build the
+    eye-height ones sit inside the old banks and show nothing useful. For before and
+    after, compare the survey's air views (`night-bellefonte-pa`).
 
 ## The rules (`generate/water.py`)
 
@@ -173,9 +177,15 @@ The water layers of the stored builds before and after, compared body by body:
   under the deck and on along the railway. The bridge stands as before.
 - Lock Haven `creek_bed_60up`: a dark muddy strip through the woods, with trees kept
   off it. `creek_chan_60up` (a channel left out for the limits): a wide dark gully.
-- `creek_rural_low` (Bellefonte, a creek beside a road): where the creek runs
-  diagonally, its cells touch only partly, and it reads as a row of dark stony patches
-  rather than one line.
+- `creek_rural_low` (Bellefonte, a creek beside a road):
+  - In `-after2` the creek read as a row of stony patches. Its look then covered only
+    the whole cells, and the road's ground took corners from the cells beside it.
+  - With the look on every cell the creek runs through (`-final`) it is one dark stony
+    strip along the road, about a cell wide.
+- `creek_road_beside` (`-final`, Spring Creek beside a road and under a road bridge):
+  - the band of water is continuous past the bridge;
+  - the road stands above it on its own ground;
+  - a few peds stand in the water, which is 0.8 m deep there.
 - Lock Haven `water_bank_far`: the river as before. Cochem `creek-cochem-after`: the
   Moselle as before.
 

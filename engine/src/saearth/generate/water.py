@@ -1499,7 +1499,7 @@ def _creek_beds(
             ok = np.zeros((spec.rows, spec.cols), dtype=bool)
             for r, c in corners:
                 ok[r, c] = not fixed[r, c]
-            whole, nodes = _band(cells, ok)
+            _, nodes = _band(cells, ok)
             flat = np.array(sorted(r * cols + c for r, c in nodes), dtype=np.int64)
             bands[k] = (cells, flat)
         every = np.unique(np.concatenate([b[1] for b in bands.values()] or [np.zeros(0, np.int64)]))

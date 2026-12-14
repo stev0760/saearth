@@ -1400,7 +1400,10 @@ def _commercial_edges(
         [b.centroid for b in buildings if b.type_class in COMMERCIAL_CLASSES], dtype=np.float64
     ).reshape(-1, 2)
     areas = features.areas_of("commercial")
+    near = _NearCount(pts, COMMERCIAL_RADIUS_M)
     out: set[str] = set()
+    # Edges short of buildings, with the middle sample the area test takes.
+    ask: list[tuple[str, float, float]] = []
     for edge in graph.edges:
         if not _is_road(edge) or _rank(edge.highway) < 1:
             continue
@@ -1408,17 +1411,59 @@ def _commercial_edges(
         samples = [line[0], line[-1], *(s[:2] for s in _stations(line, 25.0, 12.5))]
         sx = np.array([s[0] for s in samples])
         sy = np.array([s[1] for s in samples])
-        hits = 0
-        if pts.size:
-            d = np.hypot(pts[:, 0][:, None] - sx[None, :], pts[:, 1][:, None] - sy[None, :])
-            hits = int((d.min(axis=1) <= COMMERCIAL_RADIUS_M).sum())
-        inside = False
-        if areas and hits < COMMERCIAL_MIN_BUILDINGS:
-            mid = np.array([sx[len(sx) // 2]]), np.array([sy[len(sy) // 2]])
-            inside = any(bool(points_inside(a.rings, *mid)[0]) for a in areas)
-        if hits >= COMMERCIAL_MIN_BUILDINGS or inside:
+        hits = near.count(sx, sy)
+        if hits >= COMMERCIAL_MIN_BUILDINGS:
             out.add(edge.id)
+        elif areas:
+            ask.append((edge.id, float(sx[len(sx) // 2]), float(sy[len(sy) // 2])))
+    if ask:
+        # One even-odd test per area over all the middles: a point's answer is its own
+        # crossings, so this is the answer of one test per edge and area.
+        mx = np.array([a[1] for a in ask], dtype=np.float64)
+        my = np.array([a[2] for a in ask], dtype=np.float64)
+        inside = np.zeros(len(ask), dtype=bool)
+        for a in areas:
+            inside |= points_inside(a.rings, mx, my)
+        out.update(eid for (eid, _, _), hit in zip(ask, inside.tolist(), strict=True) if hit)
     return out
+
+
+class _NearCount:
+    """How many of the points ``pts`` (n, 2) lie within ``radius`` (<=) of the nearest
+    of some samples: ``count`` gives what ``(hypot(all pairs).min(axis=1) <= radius)
+    .sum()`` gives, measuring only the points inside the samples' box grown by the
+    radius and a metre (a point outside it is farther than the radius from every
+    sample in x or in y, so its count was 0); the points are sorted by x once."""
+
+    PAD_M = 1.0
+
+    def __init__(self, pts: F64, radius: float) -> None:
+        self.pts = pts
+        self.radius = radius
+        self.finite = bool(np.isfinite(pts).all())
+        self.order = np.argsort(pts[:, 0], kind="stable") if pts.size else np.zeros(0, np.int64)
+        self.xs = pts[self.order, 0] if pts.size else np.zeros(0)
+
+    def count(self, sx: F64, sy: F64) -> int:
+        pts = self.pts
+        if not pts.size:
+            return 0
+        if not (self.finite and np.isfinite(sx).all() and np.isfinite(sy).all()):
+            d = np.hypot(pts[:, 0][:, None] - sx[None, :], pts[:, 1][:, None] - sy[None, :])
+            return int((d.min(axis=1) <= self.radius).sum())
+        reach = self.radius + self.PAD_M
+        a = int(np.searchsorted(self.xs, float(sx.min()) - reach, side="left"))
+        b = int(np.searchsorted(self.xs, float(sx.max()) + reach, side="right"))
+        if a >= b:
+            return 0
+        cand = self.order[a:b]
+        py = pts[cand, 1]
+        cand = cand[(py >= float(sy.min()) - reach) & (py <= float(sy.max()) + reach)]
+        if not cand.size:
+            return 0
+        sub = pts[cand]
+        d = np.hypot(sub[:, 0][:, None] - sx[None, :], sub[:, 1][:, None] - sy[None, :])
+        return int((d.min(axis=1) <= self.radius).sum())
 
 
 def _commercial(graph: RoadGraph, commercial: set[str], rules: PropRules) -> list[_Cand]:

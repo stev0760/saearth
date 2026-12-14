@@ -402,6 +402,10 @@ def test_a_broad_river_is_untouched_by_the_handover(width_m: float) -> None:
     assert np.array_equal(np.asarray(ref.grade.heights), np.asarray(other.grade.heights))
     assert np.array_equal(ref.node_region, other.node_region)
     assert cover_water(ref).rects == cover_water(other).rects
+    # Its bed keeps its river-bed and bank cells.
+    cover = cover_water(other)
+    assert cover.narrow_bed is not None and not cover.narrow_bed.any()
+    assert np.array_equal(cover.class_bed, cover.bed)
 
 
 def test_a_channel_left_out_for_the_budget_becomes_a_dry_bed() -> None:
@@ -495,3 +499,134 @@ def test_the_far_picture_keeps_the_streams() -> None:
     assert (cells == 2).any() and not (cells == 1).any()
     _lo, _m, cells = channelbank.far_cells(carve.levels, names[:1], names[1:])
     assert (cells == 1).any() and (cells == 2).any()
+
+
+def test_low_ground_beside_a_channel_under_its_water_is_lifted_only_if_later_lowered() -> None:
+    # Ground beside the outline under a channel's water is held at its lip only where a
+    # stage after the cover lowered it; ground the cover already saw low stays as it
+    # is, under the water the cover drew there (no dry flat at the lip).
+    _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
+    cover = cover_water(carve)
+    cut = cover.channel_cut
+    assert cut is not None
+    h = np.asarray(cover.grade.heights, dtype=np.float64)
+    # A spot 8 to 12 m outside the outline, in a reach's zone, away from the weirs.
+    gx, gy = np.meshgrid(np.arange(-200.0, 200.0, 2.0), np.arange(-200.0, 200.0, 2.0))
+    _, lv, sd, _, _ = surface_at(carve, gx.ravel(), gy.ravel())
+    pick = np.isfinite(lv) & (sd > 8.0) & (sd < 12.0)
+    pick &= ~on_sill(carve, gx.ravel(), gy.ravel(), reach=20.0)
+    i = int(np.flatnonzero(pick)[0])
+    px, py, level = float(gx.ravel()[i]), float(gy.ravel()[i]), float(lv[i])
+    plane = (px - 15.0, py - 15.0, px + 15.0, py + 15.0, level)
+    planes = (*((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in cover.rects), plane)
+    low = h.copy()
+    gx2, gy2 = np.meshgrid(AXIS, AXIS)
+    near = (np.abs(gx2 - px) < 20.0) & (np.abs(gy2 - py) < 20.0)
+    low[near] = np.minimum(low[near], level - 3.0)
+
+    def drawn(cover_heights: NDArray[np.float64]) -> F64:
+        ground = channelbank.channel_ground(
+            low, SPACING, ORIGIN, cut, 0.0, planes=planes, cover_heights=cover_heights
+        )
+        pts = np.concatenate([t.positions for t in ground.tiles.values()])
+        inside = (np.abs(pts[:, 0] - px) < 6.0) & (np.abs(pts[:, 1] - py) < 6.0)
+        assert inside.sum() > 10
+        return pts[inside, 2]
+
+    # Lowered after the cover: held over the water.
+    assert (drawn(h) >= level + 0.1).all()
+    # Low when the cover was planned: left low, under the water drawn there (but for
+    # the odd vertex of a cell beside a raised one).
+    assert (drawn(low) < level - 2.0).mean() > 0.8
+
+
+def test_the_collision_is_the_finer_ground_on_coarser_squares() -> None:
+    # The collision has a fraction of the drawn ground's triangles, its vertices are
+    # vertices of the drawn ground, and it lies close to it everywhere.
+    _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
+    cover = cover_water(carve)
+    h = np.asarray(cover.grade.heights, dtype=np.float64)
+    planes = tuple((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in cover.rects)
+    assert cover.channel_cut is not None
+    ground = channelbank.channel_ground(h, SPACING, ORIGIN, cover.channel_cut, 0.0, planes=planes)
+    assert sorted(ground.col_tiles) == sorted(ground.tiles)
+    assert 0 < ground.col_triangles * 3 < ground.triangles
+    drawn = np.concatenate([t.positions for t in ground.tiles.values()])
+    col = np.concatenate([t.positions for t in ground.col_tiles.values()])
+    known = {tuple(np.round(p, 6)) for p in drawn}
+    assert all(tuple(np.round(p, 6)) in known for p in col)
+    # The drawn vertices lie close to the collision's surface over them: most on it,
+    # a few on a weir's step (a reach's fall within one finer square) further off.
+    tri = np.concatenate([t.positions[t.triangles] for t in ground.col_tiles.values()])
+    dev = []
+    for p in drawn[:: max(1, len(drawn) // 4000)]:
+        a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
+        d = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+        ok = np.abs(d) > 1e-12
+        w1 = (b[:, 1] - c[:, 1]) * (p[0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (p[1] - c[:, 1])
+        w2 = (c[:, 1] - a[:, 1]) * (p[0] - c[:, 0]) + (a[:, 0] - c[:, 0]) * (p[1] - c[:, 1])
+        w1 = np.where(ok, w1 / np.where(ok, d, 1.0), -1.0)
+        w2 = np.where(ok, w2 / np.where(ok, d, 1.0), -1.0)
+        w3 = 1.0 - w1 - w2
+        hit = (w1 >= -1e-9) & (w2 >= -1e-9) & (w3 >= -1e-9)
+        assert hit.any()
+        k = int(np.flatnonzero(hit)[0])
+        z = w1[k] * a[k, 2] + w2[k] * b[k, 2] + w3[k] * c[k, 2]
+        dev.append(abs(z - p[2]))
+    assert np.median(dev) < 0.01
+    assert np.percentile(dev, 90) < 0.15
+    assert np.percentile(dev, 99) < 0.6
+
+
+def test_the_grid_under_the_finer_ground_leaves_the_collision() -> None:
+    # The grid faces under the finer ground (lowered under it) are no collision; the
+    # faces after the grid's (roads, buildings) stay, in order.
+    from types import SimpleNamespace
+
+    from saearth.build import models as gmodels
+    from saearth.build.glue import groundcover
+
+    steps = 4
+    n = 2 * steps * steps + 3
+    col = gmodels.Collision(
+        np.zeros((3, 3)), np.zeros((n, 3), dtype=np.int64), np.arange(n, dtype=np.int64)
+    )
+    covered = np.zeros((8, 8), dtype=bool)
+    covered[5, 6] = True  # in the tile at row 4, col 4: its cell (1, 2)
+    covered[0, 0] = True  # another tile
+    out = groundcover.without_covered(col, SimpleNamespace(covered=covered), 4, 4, steps)
+    gone = {(1 * steps + 2) * 2, (1 * steps + 2) * 2 + 1}
+    assert out.materials.tolist() == [i for i in range(n) if i not in gone]
+
+
+def test_the_finer_collision_grows_nothing_on_its_small_faces() -> None:
+    # A finer face on its cell's grass is under the plant manager's useful size: it
+    # takes the grass's no-scatter twin, as road slivers do; a large face keeps it.
+    from types import SimpleNamespace
+
+    from saearth.build.glue import groundcover
+    from saearth.generate import plantbudget
+
+    steps = 2
+    grass = 10  # GRASS_MEDIUM_LUSH
+    mats = [grass] * (2 * steps * steps)
+    pos = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0], [10, 0, 0], [0, 10, 0]], dtype=np.float64)
+    part = SimpleNamespace(
+        kinds=np.zeros(2, dtype=np.int8),
+        cells=np.zeros(2, dtype=np.int64),
+        positions=pos,
+        triangles=np.array([[0, 1, 2], [0, 3, 4]], dtype=np.int64),
+    )
+    channel = SimpleNamespace(covered=np.zeros((steps, steps), dtype=bool))
+    out = groundcover.channel_materials(mats, channel, part, 0, 0, steps)
+    assert out[-2:] == [plantbudget.MEADOW, grass]
+
+
+def test_a_channels_cells_keep_their_ground_class() -> None:
+    # A channel's bed nodes are no river bed for the ground classes (no river-bed or
+    # bank class on whole cells beside its smooth shore).
+    _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
+    cover = cover_water(carve)
+    assert cover.narrow_bed is not None and cover.narrow_bed.any()
+    assert np.array_equal(cover.narrow_bed, cover.bed)
+    assert not cover.class_bed.any()

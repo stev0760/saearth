@@ -1846,6 +1846,20 @@ class WaterCover:
     """Regions (``body#reach``) drawn as creek beds, never water (``CREEK_WIDTH_M``)."""
     channels: tuple[str, ...] = ()
     """Regions drawn as a channel of water."""
+    narrow_bed: NDArray[np.bool_] | None = None
+    """The nodes of ``bed`` in a channel's or a creek's region. Their cells keep the
+    ground class they would have without the water (the finer ground draws the bed and
+    banks, ``channelbank``): a river-bed or bank class on whole cells would draw a
+    staircase of looks beside the smooth shore (docs/spikes/110)."""
+
+    @property
+    def class_bed(self) -> NDArray[np.bool_]:
+        """The bed the ground classes see: ``bed`` without ``narrow_bed``."""
+        if self.narrow_bed is None:
+            return self.bed
+        out: NDArray[np.bool_] = self.bed & ~self.narrow_bed
+        return out
+
     channels_as_creeks: tuple[str, ...] = ()
     """Channels the stock limits left out, drawn as creek beds instead (also in
     ``dropped_regions``)."""
@@ -2579,6 +2593,11 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
         for k, r in enumerate(levels.regions)
         if f"{r.body_id}#{r.reach}" in {d for d, _ in dropped}
     ]
+    final_bed = (
+        carve.bed
+        & (np.asarray(carve.levels_at_nodes) > h)
+        & ~np.isin(carve.node_region, dropped_ks)
+    )
     # Groups whose water was filled away entirely (narrow fringes only).
     hidden_regions = [
         f"{levels.regions[k].body_id}#{levels.regions[k].reach}"
@@ -2643,9 +2662,9 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
         grade=grade,
         filled_nodes=filled,
         dropped_regions=tuple(dropped),
-        bed=carve.bed
-        & (np.asarray(carve.levels_at_nodes) > h)
-        & ~np.isin(carve.node_region, dropped_ks),
+        bed=final_bed,
+        narrow_bed=final_bed
+        & np.isin(carve.node_region, sorted(carve.channel_regions | carve.creek_regions)),
         hidden_regions=tuple(hidden_regions),
         block_list=block_list_cost(rects_all),
         creek_cells=creek_cells,

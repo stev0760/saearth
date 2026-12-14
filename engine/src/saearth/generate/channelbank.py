@@ -80,6 +80,12 @@ ROAD_REACH_M = 40.0
 road's line."""
 SUB = 6
 """Squares per terrain cell side in the finer ground (12.5 m / 6: about 2.1 m)."""
+SUB_COL = 3
+"""Squares per terrain cell side in the finer ground's collision (12.5 m / 3: about
+4.2 m; a divisor of ``SUB``, so its vertices are the drawn ground's). Measured in game
+(docs/spikes/110): the drawn ground's own squares as collision cost about 40 % of the
+frame rate along Bellefonte's channels; the game's collision tests scale with the
+triangles of a tile's collision."""
 CHANGED_M = 1e-3
 """A cell is drawn finer when the cut moves its ground by more than this anywhere."""
 UNDER_M = 0.5
@@ -684,11 +690,15 @@ class ChannelGround:
     tiles: Mapping[int, ChannelTile]
     triangles: int
     lowered_nodes: int
+    col_tiles: Mapping[int, ChannelTile] = field(default_factory=dict)
+    """The same ground as collision, on ``SUB_COL`` squares a cell side."""
+    col_triangles: int = 0
 
     def note(self) -> str:
         return (
             f"channel banks: {int(self.changed.sum())} cells drawn finer, "
-            f"{int(self.covered.sum())} covered, {self.triangles} triangles, "
+            f"{int(self.covered.sum())} covered, {self.triangles} triangles "
+            f"({self.col_triangles} as collision), "
             f"{self.lowered_nodes} grid nodes lowered under them"
         )
 
@@ -707,11 +717,11 @@ def _sub_points(
     return x, y
 
 
-def _sub_triangles() -> NDArray[np.int64]:
-    side = SUB + 1
+def _sub_triangles(sub: int = SUB) -> NDArray[np.int64]:
+    side = sub + 1
     tris = []
-    for i in range(SUB):
-        for j in range(SUB):
+    for i in range(sub):
+        for j in range(sub):
             a = i * side + j
             b, c = a + 1, a + side
             d = c + 1
@@ -722,9 +732,10 @@ def _sub_triangles() -> NDArray[np.int64]:
 FAR_WATER_RGB = (46, 96, 98)
 """Own choice: the colour a channel's water is painted in the far stand-ins' picture
 (the game's inland water as it reads from far off, measured by eye on the pictures)."""
-FAR_BED_RGB = (60, 56, 48)
-"""Own choice: a dry bed's colour in that picture (the creek bed look, a little lighter,
-as its tint blends with the ground beside it)."""
+FAR_BED_RGB = (104, 98, 84)
+"""Own choice: a dry bed's colour in that picture: the river bed's stones it is drawn
+with (their mean is 116,108,95), a little darker for the shade; a stony line, not a
+dark one."""
 
 
 def far_cells(
@@ -809,7 +820,13 @@ def _split_faces(
 
 
 def _ring_cell(
-    r: int, c: int, changed: B, real: F64, spacing: float, origin: tuple[float, float]
+    r: int,
+    c: int,
+    changed: B,
+    real: F64,
+    spacing: float,
+    origin: tuple[float, float],
+    sub: int = SUB,
 ) -> tuple[F64, NDArray[np.int64]]:
     """The plain ground of a cell beside a changed one: its two triangles (SW, SE, NE)
     and (SW, NE, NW), each a fan from its middle over its edges, an edge shared with a
@@ -827,7 +844,7 @@ def _ring_cell(
     def split(u: str, w: str, nr: int, nc: int) -> list[tuple[float, float, float]]:
         p0, p1 = np.asarray(corner[u]), np.asarray(corner[w])
         fine = 0 <= nr < crows and 0 <= nc < ccols and bool(changed[nr, nc])
-        n = SUB if fine else 1
+        n = sub if fine else 1
         return [tuple(p0 + (p1 - p0) * i / n) for i in range(n)]
 
     pts: list[tuple[float, float, float]] = []
@@ -855,13 +872,17 @@ def channel_ground(
     cut: ChannelCut,
     datum: float,
     planes: Sequence[tuple[float, float, float, float, float]] = (),
+    cover_heights: NDArray[np.floating] | None = None,
 ) -> ChannelGround:
     """The finer ground of the channels over the final grid ``heights`` (game Z, node
     (0, 0) at ``origin``) and the grid to draw under it (module notes). ``planes``: the
     water drawn (min x, min y, max x, max y, real level). Outside a channel's outline
     under its own water the ground is kept at its lip (``LIP_M``): stages after the
     water (rail beds, the ground settled under roads) may have lowered the terrain
-    there, and the water must not show on it."""
+    there, and the water must not show on it. With ``cover_heights`` (the grid the
+    water's cover was planned on, real metres) the lift goes no higher than the ground
+    the cover saw: low ground beside the outline that the cover drew water over stays
+    water, not a flat at the lip."""
     h = np.asarray(heights, dtype=np.float64)
     real = h + datum
     rows, cols = h.shape
@@ -900,6 +921,12 @@ def channel_ground(
     sx, sy = _sub_points(cr, cc, spacing, origin)
     g = sample_triangles(real, spec, sx.ravel(), sy.ravel())
     v, lvl, sdist, dry_bed = cut.surface(sx.ravel(), sy.ravel(), g)
+    seen = None
+    if cover_heights is not None and own_planes:
+        g0 = sample_triangles(
+            np.asarray(cover_heights, dtype=np.float64), spec, sx.ravel(), sy.ravel()
+        )
+        seen = cut.surface(sx.ravel(), sy.ravel(), g0)[0]
     # A dry bed's look keeps its groove's depth before any lift under a channel's water
     # (where a dry reach meets the water it runs on into the wet strip).
     groove = np.where(dry_bed, g - v, 0.0)
@@ -927,6 +954,8 @@ def channel_ground(
                     np.isfinite(sdist[idx]), np.minimum(BANK_SLOPE * sdist[idx], LIP_M), LIP_M
                 )
                 lift = np.where(hit & own_ok, np.maximum(lift, z + ramp), lift)
+            if seen is not None:
+                lift = np.minimum(lift, np.maximum(seen[idx], v[idx]))
             v[idx] = np.maximum(v[idx], lift)
     v = v.reshape(sx.shape)
     g = g.reshape(sx.shape)
@@ -963,7 +992,17 @@ def channel_ground(
     per_tile: dict[
         int, list[tuple[F64, NDArray[np.int64], NDArray[np.int8], NDArray[np.int64]]]
     ] = {}
+    col_tile: dict[
+        int, list[tuple[F64, NDArray[np.int64], NDArray[np.int8], NDArray[np.int64]]]
+    ] = {}
+    col_tris = _sub_triangles(SUB_COL)
+    step = SUB // SUB_COL
+    col_pick = np.asarray(
+        [i * step * (SUB + 1) + j * step for i in range(SUB_COL + 1) for j in range(SUB_COL + 1)],
+        dtype=np.int64,
+    )
     total = 0
+    col_total = 0
     vr, vc = np.nonzero(covered)
     for r, c in zip(vr.tolist(), vc.tolist(), strict=True):
         cell = r * ccols + c
@@ -986,6 +1025,17 @@ def channel_ground(
             shore = np.where(np.isnan(sdist[k]), 1e6, sdist[k] - WET_REACH_M)
             fields = np.column_stack([np.maximum(vl - WET_M, shore), DRY_DEPTH_M / 2 - depth])
             kinds = np.where(under, FACE_BED, FACE_GROUND).astype(np.int8)
+            # Collision: every ``step``-th vertex; a face's kind by its corners (the
+            # surface it gives, not a look: no cut along the lines).
+            cp = p[col_pick]
+            cvl = vl[col_pick][col_tris]
+            cdepth = depth[col_pick][col_tris].mean(axis=1)
+            cshore = shore[col_pick][col_tris].min(axis=1)
+            ckinds = np.full(len(col_tris), FACE_GROUND, dtype=np.int8)
+            ckinds[(cvl.min(axis=1) < WET_M) & (cshore < 0.0)] = FACE_WET
+            ckinds[cdepth > DRY_DEPTH_M / 2] = FACE_DRY
+            ckinds[(cvl < -BED_LOOK_M).all(axis=1)] = FACE_BED
+            col_part = (cp, col_tris, ckinds)
             p, tri, kinds, fields = _split_faces(p, tri, kinds, fields, 0, FACE_WET)
             p, tri, kinds, fields = _split_faces(p, tri, kinds, fields, 1, FACE_DRY)
         else:
@@ -997,10 +1047,44 @@ def channel_ground(
             p, tri = _ring_cell(r, c, changed, real, spacing, origin)
             p[:, 2] -= datum
             kinds = np.zeros(len(tri), dtype=np.int8)
+            # Its collision: the cell's own two triangles at the ground's height. The
+            # changed cell beside it keeps the shared edge's ground (within
+            # ``CHANGED_M``), so its collision vertices lie on that edge.
+            cp = np.array(
+                [
+                    (x0, y0, real[r, c]),
+                    (x0 + spacing, y0, real[r, c + 1]),
+                    (x0 + spacing, y0 + spacing, real[r + 1, c + 1]),
+                    (x0, y0 + spacing, real[r + 1, c]),
+                ],
+                dtype=np.float64,
+            )
+            cp[:, 2] -= datum
+            ctri = np.array([(0, 1, 2), (0, 2, 3)], dtype=np.int64)
+            col_part = (cp, ctri, np.zeros(2, dtype=np.int8))
         tile = coords.tile_index(x0 + spacing / 2, y0 + spacing / 2)
         per_tile.setdefault(tile, []).append((p, tri, kinds, np.full(len(tri), cell, np.int64)))
         total += len(tri)
+        col_tile.setdefault(tile, []).append((*col_part, np.full(len(col_part[1]), cell, np.int64)))
+        col_total += len(col_part[1])
     del nsub
+    return ChannelGround(
+        draw - datum,
+        changed,
+        covered,
+        _join_tiles(per_tile),
+        total,
+        int((draw < real - 1e-9).sum()),
+        _join_tiles(col_tile),
+        col_total,
+    )
+
+
+def _join_tiles(
+    per_tile: Mapping[
+        int, list[tuple[F64, NDArray[np.int64], NDArray[np.int8], NDArray[np.int64]]]
+    ],
+) -> dict[int, ChannelTile]:
     tiles: dict[int, ChannelTile] = {}
     for t in sorted(per_tile):
         parts = per_tile[t]
@@ -1011,6 +1095,4 @@ def channel_ground(
             np.concatenate([p[2] for p in parts]),
             np.concatenate([p[3] for p in parts]),
         )
-    return ChannelGround(
-        draw - datum, changed, covered, tiles, total, int((draw < real - 1e-9).sum())
-    )
+    return tiles

@@ -864,17 +864,19 @@ def _tile_parts(
         )
         mesh = merge_meshes([mesh, road])
     chan_part = None
+    chan_col = None
     if channel_meshes is not None and index in channel_meshes.tiles:
-        # The channels' finer ground (docs/spikes/110): drawn and collided over the
-        # grid, which is lowered under it.
+        # The channels' finer ground (docs/spikes/110): drawn over the grid, which is
+        # lowered under it, and collided on its coarser squares (``SUB_COL``).
         chan_part = channel_meshes.tiles[index]
-        local = chan_part.positions - np.asarray(origin, dtype=np.float64)
+        chan_col = channel_meshes.col_tiles[index]
+        local = chan_col.positions - np.asarray(origin, dtype=np.float64)
         mesh = merge_meshes(
             [
                 mesh,
                 TriMesh(
                     positions=[tuple(p) for p in local.tolist()],
-                    triangles=[tuple(t) for t in chan_part.triangles.tolist()],
+                    triangles=[tuple(t) for t in chan_col.triangles.tolist()],
                     colors=[(128, 128, 128, 255)] * len(local),
                 ),
             ]
@@ -1050,7 +1052,7 @@ def _tile_parts(
         )
         if channel_meshes is not None:
             col_materials = groundcover.channel_materials(
-                col_materials, channel_meshes, chan_part, row0, col0, STEPS
+                col_materials, channel_meshes, chan_col, row0, col0, STEPS
             )
         col_materials = col_materials + struct_mats
     if building_meshes is not None:
@@ -1093,6 +1095,11 @@ def _tile_parts(
         tile_txd = f"saes{index}"
     want_lod = not (opts.no_lod or (opts.lod_count and index not in ctx.lod_tiles))
     x0, y0, x1, y1 = bounds.min_x, bounds.min_y, bounds.max_x, bounds.max_y
+    ground_col = gmodels.Collision.from_trimesh(
+        col_mesh, groundcover.pad_building(col_materials, col_mesh)
+    )
+    if channel_meshes is not None and col_materials is not None:
+        ground_col = groundcover.without_covered(ground_col, channel_meshes, row0, col0, STEPS)
     planned = [
         gmodels.ModelPart(
             name=name,
@@ -1100,9 +1107,7 @@ def _tile_parts(
             tile=index,
             origin=origin,
             mesh=_flat_ground(weld(mesh), opts, result),
-            collision=gmodels.Collision.from_trimesh(
-                col_mesh, groundcover.pad_building(col_materials, col_mesh)
-            ),
+            collision=ground_col,
             lod=(
                 _lod_textured(lod_mesh, lod_ground_tris, index, has_lod_img) if want_lod else None
             ),

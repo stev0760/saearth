@@ -40,6 +40,7 @@ class RadarStyle:
     ground: Mapping[Surface, Rgb]
     default_ground: Rgb
     water: Rgb
+    stream_bed: Rgb
     building: Rgb
     building_edge: Rgb
     paved: Rgb
@@ -67,11 +68,12 @@ CLEAN = RadarStyle(
         Surface.BANK: (160, 180, 130),
         Surface.PAVED: (190, 188, 182),
         Surface.RIVER_BED: (110, 150, 200),
-        # A creek drawn as ground is still a stream on a map (docs/spikes/110).
-        Surface.CREEK_BED: (128, 160, 186),
+        # A dry creek bed reads as ground, not water (docs/spikes/110).
+        Surface.CREEK_BED: (164, 154, 132),
     },
     default_ground=(170, 190, 130),
     water=(110, 150, 200),
+    stream_bed=(164, 154, 132),
     building=(150, 132, 120),
     building_edge=(110, 96, 88),
     paved=(196, 194, 188),
@@ -125,6 +127,10 @@ class MapLayers:
     buildings); empty: every building in the style's colour."""
     roads: Sequence[RoadLine] = field(default_factory=tuple)
     rails: Sequence[RailLine] = field(default_factory=tuple)
+    streams: tuple[float, float, NDArray[np.uint8]] | None = None
+    """Narrow streams on a lattice (lowest corner, cell size, per cell 1 a channel's
+    water, 2 a dry bed, 0 neither; ``channelbank.far_cells``): water in the water colour,
+    beds in ``stream_bed``; a pixel any part of which lies on one is drawn."""
 
 
 def _pixel_grid(extent: tuple[float, float], size: int) -> tuple[float, float]:
@@ -194,6 +200,33 @@ def _line(img: U8, pts: F64, half_px: float, colour: Rgb, extent: tuple[float, f
 GROUP_ORDER = ("track", "service", "minor", "main", "motorway", "runway")
 
 
+def _streams(
+    img: U8,
+    streams: tuple[float, float, NDArray[np.uint8]],
+    style: RadarStyle,
+    extent: tuple[float, float],
+) -> None:
+    """A pixel any part of which lies on a stream takes its kind (water first), so a
+    stream a few metres wide still draws a line."""
+    lo_s, m, cells = streams
+    lo, hi = extent
+    size = img.shape[0]
+    step = (hi - lo) / size
+    sub = max(1, int(np.ceil(step / m)))
+    off = (np.arange(sub) + 0.5) / sub * step
+    xs = lo + step * np.arange(size)
+    ys = hi - step * np.arange(size)
+    kinds = np.zeros((size, size), dtype=np.uint8)
+    for dy in off:
+        r = np.clip(np.floor((ys - dy - lo_s) / m).astype(np.int64), 0, cells.shape[0] - 1)
+        for dx in off:
+            c = np.clip(np.floor((xs + dx - lo_s) / m).astype(np.int64), 0, cells.shape[1] - 1)
+            k = cells[r[:, None], c[None, :]]
+            kinds = np.where((k == 1) | ((k == 2) & (kinds == 0)), k, kinds)
+    img[kinds == 1, :3] = style.water
+    img[kinds == 2, :3] = style.stream_bed
+
+
 def render_map(layers: MapLayers, size: int = GRID * TILE_PX, style: RadarStyle = CLEAN) -> U8:
     """The north-up RGBA picture of the core, ``size`` pixels square."""
     lo, hi = layers.extent
@@ -216,6 +249,8 @@ def render_map(layers: MapLayers, size: int = GRID * TILE_PX, style: RadarStyle 
             ((rows_y - lo) / layers.cell_spacing).astype(np.int64), 0, classes.shape[0] - 1
         )
         img[..., :3] = table[classes[rows][:, cols]]
+    if layers.streams is not None:
+        _streams(img, layers.streams, style, layers.extent)
     for rings in layers.paved_rings:
         _fill(img, rings, style.paved, layers.extent)
     for rings in layers.water_rings:

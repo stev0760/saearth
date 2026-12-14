@@ -62,3 +62,20 @@ def test_render_deterministic() -> None:
     b = radar.render_map(layers, size=64)
     assert np.array_equal(a, b)
     assert (a[..., :3] == radar.CLEAN.road["minor"]).all(axis=-1).any()
+
+
+def test_streams_water_as_water_and_dry_beds_as_ground() -> None:
+    # A channel's water in the water colour, a dry creek bed in a ground colour (not a
+    # blue that reads as water), each at least a pixel wide though a few metres wide.
+    cells = np.zeros((300, 300), dtype=np.uint8)
+    cells[:, 50:52] = 1  # 4 m of water, x -500..-496
+    cells[:, 200:202] = 2  # 4 m of dry bed, x -200..-196
+    layers = radar.MapLayers(extent=(-600.0, 0.0), streams=(-600.0, 2.0, cells))
+    img = radar.render_map(layers, size=120)  # 5 m a pixel
+    style = radar.CLEAN
+    row = img[60, :, :3]
+    assert (row == style.water).all(axis=1).sum() >= 1
+    bed = (row == style.stream_bed).all(axis=1)
+    assert bed.sum() >= 1
+    assert style.stream_bed != style.water
+    assert int(np.flatnonzero(bed)[0]) in (79, 80)

@@ -21,6 +21,7 @@ Throwaway spike code like the rest of ``tools/spikes``.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -79,7 +80,7 @@ def surface_grid(
         forest=forest,
         graph=road_graph,
         building_rings=rings,
-        bed=None if water is None else water.bed,
+        bed=None if water is None else water.class_bed,
         creek=None if water is None else water.creek_cells,
         paved_rings=paved_rings,
         yards=yards,
@@ -133,7 +134,7 @@ def channel_materials(mats, channel, part, row0, col0, steps):
     (``channelbank``): the grid faces it covers take a surface that grows nothing (they
     lie hidden under it), and its own faces, which follow the road faces, are bed
     (``RIVER_BED``), the wet strip and dry beds (``CREEK_BED``) or the ground of their
-    cell, the banks too."""
+    cell, the banks too (as its no-scatter twin where a face is a sliver)."""
     mats = list(mats)
     grid_faces = 2 * steps * steps
     own = list(mats[:grid_faces])
@@ -156,7 +157,25 @@ def channel_materials(mats, channel, part, row0, col0, steps):
         else:
             r, c = divmod(int(cell), cols)
             extra.append(own[((r - row0) * steps + (c - col0)) * 2])
-    return mats + extra
+    # Its faces are small: on a scatter surface each would take one of the game's plant
+    # slots and grow nothing (``plantbudget``'s sliver rule), and they cost the frame
+    # rate (docs/spikes/110).
+    return mats + gplantbudget.sliver_ids(extra, part.positions, part.triangles)
+
+
+def without_covered(col, channel, row0, col0, steps):
+    """The tile's collision without the grid faces the channels' finer ground covers
+    (``channelbank``): they lie lowered under its own collision, which closes over
+    them, and only add to the game's collision tests (docs/spikes/110)."""
+    covered = channel.covered[row0 : row0 + steps, col0 : col0 + steps]
+    if not covered.any():
+        return col
+    keep = np.ones(col.face_count, dtype=bool)
+    i, j = np.nonzero(covered)
+    k = (i * steps + j) * 2
+    keep[k] = False
+    keep[k + 1] = False
+    return dataclasses.replace(col, triangles=col.triangles[keep], materials=col.materials[keep])
 
 
 def pad_building(mats, col_mesh):

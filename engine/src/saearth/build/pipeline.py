@@ -2301,6 +2301,7 @@ def _placements(  # type: ignore[no-untyped-def]
             water.channel_cut,
             datum,
             planes=tuple((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in water.rects),
+            cover_heights=water.grade.heights,
         )
         draw_heights = channel_ground.draw_heights
         log.note(channel_ground.note())
@@ -2649,6 +2650,13 @@ def _placements(  # type: ignore[no-untyped-def]
             heights,
             prop_features_ok=prop_features is not None,
             rails=railway.radar_lines(rail_build) if rail_build is not None else (),
+            streams=gchannel.far_cells(
+                water_carve.levels,
+                [n for n in water.channels if n not in set(water.channels_as_creeks)],
+                [*water.creeks, *water.channels_as_creeks],
+            )
+            if water is not None and water_carve is not None
+            else None,
             building_colours=building_meshes.colours
             if building_meshes is not None and building_meshes.textured
             else None,

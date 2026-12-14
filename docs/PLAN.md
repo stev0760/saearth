@@ -420,6 +420,26 @@ edit that changes placement files, to see that ModLoader serves nothing stale.
 Not tried: a build stopped from the app with the pool running; the pool on Linux; the
 full package step with the pool; the changed CI and release workflows.
 
+Round four, on `main` at c549dc0 (not pushed): the mid-sized stages sped up with the
+same output (water, kit, zones, ring, ground, findings, script; the game install hashed
+once a build); two more stored cuts, after the road surface and after the streetscape
+(spike 106: for 13 kinds of edit on Lock Haven and Cochem a plain build equalled a full
+build of the same inputs, file by file; road, junction, rail and bank edits and a
+removed building are still a full build); stored work keyed on the compiled module;
+generator 36 (the bridge lamps of d3793fd changed output). Full builds from a frozen
+copy of c549dc0, one other build running beside them:
+
+| Map | At the start | Round three | Round four | Output hash at generator 36 |
+|---|---:|---:|---:|---|
+| Lock Haven | 927 s | 353 s | 293 s | `3e88131e...caa1b3` |
+| Cochem | 993 s | 293 s | about 260 s (with its preflight) | `5b24a16d...9ad8bc5` |
+
+These two hashes are the references for same-output work from here. Largest stages,
+Lock Haven: buildings 69 s, streetscape 33 s, road surface 22 s, files 19 s, kit 18 s,
+tiles 18 s. In work on the night of 2026-12-13: the buildings on all cores; a full
+build of every dev map and of Cork; a muted in-game survey of each in a throwaway game
+copy (`local/spikes/night/work-copy`), with the delta-install check owed above.
+
 ## Rebuilding only what an edit touches: the agreed plan (owner, 2026-12-13)
 
 The design study is untracked in `local/rust/incremental-design.md` (read in code and

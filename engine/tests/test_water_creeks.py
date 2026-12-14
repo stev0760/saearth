@@ -630,3 +630,14 @@ def test_a_channels_cells_keep_their_ground_class() -> None:
     assert cover.narrow_bed is not None and cover.narrow_bed.any()
     assert np.array_equal(cover.narrow_bed, cover.bed)
     assert not cover.class_bed.any()
+
+
+def test_a_flat_changed_cell_collides_as_two_triangles() -> None:
+    n = channelbank.SUB + 1
+    t = np.arange(n) / channelbank.SUB
+    w, u = np.meshgrid(t, t, indexing="ij")
+    plane = 100.0 + 3.0 * u - 2.0 * w  # one plane: on both triangles
+    assert channelbank._flat_cell(plane.ravel())
+    groove = plane.copy()
+    groove[2:5, 2:5] -= 0.5  # a groove across the middle
+    assert not channelbank._flat_cell(groove.ravel())

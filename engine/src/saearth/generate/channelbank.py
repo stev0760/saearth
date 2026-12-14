@@ -81,11 +81,15 @@ road's line."""
 SUB = 6
 """Squares per terrain cell side in the finer ground (12.5 m / 6: about 2.1 m)."""
 SUB_COL = 3
-"""Squares per terrain cell side in the finer ground's collision (12.5 m / 3: about
-4.2 m; a divisor of ``SUB``, so its vertices are the drawn ground's). Measured in game
-(docs/spikes/110): the drawn ground's own squares as collision cost about 40 % of the
-frame rate along Bellefonte's channels; the game's collision tests scale with the
-triangles of a tile's collision."""
+"""Squares per terrain cell side in the finer ground's collision where it is not flat
+(12.5 m / 3: about 4.2 m; a divisor of ``SUB``, so its vertices are the drawn
+ground's). Measured in game (docs/spikes/110): the drawn ground's own squares as
+collision cost about 40 % of the frame rate along Bellefonte's channels; the game's
+line tests try every face of a tile's collision."""
+COL_FLAT_M = 0.1
+"""A changed cell whose drawn ground lies within this of the two triangles through its
+corners collides as those two triangles (the flat bed under the water, the plain
+ground beside a groove)."""
 CHANGED_M = 1e-3
 """A cell is drawn finer when the cut moves its ground by more than this anywhere."""
 UNDER_M = 0.5
@@ -1001,6 +1005,8 @@ def channel_ground(
         [i * step * (SUB + 1) + j * step for i in range(SUB_COL + 1) for j in range(SUB_COL + 1)],
         dtype=np.int64,
     )
+    corner_pick = np.asarray([0, SUB, SUB * (SUB + 1), (SUB + 1) ** 2 - 1], dtype=np.int64)
+    corner_tris = _sub_triangles(1)
     total = 0
     col_total = 0
     vr, vc = np.nonzero(covered)
@@ -1027,15 +1033,18 @@ def channel_ground(
             kinds = np.where(under, FACE_BED, FACE_GROUND).astype(np.int8)
             # Collision: every ``step``-th vertex; a face's kind by its corners (the
             # surface it gives, not a look: no cut along the lines).
-            cp = p[col_pick]
-            cvl = vl[col_pick][col_tris]
-            cdepth = depth[col_pick][col_tris].mean(axis=1)
-            cshore = shore[col_pick][col_tris].min(axis=1)
-            ckinds = np.full(len(col_tris), FACE_GROUND, dtype=np.int8)
+            pick, ctris = col_pick, col_tris
+            if _flat_cell(p[:, 2]):
+                pick, ctris = corner_pick, corner_tris
+            cp = p[pick]
+            cvl = vl[pick][ctris]
+            cdepth = depth[pick][ctris].mean(axis=1)
+            cshore = shore[pick][ctris].min(axis=1)
+            ckinds = np.full(len(ctris), FACE_GROUND, dtype=np.int8)
             ckinds[(cvl.min(axis=1) < WET_M) & (cshore < 0.0)] = FACE_WET
             ckinds[cdepth > DRY_DEPTH_M / 2] = FACE_DRY
             ckinds[(cvl < -BED_LOOK_M).all(axis=1)] = FACE_BED
-            col_part = (cp, col_tris, ckinds)
+            col_part = (cp, ctris, ckinds)
             p, tri, kinds, fields = _split_faces(p, tri, kinds, fields, 0, FACE_WET)
             p, tri, kinds, fields = _split_faces(p, tri, kinds, fields, 1, FACE_DRY)
         else:
@@ -1078,6 +1087,20 @@ def channel_ground(
         _join_tiles(col_tile),
         col_total,
     )
+
+
+def _flat_cell(z: F64) -> bool:
+    """Whether a changed cell's drawn heights (its (SUB + 1)^2 vertices, row-major) lie
+    within ``COL_FLAT_M`` of the two triangles through its corners (SW, SE, NE) and
+    (SW, NE, NW)."""
+    g = z.reshape(SUB + 1, SUB + 1)
+    za, zb, zc, zd = g[0, 0], g[0, SUB], g[SUB, 0], g[SUB, SUB]
+    t = np.arange(SUB + 1) / SUB
+    w, u = np.meshgrid(t, t, indexing="ij")  # w along rows (north), u along columns
+    lower = za + u * (zb - za) + w * (zd - zb)
+    upper = za + w * (zc - za) + u * (zd - zc)
+    plane = np.where(u >= w, lower, upper)
+    return bool(np.abs(g - plane).max() <= COL_FLAT_M)
 
 
 def _join_tiles(

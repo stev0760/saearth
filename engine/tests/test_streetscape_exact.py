@@ -317,3 +317,14 @@ def test_a_pickled_segment_index_answers_as_the_original() -> None:
     assert list(again.cells.items()) == list(idx.cells.items())
     assert again.clearance(x, y).tobytes() == idx.clearance(x, y).tobytes()
     assert again.nearest_many(x, y) == idx.nearest_many(x, y)
+
+
+def test_an_index_pickled_in_the_old_layout_still_loads() -> None:
+    idx = SegmentIndex([(0.0, 0.0, 10.0, 0.0, 1.0, 0), (5.0, -5.0, 5.0, 5.0, 0.5, 1)], reach=4.0)
+    old = dict(idx.__dict__)
+    old["cells"] = old.pop("_cells")  # the layout earlier code pickled
+    again = SegmentIndex.__new__(SegmentIndex)
+    again.__setstate__(old)
+    assert list(again.cells.items()) == list(idx.cells.items())
+    x, y = np.array([1.0, 5.0, 9.0]), np.array([0.5, 2.0, -0.2])
+    assert again.clearance(x, y).tobytes() == idx.clearance(x, y).tobytes()

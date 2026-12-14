@@ -132,6 +132,16 @@ class SegmentIndex:
         state["_prep"] = {}
         return state
 
+    def __setstate__(self, state: dict[str, object]) -> None:
+        """Also an index pickled before ``cells`` became a property (stored work of an
+        earlier build keeps one): its lists become ``_cells``."""
+        state = dict(state)
+        if "cells" in state:
+            state["_cells"] = state.pop("cells")
+        state.setdefault("_cells", None)
+        state.setdefault("_prep", {})
+        self.__dict__.update(state)
+
     def _candidates(self, x: float, y: float) -> NDArray[np.int64]:
         key = (math.floor(y / CELL_M), math.floor(x / CELL_M))
         return self._arrays.get(key, np.zeros(0, dtype=np.int64))

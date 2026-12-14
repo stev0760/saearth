@@ -23,7 +23,7 @@ tile store). Lock Haven:
 Each cell: seconds of the stage; then what changed against the build before (names the
 stage bound, by content; output files it wrote that differ, of those it wrote).
 
-| Stage | Prop removed (from the streets cut) | Kit item removed (from the streets cut) | One building's height (from the terrain cut) |
+| Stage | Prop removed (from the streets cut) | Kit item removed (from the streets cut) | One building's height put back (from the terrain cut; see below) |
 |---|---|---|---|
 | buildings | not run | not run | 43.4 s; 16 of 122 names (`building_meshes`, `building_set`, `built`, `typing`, `street_prepared`, ...) |
 | streetscape | not run | not run | 21.4 s; not captured (the segment ends before the next stage) |
@@ -40,6 +40,8 @@ stage bound, by content; output files it wrote that differ, of those it wrote).
 | shops, script, places, findings | 13.2 s; `saearth-map.ini` | 11.6 s; `saearth-map.ini` | 12.5 s; nothing |
 | **output files that differ** | **9 of 3,224** | **3 of 3,224** | **3 of 3,224** |
 | wall (hook time taken out) | about 114 s | about 111 s | about 158 s |
+
+The height column is the build that put the height back, compared with the build that had it set (the same difference in the other direction); its seconds and the `files` parts below are that build's.
 
 Stored work in those builds: reading the streets cut back 1.8 s, the terrain cut 0.4 s;
 storing the streets cut 3.7 s, the world cut (state and an output copy) 2.7 to 3.8 s,
@@ -150,8 +152,8 @@ this, showed over three full builds in one process that only `tex` differed: the
 texturing's note ends with the seconds it took ("...; 3.4 s"), and a cold first build
 in a process takes longer than the next ones. The gate runs A, B and C in one process
 and each gate is a new one, so the kit edit's B (cold) met C's tiles (warm). Before the
-fix the prop edit's B had found all its tiles only because the rounded seconds happened
-to match. No tile reads the note; the tiles' texturing now leaves it out with its
+fix the prop edit's B had found all its tiles, presumably because the rounded seconds
+happened to match (inferred, not measured). No tile reads the note; the tiles' texturing now leaves it out with its
 images (`tilework.without_textures`), and the output hash did not change. The other
 timed notes of the stages (the building classes, the facades, the forest) are not in the
 context. The strict digest is what showed it: the reuse audit's digest counts any

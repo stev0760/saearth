@@ -15,6 +15,7 @@ caller sorts by stable ID.
 from __future__ import annotations
 
 import math
+import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -88,9 +89,26 @@ def _segment_cells(data: F64, reach: float) -> dict[tuple[int, int], list[int]]:
     width = np.maximum(nc[seg], 1)
     rows = r0[seg] + local // width
     cols = c0[seg] + local % width
+    # Grouped by cell over arrays: a stable sort by cell keeps each cell's segments in
+    # triple order, and the cells are listed by their first triple, as the loop met them.
+    rmin, cmin = int(rows.min()), int(cols.min())
+    span = int(cols.max()) - cmin + 1
+    if span * (int(rows.max()) - rmin + 1) >= 1 << 62:  # no one key per cell: one by one
+        loose: dict[tuple[int, int], list[int]] = {}
+        for i, r, c in zip(seg.tolist(), rows.tolist(), cols.tolist(), strict=True):
+            loose.setdefault((r, c), []).append(i)
+        return loose
+    key = (rows - rmin) * span + (cols - cmin)
+    order = np.argsort(key, kind="stable")
+    skey = key[order]
+    starts = np.flatnonzero(np.r_[True, skey[1:] != skey[:-1]])
+    ends = np.r_[starts[1:], skey.size]
+    first = order[starts]  # the first triple of each cell (stable: the smallest)
+    sseg = seg[order]
     cells: dict[tuple[int, int], list[int]] = {}
-    for i, r, c in zip(seg.tolist(), rows.tolist(), cols.tolist(), strict=True):
-        cells.setdefault((r, c), []).append(i)
+    for g in np.argsort(first, kind="stable").tolist():
+        t = int(first[g])
+        cells[(int(rows[t]), int(cols[t]))] = sseg[starts[g] : ends[g]].tolist()
     return cells
 
 
@@ -266,6 +284,12 @@ class SegmentIndex:
         return out
 
 
+_CELL_BOXES: weakref.WeakKeyDictionary[
+    BuildingIndex, dict[tuple[int, int], tuple[F64, F64, F64, F64]]
+] = weakref.WeakKeyDictionary()
+"""Per index: its cells' building boxes as arrays (``BuildingIndex._cell_boxes``)."""
+
+
 class BuildingIndex:
     """Building rings on a grid; ``blocked`` = inside a building or within ``margin``
     of one of its rings."""
@@ -312,6 +336,20 @@ class BuildingIndex:
             sel = np.array(members, dtype=np.int64)
             qx, qy = x[sel], y[sel]
             hit = np.zeros(sel.size, dtype=bool)
+            if len(ids) > 1:
+                # The buildings whose box (grown by the margin, the same sums as below)
+                # holds none of the points are passed over at once: below, their test
+                # finds no point near and changes nothing. The rest go in their order.
+                bx0s, bx1s, by0s, by1s = self._cell_boxes(key, ids)
+                lx, hx = bx0s - margin, bx1s + margin
+                ly, hy = by0s - margin, by1s + margin
+                some = (
+                    (qx[None, :] >= lx[:, None])
+                    & (qx[None, :] <= hx[:, None])
+                    & (qy[None, :] >= ly[:, None])
+                    & (qy[None, :] <= hy[:, None])
+                ).any(axis=1)
+                ids = [b for b, s in zip(ids, some.tolist(), strict=True) if s]
             for b in ids:
                 rings = self.buildings[b]
                 bx0, bx1, by0, by1 = self._boxes[b]
@@ -331,6 +369,17 @@ class BuildingIndex:
                 hit[np.flatnonzero(near)[inside]] = True
             out[sel] = hit
         return out
+
+    def _cell_boxes(self, key: tuple[int, int], ids: list[int]) -> tuple[F64, F64, F64, F64]:
+        """The boxes (x0, x1, y0, y1 as arrays) of a cell's buildings, made once."""
+        # Kept beside the index, not in it: a stored stage state stays as it was.
+        cache = _CELL_BOXES.setdefault(self, {})
+        got = cache.get(key)
+        if got is None:
+            rows = np.array([self._boxes[b] for b in ids], dtype=np.float64).reshape(-1, 4)
+            got = (rows[:, 0], rows[:, 1], rows[:, 2], rows[:, 3])
+            cache[key] = got
+        return got
 
 
 def _within(rings: Sequence[F64], x: F64, y: F64, margin: float) -> NDArray[np.bool_]:

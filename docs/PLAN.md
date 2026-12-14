@@ -475,6 +475,13 @@ stage: 35 to 50 s): that is step 3, typed stage boundaries. Under 30 s for an ed
 needs props and kit made per region and buildings and streetscape per building, which
 changes output: the owner's decision.
 
+The owner's word of 2026-12-14 on what the night left open: (1) the river-bed fix is
+merged and the generator is 37 (spike 108); (2) the creek options of spike 108: asked
+to have them explained, not decided; (3) a map that lacks its country data: "Fetch it"
+(the build downloads that one source instead of falling back; in work); (4) builds per
+region or per building for edits in seconds: "Defer for now. We have achieved
+substantial speed up even if it's less than 10x."
+
 ## Rebuilding only what an edit touches: the agreed plan (owner, 2026-12-13)
 
 The design study is untracked in `local/rust/incremental-design.md` (read in code and

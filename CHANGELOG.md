@@ -5,10 +5,12 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
-Maps build differently (generator 36): build them again.
+Maps build differently (generator 37): build them again.
 
 Fixed:
 
+- Rivers and lakes above sea level no longer show a dry bed from some distances: the
+  ground under them was drawn over the water.
 - Street lamps on bridges stand with their foot on the parapet; they used to hang
   half below the deck.
 

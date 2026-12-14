@@ -440,6 +440,28 @@ tiles 18 s. In work on the night of 2026-12-13: the buildings on all cores; a fu
 build of every dev map and of Cork; a muted in-game survey of each in a throwaway game
 copy (`local/spikes/night/work-copy`), with the delta-install check owed above.
 
+Round five, night of 2026-12-13, on `main` at 0bd4180 (not pushed), every step with the
+same output hashes: the buildings' meshes and the streetscape's kerb chains and door
+walks on worker processes; kit, props and findings without their all-against-all
+searches (found on the dense maps: spike 107). Full builds from a frozen copy, other
+builds beside them:
+
+| Map | At the start | c549dc0 (spike 107) | 0bd4180 | Output hash |
+|---|---:|---:|---:|---|
+| Lock Haven | 927 s | 293 s | 225 s (at d919b16) | the same |
+| Cochem | 993 s | 260 s | 228 s (at d919b16) | the same |
+| York | | 614 s | 430 s | the same |
+| Pittsburgh | over two hours (not recorded) | 1,502 s | 883 s | the same |
+| Cork | 6,471 s | 2,271 s | 1,209 s | the same |
+
+Largest stages now: Lock Haven buildings 43 s, road surface 23 s; Pittsburgh buildings
+245 s, road surface 124 s, kit 70 s; Cork buildings 271 s, kit 171 s, findings 120 s,
+streetscape 99 s, road surface 88 s. In game that night (spike 107): the bridge lamps
+stand on the parapet; a delta install after an edit shows in game with no stale cache
+(the check owed above is done). On a branch, waiting for the owner: a fix for river
+beds drawn over inland water (spike 108, changes `terrain.col`, needs generator 37),
+and the options for creeks on slopes.
+
 ## Rebuilding only what an edit touches: the agreed plan (owner, 2026-12-13)
 
 The design study is untracked in `local/rust/incremental-design.md` (read in code and

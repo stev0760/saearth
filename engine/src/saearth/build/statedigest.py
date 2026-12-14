@@ -8,8 +8,8 @@ ordered by the per-process string hash, so the order of a stored state and of a 
 one differ); paths in the build's output folder or a root by their tag and relative
 path; other objects by what they pickle as (``__reduce_ex__``). A duration in a text
 ("12.3 s", the stages' notes time themselves) counts as any duration, as in the build
-log (``runner._without_durations``); the output files are compared in full anyway. An object met twice has
-the same digest both times; a cycle is marked, not followed.
+log (``runner._without_durations``); the output files are compared in full anyway. An
+object met twice has the same digest both times; a cycle is marked, not followed.
 
 ``shared_arrays`` lists arrays of the state that are views of each other: pickling keeps
 an object that is referenced twice as one object, but a view becomes an array of its

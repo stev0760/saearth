@@ -87,6 +87,11 @@ the findings); the store format is 3, so the stores of format 2 are not used.
   (`model/service_candidates.json`, first opened in the buildings stage), the custom
   model files in the map folder and the game files the facades read are in it.
 - Guard: the edit log may be opened directly (the services glue); the recipe may not.
+  Checked by reading which engine functions these stages reach that open the edit log
+  themselves: only `api.services.service_state` (through the services glue,
+  `fuelglue` and `shopnames`), which takes the `service_spots` layer alone. The other
+  glue that calls into `saearth.api` (pickups, economy, side jobs, gangs) runs after
+  the world cut.
 - Module state: `services.PICK_BUILDINGS`, `PICK_SWAPS` and `NO_ENTRANCE` are stored
   with each cut (`side.json` `extra`) and restored on resume, as the world cut did.
 
@@ -133,11 +138,15 @@ Run with the audit on (measured):
 
 | Map | Edit | Carried on from | Result |
 |---|---|---|---|
-| Cochem | one building's height | terrain | passed: same state at the cut, same files, nothing unwatched (B 593 s with the audit) |
+| Cochem | one building's height | terrain | passed (B 593 s with the audit) |
 | Lock Haven | one building's height | terrain | passed (B 667 s with the audit) |
 | Cochem | a prop removed | streets | passed (B 528 s with the audit) |
 | Lock Haven | a prop removed | streets | passed (B 575 s with the audit) |
 | Cochem | another height | terrain | passed: "same state at the cut (51 names) and the same 3166 output files"; no arrays that are views of each other |
+
+"Passed" in the first four rows is read from the build's success: the audit raises on
+any difference (state, module state, unwatched files, output), and those builds ended
+without one; its own message was read only in the last row, a separate plain build.
 
 The first run of the audit (on both maps, building height) failed on one name,
 `road_note`: the road surface stage writes its own duration into that note (the
@@ -164,6 +173,12 @@ plan and estimate, a plain build B, a `--full` build C of the same inputs, B and
 compared file by file. The edits were chained: each gate's C is the next one's A. The
 two maps' chains ran at the same time and another agent was building on the machine, so
 the seconds are high and noisy; the rows marked "audit" include a whole fresh run.
+
+A first full build on Lock Haven, run on its own before the chains, gave `40b44e8c...`:
+I had emptied the map's edit log, which held a mission title edit that the `07b9ccb7`
+baseline was built with; the comparison with that build's manifest showed only
+`saearth-map.ini` and `text/saearth_script.fxt` different (the title is 6 characters
+longer). With the log put back, the chain's build A gave `07b9ccb7`.
 
 Baselines first (each map's first gate, full build A from the final pipeline code, the
 library's edits as they were): Lock Haven `07b9ccb7...` (408.6 s), Cochem `533686e0...`
@@ -200,10 +215,21 @@ height edit with a new full build A (with the earlier edits in it).
 
 Cochem has no missions, so the title edit applies to Lock Haven only. Every B's manifest
 also equalled a fresh hash of its folder. Two things in the table to read with care: the
-garage choice changed no output file on either map (its hash equals the spot row's: the
-house chosen had no room for a built garage), so that row shows the plan and the match,
-not a garage being rebuilt; and "saves carry over" is what the build reported (the
-fingerprint rule), not a save loaded in game.
+garage rows above changed no output file on either map (their hash equals the spot
+row's; why the "built" choice made no garage at those houses was not looked into), so
+they show only the plan and the match; the garage was therefore tested again below on a
+house that has one. And "saves carry over" is what the build reported (the fingerprint
+rule), not a save loaded in game.
+
+The garage again, on a house whose garage the last build drew (`set_house_garage
+kind=none`; Lock Haven `safe_house/gers:d189a42b...`, a garage built onto the house;
+Cochem `safe_house/gers:e6cee7d2...`, a garage in an outbuilding), each gate after the
+timed builds below:
+
+| Map | Plan (estimate s) | B resumed from | B s | C s | B = C | Output changed | Saves carry over |
+|---|---|---|---:|---:|---|---|---|
+| Lock Haven | buildings (263) | terrain | 282.8 | 355.3 | yes | yes (`a4f49a9e` to `d4fac609`) | no |
+| Cochem | buildings (249) | terrain | 254.4 | 322.6 | yes | yes (`c131d7c1` to `c76da342`) | no |
 
 Timed alone on Cochem afterwards (the other agent still building; no gate around it), a
 plain build after one more edit:

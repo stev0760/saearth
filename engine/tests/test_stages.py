@@ -460,3 +460,37 @@ def test_the_reuse_audit_finds_an_input_no_key_covers(tmp_path: Path, monkeypatc
     assert "state at the streets cut differs in ['graded', 'real']" in str(found.value)
     assert "output differs" in str(found.value)
     assert not (tmp_path / "c.audit").exists() and not (tmp_path / "c.audit-store").exists()
+
+
+def test_a_build_without_a_store_runs_every_segment_and_keeps_their_layers(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from saearth.build.log import BuildLog
+    from saearth.build.progress import Progress
+
+    pipeline = _fake_pipeline(monkeypatch)
+    seen: dict[str, Any] = {}
+
+    def finish(opts, inputs, out, *, head_layers=None, **state):  # type: ignore[no-untyped-def]
+        seen.update(head_layers or {})
+        return _fake_finish(opts, inputs, out, **state)
+
+    monkeypatch.setattr(pipeline, "_finish", finish)
+    stored = _fake_build(pipeline, tmp_path / "a", [Edit(0, "set", "roads", "r1", {})], "out")
+    library = Library(tmp_path / "b" / "lib")
+    entry = library.create_map(Recipe(name="Stage Test", center=(41.0, -77.0)))
+    out = tmp_path / "b" / "out"
+    inputs = BuildInputs(
+        entry.recipe, library.root, tmp_path / "game", entry, [Edit(0, "set", "roads", "r1", {})]
+    )
+    result = pipeline.run(
+        BuildOptions.from_recipe(0.0, {}),
+        inputs,
+        out,
+        log=BuildLog(),
+        progress=Progress(),
+        source="test",
+    )
+    assert result.resumed_from is None
+    assert {p.name: p.read_bytes() for p in sorted(out.iterdir())} == stored[1]
+    assert {"real", "seen", "seen_streets", "props"} <= set(seen)

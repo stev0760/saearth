@@ -169,3 +169,37 @@ def test_line_cells_match_the_loop_per_line() -> None:
         assert got is not None
         assert same(want, got)
         assert same(want, surfaces.line_cells(lines, origin, spacing, shape))
+
+
+def test_segment_hits_match_the_clearance_test() -> None:
+    from saearth.generate._propspace import CELL_M, SegmentIndex
+
+    assert native is not None
+    rng = np.random.default_rng(23)
+    for case in range(12):
+        n = int(rng.integers(1, 300))
+        a = rng.uniform(-400.0, 400.0, size=(n, 2))
+        b = a + rng.uniform(-60.0, 60.0, size=(n, 2))
+        if case % 3 == 0:
+            b[: n // 3] = a[: n // 3]  # zero-length segments
+        half = rng.choice([0.0, 1.5, 3.0, 7.0], size=n)
+        segs = [
+            (float(a[k, 0]), float(a[k, 1]), float(b[k, 0]), float(b[k, 1]), float(half[k]), k)
+            for k in range(n)
+        ]
+        index = SegmentIndex(segs, reach=float(rng.choice([5.0, 30.0])))
+        m = int(rng.integers(1, 500))
+        x = rng.uniform(-450.0, 450.0, m)
+        y = rng.uniform(-450.0, 450.0, m)
+        x[: m // 4] = np.round(x[: m // 4] / CELL_M) * CELL_M  # on cell lines
+        for margin in (0.0, 0.4, 2.5, -1.0):
+            want = index.clearance(x, y) < margin
+            grid = tn._new_segment_grid(native, index, CELL_M)
+            raw = grid.hits(x, y, margin)
+            assert raw is not None
+            assert same(want, np.frombuffer(raw, dtype=np.bool_))
+            assert same(want, index.hits(x, y, margin))
+    empty = SegmentIndex([], reach=30.0)
+    assert same(
+        empty.hits(np.zeros(3), np.zeros(3), 1.0), empty.clearance(np.zeros(3), np.zeros(3)) < 1.0
+    )

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate import _terrain_native
 from saearth.generate._propfeatures import points_inside
 from saearth.generate.water import WaterBuild, dilate
 
@@ -184,6 +185,16 @@ class SegmentIndex:
         t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
         clear = np.hypot(x - (ax + t * dx), y - (ay + t * dy)) - half
         return float(min(float(clear.min()), self.reach))
+
+    def hits(self, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
+        """``clearance(x, y) < margin``; by the compiled module when it is installed
+        (``_terrain_native``), the same answer."""
+        if self.data.shape[0]:
+            got = _terrain_native.segment_hits(self, x, y, margin, CELL_M)
+            if got is not None:
+                return got
+        out: NDArray[np.bool_] = self.clearance(x, y) < margin
+        return out
 
     def clearance(self, x: F64, y: F64) -> F64:
         """Distance beyond the nearest edge for many points (``reach`` when none is

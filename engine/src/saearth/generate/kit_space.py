@@ -101,8 +101,7 @@ class LineLayer:
         return out
 
     def hits(self, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
-        out: NDArray[np.bool_] = self.index.clearance(x, y) < margin
-        return out
+        return self.index.hits(x, y, margin)
 
 
 class DiscLayer:

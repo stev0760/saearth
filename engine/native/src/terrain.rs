@@ -439,6 +439,78 @@ pub fn line_cells(
     true
 }
 
+/// The segments of a `_propspace.SegmentIndex` on its grid of `cell_m` cells: rows
+/// (ax, ay, bx, by, half) and, per cell (row, column), its segments.
+pub struct SegmentGrid {
+    pub segments: Vec<[f64; 5]>,
+    pub cells: std::collections::HashMap<(i64, i64), Vec<usize>>,
+    pub cell_m: f64,
+    pub reach: f64,
+}
+
+impl SegmentGrid {
+    /// `SegmentIndex.clearance(x, y) < margin` per point (`LineLayer.hits`): each point
+    /// is measured against the segments of the cell of the first point (in index order)
+    /// whose packed cell key it shares, as the reference groups them; the clearance is
+    /// `np.minimum(min over the segments, reach)` and NaN never hits. None for input it
+    /// does not take (a coordinate that is not finite or far outside any map).
+    pub fn hits(&self, x: &[f64], y: &[f64], margin: f64) -> Option<Vec<bool>> {
+        use std::collections::HashMap;
+        if x.len() != y.len() {
+            return None;
+        }
+        let mut first: HashMap<i64, (i64, i64)> = HashMap::new();
+        let mut keys = Vec::with_capacity(x.len());
+        for (&px, &py) in x.iter().zip(y) {
+            if !px.is_finite() || !py.is_finite() {
+                return None;
+            }
+            let (fr, fc) = ((py / self.cell_m).floor(), (px / self.cell_m).floor());
+            if fr.abs() > 1.0e9 || fc.abs() > 1.0e9 {
+                return None;
+            }
+            let (r, c) = (fr as i64, fc as i64);
+            let key = r * 1_000_003 + c;
+            first.entry(key).or_insert((r, c));
+            keys.push(key);
+        }
+        let mut out = Vec::with_capacity(x.len());
+        for (i, key) in keys.iter().enumerate() {
+            let cell = first[key];
+            let mut clear = self.reach;
+            if let Some(segs) = self.cells.get(&cell).filter(|s| !s.is_empty()) {
+                let (qx, qy) = (x[i], y[i]);
+                let mut low = f64::INFINITY;
+                for &k in segs {
+                    let [ax, ay, bx, by, half] = self.segments[k];
+                    let dx = bx - ax;
+                    let dy = by - ay;
+                    let dd = np_max(dx * dx + dy * dy, 1e-12);
+                    let t = clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0);
+                    let dist = (qx - (ax + t * dx)).hypot(qy - (ay + t * dy)) - half;
+                    // The row minimum: NaN wins; which zero of a tie is kept does not
+                    // change the comparison below.
+                    low = if low.is_nan() || dist.is_nan() {
+                        f64::NAN
+                    } else if dist < low {
+                        dist
+                    } else {
+                        low
+                    };
+                }
+                // np.minimum(low, reach)
+                clear = if low.is_nan() || low < self.reach {
+                    low
+                } else {
+                    self.reach
+                };
+            }
+            out.push(clear < margin);
+        }
+        Some(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

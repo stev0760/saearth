@@ -231,9 +231,88 @@ fn line_cells<'py>(
     Ok(Some(PyByteArray::new(py, &raw)))
 }
 
+/// The segments of a `_propspace.SegmentIndex`, copied once: rows (ax, ay, bx, by, half)
+/// as float64 (n * 5), the cells as (row, column) int64 pairs (k * 2) with their segment
+/// lists (lengths, then the concatenated indices).
+#[pyclass(frozen, module = "saearth_native")]
+struct SegmentGridIndex {
+    grid: terrain::SegmentGrid,
+}
+
+#[pymethods]
+impl SegmentGridIndex {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        py: Python<'_>,
+        segments: &Bound<'_, PyAny>,
+        cell_keys: &Bound<'_, PyAny>,
+        cell_counts: &Bound<'_, PyAny>,
+        cell_members: &Bound<'_, PyAny>,
+        cell_m: f64,
+        reach: f64,
+    ) -> PyResult<Self> {
+        let flat: Vec<f64> = copy(py, segments)?;
+        let keys: Vec<i64> = copy(py, cell_keys)?;
+        let counts: Vec<i64> = copy(py, cell_counts)?;
+        let members: Vec<i64> = copy(py, cell_members)?;
+        if !flat.len().is_multiple_of(5) || keys.len() != 2 * counts.len() {
+            return Err(PyValueError::new_err(
+                "segments must be (n, 5); keys (k, 2)",
+            ));
+        }
+        let segments: Vec<[f64; 5]> = flat.as_chunks::<5>().0.to_vec();
+        if segments.iter().flatten().any(|v| !v.is_finite()) {
+            return Err(PyValueError::new_err("segments must be finite"));
+        }
+        let mut cells = std::collections::HashMap::new();
+        let mut at = 0usize;
+        for (k, &n) in counts.iter().enumerate() {
+            let n = usize::try_from(n).map_err(|_| PyValueError::new_err("bad count"))?;
+            let end = at + n;
+            let part = members
+                .get(at..end)
+                .ok_or_else(|| PyValueError::new_err("members too short"))?;
+            let list: Vec<usize> = part
+                .iter()
+                .map(|&i| usize::try_from(i).ok().filter(|i| *i < segments.len()))
+                .collect::<Option<_>>()
+                .ok_or_else(|| PyValueError::new_err("segment index out of range"))?;
+            cells.insert((keys[2 * k], keys[2 * k + 1]), list);
+            at = end;
+        }
+        Ok(SegmentGridIndex {
+            grid: terrain::SegmentGrid {
+                segments,
+                cells,
+                cell_m,
+                reach,
+            },
+        })
+    }
+
+    /// hits(x, y, margin) -> bytearray of one byte per point, or None for input it does
+    /// not take.
+    fn hits<'py>(
+        &self,
+        py: Python<'py>,
+        x: &Bound<'py, PyAny>,
+        y: &Bound<'py, PyAny>,
+        margin: f64,
+    ) -> PyResult<Option<Bound<'py, PyByteArray>>> {
+        let xs: Vec<f64> = copy(py, x)?;
+        let ys: Vec<f64> = copy(py, y)?;
+        Ok(self.grid.hits(&xs, &ys, margin).map(|v| {
+            let raw: Vec<u8> = v.into_iter().map(u8::from).collect();
+            PyByteArray::new(py, &raw)
+        }))
+    }
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("TERRAIN_API_VERSION", TERRAIN_API_VERSION)?;
     m.add_class::<SurfaceIndex>()?;
+    m.add_class::<SegmentGridIndex>()?;
     m.add_function(wrap_pyfunction!(cell_min_rows, m)?)?;
     m.add_function(wrap_pyfunction!(greedy_cover, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_surface_z, m)?)?;

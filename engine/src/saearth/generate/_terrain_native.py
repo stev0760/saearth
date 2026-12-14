@@ -61,6 +61,16 @@ class NativeTerrain(Protocol):
         cols: int,
     ) -> bytearray | None: ...
 
+    def SegmentGridIndex(  # the class's name in the module
+        self,
+        segments: Any,
+        cell_keys: Any,
+        cell_counts: Any,
+        cell_members: Any,
+        cell_m: float,
+        reach: float,
+    ) -> Any: ...
+
     def mesh_surface_z(
         self, positions: Any, triangles: Any, xs: Any, ys: Any, take_max: bool
     ) -> bytearray | None: ...
@@ -179,6 +189,26 @@ def _self_check(module: NativeTerrain) -> bool:
                 module, surfaces._line_points(lines, spacing), (-60.0, -45.0), spacing, (40, 50)
             )
             if got_cells is None or not _same(cells, got_cells):
+                return False
+        from saearth.generate._propspace import CELL_M, SegmentIndex
+
+        segs = [
+            (
+                float(t[0, 0]) * 6.0,
+                float(t[0, 1]) * 6.0,
+                float(t[1, 0]) * 6.0,
+                float(t[1, 1]) * 6.0,
+                1.5,
+                k,
+            )
+            for k, t in enumerate(case["tris"])
+        ]
+        seg_index = SegmentIndex(segs, reach=30.0)
+        seg_grid = _new_segment_grid(module, seg_index, CELL_M)
+        for margin in (0.4, 3.0, -0.5):
+            want_hits = seg_index.clearance(case["px"] * 6.0, case["py"] * 6.0) < margin
+            raw_hits = seg_grid.hits(case["px"] * 6.0, case["py"] * 6.0, margin)
+            if raw_hits is None or not _same(want_hits, np.frombuffer(raw_hits, dtype=np.bool_)):
                 return False
         for reject in (False, True):
             want_boxes = water._greedy_py(case["todo"].copy(), case["free"].copy(), reject, 6.5, 2)
@@ -410,3 +440,61 @@ def line_cells_with(
     if raw is None:
         return None
     return np.frombuffer(raw, dtype=np.bool_).reshape(rows, cols)
+
+
+# --- _propspace.SegmentIndex: hits -----------------------------------------------------
+
+_SEGMENTS: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
+"""The native copy of each segment index, made at its first test (an index's segments
+and cells are never changed after it is made). False: the module does not take it."""
+
+
+def _new_segment_grid(module: NativeTerrain, index: Any, cell_m: float) -> Any:
+    data = np.asarray(index.data)
+    if data.dtype != np.float64 or data.ndim != 2 or data.shape[1] < 5:
+        return None
+    if not np.isfinite(data[:, :5]).all():
+        return None
+    keys: list[int] = []
+    counts: list[int] = []
+    members: list[NDArray[np.int64]] = []
+    for (r, c), idx in index._arrays.items():
+        keys += [int(r), int(c)]
+        counts.append(int(idx.size))
+        members.append(np.asarray(idx, dtype=np.int64))
+    return module.SegmentGridIndex(
+        np.ascontiguousarray(data[:, :5]),
+        np.asarray(keys, dtype=np.int64),
+        np.asarray(counts, dtype=np.int64),
+        np.concatenate(members) if members else np.zeros(0, dtype=np.int64),
+        float(cell_m),
+        float(index.reach),
+    )
+
+
+def segment_hits(index: Any, x: Any, y: Any, margin: float, cell_m: float) -> B | None:
+    """``index.clearance(x, y) < margin`` for 1-D float64 points, by the compiled module;
+    None when it is not installed or does not take the input."""
+    module = native()
+    if module is None:
+        return None
+    if not (
+        isinstance(x, np.ndarray)
+        and isinstance(y, np.ndarray)
+        and x.dtype == np.float64
+        and y.dtype == np.float64
+        and x.ndim == 1
+        and x.shape == y.shape
+        and x.size
+    ):
+        return None
+    grid = _SEGMENTS.get(index)
+    if grid is None:
+        grid = _new_segment_grid(module, index, cell_m)
+        _SEGMENTS[index] = False if grid is None else grid
+    if grid is False:
+        return None
+    raw = grid.hits(np.ascontiguousarray(x), np.ascontiguousarray(y), float(margin))
+    if raw is None:
+        return None
+    return np.frombuffer(raw, dtype=np.bool_)

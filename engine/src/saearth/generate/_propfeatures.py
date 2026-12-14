@@ -335,11 +335,16 @@ def fill_even_odd(
     xc = ax[owner] + (ys - ay[owner]) * (bx[owner] - ax[owner]) / (by[owner] - ay[owner])
     cut = np.clip(np.ceil((xc - x0) / step).astype(np.int64), 0, cols)
     # The parity of the crossings at each (row, cut), then of those right of node c
-    # (cut > c): an exclusive-or running from the row's end.
-    hits = np.zeros((rows, cols + 1), dtype=np.uint8)
-    np.bitwise_xor.at(hits, (r, cut), 1)
+    # (cut > c): an exclusive-or running from the row's end. Only the rows crossed and
+    # the columns left of the furthest cut can change.
+    r_lo, r_hi = int(r.min()), int(r.max())
+    width = int(cut.max())
+    if width == 0:
+        return out
+    hits = np.zeros((r_hi - r_lo + 1, width + 1), dtype=np.uint8)
+    np.bitwise_xor.at(hits, (r - r_lo, cut), 1)
     right = np.bitwise_xor.accumulate(hits[:, ::-1], axis=1)[:, ::-1]
-    out[:] = right[:, 1:].astype(bool)
+    out[r_lo : r_hi + 1, :width] = right[:, 1:].astype(bool)
     return out
 
 

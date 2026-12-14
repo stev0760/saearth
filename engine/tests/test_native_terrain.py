@@ -143,3 +143,29 @@ def test_ring_surface_matches_on_random_meshes() -> None:
     assert (
         tn.mesh_surface_z(pos, np.array([[0, 1, 2]]), np.array([np.nan]), np.ones(1), True) is None
     )
+
+
+def test_line_cells_match_the_loop_per_line() -> None:
+    from saearth.generate import surfaces
+
+    assert native is not None
+    rng = np.random.default_rng(8)
+    for case in range(20):
+        lines: list[Any] = []
+        for _ in range(int(rng.integers(0, 40))):
+            n = int(rng.integers(1, 7))
+            pts = rng.uniform(-80.0, 380.0, size=(n, 2))
+            if case % 3 == 0:
+                pts = np.round(pts / 2.5) * 2.5  # on cell lines
+            half: Any = float(rng.choice([0.5, 1.5, 3.0, 4.25, 9.0]))
+            if case % 4 == 1:
+                half = np.float32(half)
+            lines.append((pts, half))
+        spacing = float(rng.choice([2.5, 5.0, 12.5]))
+        origin = (float(rng.uniform(-10.0, 0.0)), -5.0)
+        shape = (int(rng.integers(5, 90)), int(rng.integers(5, 90)))
+        want = surfaces._line_cells_py(lines, origin, spacing, shape)
+        got = tn.line_cells(surfaces._line_points(lines, spacing), origin, spacing, shape)
+        assert got is not None
+        assert same(want, got)
+        assert same(want, surfaces.line_cells(lines, origin, spacing, shape))

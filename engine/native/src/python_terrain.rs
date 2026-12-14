@@ -191,11 +191,52 @@ fn mesh_surface_z<'py>(
     Ok(done.then(|| doubles(py, &out)))
 }
 
+/// line_cells(points, radius, reach, x0, y0, spacing, rows, cols) -> bytearray of one
+/// byte per cell (rows * cols), or None for input it does not take. points: float64
+/// (n * 2); radius: float64 (n); reach: int64 (n).
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (points, radius, reach, x0, y0, spacing, rows, cols))]
+fn line_cells<'py>(
+    py: Python<'py>,
+    points: &Bound<'py, PyAny>,
+    radius: &Bound<'py, PyAny>,
+    reach: &Bound<'py, PyAny>,
+    x0: f64,
+    y0: f64,
+    spacing: f64,
+    rows: usize,
+    cols: usize,
+) -> PyResult<Option<Bound<'py, PyByteArray>>> {
+    let points: Vec<f64> = copy(py, points)?;
+    let radius: Vec<f64> = copy(py, radius)?;
+    let reach: Vec<i64> = copy(py, reach)?;
+    let mut out = vec![false; rows * cols];
+    let done = py.detach(|| {
+        terrain::line_cells(
+            &points,
+            &radius,
+            &reach,
+            (x0, y0),
+            spacing,
+            rows,
+            cols,
+            &mut out,
+        )
+    });
+    if !done {
+        return Ok(None);
+    }
+    let raw: Vec<u8> = out.into_iter().map(u8::from).collect();
+    Ok(Some(PyByteArray::new(py, &raw)))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("TERRAIN_API_VERSION", TERRAIN_API_VERSION)?;
     m.add_class::<SurfaceIndex>()?;
     m.add_function(wrap_pyfunction!(cell_min_rows, m)?)?;
     m.add_function(wrap_pyfunction!(greedy_cover, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_surface_z, m)?)?;
+    m.add_function(wrap_pyfunction!(line_cells, m)?)?;
     Ok(())
 }

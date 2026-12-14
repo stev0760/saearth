@@ -65,6 +65,18 @@ class NativeTerrain(Protocol):
         self, positions: Any, triangles: Any, xs: Any, ys: Any, take_max: bool
     ) -> bytearray | None: ...
 
+    def line_cells(
+        self,
+        points: Any,
+        radius: Any,
+        reach: Any,
+        x0: float,
+        y0: float,
+        spacing: float,
+        rows: int,
+        cols: int,
+    ) -> bytearray | None: ...
+
     def greedy_cover(
         self,
         rows: int,
@@ -157,6 +169,16 @@ def _self_check(module: NativeTerrain) -> bool:
                 positions, triangles, case["px"] * 10, case["py"] * 10, take == "max"
             )
             if raw is None or not _same(want, np.frombuffer(raw, dtype=np.float64)):
+                return False
+        from saearth.generate import surfaces
+
+        lines = [(case["tris"][k, :, :2] * 5.0, 1.0 + (k % 4) * 1.5) for k in range(12)]
+        for spacing in (2.5, 12.5):
+            cells = surfaces._line_cells_py(lines, (-60.0, -45.0), spacing, (40, 50))
+            got_cells = line_cells_with(
+                module, surfaces._line_points(lines, spacing), (-60.0, -45.0), spacing, (40, 50)
+            )
+            if got_cells is None or not _same(cells, got_cells):
                 return False
         for reject in (False, True):
             want_boxes = water._greedy_py(case["todo"].copy(), case["free"].copy(), reject, 6.5, 2)
@@ -343,3 +365,48 @@ def mesh_surface_z(positions: Any, triangles: Any, xs: Any, ys: Any, take_max: b
     if raw is None:
         return None
     return np.frombuffer(raw, dtype=np.float64)
+
+
+# --- surfaces.line_cells --------------------------------------------------------------
+
+
+def line_cells(
+    lines: tuple[F64, F64, NDArray[np.int64]] | None,
+    origin: tuple[float, float],
+    spacing: float,
+    shape: tuple[int, int],
+) -> B | None:
+    """``surfaces.line_cells`` from the densified points of every line (with each
+    point's radius and reach), by the compiled module; None when it is not installed or
+    declines (the reference then answers)."""
+    module = native()
+    if module is None:
+        return None
+    return line_cells_with(module, lines, origin, spacing, shape)
+
+
+def line_cells_with(
+    module: NativeTerrain,
+    lines: tuple[F64, F64, NDArray[np.int64]] | None,
+    origin: tuple[float, float],
+    spacing: float,
+    shape: tuple[int, int],
+) -> B | None:
+    """``line_cells`` by the given module."""
+    rows, cols = int(shape[0]), int(shape[1])
+    if lines is None:
+        return np.zeros((rows, cols), dtype=bool)
+    points, radius, reach = lines
+    raw = module.line_cells(
+        np.ascontiguousarray(points, dtype=np.float64),
+        np.ascontiguousarray(radius, dtype=np.float64),
+        np.ascontiguousarray(reach, dtype=np.int64),
+        float(origin[0]),
+        float(origin[1]),
+        float(spacing),
+        rows,
+        cols,
+    )
+    if raw is None:
+        return None
+    return np.frombuffer(raw, dtype=np.bool_).reshape(rows, cols)

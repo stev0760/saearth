@@ -371,6 +371,74 @@ pub fn mesh_surface_z<P: Values + ?Sized, X: Values + ?Sized, Y: Values + ?Sized
     true
 }
 
+/// `np.maximum(a, b)`: NaN when either is NaN, otherwise `a` only when strictly larger.
+fn np_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+/// `surfaces.line_cells` for densified points: each point `(x, y)` with its line's
+/// `radius` and `reach` marks the grid cells within `reach` cells of its own whose
+/// square lies within `radius` of it, by the reference's expressions (`hypot` is the C
+/// library's, as numpy's). `out` is (rows, cols) row-major. Returns false for input it
+/// does not take (a value that is not finite, a negative reach).
+#[allow(clippy::too_many_arguments)]
+pub fn line_cells(
+    points: &[f64],
+    radius: &[f64],
+    reach: &[i64],
+    origin: (f64, f64),
+    spacing: f64,
+    rows: usize,
+    cols: usize,
+    out: &mut [bool],
+) -> bool {
+    let n = radius.len();
+    if points.len() != 2 * n || reach.len() != n || out.len() != rows * cols {
+        return false;
+    }
+    if !(origin.0.is_finite() && origin.1.is_finite() && spacing.is_finite()) {
+        return false;
+    }
+    for i in 0..n {
+        let (px, py, rad, k) = (points[2 * i], points[2 * i + 1], radius[i], reach[i]);
+        if !(px.is_finite() && py.is_finite() && rad.is_finite()) || k < 0 {
+            return false;
+        }
+        let fc = ((px - origin.0) / spacing).floor();
+        let fr = ((py - origin.1) / spacing).floor();
+        if !(fc.is_finite() && fr.is_finite()) || fc.abs() >= 4.0e18 || fr.abs() >= 4.0e18 {
+            return false;
+        }
+        let (base_c, base_r) = (fc as i64, fr as i64);
+        for dr in -k..=k {
+            let r = base_r + dr;
+            if r < 0 || r >= rows as i64 {
+                continue;
+            }
+            let cy0 = origin.1 + r as f64 * spacing;
+            let dy = np_max(np_max(cy0 - py, 0.0), py - (cy0 + spacing));
+            for dc in -k..=k {
+                let c = base_c + dc;
+                if c < 0 || c >= cols as i64 {
+                    continue;
+                }
+                let cx0 = origin.0 + c as f64 * spacing;
+                let dx = np_max(np_max(cx0 - px, 0.0), px - (cx0 + spacing));
+                if dx.hypot(dy) <= rad {
+                    out[r as usize * cols + c as usize] = true;
+                }
+            }
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

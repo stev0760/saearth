@@ -3,6 +3,15 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+Maps build differently (generator 36): build them again.
+
+Fixed:
+
+- Street lamps on bridges stand with their foot on the parapet; they used to hang
+  half below the deck.
+
 ## 0.8.7 (2026-12-12)
 
 Maps build differently in this version (generator 35): build them again. Maps with an

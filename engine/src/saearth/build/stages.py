@@ -241,7 +241,36 @@ def library_versions() -> dict[str, str]:
             out[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
             out[name] = "none"
+    out["saearth_native"] = _native_digest()
     return out
+
+
+def _native_digest() -> str:
+    """SHA-256 over the files of the compiled module ``saearth_native``, "none" without
+    it. The code digest covers only Python files, and work stored by one compiled module
+    must not be carried on by another."""
+    from importlib import util
+
+    try:
+        spec = util.find_spec("saearth_native")
+    except (ImportError, ValueError):
+        spec = None
+    if spec is None:
+        return "none"
+    roots = [Path(p) for p in (spec.submodule_search_locations or [])]
+    files = sorted(
+        p
+        for root in roots
+        for p in root.rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix not in (".pyc", ".pyo")
+    )
+    if not files and spec.origin:
+        files = [Path(spec.origin)]
+    h = hashlib.sha256()
+    for path in files:
+        h.update(f"{path.name}\n".encode())
+        h.update(_file_sha(path).encode())
+    return h.hexdigest()
 
 
 def code_digest() -> str:

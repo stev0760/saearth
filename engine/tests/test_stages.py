@@ -494,3 +494,11 @@ def test_a_build_without_a_store_runs_every_segment_and_keeps_their_layers(
     assert result.resumed_from is None
     assert {p.name: p.read_bytes() for p in sorted(out.iterdir())} == stored[1]
     assert {"real", "seen", "seen_streets", "props"} <= set(seen)
+
+
+def test_the_key_names_the_compiled_module() -> None:
+    # Work stored by one compiled module is not carried on by another: the code digest
+    # covers Python files only.
+    digest = stages.library_versions()["saearth_native"]
+    assert digest == "none" or len(digest) == 64
+    assert stages.library_versions()["saearth_native"] == digest

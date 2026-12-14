@@ -253,6 +253,10 @@ def test_work_items_go_to_the_workers_in_consecutive_runs() -> None:
     assert workpool.batches([], 4) == []
 
 
+def _pts(pos: np.ndarray) -> list[tuple[float, float, float]]:
+    return [(float(a), float(b), float(c)) for a, b, c in pos.tolist()]
+
+
 def _bed_tile() -> tuple[np.ndarray, tuple[float, float, float]]:
     """A 250 m ground tile placed at game Z 40 whose middle dips 6 m (a river bed)."""
     xs = np.linspace(-125.0, 125.0, 5)
@@ -272,9 +276,10 @@ def test_a_model_under_drawn_water_reaches_under_game_zero() -> None:
     assert len(extra) == 1
     assert extra[0][2] + origin[2] == pytest.approx(-tilework.UNDER_ZERO_M)
     mesh = TriMesh(positions=[tuple(p) for p in pos.tolist()], triangles=[(0, 1, 5), (1, 6, 5)])
-    col = build_col_model(mesh, model_name="sae_t252", cover=[*pos.tolist(), *extra])
+    col = build_col_model(mesh, model_name="sae_t252", cover=[*_pts(pos), *extra])
     assert col.bounds.min[2] + origin[2] < 0.0  # the game flags it underwater
-    assert col.bounds.max == build_col_model(mesh, model_name="sae_t252", cover=pos).bounds.max
+    dry = build_col_model(mesh, model_name="sae_t252", cover=_pts(pos))
+    assert col.bounds.max == dry.bounds.max
     # The same answer every time (rule 8).
     assert tilework.below_water_cover(pos, origin, planes) == extra
 
@@ -292,6 +297,6 @@ def test_a_model_clear_of_drawn_water_keeps_its_collision_entry() -> None:
     sea = ((-500.0, -500.0, 500.0, 500.0, 0.0),)
     assert tilework.below_water_cover(pos, (0.0, 0.0, 3.0), sea) == ()
     mesh = TriMesh(positions=[tuple(p) for p in pos.tolist()], triangles=[(0, 1, 5)])
-    plain = build_col_model(mesh, model_name="sae_t001", cover=pos)
-    again = build_col_model(mesh, model_name="sae_t001", cover=[*pos.tolist()])
+    plain = build_col_model(mesh, model_name="sae_t001", cover=_pts(pos))
+    again = build_col_model(mesh, model_name="sae_t001", cover=list(_pts(pos)))
     assert again.bounds == plain.bounds

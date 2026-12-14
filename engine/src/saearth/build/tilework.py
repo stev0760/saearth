@@ -20,15 +20,9 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import multiprocessing
-import multiprocessing.connection
-import os
-import pickle
-import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
-from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -37,8 +31,8 @@ import numpy as np
 from numpy.typing import NDArray
 from rwfury import Col
 
-from saearth import _platform, heartbeat
-from saearth.build import colfit
+from saearth import _platform
+from saearth.build import colfit, workpool
 from saearth.build import models as gmodels
 from saearth.build.glue import (
     atlasglue,
@@ -78,9 +72,6 @@ WORKERS_ENV = _platform.BUILD_WORKERS_ENV
 
 CONTEXT_FILE = "tiles-context.pickle"
 """The file (in the build's folder, beside the output) the workers read the context from."""
-
-WAIT_S = 0.25
-"""Seconds between stop checks while the next tile's result is awaited."""
 
 TILE_FIELDS: dict[str, tuple[str, ...]] = {
     "road_meshes": ("tiles", "decks"),
@@ -283,9 +274,8 @@ def features_near(buildings: Iterable[Any], x: float, y: float) -> list[str]:
 
 
 def worker_count(count: int) -> int:
-    """Worker processes for ``count`` tiles: ``SAEARTH_BUILD_WORKERS`` when set, else
-    the machine's cores up to a cap (``_platform.build_workers``)."""
-    return max(1, min(count, _platform.build_workers(os.environ)))
+    """Worker processes for ``count`` tiles (``workpool.worker_count``)."""
+    return workpool.worker_count(count)
 
 
 def run_tiles(
@@ -315,11 +305,9 @@ def run_tiles(
                 within(index, count, f"tile {index} of {count}")
             fold(_named(functools.partial(_make_here, make, ctx, inputs_of, index), features_at))
         return
-    # The context goes by file, not by pipe: a new worker reads its start-up data from a
-    # pipe, and a large write there holds up starting the next worker (and would wait
-    # forever on a worker that died before reading it).
+    # The context goes by file, not by pipe (``workpool.write_context``).
     context_file = scratch / CONTEXT_FILE
-    context_file.write_bytes(pickle.dumps(ctx, protocol=pickle.HIGHEST_PROTOCOL))
+    workpool.write_context(ctx, context_file)
     try:
         pool = ProcessPoolExecutor(
             max_workers=workers,
@@ -353,17 +341,14 @@ def _make_here(
 
 
 def _wait(future: Future[TileResult], index: int) -> TileResult:
-    while True:
-        try:
-            return future.result(timeout=WAIT_S)
-        except TimeoutError:
-            heartbeat.beat()
-        except BrokenProcessPool as exc:
-            raise RuntimeError(
-                f"a worker process of the tiles stage ended unexpectedly (at tile {index}; "
-                "out of memory, or stopped from outside); the build stopped. "
-                f"{WORKERS_ENV}=1 builds the tiles in one process."
-            ) from exc
+    return workpool.wait(
+        future,
+        lambda exc: RuntimeError(
+            f"a worker process of the tiles stage ended unexpectedly (at tile {index}; "
+            "out of memory, or stopped from outside); the build stopped. "
+            f"{WORKERS_ENV}=1 builds the tiles in one process."
+        ),
+    )
 
 
 def _named(
@@ -378,36 +363,13 @@ def _named(
         raise  # check_part raises for the same point; this is not reached
 
 
-_CONTEXT: TileContext | None = None
-
-
-def _start_worker(context_file: str) -> None:
-    global _CONTEXT
-    _end_with_parent()
-    with Path(context_file).open("rb") as handle:
-        _CONTEXT = pickle.load(handle)
-
-
-def _end_with_parent() -> None:
-    """End this worker when the build's process ends (killed, or its app closed): a
-    worker waits for work from it and would otherwise wait for ever."""
-    parent = multiprocessing.parent_process()
-    if parent is None:
-        return
-    sentinel = parent.sentinel
-
-    def watch() -> None:
-        multiprocessing.connection.wait([sentinel])
-        os._exit(1)
-
-    threading.Thread(target=watch, name="saearth-build-parent", daemon=True).start()
+_start_worker = workpool.start_worker
 
 
 def _tile_in_worker(
     make: Callable[[TileContext, TileInputs], TileResult], inputs: TileInputs
 ) -> TileResult:
-    assert _CONTEXT is not None, "worker started without its context"
-    return make(_CONTEXT, inputs)
+    return make(workpool.context(), inputs)
 
 
 def build_tile(ctx: TileContext, inputs: TileInputs) -> TileResult:

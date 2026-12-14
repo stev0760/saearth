@@ -360,3 +360,61 @@ def test_the_rebuild_plan_says_a_download_first_builds_everything(
     by_hand = _map(library, **_by_hand())
     kept = REGISTRY.call(ctx, "check_build", {"map_id": by_hand.map_id})["rebuild"]
     assert kept["mode"] == "scripts"
+
+
+def _store_every_cut(library: Library, entry: Any, install: Path, reads: dict[str, Any]) -> None:
+    """Stored work at every cut, keyed as ``runner.plan`` keys it now, as a build that
+    read ``reads`` leaves it."""
+    from saearth.build import stages
+    from saearth.build.pipeline import BuildInputs
+    from saearth.edits import EditLog
+
+    opts = runner.options_for(entry).normalised()
+    inputs = BuildInputs(
+        entry.recipe, library.root, install, entry, EditLog(entry.edits_path).effective()
+    )
+    keys = stages.cut_keys(stages.cut_views(*stages.world_view(opts, inputs)))
+    store = runner.stage_store(library, entry, install)
+    out = entry.build_dir / "out"
+    for cut in stages.CUTS:
+        store.save(
+            cut,
+            keys[cut],
+            state={},
+            out=out,
+            opened=set(),
+            log_entries=[],
+            reads=reads,
+            extra={},
+        )
+
+
+@pytest.mark.parametrize("settings", [{}, _by_hand()])
+def test_work_stored_without_the_country_is_not_used_once_it_is_downloaded(
+    ctx: EngineContext,
+    library: Library,
+    net: Net,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, str],
+) -> None:
+    """A build made without the country (its locale and side set by hand, or before this
+    rule) stored its work; the country is downloaded later by any way (the check's
+    button, fetch_map_data): the stored work is not used, since a build reading the
+    country would not have made it. No divisions file existed before, so no file row of
+    the stored work could tell."""
+    install = tmp_path / "game"
+    install.mkdir()
+    entry = _map(library, **settings)
+    _store_every_cut(library, entry, install, {"elevation": ["x"]})
+    assert runner.plan(library, entry, install)["mode"] == "scripts"
+    serve_divisions(monkeypatch)
+    REGISTRY.call(ctx, "fetch_map_data", {"map_id": entry.map_id, "only": ["country"]})
+    entry = library.open_map(entry.map_id)  # the fetch pinned the data source
+    _store_every_cut(library, entry, install, {"elevation": ["x"]})
+    plan = runner.plan(library, entry, install)
+    assert plan["mode"] == "full"
+    assert any("country and region" in w for w in plan["why"])
+    # Work stored by a build that did read the country is used.
+    _store_every_cut(library, entry, install, {"elevation": ["x"], "country": ["d"]})
+    assert runner.plan(library, entry, install)["mode"] == "scripts"

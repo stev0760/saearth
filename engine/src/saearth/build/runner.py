@@ -19,6 +19,7 @@ Library map layout after a build::
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import threading
@@ -139,16 +140,49 @@ def country_missing(library: Library, entry: MapEntry) -> bool:
     """The build needs the map's country and region (``country_needed``) and they are not
     downloaded. The build check and ``build_map`` both go by this, so they agree; the
     build itself never downloads (``build_map`` fetches it before the build starts)."""
-    if not country_needed(entry.recipe.settings):
-        return False
+    return country_needed(entry.recipe.settings) and not _country_cached(library, entry)
+
+
+COUNTRY_CAME_LATER = (
+    "The map's country and region were downloaded after the stored work was made, so "
+    "everything is built again."
+)
+
+
+def _country_cached(library: Library, entry: MapEntry) -> bool:
     lat, lon = entry.recipe.center
-    return not mapdata.is_cached(
+    return mapdata.is_cached(
         COUNTRY,
         library.cache_dir,
         coords.LocalFrame(lat, lon),
         (-coords.CORE_HALF_M, coords.CORE_HALF_M),
         DEFAULT_RELEASE,
     )
+
+
+def _made_without_country(store: gstages.StageStore, cut: str) -> bool:
+    """The stored work at ``cut`` was made by a build that did not read the country (the
+    data it read, kept with the work, names none; carried over from the cuts it resumed
+    from). Its file rows cannot tell: with no country downloaded anywhere in the
+    library, no file of it was there to be opened."""
+    try:
+        side = json.loads((store.path(cut) / "side.json").read_text(encoding="utf-8"))
+        return COUNTRY not in (side.get("reads") or {})
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def stale_without_country(
+    library: Library, entry: MapEntry, store: gstages.StageStore
+) -> list[str]:
+    """The stored cuts that must not be used: made without the country, which is
+    downloaded now (by any way: build_map, the check's button, fetch_map_data). A build
+    reading the country would not have made them (the locale picks the road markings
+    before the first cut)."""
+    stored = [c for c in gstages.CUTS if (store.path(c) / "side.json").is_file()]
+    if not stored or not _country_cached(library, entry):
+        return []
+    return [c for c in stored if _made_without_country(store, c)]
 
 
 def _item(
@@ -460,10 +494,13 @@ def plan(
     world_opts, world_inputs = gstages.world_view(opts, inputs)
     keys = gstages.cut_keys(gstages.cut_views(world_opts, world_inputs))
     store = stage_store(library, entry, install)
+    stale = stale_without_country(library, entry, store)
     verdicts = {}
     usable = None
     for cut in reversed(gstages.CUTS):
         verdicts[cut] = store.check(cut, keys[cut])
+        if verdicts[cut].usable and cut in stale:
+            verdicts[cut] = gstages.Verdict(False, [COUNTRY_CAME_LATER])
         if verdicts[cut].usable:
             usable = cut
             break
@@ -551,7 +588,7 @@ def _build(
     from saearth.build.pipeline import BuildInputs, publish_reports, run
 
     stages = None if opts is not None else stage_store(library, entry, install)
-    if stages is not None and full:
+    if stages is not None and (full or stale_without_country(library, entry, stages)):
         stages.clear()
     opts = (opts or options_for(entry)).normalised()
     partial = partial_dir(entry)

@@ -373,10 +373,10 @@ def build_cut(
     lo_y = lat.lo + r_lo * lat.m - ROAD_REACH_M
     hi_y = lat.lo + r_hi * lat.m + ROAD_REACH_M
     for pts, half in road_lines:
-        p = np.asarray(pts, dtype=np.float64)[:, :2]
-        if len(p) < 2:
+        line = np.asarray(pts, dtype=np.float64)[:, :2]
+        if len(line) < 2:
             continue
-        sg = np.column_stack([p[:-1], p[1:]])
+        sg = np.column_stack([line[:-1], line[1:]])
         keep = (
             (np.maximum(sg[:, 0], sg[:, 2]) >= lo_x)
             & (np.minimum(sg[:, 0], sg[:, 2]) <= hi_x)

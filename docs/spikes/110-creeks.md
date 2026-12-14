@@ -1,4 +1,4 @@
-# Spike 110: creeks as ground, channels as flat bands (options D and A of spike 108)
+# Spike 110: creeks as ground, channels with a smooth shore (options D and A of spike 108)
 
 Date: 2026-12-14. Test places: Bellefonte (the zigzag creek), Lock Haven and Cochem (the
 controls), from `docs/test-places.md`. Engine: this branch on `main` at 8df404a
@@ -73,7 +73,7 @@ The value is for the owner to tune in game.
 - A road crossing a creek is not listed in `roads_in_water`, and a slipway never ramps
   into one.
 
-**A, channels (`_channel_nodes`, `_band`).**
+**A, channels, first round (`_channel_nodes`, `_band`; replaced by the smooth shore, see the last part of this spike).**
 - Of the terrain cells a channel's water runs through, only whole cells are cut: all
   four corners at `CHANNEL_DEPTH_M` (0.8 m, as before) under the reach level. Every cut
   node is so a corner of a whole flat cell, and the band is at least two nodes across.
@@ -239,3 +239,165 @@ machine, so the full-build times are noise, not a speed-up.
 - **A channel cut through high ground**: on a slope a reach's cut can be several metres
   deep at its upstream end, because the level is the reach's lowest. It reads as a
   trench with stony walls.
+
+## Follow-up: the smooth shore (option A done again)
+
+The owner rejected the stepped edge of the first round ("I strongly dislike the way the
+sawtooth zig zag creek looks"). The shore of a channel must follow the stream's mapped
+line, not the edge of a water rectangle or of a 12.5 m cell. The stock map works this
+way: its water rectangles lie wide and run on under the banks, and the shore is where
+the ground rises through the water.
+
+### The rule as built (`generate/channelbank.py`)
+
+- **No cut in the grid.** A channel is no longer cut into the 12.5 m terrain grid. Its
+  ground is a surface in the plane, `ChannelCut.visible`, measured from the signed
+  distance to the mapped outline (a centreline river's: to its line, less half its
+  width):
+  - **Bed.** Inside the outline, the reach's level less `DEPTH_M` (1 m).
+  - **Bank.** One slope, `BANK_SLOPE` 1:2, through the shore, steeper further out
+    (`BANK_CURVE`), until it meets the terrain. It never raises the terrain, except for
+    a lip `LIP_M` (0.15 m) in the first `LEVEE_M` (3 m) outside.
+  - **Why one slope.** The first try had a kink at the edge (a smooth ramp in, a steep
+    lip out). It drew the shore as a 2 m zigzag on the finer triangles, seen in game:
+    `creek-bellefonte-pa-smooth1/creek_chan_bank`.
+  - **Which channel a point belongs to.** Each point belongs to the reach whose water
+    lies nearest, up to `ZONE_M` (30 m), found on the 2 m lattice. Creeks are left out,
+    so at a creek's mouth the ground is the channel's bank.
+  - **Reach steps.** In the last `SILL_M` (4 m) of a reach before a lower reach, inside
+    the outline and its lip, the ground stays `SILL_LIFT_M` (0.1 m) over the upper
+    level: a weir, and the upper water ends on it.
+  - **Roads.** The ground of a road that is not a bridge (half width plus shoulder) is
+    never cut. From its edge the bank falls at most 1:1, measured to the road's own
+    line. The first try used the 2 m road cells and drew a 2 m staircase where a path
+    met the water (`-smooth2/creek_chan_bank`).
+- **Cover.**
+  - The cover reads that surface wherever a channel shapes the ground, for every level
+    group, so broad water at a mouth sees it too.
+  - A channel's water is every cell of its own ground under its level.
+  - Its rectangles may spill from the shore under the banks: the banks never stand
+    under its level. They stay out of the far stand-in's low ground, as before.
+  - No fringe is filled for a channel.
+- **Drawn ground (`channel_ground`, at the tiles).**
+  - Every terrain cell where the cut changes the final ground is drawn as a finer mesh:
+    6 by 6 squares per cell (about 2.1 m), on the grid's own diagonal.
+  - Every cell beside one is drawn as its plain ground on the same squares. With plain
+    two-triangle cells there, the edges they shared with finer cells had hairline cracks
+    down to the water (`-smooth4/creek_mouth_low`).
+  - The grid's nodes inside that area are lowered `UNDER_M` (0.5 m) under the finer
+    ground. The grid stays in the model and its collision, hidden, and its faces there
+    take a surface that grows no plants.
+  - The finer faces join the tile's model and collision like a road surface:
+    - faces whose three corners lie 0.5 m under the water are bed (`river_bed`,
+      `WATER_RIVERBED`);
+    - cut or lifted faces are bank (`bank`, `GRASS_LONG_LUSH`);
+    - the rest are their cell's own ground, in its own look, tint and shading
+      (`groundlook.draped_look`).
+  - Bed faces start 0.5 m under the water. The first try put them right at the shore,
+    and the stones showed above the water as teeth (`-smooth1`).
+- **Later stages.** Rail beds and the ground settled under roads are graded after the
+  water. Where they lowered the ground under a channel's water outside its outline, the
+  drawn ground is kept at the lip (`planes`). The first try showed patches of water on
+  the grass at a creek mouth by a railway (`-smooth3/creek_mouth_low`).
+- **Kept free.** Trees (stands and crowns) and kit keep off every cell a creek bed or
+  a channel's banks change (`WaterCover.bed_cells`, `SurfaceGrid.keep_off`). Kit also
+  keeps off the cell beside one, where the look blends. Lock Haven's pylon in a creek
+  bed (`creek-lock-haven-pa-after/creek_bed_60up`) was still there with the cells
+  alone.
+- **Findings.** "Water without a bridge" reads the drawn surface
+  (`waterdecks.visible_water`).
+
+**D, the creek beds, is unchanged.** It keeps its cell-wide look, whose tint blends; it
+did not get the finer ground, to keep the change small.
+
+**Water triangles in water.dat** do not help. The game keeps six of them in all
+(`CWaterLevel::WaterTriangles`, `std::array<CWaterTriangle, 6>`, gta-reversed read as
+documentation), and two of each one's corners must share an axis.
+
+### Numbers (full builds, the branch as committed)
+
+| Map | Quads (301) | Corners (1021) | Block list (700) | Regions dropped | Creek reaches (D) | Channel reaches drawn / as creek beds |
+|---|---|---|---|---|---|---|
+| Bellefonte, before this spike | 288 | 1017 | 332 | 25 | 0 | (zigzag) |
+| Bellefonte, first round | 294 | 1016 | 330 | 8 | 33 | 10 / 6 |
+| Bellefonte, smooth shore | 280 | 1015 | 347 | 4 | 33 | 14 / 2 |
+| Lock Haven, smooth shore | 268 | 994 | 437 | 2 | 16 | 0 / 2 |
+| Cochem, smooth shore | 57 | 219 | 150 | 1 | 0 | 0 / 0 |
+
+- **Bellefonte.** The rectangles now lie wide under the banks, so Spring Creek takes 14
+  of its 16 channel reaches as water instead of 10. Reaches 7 and 17 are creek beds.
+- **Bellefonte, still dropped.** The two small reservoirs: `way/504486305`, dropped
+  before this spike too, and `way/862882580` (2444 m2), which was drawn before it.
+- **Finer ground at Bellefonte.** 2319 cells changed, 3840 drawn finer in all, 276,480
+  triangles, 3096 grid nodes lowered under them.
+- **Lock Haven.** Its two channel reaches still do not fit the corners left over by its
+  river and pool, so it draws none as water. Both are creek beds, as in the first
+  round.
+
+### The controls
+
+Compared body by body against the stored builds before this spike.
+
+- **Cochem.** Identical: every rectangle, every level and every water node's height.
+  There is no narrow stream at Cochem.
+- **Lock Haven, unchanged.** The levels are identical. The river (`relation/17264773`,
+  78 quads), the pool (`relation/17264774`, 105) and `way/342404856`, `way/776264037`
+  and `relation/5424360` are identical.
+- **Lock Haven, what moves.** It is the same as in the first round, for the same
+  reasons:
+  - `way/1393004889` goes from 18 to 39 quads: its reach 0, dropped before, is now
+    drawn.
+  - At the creek mouths, `way/1393004886` goes from 5 to 6 quads, and one rectangle of
+    the lake `way/274311303` is 4 m shorter.
+  - 111 of 11,255 broad water nodes changed height.
+
+### Seen in game (`local/shots/creek-bellefonte-pa-smooth`, `creek-lock-haven-pa-smooth`)
+
+**The survey view `air_centre_low`.** Spring Creek is one smooth winding stream. Its
+shore follows the mapped line, between low grassy banks. No step and no rectangle edge
+shows. Compare `night-bellefonte-pa/air_centre_low` (the zigzag) and
+`creek-bellefonte-pa-final/air_centre_low` (the first round's stairs).
+
+**Close views at Bellefonte:**
+- `creek_chan_bank`, eye height on the bank: a stream between two smooth grass banks;
+  both shores are clean lines.
+- `creek_road_beside`, `creek_bridge_side`: the road keeps its ground, and the bank
+  falls from its edge. The stream runs on under the road bridge.
+- `creek_step_low`, `creek_step_bank`: at a reach step the upper water ends on a short
+  weir and the lower water begins below it.
+- `creek_mouth2_low`: a smooth channel past a railway bridge.
+- `creek_chan_reach5`: a smooth winding river through the woods, from 60 m up.
+- `creek_mouth_low`, a creek's mouth by a railway: the channel's water has smooth edges
+  on the grass, and the creek bed is the dark stones of option D, still drawn by cells.
+- `creek_far`, from 1.5 km: the channels are not seen as water. The stand-ins draw the
+  plain terrain over them.
+
+**Lock Haven:**
+- `water_bank_far` and `air_centre_low`: the river and the pool as before.
+- `creek_bed_60up`: the pylon that stood in the creek bed is gone.
+
+### What still looks wrong, and what was not checked
+
+- **Beyond about 300 m** (the tiles' draw distance) a channel does not show as water:
+  the stand-in is the plain terrain, which stands over the channel's water. Seen in
+  `creek_far`.
+  - The far water does not flash or show as a dry bed. The tiles under a channel reach
+    below its water and are flagged (spike 108).
+  - A drawn line in the stand-in's picture would be the next step.
+- **Some mapped outlines are irregular**, with small grass islands and notches in the
+  water at a mouth. They are drawn as mapped.
+- **Option D is unchanged.** The creek beds keep their cell-wide look, a staircase that
+  blends.
+- **A tree stands at a channel's edge** in `creek_chan_reach5`: one stock tree that
+  leans over the water. Its cell was not among the changed cells when the props stage
+  ran. Not looked into further.
+- **Not verified in play:**
+  - walking or driving on the banks and bed (the finer faces are in the collision, with
+    the surfaces above, but nobody stood on them);
+  - the frame rate with about 276,000 more ground triangles at Bellefonte;
+  - the radar and pause map;
+  - Cochem in game (its layers are identical).
+- **Build time.** Bellefonte 188 s, Lock Haven 188 s, Cochem 169 s (252, 258 and 216 s
+  before this spike). Another agent was building on the machine, so these are noise.
+  The finer ground is about 0.3 s of array work per map, read from the replay; the
+  tiles stage was not timed apart.

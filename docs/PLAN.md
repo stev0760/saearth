@@ -482,6 +482,10 @@ to have them explained, not decided; (3) a map that lacks its country data: "Fet
 region or per building for edits in seconds: "Defer for now. We have achieved
 substantial speed up even if it's less than 10x."
 
+Reference hashes at generator 37 (full builds from a frozen copy of 15f40d7, the private
+library): Lock Haven `c02026fd...4e86f7`, Cochem `ac8ff7ed...41189c`. Same-output work
+from here is held to these.
+
 ## Rebuilding only what an edit touches: the agreed plan (owner, 2026-12-13)
 
 The design study is untracked in `local/rust/incremental-design.md` (read in code and

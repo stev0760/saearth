@@ -44,32 +44,73 @@ class Nearest:
     segment: int
 
 
+def _segment_cells_loop(data: F64, reach: float) -> dict[tuple[int, int], list[int]]:
+    """The cells (row, column) each segment's box (padded by its half width and the
+    reach) touches, segment by segment: the reference."""
+    cells: dict[tuple[int, int], list[int]] = {}
+    for i, (ax, ay, bx, by, half, _) in enumerate(data):
+        pad = half + reach
+        c0, c1 = (
+            math.floor((min(ax, bx) - pad) / CELL_M),
+            math.floor((max(ax, bx) + pad) / CELL_M),
+        )
+        r0, r1 = (
+            math.floor((min(ay, by) - pad) / CELL_M),
+            math.floor((max(ay, by) + pad) / CELL_M),
+        )
+        for r in range(r0, r1 + 1):
+            for c in range(c0, c1 + 1):
+                cells.setdefault((r, c), []).append(i)
+    return cells
+
+
+def _segment_cells(data: F64, reach: float) -> dict[tuple[int, int], list[int]]:
+    """``_segment_cells_loop`` for finite segments over arrays: the same boxes from the
+    same floors, the (segment, row, column) triples in the loop's order, so every cell
+    lists its segments in order and the cells come in the order the loop meets them."""
+    if data.shape[0] == 0:
+        return {}
+    ax, ay, bx, by, half = data[:, 0], data[:, 1], data[:, 2], data[:, 3], data[:, 4]
+    pad = half + reach
+    c0 = np.floor((np.minimum(ax, bx) - pad) / CELL_M).astype(np.int64)
+    c1 = np.floor((np.maximum(ax, bx) + pad) / CELL_M).astype(np.int64)
+    r0 = np.floor((np.minimum(ay, by) - pad) / CELL_M).astype(np.int64)
+    r1 = np.floor((np.maximum(ay, by) + pad) / CELL_M).astype(np.int64)
+    nc = np.maximum(c1 - c0 + 1, 0)
+    nr = np.maximum(r1 - r0 + 1, 0)
+    counts = nc * nr
+    total = int(counts.sum())
+    if total == 0:
+        return {}
+    seg = np.repeat(np.arange(data.shape[0], dtype=np.int64), counts)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    local = np.arange(total, dtype=np.int64) - np.repeat(starts, counts)
+    width = np.maximum(nc[seg], 1)
+    rows = r0[seg] + local // width
+    cols = c0[seg] + local % width
+    cells: dict[tuple[int, int], list[int]] = {}
+    for i, r, c in zip(seg.tolist(), rows.tolist(), cols.tolist(), strict=True):
+        cells.setdefault((r, c), []).append(i)
+    return cells
+
+
 class SegmentIndex:
     """Polyline segments (ax, ay, bx, by, half width, owner) on a uniform grid."""
 
     def __init__(
         self,
-        segments: Sequence[tuple[float, float, float, float, float, int]],
+        segments: Sequence[tuple[float, float, float, float, float, int]] | F64,
         reach: float = 30.0,
     ) -> None:
         self.data = (
-            np.array(segments, dtype=np.float64) if segments else np.zeros((0, 6), np.float64)
+            np.array(segments, dtype=np.float64) if len(segments) else np.zeros((0, 6), np.float64)
         )
         self.reach = reach
-        self.cells: dict[tuple[int, int], list[int]] = {}
-        for i, (ax, ay, bx, by, half, _) in enumerate(self.data):
-            pad = half + reach
-            c0, c1 = (
-                math.floor((min(ax, bx) - pad) / CELL_M),
-                math.floor((max(ax, bx) + pad) / CELL_M),
-            )
-            r0, r1 = (
-                math.floor((min(ay, by) - pad) / CELL_M),
-                math.floor((max(ay, by) + pad) / CELL_M),
-            )
-            for r in range(r0, r1 + 1):
-                for c in range(c0, c1 + 1):
-                    self.cells.setdefault((r, c), []).append(i)
+        self.cells: dict[tuple[int, int], list[int]] = (
+            _segment_cells(self.data, reach)
+            if np.isfinite(self.data[:, :5]).all()
+            else _segment_cells_loop(self.data, reach)
+        )
         self._arrays = {k: np.array(v, dtype=np.int64) for k, v in self.cells.items()}
         self._prep: dict[tuple[int, int], tuple[NDArray[np.int64], tuple[F64, ...]]] = {}
 

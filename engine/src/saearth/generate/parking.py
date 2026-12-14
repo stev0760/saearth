@@ -1683,14 +1683,49 @@ def _boats(sites: VehicleSites, ctx: _Ctx, notes: list[str]) -> list[_Cand]:
     return out
 
 
+_SITE_RING_M = 15.0
+_BOXES: dict[int, tuple[tuple[Building, ...], F64]] = {}
+"""Per building list (by identity): each building's box (x0, y0, x1, y1), NaN where it
+has no ring points."""
+
+
+def _boxes_of(buildings: tuple[Building, ...]) -> F64:
+    got = _BOXES.get(id(buildings))
+    if got is not None and got[0] is buildings:
+        return got[1]
+    boxes = np.full((len(buildings), 4), np.nan)
+    for i, b in enumerate(buildings):
+        pts = [np.asarray(r, dtype=np.float64) for r in b.rings if len(r)]
+        if pts:
+            allp = np.concatenate(pts)
+            if np.isfinite(allp).all():
+                boxes[i, :2] = allp.min(axis=0)
+                boxes[i, 2:] = allp.max(axis=0)
+    _BOXES.clear()  # one list at a time: the build's
+    _BOXES[id(buildings)] = (buildings, boxes)
+    return boxes
+
+
 def _site_rings(ctx: _Ctx, x: float, y: float) -> list[F64]:
-    """Rings of the building under or nearest (within 15 m) a site node."""
+    """Rings of the building under or nearest (within 15 m) a site node. A building
+    whose box is more than 16 m from the node is neither under it nor within 15 m of
+    it, so it is not measured; the others are measured as before, in the same order."""
     best: tuple[float, str, tuple[F64, ...]] | None = None
-    for b in ctx.building_list:
+    boxes = _boxes_of(ctx.building_list)
+    reach = _SITE_RING_M + 1.0
+    far = (
+        (x < boxes[:, 0] - reach)
+        | (x > boxes[:, 2] + reach)
+        | (y < boxes[:, 1] - reach)
+        | (y > boxes[:, 3] + reach)
+    )
+    for i, b in enumerate(ctx.building_list):
+        if far[i]:
+            continue
         d = float(distance_to_rings(b.rings, np.array([x]), np.array([y]))[0])
         if points_inside(b.rings, np.array([x]), np.array([y]))[0]:
             d = 0.0
-        if d <= 15.0 and (best is None or (d, b.id) < best[:2]):
+        if d <= _SITE_RING_M and (best is None or (d, b.id) < best[:2]):
             best = (d, b.id, b.rings)
     return list(best[2]) if best is not None else []
 

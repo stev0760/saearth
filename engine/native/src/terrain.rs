@@ -265,6 +265,112 @@ pub fn surface_top<
     true
 }
 
+/// `ring.far.surface_z(positions, triangles, xs, ys, take)` into `out`: per point the
+/// highest (`take_max`) or lowest triangle over it, NaN where none is. Points are
+/// bucketed on 100 m cells, each bucket in point order; triangles are visited in order,
+/// each over the buckets its box touches (rows, then columns), with the reference's
+/// barycentric expressions. Returns false for input it does not take (a coordinate or
+/// position that is not finite, a triangle index out of range); the caller then uses
+/// the reference.
+pub fn mesh_surface_z<P: Values + ?Sized, X: Values + ?Sized, Y: Values + ?Sized>(
+    positions: &P,
+    triangles: &[i64],
+    xs: &X,
+    ys: &Y,
+    take_max: bool,
+    out: &mut [f64],
+) -> bool {
+    use std::collections::HashMap;
+    let n = out.len();
+    if xs.len() != n
+        || ys.len() != n
+        || !positions.len().is_multiple_of(3)
+        || !triangles.len().is_multiple_of(3)
+    {
+        return false;
+    }
+    out.fill(f64::NAN);
+    if n == 0 || triangles.is_empty() {
+        return true;
+    }
+    let cell = 100.0;
+    let mut buckets: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for i in 0..n {
+        let (x, y) = (xs.at(i), ys.at(i));
+        if !x.is_finite() || !y.is_finite() {
+            return false;
+        }
+        let (gx, gy) = ((x / cell).floor(), (y / cell).floor());
+        if gx.abs() >= 4.0e18 || gy.abs() >= 4.0e18 {
+            return false;
+        }
+        buckets.entry((gy as i64, gx as i64)).or_default().push(i);
+    }
+    let count = positions.len() / 3;
+    let vertex = |t: i64| -> Option<(f64, f64, f64)> {
+        if t < 0 || t as usize >= count {
+            return None;
+        }
+        let k = t as usize * 3;
+        let v = (positions.at(k), positions.at(k + 1), positions.at(k + 2));
+        (v.0.is_finite() && v.1.is_finite() && v.2.is_finite()).then_some(v)
+    };
+    let mut idx: Vec<usize> = Vec::new();
+    for tri in triangles.as_chunks::<3>().0 {
+        let (Some(a), Some(b), Some(c)) = (vertex(tri[0]), vertex(tri[1]), vertex(tri[2])) else {
+            return false;
+        };
+        let (x0, y0, z0) = a;
+        let (x1, y1, z1) = b;
+        let (x2, y2, z2) = c;
+        // lo / hi of the box: np.minimum / np.maximum of three finite values.
+        let lo_x = x0.min(x1).min(x2);
+        let lo_y = y0.min(y1).min(y2);
+        let hi_x = x0.max(x1).max(x2);
+        let hi_y = y0.max(y1).max(y2);
+        idx.clear();
+        let (r0, r1) = ((lo_y / cell).floor() as i64, (hi_y / cell).floor() as i64);
+        let (q0, q1) = ((lo_x / cell).floor() as i64, (hi_x / cell).floor() as i64);
+        for r in r0..=r1 {
+            for q in q0..=q1 {
+                if let Some(rows) = buckets.get(&(r, q)) {
+                    idx.extend_from_slice(rows);
+                }
+            }
+        }
+        if idx.is_empty() {
+            continue;
+        }
+        let den = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+        if den.abs() < 1e-12 {
+            continue;
+        }
+        for &i in &idx {
+            let (px, py) = (xs.at(i), ys.at(i));
+            let w0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / den;
+            let w1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / den;
+            let w2 = 1.0 - w0 - w1;
+            if !(w0 >= -1e-9 && w1 >= -1e-9 && w2 >= -1e-9) {
+                continue;
+            }
+            let z = w0 * z0 + w1 * z1 + w2 * z2;
+            let cur = out[i];
+            // np.where(isnan(cur), z, np.maximum(cur, z)) (or np.minimum): NaN z wins.
+            out[i] = if cur.is_nan() || z.is_nan() {
+                z
+            } else if take_max {
+                // np.maximum(cur, z): cur only when strictly larger
+                if cur > z { cur } else { z }
+            } else if cur < z {
+                cur
+            } else {
+                z
+            };
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

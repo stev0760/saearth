@@ -417,7 +417,20 @@ def surface_z(
     positions: F64, triangles: NDArray[np.integer], xs: F64, ys: F64, *, take: str = "max"
 ) -> F64:
     """Height of the mesh at each (x, y): the highest (``take="max"``) or lowest
-    triangle covering the point, NaN where none does."""
+    triangle covering the point, NaN where none does. By the compiled module when it is
+    installed (``generate._terrain_native``), the same numbers."""
+    from saearth.generate import _terrain_native
+
+    got = _terrain_native.mesh_surface_z(positions, triangles, xs, ys, take == "max")
+    if got is not None:
+        return got
+    return _surface_z_py(positions, triangles, xs, ys, take=take)
+
+
+def _surface_z_py(
+    positions: F64, triangles: NDArray[np.integer], xs: F64, ys: F64, *, take: str = "max"
+) -> F64:
+    """``surface_z`` in numpy: the reference."""
     xs = np.asarray(xs, dtype=np.float64).ravel()
     ys = np.asarray(ys, dtype=np.float64).ravel()
     out = np.full(xs.size, np.nan)

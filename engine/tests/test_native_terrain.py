@@ -114,3 +114,32 @@ def test_greedy_matches_on_random_windows() -> None:
             got = tn.greedy(native, t2, f2, reject, min_cells, min_side)
             assert got == want
             assert same(t1, t2) and same(f1, f2)
+
+
+def test_ring_surface_matches_on_random_meshes() -> None:
+    from saearth.ring import far
+
+    assert native is not None
+    rng = np.random.default_rng(17)
+    for case in range(10):
+        n = int(rng.integers(3, 500))
+        positions = rng.uniform(-900.0, 900.0, size=(n, 3))
+        if case % 2:
+            positions[:, :2] = np.round(positions[:, :2] / 50.0) * 50.0  # on cell lines
+        triangles = rng.integers(0, n, size=(int(rng.integers(1, 400)), 3))
+        m = int(rng.integers(1, 800))
+        xs = rng.uniform(-950.0, 950.0, m)
+        ys = rng.uniform(-950.0, 950.0, m)
+        xs[: m // 5] = np.round(xs[: m // 5] / 100.0) * 100.0
+        for take in ("max", "min"):
+            want = far._surface_z_py(positions, triangles, xs, ys, take=take)
+            got = tn.mesh_surface_z(positions, triangles, xs, ys, take == "max")
+            assert got is not None
+            assert same(want, got)
+            assert same(want, far.surface_z(positions, triangles, xs, ys, take=take))
+    # Declined: a negative index (numpy counts it from the end) and a NaN point.
+    pos = np.array([[0.0, 0.0, 1.0], [9.0, 0.0, 1.0], [0.0, 9.0, 1.0]])
+    assert tn.mesh_surface_z(pos, np.array([[0, 1, -1]]), np.ones(2), np.ones(2), True) is None
+    assert (
+        tn.mesh_surface_z(pos, np.array([[0, 1, 2]]), np.array([np.nan]), np.ones(1), True) is None
+    )

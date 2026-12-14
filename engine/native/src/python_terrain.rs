@@ -160,10 +160,42 @@ fn greedy_cover(
     Ok(py.detach(|| cover::greedy(rows, cols, todo, free, reject_small, min_cells, min_side)))
 }
 
+/// mesh_surface_z(positions, triangles, xs, ys, take_max) -> bytearray of float64 per
+/// point, or None for input it does not take. positions: float64 (n * 3); triangles:
+/// int64 (m * 3); xs, ys: float64 of one length.
+#[pyfunction]
+#[pyo3(signature = (positions, triangles, xs, ys, take_max))]
+fn mesh_surface_z<'py>(
+    py: Python<'py>,
+    positions: &Bound<'py, PyAny>,
+    triangles: &Bound<'py, PyAny>,
+    xs: &Bound<'py, PyAny>,
+    ys: &Bound<'py, PyAny>,
+    take_max: bool,
+) -> PyResult<Option<Bound<'py, PyByteArray>>> {
+    let positions: Vec<f64> = copy(py, positions)?;
+    let triangles: Vec<i64> = copy(py, triangles)?;
+    let xs: Vec<f64> = copy(py, xs)?;
+    let ys: Vec<f64> = copy(py, ys)?;
+    let mut out = vec![0.0; xs.len()];
+    let done = py.detach(|| {
+        terrain::mesh_surface_z(
+            &positions[..],
+            &triangles,
+            &xs[..],
+            &ys[..],
+            take_max,
+            &mut out,
+        )
+    });
+    Ok(done.then(|| doubles(py, &out)))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("TERRAIN_API_VERSION", TERRAIN_API_VERSION)?;
     m.add_class::<SurfaceIndex>()?;
     m.add_function(wrap_pyfunction!(cell_min_rows, m)?)?;
     m.add_function(wrap_pyfunction!(greedy_cover, m)?)?;
+    m.add_function(wrap_pyfunction!(mesh_surface_z, m)?)?;
     Ok(())
 }

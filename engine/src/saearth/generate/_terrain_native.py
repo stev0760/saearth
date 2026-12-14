@@ -61,6 +61,10 @@ class NativeTerrain(Protocol):
         cols: int,
     ) -> bytearray | None: ...
 
+    def mesh_surface_z(
+        self, positions: Any, triangles: Any, xs: Any, ys: Any, take_max: bool
+    ) -> bytearray | None: ...
+
     def greedy_cover(
         self,
         rows: int,
@@ -140,6 +144,19 @@ def _self_check(module: NativeTerrain) -> bool:
             want = water._cell_min_rows_py(case["h"], spec, lat, r0, c0, rows, cols)
             got = cell_min_rows(module, case["h"], spec, lat, r0, c0, rows, cols)
             if got is None or not _same(want, got):
+                return False
+        from saearth.ring import far
+
+        positions = case["tris"].reshape(-1, 3) * 10.0
+        triangles = np.arange(positions.shape[0], dtype=np.int64).reshape(-1, 3)
+        for take in ("max", "min"):
+            want = far._surface_z_py(
+                positions, triangles, case["px"] * 10, case["py"] * 10, take=take
+            )
+            raw = module.mesh_surface_z(
+                positions, triangles, case["px"] * 10, case["py"] * 10, take == "max"
+            )
+            if raw is None or not _same(want, np.frombuffer(raw, dtype=np.float64)):
                 return False
         for reject in (False, True):
             want_boxes = water._greedy_py(case["todo"].copy(), case["free"].copy(), reject, 6.5, 2)
@@ -292,3 +309,37 @@ def greedy(
     for a0, a1, b0, b1 in out:
         free[a0:a1, b0:b1] = False
     return out
+
+
+# --- ring.far.surface_z ---------------------------------------------------------------
+
+
+def mesh_surface_z(positions: Any, triangles: Any, xs: Any, ys: Any, take_max: bool) -> F64 | None:
+    """``ring.far.surface_z`` by the compiled module, or None when it is not installed
+    or declines the input (the reference then answers)."""
+    module = native()
+    if module is None:
+        return None
+    p = np.asarray(positions)
+    t = np.asarray(triangles)
+    x = np.asarray(xs, dtype=np.float64).ravel()
+    y = np.asarray(ys, dtype=np.float64).ravel()
+    if p.ndim != 2 or p.shape[1:] != (3,) or t.ndim != 2 or t.shape[1:] != (3,):
+        return None
+    if x.size != y.size or not np.issubdtype(t.dtype, np.integer):
+        return None
+    if not (np.issubdtype(p.dtype, np.floating) or np.issubdtype(p.dtype, np.integer)):
+        return None
+    tri = t.astype(np.int64)
+    if tri.size and int(tri.max()) > np.iinfo(np.int64).max // 4:
+        return None
+    raw = module.mesh_surface_z(
+        np.ascontiguousarray(p, dtype=np.float64),
+        np.ascontiguousarray(tri),
+        np.ascontiguousarray(x),
+        np.ascontiguousarray(y),
+        bool(take_max),
+    )
+    if raw is None:
+        return None
+    return np.frombuffer(raw, dtype=np.float64)

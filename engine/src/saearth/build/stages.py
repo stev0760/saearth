@@ -441,9 +441,15 @@ class StageStore:
         final = self.path(name)
         old = self.dir / (name + ".old")
         shutil.rmtree(old, ignore_errors=True)
-        if final.exists():
-            final.rename(old)
-        tmp.rename(final)
+        try:
+            if final.exists():
+                final.rename(old)
+            tmp.rename(final)
+        except BaseException:
+            # Another program holds the folder (Windows refuses the rename then): the
+            # new work is dropped, and no half-swapped folder is left behind.
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
         shutil.rmtree(old, ignore_errors=True)
         self._out = out
 

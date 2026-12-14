@@ -126,7 +126,9 @@ Map assembly lives in the engine (`saearth.build`, `docs/research/app-first-run.
       python tools/dev.py engine log                       what happened in the last run
 
   A build reads map data only from the library's cache (`fetch_map_data` downloads
-  everything, the ring's elevation and the railway stations included) and writes into
+  everything, the ring's elevation and the railway stations included; `build_map`
+  downloads one source itself, before the build starts: the country and region of a map
+  that lacks them, unless its locale and driving side are both set by hand) and writes into
   `build/out.partial`, renamed to `build/out` when complete, plus `build/manifest.json`
   (inputs, options and the hash of every output file, no timestamps) and
   `build/build-log.jsonl`. Installed maps live in `<work copy>/saearth-maps/<id>/`;

@@ -324,6 +324,8 @@ export interface MapBiomeLocale {
       name: string;
       why: string;
       downloaded: boolean;
+      /** Not downloaded and the build needs it: the next build downloads it first. */
+      build_downloads?: boolean;
       country: string | null;
       region: string | null;
     };

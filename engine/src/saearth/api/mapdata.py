@@ -184,8 +184,9 @@ def describe_data_sources(
             "Land cover (where the ground is wooded, farmed or grass) comes from the ESA "
             "WorldCover satellite map at 10 m; it only fills in where OpenStreetMap maps "
             "no land use.",
-            "Everything a build reads is downloaded here; building the map never "
-            "downloads anything.",
+            "Everything a build reads is downloaded here. Building the map downloads "
+            "nothing, except the country and region of a map that lacks them: the build "
+            "downloads those first.",
         ],
     }
 

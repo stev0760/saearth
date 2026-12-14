@@ -14,6 +14,7 @@ import numpy as np
 from saearth.build import statedigest, streetwork
 from saearth.generate import streetscape as gss
 from saearth.generate._facademesh import DoorSpot
+from saearth.generate._roadgrade import GridSpec
 from test_streetscape import EXTENT, SPACING, STYLE, TILE, built, edge, graph, ground
 
 DOORS = [
@@ -115,10 +116,10 @@ def test_runs_in_one_process_fold_as_one_run() -> None:
 
 
 def test_a_pickled_ground_makes_its_carriageways_again_to_the_bit() -> None:
-    g, meshes, heights, origin = _scene()
+    _g, meshes, heights, origin = _scene()
     carriage, top, of_top = gss._road_samplers_of_top(meshes)
     plain_carriage, plain_top = gss._road_samplers(meshes)
-    spec = gss.GridSpec(SPACING, origin[0], origin[1], heights.shape[0], heights.shape[1])
+    spec = GridSpec(SPACING, origin[0], origin[1], heights.shape[0], heights.shape[1])
     ground = gss._Ground(np.asarray(heights), spec, carriage, top, of_top)
     raw = pickle.dumps(ground)
     assert len(raw) < len(pickle.dumps((ground.h, top, carriage)))

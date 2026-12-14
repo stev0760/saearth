@@ -381,14 +381,21 @@ def _fill_even_odd_py(
 def points_inside(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
     """Even-odd test of many points against rings, vectorised over the points. Many
     points against many edges go to ``points_inside_sorted`` (the same answer: the
-    same crossings, counted by edge instead of by point)."""
-    if (
-        isinstance(x, np.ndarray)
-        and x.ndim == 1
-        and x.size * sum(len(r) for r in rings) >= _SORTED_WORK
-    ):
+    same crossings, counted by edge instead of by point); few points, or few points
+    for each edge, go to ``_points_inside_pairs`` (the same toggles in one array); many
+    points against a few edges to the loop, which is quicker there."""
+    edges = sum(len(r) for r in rings)
+    if isinstance(x, np.ndarray) and x.ndim == 1 and x.size * edges >= _SORTED_WORK:
         return points_inside_sorted(rings, x, y)
-    return _points_inside_pairs(rings, x, y)
+    if np.size(x) <= _PAIRS_POINTS or edges * _PAIRS_POINTS_PER_EDGE >= np.size(x):
+        return _points_inside_pairs(rings, x, y)
+    return _points_inside_loop(rings, x, y)
+
+
+_PAIRS_POINTS = 512
+_PAIRS_POINTS_PER_EDGE = 64
+"""Up to this many points (or points per edge) the pairs test pays (measured: 1000
+points against 4 edges are quicker in the loop, against 40 in the pairs)."""
 
 
 def _points_inside_pairs(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:

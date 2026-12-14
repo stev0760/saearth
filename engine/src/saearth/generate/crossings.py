@@ -25,6 +25,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+import numpy as np
+
 from saearth.model.coords import LocalFrame
 from saearth.model.roadgraph import RoadEdge, RoadGraph, parse_layer
 
@@ -152,7 +154,64 @@ def polyline_crossings(
 ) -> list[tuple[float, float, float, float, float]]:
     """Every point where polyline ``p`` crosses or touches ``q``:
     (x, y, station on p, station on q, angle in degrees 0..90). Collinear overlaps are
-    ignored. A point found twice (at a shared vertex) is reported once."""
+    ignored. A point found twice (at a shared vertex) is reported once.
+
+    The segment pairs whose boxes do not meet are passed over by one array test; the
+    rest are measured in the order and with the arithmetic of the loop over every pair
+    (``_polyline_crossings_py``), so the points and their order are the same."""
+    if len(p) < 2 or len(q) < 2:
+        return []
+    pa = np.asarray(p, dtype=np.float64)
+    qa = np.asarray(q, dtype=np.float64)
+    if (
+        pa.ndim != 2
+        or qa.ndim != 2
+        or pa.shape[1] < 2
+        or qa.shape[1] < 2
+        or not np.isfinite(pa[:, :2]).all()
+        or not np.isfinite(qa[:, :2]).all()
+    ):
+        return _polyline_crossings_py(p, q)
+    q_lo_x = np.minimum(qa[:-1, 0], qa[1:, 0])
+    q_hi_x = np.maximum(qa[:-1, 0], qa[1:, 0])
+    q_lo_y = np.minimum(qa[:-1, 1], qa[1:, 1])
+    q_hi_y = np.maximum(qa[:-1, 1], qa[1:, 1])
+    sp, sq = _stations(p), _stations(q)
+    out: list[tuple[float, float, float, float, float]] = []
+    eps = 1e-9
+    for i, (a0, a1) in enumerate(itertools.pairwise(p)):
+        rx, ry = a1[0] - a0[0], a1[1] - a0[1]
+        ax0, ax1 = min(a0[0], a1[0]), max(a0[0], a1[0])
+        ay0, ay1 = min(a0[1], a1[1]), max(a0[1], a1[1])
+        meet = ~((q_hi_x < ax0) | (q_lo_x > ax1) | (q_hi_y < ay0) | (q_lo_y > ay1))
+        for j in np.flatnonzero(meet).tolist():
+            b0, b1 = q[j], q[j + 1]
+            sx, sy = b1[0] - b0[0], b1[1] - b0[1]
+            den = rx * sy - ry * sx
+            if abs(den) < 1e-12:
+                continue
+            qx, qy = b0[0] - a0[0], b0[1] - a0[1]
+            t = (qx * sy - qy * sx) / den
+            u = (qx * ry - qy * rx) / den
+            if not (-eps <= t <= 1 + eps and -eps <= u <= 1 + eps):
+                continue
+            t = min(max(t, 0.0), 1.0)
+            u = min(max(u, 0.0), 1.0)
+            la, lb = math.hypot(rx, ry), math.hypot(sx, sy)
+            cos = abs(rx * sx + ry * sy) / (la * lb) if la > 0 and lb > 0 else 1.0
+            angle = math.degrees(math.acos(min(1.0, cos)))
+            x, y = a0[0] + t * rx, a0[1] + t * ry
+            hit = (x, y, sp[i] + t * la, sq[j] + u * lb, angle)
+            if any(math.hypot(x - o[0], y - o[1]) < 1e-6 for o in out):
+                continue
+            out.append(hit)
+    return out
+
+
+def _polyline_crossings_py(
+    p: Sequence[Point], q: Sequence[Point]
+) -> list[tuple[float, float, float, float, float]]:
+    """``polyline_crossings`` over every pair of segments: the reference."""
     sp, sq = _stations(p), _stations(q)
     out: list[tuple[float, float, float, float, float]] = []
     eps = 1e-9

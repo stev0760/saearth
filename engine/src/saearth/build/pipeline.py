@@ -2273,6 +2273,9 @@ def _placements(  # type: ignore[no-untyped-def]
         night_rules=night_rules,
         lod_img=lod_img is not None,
         lod_tiles=frozenset(lod_tiles),
+        water_planes=tuple((q.x0, q.y0, q.x1, q.y1, q.level_m - datum) for q in water.rects)
+        if water is not None
+        else (),
     )
     tile_stands = tilework.stands_by_tile(stands, tile_count) if stands is not None else None
     tile_crowns = tilework.crowns_by_tile(crowns, tile_count) if crowns is not None else None

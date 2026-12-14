@@ -525,14 +525,23 @@ def _pole_streets_skipped(
             hit[eid] = hit.get(eid, 0) + 1
     out = {e for e, n in total.items() if skip_classes and hit.get(e, 0) >= share * n}
     if skip_land:
+        # Every middle in one even-odd test: each point's answer is its own crossings
+        # (the same expression per point and edge), so one call over all of them gives
+        # what one call per point gave.
         rings = list(skip_land)
+        ids: list[str] = []
+        mids: list[F64] = []
         for e in sorted(graph.edges, key=lambda q: q.id):
             if e.id in out or not e.for_vehicles:
                 continue
             pts = np.asarray(e.points, dtype=np.float64)[:, :2]
-            mid = pts[len(pts) // 2] if len(pts) > 2 else pts.mean(axis=0)
-            if bool(points_inside(rings, np.array([mid[0]]), np.array([mid[1]]))[0]):
-                out.add(e.id)
+            mids.append(pts[len(pts) // 2] if len(pts) > 2 else pts.mean(axis=0))
+            ids.append(e.id)
+        if ids:
+            mx = np.array([float(m[0]) for m in mids], dtype=np.float64)
+            my = np.array([float(m[1]) for m in mids], dtype=np.float64)
+            inside = points_inside(rings, mx, my)
+            out.update(i for i, hit in zip(ids, inside.tolist(), strict=True) if hit)
     return out
 
 
@@ -1583,7 +1592,7 @@ def decide_kit(
         },
         notes=tuple(notes),
         data=dict(features.counts) if features is not None else {},
-        tall=frozenset(i for i in tall_ids if any(p.id == i for p, _ in kept)),
+        tall=frozenset(tall_ids & {p.id for p, _ in kept}),
         field_trees=tuple(field_trees),
         power_lines=tuple(power_lines),
         distances=dict(sorted(distances.items())),

@@ -381,14 +381,67 @@ def _fill_even_odd_py(
 def points_inside(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
     """Even-odd test of many points against rings, vectorised over the points. Many
     points against many edges go to ``points_inside_sorted`` (the same answer: the
-    same crossings, counted by edge instead of by point)."""
-    if (
-        isinstance(x, np.ndarray)
-        and x.ndim == 1
-        and x.size * sum(len(r) for r in rings) >= _SORTED_WORK
-    ):
+    same crossings, counted by edge instead of by point); few points, or few points
+    for each edge, go to ``_points_inside_pairs`` (the same toggles in one array); many
+    points against a few edges to the loop, which is quicker there."""
+    edges = sum(len(r) for r in rings)
+    if isinstance(x, np.ndarray) and x.ndim == 1 and x.size * edges >= _SORTED_WORK:
         return points_inside_sorted(rings, x, y)
+    if np.size(x) <= _PAIRS_POINTS or edges * _PAIRS_POINTS_PER_EDGE >= np.size(x):
+        return _points_inside_pairs(rings, x, y)
     return _points_inside_loop(rings, x, y)
+
+
+_PAIRS_POINTS = 512
+_PAIRS_POINTS_PER_EDGE = 64
+"""Up to this many points (or points per edge) the pairs test pays (measured: 1000
+points against 4 edges are quicker in the loop, against 40 in the pairs)."""
+
+
+def _points_inside_pairs(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
+    """``_points_inside_loop`` for few points and edges: every (point, edge) pair in one
+    array, each pair's toggle the loop's very test (``lo <= y < hi`` and ``x`` left of
+    the crossing ``px + (y - py) * (qx - px) / (qy - py)``, horizontal edges never),
+    the parity of the toggles the answer (an XOR of the same toggles). Falls back to
+    the loop for input it does not take (as ``points_inside_sorted``)."""
+    if not (
+        isinstance(x, np.ndarray)
+        and isinstance(y, np.ndarray)
+        and x.dtype == np.float64
+        and y.dtype == np.float64
+        and x.ndim == 1
+        and x.shape == y.shape
+        and all(isinstance(r, np.ndarray) and r.dtype == np.float64 and r.ndim == 2 for r in rings)
+    ):
+        return _points_inside_loop(rings, x, y)
+    usable = [r for r in rings if len(r)]
+    if x.size == 0 or not usable:
+        return np.zeros(x.shape, dtype=bool)
+    if len(usable) == 1:
+        r = usable[0]
+        px, py = r[:, 0], r[:, 1]
+        qx = np.concatenate([px[1:], px[:1]])  # np.roll(px, -1)
+        qy = np.concatenate([py[1:], py[:1]])
+    else:
+        px = np.concatenate([r[:, 0] for r in usable])
+        py = np.concatenate([r[:, 1] for r in usable])
+        qx = np.concatenate([np.concatenate([r[1:, 0], r[:1, 0]]) for r in usable])
+        qy = np.concatenate([np.concatenate([r[1:, 1], r[:1, 1]]) for r in usable])
+    use = py != qy
+    if not use.all():
+        px, py, qx, qy = px[use], py[use], qx[use], qy[use]
+    if px.size == 0:
+        return np.zeros(x.shape, dtype=bool)
+    lo, hi = np.minimum(py, qy), np.maximum(py, qy)
+    yy = y[:, None]
+    sel = (yy >= lo[None, :]) & (yy < hi[None, :])
+    if not sel.any():
+        return np.zeros(x.shape, dtype=bool)
+    with np.errstate(all="ignore"):
+        xc = px[None, :] + (yy - py[None, :]) * (qx - px)[None, :] / (qy - py)[None, :]
+    toggles = sel & (x[:, None] < xc)
+    out: NDArray[np.bool_] = (np.count_nonzero(toggles, axis=1) & 1).astype(bool)
+    return out
 
 
 _SORTED_WORK = 200_000

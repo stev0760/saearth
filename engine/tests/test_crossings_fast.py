@@ -10,7 +10,8 @@ import numpy as np
 from saearth.generate import crossings
 
 
-def test_crossings_match_the_loop_over_every_pair() -> None:
+def test_crossings_match_the_loop_over_every_pair(monkeypatch: Any) -> None:
+    monkeypatch.setattr(crossings, "_ARRAY_TEST_SEGMENTS", 2)  # the array test always
     rng = np.random.default_rng(14)
     for case in range(300):
         n, m = int(rng.integers(1, 12)), int(rng.integers(1, 60))

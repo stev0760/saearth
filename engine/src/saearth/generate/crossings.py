@@ -149,6 +149,10 @@ def _stations(points: Sequence[Point]) -> list[float]:
     return out
 
 
+_ARRAY_TEST_SEGMENTS = 64
+"""From this many points in ``q`` the box test over arrays pays."""
+
+
 def polyline_crossings(
     p: Sequence[Point], q: Sequence[Point]
 ) -> list[tuple[float, float, float, float, float]]:
@@ -161,6 +165,8 @@ def polyline_crossings(
     (``_polyline_crossings_py``), so the points and their order are the same."""
     if len(p) < 2 or len(q) < 2:
         return []
+    if len(q) < _ARRAY_TEST_SEGMENTS:
+        return _polyline_crossings_py(p, q)  # few pairs: the plain loop is quicker
     pa = np.asarray(p, dtype=np.float64)
     qa = np.asarray(q, dtype=np.float64)
     if (

@@ -358,6 +358,12 @@ What follows from it, to settle with the owner:
 release this work leads to is 0.9.0; the measure of it is how fast a map can be
 changed and seen again, not only the time of a full build.
 
+The target for 0.9.0 (owner, 2026-12-13: "That's a good target"): full builds as fast
+as work that keeps the output bytes allows, then a generator bump to go further
+(decision 0018), and common edits rebuilt in seconds. The first aim of at least ten
+times on a full build stands as the stretch; the edits are where ten times and more is
+expected.
+
 Done so far, on `main`, not pushed: the texture encoder in Rust (`engine/native`,
 called in process), the same bytes as the Python one by a gate of synthetic textures
 and by a full Lock Haven build with the output hash of the Python builds (927 s to

@@ -5,7 +5,7 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
-Maps build differently (generator 37): build them again.
+Maps build differently (generator 38): build them again.
 
 Fixed:
 

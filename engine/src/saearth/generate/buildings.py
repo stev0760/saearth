@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -1606,6 +1606,21 @@ class _Context:
     origins: dict[int, tuple[float, float, float]]
     """``tile_origin`` per tile, filled as tiles are met (a pure function of the grid)."""
 
+    def __getstate__(self) -> dict[str, Any]:
+        # Sent to a worker process (``PieceRunner``): the stand-in grid goes as its
+        # stride and is made the same view of the grid there again.
+        state = dict(self.__dict__)
+        if self.lod_h is not None:
+            assert self.lod_spec is not None
+            state["lod_h"] = round(self.lod_spec.spacing / self.spacing)
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        stride = state["lod_h"]
+        if stride is not None:
+            state["lod_h"] = state["h"][::stride, ::stride]
+        self.__dict__.update(state)
+
     def origin(self, tile: int) -> tuple[float, float, float]:
         if tile not in self.origins:
             self.origins[tile] = tile_origin(
@@ -1712,6 +1727,24 @@ def _reuse_key(
     return (tuple(buildings), values, objects)
 
 
+PieceRunner = Callable[[Any, Sequence[tuple[Building, bool]]], Iterable[Any]]
+"""Makes the pieces of ``build_building_meshes``: called with the call's shared context
+and the (building, moves) pairs whose pieces are needed, it yields
+``piece_batch(context, [pair])[0]`` for each pair, in the order given."""
+
+
+def serial_pieces(ctx: Any, items: Sequence[tuple[Building, bool]]) -> Iterator[Any]:
+    """The pieces one by one in this process (the default ``PieceRunner``)."""
+    for b, moves in items:
+        yield _building_piece(b, ctx, moves)
+
+
+def piece_batch(ctx: Any, items: Sequence[tuple[Building, bool]]) -> list[Any]:
+    """The pieces of a run of (building, moves) pairs, in their order: what a worker
+    process does with its share of a ``PieceRunner``'s pairs."""
+    return [_building_piece(b, ctx, moves) for b, moves in items]
+
+
 def build_building_meshes(
     buildings: Sequence[Building],
     heights: NDArray[np.floating],
@@ -1730,6 +1763,7 @@ def build_building_meshes(
     skirts: Mapping[str, tuple[F64, float]] | None = None,
     min_floors: Mapping[str, float] | None = None,
     reuse: BuildingMeshReuse | None = None,
+    piece_runner: PieceRunner | None = None,
 ) -> BuildingMeshes:
     """Per-tile detailed, collision and stand-in meshes (after ``decide_roofs``).
 
@@ -1775,7 +1809,9 @@ def build_building_meshes(
 
     Each building is worked out on its own (``_building_piece``, reading only the
     building, the grid and the shared inputs above) and the pieces are merged in
-    building-ID order.
+    building-ID order. ``piece_runner`` (``PieceRunner``; by default ``serial_pieces``,
+    in this process) makes the pieces: the build hands one that makes them in worker
+    processes (``saearth.build.buildingwork``). The output does not depend on which.
     """
     h = np.asarray(heights, dtype=np.float64)
     spec = GridSpec(float(spacing), float(origin[0]), float(origin[1]), h.shape[0], h.shape[1])
@@ -1855,11 +1891,21 @@ def build_building_meshes(
     colours: dict[str, tuple[Rgb, Rgb]] = {}
     pieces: dict[str, _Piece] = {}
 
-    for b in sorted(buildings, key=lambda x: x.id):
+    order = sorted(buildings, key=lambda x: x.id)
+    todo = []
+    for b in order:
         moves = b.id in move_doors
         piece = old.get(b.id)
         if piece is None or piece.moves != moves:
-            piece = _building_piece(b, ctx, moves)
+            todo.append((b, moves))
+    # The pieces to make, made in this order (by ``piece_runner`` maybe in other
+    # processes) and taken one by one as the merge below reaches their building.
+    made = iter((piece_runner or serial_pieces)(ctx, todo))
+    for b in order:
+        moves = b.id in move_doors
+        piece = old.get(b.id)
+        if piece is None or piece.moves != moves:
+            piece = next(made)
         else:
             beat()
         pieces[b.id] = piece
@@ -2320,33 +2366,48 @@ def _party_test(buildings: Sequence[Building]) -> Callable[[str, F64, F64], bool
     """A test ``(building ID, a, b) -> bool``: is that building's wall from ``a`` to
     ``b`` (2-D) shared with another attached building? Three points 0.15 m outside the
     edge must each lie within ``PARTY_GAP_M`` of an attached outline other than the
-    building's own."""
-    segs_a: list[F64] = []
-    segs_b: list[F64] = []
-    owners: list[NDArray[np.int64]] = []
-    ids: dict[str, int] = {}
-    for b in sorted(buildings, key=lambda x: x.id):
-        if not b.attached:
-            continue
-        ids[b.id] = len(ids)
-        segs_a.append(b.outer)
-        segs_b.append(np.roll(b.outer, -1, axis=0))
-        owners.append(np.full(len(b.outer), ids[b.id], dtype=np.int64))
-    if not segs_a:
-        return lambda bid, a, b: False
-    sa = np.concatenate(segs_a)
-    sb = np.concatenate(segs_b)
-    own = np.concatenate(owners)
-    cell = 20.0
-    grid: dict[tuple[int, int], list[int]] = {}
-    for i in range(sa.shape[0]):
-        lo = np.minimum(sa[i], sb[i]) - PARTY_GAP_M
-        hi = np.maximum(sa[i], sb[i]) + PARTY_GAP_M
-        for cx in range(math.floor(lo[0] / cell), math.floor(hi[0] / cell) + 1):
-            for cy in range(math.floor(lo[1] / cell), math.floor(hi[1] / cell) + 1):
-                grid.setdefault((cx, cy), []).append(i)
+    building's own. A ``PartyTest``: plain data, so it can be sent to a worker process."""
+    return PartyTest(buildings)
 
-    def test(bid: str, a: F64, b: F64) -> bool:
+
+class PartyTest:
+    """The test of ``_party_test``: ``(building ID, a, b) -> bool``."""
+
+    CELL_M = 20.0
+
+    def __init__(self, buildings: Sequence[Building]) -> None:
+        segs_a: list[F64] = []
+        segs_b: list[F64] = []
+        owners: list[NDArray[np.int64]] = []
+        ids: dict[str, int] = {}
+        for b in sorted(buildings, key=lambda x: x.id):
+            if not b.attached:
+                continue
+            ids[b.id] = len(ids)
+            segs_a.append(b.outer)
+            segs_b.append(np.roll(b.outer, -1, axis=0))
+            owners.append(np.full(len(b.outer), ids[b.id], dtype=np.int64))
+        self.ids = ids
+        self.empty = not segs_a
+        self.grid: dict[tuple[int, int], list[int]] = {}
+        if self.empty:
+            return
+        self.sa = np.concatenate(segs_a)
+        self.sb = np.concatenate(segs_b)
+        self.own = np.concatenate(owners)
+        cell = self.CELL_M
+        sa, sb, grid = self.sa, self.sb, self.grid
+        for i in range(sa.shape[0]):
+            lo = np.minimum(sa[i], sb[i]) - PARTY_GAP_M
+            hi = np.maximum(sa[i], sb[i]) + PARTY_GAP_M
+            for cx in range(math.floor(lo[0] / cell), math.floor(hi[0] / cell) + 1):
+                for cy in range(math.floor(lo[1] / cell), math.floor(hi[1] / cell) + 1):
+                    grid.setdefault((cx, cy), []).append(i)
+
+    def __call__(self, bid: str, a: F64, b: F64) -> bool:
+        if self.empty:
+            return False
+        cell, grid, own = self.CELL_M, self.grid, self.own
         length = float(np.hypot(*(b - a)))
         if length < 1e-6:
             return False
@@ -2356,19 +2417,17 @@ def _party_test(buildings: Sequence[Building]) -> Callable[[str, F64, F64], bool
         cand: set[int] = set()
         for q in pts:
             cand.update(grid.get((math.floor(q[0] / cell), math.floor(q[1] / cell)), ()))
-        me = ids.get(bid, -1)
+        me = self.ids.get(bid, -1)
         idx = np.array(sorted(i for i in cand if own[i] != me), dtype=np.int64)
         if idx.size == 0:
             return False
-        ea, eb = sa[idx], sb[idx]
+        ea, eb = self.sa[idx], self.sb[idx]
         dd = eb - ea
         l2 = np.maximum((dd * dd).sum(axis=1), 1e-12)
         rel = pts[:, None, :] - ea[None]
         t = np.clip((rel * dd[None]).sum(axis=2) / l2[None], 0.0, 1.0)
         dist = np.hypot(*(rel - t[..., None] * dd[None]).transpose(2, 0, 1))
         return bool((dist.min(axis=1) <= PARTY_GAP_M).all())
-
-    return test
 
 
 # --------------------------------------------------------------------------------------

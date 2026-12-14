@@ -83,6 +83,30 @@ class KeepLayer(Protocol):
         ...
 
 
+class CellLayer:
+    """Cells of the terrain grid kept clear (the creeks' and channels' beds and banks,
+    ``water.WaterCover.bed_cells``): a point is in it when its cell, or a cell within
+    ``margin`` of it, is."""
+
+    def __init__(
+        self, name: str, cells: NDArray[np.bool_], origin: tuple[float, float], spacing: float
+    ) -> None:
+        self.name = name
+        self.cells = np.asarray(cells, dtype=bool)
+        self.origin = origin
+        self.spacing = spacing
+
+    def hits(self, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
+        rows, cols = self.cells.shape
+        out = np.zeros(np.shape(x), dtype=bool)
+        for dx, dy in ((0.0, 0.0), (margin, 0.0), (-margin, 0.0), (0.0, margin), (0.0, -margin)):
+            c = np.floor((np.asarray(x) + dx - self.origin[0]) / self.spacing).astype(np.int64)
+            r = np.floor((np.asarray(y) + dy - self.origin[1]) / self.spacing).astype(np.int64)
+            ok = (r >= 0) & (r < rows) & (c >= 0) & (c < cols)
+            out[ok] |= self.cells[r[ok], c[ok]]
+        return out
+
+
 class LineLayer:
     """Polylines with a half width each."""
 

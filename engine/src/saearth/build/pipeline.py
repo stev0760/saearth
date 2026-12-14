@@ -103,6 +103,7 @@ from saearth.generate import airfield as gair
 from saearth.generate import analysis, nightlook, pathnodes, plantbudget
 from saearth.generate import bridges as gbridges
 from saearth.generate import buildings as gbuildings
+from saearth.generate import channelbank as gchannel
 from saearth.generate import clouds as gclouds
 from saearth.generate import junctioncontrol as gjunctions
 from saearth.generate import parking as gpark
@@ -1906,6 +1907,7 @@ def _placements(  # type: ignore[no-untyped-def]
             edits=map_edits,
             fields=farmglue.edges(farm_layout, farm_features, farm_layer, map_edits),
             power=opts.power_lines,
+            keep_cells=None if water is None else water.bed_cells,
         )
         log.note(kit_note)
         if opts.textures:
@@ -2085,6 +2087,17 @@ def _placements(  # type: ignore[no-untyped-def]
             fields=farmglue.cells(farm_layout, heights.shape, SPACING, farm_layer),
             markings=locale_markings,
             right_hand=opts.right_hand,
+            # The channels' finer ground draws bed and bank faces (docs/spikes/110).
+            extra_ground=(
+                tuple(
+                    biome.ground_look_table(fields=farm_layout is not None)[s]
+                    for s in (gchannel.BED_SURFACE, gchannel.BANK_SURFACE)
+                )
+                if water is not None
+                and water.channel_cut is not None
+                and not water.channel_cut.empty
+                else ()
+            ),
         )
         tex_note = tex.note
         if facade_plan is not None:
@@ -2254,6 +2267,21 @@ def _placements(  # type: ignore[no-untyped-def]
         col_moved += moved_w
     log.note(f"collision refit: {col_moved} triangles moved to the tile they lie in")
 
+    # The channels' banks (docs/spikes/110): their finer ground over the grid, which
+    # is drawn lowered under it.
+    channel_ground = None
+    draw_heights = heights
+    if water is not None and water.channel_cut is not None and not water.channel_cut.empty:
+        channel_ground = gchannel.channel_ground(
+            heights,
+            SPACING,
+            core_origin,
+            water.channel_cut,
+            datum,
+            planes=tuple((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in water.rects),
+        )
+        draw_heights = channel_ground.draw_heights
+        log.note(channel_ground.note())
     # Each tile is made from its own inputs (``saearth.build.tilework``), on all cores,
     # and merged in tile order: the same output however the tiles were scheduled.
     tile_layers = {
@@ -2264,11 +2292,12 @@ def _placements(  # type: ignore[no-untyped-def]
         "structures": structures,
         "street_structures": scape.structures if scape is not None else None,
         "building_meshes": building_meshes,
+        "channel_meshes": channel_ground,
     }
     tile_ctx = tilework.TileContext(
         opts=opts,
         models=models,
-        heights=heights,
+        heights=draw_heights,
         colours=colours,
         lod_full=lod_full,
         lod_heights=lod_heights,

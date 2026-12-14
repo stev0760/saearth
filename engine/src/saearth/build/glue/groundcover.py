@@ -88,6 +88,10 @@ def surface_grid(
         fields=fields,
     )
     grid = gsurfaces.classify_surfaces(heights, spacing, layers)
+    if water is not None and water.bed_cells is not None:
+        import dataclasses
+
+        grid = dataclasses.replace(grid, keep_off=water.bed_cells)
     names = read_surface_names(Path(install))
     problems = gsurfaces.check_surface_names(names)
     if biome is not None:
@@ -124,6 +128,36 @@ def col_materials(grid, row0, col0, steps, road_parts, road_meshes, index, slive
     return mats
 
 
+def channel_materials(mats, channel, part, row0, col0, steps):
+    """The tile's collision materials with the channels' finer ground
+    (``channelbank``): the grid faces it covers take a surface that grows nothing (they
+    lie hidden under it), and its own faces, which follow the road faces, are bed
+    (``RIVER_BED``), bank (``BANK``) or the ground of their cell."""
+    mats = list(mats)
+    grid_faces = 2 * steps * steps
+    own = list(mats[:grid_faces])
+    covered = channel.covered[row0 : row0 + steps, col0 : col0 + steps]
+    hidden = gsurfaces.sa_id(gsurfaces.Surface.UNDER_ROAD)
+    for i, j in zip(*np.nonzero(covered), strict=True):
+        k = (int(i) * steps + int(j)) * 2
+        mats[k] = mats[k + 1] = hidden
+    if part is None:
+        return mats
+    cols = channel.covered.shape[1]
+    bed = gsurfaces.sa_id(gsurfaces.Surface.RIVER_BED)
+    bank = gsurfaces.sa_id(gsurfaces.Surface.BANK)
+    extra = []
+    for kind, cell in zip(part.kinds.tolist(), part.cells.tolist(), strict=True):
+        if kind == 2:
+            extra.append(bed)
+        elif kind == 1:
+            extra.append(bank)
+        else:
+            r, c = divmod(int(cell), cols)
+            extra.append(own[((r - row0) * steps + (c - col0)) * 2])
+    return mats + extra
+
+
 def pad_building(mats, col_mesh):
     """Building collision faces come last in the tile's collision mesh."""
     if mats is None:
@@ -149,6 +183,8 @@ def canopy_points(prop_features, prop_plan, heights, spacing, grid):
             | (c == S.ROCK)
             | (c == S.RAIL)
         )
+        if grid.keep_off is not None:
+            blocked = blocked | grid.keep_off
     parts = [gcanopy.canopy_points(forest, ORIGIN, spacing, blocked=blocked)]
     if prop_plan is not None:
         trees = [

@@ -326,6 +326,7 @@ def visible_water(cover: WaterCover, grade: GradeResult) -> Callable[[float, flo
     y0 = np.array([r.y0 for r in rects])
     y1 = np.array([r.y1 for r in rects])
     lv = np.array([r.level_m for r in rects])
+    cut = getattr(cover, "channel_cut", None)
 
     def test(x: float, y: float) -> bool:
         if not rects:
@@ -334,6 +335,9 @@ def visible_water(cover: WaterCover, grade: GradeResult) -> Callable[[float, flo
         if not hit.any():
             return False
         g = float(sample_bilinear(h, spec, np.array([x]), np.array([y]))[0])
+        if cut is not None:
+            # A channel's ground is its banks' (``channelbank``, docs/spikes/110).
+            g = float(cut.visible(np.array([x]), np.array([y]), np.array([g]))[0][0])
         return bool((g < lv[hit] - VISIBLE_MARGIN_M).any())
 
     return test

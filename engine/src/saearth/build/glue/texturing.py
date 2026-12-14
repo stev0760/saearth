@@ -87,12 +87,14 @@ def prepare(
     fields=None,
     markings=rl.DEFAULT_MARKINGS,
     right_hand=True,
+    extra_ground=(),
 ) -> Texturing:
-    """``ground_look``: surface class -> look (the biome's table; ``GROUND_LOOK`` when
-    None); ``fields``: the farmland layer per cell (``farmland``), for the classes the
-    ground is drawn as under roads; ``markings``: the road-marking style
-    (``roadlook.MARKINGS``, from the locale); ``right_hand``: the driving side (the
-    markings are mirrored on the left)."""
+    """``extra_ground``: ground looks drawn though no cell has them (the channels'
+    bed and banks, ``channelbank``). ``ground_look``: surface class -> look (the
+    biome's table; ``GROUND_LOOK`` when None); ``fields``: the farmland layer per cell
+    (``farmland``), for the classes the ground is drawn as under roads; ``markings``:
+    the road-marking style (``roadlook.MARKINGS``, from the locale); ``right_hand``:
+    the driving side (the markings are mirrored on the left)."""
     t0 = time.time()
     table = load_look_table()
     ground_look = dict(gl.GROUND_LOOK if ground_look is None else ground_look)
@@ -102,6 +104,7 @@ def prepare(
     rail_looks = RAIL_LOOKS if rail_lines else ()
     wanted = (
         set(ground_look.values())
+        | set(extra_ground)
         | base_needed
         | {AIRFIELD_LOOK, rl.SKIRT_LOOK, rl.VERGE_BASE_LOOK}
         | set(rail_looks)
@@ -153,7 +156,9 @@ def prepare(
     )
     without_road = gsurfaces.classify_surfaces(heights, spacing, layers_nr).classes
     appearance = gl.appearance_classes(surface_grid.classes, without_road, ground_look)
-    ground_looks = sorted({ground_look[gsurfaces.Surface(int(c))] for c in np.unique(appearance)})
+    ground_looks = sorted(
+        {ground_look[gsurfaces.Surface(int(c))] for c in np.unique(appearance)} | set(extra_ground)
+    )
     means = {}
     periods = {}
     for look in ground_looks:
@@ -263,6 +268,52 @@ def ground_mesh(tex: Texturing, heights, spacing, origin, row0, col0, steps, shi
         colors=[tuple(c) for c in g.colors.tolist()],
         materials=[mats[i] for i in used],
         face_materials=[remap[int(i)] for i in g.face_looks],
+    )
+
+
+def channel_mesh(tex: Texturing, part, shift) -> TriMesh:
+    """The channels' finer ground of one tile (``channelbank.ChannelTile``): each face
+    drawn as the ground under it (``groundlook.draped_look``), the bed faces as
+    ``river_bed`` and the bank faces as ``bank``, in their own colour and the hill
+    shading."""
+    tris = part.positions[part.triangles]
+    look = gl.draped_look(
+        tris, tex.spacing, tex.origin, tex.cell_looks, tex.node_rgb, tex.shade, tex.looks
+    )
+    face_looks = look.face_looks.copy()
+    colors = look.colors.copy()
+    uvs = look.uvs.copy()
+    table = tex.ground_look or gl.GROUND_LOOK
+    for kind, surface in ((2, gsurfaces.Surface.RIVER_BED), (1, gsurfaces.Surface.BANK)):
+        name = table.get(surface, gl.GROUND_LOOK[surface])
+        sel = np.flatnonzero(part.kinds == kind)
+        if sel.size == 0 or name not in tex.looks.names:
+            continue
+        li = tex.looks.index(name)
+        own = gl.draped_look(
+            tris[sel],
+            tex.spacing,
+            tex.origin,
+            np.full_like(tex.cell_looks, li),
+            np.broadcast_to(tex.looks.target_colours()[li], tex.node_rgb.shape),
+            tex.shade,
+            tex.looks,
+        )
+        face_looks[sel] = li
+        colors[sel] = own.colors
+        uvs[sel] = own.uvs
+    used = sorted({int(i) for i in face_looks})
+    remap = {old: new for new, old in enumerate(used)}
+    n = len(face_looks)
+    s = np.asarray(shift, dtype=np.float64)
+    pos = (tris - s).reshape(-1, 3)
+    return TriMesh(
+        positions=[tuple(p) for p in pos.tolist()],
+        triangles=[(3 * i, 3 * i + 1, 3 * i + 2) for i in range(n)],
+        uvs=[tuple(u) for u in uvs.reshape(-1, 2).tolist()],
+        colors=[tuple(int(v) for v in c) for c in colors.reshape(-1, 4).tolist()],
+        materials=[Material(texture=tex.ground_names[tex.looks.names[i]]) for i in used],
+        face_materials=[remap[int(i)] for i in face_looks],
     )
 
 

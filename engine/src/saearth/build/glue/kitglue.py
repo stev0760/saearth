@@ -45,6 +45,8 @@ FIELD_FENCE_DISTANCE = 150.0
 KIT_PER_IPL = 1000
 """As the props files: well under the 4096 limit (spike 03)."""
 SPACING = 12.5
+ORIGIN = (-coords.CORE_HALF_M, -coords.CORE_HALF_M)
+"""Node (0, 0) of the terrain grid."""
 KIT_RULES = frozenset(
     {
         "mapped",
@@ -147,6 +149,7 @@ def build(  # type: ignore[no-untyped-def]
     edits=(),
     fields=None,
     power=True,
+    keep_cells=None,
 ):
     """(plan, space, style, note). The kit's data source is optional: without it only
     the fallback rules run, and the note says so. ``fields``: the farmland's field
@@ -190,6 +193,10 @@ def build(  # type: ignore[no-untyped-def]
         walk_lines=tuple(scape.walk_lines) if scape is not None else (),
         objects=objects,
         sidewalk_lines=tuple(getattr(scape, "sidewalk_lines", ())) if scape is not None else (),
+        # Creek and channel beds and banks (docs/spikes/110), as trees keep off them.
+        extra=(gspace.CellLayer("bed", keep_cells, ORIGIN, SPACING),)
+        if keep_cells is not None
+        else (),
     )
     land = []
     skip_land = []

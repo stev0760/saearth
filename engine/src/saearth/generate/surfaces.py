@@ -214,6 +214,9 @@ NO_FIELD = 255
 class SurfaceGrid:
     classes: NDArray[np.uint8]
     """``Surface`` code per cell, shape (rows - 1, cols - 1) of the node grid."""
+    keep_off: B | None = None
+    """Cells kept free of trees and kit though drawn as their class: the creeks' and
+    channels' beds and banks (``water.WaterCover.bed_cells``, docs/spikes/110)."""
     overrides: tuple[tuple[int, int], ...] = ()
     """(``Surface`` code, SA id) pairs that replace ``SA_SURFACES`` for this map: the
     biome's ground and field surfaces (``saearth.generate.biome``). Empty: the stock

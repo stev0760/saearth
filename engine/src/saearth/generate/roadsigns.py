@@ -657,6 +657,20 @@ class _Planner:
             for e in sorted(self.inp.graph.edges, key=lambda q: q.id)
             if e.for_vehicles and e.highway in classes
         ]
+        # Each road's points and its box grown by 2 m, made once: the same sums as the
+        # test below made per crossing, and the roads whose box holds the crossing are
+        # then measured in their order as before.
+        # (Roads whose points do not make an (n, 2) array keep the old test, road by road.)
+        try:
+            road_pts = [np.asarray(e.points, dtype=np.float64)[:, :2] for e in roads]
+            boxed = all(p.ndim == 2 and p.shape[0] and p.shape[1] == 2 for p in road_pts)
+        except (ValueError, TypeError, IndexError):
+            boxed = False
+        if boxed and roads:
+            bx0 = np.array([p[:, 0].min() for p in road_pts], dtype=np.float64) - 2
+            bx1 = np.array([p[:, 0].max() for p in road_pts], dtype=np.float64) + 2
+            by0 = np.array([p[:, 1].min() for p in road_pts], dtype=np.float64) - 2
+            by1 = np.array([p[:, 1].max() for p in road_pts], dtype=np.float64) + 2
         for pt in sorted(self.inp.crossings, key=lambda q: q.id):
             if pt.tags.get("crossing", "yes") not in values:
                 continue
@@ -668,13 +682,21 @@ class _Planner:
             if self.near_edge(pt.x, pt.y):
                 continue
             best = None
-            for e in roads:
-                p = np.asarray(e.points, dtype=np.float64)[:, :2]
-                if not (
-                    p[:, 0].min() - 2 <= pt.x <= p[:, 0].max() + 2
-                    and p[:, 1].min() - 2 <= pt.y <= p[:, 1].max() + 2
-                ):
-                    continue
+            if boxed and roads:
+                near = np.flatnonzero((bx0 <= pt.x) & (pt.x <= bx1) & (by0 <= pt.y) & (pt.y <= by1))
+                pairs: list[tuple[RoadEdge, F64 | None]] = [
+                    (roads[i], road_pts[i]) for i in near.tolist()
+                ]
+            else:
+                pairs = [(e, None) for e in roads]
+            for e, p in pairs:
+                if p is None:
+                    p = np.asarray(e.points, dtype=np.float64)[:, :2]
+                    if not (
+                        p[:, 0].min() - 2 <= pt.x <= p[:, 0].max() + 2
+                        and p[:, 1].min() - 2 <= pt.y <= p[:, 1].max() + 2
+                    ):
+                        continue
                 c = _cum(p)
                 for k in range(len(p) - 1):
                     a, b = p[k], p[k + 1]
@@ -1038,10 +1060,67 @@ class _WallIndex:
                     segs.append((a, c))
         self.a = np.array([s[0] for s in segs]).reshape(-1, 2)
         self.b = np.array([s[1] for s in segs]).reshape(-1, 2)
+        self._cells: dict[tuple[int, int], list[int]] | None = None
+        self._finite = bool(np.isfinite(self.a).all() and np.isfinite(self.b).all())
+
+    CELL = 16.0
+
+    def _grid(self) -> dict[tuple[int, int], list[int]]:
+        """Each wall by the cells its box covers (made at the first query), the walls of
+        a cell in their order."""
+        if self._cells is None:
+            cells: dict[tuple[int, int], list[int]] = {}
+            lo = np.floor(np.minimum(self.a, self.b) / self.CELL).astype(np.int64).tolist()
+            hi = np.floor(np.maximum(self.a, self.b) / self.CELL).astype(np.int64).tolist()
+            for i, ((cx0, cy0), (cx1, cy1)) in enumerate(zip(lo, hi, strict=True)):
+                for cx in range(cx0, cx1 + 1):
+                    for cy in range(cy0, cy1 + 1):
+                        cells.setdefault((cx, cy), []).append(i)
+            self._cells = cells
+        return self._cells
 
     def nearest(
         self, x: float, y: float, reach: float
     ) -> tuple[tuple[float, float], tuple[float, float]] | None:
+        """The wall point nearest (x, y) within ``reach`` and the wall's outward normal.
+        Only the walls whose box comes within ``reach`` (plus a rounding margin) of the
+        point are measured, in their order: the nearest point of any other wall is
+        further than ``reach``, so the answer is the same as measuring every wall."""
+        if not len(self.a):
+            return None
+        if not (self._finite and math.isfinite(x) and math.isfinite(y) and math.isfinite(reach)):
+            return self._nearest_all(x, y, reach)
+        r = reach + 1e-6 * (1.0 + abs(x) + abs(y) + abs(reach)) + 1e-9
+        c = self.CELL
+        qx0, qx1 = math.floor((x - r) / c), math.floor((x + r) / c)
+        qy0, qy1 = math.floor((y - r) / c), math.floor((y + r) / c)
+        if (qx1 - qx0 + 1) * (qy1 - qy0 + 1) > 256:
+            return self._nearest_all(x, y, reach)
+        grid = self._grid()
+        found: set[int] = set()
+        for cx in range(qx0, qx1 + 1):
+            for cy in range(qy0, qy1 + 1):
+                found.update(grid.get((cx, cy), ()))
+        if not found:
+            return None
+        idx = np.array(sorted(found), dtype=np.int64)
+        a, b = self.a[idx], self.b[idx]
+        d = b - a
+        l2 = np.maximum((d * d).sum(axis=1), 1e-12)
+        t = np.clip(((np.array([x, y]) - a) * d).sum(axis=1) / l2, 0.1, 0.9)
+        q = a + t[:, None] * d
+        dist = np.hypot(q[:, 0] - x, q[:, 1] - y)
+        k = int(np.argmin(dist))
+        if float(dist[k]) > reach:
+            return None
+        ln = math.sqrt(float(l2[k]))
+        n = (float(d[k, 1] / ln), float(-d[k, 0] / ln))
+        return (float(q[k, 0]), float(q[k, 1])), n
+
+    def _nearest_all(
+        self, x: float, y: float, reach: float
+    ) -> tuple[tuple[float, float], tuple[float, float]] | None:
+        """``nearest`` measuring every wall (the reference)."""
         if not len(self.a):
             return None
         d = self.b - self.a

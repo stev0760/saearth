@@ -225,6 +225,27 @@ class _Footprints:
         return False
 
 
+_PRINTS: list[tuple[Sequence[Building], tuple[Building, ...], _Footprints]] = []
+"""The last ``_footprints_of``: the sequence, its buildings then, and their footprints."""
+
+
+def _footprints_of(buildings: Sequence[Building]) -> _Footprints:
+    """``_Footprints(buildings)``, made again only when the sequence or a building in it
+    is not the one of the last call (the fuel sites ask once per site, every time for
+    the map's buildings). Read only."""
+    if _PRINTS:
+        seq, members, prints = _PRINTS[0]
+        if (
+            seq is buildings
+            and len(members) == len(buildings)
+            and all(a is b for a, b in zip(members, buildings, strict=True))
+        ):
+            return prints
+    prints = _Footprints(buildings)
+    _PRINTS[:] = [(buildings, tuple(buildings), prints)]
+    return prints
+
+
 def plan_forecourts(
     sites: Sequence[ForecourtSite],
     rules: Sequence[ForecourtRule],
@@ -608,7 +629,7 @@ def pump_spots(
     o = np.asarray(forecourt.origin)
     u = np.asarray(forecourt.out)
     t = np.array([-u[1], u[0]])
-    prints = _Footprints(buildings)
+    prints = _footprints_of(buildings)
     far = min(forecourt.depth_m, forecourt.road_s) - PUMP_GAP_M
     if forecourt.door:
         rows = _row_offsets(count, forecourt.width_m / 2.0)
@@ -670,7 +691,7 @@ def pumps_under_canopy(
     if not all(point_in_ring(float(p[0]), float(p[1]), ring) for p in pts):
         return None
     across = np.array([-axis[1], axis[0]])
-    if not _pump_clear(pts, across, on_carriage, _Footprints(buildings), canopy.id, keep):
+    if not _pump_clear(pts, across, on_carriage, _footprints_of(buildings), canopy.id, keep):
         return None
     return [(float(p[0]), float(p[1])) for p in pts], math.degrees(math.atan2(axis[1], axis[0]))
 
@@ -705,7 +726,7 @@ def canopy_spot(
     o = np.asarray(forecourt.origin)
     u = np.asarray(forecourt.out)
     t = np.array([-u[1], u[0]])
-    prints = _Footprints(buildings)
+    prints = _footprints_of(buildings)
     half_w = forecourt.width_m / 2.0
     far = min(forecourt.depth_m, forecourt.road_s)
     s_hi = far + CANOPY_OVERHANG_M - ld / 2.0

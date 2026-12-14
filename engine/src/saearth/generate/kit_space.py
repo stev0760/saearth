@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import functools
 import math
+import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -89,16 +90,36 @@ class LineLayer:
     def __init__(self, name: str, lines: Iterable[tuple[F64, float]], reach: float = 30.0) -> None:
         self.name = name
         # Rows (ax, ay, bx, by, half, line) of every segment, line by line in order.
-        rows: list[F64] = []
+        # The points of every line of two or more points, joined; the segments are then
+        # cut from them at once (the same values as line by line).
+        parts: list[F64] = []
+        halves: list[float] = []
+        owners: list[float] = []
         for n, (pts, half) in enumerate(lines):
             p = np.asarray(pts, dtype=np.float64).reshape(-1, np.asarray(pts).shape[-1])[:, :2]
             if len(p) < 2:
                 continue
-            k = len(p) - 1
-            rows.append(
-                np.column_stack([p[:-1], p[1:], np.full(k, float(half)), np.full(k, float(n))])
+            parts.append(p)
+            halves.append(float(half))
+            owners.append(float(n))
+        if parts:
+            allp = np.concatenate(parts)
+            counts = np.array([len(p) - 1 for p in parts], dtype=np.int64)
+            starts = np.cumsum([0] + [len(p) for p in parts[:-1]], dtype=np.int64)
+            first = np.repeat(starts, counts) + (
+                np.arange(int(counts.sum()), dtype=np.int64)
+                - np.repeat(np.cumsum(counts) - counts, counts)
             )
-        segs = np.concatenate(rows) if rows else np.zeros((0, 6), dtype=np.float64)
+            segs = np.column_stack(
+                [
+                    allp[first],
+                    allp[first + 1],
+                    np.repeat(np.array(halves, dtype=np.float64), counts),
+                    np.repeat(np.array(owners, dtype=np.float64), counts),
+                ]
+            )
+        else:
+            segs = np.zeros((0, 6), dtype=np.float64)
         self.index = SegmentIndex(segs, reach=reach)
         self.segments = self.index.data
 
@@ -108,6 +129,13 @@ class LineLayer:
 
     def hits(self, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
         return self.index.hits(x, y, margin)
+
+
+_DISC_CELLS: weakref.WeakKeyDictionary[DiscLayer, dict[tuple[int, int], tuple[int, Any]]] = (
+    weakref.WeakKeyDictionary()
+)
+"""Per disc layer: its cells' discs as arrays (``DiscLayer._cell_arrays``), kept beside
+the layer so a stored stage state stays as it was."""
 
 
 class DiscLayer:
@@ -130,6 +158,77 @@ class DiscLayer:
         self.count += 1
 
     def hits(self, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
+        """Per point: some disc of the cells within ``k`` of the point's cell has
+        ``hypot(px - x, py - y) < r + margin``. The points are taken by cell; a cell's
+        points against the discs of its neighbour cells, where the pairs whose larger leg
+        already exceeds ``r + margin`` (with a rounding margin: hypot is at least either
+        leg) are passed over and the rest are measured with ``math.hypot`` as before.
+        Same answer as ``_hits_loop``."""
+        x = np.atleast_1d(np.asarray(x, dtype=np.float64))
+        y = np.atleast_1d(np.asarray(y, dtype=np.float64))
+        out = np.zeros(x.shape, dtype=bool)
+        reach = self.max_r + margin
+        k = max(1, math.ceil(reach / self.CELL))
+        if x.size == 0:
+            return out
+        if not self.cells or x.ndim != 1 or x.shape != y.shape:
+            return self._hits_loop(x, y, margin)
+        # The cell of each point as the loop takes it (math.floor raises on NaN as there).
+        pcx = [math.floor(v / self.CELL) for v in x.tolist()]
+        pcy = [math.floor(v / self.CELL) for v in y.tolist()]
+        if (2 * k + 1) ** 2 > 1024:
+            return self._hits_loop(x, y, margin)
+        groups: dict[tuple[int, int], list[int]] = {}
+        for i, key in enumerate(zip(pcx, pcy, strict=True)):
+            groups.setdefault(key, []).append(i)
+        xl, yl = x.tolist(), y.tolist()
+        for (cx, cy), members in groups.items():
+            # The discs of the cells within k of the group's cell, as the loop visits.
+            blocks = [
+                b
+                for b in (
+                    self._cell_arrays((cx + dc, cy + dr))
+                    for dc in range(-k, k + 1)
+                    for dr in range(-k, k + 1)
+                )
+                if b is not None
+            ]
+            if not blocks:
+                continue
+            dxs = np.concatenate([b[0] for b in blocks])
+            dys = np.concatenate([b[1] for b in blocks])
+            drs = np.concatenate([b[2] for b in blocks])
+            lim = drs + margin
+            bound = np.where(lim > 0, lim * (1.0 + 1e-9), lim)
+            sel = np.array(members, dtype=np.int64)
+            ax = np.abs(x[sel][:, None] - dxs[None, :])
+            ay = np.abs(y[sel][:, None] - dys[None, :])
+            rows, cols = np.nonzero(~(np.maximum(ax, ay) > bound[None, :]))
+            dxl, dyl, drl = dxs.tolist(), dys.tolist(), drs.tolist()
+            for r, j in zip(rows.tolist(), cols.tolist(), strict=True):
+                i = members[r]
+                if out[i]:
+                    continue
+                if math.hypot(xl[i] - dxl[j], yl[i] - dyl[j]) < drl[j] + margin:
+                    out[i] = True
+        return out
+
+    def _cell_arrays(self, key: tuple[int, int]) -> tuple[F64, F64, F64] | None:
+        """A cell's discs as arrays (x, y, r), kept beside the layer and made again when
+        discs were added to the cell."""
+        discs = self.cells.get(key)
+        if not discs:
+            return None
+        cache = _DISC_CELLS.setdefault(self, {})
+        got = cache.get(key)
+        if got is None or got[0] != len(discs):
+            arr = np.array(discs, dtype=np.float64).reshape(-1, 3)
+            got = (len(discs), (arr[:, 0], arr[:, 1], arr[:, 2]))
+            cache[key] = got
+        return got[1]
+
+    def _hits_loop(self, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
+        """``hits`` point by point and disc by disc (the reference)."""
         x = np.atleast_1d(np.asarray(x, dtype=np.float64))
         y = np.atleast_1d(np.asarray(y, dtype=np.float64))
         out = np.zeros(x.shape, dtype=bool)

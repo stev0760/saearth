@@ -80,6 +80,9 @@ class TileStore:
     folder: Path
     shared: str
     audit: bool = False
+    fields: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    """The strict digest of each context field (the shells one by one): kept in the
+    index, so a build can say which of them changed since the last one."""
 
     @classmethod
     def open(cls, where: Where, ctx: Any, audit: bool | None = None) -> TileStore:
@@ -94,15 +97,23 @@ class TileStore:
             "libraries": dict(where.libraries),
             "code": where.code,
         }
-        fields = {
-            f.name: getattr(ctx, f.name) for f in dataclasses.fields(ctx) if f.name not in NOT_KEYED
-        }
+        values: dict[str, Any] = {}
+        for f in dataclasses.fields(ctx):
+            if f.name in NOT_KEYED:
+                continue
+            value = getattr(ctx, f.name)
+            if f.name == "shells" and isinstance(value, Mapping):
+                values[f.name] = list(value)  # the layers, in order
+                values.update({f"shells.{k}": v for k, v in value.items()})
+            else:
+                values[f.name] = value
+        digests = {name: statedigest.strict_digest(value) for name, value in values.items()}
         h = hashlib.sha256()
         h.update(json.dumps(head, sort_keys=True).encode())
-        h.update(statedigest.strict_digest(fields).encode())
+        h.update(json.dumps(list(digests.items())).encode())
         if audit is None:
             audit = audit_on()
-        return cls(Path(where.folder), h.hexdigest(), audit)
+        return cls(Path(where.folder), h.hexdigest(), audit, digests)
 
     def key(self, inputs: Any) -> str:
         """The key of the tile with these ``TileInputs``."""
@@ -145,16 +156,23 @@ class TileStore:
             return False
         return True
 
-    def finish(self, keys: Iterable[str]) -> dict[str, int]:
+    def finish(self, keys: Iterable[str]) -> dict[str, Any]:
         """After the tiles stage: keep the entries of this build and of the build
-        before it, remove the rest. Returns counts and the bytes kept."""
+        before it, remove the rest. Returns the count removed, the bytes kept, and the
+        context fields that changed since the last build (``changed``; None when the
+        store had no index)."""
         keys = sorted(set(keys))
         index = self.folder / INDEX_FILE
         previous: list[str] = []
+        changed: list[str] | None = None
         try:
             doc = json.loads(index.read_text(encoding="utf-8"))
             if doc.get("format") == FORMAT:
                 previous = [str(k) for k in doc.get("current") or []]
+                before = doc.get("fields") or {}
+                changed = sorted(
+                    k for k in set(before) | set(self.fields) if before.get(k) != self.fields.get(k)
+                )
         except (OSError, ValueError, AttributeError):
             previous = []
         keep = {self.entry(k).name for k in keys} | {self.entry(k).name for k in previous}
@@ -175,11 +193,18 @@ class TileStore:
         self.folder.mkdir(parents=True, exist_ok=True)
         tmp = index.with_name(INDEX_FILE + ".partial")
         tmp.write_text(
-            json.dumps({"format": FORMAT, "current": keys, "previous": previous}),
+            json.dumps(
+                {
+                    "format": FORMAT,
+                    "current": keys,
+                    "previous": previous,
+                    "fields": dict(self.fields),
+                }
+            ),
             encoding="utf-8",
         )
         tmp.replace(index)
-        return {"removed": removed, "bytes": kept_bytes}
+        return {"removed": removed, "bytes": kept_bytes, "changed": changed}
 
 
 def audit_on() -> bool:

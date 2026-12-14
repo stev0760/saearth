@@ -2301,6 +2301,11 @@ def _placements(  # type: ignore[no-untyped-def]
                 else ""
             )
             + f"; {kept['bytes'] / 1e6:.0f} MB kept, {kept['removed']} old entries removed"
+            + (
+                f"; what every tile reads changed since the last build: {kept['changed']}"
+                if kept["changed"]
+                else ""
+            )
         )
     zero_area_faces = tile_totals.zero_area_faces
     tile_stands = tile_crowns = None  # the slices are not kept with the world

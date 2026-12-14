@@ -102,8 +102,10 @@ this deep under the ground inside its outline, reached this far in from its edge
 DRY_ZONE_M = 8.0
 """Points further than this from a dry bed's water cells are never grooved."""
 WET_M = 0.4
-"""Faces with a corner less than this over the water's level are drawn wet (the creek
-bed's dark stones): the strip along the waterline."""
+WET_REACH_M = 3.0
+"""Ground less than ``WET_M`` over the water's level and at most ``WET_REACH_M`` from
+the outline is drawn wet (the creek bed's dark stones): the strip along the
+waterline."""
 MIN_RING_M2 = 100.0
 """Outline rings (a member polygon, an island) smaller than this are not shores: a
 tiny island or scrap of outline would draw a grass speck in the water."""
@@ -898,6 +900,9 @@ def channel_ground(
     sx, sy = _sub_points(cr, cc, spacing, origin)
     g = sample_triangles(real, spec, sx.ravel(), sy.ravel())
     v, lvl, sdist, dry_bed = cut.surface(sx.ravel(), sy.ravel(), g)
+    # A dry bed's look keeps its groove's depth before any lift under a channel's water
+    # (where a dry reach meets the water it runs on into the wet strip).
+    groove = np.where(dry_bed, g - v, 0.0)
     if own_planes:
         px, py = sx.ravel(), sy.ravel()
         # Outside a channel's outline (or outside every channel's zone) and under its
@@ -927,6 +932,8 @@ def channel_ground(
     g = g.reshape(sx.shape)
     lvl = lvl.reshape(sx.shape)
     dry_bed = dry_bed.reshape(sx.shape)
+    groove = groove.reshape(sx.shape)
+    sdist = sdist.reshape(sx.shape)
     moved = np.abs(v - g).max(axis=1) > CHANGED_M
     changed = np.zeros((crows, ccols), dtype=bool)
     changed[cr[moved], cc[moved]] = True
@@ -973,8 +980,11 @@ def channel_ground(
             # squares (``_split_faces``), so their edge is a smooth line, not the
             # squares' steps. Everything else, the bank too, is the ground beside it.
             under = (vl[tri] < -BED_LOOK_M).all(axis=1)
-            depth = np.where(dry_bed[k], g[k] - v[k], 0.0)
-            fields = np.column_stack([vl - WET_M, DRY_DEPTH_M / 2 - depth])
+            depth = groove[k]
+            # Wet only along the shore: low ground further from the water (a hollow
+            # beside a channel, under its level but with no water drawn) is ground.
+            shore = np.where(np.isnan(sdist[k]), 1e6, sdist[k] - WET_REACH_M)
+            fields = np.column_stack([np.maximum(vl - WET_M, shore), DRY_DEPTH_M / 2 - depth])
             kinds = np.where(under, FACE_BED, FACE_GROUND).astype(np.int8)
             p, tri, kinds, fields = _split_faces(p, tri, kinds, fields, 0, FACE_WET)
             p, tri, kinds, fields = _split_faces(p, tri, kinds, fields, 1, FACE_DRY)

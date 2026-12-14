@@ -476,11 +476,16 @@ def test_banks_take_the_ground_beside_them_and_only_the_waterline_is_wet() -> No
     # corners all belong to one reach).
     gt = tri[kinds == channelbank.FACE_GROUND]
     flat = gt.reshape(-1, 3)
-    _, own, _, _ = cut.surface(flat[:, 0], flat[:, 1], flat[:, 2])
+    _, own, sd, _ = cut.surface(flat[:, 0], flat[:, 1], flat[:, 2])
     own = own.reshape(-1, 3)
+    sd = sd.reshape(-1, 3)
     one = np.isfinite(own).all(axis=1) & (np.ptp(own, axis=1) < 1e-9)
     assert one.sum() > 100
-    assert (gt[one, :, 2] >= own[one] + channelbank.WET_M - 1e-6).all()
+    # Low ground further than WET_REACH_M from the outline is ground, not shore (the
+    # cut is straight across each finer square: allow one square's width).
+    shore = sd[one] < channelbank.WET_REACH_M - 12.5 / channelbank.SUB
+    low = gt[one, :, 2] < own[one] + channelbank.WET_M - 1e-6
+    assert not (shore & low).any()
 
 
 def test_the_far_picture_keeps_the_streams() -> None:

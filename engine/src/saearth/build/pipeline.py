@@ -1827,6 +1827,21 @@ def _placements(  # type: ignore[no-untyped-def]
             ),
             region=gprops.REGIONS.get(biome.name, gprops.TEMPERATE),
         )
+        # No prop stands on ground a stream's bed or banks reshape (docs/spikes/110): the
+        # cells the channels' and creeks' finer ground changes, as trees and kit keep
+        # off them.
+        if prop_plan is not None and water is not None and water.bed_cells is not None:
+            cells = water.bed_cells
+            kept = tuple(
+                p
+                for p in prop_plan.placements
+                if not cells[
+                    min(max(int((p.y + coords.CORE_HALF_M) // SPACING), 0), cells.shape[0] - 1),
+                    min(max(int((p.x + coords.CORE_HALF_M) // SPACING), 0), cells.shape[1] - 1),
+                ]
+            )
+            prop_note += f"; {len(prop_plan.placements) - len(kept)} off stream beds and banks"
+            prop_plan = dataclasses.replace(prop_plan, placements=kept)
         # Single props removed by hand (layer props, docs/spikes/60).
         gone_props = deleted_features(map_edits, "props")
         if prop_plan is not None and gone_props:

@@ -379,6 +379,25 @@ def test_hash_once_holds_one_answer_per_build_only(tmp_path: Path, install: Path
         assert not needs_rebuild(install, out)[0]
 
 
+def test_catalogue_is_read_once_per_build_as_separate_copies(tmp_path: Path, install: Path) -> None:
+    from saearth.catalog.build import hash_once
+
+    out = tmp_path / "catalog"
+    build_index(install, out)
+    plain = Catalog.load(out)
+    with hash_once():
+        first = Catalog.load(out)
+        second = Catalog.load(out)
+        assert first == plain and second == plain
+        assert first is not second and first.models[0] is not second.models[0]
+        first.models[0]["final"]["kind"] = "changed by a caller"
+        assert Catalog.load(out) == plain  # a caller's change reaches no other copy
+        # A catalogue rebuilt during the build is read again.
+        build_index(make_install(tmp_path / "more", extra_model=True), out)
+        assert len(Catalog.load(out)) == len(plain) + 1
+    assert len(Catalog.load(out)) == len(plain) + 1
+
+
 def test_new_model_changes_the_index(tmp_path: Path) -> None:
     plain = make_install(tmp_path / "a")
     extra = make_install(tmp_path / "b", extra_model=True)

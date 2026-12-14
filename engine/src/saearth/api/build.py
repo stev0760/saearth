@@ -3,10 +3,12 @@ copy, switch between installed maps, start the game and read what happened.
 
 A build reads only the library (the map, its hand edits and scans, the download
 cache) and the game folder, which it never writes; it writes only into the library
-map's ``build/`` folder. Installing and switching write only into the work copy (a
-folder with the work-copy marker). Launching the game is the user's act: it is not an
-MCP tool (decision of 2026-11-26: assistants may install mods into the copy, the user
-starts the game).
+map's ``build/`` folder. It downloads nothing, except that ``build_map`` first
+downloads the country and region of a map that lacks them and needs them (they choose
+its look; the build never falls back to the default look silently). Installing and
+switching write only into the work copy (a folder with the work-copy marker).
+Launching the game is the user's act: it is not an MCP tool (decision of 2026-11-26:
+assistants may install mods into the copy, the user starts the game).
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from saearth.api.registry import (
     engine_function,
 )
 from saearth.api.setup import get_setup_status
-from saearth.build import mapstyle, runner
+from saearth.build import mapstyle, rebuildplan, runner
 from saearth.build.cached import MissingInput
 from saearth.build.manifest import MANIFEST_FILE, read_manifest
 from saearth.build.options import APP_SWITCHES, DRIVING_SIDES, FOREST_CHOICES
@@ -202,8 +204,10 @@ def _plain_size(check: dict[str, Any]) -> dict[str, Any]:
 @engine_function(read_only=True)
 def check_build(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     """Whether a map can be built now and installed, as a checklist in plain words:
-    the game folder and the game files the build reads, the map's downloaded data, the
-    shop and pickup scans, free space; and for installing, the game copy with its
+    the game folder and the game files the build reads, the map's downloaded data (a
+    missing country and region that the build needs is listed as downloaded by
+    build_map first; the check itself downloads nothing), the shop and pickup scans,
+    free space; and for installing, the game copy with its
     add-ons. Each open item names the function that does it. Also the build switches
     the user can set (set_build_switches), the space a build and an install need, and
     what the last build needs in the game copy (requires, requires_note: the runtime
@@ -236,10 +240,11 @@ def get_map_biome_and_locale(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     road markings), each with: the names to choose from (choices, read from the data
     files), the automatic value and why (the biome from the climate class at the map's
     center; the locale from the map's downloaded country and region, or a note that the
-    country is not downloaded), the map's own setting ("" when automatic), what the next
-    build uses, and a problem sentence when the setting names something this version does
-    not have. Also the building preset the next build takes from them and why. Change
-    them with set_build_switches (biome, locale). Reads only the map and the cache."""
+    country is not downloaded; build_downloads: the next build downloads it first), the
+    map's own setting ("" when automatic), what the next build uses, and a problem
+    sentence when the setting names something this version does not have. Also the
+    building preset the next build takes from them and why. Change them with
+    set_build_switches (biome, locale). Reads only the map and the cache."""
     entry = ctx.library.open_map(map_id)
     try:
         return mapstyle.describe(ctx.library, entry)
@@ -260,6 +265,18 @@ def _rebuild_plan(ctx: EngineContext, entry: MapEntry) -> dict[str, Any]:
     except Exception as exc:  # the plan is advice: it must never stop the checklist
         log.warning("rebuild plan of %s failed", entry.map_id, exc_info=True)
         plan = {"mode": "full", "why": [f"The stored work could not be read ({exc})."]}
+    if plan["mode"] != "full" and runner.country_missing(ctx.library, entry):
+        # build_map downloads the country first and then builds everything (nothing
+        # stored was made with it).
+        plan |= {
+            "mode": "full",
+            "redo_from": "elevation",
+            "why": [
+                "The map's country and region are downloaded first, so everything is built again."
+            ],
+        }
+        if (plan.get("saves") or {}).get("carry_over") == "yes":
+            plan["saves"] = rebuildplan.save_outlook("full", plan.get("changed"), False)
     expect, _ = buildtrack.expected(ctx.library.root, entry.map_id)
     redo = plan.get("redo_from")
     if plan["mode"] == "scripts":
@@ -423,7 +440,7 @@ def set_build_switches(
     }
 
 
-@engine_function(idempotent=True, keeps_running=True)
+@engine_function(idempotent=True, open_world=True, keeps_running=True)
 def build_map(ctx: EngineContext, map_id: str, full: bool = False) -> dict[str, Any]:
     """Build the map into its library folder (build/out), from the downloaded data, the
     hand edits and scans, and the game folder (only read). Reports progress by stage
@@ -433,11 +450,16 @@ def build_map(ctx: EngineContext, map_id: str, full: bool = False) -> dict[str, 
     build is used and the build takes seconds; after an edit of buildings, signs, shops
     or garages the ground and roads are kept, after an edit of props or street furniture
     the buildings and streets too (check_build says which before it starts; full: build
-    everything again). Never downloads and never touches the game copy. Returns the
-    size, the output hash, rebuilt ("scripts", "placements", "buildings" or "full", with
-    rebuilt_note in words) and how many places need a look (list_findings). Refuses
-    while the same map is being built by another engine process on this computer (a lock
-    file in the map's folder)."""
+    everything again). Downloads nothing, except the country and region of a map that
+    lacks them (they choose its building style, road markings and street furniture; not
+    needed when the map's locale and driving side are both set by hand): they are
+    downloaded first, and when that fails nothing is built and the error says so.
+    Never touches the game copy. Returns the size, the output hash, rebuilt ("scripts",
+    "placements", "buildings" or "full", with rebuilt_note in words), downloaded (the
+    data sources downloaded first), story_note (what was done before the build, in
+    words) and how many places need a look (list_findings). Refuses while the same map
+    is being built by another engine process on this computer (a lock file in the
+    map's folder)."""
     entry = ctx.library.open_map(map_id)
     lock = FileLock(entry.path / LOCK_FILE)
     if not lock.acquire():
@@ -474,7 +496,16 @@ def _build_hashed_once(ctx: EngineContext, entry: MapEntry, full: bool) -> dict[
             fix="Do the open steps (check_build lists them), then build again.",
             detail=json.dumps([i["id"] for i in open_items]),
         )
+    country_note = _country_for_build(ctx, entry)
+    if country_note:
+        # The download may have pinned the map's data source in its recipe: the build
+        # must read the recipe as it is now. Nothing stored was made with the country,
+        # so the build starts from the beginning.
+        entry = ctx.library.open_map(entry.map_id)
+        full = True
     story_note = _story_for_build(ctx, entry)
+    if country_note:
+        story_note = f"{country_note} {story_note}".strip()
     work_note = _work_for_build(ctx, entry)  # paid work (docs/spikes/72)
     if work_note:
         story_note = f"{story_note} {work_note}".strip()
@@ -535,7 +566,63 @@ def _build_hashed_once(ctx: EngineContext, entry: MapEntry, full: bool) -> dict[
             detail=exc.detail,
         ) from exc
     buildtrack.record_run(entry.build_dir, "finished", elapsed_s=round(tracker.elapsed()))
-    return summary | {"findings": _findings(entry), "story_note": story_note}
+    return summary | {
+        "findings": _findings(entry),
+        "story_note": story_note,
+        "downloaded": [runner.COUNTRY] if country_note else [],
+    }
+
+
+COUNTRY_DOWNLOADED = (
+    "Downloaded the country and region for this map, which it did not have yet; they "
+    "choose its building style, road markings and street furniture."
+)
+
+
+def _country_for_build(ctx: EngineContext, entry: MapEntry) -> str:
+    """The build needs the map's country and region and they are not downloaded (a map
+    made before they were a source): download just them now, before the build starts,
+    so the build never falls back to the default look silently (the owner's decision).
+    The build itself still reads only the cache. Returns what was done, in words, or ""
+    when nothing was needed. Raises EngineError, before anything is built, when the
+    download does not work."""
+    if not runner.country_missing(ctx.library, entry):
+        return ""
+    from saearth.api.mapdata import fetch_map_data
+
+    ctx.progress(0.0, "Downloading the country and region of this map, which it does not have yet")
+    log.info("build of %s: downloading its country and region first", entry.map_id)
+
+    def said(fraction: float, message: str) -> None:
+        # The download's own messages, kept at the start of the build's progress.
+        del fraction
+        if message != "done":
+            ctx.progress(0.0, message)
+
+    result = fetch_map_data(ctx.with_progress(said), entry.map_id, only=[runner.COUNTRY])
+    outcome = next((r for r in result["results"] if r["id"] == runner.COUNTRY), None)
+    if (
+        outcome is None
+        or outcome["state"] == "failed"
+        or runner.country_missing(ctx.library, ctx.library.open_map(entry.map_id))
+    ):
+        why = (outcome or {}).get("why") or "The download did not keep them."
+        raise EngineError(
+            INVALID_INPUT,
+            "The country and region of this map could not be downloaded, so it was not built",
+            why=f"{why} This map does not have its country and region yet. They choose "
+            "its building style, road markings and street furniture and say which side "
+            "traffic drives on there, and the build does not guess them.",
+            fix="Build again when the computer is online (or in a few minutes, if the "
+            "service was busy). Or choose the locale and the side traffic drives on by "
+            'hand under "Settings for the next build" (set_build_switches: locale and '
+            "driving_side); the build then does not need them.",
+            detail=str((outcome or {}).get("detail") or ""),
+            retryable=bool((outcome or {}).get("retryable", True)),
+        )
+    log.info("build of %s: its country and region were downloaded", entry.map_id)
+    ctx.progress(0.0, COUNTRY_DOWNLOADED)
+    return COUNTRY_DOWNLOADED
 
 
 def _record_end(entry: MapEntry, tracker: buildtrack.Tracker, exc: BaseException) -> None:

@@ -97,8 +97,8 @@ Please do not attach game files or a built map. They contain material from the g
   like the north-eastern US. The Mediterranean look has no balconies or domes yet, and
   a white island town looks like the mainland. Cars, people and street furniture are the game's own American mix everywhere;
   road signs are a plain European set in those European regions and American
-  elsewhere. A map made before 0.8 needs its map data downloaded again to get its
-  country's look.
+  elsewhere. A map made before 0.8 gets its country downloaded by its next build,
+  which needs a connection for that (or choose its locale and driving side by hand).
 - **Rainforest, humid subtropical and tundra places get the temperate look:** the ground
   and plants of the north-eastern US. There is no snow. (Tropical places with a dry
   season have the savanna look.)

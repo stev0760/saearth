@@ -5,10 +5,11 @@ Each source is one fetch stage that already exists (``saearth.fetch.*``); this m
 only lists them with their provider, licence and attribution, and calls them with the
 same boxes the scans, the map picture and the map build read the cache with
 (``saearth.generate.poi_inputs``, ``saearth.generate.pickup_inputs``,
-``saearth.build.cached``), so that after a fetch those read everything offline: a build
-never downloads. That includes the elevation a little beyond the box (the railway
-planner looks past the map edge), the scenic ring's elevation and the railway
-stations.
+``saearth.build.cached``), so that after a fetch those read everything offline: the
+build itself never downloads (``build_map`` downloads one source before it starts: the
+country and region of a map that lacks them). That includes the elevation a little
+beyond the box (the railway planner looks past the map edge), the scenic ring's
+elevation and the railway stations.
 
 Fetches run one at a time (the public OpenStreetMap service allows few parallel
 requests per client) and without the stages' long built-in retry waits. The
@@ -312,7 +313,7 @@ SOURCES: tuple[Source, ...] = (
         "country",
         "Country and region",
         "Which country and region the map lies in (their outlines), for the side traffic "
-        "drives on and, later, the look of its buildings and signs.",
+        "drives on and the look of its buildings, road markings and signs.",
         "Overture Maps Foundation divisions release, read by box from its public files",
         OVERTURE_URL,
         OSM_LICENCE,

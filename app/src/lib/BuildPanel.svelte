@@ -976,9 +976,12 @@
             Automatic would be the {style.locale.automatic.name} locale ({style.locale.automatic
               .why}).
           {/if}
-          {#if !style.locale.automatic.downloaded}
-            The map's country is not downloaded yet, so the automatic locale is the default one;
-            download the map's data again to read it.
+          {#if style.locale.automatic.build_downloads}
+            The map's country is not downloaded yet; the next build downloads it first (it needs
+            a connection then), or choose the locale and the driving side here.
+          {:else if !style.locale.automatic.downloaded}
+            The map's country is not downloaded yet, so the automatic locale would be the default
+            one; download the map's data to read it.
           {/if}
         </p>
         {#if style.biome.problem}<p class="note warn">{style.biome.problem}</p>{/if}

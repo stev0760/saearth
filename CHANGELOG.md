@@ -13,6 +13,11 @@ Fixed:
   ground under them was drawn over the water.
 - Street lamps on bridges stand with their foot on the parapet; they used to hang
   half below the deck.
+- A map that does not have its country and region downloaded yet (made before they
+  were a source) no longer gets the North American look silently: the build downloads
+  them first and says so. When that download fails, nothing is built and the message
+  says what to do: build again when online, or choose the locale and driving side by
+  hand. Not needed when both are set by hand.
 
 ## 0.8.7 (2026-12-12)
 

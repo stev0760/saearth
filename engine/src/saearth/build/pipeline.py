@@ -538,7 +538,10 @@ def _terrain(
     place = cached.country_data(Path(library) / "cache", frame, extent, *recipe.center)
     locales = load_locales()
     if place is None:
-        log.note("country: not downloaded for this map (download its data again to read it)")
+        log.note(
+            "country: not downloaded for this map (the locale and driving side come from "
+            "the map's settings, or the defaults)"
+        )
     else:
         log.note(f"country: {place.describe()} ({COUNTRY_SOURCE})")
     # The map's own locale setting wins (BL-3); without it the choice is as before.

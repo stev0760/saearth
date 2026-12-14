@@ -471,9 +471,9 @@ def test_a_build_without_a_store_runs_every_segment_and_keeps_their_layers(
     pipeline = _fake_pipeline(monkeypatch)
     seen: dict[str, Any] = {}
 
-    def finish(opts, inputs, out, *, head_layers=None, **state):  # type: ignore[no-untyped-def]
+    def finish(opts: Any, inputs: Any, out: Path, *, head_layers: Any = None, **state: Any) -> Any:
         seen.update(head_layers or {})
-        return _fake_finish(opts, inputs, out, **state)
+        return _fake_finish(opts, inputs, out, **state)  # type: ignore[no-untyped-call]
 
     monkeypatch.setattr(pipeline, "_finish", finish)
     stored = _fake_build(pipeline, tmp_path / "a", [Edit(0, "set", "roads", "r1", {})], "out")

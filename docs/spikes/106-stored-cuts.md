@@ -164,7 +164,7 @@ after them (...) are made again.", and `estimate_s` from the last full build's s
 times after the cut plus 10 s to read the state back. The build result's `rebuilt` takes
 the same values, with `rebuilt_note` in words. Saved games: these modes say "maybe" (the
 fingerprint rule decides; the build result says). The app's types and build panel name
-the new modes (not type-checked here: the worktree has no `node_modules`).
+the new modes (`pnpm run check`: 0 errors, 0 warnings).
 
 ## Measured
 

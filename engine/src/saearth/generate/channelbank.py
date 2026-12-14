@@ -748,6 +748,64 @@ def far_cells(
     return lat.lo, lat.m, out
 
 
+def _split_faces(
+    pts: F64,
+    tris: NDArray[np.int64],
+    kinds: NDArray[np.int8],
+    fields: F64,
+    which: int,
+    kind: int,
+) -> tuple[F64, NDArray[np.int64], NDArray[np.int8], F64]:
+    """Ground faces (``FACE_GROUND``) cut along the line where the vertex field
+    ``fields[:, which]`` (linear over each face) crosses 0; the parts under 0 become
+    ``kind``. A new vertex lies on its edge, so the shape does not change; it is
+    computed from the edge's two ends in a fixed order, so the face across the edge in
+    the next cell gets the very same vertex."""
+    f = fields[:, which]
+    ft = f[tris]
+    ground = kinds == FACE_GROUND
+    neg = ft < 0.0
+    whole_neg = ground & neg.all(axis=1)
+    cross = ground & neg.any(axis=1) & ~neg.all(axis=1)
+    out_k = kinds.copy()
+    out_k[whole_neg] = kind
+    if not cross.any():
+        return pts, tris, out_k, fields
+    new_pts: list[F64] = []
+    new_fields: list[F64] = []
+    new_tris: list[tuple[int, int, int]] = []
+    new_kinds: list[int] = []
+    base = len(pts)
+
+    def cut(a: int, b: int) -> int:
+        ia, ib = (a, b) if tuple(pts[a, :2]) <= tuple(pts[b, :2]) else (b, a)
+        t = f[ia] / (f[ia] - f[ib])
+        new_pts.append(pts[ia] + (pts[ib] - pts[ia]) * t)
+        new_fields.append(fields[ia] + (fields[ib] - fields[ia]) * t)
+        return base + len(new_pts) - 1
+
+    for fi in np.flatnonzero(cross).tolist():
+        a, b, c = (int(i) for i in tris[fi])
+        order = [a, b, c]
+        sign = [f[i] < 0.0 for i in order]
+        # Rotate so the lone vertex (alone on its side) comes first; winding kept.
+        lone = next(
+            i for i in range(3) if sign[i] != sign[(i + 1) % 3] and sign[i] != sign[(i + 2) % 3]
+        )
+        v0, v1, v2 = order[lone], order[(lone + 1) % 3], order[(lone + 2) % 3]
+        p01, p02 = cut(v0, v1), cut(v0, v2)
+        lone_kind = kind if f[v0] < 0.0 else FACE_GROUND
+        rest_kind = FACE_GROUND if f[v0] < 0.0 else kind
+        new_tris += [(v0, p01, p02), (p01, v1, v2), (p01, v2, p02)]
+        new_kinds += [lone_kind, rest_kind, rest_kind]
+    keep = ~cross
+    pts2 = np.vstack([pts, np.asarray(new_pts)])
+    fields2 = np.vstack([fields, np.asarray(new_fields)])
+    tris2 = np.vstack([tris[keep], np.asarray(new_tris, dtype=np.int64)])
+    kinds2 = np.concatenate([out_k[keep], np.asarray(new_kinds, dtype=np.int8)])
+    return pts2, tris2, kinds2, fields2
+
+
 def _ring_cell(
     r: int, c: int, changed: B, real: F64, spacing: float, origin: tuple[float, float]
 ) -> tuple[F64, NDArray[np.int64]]:
@@ -908,18 +966,18 @@ def channel_ground(
             k = pos_of[(r, c)]
             p = np.column_stack([sx[k], sy[k], v[k] - datum])
             tri = sub_tris
-            vl = np.where(np.isnan(lvl[k]), np.inf, v[k] - lvl[k])
-            # Bed: under the water at all three corners, so the stones never show above
-            # it as teeth along the shore. Wet: a corner near the waterline. Dry bed: a
-            # groove's faces. Everything else, the bank too, is the ground beside it.
+            vl = np.where(np.isnan(lvl[k]), 1e6, v[k] - lvl[k])
+            # Bed: under the water at all three corners (seen through the water only).
+            # Wet: the strip up to ``WET_M`` over the water; dry bed: a groove deeper
+            # than half its depth. Both are cut along their own line across the finer
+            # squares (``_split_faces``), so their edge is a smooth line, not the
+            # squares' steps. Everything else, the bank too, is the ground beside it.
             under = (vl[tri] < -BED_LOOK_M).all(axis=1)
-            wet = (vl[tri] < WET_M).any(axis=1)
-            dry_face = dry_bed[k][tri].sum(axis=1) >= 2
-            kinds = np.where(
-                under,
-                FACE_BED,
-                np.where(wet, FACE_WET, np.where(dry_face, FACE_DRY, FACE_GROUND)),
-            ).astype(np.int8)
+            depth = np.where(dry_bed[k], g[k] - v[k], 0.0)
+            fields = np.column_stack([vl - WET_M, DRY_DEPTH_M / 2 - depth])
+            kinds = np.where(under, FACE_BED, FACE_GROUND).astype(np.int8)
+            p, tri, kinds, fields = _split_faces(p, tri, kinds, fields, 0, FACE_WET)
+            p, tri, kinds, fields = _split_faces(p, tri, kinds, fields, 1, FACE_DRY)
         else:
             # A neighbour of a changed cell: its own plain ground, on the same finer
             # squares, so the edge it shares with a changed cell has the same vertices

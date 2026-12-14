@@ -444,18 +444,43 @@ def test_banks_take_the_ground_beside_them_and_only_the_waterline_is_wet() -> No
     _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
     cover = cover_water(carve)
     h = np.asarray(cover.grade.heights, dtype=np.float64)
-    ground = channelbank.channel_ground(h, SPACING, ORIGIN, cover.channel_cut, 0.0)
+    planes = tuple((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in cover.rects)
+    ground = channelbank.channel_ground(h, SPACING, ORIGIN, cover.channel_cut, 0.0, planes=planes)
     kinds = np.concatenate([t.kinds for t in ground.tiles.values()])
     pos = [t.positions[t.triangles] for t in ground.tiles.values()]
     tri = np.concatenate(pos)
-    lv = carve.levels.regions[0].level_m
+    cells = np.concatenate([t.cells for t in ground.tiles.values()])
+    finer = ground.changed.ravel()[cells]  # the cells beside them keep their plain ground
+    cen = tri.mean(axis=1)
+    cut = cover.channel_cut
+    assert cut is not None
+    _, lv, _, _ = cut.surface(cen[:, 0], cen[:, 1], cen[:, 2])
+    # Away from the weirs, where a face's corners belong to reaches at two levels.
+    keep = finer & np.isfinite(lv) & ~on_sill(carve, cen[:, 0], cen[:, 1], reach=8.0)
+    # and away from a reach left out for the limits (a dry bed beside the water).
+    keep &= cut.dry_owners(cen[:, 0], cen[:, 1]) < 0
+    tri, kinds, lv = tri[keep], kinds[keep], lv[keep]
     top = tri[:, :, 2].max(axis=1)
     low = tri[:, :, 2].min(axis=1)
     # Faces well over the water (the bank and beyond) are the ground's own look.
     assert (kinds[low > lv + 2 * channelbank.WET_M] == channelbank.FACE_GROUND).all()
     assert (kinds == channelbank.FACE_BED).any() and (kinds == channelbank.FACE_WET).any()
-    # Bed faces lie wholly under the water; wet ones reach near the waterline.
-    assert (top[kinds == channelbank.FACE_BED] < lv + 1e-6).all()
+    # Bed faces lie wholly under the water. The wet strip is cut along its own line:
+    # its faces lie under ``WET_M`` over the water, the ground faces beside it over it
+    # (no face of the finer squares' steps crosses it).
+    bed = kinds == channelbank.FACE_BED
+    assert (top[bed] < lv[bed] + 1e-6).all()
+    wet = kinds == channelbank.FACE_WET
+    assert (top[wet] <= lv[wet] + channelbank.WET_M + 1e-6).all()
+    # No corner of a ground face lies under the wet line of its water (faces whose
+    # corners all belong to one reach).
+    gt = tri[kinds == channelbank.FACE_GROUND]
+    flat = gt.reshape(-1, 3)
+    _, own, _, _ = cut.surface(flat[:, 0], flat[:, 1], flat[:, 2])
+    own = own.reshape(-1, 3)
+    one = np.isfinite(own).all(axis=1) & (np.ptp(own, axis=1) < 1e-9)
+    assert one.sum() > 100
+    assert (gt[one, :, 2] >= own[one] + channelbank.WET_M - 1e-6).all()
 
 
 def test_the_far_picture_keeps_the_streams() -> None:

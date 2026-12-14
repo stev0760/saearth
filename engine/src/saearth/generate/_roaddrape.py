@@ -191,6 +191,9 @@ def ramp_weight(x: F64, y: F64, abutments: F64, ramp_m: float = ABUTMENT_RAMP_M)
         )
         # A NaN in an abutment row fails every comparison: no point was near it either.
         ks = np.flatnonzero(meet).tolist()
+        if len(ks) * flat_x.size > _RAMP_GRID_WORK:
+            _ramp_by_cells(flat_x, flat_y, abutments, ks, ramp_m, best)
+            ks = []
     for k in ks:
         ax, ay, radius = abutments[k]
         reach = ramp_m + radius
@@ -200,6 +203,56 @@ def ramp_weight(x: F64, y: F64, abutments: F64, ramp_m: float = ABUTMENT_RAMP_M)
             best[near] = np.minimum(best[near], d)
     res: F64 = np.clip(best / ramp_m, 0.0, 1.0).reshape(x.shape)
     return res
+
+
+_RAMP_GRID_WORK = 4_000_000
+"""Abutments times points above which ``ramp_weight`` finds each abutment's points from
+a grid of cells rather than by testing every point."""
+_RAMP_CELL_M = 32.0
+
+
+def _ramp_by_cells(x: F64, y: F64, abutments: F64, ks: list[int], ramp_m: float, best: F64) -> None:
+    """``ramp_weight``'s loop over the abutments ``ks`` for finite points: each
+    abutment tests only the points in the grid cells its reach overlaps (a point outside
+    them is a reach or more away in x or y and fails the test), with the same test and
+    the same distance; ``best`` takes each point's least as before (a minimum, so the
+    order the points come in does not matter)."""
+    cx = np.floor(x / _RAMP_CELL_M).astype(np.int64)
+    cy = np.floor(y / _RAMP_CELL_M).astype(np.int64)
+    x0, y0 = int(cx.min()), int(cy.min())
+    x1, y1 = int(cx.max()), int(cy.max())
+    width = x1 - x0 + 1
+    key = (cy - y0) * width + (cx - x0)
+    order = np.argsort(key, kind="stable")
+    skey = key[order]
+    for k in ks:
+        ax, ay, radius = abutments[k]
+        reach = ramp_m + radius
+        if not (math.isfinite(ax) and math.isfinite(ay) and math.isfinite(reach)):
+            # No cells to bound it by: every point, as the loop it replaces.
+            near_all = (np.abs(x - ax) < reach) & (np.abs(y - ay) < reach)
+            if near_all.any():
+                d = np.maximum(np.hypot(x[near_all] - ax, y[near_all] - ay) - radius, 0.0)
+                best[near_all] = np.minimum(best[near_all], d)
+            continue
+        c_lo = max(math.floor((ax - reach) / _RAMP_CELL_M), x0)
+        c_hi = min(math.floor((ax + reach) / _RAMP_CELL_M), x1)
+        r_lo = max(math.floor((ay - reach) / _RAMP_CELL_M), y0)
+        r_hi = min(math.floor((ay + reach) / _RAMP_CELL_M), y1)
+        if c_lo > c_hi or r_lo > r_hi:
+            continue
+        rows = np.arange(r_lo - y0, r_hi - y0 + 1, dtype=np.int64) * width
+        lo = np.searchsorted(skey, rows + (c_lo - x0), side="left")
+        hi = np.searchsorted(skey, rows + (c_hi - x0), side="right")
+        cand = np.concatenate([order[a:b] for a, b in zip(lo.tolist(), hi.tolist(), strict=True)])
+        if cand.size == 0:
+            continue
+        px, py = x[cand], y[cand]
+        near = (np.abs(px - ax) < reach) & (np.abs(py - ay) < reach)
+        idx = cand[near]
+        if idx.size:
+            d = np.maximum(np.hypot(px[near] - ax, py[near] - ay) - radius, 0.0)
+            best[idx] = np.minimum(best[idx], d)
 
 
 def draped_height(

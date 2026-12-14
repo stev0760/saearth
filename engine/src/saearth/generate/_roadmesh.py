@@ -1580,9 +1580,17 @@ def _tile(
         simple = (c0 == c1) & (r0 == r1) & (c0 >= 0) & (r0 >= 0) & (c0 < per_side) & (r0 < per_side)
         if simple.any():
             keys = r0[simple] * per_side + c0[simple]
-            for key in np.unique(keys):
-                col, row = int(key % per_side), int(key // per_side)
-                builder(col, row).add_block(piece, t[simple][keys == key])
+            ts = t[simple]
+            # Each tile's triangles in their order (a stable sort by tile), the tiles in
+            # increasing order: what ``ts[keys == key]`` gives key by key.
+            order = np.argsort(keys, kind="stable")
+            sorted_keys = keys[order]
+            cut = np.flatnonzero(np.r_[True, sorted_keys[1:] != sorted_keys[:-1]])
+            ends = np.r_[cut[1:], sorted_keys.size]
+            for s0, s1 in zip(cut.tolist(), ends.tolist(), strict=True):
+                key = int(sorted_keys[s0])
+                col, row = key % per_side, key // per_side
+                builder(col, row).add_block(piece, ts[order[s0:s1]])
         for k in np.nonzero(~simple)[0]:
             tri = [(p[i, 0], p[i, 1], p[i, 2], piece.uvs[i, 0], piece.uvs[i, 1]) for i in t[k]]
             verts: list[_Vert] = [tuple(float(x) for x in v) for v in tri]  # type: ignore[misc]

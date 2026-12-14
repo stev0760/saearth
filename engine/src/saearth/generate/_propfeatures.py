@@ -295,7 +295,58 @@ def fill_even_odd(
     rings: Sequence[F64], x0: float, y0: float, step: float, shape: tuple[int, int]
 ) -> NDArray[np.bool_]:
     """Nodes (r, c) at (x0 + c * step, y0 + r * step) inside the rings (even-odd), by
-    scanline: for every row, the crossings of all ring edges toggle the parity."""
+    scanline: for every row, the crossings of all ring edges toggle the parity.
+
+    All edges at once: every (edge, row) crossing gets the very expressions of the loop
+    per edge (``_fill_even_odd_py``, the reference), and a node's parity is the count of
+    crossings right of it, odd or even, which is what the toggles give in any order.
+    Rings the arrays do not take (not float64, not finite) go to the reference."""
+    rows, cols = shape
+    usable = [r for r in rings if len(r) >= 3]
+    if not all(
+        isinstance(r, np.ndarray) and r.dtype == np.float64 and r.ndim == 2 for r in usable
+    ) or not all(np.isfinite(r[:, :2]).all() for r in usable):
+        return _fill_even_odd_py(rings, x0, y0, step, shape)
+    out = np.zeros(shape, dtype=bool)
+    if not usable or rows <= 0 or cols <= 0:
+        return out
+    ax = np.concatenate([r[:, 0] for r in usable])
+    ay = np.concatenate([r[:, 1] for r in usable])
+    bx = np.concatenate([np.roll(r[:, 0], -1) for r in usable])
+    by = np.concatenate([np.roll(r[:, 1], -1) for r in usable])
+    moving = ay != by
+    ax, ay, bx, by = ax[moving], ay[moving], bx[moving], by[moving]
+    ylo = np.where(ay < by, ay, by)
+    yhi = np.where(ay < by, by, ay)
+    r0 = np.maximum(np.ceil((ylo - y0) / step), 0)
+    r1 = np.minimum(np.ceil((yhi - y0) / step) - 1, rows - 1)
+    if not (np.isfinite(r0).all() and np.isfinite(r1).all()):
+        return _fill_even_odd_py(rings, x0, y0, step, shape)
+    lo = r0.astype(np.int64)
+    hi = r1.astype(np.int64)
+    counts = np.maximum(hi - lo + 1, 0)
+    total = int(counts.sum())
+    if total == 0:
+        return out
+    owner = np.repeat(np.arange(lo.size, dtype=np.int64), counts)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    r = lo[owner] + (np.arange(total, dtype=np.int64) - np.repeat(starts, counts))
+    ys = y0 + r * step
+    xc = ax[owner] + (ys - ay[owner]) * (bx[owner] - ax[owner]) / (by[owner] - ay[owner])
+    cut = np.clip(np.ceil((xc - x0) / step).astype(np.int64), 0, cols)
+    # The parity of the crossings at each (row, cut), then of those right of node c
+    # (cut > c): an exclusive-or running from the row's end.
+    hits = np.zeros((rows, cols + 1), dtype=np.uint8)
+    np.bitwise_xor.at(hits, (r, cut), 1)
+    right = np.bitwise_xor.accumulate(hits[:, ::-1], axis=1)[:, ::-1]
+    out[:] = right[:, 1:].astype(bool)
+    return out
+
+
+def _fill_even_odd_py(
+    rings: Sequence[F64], x0: float, y0: float, step: float, shape: tuple[int, int]
+) -> NDArray[np.bool_]:
+    """``fill_even_odd`` edge by edge and row by row: the reference."""
     rows, cols = shape
     out = np.zeros(shape, dtype=bool)
     for ring in rings:

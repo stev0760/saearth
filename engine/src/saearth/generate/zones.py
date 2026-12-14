@@ -51,6 +51,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from saearth.fetch.places import RawPlaces
+from saearth.generate import _propfeatures
 from saearth.model.coords import CORE_HALF_M, LocalFrame
 
 F64 = NDArray[np.float64]
@@ -376,32 +377,9 @@ def join_rings(ways: Sequence[tuple[str, ...]]) -> list[tuple[str, ...]]:
 def fill_even_odd(
     rings: Sequence[F64], x0: float, y0: float, step: float, shape: tuple[int, int]
 ) -> NDArray[np.bool_]:
-    """Nodes (r, c) at (x0 + c * step, y0 + r * step) inside the rings (even-odd), by
-    scanline: for every row, the crossings of all ring edges toggle the parity."""
-    rows, cols = shape
-    out = np.zeros(shape, dtype=bool)
-    for ring in rings:
-        if len(ring) < 3:
-            continue
-        ax, ay = ring[:, 0], ring[:, 1]
-        bx, by = np.roll(ax, -1), np.roll(ay, -1)
-        for i in range(len(ax)):
-            ya, yb = ay[i], by[i]
-            if ya == yb:
-                continue
-            ylo, yhi = (ya, yb) if ya < yb else (yb, ya)
-            r0 = max(int(np.ceil((ylo - y0) / step)), 0)
-            r1 = min(int(np.ceil((yhi - y0) / step)) - 1, rows - 1)
-            if r1 < r0:
-                continue
-            ys = y0 + np.arange(r0, r1 + 1) * step
-            xc = ax[i] + (ys - ya) * (bx[i] - ax[i]) / (yb - ya)
-            # Toggle every node left of the crossing: nodes with x < xc.
-            cut = np.clip(np.ceil((xc - x0) / step).astype(np.int64), 0, cols)
-            for k, r in enumerate(range(r0, r1 + 1)):
-                if cut[k] > 0:
-                    out[r, : cut[k]] ^= True
-    return out
+    """Nodes (r, c) at (x0 + c * step, y0 + r * step) inside the rings (even-odd): the
+    scanline fill of ``_propfeatures.fill_even_odd`` (the same rule)."""
+    return _propfeatures.fill_even_odd(rings, x0, y0, step, shape)
 
 
 # --------------------------------------------------------------------------------------

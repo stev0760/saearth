@@ -346,9 +346,20 @@ def _fake_streets(  # type: ignore[no-untyped-def]
 
 
 def _fake_placements(  # type: ignore[no-untyped-def]
-    opts, inputs, out, *, log, progress, source, real=None, graded=None, roads=None, heights=None
+    opts,
+    inputs,
+    out,
+    *,
+    log,
+    progress,
+    source,
+    real=None,
+    graded=None,
+    roads=None,
+    heights=None,
+    tile_store=None,
 ):
-    del opts, log, progress, source
+    del opts, log, progress, source, tile_store
     props = sorted(e.feature for e in inputs.edits if e.layer == "props")
     out.mkdir(parents=True, exist_ok=True)
     (out / "tiles.bin").write_bytes(

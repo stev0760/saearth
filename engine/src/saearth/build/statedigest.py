@@ -36,8 +36,10 @@ _DURATION = re.compile(r"\b\d+(\.\d+)? s\b")
 
 
 class _Walker:
-    def __init__(self, places: Iterable[tuple[str, str]]) -> None:
+    def __init__(self, places: Iterable[tuple[str, str]], strict: bool = False) -> None:
         self.places = [(tag, os.path.normcase(base).rstrip("\\/")) for tag, base in places]
+        self.strict = strict
+        """For a cache key: texts exactly as they are, dicts in their order."""
         self.done: dict[int, bytes] = {}
         self.active: set[int] = set()
         self.keep: list[Any] = []  # holds every walked object, so no id is reused
@@ -45,13 +47,21 @@ class _Walker:
         self.where = ""
 
     def of(self, obj: Any) -> bytes:
+        out = self._of(obj)
+        if self.strict:
+            # Framed, so two sequences of texts can never run together into the same
+            # bytes (["ab", "c"] against ["a", "bc"]).
+            return struct.pack("<I", len(out)) + out
+        return out
+
+    def _of(self, obj: Any) -> bytes:
         t = type(obj)
         if obj is None or t is bool or t is int:
             return b"i" + repr(obj).encode()
         if t is float:
             return b"f" + struct.pack("<d", obj)
         if t is str:
-            if " s" in obj:
+            if " s" in obj and not self.strict:
                 obj = _DURATION.sub("- s", obj)
             raw = obj.encode("utf-8", "surrogatepass")
             return b"s" + (raw if len(raw) <= _ATOM_LIMIT else hashlib.sha256(raw).digest())
@@ -99,7 +109,9 @@ class _Walker:
             self._fields(obj, h)
             return
         if isinstance(obj, dict):
-            pairs = sorted(self.of(k) + self.of(v) for k, v in obj.items())
+            pairs = [self.of(k) + self.of(v) for k, v in obj.items()]
+            if not self.strict:
+                pairs.sort()
             for pair in pairs:
                 h.update(pair)
             self._fields(obj, h)
@@ -118,6 +130,11 @@ class _Walker:
             obj, type | types.FunctionType | types.BuiltinFunctionType | types.ModuleType
         ):
             h.update(_qualified(obj).encode())
+            if self.strict and isinstance(obj, types.FunctionType):
+                # What a function holds besides its code (the code digest covers that):
+                # its defaults and the values its closure took.
+                cells = tuple(_cell(c) for c in obj.__closure__ or ())
+                h.update(self.of((obj.__defaults__, obj.__kwdefaults__, cells)))
             return
         if isinstance(obj, complex):
             h.update(struct.pack("<dd", obj.real, obj.imag))
@@ -161,6 +178,16 @@ class _Walker:
         return "abs:" + PurePath(text).as_posix()
 
 
+def _cell(cell: Any) -> Any:
+    try:
+        return cell.cell_contents
+    except ValueError:  # a cell not yet filled
+        return _EMPTY_CELL
+
+
+_EMPTY_CELL = ("statedigest", "empty cell")
+
+
 def _name(t: type) -> str:
     return f"{t.__module__}.{t.__qualname__}"
 
@@ -199,6 +226,20 @@ def digests(
     finally:
         sys.setrecursionlimit(limit)
     return out, shared_arrays(walker.arrays)
+
+
+def strict_digest(value: Any, places: Iterable[tuple[str, str]] = ()) -> str:
+    """A hex digest of ``value`` for a cache key: as ``digests`` gives, but every text
+    counts exactly (no duration is folded) and a dict's order counts (code that walks
+    a dict sees its order). Sets are still taken in any order: their order is the
+    process's string hash, which no output may depend on (rule 8)."""
+    walker = _Walker(places, strict=True)
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(max(limit, 20000))
+    try:
+        return walker.of(value).hex()
+    finally:
+        sys.setrecursionlimit(limit)
 
 
 def shared_arrays(arrays: list[tuple[str, np.ndarray[Any, Any]]]) -> list[str]:

@@ -62,6 +62,22 @@ def build(ctx: EngineContext, map_id: str, full: bool) -> tuple[dict[str, object
     return done, round(time.perf_counter() - start, 1)
 
 
+def tile_note(build_dir: Path) -> str:
+    """The last build's tile store line from its log ("" when it made no tiles)."""
+    try:
+        lines = (build_dir / "build-log.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        try:
+            message = str(json.loads(line).get("message", ""))
+        except ValueError:
+            continue
+        if message.startswith("tile store:"):
+            return message
+    return ""
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("map_id")
@@ -95,6 +111,8 @@ def main() -> int:
     own = compare.compare_files(listed, files_b)
     report["b"] = {
         "seconds": seconds,
+        "timings": done.get("timings"),
+        "tile_store": tile_note(entry.build_dir),
         "rebuilt": done.get("rebuilt"),
         "saves_carry_over": done.get("saves_carry_over"),
         "output_sha256": done["output_sha256"],
@@ -102,13 +120,17 @@ def main() -> int:
     }
     print(
         f"B (plain, {done.get('rebuilt')}): {seconds} s, "
-        f"manifest matches the files: {own['equal']}",
+        f"manifest matches the files: {own['equal']}; {report['b']['tile_store']}",
         flush=True,
     )
     done, seconds = build(ctx, args.map_id, True)
     files_c, _ = compare.side_files(out_dir)
     result = compare.compare_files(files_b, files_c)
-    report["c"] = {"seconds": seconds, "output_sha256": done["output_sha256"]}
+    report["c"] = {
+        "seconds": seconds,
+        "timings": done.get("timings"),
+        "output_sha256": done["output_sha256"],
+    }
     report["b_equals_c"] = result
     print(f"C (full): {seconds} s, {done['output_sha256']}", flush=True)
     equal = bool(result["equal"]) and bool(own["equal"])

@@ -50,6 +50,7 @@
 | `rwfury-audit.md` | What does the rwfury library really read and write? | See file; path files now use our own codec |
 | `research-ring-and-shops.md` | Early research for spikes 1 and 3 | Partly superseded by the spikes above |
 | `107-all-dev-maps-at-generator-36.md` | Every dev map built again after the speed work and looked at in game (about 970 pictures): build times, the bridge lamps, the delta install, how the world looks | All built and loaded; towns 2 to 5 minutes, the dense city 25, Cork 38 (was 108); lamps on the parapet; delta install shows in game with no stale cache; water off broad rivers, silent default locale, teleport places and locale gaps recur |
+| `109-tile-store.md` | What an edit changes after each stored cut (per stage, Lock Haven), and each terrain tile stored by the digest of its own inputs, with a per-tile reuse audit | Prop, kit or height edit changes 3 to 9 of 3,224 output files; zones, ground, forest, tiles, ring and paths unchanged; tiles stage 16 to 18 s down to 5 to 6 s; 12 gates B = C on two maps, two with the audit; references kept; not in game |
 
 Not run yet from the first list of spikes: the kit-bashed building half of spike 5.
 

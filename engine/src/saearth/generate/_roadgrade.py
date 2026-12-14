@@ -57,6 +57,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate._vec import clip
 from saearth.model.roadgraph import RoadEdge, RoadGraph
 
 if TYPE_CHECKING:
@@ -214,8 +215,8 @@ def sample_triangles(heights: NDArray[np.floating], spec: GridSpec, x: F64, y: F
     """Height of the terrain mesh as the real-terrain spike triangulates it: each cell
     (a = SW, b = SE, c = NW, d = NE) split along the SW-NE diagonal into (a, b, d) and
     (a, d, c)."""
-    fx = np.clip((np.asarray(x) - spec.x0) / spec.spacing, 0.0, spec.cols - 1.0)
-    fy = np.clip((np.asarray(y) - spec.y0) / spec.spacing, 0.0, spec.rows - 1.0)
+    fx = clip((np.asarray(x) - spec.x0) / spec.spacing, 0.0, spec.cols - 1.0)
+    fy = clip((np.asarray(y) - spec.y0) / spec.spacing, 0.0, spec.rows - 1.0)
     c = np.minimum(np.floor(fx).astype(np.int64), spec.cols - 2)
     r = np.minimum(np.floor(fy).astype(np.int64), spec.rows - 2)
     u = fx - c

@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 
 from saearth.generate import _terrain_native
 from saearth.generate._propfeatures import points_inside
+from saearth.generate._vec import clip
 from saearth.generate.water import WaterBuild, dilate
 
 F64 = NDArray[np.float64]
@@ -106,13 +107,40 @@ class SegmentIndex:
             np.array(segments, dtype=np.float64) if len(segments) else np.zeros((0, 6), np.float64)
         )
         self.reach = reach
-        self.cells: dict[tuple[int, int], list[int]] = (
+        cells = (
             _segment_cells(self.data, reach)
             if np.isfinite(self.data[:, :5]).all()
             else _segment_cells_loop(self.data, reach)
         )
-        self._arrays = {k: np.array(v, dtype=np.int64) for k, v in self.cells.items()}
+        self._cells: dict[tuple[int, int], list[int]] | None = cells
+        self._arrays = {k: np.array(v, dtype=np.int64) for k, v in cells.items()}
         self._prep: dict[tuple[int, int], tuple[NDArray[np.int64], tuple[F64, ...]]] = {}
+
+    @property
+    def cells(self) -> dict[tuple[int, int], list[int]]:
+        """Cell -> the segments in it, in order (the lists ``_arrays`` holds)."""
+        if self._cells is None:
+            self._cells = {k: v.tolist() for k, v in self._arrays.items()}
+        return self._cells
+
+    def __getstate__(self) -> dict[str, object]:
+        """Pickled without the cells' lists (made again from their arrays when asked
+        for) and the per-cell columns cache: a worker process is sent a fraction of
+        the memory, and every answer is the same."""
+        state = dict(self.__dict__)
+        state["_cells"] = None
+        state["_prep"] = {}
+        return state
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        """Also an index pickled before ``cells`` became a property (stored work of an
+        earlier build keeps one): its lists become ``_cells``."""
+        state = dict(state)
+        if "cells" in state:
+            state["_cells"] = state.pop("cells")
+        state.setdefault("_cells", None)
+        state.setdefault("_prep", {})
+        self.__dict__.update(state)
 
     def _candidates(self, x: float, y: float) -> NDArray[np.int64]:
         key = (math.floor(y / CELL_M), math.floor(x / CELL_M))
@@ -141,7 +169,7 @@ class SegmentIndex:
         if cell is None:
             return None
         idx, (ax, ay, _bx, _by, half, dx, dy, dd) = cell
-        t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
+        t = clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
         px, py = ax + t * dx, ay + t * dy
         dist = np.hypot(x - px, y - py)
         clear = dist - half
@@ -178,7 +206,7 @@ class SegmentIndex:
             sel = np.array(members, dtype=np.int64)
             ax, ay, _bx, _by, half, dx, dy, dd = (c[None, :] for c in columns)
             qx, qy = x[sel][:, None], y[sel][:, None]
-            t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
+            t = clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
             px, py = ax + t * dx, ay + t * dy
             dist = np.hypot(qx - px, qy - py)
             clear = dist - half
@@ -223,7 +251,7 @@ class SegmentIndex:
         ax, ay, bx, by, half = s[:, 0], s[:, 1], s[:, 2], s[:, 3], s[:, 4]
         dx, dy = bx - ax, by - ay
         dd = np.maximum(dx * dx + dy * dy, 1e-12)
-        t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
+        t = clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
         clear = np.hypot(x - (ax + t * dx), y - (ay + t * dy)) - half
         return float(min(float(clear.min()), self.reach))
 
@@ -260,7 +288,7 @@ class SegmentIndex:
                 continue
             ax, ay, _bx, _by, half, dx, dy, dd = (c[None, :] for c in cell[1])
             qx, qy = x[pts][:, None], y[pts][:, None]
-            t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
+            t = clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
             dist = np.hypot(qx - (ax + t * dx), qy - (ay + t * dy)) - half
             out[pts] = np.minimum(dist.min(axis=1), self.reach)
         return out
@@ -341,7 +369,7 @@ def _within(rings: Sequence[F64], x: F64, y: F64, margin: float) -> NDArray[np.b
         dx, dy = bx - ax, by - ay
         dd = np.maximum(dx * dx + dy * dy, 1e-12)
         qx, qy = x[:, None], y[:, None]
-        t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
+        t = clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
         d = np.hypot(qx - (ax + t * dx), qy - (ay + t * dy))
         out |= d.min(axis=1) < margin
     return out

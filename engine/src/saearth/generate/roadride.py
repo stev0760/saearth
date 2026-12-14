@@ -157,6 +157,19 @@ def _top_py(s: SurfaceSampler, x: F64, y: F64, below: F64 | None = None) -> F64:
     return out
 
 
+def sampled(tris: F64, min_normal_z: float = 0.05) -> NDArray[np.bool_]:
+    """Which of the (n, 3, 3) triangles ``surface_sampler`` keeps: those whose unit
+    normal has a vertical part of at least ``min_normal_z``."""
+    e1 = tris[:, 1] - tris[:, 0]
+    e2 = tris[:, 2] - tris[:, 0]
+    n = np.cross(e1, e2)
+    length = np.linalg.norm(n, axis=1)
+    keep: NDArray[np.bool_] = (length > 1e-12) & (
+        np.abs(n[:, 2]) >= min_normal_z * np.maximum(length, 1e-12)
+    )
+    return keep
+
+
 def surface_sampler(
     triangles: Iterable[F64], *, bin_m: float = 4.0, min_normal_z: float = 0.05
 ) -> SurfaceSampler:
@@ -165,12 +178,7 @@ def surface_sampler(
     blocks = [np.asarray(b, dtype=np.float64).reshape(-1, 3, 3) for b in triangles]
     tris = np.concatenate(blocks) if blocks else np.zeros((0, 3, 3))
     if tris.shape[0]:
-        e1 = tris[:, 1] - tris[:, 0]
-        e2 = tris[:, 2] - tris[:, 0]
-        n = np.cross(e1, e2)
-        length = np.linalg.norm(n, axis=1)
-        keep = (length > 1e-12) & (np.abs(n[:, 2]) >= min_normal_z * np.maximum(length, 1e-12))
-        tris = tris[keep]
+        tris = tris[sampled(tris, min_normal_z)]
     if tris.shape[0] == 0:
         empty = np.zeros(0, dtype=np.int64)
         return SurfaceSampler(tris, bin_m, 0.0, 0.0, 1, empty, empty)

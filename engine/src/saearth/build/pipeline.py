@@ -34,7 +34,7 @@ from typing import Any
 import numpy as np
 from rwfury import Col
 
-from saearth.build import buildingwork, cached, colfit, poolguard, tilework
+from saearth.build import buildingwork, cached, colfit, poolguard, streetwork, tilework
 from saearth.build import ids as gids
 from saearth.build import models as gmodels
 from saearth.build import stages as gstages
@@ -1394,6 +1394,7 @@ def _streets(  # type: ignore[no-untyped-def]
                 typing,
                 built,
                 forecourts=forecourts,
+                chain_runner=streetwork.chain_runner(out.parent),
             )
             refused = streetglue.refused_doors(
                 street_prepared,
@@ -1616,6 +1617,8 @@ def _streets(  # type: ignore[no-untyped-def]
                 facade_plan.styles if facade_plan is not None else None
             ),
             prepared=street_prepared,
+            chain_runner=streetwork.chain_runner(out.parent),
+            door_runner=streetwork.door_runner(out.parent),
         )
     street_prepared = None
     if biz_plan is not None and standin_cat is not None and road_meshes is not None and forecourts:

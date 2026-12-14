@@ -28,3 +28,10 @@ def cross3(a: Any, b: Any) -> Any:
             b0, b1, b2 = b[:, 0], b[:, 1], b[:, 2]
             return np.stack([a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0], axis=1)
     return np.cross(a, b)
+
+
+clip: Any = np._core.umath.clip  # type: ignore[attr-defined]
+"""``np.clip`` without its Python wrappers: ``np.clip(a, lo, hi)`` with both bounds
+given calls this ufunc (``numpy._core._methods._clip``), so the numbers are the same
+(NaN and signed zeros included); its overhead was most of the cost on the small
+arrays the streetscape and the segment index clip hundreds of thousands of times."""

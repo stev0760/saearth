@@ -536,6 +536,145 @@ class _Builder:
         return tiles, coll
 
 
+class _BatchBuilder(_Builder):
+    """A ``_Builder`` that keeps its ``quad`` and ``_add`` calls and works them out
+    together when it is finished (or ``flush``ed): the same triangles in the same order
+    in every tile as ``_Builder`` makes them one call at a time, with the per-call array
+    work done once over all of them (the streetscape's many small quads). Each
+    triangle's values come from the same element-wise arithmetic as in ``_Builder``;
+    ``both_sides`` is not taken."""
+
+    def __init__(self, extent: tuple[float, float], tile_m: float) -> None:
+        super().__init__(extent, tile_m)
+        self._entries: list[tuple[Any, ...]] = []
+
+    def quad(
+        self,
+        tile: int,
+        corners: F64,
+        uv: F64,
+        look: int,
+        normal: Vec,
+        *,
+        render: bool = True,
+        both_sides: bool = False,
+        collide: Surface | None = Surface.BUILDING,
+    ) -> None:
+        if both_sides:
+            raise ValueError("a batch builder does not draw both sides")
+        self._entries.append((True, tile, corners, uv, look, normal, render, collide, self.part))
+
+    def _add(
+        self,
+        tile: int,
+        tris: F64,
+        tuv: F64,
+        look: int,
+        *,
+        render: bool,
+        both_sides: bool,
+        collide: Surface | None,
+    ) -> None:
+        if both_sides:
+            raise ValueError("a batch builder does not draw both sides")
+        self._entries.append((False, tile, tris, tuv, look, None, render, collide, self.part))
+
+    def flush(self) -> None:
+        """Work out the kept calls into the tiles, in their order."""
+        entries = self._entries
+        self._entries = []
+        if not entries:
+            return
+        qi = [k for k, e in enumerate(entries) if e[0]]
+        quad_tris: F64 = np.zeros((0, 2, 3, 3))
+        quad_uvs: F64 = np.zeros((0, 2, 3, 2))
+        if qi:
+            corners = np.stack([np.asarray(entries[k][2]) for k in qi])
+            uvs = np.stack([np.asarray(entries[k][3]) for k in qi])
+            normals = np.array([np.asarray(entries[k][5], dtype=np.float64) for k in qi])
+            quad_tris = corners[:, [[0, 1, 2], [0, 2, 3]]]
+            quad_uvs = uvs[:, [[0, 1, 2], [0, 2, 3]]]
+            nrm = cross3(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+            dot = nrm[:, 0] * normals[:, 0] + nrm[:, 1] * normals[:, 1] + nrm[:, 2] * normals[:, 2]
+            # Where the sum is near zero its sign may depend on the order of the sum:
+            # those take ``np.dot`` as ``_Builder.quad`` does.
+            near = np.abs(dot) <= 1e-9 * (np.abs(nrm).sum(axis=1) * np.abs(normals).sum(axis=1))
+            for j in np.flatnonzero(near).tolist():
+                dot[j] = float(np.dot(nrm[j], normals[j]))
+            flip = dot < 0
+            if flip.any():
+                quad_tris[flip] = quad_tris[flip][:, :, [0, 2, 1]]
+                quad_uvs[flip] = quad_uvs[flip][:, :, [0, 2, 1]]
+        # Every call's triangles in call order, with their tile, look, part, render and
+        # collision surface (-1: none).
+        tri_parts: list[F64] = []
+        uv_parts: list[F64] = []
+        counts: list[int] = []
+        q = 0
+        k = 0
+        n_entries = len(entries)
+        while k < n_entries:
+            if entries[k][0]:
+                m = k
+                while m < n_entries and entries[m][0]:
+                    m += 1
+                tri_parts.append(quad_tris[q : q + m - k].reshape(-1, 3, 3))
+                uv_parts.append(quad_uvs[q : q + m - k].reshape(-1, 3, 2))
+                counts.extend([2] * (m - k))
+                q += m - k
+                k = m
+            else:
+                tris = np.asarray(entries[k][2])
+                tri_parts.append(tris)
+                uv_parts.append(np.asarray(entries[k][3]))
+                counts.append(int(tris.shape[0]))
+                k += 1
+        tris_all = np.concatenate(tri_parts)
+        uvs_all = np.concatenate(uv_parts)
+        reps = np.asarray(counts, dtype=np.int64)
+        tile_all = np.repeat(np.array([e[1] for e in entries], dtype=np.int64), reps)
+        look_all = np.repeat(np.array([e[4] for e in entries], dtype=np.int64), reps)
+        part_all = np.repeat(np.array([e[8] for e in entries], dtype=np.int64), reps)
+        render_all = np.repeat(np.array([bool(e[6]) for e in entries]), reps)
+        surf_all = np.repeat(
+            np.array([-1 if e[7] is None else int(e[7]) for e in entries], dtype=np.int64), reps
+        )
+        area = np.linalg.norm(
+            cross3(tris_all[:, 1] - tris_all[:, 0], tris_all[:, 2] - tris_all[:, 0]), axis=1
+        )
+        keep = area > 1e-6
+        order = np.argsort(tile_all, kind="stable")
+        tiles_sorted = tile_all[order]
+        starts = np.flatnonzero(np.r_[True, tiles_sorted[1:] != tiles_sorted[:-1]])
+        ends = np.r_[starts[1:], len(order)]
+        for s0, s1 in zip(starts.tolist(), ends.tolist(), strict=True):
+            tile = int(tiles_sorted[s0])
+            sel = order[s0:s1]
+            sel = sel[keep[sel]]
+            if sel.size == 0:
+                continue
+            rsel = sel[render_all[sel]]
+            if rsel.size:
+                pos, uvl, looks = self.render.setdefault(tile, ([], [], []))
+                pos.append(tris_all[rsel].reshape(-1, 3))
+                uvl.append(uvs_all[rsel].reshape(-1, 2))
+                looks.extend(look_all[rsel].tolist())
+                self.parts.setdefault(tile, []).extend(part_all[rsel].tolist())
+            csel = sel[surf_all[sel] >= 0]
+            if csel.size:
+                cpos, surf = self.coll.setdefault(tile, ([], []))
+                cpos.append(tris_all[csel].reshape(-1, 3))
+                surf.extend(surf_all[csel].tolist())
+
+    def face_parts(self) -> dict[int, NDArray[np.uint8]]:
+        self.flush()
+        return super().face_parts()
+
+    def finish(self) -> tuple[dict[int, StructureTile], dict[int, CollisionTile]]:
+        self.flush()
+        return super().finish()
+
+
 LOOK_INDEX = {role: i for i, role in enumerate(ROLES)}
 
 

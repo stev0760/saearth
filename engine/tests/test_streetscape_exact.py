@@ -180,3 +180,151 @@ def test_centre_hash_with_skips_is_near_any_of_the_others() -> None:
             else np.zeros(len(points), dtype=bool)
         )
         assert np.array_equal(got, want)
+
+
+def _builder_calls(b: Any, rng: Any, n: int, start: int = 0) -> None:
+    """Random quads (some degenerate, some facing away) and triangle blocks."""
+    from saearth.generate.surfaces import Surface
+
+    for k in range(start, start + n):
+        tile = int(rng.integers(0, 9))
+        b.part = int(rng.integers(0, 3))
+        if k % 7 == 3:
+            m = int(rng.integers(0, 4))
+            tris = rng.uniform(-50.0, 50.0, (m, 3, 3))
+            if m:
+                tris[0, 2] = tris[0, 0]  # a degenerate one
+            b._add(
+                tile,
+                tris,
+                rng.uniform(0.0, 5.0, (m, 3, 2)),
+                int(rng.integers(0, 8)),
+                render=bool(k % 2),
+                both_sides=False,
+                collide=None if k % 3 else Surface.PAVED,
+            )
+            continue
+        q = rng.uniform(-50.0, 50.0, (4, 3))
+        if k % 11 == 0:
+            q[2] = q[1]
+        if k % 13 == 0:
+            q[:, 2] = 5.0  # flat, its normal along z
+        normal = rng.normal(size=3) if k % 2 else tuple(float(v) for v in rng.normal(size=3))
+        if k % 17 == 0:
+            q[:, 1] = q[:, 0] * 0.3 + 1.0  # upright: its normal is level, the dot near zero
+            normal = (0.0, 0.0, 1.0)
+        b.quad(
+            tile,
+            q,
+            rng.uniform(0.0, 5.0, (4, 2)),
+            int(rng.integers(0, 8)),
+            normal,
+            render=k % 5 != 0,
+            collide=[None, Surface.PAVED, Surface.STAIRS][k % 3],
+        )
+
+
+def test_batch_builder_is_the_builder_to_the_bit() -> None:
+    from saearth.generate.bridges import _BatchBuilder, _Builder
+
+    for seed in (1, 2, 3):
+        plain = _Builder((-750.0, 750.0), 500.0)
+        batch = _BatchBuilder((-750.0, 750.0), 500.0)
+        _builder_calls(plain, np.random.default_rng(seed), 600)
+        rng = np.random.default_rng(seed)
+        _builder_calls(batch, rng, 300)
+        batch.flush()  # a flush midway changes nothing
+        _builder_calls(batch, rng, 300, 300)
+        assert plain.face_parts().keys() == batch.face_parts().keys()
+        for k, v in plain.face_parts().items():
+            assert v.tobytes() == batch.face_parts()[k].tobytes()
+        (pt, pc), (bt, bc) = plain.finish(), batch.finish()
+        assert list(pt) == list(bt) and list(pc) == list(bc)
+        for k in pt:
+            for name in ("positions", "triangles", "uvs", "face_looks"):
+                a, c = getattr(pt[k], name), getattr(bt[k], name)
+                assert a.dtype == c.dtype and a.tobytes() == c.tobytes()
+        for k in pc:
+            for name in ("positions", "triangles", "surfaces"):
+                a, c = getattr(pc[k], name), getattr(bc[k], name)
+                assert a.dtype == c.dtype and a.tobytes() == c.tobytes()
+
+
+def test_bare_clip_and_interp_are_numpys() -> None:
+    from saearth.generate._stairs import _interp
+    from saearth.generate._vec import clip
+
+    rng = np.random.default_rng(5)
+    a = np.concatenate([rng.normal(0.5, 1.0, 500), [np.nan, -0.0, 0.0, 1.0, np.inf, -np.inf]])
+    for lo, hi in ((0.0, 1.0), (-0.0, 0.0), (-3.5, 2.0)):
+        assert clip(a, lo, hi).tobytes() == np.clip(a, lo, hi).tobytes()
+        for v in a[-6:]:
+            got, want = clip(np.float64(v), lo, hi), np.clip(np.float64(v), lo, hi)
+            assert type(got) is type(want)
+            assert np.asarray(got).tobytes() == np.asarray(want).tobytes()
+    xp = np.cumsum(rng.uniform(0.0, 0.3, 50)) - 1.0
+    fp = rng.normal(0.0, 5.0, 50)
+    xs = np.concatenate([rng.uniform(-2.0, 15.0, 400), xp[:5], [xp[-1]]])
+    assert _interp(xs, xp, fp).tobytes() == np.interp(xs, xp, fp).tobytes()
+    for x in xs[:40].tolist() + xs[-6:].tolist():
+        assert float(_interp(x, xp, fp)) == float(np.interp(x, xp, fp))
+
+
+def _thin_as_it_was(run: Any, step: float = 5.0) -> Any:
+    if len(run) <= 2:
+        return run
+    keep = [0]
+    acc = 0.0
+    for k in range(1, len(run) - 1):
+        acc += float(np.hypot(*(run[k] - run[k - 1])))
+        d0 = run[k] - run[k - 1]
+        d1 = run[k + 1] - run[k]
+        cross = abs(d0[0] * d1[1] - d0[1] * d1[0]) / max(
+            float(np.hypot(*d0) * np.hypot(*d1)), 1e-12
+        )
+        if acc >= step or cross > 0.05:
+            keep.append(k)
+            acc = 0.0
+    keep.append(len(run) - 1)
+    return run[keep]
+
+
+def test_thin_keeps_the_points_it_kept() -> None:
+    from saearth.generate.streetscape import _thin
+
+    rng = np.random.default_rng(11)
+    for n in (2, 3, 10, 400):
+        run = np.cumsum(rng.normal(0.0, 0.6, (n, 2)), axis=0)
+        run[n // 2 : n // 2 + 2] = run[n // 2]  # a repeated point
+        for step in (5.0, 0.5):
+            assert _thin(run, step).tobytes() == _thin_as_it_was(run, step).tobytes()
+
+
+def test_a_pickled_segment_index_answers_as_the_original() -> None:
+    import pickle
+
+    rng = np.random.default_rng(13)
+    segs = []
+    for k in range(200):
+        ax, ay = rng.uniform(-300.0, 300.0, 2)
+        segs.append((ax, ay, ax + rng.normal(0.0, 20.0), ay + rng.normal(0.0, 20.0), 1.5, k))
+    idx = SegmentIndex(segs, reach=8.0)
+    x, y = rng.uniform(-320.0, 320.0, 2000), rng.uniform(-320.0, 320.0, 2000)
+    idx.nearest_many(x[:50], y[:50])  # fills the columns cache
+    raw = pickle.dumps(idx)
+    again = pickle.loads(raw)
+    assert again._prep == {} and again._cells is None
+    assert list(again.cells.items()) == list(idx.cells.items())
+    assert again.clearance(x, y).tobytes() == idx.clearance(x, y).tobytes()
+    assert again.nearest_many(x, y) == idx.nearest_many(x, y)
+
+
+def test_an_index_pickled_in_the_old_layout_still_loads() -> None:
+    idx = SegmentIndex([(0.0, 0.0, 10.0, 0.0, 1.0, 0), (5.0, -5.0, 5.0, 5.0, 0.5, 1)], reach=4.0)
+    old = dict(idx.__dict__)
+    old["cells"] = old.pop("_cells")  # the layout earlier code pickled
+    again = SegmentIndex.__new__(SegmentIndex)
+    again.__setstate__(old)
+    assert list(again.cells.items()) == list(idx.cells.items())
+    x, y = np.array([1.0, 5.0, 9.0]), np.array([0.5, 2.0, -0.2])
+    assert again.clearance(x, y).tobytes() == idx.clearance(x, y).tobytes()

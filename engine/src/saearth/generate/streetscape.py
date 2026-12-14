@@ -45,6 +45,7 @@ import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -55,14 +56,16 @@ from saearth.generate._facademesh import DoorSpot
 from saearth.generate._propspace import BuildingIndex, SegmentIndex
 from saearth.generate._roadgrade import GridSpec, sample_triangles
 from saearth.generate._stairs import StairPlan, StairSpec, plan_stair
+from saearth.generate._vec import clip
 from saearth.generate.bridges import (
     Structures,
+    _BatchBuilder,
     _Builder,
     chain_segments,
     offsets,
 )
 from saearth.generate.forecourts import Forecourt
-from saearth.generate.roadride import SurfaceSampler, surface_sampler
+from saearth.generate.roadride import SurfaceSampler, sampled, surface_sampler
 from saearth.generate.street_style import ROLES, StreetStyle
 from saearth.generate.surfaces import Surface
 from saearth.heartbeat import beat
@@ -228,7 +231,10 @@ class Streetscape:
 
 
 class _Ground:
-    """Terrain and road surfaces under the streetscape."""
+    """Terrain and road surfaces under the streetscape. ``carriage_of_top``: which of
+    ``top``'s triangles are ``carriage``'s, in its order; then a pickled ground leaves
+    ``carriage`` out and makes it again from ``top`` (the same sampler: the same
+    triangles in the same order), so a worker process is sent the road once."""
 
     def __init__(
         self,
@@ -236,17 +242,30 @@ class _Ground:
         spec: GridSpec,
         carriage: SurfaceSampler,
         top: SurfaceSampler,
+        carriage_of_top: NDArray[np.bool_] | None = None,
     ) -> None:
         self.h = np.asarray(heights, dtype=np.float64)
         self.spec = spec
         self.carriage = carriage
         self.top_all = top
+        self.carriage_of_top = carriage_of_top
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = dict(self.__dict__)
+        if self.carriage_of_top is not None:
+            del state["carriage"]
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        if "carriage" not in state:
+            self.carriage = surface_sampler([self.top_all.tris[self.carriage_of_top]])
 
     def terrain(self, x: F64, y: F64) -> F64:
         lo, hi = self.spec.x0, self.spec.x0 + (self.spec.cols - 1) * self.spec.spacing
-        xs = np.clip(np.asarray(x, dtype=np.float64), lo, hi)
+        xs = clip(np.asarray(x, dtype=np.float64), lo, hi)
         lo, hi = self.spec.y0, self.spec.y0 + (self.spec.rows - 1) * self.spec.spacing
-        ys = np.clip(np.asarray(y, dtype=np.float64), lo, hi)
+        ys = clip(np.asarray(y, dtype=np.float64), lo, hi)
         out: F64 = sample_triangles(self.h, self.spec, xs, ys)
         return out
 
@@ -264,17 +283,33 @@ class _Ground:
 
 def _road_samplers(road_meshes: object) -> tuple[SurfaceSampler, SurfaceSampler]:
     """(carriageways and junctions only, everything drawn on the ground road)."""
+    carriage, top, _ = _road_samplers_of_top(road_meshes)
+    return carriage, top
+
+
+def _road_samplers_of_top(
+    road_meshes: object,
+) -> tuple[SurfaceSampler, SurfaceSampler, NDArray[np.bool_]]:
+    """``_road_samplers`` and which of the second's triangles are the first's."""
     names = tuple(getattr(road_meshes, "look_names", ()))
     verge = names.index(roadlook.VERGE_LOOK) if roadlook.VERGE_LOOK in names else -1
     skirt = names.index(roadlook.SKIRT_LOOK) if roadlook.SKIRT_LOOK in names else -1
     carriage: list[F64] = []
     allt: list[F64] = []
+    of_top: list[NDArray[np.bool_]] = []
     for part in getattr(road_meshes, "tiles", {}).values():
         tris = part.positions[part.triangles]
         looks = part.face_looks()
         allt.append(tris[looks != skirt])
         carriage.append(tris[(looks != verge) & (looks != skirt)])
-    return surface_sampler(carriage), surface_sampler(allt)
+        of_top.append((looks != verge)[looks != skirt])
+    top = surface_sampler(allt)
+    mask = np.zeros(0, dtype=bool)
+    if allt:
+        joined = np.concatenate([np.asarray(t, dtype=np.float64).reshape(-1, 3, 3) for t in allt])
+        if joined.shape[0]:
+            mask = np.concatenate(of_top)[sampled(joined)]
+    return surface_sampler(carriage), top, mask
 
 
 def _polyline_s(points: F64) -> F64:
@@ -409,7 +444,7 @@ class StreetBase:
     buildings: Sequence[Building]
     ground: _Ground
     carriage: SurfaceSampler
-    builder: _Builder
+    builder: _BatchBuilder
     counts: dict[str, float]
     notes: list[str]
     walk_lines: list[tuple[F64, float]]
@@ -438,13 +473,15 @@ def prepare_streetscape(
     extent: tuple[float, float] = (-CORE_HALF_M, CORE_HALF_M),
     tile_m: float = TILE_M,
     forecourts: Sequence[Forecourt] = (),
+    chain_runner: ChainRunner | None = None,
 ) -> StreetBase:
-    """Steps 1 to 3 of ``build_streetscape``: everything before the door walks."""
+    """Steps 1 to 3 of ``build_streetscape``: everything before the door walks.
+    ``chain_runner``: how the kerb chains' runs are made (``_sidewalks``)."""
     h = np.asarray(heights, dtype=np.float64)
     spec = GridSpec(spacing, origin[0], origin[1], h.shape[0], h.shape[1])
-    carriage, top = _road_samplers(road_meshes)
-    ground = _Ground(h, spec, carriage, top)
-    b = _Builder(extent, tile_m)
+    carriage, top, carriage_of_top = _road_samplers_of_top(road_meshes)
+    ground = _Ground(h, spec, carriage, top, carriage_of_top)
+    b = _BatchBuilder(extent, tile_m)
     counts: dict[str, float] = {}
     notes: list[str] = []
     walk_lines: list[tuple[F64, float]] = []
@@ -490,6 +527,7 @@ def prepare_streetscape(
         walk_index,
         counts,
         forecourts,
+        chain_runner,
     )
     side_index = SegmentIndex(side_strips, reach=8.0)
 
@@ -539,6 +577,7 @@ def prepare_streetscape(
     counts["stairs"] = float(len(stairs))
     counts["stairs_risers"] = float(sum(s.risers for s in stairs))
     del by_id
+    b.flush()  # kept as tile arrays while the base waits for the door walks
     return StreetBase(
         style,
         building_kinds,
@@ -597,9 +636,13 @@ def _building_index(buildings: Sequence[Building]) -> BuildingIndex | None:
 
 
 def finish_streetscape(
-    base: StreetBase, doors: Sequence[DoorSpot] = (), shopfronts: frozenset[str] = frozenset()
+    base: StreetBase,
+    doors: Sequence[DoorSpot] = (),
+    shopfronts: frozenset[str] = frozenset(),
+    door_runner: DoorRunner | None = None,
 ) -> Streetscape:
-    """Steps 4 and 5 of ``build_streetscape`` on ``base`` (which it consumes)."""
+    """Steps 4 and 5 of ``build_streetscape`` on ``base`` (which it consumes).
+    ``door_runner``: how the door walks' runs are made (``_door_walks``)."""
     if base.used:
         raise ValueError("a streetscape base is finished only once")
     base.used = True
@@ -635,6 +678,7 @@ def finish_streetscape(
             stairs,
             high_doors,
             shopfronts,
+            runner=door_runner,
         )
 
     # 5. Downtown paving rings.
@@ -703,8 +747,95 @@ def _tag_side(e: RoadEdge, side: str) -> bool | None:
     return None
 
 
+@dataclass(frozen=True, eq=False)
+class _SidewalkContext:
+    """What every chain of kerb reads, the same for all of them (sent once to each
+    worker process when the chains are shared out)."""
+
+    ground: _Ground
+    style: StreetStyle
+    kinds: Mapping[str, str]
+    vehicle_edges: Sequence[RoadEdge]
+    vehicle_index: SegmentIndex
+    walk_edges: Sequence[RoadEdge]
+    walk_index: SegmentIndex
+    forecourts: Sequence[Forecourt]
+    extent: tuple[float, float]
+    tile_m: float
+
+
+@dataclass(eq=False)
+class TileDraw:
+    """What a builder drew, per tile: render (positions, UVs, looks, parts) and
+    collision (positions, surfaces), as ``_Builder`` keeps them before ``finish``."""
+
+    render: dict[int, tuple[F64, F64, list[int], list[int]]]
+    coll: dict[int, tuple[F64, list[int]]]
+
+    @staticmethod
+    def of(b: _BatchBuilder) -> TileDraw:
+        b.flush()
+        return TileDraw(
+            {
+                k: (np.concatenate(pos), np.concatenate(uv), looks, b.parts.get(k, []))
+                for k, (pos, uv, looks) in b.render.items()
+            },
+            {k: (np.concatenate(cpos), surf) for k, (cpos, surf) in b.coll.items()},
+        )
+
+    def into(self, b: _BatchBuilder) -> None:
+        """Append to ``b``'s tiles after what it holds: each tile's triangles in the
+        order one builder would have drawn them in."""
+        b.flush()
+        for k, (pos, uv, looks, parts) in self.render.items():
+            rpos, ruv, rlooks = b.render.setdefault(k, ([], [], []))
+            rpos.append(pos)
+            ruv.append(uv)
+            rlooks.extend(looks)
+            b.parts.setdefault(k, []).extend(parts)
+        for k, (cpos, surf) in self.coll.items():
+            cp, cs = b.coll.setdefault(k, ([], []))
+            cp.append(cpos)
+            cs.extend(surf)
+
+
+@dataclass(eq=False)
+class _ChainsDone:
+    """A run of kerb chains worked out: what they drew, their length sums' terms in
+    order, their kerb cuts' lengths in order and their strips."""
+
+    draw: TileDraw
+    adds: list[tuple[str, float]]
+    cuts_m: list[float]
+    strips: list[tuple[float, float, float, float, float, int]]
+
+
+def sidewalk_chains(ctx: _SidewalkContext, chains: Sequence[tuple[F64, bool]]) -> _ChainsDone:
+    """The sidewalks of consecutive kerb chains ((points, closed) each): a function of
+    the context and the chains alone, so a worker process gives what this process
+    would."""
+    b = _BatchBuilder(ctx.extent, ctx.tile_m)
+    adds: list[tuple[str, float]] = []
+    cuts_m: list[float] = []
+    strips: list[tuple[float, float, float, float, float, int]] = []
+    for pts, closed in chains:
+        beat()
+        _sidewalk_chain(ctx, b, pts, closed, adds, cuts_m, strips)
+    return _ChainsDone(TileDraw.of(b), adds, cuts_m, strips)
+
+
+ChainRunner = Callable[
+    [
+        Callable[[_SidewalkContext, Sequence[tuple[F64, bool]]], _ChainsDone],
+        _SidewalkContext,
+        Sequence[tuple[F64, bool]],
+    ],
+    list[_ChainsDone],
+]
+
+
 def _sidewalks(
-    b: _Builder,
+    b: _BatchBuilder,
     ground: _Ground,
     road_meshes: object,
     style: StreetStyle,
@@ -715,167 +846,208 @@ def _sidewalks(
     walk_index: SegmentIndex,
     counts: dict[str, float],
     forecourts: Sequence[Forecourt] = (),
+    runner: ChainRunner | None = None,
 ) -> list[tuple[float, float, float, float, float, int]]:
     """Kerbed sidewalks along the ground road's outline; returns the strips as index
     segments (centre line, half width) for the walks to stay off. The sidewalk and its
-    kerb break where a forecourt's driveway crosses (a kerb cut, docs/spikes/30)."""
+    kerb break where a forecourt's driveway crosses (a kerb cut, docs/spikes/30).
+    ``runner(fn, ctx, chains)``: ``fn`` over runs of the chains (in worker processes),
+    the results in the order of the runs; by default the chains in one run here."""
     outline = np.asarray(getattr(road_meshes, "road_outline", np.zeros((0, 2, 3))))
     strips: list[tuple[float, float, float, float, float, int]] = []
     if outline.shape[0] == 0:
         return strips
-    total = {"sidewalk_m": 0.0, "kerb_only_m": 0.0, "joined_m": 0.0}
-    cut_m = 0.0
+    chains: list[tuple[F64, bool]] = []
     for chain in chain_segments(outline):
-        beat()
         pts = np.concatenate([outline[chain, 0], outline[chain[-1:], 1]])
         closed = bool(np.allclose(pts[0], pts[-1], atol=1e-4)) and len(chain) > 2
         if closed:
             pts = pts[:-1]
-        cuts = [
-            f
-            for f in forecourts
-            if bool(f.contains(pts[:, 0], pts[:, 1], KERB_CUT_REACH_M).any())
-            or _ring_near(np.vstack(f.rings()), pts)
-        ]
-        if cuts:
-            pts = _densify_closed(pts, closed, KERB_CUT_STEP_M)
-        nseg = len(pts) - (0 if closed else 1)
-        if nseg < 1:
-            continue
-        off = offsets(pts, closed)
-        widths = np.zeros(nseg)
-        kerbs = np.zeros(nseg)
-        joined = np.zeros(nseg, dtype=bool)
-        # Every segment's kerb point, normal and probes at once: the same arithmetic,
-        # element by element, as one segment at a time; the lookups below are per point.
-        seg_all = pts[(np.arange(nseg) + 1) % len(pts), :2] - pts[:nseg, :2]
-        len_all = np.hypot(seg_all[:, 0], seg_all[:, 1])
-        with np.errstate(divide="ignore", invalid="ignore"):
-            # outward (road on the left); unused where the segment is too short
-            nrm_all = np.column_stack([seg_all[:, 1], -seg_all[:, 0]]) / len_all[:, None]
-        # A zero-length segment (skipped below) gets a finite dummy normal so its
-        # probes, never read, do not break the per-point lookups.
-        nrm_all[~np.isfinite(nrm_all).all(axis=1)] = 0.0
-        mid_all = (pts[:nseg, :2] + pts[(np.arange(nseg) + 1) % len(pts), :2]) / 2.0
-        cut_all = np.zeros(nseg, dtype=bool)
-        if cuts:
-            look_all = mid_all + nrm_all * 1.0
-            for f in cuts:
-                cut_all |= f.contains(look_all[:, 0], look_all[:, 1], 0.3)
-        probe_all = mid_all - nrm_all * SIDEWALK_PROBE_M
-        near_all = vehicle_index.nearest_many(probe_all[:, 0], probe_all[:, 1])
-        beside_probes = (
-            mid_all[:, None, :] + nrm_all[:, None, :] * BESIDE_DD[None, :, None]
-        ).reshape(-1, 2)
-        beside_clear = walk_index.clearance(beside_probes[:, 0], beside_probes[:, 1]).reshape(
-            nseg, -1
-        )
-        beside_probes = beside_probes.reshape(nseg, -1, 2)
-        want: list[tuple[int, float, float]] = []
-        for i in range(nseg):
-            seg = seg_all[i]
-            length = float(len_all[i])
-            if length < 1e-6:
-                continue
-            nrm = nrm_all[i]
-            mid = mid_all[i]
-            if cuts and cut_all[i]:
-                cut_m += length
-                continue
-            near = near_all[i]
-            if near is None:
-                continue
-            e = vehicle_edges[int(vehicle_index.data[near.segment, 5])]
-            if e.highway in NOT_STREET or e.bridge:
-                continue
-            side = (
-                "left"
-                if near.tx * (mid[1] - near.py) - near.ty * (mid[0] - near.px) > 0
-                else "right"
-            )
-            tagged = _tag_side(e, side)
-            if tagged is False:
-                continue
-            rule = style.sidewalk(kinds.get(e.id, "rural"), roadlook.group_of(e))
-            rule_w = rule.width_m if rule is not None else (1.5 if tagged else 0.0)
-            kerb = rule.kerb_m if rule is not None else 0.15
-            # A mapped walk alongside, on the outer side.
-            d_in, d_out, beside = _walk_beside(
-                walk_index,
-                walk_edges,
-                mid,
-                nrm,
-                seg / length,
-                probes=beside_probes[i],
-                clear=beside_clear[i],
-            )
-            if d_in is not None and d_out is not None and beside is not None:
-                street_walk = rule_w > 0 or bool(tagged) or beside.subclass == "sidewalk"
-                if not street_walk:
-                    w = 0.0
-                elif d_in <= style.join_gap_m:
-                    # The mapped sidewalk is at the kerb: it becomes the kerbed sidewalk.
-                    w = min(max(d_out, rule_w), style.join_max_width_m)
-                    joined[i] = True
-                else:
-                    # The mapped sidewalk runs further out (a verge between): a kerb.
-                    w = KERB_STONE_M
-            else:
-                w = rule_w
-            if w <= 0:
-                continue
-            want.append((i, w, kerb))
-        # Stay off other carriageways (all the segments' probes in one lookup).
-        dds = [np.arange(0.25, w + 0.01, 0.25) for _, w, _ in want]
-        if want:
-            all_probes = np.concatenate(
-                [
-                    mid_all[i][None, :] + nrm_all[i][None, :] * dd[:, None]
-                    for (i, _, _), dd in zip(want, dds, strict=True)
-                ]
-            )
-            all_hit = ground.on_carriage(all_probes[:, 0], all_probes[:, 1])
-            at = 0
-            for (i, w, kerb), dd in zip(want, dds, strict=True):
-                hit = all_hit[at : at + len(dd)]
-                at += len(dd)
-                if hit.any():
-                    w = float(dd[int(np.argmax(hit))]) - 0.3
-                if w < KERB_STONE_M:
-                    continue
-                widths[i] = w
-                kerbs[i] = kerb
-        # Smooth the widths along the chain (median of 5) and cut into runs.
-        if nseg >= 5:
-            pad = np.pad(widths, 2, mode="wrap" if closed else "edge")
-            stack = np.stack([pad[k : k + nseg] for k in range(5)])
-            smooth = np.median(stack, axis=0)
-            widths = np.where(widths > 0, np.maximum(smooth, KERB_STONE_M), 0.0)
-        runs = _runs(widths > 0, closed)
-        for a, n_run in runs:
-            idx = [(a + k) % nseg for k in range(n_run)]
-            vidx = [(a + k) % len(pts) for k in range(n_run + 1)]
-            run_pts = pts[vidx]
-            length = float(np.hypot(*np.diff(run_pts[:, :2], axis=0).T).sum())
-            if length < MIN_RUN_M:
-                continue
-            w = float(np.median(widths[idx]))
-            kerb = float(np.max(kerbs[idx]))
-            o = off[vidx]
-            keep = _kerb_keep(run_pts)
-            _sidewalk_strip(b, ground, run_pts[keep], o[keep], w, kerb, style)
-            if w <= KERB_STONE_M + 1e-6:
-                total["kerb_only_m"] += length
-            else:
-                total["sidewalk_m"] += length
-                if joined[idx].mean() > 0.5:
-                    total["joined_m"] += length
-            centre = run_pts[:, :2] + o * (w / 2.0)
-            for k in range(len(centre) - 1):
-                strips.append((*centre[k], *centre[k + 1], w / 2.0 + SIDE_STRIP_PAD_M, 0))
+        chains.append((pts, closed))
+    ctx = _SidewalkContext(
+        ground,
+        style,
+        kinds,
+        vehicle_edges,
+        vehicle_index,
+        walk_edges,
+        walk_index,
+        forecourts,
+        (b.lo, b.hi),
+        b.tile_m,
+    )
+    done = (runner or _one_run)(sidewalk_chains, ctx, chains)
+    total = {"sidewalk_m": 0.0, "kerb_only_m": 0.0, "joined_m": 0.0}
+    cut_m = 0.0
+    for part in done:
+        part.draw.into(b)
+        # The sums in the order one pass over the chains makes them.
+        for key, length in part.adds:
+            total[key] += length
+        for length in part.cuts_m:
+            cut_m += length
+        strips.extend(part.strips)
     counts.update(total)
     counts["kerb_cut_m"] = round(cut_m, 1)
     return strips
+
+
+def _one_run(fn: Callable[[Any, Any], Any], ctx: Any, items: Sequence[Any]) -> list[Any]:
+    """The default runner: all the items as one run, in this process."""
+    return [fn(ctx, items)]
+
+
+def _sidewalk_chain(
+    ctx: _SidewalkContext,
+    b: _BatchBuilder,
+    pts: F64,
+    closed: bool,
+    adds: list[tuple[str, float]],
+    cuts_m: list[float],
+    strips: list[tuple[float, float, float, float, float, int]],
+) -> None:
+    """One chain of kerb: its sidewalk drawn into ``b``, its length sums' terms added
+    to ``adds`` and ``cuts_m``, its strips to ``strips``."""
+    cuts = [
+        f
+        for f in ctx.forecourts
+        if bool(f.contains(pts[:, 0], pts[:, 1], KERB_CUT_REACH_M).any())
+        or _ring_near(np.vstack(f.rings()), pts)
+    ]
+    if cuts:
+        pts = _densify_closed(pts, closed, KERB_CUT_STEP_M)
+    nseg = len(pts) - (0 if closed else 1)
+    if nseg < 1:
+        return
+    off = offsets(pts, closed)
+    widths = np.zeros(nseg)
+    kerbs = np.zeros(nseg)
+    joined = np.zeros(nseg, dtype=bool)
+    # Every segment's kerb point, normal and probes at once: the same arithmetic,
+    # element by element, as one segment at a time; the lookups below are per point.
+    seg_all = pts[(np.arange(nseg) + 1) % len(pts), :2] - pts[:nseg, :2]
+    len_all = np.hypot(seg_all[:, 0], seg_all[:, 1])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        # outward (road on the left); unused where the segment is too short
+        nrm_all = np.column_stack([seg_all[:, 1], -seg_all[:, 0]]) / len_all[:, None]
+    # A zero-length segment (skipped below) gets a finite dummy normal so its
+    # probes, never read, do not break the per-point lookups.
+    nrm_all[~np.isfinite(nrm_all).all(axis=1)] = 0.0
+    mid_all = (pts[:nseg, :2] + pts[(np.arange(nseg) + 1) % len(pts), :2]) / 2.0
+    cut_all = np.zeros(nseg, dtype=bool)
+    if cuts:
+        look_all = mid_all + nrm_all * 1.0
+        for f in cuts:
+            cut_all |= f.contains(look_all[:, 0], look_all[:, 1], 0.3)
+    probe_all = mid_all - nrm_all * SIDEWALK_PROBE_M
+    near_all = ctx.vehicle_index.nearest_many(probe_all[:, 0], probe_all[:, 1])
+    beside_probes = (mid_all[:, None, :] + nrm_all[:, None, :] * BESIDE_DD[None, :, None]).reshape(
+        -1, 2
+    )
+    beside_clear = ctx.walk_index.clearance(beside_probes[:, 0], beside_probes[:, 1]).reshape(
+        nseg, -1
+    )
+    beside_rows = beside_probes.reshape(nseg, -1, 2)
+    want: list[tuple[int, float, float]] = []
+    for i in range(nseg):
+        seg = seg_all[i]
+        length = float(len_all[i])
+        if length < 1e-6:
+            continue
+        nrm = nrm_all[i]
+        mid = mid_all[i]
+        if cuts and cut_all[i]:
+            cuts_m.append(length)
+            continue
+        near = near_all[i]
+        if near is None:
+            continue
+        e = ctx.vehicle_edges[int(ctx.vehicle_index.data[near.segment, 5])]
+        if e.highway in NOT_STREET or e.bridge:
+            continue
+        side = (
+            "left" if near.tx * (mid[1] - near.py) - near.ty * (mid[0] - near.px) > 0 else "right"
+        )
+        tagged = _tag_side(e, side)
+        if tagged is False:
+            continue
+        rule = ctx.style.sidewalk(ctx.kinds.get(e.id, "rural"), roadlook.group_of(e))
+        rule_w = rule.width_m if rule is not None else (1.5 if tagged else 0.0)
+        kerb = rule.kerb_m if rule is not None else 0.15
+        # A mapped walk alongside, on the outer side.
+        d_in, d_out, beside = _walk_beside(
+            ctx.walk_index,
+            ctx.walk_edges,
+            mid,
+            nrm,
+            seg / length,
+            probes=beside_rows[i],
+            clear=beside_clear[i],
+        )
+        if d_in is not None and d_out is not None and beside is not None:
+            street_walk = rule_w > 0 or bool(tagged) or beside.subclass == "sidewalk"
+            if not street_walk:
+                w = 0.0
+            elif d_in <= ctx.style.join_gap_m:
+                # The mapped sidewalk is at the kerb: it becomes the kerbed sidewalk.
+                w = min(max(d_out, rule_w), ctx.style.join_max_width_m)
+                joined[i] = True
+            else:
+                # The mapped sidewalk runs further out (a verge between): a kerb.
+                w = KERB_STONE_M
+        else:
+            w = rule_w
+        if w <= 0:
+            continue
+        want.append((i, w, kerb))
+    # Stay off other carriageways (all the segments' probes in one lookup).
+    dds = [np.arange(0.25, w + 0.01, 0.25) for _, w, _ in want]
+    if want:
+        all_probes = np.concatenate(
+            [
+                mid_all[i][None, :] + nrm_all[i][None, :] * dd[:, None]
+                for (i, _, _), dd in zip(want, dds, strict=True)
+            ]
+        )
+        all_hit = ctx.ground.on_carriage(all_probes[:, 0], all_probes[:, 1])
+        at = 0
+        for (i, w, kerb), dd in zip(want, dds, strict=True):
+            hit = all_hit[at : at + len(dd)]
+            at += len(dd)
+            if hit.any():
+                w = float(dd[int(np.argmax(hit))]) - 0.3
+            if w < KERB_STONE_M:
+                continue
+            widths[i] = w
+            kerbs[i] = kerb
+    # Smooth the widths along the chain (median of 5) and cut into runs.
+    if nseg >= 5:
+        pad = np.pad(widths, 2, mode="wrap" if closed else "edge")
+        stack = np.stack([pad[k : k + nseg] for k in range(5)])
+        smooth = np.median(stack, axis=0)
+        widths = np.where(widths > 0, np.maximum(smooth, KERB_STONE_M), 0.0)
+    runs = _runs(widths > 0, closed)
+    for a, n_run in runs:
+        idx = [(a + k) % nseg for k in range(n_run)]
+        vidx = [(a + k) % len(pts) for k in range(n_run + 1)]
+        run_pts = pts[vidx]
+        length = float(np.hypot(*np.diff(run_pts[:, :2], axis=0).T).sum())
+        if length < MIN_RUN_M:
+            continue
+        w = float(np.median(widths[idx]))
+        kerb = float(np.max(kerbs[idx]))
+        o = off[vidx]
+        keep = _kerb_keep(run_pts)
+        _sidewalk_strip(b, ctx.ground, run_pts[keep], o[keep], w, kerb, ctx.style)
+        if w <= KERB_STONE_M + 1e-6:
+            adds.append(("kerb_only_m", length))
+        else:
+            adds.append(("sidewalk_m", length))
+            if joined[idx].mean() > 0.5:
+                adds.append(("joined_m", length))
+        centre = run_pts[:, :2] + o * (w / 2.0)
+        for k in range(len(centre) - 1):
+            strips.append((*centre[k], *centre[k + 1], w / 2.0 + SIDE_STRIP_PAD_M, 0))
 
 
 SIDE_STRIP_PAD_M = 0.1
@@ -1245,14 +1417,18 @@ def _thin(run: F64, step: float = 5.0) -> F64:
         return run
     keep = [0]
     acc = 0.0
+    # Each step's length and each corner's turn measured for all at once: the same
+    # element-wise arithmetic as one point at a time.
+    d = run[1:] - run[:-1]
+    hyp = np.hypot(d[:, 0], d[:, 1])
+    turn = np.abs(d[:-1, 0] * d[1:, 1] - d[:-1, 1] * d[1:, 0]) / np.maximum(
+        hyp[:-1] * hyp[1:], 1e-12
+    )
+    steps = hyp.tolist()
+    turns = turn.tolist()
     for k in range(1, len(run) - 1):
-        acc += float(np.hypot(*(run[k] - run[k - 1])))
-        d0 = run[k] - run[k - 1]
-        d1 = run[k + 1] - run[k]
-        cross = abs(d0[0] * d1[1] - d0[1] * d1[0]) / max(
-            float(np.hypot(*d0) * np.hypot(*d1)), 1e-12
-        )
-        if acc >= step or cross > 0.05:
+        acc += steps[k - 1]
+        if acc >= step or turns[k - 1] > 0.05:
             keep.append(k)
             acc = 0.0
     keep.append(len(run) - 1)
@@ -1889,7 +2065,7 @@ def _designed_ground(ground: _Ground, pts: F64, zs: F64, half: float) -> Callabl
         for k in range(len(a)):
             ab = b[k] - a[k]
             ll = max(float(ab @ ab), 1e-12)
-            t = np.clip(((xs - a[k][0]) * ab[0] + (ys - a[k][1]) * ab[1]) / ll, 0.0, 1.0)
+            t = clip(((xs - a[k][0]) * ab[0] + (ys - a[k][1]) * ab[1]) / ll, 0.0, 1.0)
             dd = np.hypot(xs - (a[k][0] + ab[0] * t), ys - (a[k][1] + ab[1] * t))
             zz = za[k] + (zb[k] - za[k]) * t
             better = dd < best_d - 1e-9
@@ -2083,7 +2259,7 @@ def _long_stair(
 
 
 def _door_walks(
-    b: _Builder,
+    b: _BatchBuilder,
     ground: _Ground,
     style: StreetStyle,
     spec: StairSpec,
@@ -2102,42 +2278,19 @@ def _door_walks(
     shopfronts: frozenset[str] = frozenset(),
     *,
     decide_only: bool = False,
+    runner: DoorRunner | None = None,
 ) -> None:
     """The door walks. ``decide_only``: only the outcomes of the high doors (``high``),
     nothing drawn: a door no higher than ``door_max_rise_m`` over the ground outside it
     never becomes a high door, so it is passed over at once, and a long stair is
     planned but not built (``high_door_outcomes``)."""
-    made = 0
-    long_made = 0
-    steps_only = 0
-    sideways = 0
-    too_high = 0
-    no_target = 0
-    blocked = 0
-    with_steps = 0
-    on_road = 0
-    walk_m = 0.0
-    door_steps = 0
-    step_d = 0.25
     reach = style.door_reach_m
-    dd = np.arange(step_d, reach + 1e-6, step_d)
+    dd = np.arange(0.25, reach + 1e-6, 0.25)
     # Where each drawn door is entered: a stair keeps clear of every other door.
     fronts = np.array(
         [(d.x + d.nx * m, d.y + d.ny * m, d.x, d.y) for d in doors for m in DOOR_FRONT_M],
         dtype=np.float64,
     ).reshape(-1, 4)
-    hashed: list[_CentreHash] = []
-
-    def front_hash() -> _CentreHash:
-        """The entry points hashed once, at the long stairs' clearance."""
-        if not hashed:
-            hashed.append(
-                _CentreHash(
-                    np.ascontiguousarray(fronts[:, :2]), style.door_walk_m / 2.0 + DOOR_CLEAR_M
-                )
-            )
-        return hashed[0]
-
     # The doors' starts, the ground there and the probes straight out, measured for all
     # doors at once (each value as for one door alone: the lookups are per point).
     todo = [
@@ -2168,142 +2321,52 @@ def _door_walks(
             | (walk_index.clearance(flat[:, 0], flat[:, 1]) <= 0.0)
         )
         targets = list(flat_target.reshape(len(todo), len(dd)))
-    for j, door in enumerate(todo):
-        beat()
-        n = ns[j]
-        start = starts[j]
-        probes = all_probes[j]
-        target = targets[j]
-        line: F64 | None = None
-        dist = 0.0
-        if target.any():
-            k = int(np.argmax(target))
-            dist = float(dd[k])
-            clear = bindex is None or k == 0
-            if not clear and bindex is not None:
-                clear = not bindex.blocked(probes[:k, 0], probes[:k, 1], 0.0).any()
-            if clear:
-                line = np.array([start, start + n * (dist + 0.2)])
-        if line is None:
-            # Nothing straight out (or a building in the way): the nearest sidewalk,
-            # walk or carriageway within reach, with a short straight start for the steps.
-            line = _nearest_target(start, n, reach, (side_index, walk_index, vehicle_index))
-            if line is not None and bindex is not None:
-                seg = _polyline_s(line)
-                ss = np.arange(0.3, seg[-1], 0.25)
-                px = np.interp(ss, seg, line[:, 0])
-                py = np.interp(ss, seg, line[:, 1])
-                if bindex.blocked(px, py, 0.0).any():
-                    line = None
-            if line is None:
-                if target.any():
-                    blocked += 1
-                else:
-                    no_target += 1
-                continue
-            dist = float(_polyline_s(line)[-1])
-            sideways += 1
-        drop = door.step_top - g_starts[j]
-        # The walk ends at the first sidewalk or kerb it reaches (docs/spikes/30).
-        line, reached = _clip_at_street(line, carriage, side_index)
-        dist = float(_polyline_s(line)[-1])
-        if dist < 0.5 and drop < style.door_steps_from_m:
-            continue
-        if drop > style.door_max_rise_m:
-            # The door stands high above the ground on this side (a floor set by the
-            # highest ground under a house on a slope): a long stair down to the
-            # ground by rule (docs/spikes/26), else nothing.
-            how = "off"
-            if style.door_long_rise_m > 0.0:
-                how = _long_stair(
-                    b,
-                    ground,
-                    style,
-                    spec,
-                    door,
-                    start,
-                    n,
-                    drop,
-                    carriage,
-                    bindex,
-                    (side_index, walk_index, vehicle_index),
-                    side_index,
-                    walk_lines,
-                    stairs,
-                    along_wall=door.building not in shopfronts,
-                    draw=not decide_only,
-                    door_hash=(
-                        front_hash(),
-                        ~(np.hypot(fronts[:, 2] - door.x, fronts[:, 3] - door.y) > 0.5),
-                    ),
-                )
-            if high is not None:
-                high.append(
-                    HighDoor(
-                        door.building,
-                        float(door.x),
-                        float(door.y),
-                        float(n[0]),
-                        float(n[1]),
-                        round(drop, 2),
-                        how,
-                    )
-                )
-            if how in ("straight", "turned", "switchback"):
-                long_made += 1
-            else:
-                too_high += 1
-            continue
-        pins = {0: door.step_top} if drop > 0.03 else None
-        if len(line) < 2 or dist < 0.05:
-            continue
-        try:
-            plan = plan_stair(
-                line, ground.surface, spec, pins=pins, extend=(False, reached is None)
-            )
-            if plan.rise_m > style.door_max_rise_m:
-                # The ground falls too far towards the street (a house high above it):
-                # only the steps down to the ground, no walk.
-                run = max(drop, 0.0) / spec.max_grade + 0.6
-                short = np.array([start, start + n * min(run, dist)])
-                plan = plan_stair(short, ground.surface, spec, pins=pins, extend=(False, True))
-                steps_only += 1
-        except ValueError:
-            continue
-        foot_pts = _footprint_points(
-            plan, style.door_walk_m / 2.0, float(plan.s[0]), float(plan.s[-1]) - 0.3
-        )
-        if np.isfinite(carriage.top(foot_pts[:, 0], foot_pts[:, 1])).any():
-            on_road += 1
-            continue
-        add_stair(
-            b,
-            ground,
-            plan,
-            style.door_walk_m,
-            (False, False),
-            style.rail_height_m,
-            lift=style.walk_lift_m,
-        )
-        made += 1
-        walk_m += dist
-        walk_lines.append((line, style.door_walk_m / 2.0))
-        if plan.risers:
-            with_steps += 1
-            door_steps += plan.risers
-            stairs.append(
-                StairInfo(
-                    f"door:{door.building}",
-                    float(start[0]),
-                    float(start[1]),
-                    float(plan.s[-1] - plan.s[0]),
-                    round(plan.rise_m, 2),
-                    plan.risers,
-                    0,
-                    round(sum(plan.extended_m), 2),
-                    round(run_rise(plan, spec.riser_m), 2),
-                )
-            )
+    if carriage is not ground.carriage:
+        raise ValueError("the door walks' carriageways are the ground's")
+    ctx = _DoorContext(
+        ground,
+        style,
+        spec,
+        walk_index,
+        side_index,
+        vehicle_index,
+        bindex,
+        fronts,
+        shopfronts,
+        decide_only,
+        dd,
+        (b.lo, b.hi),
+        b.tile_m,
+    )
+    items = [
+        (door, ns[j], starts[j], g_starts[j], all_probes[j], targets[j])
+        for j, door in enumerate(todo)
+    ]
+    done = (runner or _one_run)(door_walk_run, ctx, items)
+    tally = dict.fromkeys(DOOR_TALLY, 0)
+    walk_m = 0.0
+    for part in done:
+        if not decide_only:
+            part.draw.into(b)
+        for key, value in part.tally.items():
+            tally[key] += value
+        # The metres in the order one pass over the doors adds them.
+        for dist in part.walk_m:
+            walk_m += dist
+        walk_lines.extend(part.walk_lines)
+        stairs.extend(part.stairs)
+        if high is not None:
+            high.extend(part.high)
+    made = tally["made"]
+    long_made = tally["long_made"]
+    steps_only = tally["steps_only"]
+    sideways = tally["sideways"]
+    too_high = tally["too_high"]
+    no_target = tally["no_target"]
+    blocked = tally["blocked"]
+    with_steps = tally["with_steps"]
+    on_road = tally["on_road"]
+    door_steps = tally["door_steps"]
     counts["door_walks"] = float(made - steps_only)
     counts["door_steps_only"] = float(steps_only)
     counts["door_walks_to_nearest"] = float(sideways)
@@ -2315,6 +2378,241 @@ def _door_walks(
     counts["doors_without_target"] = float(no_target)
     counts["doors_blocked_by_building"] = float(blocked)
     counts["door_walks_refused_on_road"] = float(on_road)
+
+
+DOOR_TALLY = (
+    "made",
+    "long_made",
+    "steps_only",
+    "sideways",
+    "too_high",
+    "no_target",
+    "blocked",
+    "with_steps",
+    "on_road",
+    "door_steps",
+)
+"""The door walks' whole-number counts (their sums do not depend on the order)."""
+
+DoorItem = tuple[DoorSpot, F64, F64, float, F64, NDArray[np.bool_]]
+"""A door to walk out of: the door, its outward direction, the start of its walk, the
+ground there, the probes straight out and which of them reach a target."""
+
+
+@dataclass(eq=False)
+class _DoorContext:
+    """What every door walk reads, the same for all of them (sent once to each worker
+    process when the doors are shared out)."""
+
+    ground: _Ground
+    style: StreetStyle
+    spec: StairSpec
+    walk_index: SegmentIndex
+    side_index: SegmentIndex
+    vehicle_index: SegmentIndex
+    bindex: BuildingIndex | None
+    fronts: F64
+    """Where each drawn door is entered (x, y) and the door (x, y)."""
+    shopfronts: frozenset[str]
+    decide_only: bool
+    dd: F64
+    """The probe distances straight out of a door."""
+    extent: tuple[float, float]
+    tile_m: float
+    hashed: list[_CentreHash] = field(default_factory=list)
+
+    def front_hash(self) -> _CentreHash:
+        """The entry points hashed once, at the long stairs' clearance."""
+        if not self.hashed:
+            self.hashed.append(
+                _CentreHash(
+                    np.ascontiguousarray(self.fronts[:, :2]),
+                    self.style.door_walk_m / 2.0 + DOOR_CLEAR_M,
+                )
+            )
+        return self.hashed[0]
+
+
+@dataclass(eq=False)
+class _DoorsDone:
+    """A run of door walks worked out: what they drew, their counts, the metres walked
+    in order, and their walk lines, stairs and high doors in order."""
+
+    draw: TileDraw
+    tally: dict[str, int]
+    walk_m: list[float]
+    walk_lines: list[tuple[F64, float]]
+    stairs: list[StairInfo]
+    high: list[HighDoor]
+
+
+DoorRunner = Callable[
+    [Callable[[_DoorContext, Sequence[DoorItem]], _DoorsDone], _DoorContext, Sequence[DoorItem]],
+    list[_DoorsDone],
+]
+
+
+def door_walk_run(ctx: _DoorContext, items: Sequence[DoorItem]) -> _DoorsDone:
+    """The walks of consecutive doors: a function of the context and the doors alone,
+    so a worker process gives what this process would."""
+    b = _BatchBuilder(ctx.extent, ctx.tile_m)
+    tally = dict.fromkeys(DOOR_TALLY, 0)
+    walk_m: list[float] = []
+    walk_lines: list[tuple[F64, float]] = []
+    stairs: list[StairInfo] = []
+    high: list[HighDoor] = []
+    for item in items:
+        beat()
+        _door_walk(ctx, b, item, tally, walk_m, walk_lines, stairs, high)
+    return _DoorsDone(TileDraw.of(b), tally, walk_m, walk_lines, stairs, high)
+
+
+def _door_walk(
+    ctx: _DoorContext,
+    b: _BatchBuilder,
+    item: DoorItem,
+    tally: dict[str, int],
+    walk_m: list[float],
+    walk_lines: list[tuple[F64, float]],
+    stairs: list[StairInfo],
+    high: list[HighDoor],
+) -> None:
+    """One door's walk (or stair, or why not), drawn into ``b`` unless
+    ``ctx.decide_only``; its counts, metres, walk line, stair and high door added to
+    the lists."""
+    door, n, start, g_start, probes, target = item
+    line: F64 | None = None
+    dist = 0.0
+    if target.any():
+        k = int(np.argmax(target))
+        dist = float(ctx.dd[k])
+        clear = ctx.bindex is None or k == 0
+        if not clear and ctx.bindex is not None:
+            clear = not ctx.bindex.blocked(probes[:k, 0], probes[:k, 1], 0.0).any()
+        if clear:
+            line = np.array([start, start + n * (dist + 0.2)])
+    if line is None:
+        # Nothing straight out (or a building in the way): the nearest sidewalk,
+        # walk or carriageway within reach, with a short straight start for the steps.
+        line = _nearest_target(
+            start, n, ctx.style.door_reach_m, (ctx.side_index, ctx.walk_index, ctx.vehicle_index)
+        )
+        if line is not None and ctx.bindex is not None:
+            seg = _polyline_s(line)
+            ss = np.arange(0.3, seg[-1], 0.25)
+            px = np.interp(ss, seg, line[:, 0])
+            py = np.interp(ss, seg, line[:, 1])
+            if ctx.bindex.blocked(px, py, 0.0).any():
+                line = None
+        if line is None:
+            if target.any():
+                tally["blocked"] += 1
+            else:
+                tally["no_target"] += 1
+            return
+        dist = float(_polyline_s(line)[-1])
+        tally["sideways"] += 1
+    drop = door.step_top - g_start
+    # The walk ends at the first sidewalk or kerb it reaches (docs/spikes/30).
+    line, reached = _clip_at_street(line, ctx.ground.carriage, ctx.side_index)
+    dist = float(_polyline_s(line)[-1])
+    if dist < 0.5 and drop < ctx.style.door_steps_from_m:
+        return
+    if drop > ctx.style.door_max_rise_m:
+        # The door stands high above the ground on this side (a floor set by the
+        # highest ground under a house on a slope): a long stair down to the
+        # ground by rule (docs/spikes/26), else nothing.
+        how = "off"
+        if ctx.style.door_long_rise_m > 0.0:
+            how = _long_stair(
+                b,
+                ctx.ground,
+                ctx.style,
+                ctx.spec,
+                door,
+                start,
+                n,
+                drop,
+                ctx.ground.carriage,
+                ctx.bindex,
+                (ctx.side_index, ctx.walk_index, ctx.vehicle_index),
+                ctx.side_index,
+                walk_lines,
+                stairs,
+                along_wall=door.building not in ctx.shopfronts,
+                draw=not ctx.decide_only,
+                door_hash=(
+                    ctx.front_hash(),
+                    ~(np.hypot(ctx.fronts[:, 2] - door.x, ctx.fronts[:, 3] - door.y) > 0.5),
+                ),
+            )
+        if high is not None:
+            high.append(
+                HighDoor(
+                    door.building,
+                    float(door.x),
+                    float(door.y),
+                    float(n[0]),
+                    float(n[1]),
+                    round(drop, 2),
+                    how,
+                )
+            )
+        if how in ("straight", "turned", "switchback"):
+            tally["long_made"] += 1
+        else:
+            tally["too_high"] += 1
+        return
+    pins = {0: door.step_top} if drop > 0.03 else None
+    if len(line) < 2 or dist < 0.05:
+        return
+    try:
+        plan = plan_stair(
+            line, ctx.ground.surface, ctx.spec, pins=pins, extend=(False, reached is None)
+        )
+        if plan.rise_m > ctx.style.door_max_rise_m:
+            # The ground falls too far towards the street (a house high above it):
+            # only the steps down to the ground, no walk.
+            run = max(drop, 0.0) / ctx.spec.max_grade + 0.6
+            short = np.array([start, start + n * min(run, dist)])
+            plan = plan_stair(short, ctx.ground.surface, ctx.spec, pins=pins, extend=(False, True))
+            tally["steps_only"] += 1
+    except ValueError:
+        return
+    foot_pts = _footprint_points(
+        plan, ctx.style.door_walk_m / 2.0, float(plan.s[0]), float(plan.s[-1]) - 0.3
+    )
+    if np.isfinite(ctx.ground.carriage.top(foot_pts[:, 0], foot_pts[:, 1])).any():
+        tally["on_road"] += 1
+        return
+    add_stair(
+        b,
+        ctx.ground,
+        plan,
+        ctx.style.door_walk_m,
+        (False, False),
+        ctx.style.rail_height_m,
+        lift=ctx.style.walk_lift_m,
+    )
+    tally["made"] += 1
+    walk_m.append(dist)
+    walk_lines.append((line, ctx.style.door_walk_m / 2.0))
+    if plan.risers:
+        tally["with_steps"] += 1
+        tally["door_steps"] += plan.risers
+        stairs.append(
+            StairInfo(
+                f"door:{door.building}",
+                float(start[0]),
+                float(start[1]),
+                float(plan.s[-1] - plan.s[0]),
+                round(plan.rise_m, 2),
+                plan.risers,
+                0,
+                round(sum(plan.extended_m), 2),
+                round(run_rise(plan, ctx.spec.riser_m), 2),
+            )
+        )
 
 
 # --------------------------------------------------------------------------------------

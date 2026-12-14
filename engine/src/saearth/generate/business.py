@@ -589,6 +589,8 @@ def generate_buildings(
             )
         )
         rings.append(ring)
+        # The made building joins the footprints later picks keep clear of: its box too.
+        ring_boxes = np.vstack([ring_boxes, _box(ring)[None, :]])
         cents = np.vstack([cents, cen[None, :]]) if len(cents) else cen[None, :]
     return made, failed
 

@@ -138,6 +138,23 @@ def test_generated_building_behind_the_door_clear_of_road_and_neighbours() -> No
     assert np.array_equal(again[0].building.outer, ring) and again[0].building.id == b.id
 
 
+def test_later_picks_keep_clear_of_buildings_made_before_them() -> None:
+    # Three picks on one street near each other: the second and third meet the
+    # buildings made for the ones before (this indexed past the box table once).
+    roads = street(0.0, 8.0)
+    neighbour = make("n1", 200.0, 8.0, 10.0, 10.0)
+    sites = [(f"p{k}", "burger_shot", k * 30.0, 10.0, 180.0, 10.0) for k in range(3)]
+    made, failed = generate_buildings(
+        sites, [neighbour], roads, STYLES, {"burger_shot": "food"}, (-3000.0, 3000.0)
+    )
+    assert len(made) + len(failed) == 3 and len(made) >= 2
+    from saearth.generate.business import _ring_gap
+
+    for i, a in enumerate(made):
+        for other in made[i + 1 :]:
+            assert _ring_gap(a.building.outer, other.building.outer) >= CLEAR_M - 1e-9
+
+
 def test_no_room_is_a_reason_not_a_crash() -> None:
     roads = street(0.0, 8.0)
     blockers = [make(f"b{k}", -60.0 + k * 6.0, 5.5, 5.5, 60.0) for k in range(20)]

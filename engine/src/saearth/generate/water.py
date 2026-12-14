@@ -1481,7 +1481,8 @@ def _creek_beds(
     under a bin is the lowest ground of that bin and every bin upstream of it, less
     ``CREEK_DEPTH_M``, and no node goes more than ``CREEK_MAX_DEPTH_M`` under its own
     ground. Downstream is the way the reaches are numbered, else the way the ground
-    falls."""
+    falls. Its look covers every cell the creek runs through, also where a road keeps
+    a corner from being lowered (the road is drawn over its own ground)."""
     lat = levels.build.lattice
     bodies = {b.id: b for b in levels.build.bodies}
     by_body: dict[str, list[int]] = {}
@@ -1500,7 +1501,7 @@ def _creek_beds(
                 ok[r, c] = not fixed[r, c]
             whole, nodes = _band(cells, ok)
             flat = np.array(sorted(r * cols + c for r, c in nodes), dtype=np.int64)
-            bands[k] = (whole, flat)
+            bands[k] = (cells, flat)
         every = np.unique(np.concatenate([b[1] for b in bands.values()] or [np.zeros(0, np.int64)]))
         if every.size == 0:
             for k in ks:
@@ -1540,9 +1541,9 @@ def _creek_beds(
         z = np.minimum(z, h - CREEK_DEPTH_M)
         cell_cols = cols - 1
         for k in ks:
-            whole, flat = bands[k]
+            looks, flat = bands[k]
             pos = np.searchsorted(every, flat)
-            cells_flat = np.array(sorted(r * cell_cols + c for r, c in whole), dtype=np.int64)
+            cells_flat = np.array(sorted(r * cell_cols + c for r, c in looks), dtype=np.int64)
             out[k] = CreekBed(flat, z[pos], cells_flat)
     return out
 

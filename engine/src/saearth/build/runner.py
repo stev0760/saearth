@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 import shutil
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +47,7 @@ from saearth.build.progress import Progress
 from saearth.edits import EditLog
 from saearth.fetch import mapdata
 from saearth.fetch.overture_buildings import DEFAULT_RELEASE
-from saearth.generate.locales import load_locales
+from saearth.generate.locales import LocaleError, load_locales, map_setting
 from saearth.library import Library, MapEntry
 from saearth.model import coords
 from saearth.setup.workcopy import free_bytes
@@ -115,6 +115,40 @@ def needed_sources(opts: BuildOptions) -> list[tuple[str, bool]]:
     if opts.land_cover and ((opts.stands and opts.props) or opts.farmland):
         need.append(("land_cover", False))
     return need
+
+
+COUNTRY = "country"
+"""The data source of the map's country and region (Overture division areas)."""
+
+
+def country_needed(settings: Mapping[str, Any] | None) -> bool:
+    """Whether a build of a map with these recipe settings reads its country and region:
+    for the automatic locale (building style, road markings, street furniture) and for
+    the check of the driving side against the country. Not when the map's own settings
+    fix both by hand: a locale named and a driving side set (the setting present, as
+    the build's log says it, ``pipeline``)."""
+    settings = settings or {}
+    try:
+        locale = map_setting(settings)
+    except LocaleError:  # not usable: the build check stops it with its own words
+        return True
+    return not (locale and "driving_side" in settings)
+
+
+def country_missing(library: Library, entry: MapEntry) -> bool:
+    """The build needs the map's country and region (``country_needed``) and they are not
+    downloaded. The build check and ``build_map`` both go by this, so they agree; the
+    build itself never downloads (``build_map`` fetches it before the build starts)."""
+    if not country_needed(entry.recipe.settings):
+        return False
+    lat, lon = entry.recipe.center
+    return not mapdata.is_cached(
+        COUNTRY,
+        library.cache_dir,
+        coords.LocalFrame(lat, lon),
+        (-coords.CORE_HALF_M, coords.CORE_HALF_M),
+        DEFAULT_RELEASE,
+    )
 
 
 def _item(
@@ -205,6 +239,11 @@ def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, 
             ring_km=opts.ring_km,
         ):
             (missing_blocking if blocking else missing_optional).append(source)
+    # The country and region, when the build needs them, are downloaded by build_map
+    # before the build starts (the owner's decision: never the default look silently).
+    fetch_first = COUNTRY in missing_optional and country_needed(recipe.settings)
+    if fetch_first:
+        missing_optional.remove(COUNTRY)
     fetch = {"function": "fetch_map_data", "label": "Download map data", "map_id": entry.map_id}
     if missing_blocking:
         items.append(
@@ -215,11 +254,31 @@ def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, 
                 "Not downloaded yet: " + ", ".join(labels[s] for s in missing_blocking) + ".",
                 "A build reads map data only from what was downloaded for the map, so the "
                 "same data always gives the same map.",
-                action=fetch | {"only": missing_blocking + missing_optional},
+                action=fetch
+                | {"only": missing_blocking + missing_optional + [COUNTRY] * fetch_first},
             )
         )
     else:
         items.append(_item("map_data", "Map data", "ok", "Downloaded."))
+    if fetch_first:
+        items.append(
+            _item(
+                "map_data_country",
+                labels[COUNTRY],
+                # "warning", not "info": the app lists it, so the user sees that the
+                # build goes online first.
+                "warning",
+                "Not downloaded yet: the build downloads them first.",
+                "The country and region choose the building style, road markings and "
+                "street furniture, and say whether traffic there drives on the left. The "
+                "build downloads them before it starts, so it needs a connection then; "
+                "without one it stops and says so. To build without them, choose the "
+                'locale and the side traffic drives on by hand under "Settings for the '
+                'next build".',
+                action=fetch | {"only": [COUNTRY], "label": "Download now"},
+                required=False,
+            )
+        )
     if missing_optional:
         items.append(
             _item(
@@ -227,14 +286,9 @@ def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, 
                 "Optional map data",
                 "warning",
                 "Not downloaded: " + ", ".join(labels[s] for s in missing_optional) + ".",
-                "The map can be built without it (no railway stations, fewer shop names, "
-                "no country); downloading it gives a fuller map."
-                + (
-                    " Without the country the map gets the default building style, road "
-                    "markings and street furniture (North American), wherever it is."
-                    if "country" in missing_optional
-                    else ""
-                ),
+                "The map can be built without it (no railway stations, fewer shop names"
+                + (", no country" if COUNTRY in missing_optional else "")
+                + "); downloading it gives a fuller map.",
                 action=fetch | {"only": missing_optional},
                 required=False,
             )

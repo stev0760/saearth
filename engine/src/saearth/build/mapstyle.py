@@ -8,7 +8,7 @@ automatic); and the building preset the next build would take from them.
 
 The build makes the same choices (``farmglue.choose_biome``, ``LocaleTable.for_map``);
 this module only reports them and checks a setting's name. Reads the cache only, never
-records a read, never downloads.
+records a read, never downloads (``build_map`` downloads a missing country first).
 """
 
 from __future__ import annotations
@@ -162,7 +162,7 @@ def describe(library: Library, entry: MapEntry) -> dict[str, Any]:
     """The map's biome and locale: the choices, the automatic values and why, the
     map's settings, what the next build uses, and the building preset that follows."""
     from saearth.build.glue import farmglue
-    from saearth.build.runner import options_for
+    from saearth.build.runner import country_needed, options_for
 
     recipe = entry.recipe
     settings = recipe.settings or {}
@@ -203,6 +203,8 @@ def describe(library: Library, entry: MapEntry) -> dict[str, Any]:
                 "name": auto_locale.name if auto_locale is not None else "",
                 "why": locale_why,
                 "downloaded": place is not None,
+                # Not downloaded and needed: build_map downloads it before the build.
+                "build_downloads": place is None and country_needed(settings),
                 "country": getattr(place, "country", None),
                 "region": getattr(place, "region", None),
             },

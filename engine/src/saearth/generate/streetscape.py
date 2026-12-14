@@ -55,6 +55,7 @@ from saearth.generate._facademesh import DoorSpot
 from saearth.generate._propspace import BuildingIndex, SegmentIndex
 from saearth.generate._roadgrade import GridSpec, sample_triangles
 from saearth.generate._stairs import StairPlan, StairSpec, plan_stair
+from saearth.generate._vec import clip
 from saearth.generate.bridges import (
     Structures,
     _BatchBuilder,
@@ -245,9 +246,9 @@ class _Ground:
 
     def terrain(self, x: F64, y: F64) -> F64:
         lo, hi = self.spec.x0, self.spec.x0 + (self.spec.cols - 1) * self.spec.spacing
-        xs = np.clip(np.asarray(x, dtype=np.float64), lo, hi)
+        xs = clip(np.asarray(x, dtype=np.float64), lo, hi)
         lo, hi = self.spec.y0, self.spec.y0 + (self.spec.rows - 1) * self.spec.spacing
-        ys = np.clip(np.asarray(y, dtype=np.float64), lo, hi)
+        ys = clip(np.asarray(y, dtype=np.float64), lo, hi)
         out: F64 = sample_triangles(self.h, self.spec, xs, ys)
         return out
 
@@ -540,6 +541,7 @@ def prepare_streetscape(
     counts["stairs"] = float(len(stairs))
     counts["stairs_risers"] = float(sum(s.risers for s in stairs))
     del by_id
+    b.flush()  # kept as tile arrays while the base waits for the door walks
     return StreetBase(
         style,
         building_kinds,
@@ -1890,7 +1892,7 @@ def _designed_ground(ground: _Ground, pts: F64, zs: F64, half: float) -> Callabl
         for k in range(len(a)):
             ab = b[k] - a[k]
             ll = max(float(ab @ ab), 1e-12)
-            t = np.clip(((xs - a[k][0]) * ab[0] + (ys - a[k][1]) * ab[1]) / ll, 0.0, 1.0)
+            t = clip(((xs - a[k][0]) * ab[0] + (ys - a[k][1]) * ab[1]) / ll, 0.0, 1.0)
             dd = np.hypot(xs - (a[k][0] + ab[0] * t), ys - (a[k][1] + ab[1] * t))
             zz = za[k] + (zb[k] - za[k]) * t
             better = dd < best_d - 1e-9

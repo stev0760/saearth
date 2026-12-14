@@ -596,6 +596,11 @@ class _BatchBuilder(_Builder):
             quad_uvs = uvs[:, [[0, 1, 2], [0, 2, 3]]]
             nrm = cross3(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
             dot = nrm[:, 0] * normals[:, 0] + nrm[:, 1] * normals[:, 1] + nrm[:, 2] * normals[:, 2]
+            # Where the sum is near zero its sign may depend on the order of the sum:
+            # those take ``np.dot`` as ``_Builder.quad`` does.
+            near = np.abs(dot) <= 1e-9 * (np.abs(nrm).sum(axis=1) * np.abs(normals).sum(axis=1))
+            for j in np.flatnonzero(near).tolist():
+                dot[j] = float(np.dot(nrm[j], normals[j]))
             flip = dot < 0
             if flip.any():
                 quad_tris[flip] = quad_tris[flip][:, :, [0, 2, 1]]

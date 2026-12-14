@@ -210,6 +210,9 @@ def _builder_calls(b: Any, rng: Any, n: int, start: int = 0) -> None:
         if k % 13 == 0:
             q[:, 2] = 5.0  # flat, its normal along z
         normal = rng.normal(size=3) if k % 2 else tuple(float(v) for v in rng.normal(size=3))
+        if k % 17 == 0:
+            q[:, 1] = q[:, 0] * 0.3 + 1.0  # upright: its normal is level, the dot near zero
+            normal = (0.0, 0.0, 1.0)
         b.quad(
             tile,
             q,
@@ -245,3 +248,23 @@ def test_batch_builder_is_the_builder_to_the_bit() -> None:
             for name in ("positions", "triangles", "surfaces"):
                 a, c = getattr(pc[k], name), getattr(bc[k], name)
                 assert a.dtype == c.dtype and a.tobytes() == c.tobytes()
+
+
+def test_bare_clip_and_interp_are_numpys() -> None:
+    from saearth.generate._stairs import _interp
+    from saearth.generate._vec import clip
+
+    rng = np.random.default_rng(5)
+    a = np.concatenate([rng.normal(0.5, 1.0, 500), [np.nan, -0.0, 0.0, 1.0, np.inf, -np.inf]])
+    for lo, hi in ((0.0, 1.0), (-0.0, 0.0), (-3.5, 2.0)):
+        assert clip(a, lo, hi).tobytes() == np.clip(a, lo, hi).tobytes()
+        for v in a[-6:]:
+            got, want = clip(np.float64(v), lo, hi), np.clip(np.float64(v), lo, hi)
+            assert type(got) is type(want)
+            assert np.asarray(got).tobytes() == np.asarray(want).tobytes()
+    xp = np.cumsum(rng.uniform(0.0, 0.3, 50)) - 1.0
+    fp = rng.normal(0.0, 5.0, 50)
+    xs = np.concatenate([rng.uniform(-2.0, 15.0, 400), xp[:5], [xp[-1]]])
+    assert _interp(xs, xp, fp).tobytes() == np.interp(xs, xp, fp).tobytes()
+    for x in xs[:40].tolist() + xs[-6:].tolist():
+        assert float(_interp(x, xp, fp)) == float(np.interp(x, xp, fp))

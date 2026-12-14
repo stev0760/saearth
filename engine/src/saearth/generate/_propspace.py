@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 
 from saearth.generate import _terrain_native
 from saearth.generate._propfeatures import points_inside
+from saearth.generate._vec import clip
 from saearth.generate.water import WaterBuild, dilate
 
 F64 = NDArray[np.float64]
@@ -141,7 +142,7 @@ class SegmentIndex:
         if cell is None:
             return None
         idx, (ax, ay, _bx, _by, half, dx, dy, dd) = cell
-        t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
+        t = clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
         px, py = ax + t * dx, ay + t * dy
         dist = np.hypot(x - px, y - py)
         clear = dist - half
@@ -178,7 +179,7 @@ class SegmentIndex:
             sel = np.array(members, dtype=np.int64)
             ax, ay, _bx, _by, half, dx, dy, dd = (c[None, :] for c in columns)
             qx, qy = x[sel][:, None], y[sel][:, None]
-            t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
+            t = clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
             px, py = ax + t * dx, ay + t * dy
             dist = np.hypot(qx - px, qy - py)
             clear = dist - half
@@ -223,7 +224,7 @@ class SegmentIndex:
         ax, ay, bx, by, half = s[:, 0], s[:, 1], s[:, 2], s[:, 3], s[:, 4]
         dx, dy = bx - ax, by - ay
         dd = np.maximum(dx * dx + dy * dy, 1e-12)
-        t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
+        t = clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
         clear = np.hypot(x - (ax + t * dx), y - (ay + t * dy)) - half
         return float(min(float(clear.min()), self.reach))
 
@@ -260,7 +261,7 @@ class SegmentIndex:
                 continue
             ax, ay, _bx, _by, half, dx, dy, dd = (c[None, :] for c in cell[1])
             qx, qy = x[pts][:, None], y[pts][:, None]
-            t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
+            t = clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
             dist = np.hypot(qx - (ax + t * dx), qy - (ay + t * dy)) - half
             out[pts] = np.minimum(dist.min(axis=1), self.reach)
         return out
@@ -341,7 +342,7 @@ def _within(rings: Sequence[F64], x: F64, y: F64, margin: float) -> NDArray[np.b
         dx, dy = bx - ax, by - ay
         dd = np.maximum(dx * dx + dy * dy, 1e-12)
         qx, qy = x[:, None], y[:, None]
-        t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
+        t = clip(((qx - ax) * dx + (qy - ay) * dy) / dd, 0.0, 1.0)
         d = np.hypot(qx - (ax + t * dx), qy - (ay + t * dy))
         out |= d.min(axis=1) < margin
     return out

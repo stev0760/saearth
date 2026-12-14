@@ -34,6 +34,10 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 
+_interp = np._core.multiarray.interp  # type: ignore[attr-defined]
+"""``np.interp`` for real values without its Python wrapper (it calls this function
+with the same arguments, so the numbers are the same)."""
+
 F64 = NDArray[np.float64]
 Ground = Callable[[F64, F64], F64]
 
@@ -111,9 +115,9 @@ class StairPlan:
 
     def point(self, s: float) -> tuple[F64, F64]:
         """(xy, unit tangent) at station ``s``."""
-        x = float(np.interp(s, self.s, self.xy[:, 0]))
-        y = float(np.interp(s, self.s, self.xy[:, 1]))
-        k = int(np.clip(np.searchsorted(self.s, s), 1, len(self.s) - 1))
+        x = float(_interp(s, self.s, self.xy[:, 0]))
+        y = float(_interp(s, self.s, self.xy[:, 1]))
+        k = min(max(int(np.searchsorted(self.s, s)), 1), len(self.s) - 1)
         return np.array([x, y]), self.tangent[k - 1]
 
 

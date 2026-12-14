@@ -132,7 +132,8 @@ def channel_materials(mats, channel, part, row0, col0, steps):
     """The tile's collision materials with the channels' finer ground
     (``channelbank``): the grid faces it covers take a surface that grows nothing (they
     lie hidden under it), and its own faces, which follow the road faces, are bed
-    (``RIVER_BED``), bank (``BANK``) or the ground of their cell."""
+    (``RIVER_BED``), the wet strip and dry beds (``CREEK_BED``) or the ground of their
+    cell, the banks too."""
     mats = list(mats)
     grid_faces = 2 * steps * steps
     own = list(mats[:grid_faces])
@@ -145,13 +146,13 @@ def channel_materials(mats, channel, part, row0, col0, steps):
         return mats
     cols = channel.covered.shape[1]
     bed = gsurfaces.sa_id(gsurfaces.Surface.RIVER_BED)
-    bank = gsurfaces.sa_id(gsurfaces.Surface.BANK)
+    stones = gsurfaces.sa_id(gsurfaces.Surface.CREEK_BED)
     extra = []
     for kind, cell in zip(part.kinds.tolist(), part.cells.tolist(), strict=True):
         if kind == 2:
-            extra.append(bed)
-        elif kind == 1:
-            extra.append(bank)
+            extra.append(bed)  # under the water
+        elif kind in (3, 4):
+            extra.append(stones)  # the wet strip and dry beds: stones, not water
         else:
             r, c = divmod(int(cell), cols)
             extra.append(own[((r - row0) * steps + (c - col0)) * 2])

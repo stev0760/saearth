@@ -2091,7 +2091,7 @@ def _placements(  # type: ignore[no-untyped-def]
             extra_ground=(
                 tuple(
                     biome.ground_look_table(fields=farm_layout is not None)[s]
-                    for s in (gchannel.BED_SURFACE, gchannel.BANK_SURFACE)
+                    for s in (gchannel.BED_SURFACE, gchannel.WET_SURFACE)
                 )
                 if water is not None
                 and water.channel_cut is not None
@@ -2203,6 +2203,13 @@ def _placements(  # type: ignore[no-untyped-def]
             if prop_features is not None
             else [],
             rail_lines,
+            far_water=gchannel.far_cells(
+                water_carve.levels,
+                [n for n in water.channels if n not in set(water.channels_as_creeks)],
+                [*water.creeks, *water.channels_as_creeks],
+            )
+            if water is not None and water_carve is not None
+            else None,
         )
     progress.stage("tiles")
     maps = out / MAP_DIR

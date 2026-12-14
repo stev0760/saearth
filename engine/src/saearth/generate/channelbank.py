@@ -91,12 +91,32 @@ not as teeth along the shore."""
 BUCKET_M = 32.0
 
 BED_SURFACE = Surface.RIVER_BED
-BANK_SURFACE = Surface.BANK
-"""The ground classes whose looks the bed and bank faces are drawn with."""
+WET_SURFACE = Surface.CREEK_BED
+"""The ground classes whose looks the faces under the water, and the wet strip and dry
+beds, are drawn with."""
+
+DRY_DEPTH_M = 0.5
+DRY_RAMP_M = 1.0
+"""Own choice: a dry bed (a creek, or a channel the stock limits leave out) is a groove
+this deep under the ground inside its outline, reached this far in from its edge."""
+DRY_ZONE_M = 8.0
+"""Points further than this from a dry bed's water cells are never grooved."""
+WET_M = 0.4
+"""Faces with a corner less than this over the water's level are drawn wet (the creek
+bed's dark stones): the strip along the waterline."""
+MIN_RING_M2 = 100.0
+"""Outline rings (a member polygon, an island) smaller than this are not shores: a
+tiny island or scrap of outline would draw a grass speck in the water."""
+SIMPLIFY_M = 1.0
+"""Outlines are simplified (Douglas-Peucker) within this tolerance: notches and
+spikes narrower than about a metre are smoothed away."""
 
 FACE_GROUND = 0
-FACE_BANK = 1
 FACE_BED = 2
+FACE_WET = 3
+"""Wet strip along the waterline (``WET_M``)."""
+FACE_DRY = 4
+"""A dry bed's groove."""
 
 
 def _shift(a: NDArray[Any], dr: int, dc: int, fill: object) -> NDArray[Any]:
@@ -178,18 +198,34 @@ class ChannelCut:
     outlines: tuple[Outline, ...]
     body_mask: Mapping[int, tuple[int, int, B]] = field(default_factory=dict)
     """Body index -> its water cells (r0, c0, mask) for the inside test."""
+    near: NDArray[np.int16] | None = None
+    """Per lattice cell: the nearest region of any water within ``DRY_ZONE_M`` (-1)."""
+    dry: NDArray[np.bool_] | None = None
+    """Per region: a dry bed (grooved, no water)."""
 
-    def without(self, regions: Sequence[int]) -> ChannelCut:
-        """The cut with these regions left out (no longer channels)."""
+    def as_dry(self, regions: Sequence[int]) -> ChannelCut:
+        """The cut with these channel regions drawn as dry beds instead (left out of the
+        water for the stock limits)."""
         if not len(regions):
             return self
         owner = self.owner.copy()
         owner[np.isin(owner, np.asarray(sorted(regions), dtype=np.int16))] = -1
-        return replace(self, owner=owner)
+        dry = np.zeros(self.levels.size, dtype=bool) if self.dry is None else self.dry.copy()
+        dry[np.asarray(sorted(regions), dtype=np.int64)] = True
+        return replace(self, owner=owner, dry=dry)
 
     @property
     def empty(self) -> bool:
-        return not bool((self.owner >= 0).any())
+        wet = bool((self.owner >= 0).any())
+        return not wet and not (self.dry is not None and bool(self.dry.any()))
+
+    def dry_owners(self, x: F64, y: F64) -> NDArray[np.int64]:
+        """Per point: the dry bed whose groove it may lie in (-1 for none)."""
+        if self.near is None or self.dry is None:
+            return np.full(np.shape(x), -1, dtype=np.int64)
+        r, c, ok = self._cells(x, y)
+        own = np.where(ok, self.near[r, c], -1).astype(np.int64)
+        return np.where((own >= 0) & self.dry[np.maximum(own, 0)], own, -1)
 
     def _cells(self, x: F64, y: F64) -> tuple[NDArray[np.int64], NDArray[np.int64], B]:
         c = np.floor((x - self.lattice_lo) / self.lattice_m).astype(np.int64) - self.c0
@@ -199,6 +235,12 @@ class ChannelCut:
         return np.where(ok, r, 0), np.where(ok, c, 0), ok
 
     def owners(self, x: F64, y: F64) -> NDArray[np.int64]:
+        """Per point: the channel whose ground it lies in, else the dry bed, else -1."""
+        r, c, ok = self._cells(x, y)
+        wet = np.where(ok, self.owner[r, c], -1).astype(np.int64)
+        return np.where(wet >= 0, wet, self.dry_owners(x, y))
+
+    def wet_owners(self, x: F64, y: F64) -> NDArray[np.int64]:
         r, c, ok = self._cells(x, y)
         return np.where(ok, self.owner[r, c], -1).astype(np.int64)
 
@@ -225,23 +267,61 @@ class ChannelCut:
     def visible(self, x: F64, y: F64, ground: F64) -> tuple[F64, F64]:
         """(drawn ground, water level) at points, given the terrain there (real metres):
         the terrain where no channel cuts it (level NaN)."""
-        v, level, _ = self.surface(x, y, ground)
+        v, level, _, _ = self.surface(x, y, ground)
         return v, level
 
-    def surface(self, x: F64, y: F64, ground: F64) -> tuple[F64, F64, F64]:
-        """``visible`` and the points' signed distance to their channel's outline (NaN
-        where none)."""
+    def surface(self, x: F64, y: F64, ground: F64) -> tuple[F64, F64, F64, B]:
+        """``visible``, the points' signed distance to their channel's outline (NaN
+        where none) and whether a dry bed's groove draws them."""
         x = np.asarray(x, dtype=np.float64)
         y = np.asarray(y, dtype=np.float64)
         h = np.asarray(ground, dtype=np.float64)
         out = h.copy()
         level = np.full(x.shape, np.nan)
         dist = np.full(x.shape, np.nan)
+        dry_bed = np.zeros(x.shape, dtype=bool)
+        self._wet(x, y, h, out, level, dist)
+        self._dry(x, y, h, out, dry_bed)
+        cut = np.isfinite(level) | dry_bed
+        sel = np.flatnonzero(cut)
+        # Roads: their ground (half width + shoulder) is never cut, and the bank falls
+        # from its edge at most ``ROAD_SLOPE``; measured to the road's own line, so the
+        # bank's edge along a road is as smooth as the road.
+        if sel.size and self.roads.segs.shape[0]:
+            d, idx, _ = _nearest(self.roads.segs, x[sel], y[sel], ROAD_REACH_M)
+            near = idx >= 0
+            dr = np.where(near, d - self.roads.half[np.maximum(idx, 0)], np.inf)
+            dr = np.maximum(dr, 0.0)
+            v = out[sel]
+            lifted = np.where(near, np.maximum(v, h[sel] - dr * ROAD_SLOPE), v)
+            out[sel] = lifted
+            dry_bed[sel] &= lifted < h[sel] - 0.05
+        return out, level, dist, dry_bed
+
+    def _dry(self, x: F64, y: F64, h: F64, out: F64, dry_bed: B) -> None:
+        own = self.dry_owners(x, y)
+        sel = np.flatnonzero(own >= 0)
+        if sel.size == 0:
+            return
+        bodies = self.region_body[own[sel]]
+        sd = np.full(sel.size, np.inf)
+        for b in sorted(set(bodies.tolist())):
+            if b < 0:
+                continue
+            m = bodies == b
+            sd[m] = self.signed_distance(b, x[sel[m]], y[sel[m]])
+        depth = DRY_DEPTH_M * np.clip(-sd / DRY_RAMP_M, 0.0, 1.0)
+        groove = np.where(np.isfinite(sd), h[sel] - depth, h[sel])
+        lower = groove < out[sel] - 1e-9
+        out[sel] = np.minimum(out[sel], groove)
+        dry_bed[sel] = lower & (depth > 0.05)
+
+    def _wet(self, x: F64, y: F64, h: F64, out: F64, level: F64, dist: F64) -> None:
         r, c, ok = self._cells(x, y)
         own = np.where(ok, self.owner[r, c], -1).astype(np.int64)
         sel = np.flatnonzero(own >= 0)
         if sel.size == 0:
-            return out, level, dist
+            return
         bodies = self.region_body[own[sel]]
         sd = np.full(sel.size, np.inf)
         for b in sorted(set(bodies.tolist())):
@@ -252,7 +332,7 @@ class ChannelCut:
         keep = np.isfinite(sd)
         sel, sd = sel[keep], sd[keep]
         if sel.size == 0:
-            return out, level, dist
+            return
         lv = self.levels[own[sel]]
         hh = h[sel]
         # One slope through the shore (the bank's, ``BANK_SLOPE``), so the line where
@@ -266,19 +346,9 @@ class ChannelCut:
         v = np.where(levee, np.maximum(v, lv + np.minimum(BANK_SLOPE * sd, LIP_M)), v)
         sill = self.sill[r[sel], c[sel]] & (sd < LEVEE_M)
         v = np.where(sill, np.maximum(v, lv + SILL_LIFT_M), v)
-        # Roads: their ground (half width + shoulder) is never cut, and the bank falls
-        # from its edge at most ``ROAD_SLOPE``; measured to the road's own line, so the
-        # bank's edge along a road is as smooth as the road.
-        if self.roads.segs.shape[0]:
-            d, idx, _ = _nearest(self.roads.segs, x[sel], y[sel], ROAD_REACH_M)
-            near = idx >= 0
-            dr = np.where(near, d - self.roads.half[np.maximum(idx, 0)], np.inf)
-            dr = np.maximum(dr, 0.0)
-            v = np.where(near, np.maximum(v, hh - dr * ROAD_SLOPE), v)
         out[sel] = v
         level[sel] = lv
         dist[sel] = sd
-        return out, level, dist
 
 
 def _mask_hits(lo: float, m: float, r0: int, c0: int, mask: B, x: F64, y: F64) -> B:
@@ -338,34 +408,91 @@ def _nearest(segs: F64, x: F64, y: F64, reach: float) -> tuple[F64, NDArray[np.i
     return dist, idx, side
 
 
+def _simplify(ring: F64, tol: float) -> F64:
+    """Douglas-Peucker of a closed ring (first point repeated last), keeping its first
+    point; a ring that would fall under four points is kept as it is."""
+    pts = np.asarray(ring, dtype=np.float64)
+    if len(pts) < 5:
+        return pts
+    keep = np.zeros(len(pts), dtype=bool)
+    keep[0] = keep[-1] = True
+    # The far point from the first splits the closed ring into two open runs.
+    far = int(np.argmax(np.hypot(*(pts - pts[0]).T)))
+    keep[far] = True
+    stack = [(0, far), (far, len(pts) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        seg = pts[b] - pts[a]
+        ln = float(np.hypot(*seg))
+        mid = pts[a + 1 : b]
+        if ln < 1e-9:
+            d = np.hypot(*(mid - pts[a]).T)
+        else:
+            d = np.abs(seg[0] * (mid[:, 1] - pts[a, 1]) - seg[1] * (mid[:, 0] - pts[a, 0])) / ln
+        k = int(np.argmax(d))
+        if d[k] > tol:
+            keep[a + 1 + k] = True
+            stack += [(a, a + 1 + k), (a + 1 + k, b)]
+    out = pts[keep]
+    return out if len(out) >= 4 else pts
+
+
+def _ring_area(ring: F64) -> float:
+    x, y = ring[:, 0], ring[:, 1]
+    return float(abs(np.dot(x[:-1], y[1:]) - np.dot(x[1:], y[:-1])) / 2.0)
+
+
+@dataclass
+class OutlineStats:
+    """What the outline cleaning took away (``build_cut``)."""
+
+    rings_dropped: int = 0
+    area_dropped_m2: float = 0.0
+    points_before: int = 0
+    points_after: int = 0
+    edges_not_shore: int = 0
+
+
 def build_cut(
     levels: WaterLevels,
     channels: Sequence[int],
     label: NDArray[np.int32],
     road_lines: Sequence[tuple[F64, float]],
+    dry: Sequence[int] = (),
+    near_label: NDArray[np.int32] | None = None,
+    stats: OutlineStats | None = None,
 ) -> ChannelCut | None:
-    """The cut of these channel regions (``levels.regions`` indices). ``label``: the
-    region of every lattice cell whose water a point may belong to (-1 for none: the
-    creeks are left out, so the ground at a creek's mouth is the channel's bank);
-    ``road_lines``: the lines of roads that are not bridges, each with the half width of
-    its ground."""
+    """The cut of these channel regions and dry beds (``levels.regions`` indices).
+    ``label``: the region of every lattice cell whose water a point may belong to for a
+    channel (-1 for none: the creeks are left out, so the ground at a creek's mouth is
+    the channel's bank); ``near_label`` (default ``label``): the same for a dry bed's
+    groove (every water); ``road_lines``: the lines of roads that are not bridges,
+    each with the half width of its ground. ``stats`` gathers what the outline cleaning
+    removed (``MIN_RING_M2``, ``SIMPLIFY_M``, edges with water on both sides)."""
     from saearth.generate.water import _stem
 
-    if not channels:
+    if not channels and not dry:
         return None
     lat: Lattice = levels.build.lattice
     regions = levels.regions
+    every = sorted({*channels, *dry})
     zone = math.ceil(ZONE_M / lat.m)
-    r_lo = min(regions[k].patch.r0 for k in channels) - zone - 2
-    c_lo = min(regions[k].patch.c0 for k in channels) - zone - 2
-    r_hi = max(regions[k].patch.r0 + regions[k].patch.mask.shape[0] for k in channels) + zone + 2
-    c_hi = max(regions[k].patch.c0 + regions[k].patch.mask.shape[1] for k in channels) + zone + 2
+    r_lo = min(regions[k].patch.r0 for k in every) - zone - 2
+    c_lo = min(regions[k].patch.c0 for k in every) - zone - 2
+    r_hi = max(regions[k].patch.r0 + regions[k].patch.mask.shape[0] for k in every) + zone + 2
+    c_hi = max(regions[k].patch.c0 + regions[k].patch.mask.shape[1] for k in every) + zone + 2
     r_lo, c_lo = max(r_lo, 0), max(c_lo, 0)
     r_hi, c_hi = min(r_hi, lat.n), min(c_hi, lat.n)
     win = label[r_lo:r_hi, c_lo:c_hi]
-    grown = _grow_labels(win.astype(np.int32), zone)
+    grown = _grow_labels(win.astype(np.int32), zone) if channels else np.full(win.shape, -1)
     chan = np.asarray(sorted(channels), dtype=np.int32)
     owner = np.where(np.isin(grown, chan), grown, -1).astype(np.int16)
+    all_win = (label if near_label is None else near_label)[r_lo:r_hi, c_lo:c_hi]
+    near = _grow_labels(all_win.astype(np.int32), math.ceil(DRY_ZONE_M / lat.m)).astype(np.int16)
+    dry_flag = np.zeros(len(regions), dtype=bool)
+    dry_flag[np.asarray(sorted(dry), dtype=np.int64)] = True
     rsegs: list[F64] = []
     rhalf: list[F64] = []
     lo_x = lat.lo + c_lo * lat.m - ROAD_REACH_M
@@ -393,7 +520,7 @@ def build_cut(
     # Bodies and their outlines.
     bodies = levels.build.bodies
     body_index = {b.id: i for i, b in enumerate(bodies)}
-    chan_bodies = sorted({body_index[regions[k].body_id] for k in channels})
+    chan_bodies = sorted({body_index[regions[k].body_id] for k in every})
     outlines: list[Outline] = []
     body_slot: dict[int, int] = {}
     body_mask: dict[int, tuple[int, int, B]] = {}
@@ -403,10 +530,25 @@ def build_cut(
         slot = len(outlines)
         body_slot[bi] = slot
         body_mask[slot] = (p.r0, p.c0, p.mask)
-        if body.rings:
-            segs = np.concatenate(
-                [np.column_stack([r[:-1], r[1:]]) for r in body.rings if len(r) >= 2]
-            ).astype(np.float64)
+        rings = []
+        for ring in body.rings:
+            if len(ring) < 4:
+                continue
+            area = _ring_area(ring)
+            if area < MIN_RING_M2:
+                if stats is not None:
+                    stats.rings_dropped += 1
+                    stats.area_dropped_m2 += area
+                continue
+            simple = _simplify(ring, SIMPLIFY_M)
+            if stats is not None:
+                stats.points_before += len(ring)
+                stats.points_after += len(simple)
+            rings.append(simple)
+        if rings:
+            segs = np.concatenate([np.column_stack([r[:-1], r[1:]]) for r in rings]).astype(
+                np.float64
+            )
             mid = (segs[:, :2] + segs[:, 2:]) / 2.0
             d = segs[:, 2:] - segs[:, :2]
             ln = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)
@@ -431,6 +573,14 @@ def build_cut(
                 mid[:, 1] - probe * nrm[:, 1],
             )
             side = np.where(left & ~right, 1, np.where(right & ~left, -1, 0)).astype(np.int8)
+            # An edge with water on both sides (two member polygons overlapping) or on
+            # neither is not a shore: measured to it, the water would draw a shallow
+            # ridge, an island of grass, along it.
+            shore = side != 0
+            if stats is not None:
+                stats.edges_not_shore += int((~shore).sum())
+            if shore.any():
+                segs, side = segs[shore], side[shore]
             outlines.append(Outline(segs, side, 0.0))
         else:
             stem = _stem(body, levels.build.lines, lat)
@@ -442,7 +592,7 @@ def build_cut(
             segs = np.column_stack([stem[:-1], stem[1:]]).astype(np.float64)
             outlines.append(Outline(segs, np.zeros(segs.shape[0], np.int8), half))
     region_body = np.full(len(regions), -1, dtype=np.int32)
-    for k in channels:
+    for k in every:
         region_body[k] = body_slot[body_index[regions[k].body_id]]
     levels_arr = np.array([r.level_m for r in regions], dtype=np.float64)
     # Weirs: a reach's cells next to a lower reach of the same stream.
@@ -474,6 +624,8 @@ def build_cut(
         region_body,
         tuple(outlines),
         body_mask,
+        near,
+        dry_flag,
     )
 
 
@@ -565,6 +717,77 @@ def _sub_triangles() -> NDArray[np.int64]:
     return np.asarray(tris, dtype=np.int64)
 
 
+FAR_WATER_RGB = (46, 96, 98)
+"""Own choice: the colour a channel's water is painted in the far stand-ins' picture
+(the game's inland water as it reads from far off, measured by eye on the pictures)."""
+FAR_BED_RGB = (60, 56, 48)
+"""Own choice: a dry bed's colour in that picture (the creek bed look, a little lighter,
+as its tint blends with the ground beside it)."""
+
+
+def far_cells(
+    levels: WaterLevels, wet: Sequence[str], dry: Sequence[str]
+) -> tuple[float, float, NDArray[np.uint8]]:
+    """The water's lattice (lowest corner, cell size) and per cell what the far
+    stand-in's picture shows (docs/spikes/110): 1 a channel's water (``wet``: regions
+    as ``body#reach``), 2 a dry bed (``dry``), 0 the ground. Beyond the tiles' draw
+    distance the stand-in's plain ground stands over a channel's water; the picture
+    keeps the stream in view."""
+    lat = levels.build.lattice
+    out = np.zeros((lat.n, lat.n), dtype=np.uint8)
+    names = {f"{r.body_id}#{r.reach}": k for k, r in enumerate(levels.regions)}
+    for value, group in ((2, dry), (1, wet)):
+        for name in sorted(group):
+            k = names.get(name)
+            if k is None:
+                continue
+            p = levels.regions[k].patch
+            hh, ww = p.mask.shape
+            view = out[p.r0 : p.r0 + hh, p.c0 : p.c0 + ww]
+            view[p.mask] = value
+    return lat.lo, lat.m, out
+
+
+def _ring_cell(
+    r: int, c: int, changed: B, real: F64, spacing: float, origin: tuple[float, float]
+) -> tuple[F64, NDArray[np.int64]]:
+    """The plain ground of a cell beside a changed one: its two triangles (SW, SE, NE)
+    and (SW, NE, NW), each a fan from its middle over its edges, an edge shared with a
+    changed cell split at the finer squares' vertices, so it meets them exactly."""
+    crows, ccols = changed.shape
+    x0 = origin[0] + c * spacing
+    y0 = origin[1] + r * spacing
+    corner = {
+        "a": (x0, y0, real[r, c]),
+        "b": (x0 + spacing, y0, real[r, c + 1]),
+        "c": (x0, y0 + spacing, real[r + 1, c]),
+        "d": (x0 + spacing, y0 + spacing, real[r + 1, c + 1]),
+    }
+
+    def split(u: str, w: str, nr: int, nc: int) -> list[tuple[float, float, float]]:
+        p0, p1 = np.asarray(corner[u]), np.asarray(corner[w])
+        fine = 0 <= nr < crows and 0 <= nc < ccols and bool(changed[nr, nc])
+        n = SUB if fine else 1
+        return [tuple(p0 + (p1 - p0) * i / n) for i in range(n)]
+
+    pts: list[tuple[float, float, float]] = []
+    tris: list[tuple[int, int, int]] = []
+    for ring in (
+        split("a", "b", r - 1, c) + split("b", "d", r, c + 1) + split("d", "a", -1, -1),
+        split("a", "d", -1, -1) + split("d", "c", r + 1, c) + split("c", "a", r, c - 1),
+    ):
+        base = len(pts)
+        # The middle of the triangle's three corners (the ring starts at a corner).
+        corners = [np.asarray(q) for q in ring if any(np.allclose(q, v) for v in corner.values())]
+        mid = tuple(np.mean(np.asarray(corners), axis=0))
+        pts.append(mid)
+        pts.extend(ring)
+        n = len(ring)
+        for i in range(n):
+            tris.append((base, base + 1 + i, base + 1 + (i + 1) % n))
+    return np.asarray(pts, dtype=np.float64), np.asarray(tris, dtype=np.int64)
+
+
 def channel_ground(
     heights: F64,
     spacing: float,
@@ -584,8 +807,12 @@ def channel_ground(
     rows, cols = h.shape
     spec = GridSpec(spacing, origin[0], origin[1], rows, cols)
     crows, ccols = rows - 1, cols - 1
-    # Candidate cells: those with a lattice cell of a channel's zone, and their ring.
-    lr, lc = np.nonzero(cut.owner >= 0)
+    # Candidate cells: those with a lattice cell of a channel's zone or a dry bed's
+    # water, and their ring.
+    zone_cells = cut.owner >= 0
+    if cut.near is not None and cut.dry is not None:
+        zone_cells = zone_cells | ((cut.near >= 0) & cut.dry[np.maximum(cut.near, 0)])
+    lr, lc = np.nonzero(zone_cells)
     lx = cut.lattice_lo + (lc + cut.c0 + 0.5) * cut.lattice_m
     ly = cut.lattice_lo + (lr + cut.r0 + 0.5) * cut.lattice_m
     tc = np.clip(np.floor((lx - origin[0]) / spacing).astype(np.int64), 0, ccols - 1)
@@ -612,7 +839,7 @@ def channel_ground(
     cr, cc = np.nonzero(cand)
     sx, sy = _sub_points(cr, cc, spacing, origin)
     g = sample_triangles(real, spec, sx.ravel(), sy.ravel())
-    v, lvl, sdist = cut.surface(sx.ravel(), sy.ravel(), g)
+    v, lvl, sdist, dry_bed = cut.surface(sx.ravel(), sy.ravel(), g)
     if own_planes:
         px, py = sx.ravel(), sy.ravel()
         # Outside a channel's outline (or outside every channel's zone) and under its
@@ -641,6 +868,7 @@ def channel_ground(
     v = v.reshape(sx.shape)
     g = g.reshape(sx.shape)
     lvl = lvl.reshape(sx.shape)
+    dry_bed = dry_bed.reshape(sx.shape)
     moved = np.abs(v - g).max(axis=1) > CHANGED_M
     changed = np.zeros((crows, ccols), dtype=bool)
     changed[cr[moved], cc[moved]] = True
@@ -680,25 +908,26 @@ def channel_ground(
             k = pos_of[(r, c)]
             p = np.column_stack([sx[k], sy[k], v[k] - datum])
             tri = sub_tris
-            mid_v = v[k][tri].mean(axis=1)
-            mid_g = g[k][tri].mean(axis=1)
-            vl = np.where(np.isnan(lvl[k]), -np.inf, v[k] - lvl[k])
+            vl = np.where(np.isnan(lvl[k]), np.inf, v[k] - lvl[k])
             # Bed: under the water at all three corners, so the stones never show above
-            # it as teeth along the shore; the shore itself is bank.
+            # it as teeth along the shore. Wet: a corner near the waterline. Dry bed: a
+            # groove's faces. Everything else, the bank too, is the ground beside it.
             under = (vl[tri] < -BED_LOOK_M).all(axis=1)
+            wet = (vl[tri] < WET_M).any(axis=1)
+            dry_face = dry_bed[k][tri].sum(axis=1) >= 2
             kinds = np.where(
                 under,
                 FACE_BED,
-                np.where(np.abs(mid_v - mid_g) > 0.05, FACE_BANK, FACE_GROUND),
+                np.where(wet, FACE_WET, np.where(dry_face, FACE_DRY, FACE_GROUND)),
             ).astype(np.int8)
         else:
             # A neighbour of a changed cell: its own plain ground, on the same finer
             # squares, so the edge it shares with a changed cell has the same vertices
             # (no hairline crack down to the lowered grid and the water under it).
-            qx, qy = _sub_points(np.array([r]), np.array([c]), spacing, origin)
-            qz = sample_triangles(real, spec, qx.ravel(), qy.ravel())
-            p = np.column_stack([qx.ravel(), qy.ravel(), qz - datum])
-            tri = sub_tris
+            # Only its edges shared with a changed cell carry the finer vertices; each
+            # half of the cell is a fan from its own middle, on its own plane.
+            p, tri = _ring_cell(r, c, changed, real, spacing, origin)
+            p[:, 2] -= datum
             kinds = np.zeros(len(tri), dtype=np.int8)
         tile = coords.tile_index(x0 + spacing / 2, y0 + spacing / 2)
         per_tile.setdefault(tile, []).append((p, tri, kinds, np.full(len(tri), cell, np.int64)))

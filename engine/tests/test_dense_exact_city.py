@@ -769,3 +769,55 @@ def test_fence_runs_asked_at_once_match_line_by_line(seed: int) -> None:
             assert (a.id, a.height_m, a.thick_m) == (b.id, b.height_m, b.thick_m)
             assert a.points.tobytes() == b.points.tobytes()
     assert n_runs
+
+
+# --- forecourts: the footprints kept across fuel sites ---------------------------------
+
+
+def test_fuel_spots_with_kept_footprints_match_fresh_ones(monkeypatch: Any) -> None:
+    from saearth.generate import forecourts as fc
+    from saearth.model.buildings import Building
+
+    def box(bid: str, x0: float, y0: float, w: float, d: float) -> Building:
+        ring = np.array([[x0, y0], [x0 + w, y0], [x0 + w, y0 + d], [x0, y0 + d]], dtype=np.float64)
+        return Building(
+            bid, "building", ring, (), "retail", "retail", w * d, (x0 + w / 2, y0 + d / 2)
+        )
+
+    def on(x: Any, y: Any) -> Any:
+        return np.asarray(y, dtype=np.float64) < 0.0
+
+    rules = [fc.ForecourtRule("fuel_station", depth_m=14.0, width_m=16.0, drive_m=7.0)]
+    rng = np.random.default_rng(5)
+    own = box("own", -8.0, 20.0, 16.0, 12.0)
+    blds = [own] + [
+        box(f"n{k}", float(rng.integers(-30, 30)), float(rng.integers(2, 30)), 3.0, 3.0)
+        for k in range(12)
+    ]
+    site = fc.ForecourtSite("p1", "fuel_station", 0.0, 20.0, 180.0, building="own")
+    courts, _ = fc.plan_forecourts([site], rules, [own], on)
+    canopy = box("canopy", -6.0, 8.0, 12.0, 7.0)
+
+    def answers(seq: Any) -> list[Any]:
+        out: list[Any] = []
+        for f in courts:
+            for size in ((12.0, 7.0), (8.0, 5.0)):
+                got = fc.canopy_spot(f, size, 2, on, seq, skip="own", keep=None)
+                out.append(None if got is None else (got[0].tolist(), got[1].tolist(), got[2]))
+            out.append(fc.pump_spots(f, 2, on, seq, skip="own"))
+        out.append(fc.pumps_under_canopy(canopy, 2, on, seq))
+        return out
+
+    seqs: list[Any] = []
+    for k in range(len(blds) + 1):
+        seqs.append(blds[:k])
+    same_list = list(blds)
+    seqs += [same_list, same_list]
+    kept = [answers(s) for s in seqs]
+    same_list[3] = box("swapped", 1.0, 10.0, 6.0, 6.0)  # one member swapped in place
+    kept.append(answers(same_list))
+    monkeypatch.setattr(fc, "_footprints_of", fc._Footprints)
+    fresh = [answers(s) for s in seqs[:-2]] + [answers(list(blds))] * 2
+    fresh.append(answers(same_list))
+    assert kept == fresh
+    assert any(a is not None and a != [] for row in kept for a in row)

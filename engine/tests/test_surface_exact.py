@@ -399,6 +399,16 @@ def test_structures_rebuilt_with_openings_match_a_full_call() -> None:
         full = gb.build_structures(g, res, meshes, openings=openings, **kw)
         again = gb.build_structures(g, res, meshes, openings=openings, reuse=reuse, **kw)
         assert pickle.dumps(again) == pickle.dumps(full)
+    # The ground changed in place between the calls (pads and forecourts are graded into
+    # it in the buildings stage): the later call stands on the changed ground.
+    before = gb.build_structures(g, res, meshes, openings=rings, **kw)
+    heights = res.heights
+    heights[: heights.shape[0] // 2] -= 9.0  # the south half falls away from the roads
+    heights[heights.shape[0] // 2 :, : heights.shape[1] // 3] += 4.0
+    full = gb.build_structures(g, res, meshes, openings=rings, **kw)
+    assert pickle.dumps(full) != pickle.dumps(before)
+    again = gb.build_structures(g, res, meshes, openings=rings, reuse=reuse, **kw)
+    assert pickle.dumps(again) == pickle.dumps(full)
     # Kept across a pickle (a stored cut): the same again.
     restored = pickle.loads(pickle.dumps((g, res, meshes, reuse)))
     full = gb.build_structures(g, res, meshes, openings=rings, **kw)

@@ -302,6 +302,7 @@ def test_state_digests_follow_content_not_order_or_place(tmp_path: Path) -> None
         "p": b / "models" / "t.dff",
         "arr": np.arange(6, dtype=np.float32),
     }
+    one["note"], two["note"] = "structures: 4 piers, 1.5 s", "structures: 4 piers, 2.0 s"
     d1, _ = statedigest.digests(one, [("out", str(a))])
     d2, _ = statedigest.digests(two, [("out", str(b))])
     assert d1 == d2

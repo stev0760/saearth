@@ -6,7 +6,9 @@ A digest follows what an object holds, not how it is kept: arrays by dtype, shap
 bytes; lists and tuples in order; dicts and sets in any order (a set of strings is
 ordered by the per-process string hash, so the order of a stored state and of a fresh
 one differ); paths in the build's output folder or a root by their tag and relative
-path; other objects by what they pickle as (``__reduce_ex__``). An object met twice has
+path; other objects by what they pickle as (``__reduce_ex__``). A duration in a text
+("12.3 s", the stages' notes time themselves) counts as any duration, as in the build
+log (``runner._without_durations``); the output files are compared in full anyway. An object met twice has
 the same digest both times; a cycle is marked, not followed.
 
 ``shared_arrays`` lists arrays of the state that are views of each other: pickling keeps
@@ -19,6 +21,7 @@ from __future__ import annotations
 import enum
 import hashlib
 import os
+import re
 import struct
 import sys
 import types
@@ -29,6 +32,7 @@ from typing import Any
 import numpy as np
 
 _ATOM_LIMIT = 64
+_DURATION = re.compile(r"\b\d+(\.\d+)? s\b")
 
 
 class _Walker:
@@ -47,6 +51,8 @@ class _Walker:
         if t is float:
             return b"f" + struct.pack("<d", obj)
         if t is str:
+            if " s" in obj:
+                obj = _DURATION.sub("- s", obj)
             raw = obj.encode("utf-8", "surrogatepass")
             return b"s" + (raw if len(raw) <= _ATOM_LIMIT else hashlib.sha256(raw).digest())
         if t is bytes:

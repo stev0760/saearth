@@ -932,26 +932,31 @@ def _fold_small(
 def _rectangles(labels: I32) -> list[tuple[int, int, int, int, int]]:
     """(label, row0, col0, row1, col1) inclusive, covering every cell once: the first
     uncovered cell in row-major order grows right while the label holds, then down
-    while the whole row segment holds."""
+    while the whole row segment holds. (On Python lists: the same comparisons as on
+    the array, without numpy's cost per cell.)"""
     n_rows, n_cols = labels.shape
-    done = np.zeros(labels.shape, dtype=bool)
+    grid: list[list[int]] = labels.tolist()
+    done = [[False] * n_cols for _ in range(n_rows)]
     out: list[tuple[int, int, int, int, int]] = []
     for r in range(n_rows):
+        row, row_done = grid[r], done[r]
         for c in range(n_cols):
-            if done[r, c]:
+            if row_done[c]:
                 continue
-            lab = labels[r, c]
+            lab = row[c]
             c1 = c
-            while c1 + 1 < n_cols and not done[r, c1 + 1] and labels[r, c1 + 1] == lab:
+            while c1 + 1 < n_cols and not row_done[c1 + 1] and row[c1 + 1] == lab:
                 c1 += 1
+            width = c1 - c + 1
             r1 = r
             while r1 + 1 < n_rows:
-                seg = labels[r1 + 1, c : c1 + 1]
-                if (seg == lab).all() and not done[r1 + 1, c : c1 + 1].any():
+                below = grid[r1 + 1]
+                if below[c : c1 + 1] == [lab] * width and not any(done[r1 + 1][c : c1 + 1]):
                     r1 += 1
                 else:
                     break
-            done[r : r1 + 1, c : c1 + 1] = True
+            for rr in range(r, r1 + 1):
+                done[rr][c : c1 + 1] = [True] * width
             out.append((int(lab), r, c, r1, c1))
     return out
 
@@ -1022,11 +1027,16 @@ def _nested_cover(labels: I32) -> list[tuple[int, int, int, int, int]]:
         full[r0 : r1 + 1, c0 : c1 + 1] = sub | ~seen[1:-1, 1:-1]
         filled[k] = full
     lab_of = {k: int(labels[comp == k].flat[0]) for k in range(count)}
+    # A patch's cut depends only on its mask (filled, or exact once listed), so each is
+    # made once and kept for the later rounds.
+    cuts: dict[tuple[int, bool], list[tuple[int, int, int, int]]] = {}
     for _ in range(count + 1):
         boxes: list[tuple[int, int, int, int, int, int]] = []  # + owning component
         for k in range(count):
-            mask = (comp == k) if k in exact else filled[k]
-            for r0, c0, r1, c1 in _cut(mask):
+            key = (k, k in exact)
+            if key not in cuts:
+                cuts[key] = _cut((comp == k) if k in exact else filled[k])
+            for r0, c0, r1, c1 in cuts[key]:
                 boxes.append((lab_of[k], r0, c0, r1, c1, k))
         boxes.sort(key=lambda b: (_box_size(b[:5]), b[1], b[2], b[5]))
         win = np.full(labels.shape, -1, dtype=np.int32)

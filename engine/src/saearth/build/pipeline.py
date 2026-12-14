@@ -38,6 +38,7 @@ from saearth.build import buildingwork, cached, colfit, poolguard, streetwork, t
 from saearth.build import ids as gids
 from saearth.build import models as gmodels
 from saearth.build import stages as gstages
+from saearth.build import tilestore as gtilestore
 from saearth.build.glue import (
     atlasglue,
     bizfronts,
@@ -224,7 +225,7 @@ def run(
         )
 
 
-AUDIT_ENV = "SAEARTH_REUSE_AUDIT"
+AUDIT_ENV = gtilestore.AUDIT_ENV
 """Set to 1 for the reuse audit (developers): a build that carries on from stored work
 also runs the stages it skipped, from nothing, through a store of its own into a
 folder beside its output, and fails when the state at the cut or any output file
@@ -301,6 +302,16 @@ def _run(
                 dict(restored.extra),
             )
     head_layers: dict[str, Any] | None = {} if stages is None else None
+    # The terrain tiles are kept by the digest of their own inputs in the stored work.
+    tile_where = (
+        gtilestore.Where(
+            stages.dir / gtilestore.STORE_DIR,
+            keys[gstages.WORLD]["code"],
+            keys[gstages.WORLD]["libraries"],
+        )
+        if stages is not None
+        else None
+    )
     opened_all: set[str] = set()
     saving = stages is not None
     for i in range(start, len(cuts)):
@@ -316,6 +327,7 @@ def _run(
                 progress=progress,
                 source=source,
                 **{k: v for k, v in state.items() if k in _SEGMENT_TAKES[cut]},
+                **({"tile_store": tile_where} if cut == gstages.WORLD else {}),
             )
         opened_all |= opened
         if head_layers is not None:
@@ -1732,6 +1744,7 @@ def _placements(  # type: ignore[no-untyped-def]
     water=None,
     water_bodies=None,
     water_carve=None,
+    tile_store: gtilestore.Where | None = None,
 ) -> dict[str, Any]:
     """Every stage from the props to the traffic paths, on the state of ``_streets``:
     props, zones, kit, ground, forest, the terrain tiles and models and their placement
@@ -2264,7 +2277,8 @@ def _placements(  # type: ignore[no-untyped-def]
         stand=stand_stats,
         flat=flat_stats,
     )
-    tilework.run_tiles(
+    tile_keep = gtilestore.TileStore.open(tile_store, tile_ctx) if tile_store is not None else None
+    tile_run = tilework.run_tiles(
         tile_ctx,
         tile_inputs,
         tile_count,
@@ -2274,7 +2288,20 @@ def _placements(  # type: ignore[no-untyped-def]
         workers=tilework.worker_count(tile_count),
         check_every=TILE_CHECK_EVERY,
         scratch=out.parent,
+        store=tile_keep,
     )
+    if tile_keep is not None:
+        kept = tile_keep.finish(tile_run.keys)
+        log.note(
+            f"tile store: {tile_run.reused} of {tile_count} tiles taken from the store, "
+            f"{tile_run.made} made"
+            + (
+                f", {tile_run.audited} made again to compare (reuse audit)"
+                if tile_run.audited
+                else ""
+            )
+            + f"; {kept['bytes'] / 1e6:.0f} MB kept, {kept['removed']} old entries removed"
+        )
     zero_area_faces = tile_totals.zero_area_faces
     tile_stands = tile_crowns = None  # the slices are not kept with the world
     progress.stage("ring")
@@ -3917,7 +3944,7 @@ def _takes(function: Any) -> frozenset[str]:
 
 _NOT_STATE = frozenset(
     {"opts", "inputs", "out", "log", "progress", "source", "script_settings", "start_money"}
-    | {"head_layers"}
+    | {"head_layers", "tile_store"}
 )
 _SEGMENTS = {gstages.TERRAIN: _terrain, gstages.STREETS: _streets, gstages.WORLD: _placements}
 """The stages before each cut, from the cut before it."""

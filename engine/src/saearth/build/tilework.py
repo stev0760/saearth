@@ -22,7 +22,7 @@ import dataclasses
 import functools
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,7 @@ from rwfury import Col
 from saearth import _platform
 from saearth.build import colfit, workpool
 from saearth.build import models as gmodels
+from saearth.build import tilestore as gtilestore
 from saearth.build.glue import (
     atlasglue,
     bizfronts,
@@ -212,11 +213,33 @@ class TileTotals:
 # --- the parent's side: context, inputs ---------------------------------------------
 
 
+SHELL_KEEPS: dict[str, tuple[str, ...]] = {"building_meshes": ("look_names",)}
+"""Layers whose shell keeps, besides the per-tile fields, only the fields a tile reads
+(the others are emptied): a tile reads the building meshes' look names (``textured`` and
+``facades.building_part``); their doors, colours, counts and notes it never reads, and
+they change with any building edit, so in the shell they would change every tile's key
+(``saearth.build.tilestore``)."""
+
+
 def shell(layer: Any, name: str) -> Any:
-    """``layer`` with its per-tile fields emptied (None stays None)."""
+    """``layer`` with its per-tile fields emptied (None stays None); for the layers of
+    ``SHELL_KEEPS`` also every field a tile does not read."""
     if layer is None:
         return None
-    return dataclasses.replace(layer, **{f: {} for f in TILE_FIELDS[name]})
+    emptied: dict[str, Any] = {f: {} for f in TILE_FIELDS[name]}
+    keep = SHELL_KEEPS.get(name)
+    if keep is not None:
+        for f in dataclasses.fields(layer):
+            if f.name in emptied or f.name in keep:
+                continue
+            value = getattr(layer, f.name)
+            if isinstance(value, tuple):
+                emptied[f.name] = ()
+            elif isinstance(value, list):
+                emptied[f.name] = []
+            elif isinstance(value, Mapping):
+                emptied[f.name] = {}
+    return dataclasses.replace(layer, **emptied)
 
 
 def tile_slice(layer: Any, name: str, index: int) -> dict[str, dict[int, Any]] | None:
@@ -278,6 +301,39 @@ def worker_count(count: int) -> int:
     return workpool.worker_count(count)
 
 
+IN_PROCESS_MAX = 8
+"""Tiles to make at most in this process instead of starting the pool: a rebuild that
+takes all but a few tiles from the store does not pay for starting the workers."""
+RESTORE_THREADS = 8
+"""Threads that copy stored tiles into the output folder."""
+
+
+@dataclass
+class TileRun:
+    """How the tiles of a build were come by."""
+
+    made: int = 0
+    reused: int = 0
+    """Taken from the store (``saearth.build.tilestore``)."""
+    audited: int = 0
+    """Taken from the store and made again to compare (the reuse audit)."""
+    keys: list[str] = field(default_factory=list)
+    """Each tile's key in the store, in tile order (empty without a store)."""
+
+
+@dataclass(frozen=True)
+class TileJob:
+    """One tile to make: its inputs, and with a store its key there and what to do."""
+
+    inputs: TileInputs
+    store: gtilestore.TileStore | None = None
+    key: str = ""
+    reuse: bool = False
+    """The store has the tile: copy it from there (with the audit, make it again too)."""
+    scratch: Path | None = None
+    """Where the audit makes a stored tile again."""
+
+
 def run_tiles(
     ctx: TileContext,
     inputs_of: Callable[[int], TileInputs],
@@ -290,38 +346,88 @@ def run_tiles(
     check_every: int,
     scratch: Path,
     make: Callable[[TileContext, TileInputs], TileResult] | None = None,
-) -> None:
+    store: gtilestore.TileStore | None = None,
+) -> TileRun:
     """Make every tile and give the results to ``fold`` in tile order. ``within``
     reports progress (and may raise to stop the build) every ``check_every`` tiles, as
     the serial loop did; while a result is awaited the build's heartbeat runs the stop
     check. The first failing tile in tile order fails the call. With a pool the context
     goes to the workers through a file in ``scratch`` (removed after). ``make`` (a
     module-level function, so workers can import it) stands in for ``build_tile`` in
-    tests."""
+    tests. With a ``store`` a tile whose key is stored is copied from there (and, with
+    the reuse audit, made again and compared); every tile made is stored."""
     make = build_tile if make is None else make
-    if workers <= 1:
-        for index in range(count):
-            if index % check_every == 0:
-                within(index, count, f"tile {index} of {count}")
-            fold(_named(functools.partial(_make_here, make, ctx, inputs_of, index), features_at))
-        return
+    run = TileRun()
+    jobs: list[TileJob] = []
+    for index in range(count):
+        inputs = inputs_of(index)
+        if store is None:
+            jobs.append(TileJob(inputs))
+            continue
+        key = store.key(inputs)
+        run.keys.append(key)
+        jobs.append(TileJob(inputs, store, key, store.has(key), scratch))
+    copied = [j for j in jobs if j.reuse and not j.store.audit]  # type: ignore[union-attr]
+    work = [j for j in jobs if not (j.reuse and not j.store.audit)]  # type: ignore[union-attr]
+    run.reused = sum(1 for j in jobs if j.reuse)
+    run.audited = len(work) - sum(1 for j in work if not j.reuse)
+    run.made = len(jobs) - run.reused
+    restore = ThreadPoolExecutor(RESTORE_THREADS) if copied else None
+    try:
+        restored = {
+            j.inputs.index: restore.submit(_restore, make, ctx, j)  # type: ignore[union-attr]
+            for j in copied
+        }
+        if workers <= 1 or len(work) <= IN_PROCESS_MAX:
+            for job in jobs:
+                index = job.inputs.index
+                if index % check_every == 0:
+                    within(index, count, f"tile {index} of {count}")
+                if index in restored:
+                    fold(_wait(restored[index], index))
+                else:
+                    fold(_named(functools.partial(run_job, make, ctx, job), features_at))
+            return run
+        _pooled(ctx, jobs, restored, make, within, features_at, fold, workers, check_every, scratch)
+        return run
+    finally:
+        if restore is not None:
+            restore.shutdown(wait=True, cancel_futures=True)
+
+
+def _pooled(
+    ctx: TileContext,
+    jobs: list[TileJob],
+    restored: Mapping[int, Future[TileResult]],
+    make: Callable[[TileContext, TileInputs], TileResult],
+    within: Callable[[int, int, str], None],
+    features_at: Callable[[float, float], Iterable[str]],
+    fold: Callable[[TileResult], None],
+    workers: int,
+    check_every: int,
+    scratch: Path,
+) -> None:
+    count = len(jobs)
     # The context goes by file, not by pipe (``workpool.write_context``).
     context_file = scratch / CONTEXT_FILE
     workpool.write_context(ctx, context_file)
     try:
         pool = ProcessPoolExecutor(
-            max_workers=workers,
+            max_workers=min(workers, max(1, count - len(restored))),
             mp_context=_platform.process_context(),
             initializer=_start_worker,
             initargs=(str(context_file),),
         )
         try:
-            futures: list[Future[TileResult]] = [
-                pool.submit(_tile_in_worker, make, inputs_of(index)) for index in range(count)
-            ]
-            for index, future in enumerate(futures):
+            futures: dict[int, Future[TileResult]] = {
+                job.inputs.index: pool.submit(_tile_in_worker, make, job)
+                for job in jobs
+                if job.inputs.index not in restored
+            }
+            for index in range(count):
                 if index % check_every == 0:
                     within(index, count, f"tile {index} of {count}")
+                future = restored.get(index) or futures[index]
                 fold(_named(functools.partial(_wait, future, index), features_at))
         finally:
             # A failed or stopped build lets the running tiles finish (well under a
@@ -331,13 +437,38 @@ def run_tiles(
         context_file.unlink(missing_ok=True)
 
 
-def _make_here(
-    make: Callable[[TileContext, TileInputs], TileResult],
-    ctx: TileContext,
-    inputs_of: Callable[[int], TileInputs],
-    index: int,
+def run_job(
+    make: Callable[[TileContext, TileInputs], TileResult], ctx: TileContext, job: TileJob
 ) -> TileResult:
-    return make(ctx, inputs_of(index))
+    """Make one tile (without a store, or not stored yet: and store it), or with the
+    reuse audit make a stored one again, compare, and copy the stored one."""
+    if job.store is None:
+        return make(ctx, job.inputs)
+    if job.reuse:
+        assert job.scratch is not None
+        files, result = gtilestore.audit_tile(
+            make, ctx, job.inputs, job.store, job.key, job.scratch
+        )
+        gtilestore.write_files(ctx.models, files)
+        return result  # type: ignore[no-any-return]
+    result = make(ctx, job.inputs)
+    files = gtilestore.read_files(ctx.models, gtilestore.tile_files(result))
+    job.store.save(job.key, files, result)
+    return result
+
+
+def _restore(
+    make: Callable[[TileContext, TileInputs], TileResult], ctx: TileContext, job: TileJob
+) -> TileResult:
+    """A stored tile copied into the output folder; one that cannot be read is made
+    again (and stored)."""
+    assert job.store is not None
+    stored = job.store.load(job.key)
+    if stored is None:
+        return run_job(make, ctx, dataclasses.replace(job, reuse=False))
+    files, result = stored
+    gtilestore.write_files(ctx.models, files)
+    return result  # type: ignore[no-any-return]
 
 
 def _wait(future: Future[TileResult], index: int) -> TileResult:
@@ -367,9 +498,9 @@ _start_worker = workpool.start_worker
 
 
 def _tile_in_worker(
-    make: Callable[[TileContext, TileInputs], TileResult], inputs: TileInputs
+    make: Callable[[TileContext, TileInputs], TileResult], job: TileJob
 ) -> TileResult:
-    return make(workpool.context(), inputs)
+    return run_job(make, workpool.context(), job)
 
 
 def build_tile(ctx: TileContext, inputs: TileInputs) -> TileResult:

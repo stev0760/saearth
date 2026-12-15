@@ -32,8 +32,12 @@ def _mean(tex, look, fallback):  # type: ignore[no-untyped-def]
     return fallback
 
 
-def picture(tex, road_graph, building_set, building_colours, paved_rings, rail_lines):  # type: ignore[no-untyped-def]
-    """The core's stand-in picture (north up, RGBA) in game colours."""
+def picture(
+    tex, road_graph, building_set, building_colours, paved_rings, rail_lines, far_water=None
+):  # type: ignore[no-untyped-def]
+    """The core's stand-in picture (north up, RGBA) in game colours. ``far_water``:
+    ``channelbank.far_cells`` (narrow streams painted as water or bed, docs/spikes/110),
+    or None."""
     # The ground colour at each height node: the mean of the cells around it, shaded,
     # as the stand-in's vertex colours have it (texturing.lod_colours) but at every node.
     cells = np.asarray(tex.cell_rgb, dtype=np.float64)
@@ -41,6 +45,8 @@ def picture(tex, road_graph, building_set, building_colours, paved_rings, rail_l
     node = (pad[:-1, :-1] + pad[1:, :-1] + pad[:-1, 1:] + pad[1:, 1:]) / 4.0
     node = node * np.asarray(tex.shade, dtype=np.float64)[..., None]
     img = lodlook.ground_picture(node, tex.spacing)
+    if far_water is not None:
+        img = _paint_streams(img, far_water)
     road = _mean(tex, "tarmac_minor", ROAD_FALLBACK)
     roads = []
     if road_graph is not None:
@@ -64,6 +70,26 @@ def picture(tex, road_graph, building_set, building_colours, paved_rings, rail_l
         rails=[(pts, half, ballast) for pts, half in rail_lines],
     )
     return lodlook.draw_overlay(img, overlay)
+
+
+def _paint_streams(img, far_water):  # type: ignore[no-untyped-def]
+    """Narrow streams over the ground colour, before roads and buildings: each pixel
+    whose middle lies in a channel's water or a dry bed (``channelbank.far_cells``)."""
+    from saearth.generate import channelbank
+    from saearth.model import coords
+
+    lo, m, cells = far_water
+    size = img.shape[0]
+    step = 2 * coords.CORE_HALF_M / size
+    xs = -coords.CORE_HALF_M + step * (np.arange(size) + 0.5)
+    ys = coords.CORE_HALF_M - step * (np.arange(size) + 0.5)
+    c = np.clip(np.floor((xs - lo) / m).astype(np.int64), 0, cells.shape[1] - 1)
+    r = np.clip(np.floor((ys - lo) / m).astype(np.int64), 0, cells.shape[0] - 1)
+    kind = cells[r[:, None], c[None, :]]
+    out = img.copy()
+    out[kind == 1, :3] = channelbank.FAR_WATER_RGB
+    out[kind == 2, :3] = channelbank.FAR_BED_RGB
+    return out
 
 
 def texture_name(index: int) -> str:

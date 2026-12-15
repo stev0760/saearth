@@ -1827,6 +1827,27 @@ def _placements(  # type: ignore[no-untyped-def]
             ),
             region=gprops.REGIONS.get(biome.name, gprops.TEMPERATE),
         )
+        # No prop stands on ground a stream's bed or banks reshape (docs/spikes/110): the
+        # cells the channels' and creeks' finer ground changes, as trees and kit keep
+        # off them, nor within ``PROP_CLEAR_M`` of a stream's outline.
+        if prop_plan is not None and water is not None and water.bed_cells is not None:
+            cells = water.bed_cells
+            px = np.array([p.x for p in prop_plan.placements], dtype=np.float64)
+            py = np.array([p.y for p in prop_plan.placements], dtype=np.float64)
+            near = np.zeros(px.shape, dtype=bool)
+            if water.channel_cut is not None and px.size:
+                near = water.channel_cut.distance(px, py) < gchannel.PROP_CLEAR_M
+            kept = tuple(
+                p
+                for i, p in enumerate(prop_plan.placements)
+                if not near[i]
+                and not cells[
+                    min(max(int((p.y + coords.CORE_HALF_M) // SPACING), 0), cells.shape[0] - 1),
+                    min(max(int((p.x + coords.CORE_HALF_M) // SPACING), 0), cells.shape[1] - 1),
+                ]
+            )
+            prop_note += f"; {len(prop_plan.placements) - len(kept)} off stream beds and banks"
+            prop_plan = dataclasses.replace(prop_plan, placements=kept)
         # Single props removed by hand (layer props, docs/spikes/60).
         gone_props = deleted_features(map_edits, "props")
         if prop_plan is not None and gone_props:
@@ -2091,7 +2112,7 @@ def _placements(  # type: ignore[no-untyped-def]
             extra_ground=(
                 tuple(
                     biome.ground_look_table(fields=farm_layout is not None)[s]
-                    for s in (gchannel.BED_SURFACE, gchannel.BANK_SURFACE)
+                    for s in (gchannel.BED_SURFACE, gchannel.WET_SURFACE)
                 )
                 if water is not None
                 and water.channel_cut is not None
@@ -2203,6 +2224,13 @@ def _placements(  # type: ignore[no-untyped-def]
             if prop_features is not None
             else [],
             rail_lines,
+            far_water=gchannel.far_cells(
+                water_carve.levels,
+                [n for n in water.channels if n not in set(water.channels_as_creeks)],
+                [*water.creeks, *water.channels_as_creeks],
+            )
+            if water is not None and water_carve is not None
+            else None,
         )
     progress.stage("tiles")
     maps = out / MAP_DIR
@@ -2627,6 +2655,13 @@ def _placements(  # type: ignore[no-untyped-def]
             heights,
             prop_features_ok=prop_features is not None,
             rails=railway.radar_lines(rail_build) if rail_build is not None else (),
+            streams=gchannel.far_cells(
+                water_carve.levels,
+                [n for n in water.channels if n not in set(water.channels_as_creeks)],
+                [*water.creeks, *water.channels_as_creeks],
+            )
+            if water is not None and water_carve is not None
+            else None,
             building_colours=building_meshes.colours
             if building_meshes is not None and building_meshes.textured
             else None,

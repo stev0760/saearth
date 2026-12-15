@@ -264,6 +264,7 @@ def write_radar(
     prop_features_ok,
     rails=(),
     building_colours=None,
+    streams=None,
 ) -> str:
     """radar00..radar143 TXDs drawn from our layers (saearth.generate.radar), loose in
     the map folder so they take the place of the stock tiles; plus a preview PNG."""
@@ -306,6 +307,7 @@ def write_radar(
         ],
         roads=radar.road_lines(road_graph.edges) if road_graph is not None else [],
         rails=rails,
+        streams=streams,
     )
     picture = radar.render_map(layers)
     write_png(picture, out / "radar-preview.png")

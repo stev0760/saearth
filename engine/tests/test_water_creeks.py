@@ -1,5 +1,5 @@
-"""Narrow streams (docs/spikes/110): creeks drawn as ground under ``CREEK_WIDTH_M``, a
-flat-bottomed channel of whole terrain cells for the rest."""
+"""Narrow streams (docs/spikes/110): creeks drawn as dry ground beds under
+``CREEK_WIDTH_M``, channels with a smooth shore for the rest (``channelbank``)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,6 @@ from saearth.generate import channelbank
 from saearth.generate._roadgrade import GradeResult, GridSpec, sample_triangles
 from saearth.generate.roads import grade_terrain
 from saearth.generate.water import (
-    CREEK_DEPTH_M,
-    CREEK_MAX_DEPTH_M,
     CREEK_WIDTH_M,
     ROAD_DRY_M,
     BuiltWater,
@@ -97,57 +95,66 @@ def centreline(points: list[tuple[float, float]], step: float = 10.0) -> list[tu
 # --- D: creeks as ground -------------------------------------------------------------
 
 
-def test_a_creek_on_a_slope_is_ground_with_a_continuous_shallow_bed() -> None:
+def surface_at(carve: WaterCarve, x: F64, y: F64) -> tuple[F64, F64, F64, B, F64]:
+    """(drawn ground, level, signed distance, dry bed, terrain) at points."""
+    cut = carve.channel_cut
+    assert cut is not None
+    g = sample_triangles(
+        np.asarray(carve.grade.heights, dtype=np.float64),
+        GridSpec(SPACING, ORIGIN[0], ORIGIN[1], AXIS.size, AXIS.size),
+        x,
+        y,
+    )
+    v, lv, sd, dry = cut.surface(x, y, g)
+    return v, lv, sd, dry, g
+
+
+def test_a_creek_on_a_slope_is_a_dry_groove_following_its_outline() -> None:
     h = slope()
     graded, carve = scene(stream_raw(DIAGONAL, [8.0]), h)
-    assert carve.levels.regions
     assert carve.creek_regions == frozenset(range(len(carve.levels.regions)))
-    assert not carve.channel_regions
-    # Never water: no node is a water node, nothing is drawn.
+    # Never water, and the grid itself is not cut.
     assert (carve.node_region == -1).all()
     assert not carve.bed.any()
+    assert np.array_equal(np.asarray(graded.heights), np.asarray(carve.grade.heights))
     cover = cover_water(carve)
-    assert not cover.rects
-    assert not cover.dropped_regions
-    assert len(cover.creeks) == len(carve.levels.regions)
-    # The creek look runs along the whole line, cell by cell (no gaps, no notches).
-    cells = cover.creek_cells
-    assert cells is not None
-    cols = cells.shape[1]
-    for x, y in centreline(DIAGONAL)[2:-2]:
-        assert cells.ravel()[cell_of(x, y, cols)], (x, y)
-    # A shallow groove: lowered nodes are the corners of creek cells, each lowered by
-    # CREEK_DEPTH_M to CREEK_MAX_DEPTH_M; nothing else moves.
-    before = np.asarray(graded.heights, dtype=np.float64)
-    after = np.asarray(carve.grade.heights, dtype=np.float64)
-    drop = before - after
-    corners = np.zeros(before.shape, dtype=bool)
-    for dr in (0, 1):
-        for dc in (0, 1):
-            corners[dr : dr + cells.shape[0], dc : dc + cells.shape[1]] |= cells
-    assert (drop[~corners] == 0).all()
-    assert drop[corners].min() >= CREEK_DEPTH_M - 1e-4
-    assert drop[corners].max() <= CREEK_MAX_DEPTH_M + 1e-4
+    assert not cover.rects and not cover.dropped_regions
+    # Along the line the drawn ground is a groove DRY_DEPTH_M deep; beside the outline
+    # it is the terrain.
+    pts = np.array(centreline(DIAGONAL)[2:-2])
+    v, lv, _, dry, g = surface_at(carve, pts[:, 0], pts[:, 1])
+    assert np.isnan(lv).all()
+    assert dry.all()
+    assert np.allclose(g - v, channelbank.DRY_DEPTH_M, atol=1e-6)
+    nx, ny = -0.6, 0.8  # the line's normal
+    for off in (7.0, -7.0):
+        q = pts + np.array([nx, ny]) * off
+        v, _, _, dry, g = surface_at(carve, q[:, 0], q[:, 1])
+        assert np.allclose(v, g) and not dry.any()
+    # Its ground is drawn finer; trees and kit keep off it.
+    assert cover.bed_cells is not None and cover.bed_cells.any()
 
 
-def test_a_creek_bed_never_rises_downstream() -> None:
-    # A bump across the creek (a culvert bank the elevation records): the bed through it
-    # stays at the lowest ground upstream, as far as CREEK_MAX_DEPTH_M allows.
+def test_ragged_outlines_are_cleaned_by_shape() -> None:
+    # A stream drawn as two overlapping polygons and a 6 m2 island: the edges inside
+    # the water and the island are no shore.
+    b = RawBuilder()
+    b.way(1, b.ring(strip([(-390.0, 5.0), (10.0, 5.0)], [16.0])), natural="water", water="river")
+    b.way(2, b.ring(strip([(-10.0, 5.0), (390.0, 5.0)], [16.0])), natural="water", water="river")
+    b.way(3, b.ring([(100.0, 4.0), (103.0, 4.0), (103.0, 6.0), (100.0, 6.0)]), natural="water")
+    build = build_water_bodies(b.build(), FRAME, EXTENT, min_area_m2=100.0)
     h = slope()
-    gx, gy = np.meshgrid(AXIS, AXIS)
-    bump = (np.abs(gx - 50.0) < 20.0) & (np.abs(gy - 40.0) < 40.0)
-    h = np.where(bump, h + 1.0, h).astype(np.float32)
-    graded, carve = scene(stream_raw(DIAGONAL, [8.0]), h)
-    after = np.asarray(carve.grade.heights, dtype=np.float64)
-    before = np.asarray(graded.heights, dtype=np.float64)
-    lowered = before - after > 1e-6
-    rr, cc = np.nonzero(lowered & bump)
-    assert rr.size
-    # In the bump the bed is deeper than the plain groove.
-    assert (before[rr, cc] - after[rr, cc]).max() > CREEK_DEPTH_M + 0.4
+    levels = estimate_levels(build, h, SPACING, ORIGIN)
+    graded = grade_terrain(h, SPACING, ORIGIN, NO_ROADS, road_clearance_m=0.05)
+    carve = carve_water(graded, NO_ROADS, levels, creek_width_m=0.0)
+    stats = carve.outline_stats
+    assert stats is not None and stats.edges_not_shore >= 2
+    # The overlap at x = 0 is no shore: the water runs on across it.
+    v, lv, _, _, _ = surface_at(carve, np.array([0.0]), np.array([5.0]))
+    assert v[0] < lv[0] - 0.5
 
 
-def test_a_creek_under_a_bridge_is_carved_but_not_under_a_culvert_road() -> None:
+def test_a_creek_is_grooved_under_a_bridge_but_not_under_a_culvert_road() -> None:
     h = np.full((AXIS.size, AXIS.size), 100.0, dtype=np.float32)
     raw = stream_raw([(-390.0, 5.0), (390.0, 5.0)], [8.0])
     n = {
@@ -170,11 +177,15 @@ def test_a_creek_under_a_bridge_is_carved_but_not_under_a_culvert_road() -> None
     graded, carve = scene(raw, h, graph)
     before = np.asarray(graded.heights, dtype=np.float64)
     after = np.asarray(carve.grade.heights, dtype=np.float64)
-    r = int(np.argmin(np.abs(AXIS - 0.0)))
-    under_bridge = int(np.argmin(np.abs(AXIS - 150.0)))
-    under_road = int(np.argmin(np.abs(AXIS + 200.0)))
-    assert after[r, under_bridge] < before[r, under_bridge] - CREEK_DEPTH_M + 1e-4
-    assert after[r, under_road] == before[r, under_road]
+    int(np.argmin(np.abs(AXIS - 0.0)))
+    int(np.argmin(np.abs(AXIS - 150.0)))
+    int(np.argmin(np.abs(AXIS + 200.0)))
+    # The grid is not cut; the drawn groove runs under the bridge, not under the road.
+    assert np.array_equal(before, after)
+    ys = np.array([5.0, 5.0])
+    v, _, _, dry, g = surface_at(carve, np.array([150.0, -200.0]), ys)
+    assert dry[0] and v[0] < g[0] - channelbank.DRY_DEPTH_M + 1e-6
+    assert not dry[1] and v[1] == pytest.approx(g[1])
     # A road over a creek is not a road in water; over a channel it is.
     assert carve.roads_in_water == ()
     _, channel = scene(raw, h, graph, width_m=0.0)
@@ -391,19 +402,30 @@ def test_a_broad_river_is_untouched_by_the_handover(width_m: float) -> None:
     assert np.array_equal(np.asarray(ref.grade.heights), np.asarray(other.grade.heights))
     assert np.array_equal(ref.node_region, other.node_region)
     assert cover_water(ref).rects == cover_water(other).rects
+    # Its bed keeps its river-bed and bank cells.
+    cover = cover_water(other)
+    assert cover.narrow_bed is not None and not cover.narrow_bed.any()
+    assert np.array_equal(cover.class_bed, cover.bed)
 
 
-def test_a_channel_left_out_for_the_budget_becomes_a_creek_bed() -> None:
-    graded, carve = scene(stream_raw(DIAGONAL, [8.0]), slope(), width_m=0.0)
+def test_a_channel_left_out_for_the_budget_becomes_a_dry_bed() -> None:
+    _graded, carve = scene(stream_raw(DIAGONAL, [8.0]), slope(), width_m=0.0)
     cover = cover_water(carve, max_quads=0)
     assert not cover.rects
     assert sorted(cover.channels_as_creeks) == sorted(cover.channels)
-    assert cover.creek_cells is not None and cover.creek_cells.any()
-    before = np.asarray(graded.heights, dtype=np.float64)
-    after = np.asarray(cover.grade.heights, dtype=np.float64)
-    drop = before - after
-    assert drop.max() <= CREEK_MAX_DEPTH_M + 1e-4  # no channel trench is left
-    assert drop.max() >= CREEK_DEPTH_M - 1e-4
+    cut = cover.channel_cut
+    assert cut is not None and cut.dry is not None and cut.dry.any()
+    assert not (cut.owner >= 0).any()  # no channel's ground is cut for water
+    pts = np.array(centreline(DIAGONAL)[2:-2])
+    g = sample_triangles(
+        np.asarray(cover.grade.heights, dtype=np.float64),
+        GridSpec(SPACING, ORIGIN[0], ORIGIN[1], AXIS.size, AXIS.size),
+        pts[:, 0],
+        pts[:, 1],
+    )
+    v, lv, _, dry = cut.surface(pts[:, 0], pts[:, 1], g)
+    assert dry.all() and np.isnan(lv).all()
+    assert np.allclose(g - v, channelbank.DRY_DEPTH_M, atol=1e-6)
 
 
 def test_creeks_and_channels_are_deterministic() -> None:
@@ -416,7 +438,198 @@ def test_creeks_and_channels_are_deterministic() -> None:
         (c1, v1), (c2, v2) = runs
         assert np.array_equal(np.asarray(v1.grade.heights), np.asarray(v2.grade.heights))
         assert v1.rects == v2.rects
-        assert v1.creek_cells is not None and v2.creek_cells is not None
-        assert np.array_equal(v1.creek_cells, v2.creek_cells)
+        assert v1.bed_cells is not None and v2.bed_cells is not None
+        assert np.array_equal(v1.bed_cells, v2.bed_cells)
         assert c1.creek_regions == c2.creek_regions
         assert c1.channel_regions == c2.channel_regions
+
+
+def test_banks_take_the_ground_beside_them_and_only_the_waterline_is_wet() -> None:
+    _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
+    cover = cover_water(carve)
+    h = np.asarray(cover.grade.heights, dtype=np.float64)
+    planes = tuple((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in cover.rects)
+    ground = channelbank.channel_ground(h, SPACING, ORIGIN, cover.channel_cut, 0.0, planes=planes)
+    kinds = np.concatenate([t.kinds for t in ground.tiles.values()])
+    pos = [t.positions[t.triangles] for t in ground.tiles.values()]
+    tri = np.concatenate(pos)
+    cells = np.concatenate([t.cells for t in ground.tiles.values()])
+    finer = ground.changed.ravel()[cells]  # the cells beside them keep their plain ground
+    cen = tri.mean(axis=1)
+    cut = cover.channel_cut
+    assert cut is not None
+    _, lv, _, _ = cut.surface(cen[:, 0], cen[:, 1], cen[:, 2])
+    # Away from the weirs, where a face's corners belong to reaches at two levels.
+    keep = finer & np.isfinite(lv) & ~on_sill(carve, cen[:, 0], cen[:, 1], reach=8.0)
+    # and away from a reach left out for the limits (a dry bed beside the water).
+    keep &= cut.dry_owners(cen[:, 0], cen[:, 1]) < 0
+    tri, kinds, lv = tri[keep], kinds[keep], lv[keep]
+    top = tri[:, :, 2].max(axis=1)
+    low = tri[:, :, 2].min(axis=1)
+    # Faces well over the water (the bank and beyond) are the ground's own look.
+    assert (kinds[low > lv + 2 * channelbank.WET_M] == channelbank.FACE_GROUND).all()
+    assert (kinds == channelbank.FACE_BED).any() and (kinds == channelbank.FACE_WET).any()
+    # Bed faces lie wholly under the water. The wet strip is cut along its own line:
+    # its faces lie under ``WET_M`` over the water, the ground faces beside it over it
+    # (no face of the finer squares' steps crosses it).
+    bed = kinds == channelbank.FACE_BED
+    assert (top[bed] < lv[bed] + 1e-6).all()
+    wet = kinds == channelbank.FACE_WET
+    assert (top[wet] <= lv[wet] + channelbank.WET_M + 1e-6).all()
+    # No corner of a ground face lies under the wet line of its water (faces whose
+    # corners all belong to one reach).
+    gt = tri[kinds == channelbank.FACE_GROUND]
+    flat = gt.reshape(-1, 3)
+    _, own, sd, _ = cut.surface(flat[:, 0], flat[:, 1], flat[:, 2])
+    own = own.reshape(-1, 3)
+    sd = sd.reshape(-1, 3)
+    one = np.isfinite(own).all(axis=1) & (np.ptp(own, axis=1) < 1e-9)
+    assert one.sum() > 100
+    # Low ground further than WET_REACH_M from the outline is ground, not shore (the
+    # cut is straight across each finer square: allow one square's width).
+    shore = sd[one] < channelbank.WET_REACH_M - 12.5 / channelbank.SUB
+    low = gt[one, :, 2] < own[one] + channelbank.WET_M - 1e-6
+    assert not (shore & low).any()
+
+
+def test_the_far_picture_keeps_the_streams() -> None:
+    _graded, carve = scene(stream_raw(DIAGONAL, [8.0]), slope())
+    names = [f"{r.body_id}#{r.reach}" for r in carve.levels.regions]
+    _lo, _m, cells = channelbank.far_cells(carve.levels, [], names)
+    assert (cells == 2).any() and not (cells == 1).any()
+    _lo, _m, cells = channelbank.far_cells(carve.levels, names[:1], names[1:])
+    assert (cells == 1).any() and (cells == 2).any()
+
+
+def test_the_collision_is_the_finer_ground_on_coarser_squares() -> None:
+    # The collision has a fraction of the drawn ground's triangles, its vertices are
+    # vertices of the drawn ground, and it lies close to it everywhere.
+    _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
+    cover = cover_water(carve)
+    h = np.asarray(cover.grade.heights, dtype=np.float64)
+    planes = tuple((q.x0, q.y0, q.x1, q.y1, q.level_m) for q in cover.rects)
+    assert cover.channel_cut is not None
+    ground = channelbank.channel_ground(h, SPACING, ORIGIN, cover.channel_cut, 0.0, planes=planes)
+    assert sorted(ground.col_tiles) == sorted(ground.tiles)
+    assert 0 < ground.col_triangles * 3 < ground.triangles
+    drawn = np.concatenate([t.positions for t in ground.tiles.values()])
+    col = np.concatenate([t.positions for t in ground.col_tiles.values()])
+    known = {tuple(np.round(p, 6)) for p in drawn}
+    assert all(tuple(np.round(p, 6)) in known for p in col)
+    # The drawn vertices lie close to the collision's surface over them: most on it,
+    # a few on a weir's step (a reach's fall within one finer square) further off.
+    tri = np.concatenate([t.positions[t.triangles] for t in ground.col_tiles.values()])
+    dev = []
+    for p in drawn[:: max(1, len(drawn) // 4000)]:
+        a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
+        d = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+        ok = np.abs(d) > 1e-12
+        w1 = (b[:, 1] - c[:, 1]) * (p[0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (p[1] - c[:, 1])
+        w2 = (c[:, 1] - a[:, 1]) * (p[0] - c[:, 0]) + (a[:, 0] - c[:, 0]) * (p[1] - c[:, 1])
+        w1 = np.where(ok, w1 / np.where(ok, d, 1.0), -1.0)
+        w2 = np.where(ok, w2 / np.where(ok, d, 1.0), -1.0)
+        w3 = 1.0 - w1 - w2
+        hit = (w1 >= -1e-9) & (w2 >= -1e-9) & (w3 >= -1e-9)
+        assert hit.any()
+        k = int(np.flatnonzero(hit)[0])
+        z = w1[k] * a[k, 2] + w2[k] * b[k, 2] + w3[k] * c[k, 2]
+        dev.append(abs(z - p[2]))
+    assert np.median(dev) < 0.01
+    assert np.percentile(dev, 90) < 0.15
+    assert np.percentile(dev, 99) < 0.6
+
+
+def test_the_grid_under_the_finer_ground_leaves_the_collision() -> None:
+    # The grid faces under the finer ground (lowered under it) are no collision; the
+    # faces after the grid's (roads, buildings) stay, in order.
+    from types import SimpleNamespace
+
+    from saearth.build import models as gmodels
+    from saearth.build.glue import groundcover
+
+    steps = 4
+    n = 2 * steps * steps + 3
+    col = gmodels.Collision(
+        np.zeros((3, 3)), np.zeros((n, 3), dtype=np.int64), np.arange(n, dtype=np.int64)
+    )
+    covered = np.zeros((8, 8), dtype=bool)
+    covered[5, 6] = True  # in the tile at row 4, col 4: its cell (1, 2)
+    covered[0, 0] = True  # another tile
+    out = groundcover.without_covered(col, SimpleNamespace(covered=covered), 4, 4, steps)
+    gone = {(1 * steps + 2) * 2, (1 * steps + 2) * 2 + 1}
+    assert out.materials.tolist() == [i for i in range(n) if i not in gone]
+
+
+def test_the_finer_collision_grows_nothing_on_its_small_faces() -> None:
+    # A finer face on its cell's grass is under the plant manager's useful size: it
+    # takes the grass's no-scatter twin, as road slivers do; a large face keeps it.
+    from types import SimpleNamespace
+
+    from saearth.build.glue import groundcover
+    from saearth.generate import plantbudget
+
+    steps = 2
+    grass = 10  # GRASS_MEDIUM_LUSH
+    mats = [grass] * (2 * steps * steps)
+    pos = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0], [10, 0, 0], [0, 10, 0]], dtype=np.float64)
+    part = SimpleNamespace(
+        kinds=np.zeros(2, dtype=np.int8),
+        cells=np.zeros(2, dtype=np.int64),
+        positions=pos,
+        triangles=np.array([[0, 1, 2], [0, 3, 4]], dtype=np.int64),
+    )
+    channel = SimpleNamespace(covered=np.zeros((steps, steps), dtype=bool))
+    out = groundcover.channel_materials(mats, channel, part, 0, 0, steps)  # type: ignore[no-untyped-call]
+    assert out[-2:] == [plantbudget.MEADOW, grass]
+
+
+def test_a_channels_cells_keep_their_ground_class() -> None:
+    # A channel's bed nodes are no river bed for the ground classes (no river-bed or
+    # bank class on whole cells beside its smooth shore).
+    _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
+    cover = cover_water(carve)
+    assert cover.narrow_bed is not None and cover.narrow_bed.any()
+    assert np.array_equal(cover.narrow_bed, cover.bed)
+    assert not cover.class_bed.any()
+
+
+def test_a_flat_changed_cell_collides_as_two_triangles() -> None:
+    n = channelbank.SUB + 1
+    t = np.arange(n) / channelbank.SUB
+    w, u = np.meshgrid(t, t, indexing="ij")
+    plane = 100.0 + 3.0 * u - 2.0 * w  # one plane: on both triangles
+    assert channelbank._flat_cell(plane.ravel())
+    groove = plane.copy()
+    groove[2:5, 2:5] -= 0.5  # a groove across the middle
+    assert not channelbank._flat_cell(groove.ravel())
+
+
+def test_the_distance_to_a_streams_outline() -> None:
+    # Negative inside a channel, small just outside it, unknown (inf) far away: what
+    # keeps props off a stream's banks.
+    _graded, carve = scene(stream_raw(DIAGONAL, [18.0]), slope(), width_m=0.0)
+    cut = carve.channel_cut
+    assert cut is not None
+    # The stream runs from (-380, -300) to (380, 300); its normal is (-0.62, 0.79).
+    nx, ny = -0.6195, 0.7849
+    off = np.array([0.0, 12.0, 200.0])
+    d = cut.distance(nx * off, ny * off)
+    assert d[0] < -5.0
+    assert 0.0 < d[1] < 5.0
+    assert np.isinf(d[2])
+
+
+def test_an_outline_cleaned_away_entirely_is_far_from_everything() -> None:
+    # A body whose every edge the shape rules dropped has no shore: no point is near
+    # it (seen at Cork: a dry bed whose outline had no edge left).
+    import dataclasses
+
+    _graded, carve = scene(stream_raw(DIAGONAL, [8.0]), slope())
+    cut = carve.channel_cut
+    assert cut is not None
+    empty = channelbank.Outline(np.zeros((0, 4)), np.zeros(0, dtype=np.int8), 0.0)
+    cut = dataclasses.replace(cut, outlines=tuple(empty for _ in cut.outlines))
+    x = np.array([0.0, 5.0])
+    assert np.isinf(cut.signed_distance(0, x, x)).all()
+    v, _, _, _ = cut.surface(x, x, np.full(2, 100.0))
+    assert np.array_equal(v, np.full(2, 100.0))

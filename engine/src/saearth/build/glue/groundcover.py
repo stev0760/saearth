@@ -21,7 +21,9 @@ Throwaway spike code like the rest of ``tools/spikes``.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -79,7 +81,7 @@ def surface_grid(
         forest=forest,
         graph=road_graph,
         building_rings=rings,
-        bed=None if water is None else water.bed,
+        bed=None if water is None else water.class_bed,
         creek=None if water is None else water.creek_cells,
         paved_rings=paved_rings,
         yards=yards,
@@ -132,7 +134,8 @@ def channel_materials(mats, channel, part, row0, col0, steps):
     """The tile's collision materials with the channels' finer ground
     (``channelbank``): the grid faces it covers take a surface that grows nothing (they
     lie hidden under it), and its own faces, which follow the road faces, are bed
-    (``RIVER_BED``), bank (``BANK``) or the ground of their cell."""
+    (``RIVER_BED``), the wet strip and dry beds (``CREEK_BED``) or the ground of their
+    cell, the banks too (as its no-scatter twin where a face is a sliver)."""
     mats = list(mats)
     grid_faces = 2 * steps * steps
     own = list(mats[:grid_faces])
@@ -145,17 +148,35 @@ def channel_materials(mats, channel, part, row0, col0, steps):
         return mats
     cols = channel.covered.shape[1]
     bed = gsurfaces.sa_id(gsurfaces.Surface.RIVER_BED)
-    bank = gsurfaces.sa_id(gsurfaces.Surface.BANK)
+    stones = gsurfaces.sa_id(gsurfaces.Surface.CREEK_BED)
     extra = []
     for kind, cell in zip(part.kinds.tolist(), part.cells.tolist(), strict=True):
         if kind == 2:
-            extra.append(bed)
-        elif kind == 1:
-            extra.append(bank)
+            extra.append(bed)  # under the water
+        elif kind in (3, 4):
+            extra.append(stones)  # the wet strip and dry beds: stones, not water
         else:
             r, c = divmod(int(cell), cols)
             extra.append(own[((r - row0) * steps + (c - col0)) * 2])
-    return mats + extra
+    # Its faces are small: on a scatter surface each would take one of the game's plant
+    # slots and grow nothing (``plantbudget``'s sliver rule), and they cost the frame
+    # rate (docs/spikes/110).
+    return mats + gplantbudget.sliver_ids(extra, part.positions, part.triangles)
+
+
+def without_covered(col: Any, channel: Any, row0: int, col0: int, steps: int) -> Any:
+    """The tile's collision without the grid faces the channels' finer ground covers
+    (``channelbank``): they lie lowered under its own collision, which closes over
+    them, and only add to the game's collision tests (docs/spikes/110)."""
+    covered = channel.covered[row0 : row0 + steps, col0 : col0 + steps]
+    if not covered.any():
+        return col
+    keep = np.ones(col.face_count, dtype=bool)
+    i, j = np.nonzero(covered)
+    k = (i * steps + j) * 2
+    keep[k] = False
+    keep[k + 1] = False
+    return dataclasses.replace(col, triangles=col.triangles[keep], materials=col.materials[keep])
 
 
 def pad_building(mats, col_mesh):

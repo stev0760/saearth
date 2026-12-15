@@ -121,7 +121,7 @@ def prepare(
 
         forest = gprops.forest_weight(prop_features, origin, spacing, heights.shape)
     rings = [] if building_set is None else [(b.outer, *b.holes) for b in building_set.buildings]
-    bed = None if water is None else water.bed
+    bed = None if water is None else water.class_bed
     creek = None if water is None else water.creek_cells
     if surface_grid is None:
         layers = gsurfaces.ground_layers(
@@ -273,9 +273,11 @@ def ground_mesh(tex: Texturing, heights, spacing, origin, row0, col0, steps, shi
 
 def channel_mesh(tex: Texturing, part, shift) -> TriMesh:
     """The channels' finer ground of one tile (``channelbank.ChannelTile``): each face
-    drawn as the ground under it (``groundlook.draped_look``), the bed faces as
-    ``river_bed`` and the bank faces as ``bank``, in their own colour and the hill
-    shading."""
+    drawn as the ground under it (``groundlook.draped_look``), banks too, so a lawn or
+    a wood floor runs down to the water; the faces under the water and dry beds as
+    ``river_bed`` (plain stones: a dry bed reads as a stony line, not a dark one) and the
+    wet strip along the waterline as ``creek_bed`` (the stones tinted dark), in their own
+    colour and the hill shading."""
     tris = part.positions[part.triangles]
     look = gl.draped_look(
         tris, tex.spacing, tex.origin, tex.cell_looks, tex.node_rgb, tex.shade, tex.looks
@@ -284,9 +286,12 @@ def channel_mesh(tex: Texturing, part, shift) -> TriMesh:
     colors = look.colors.copy()
     uvs = look.uvs.copy()
     table = tex.ground_look or gl.GROUND_LOOK
-    for kind, surface in ((2, gsurfaces.Surface.RIVER_BED), (1, gsurfaces.Surface.BANK)):
+    for kinds, surface in (
+        ((2, 4), gsurfaces.Surface.RIVER_BED),
+        ((3,), gsurfaces.Surface.CREEK_BED),
+    ):
         name = table.get(surface, gl.GROUND_LOOK[surface])
-        sel = np.flatnonzero(part.kinds == kind)
+        sel = np.flatnonzero(np.isin(part.kinds, kinds))
         if sel.size == 0 or name not in tex.looks.names:
             continue
         li = tex.looks.index(name)

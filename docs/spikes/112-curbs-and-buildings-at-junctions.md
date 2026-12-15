@@ -1,0 +1,384 @@
+# Spike 112: sidewalk curbs jutting into junctions, and buildings in the street
+
+Date: 2026-12-15. Engine: `main` at a83d290 (generator 39). Nothing in the engine was
+changed; this note finds and measures. Asked for by the owner after his first play of
+the generator 39 Bellefonte map: "sidewalk curbs sometimes generating partially into
+streets where streets connect ... the sidewalk thing appears everywhere. It's just mostly
+apparent on more dense cities", and "buildings sometimes crossing over into the street,
+and when we have a lot of tight one way alleys and things like that, traffic can
+struggle". On the buildings he added the same day: "The problem is that traffic spawns
+through these buildings or gets stopped up. I have been letting it go since the solution
+proposed so far has been to delete buildings which I don't want to do", "There must be a
+middle ground somewhere", and named the Castanea fire hall on the Lock Haven test map as
+a mild, isolated case.
+
+Below, **measured** means computed offline from a stored build, **seen** means looked at
+in game pictures by the assistant, **inferred** means neither.
+
+## What was run
+
+- **Offline**, read only, from the stored streets cut of four generator 39 builds
+  (`<map>/build/stages/streets`: the road graph, the drawn road surface, the streetscape
+  triangles, the kept buildings): Bellefonte, Lock Haven and Cochem in the dev library,
+  and the largest test map in its private library `local/rust/night-lib-cork`. The
+  scripts are untracked, in `local/junctions/` (`analyze2.py` curbs per junction,
+  `shortedge.py` what makes the short edges, `buildings.py` buildings on roads,
+  `swbuild.py` buildings on sidewalks, `carlog.py` the logged traffic, `common.py` a plan
+  drawing of any spot, `shots.py` the shot lists). No map was built and no library was
+  changed.
+- **In game**, muted and unattended (`tools/spikes/run_unattended.py`), only in the
+  throwaway copy `local/spikes/night/work-copy`. Bellefonte was installed there from the
+  dev library first (the copy held an older build; after the install `installed` shows
+  the library's hash `6317e9c27b...`), later Lock Haven (`f358fcd487...`, the library's). Four runs,
+  every log with `audio muted`, `game state 9`, `shots done` and no FAULT:
+  - 93 pictures of 33 junctions on Bellefonte: 26 the script ranks worst or typical, 3
+    of a second measure that turned out to be wrong (below), 4 the script calls clean.
+    Each from above and from street level along two of its streets.
+  - 96 pictures of traffic: 8 places on Bellefonte watched for about 2.5 minutes each
+    (12 pictures 10 s of game time apart from a raised corner, and after each the
+    plugin's `cars` log of every vehicle within 45 m: place, speed, driver).
+  - 9 pictures of three buildings in a street on Bellefonte.
+  - The fire hall on Lock Haven: 3 pictures and a 9-picture traffic watch.
+- Pictures: `local/shots/junctions-bellefonte/` (the junctions, with `_sheets/`;
+  `traffic/`, `buildings/` and `firehall/` hold the other three runs, `plans/` the
+  drawn plans, `views.txt` what each picture is of).
+
+## 1. The curb fault
+
+### What it is (seen)
+
+At the corner where two streets meet, the raised sidewalk does not stop at the corner.
+A wedge of it, with its curb, carries on into the mouth of the side street or across
+the lane of the main street. On a plain T of two streets it is two pointed corners that
+narrow the side street's mouth by about a metre each. Where the junction is staggered or
+a street comes in at an angle, it is a curbed tongue several metres long lying across
+the lane. The street-name sign often stands on the tip.
+
+It is unmistakable in `c06_low1.png` and `c06_top.png` (a plain T), `c04_low1.png` and
+`c03_top.png` (a tongue across the street), `c16_low1.png` (a cross, both near corners
+over the white edge line) and `c08_low1.png` (the town center). The junctions the
+script calls clean look right (`k01_*`, `k02_*`), with one reservation (below).
+
+### How it is made (read in the code, replayed offline)
+
+1. **A short piece of street beside the junction.** Where a mapped crosswalk or
+   sidewalk line meets the street a few metres from the corner, the road graph has a
+   node there, so the street's first edge is only 3 to 9 m long. On Bellefonte 59 of the
+   65 faulty junctions with a short edge have it for that reason, on Lock Haven 71 of
+   79 (`shortedge.py`). That is why it "appears everywhere" a town has its crosswalks
+   mapped, and more so in dense places.
+2. **The road ribbon of that short edge ends inside the junction.**
+   `_roadmesh._junction` works out how far back from the node each street's ribbon must
+   end so that it does not end inside its neighbour's carriageway, and then caps that at
+   `SETBACK_EDGE_FRACTION` (0.45) of the edge's length. A 6.8 m edge is cut back 3.1 m
+   where 4.8 m was needed. The junction's fill polygon is drawn from the ribbon ends, so
+   its outline gets a spike that runs into the junction and back.
+3. **The outline keeps the spike.** `_roadmesh._boundary_edges` takes every triangle
+   edge that no second triangle shares as the road's outline. Pieces that overlap are
+   not merged, so an edge that lies inside another piece's surface is still "outline".
+4. **The sidewalk is laid along that outline.** `streetscape._sidewalk_chain` checks
+   each outline segment only by probing outward from its midpoint, gives a whole run one
+   width (the median of its segments), and places the strip's corners with mitred
+   offsets (`bridges.offsets`, up to twice the width at a sharp turn). At the spike the
+   strip's corners land on the carriageway.
+
+A second, rarer cause needs no short edge: **where two streets leave at an acute
+angle**, the sidewalk in the wedge between them keeps its full width to the tip, and
+the tip lies on the other street (same function, the single run width). It is most of
+what Cochem shows (`plans/cochem_1046_-1146.png`).
+
+The build reports the cap as a count (`setbacks_capped`, 448 ribbon ends on
+Bellefonte) and nothing else: no finding names a curb on a road. The findings that
+exist at junctions (`junction_step`, `rough_road`) are about heights.
+
+### How often (measured)
+
+A junction is a node where three or more vehicle roads meet. Counted as faulty: raised
+sidewalk, curb or steps lying on the drawn carriageway, 0.3 m or more from its edge,
+over 0.2 m2 or more (0.2 m grid, 16 m around the node).
+
+| | Bellefonte | Lock Haven | Cochem | Largest test map |
+|---|---:|---:|---:|---:|
+| Junctions | 1,030 | 1,269 | 996 | 5,262 |
+| Faulty | 72 (7 %) | 101 (8 %) | 53 (5 %) | 1,113 (21 %) |
+| ... reaching 1 m or more into the road | 24 | 41 | 35 | 462 |
+| ... reaching 2 m or more | 8 | 11 | 11 | 139 |
+| ... lying where a car on its lane passes | 61 | 69 | 34 | 781 |
+| T | 40 of 753 (5 %) | 38 of 807 (5 %) | 28 of 693 (4 %) | 798 of 4,103 (19 %) |
+| Cross | 21 of 136 (15 %) | 42 of 290 (14 %) | 3 of 55 (5 %) | 89 of 303 (29 %) |
+| Acute fork (a gap under 60 degrees) | 4 of 120 (3 %) | 17 of 143 (12 %) | 19 of 216 (9 %) | 133 of 619 (21 %) |
+| Acute cross | 7 of 21 (33 %) | 4 of 28 (14 %) | 3 of 32 (9 %) | 93 of 234 (40 %) |
+| Streets only (no alley or service road) | 49 of 225 (22 %) | 62 of 420 (15 %) | 40 of 251 (16 %) | 696 of 2,447 (28 %) |
+| An alley or service road meets a street | 19 of 416 (5 %) | 34 of 449 (8 %) | 12 of 243 (5 %) | 381 of 1,372 (28 %) |
+| Service roads only | 4 of 389 (1 %) | 5 of 400 (1 %) | 1 of 502 (0 %) | 36 of 1,443 (2 %) |
+| A one-way branch | 14 of 157 (9 %) | 28 of 213 (13 %) | 29 of 164 (18 %) | 205 of 1,274 (16 %) |
+| A branch edge under 9 m | 65 of 266 (24 %) | 78 of 338 (23 %) | 24 of 143 (17 %) | 867 of 2,261 (38 %) |
+| No branch edge under 9 m | 7 of 764 (1 %) | 23 of 931 (2 %) | 29 of 853 (3 %) | 246 of 3,001 (8 %) |
+| Capped set-back (the rule of step 2 replayed) | 65 of 279 (23 %) | 82 of 355 (23 %) | 28 of 142 (20 %) | 966 of 2,580 (37 %) |
+| No capped set-back | 7 of 751 (1 %) | 19 of 914 (2 %) | 25 of 854 (3 %) | 147 of 2,682 (5 %) |
+
+The median faulty junction has about 0.9 m2 of sidewalk on the road reaching 0.8 m in;
+the worst reach 4 to 6 m. The shape of the junction matters less than the short edge:
+with one, a quarter to a third of junctions are faulty, without one 1 to 8 %. Alleys
+are not the cause; junctions of two real streets are the worst class, since those are
+the ones with crosswalks.
+
+**The counts are a floor.** The control the script called clean but which has a capped
+set-back (`k03_top.png`, `k03_low1.png`) still shows small spikes and a pointed corner
+at the curb line: the road outline is malformed there too, only by less than the
+0.3 m this count asks for. The honest upper bound for "something odd at the corner" is
+the capped set-backs, about a quarter of all junctions on the two Pennsylvania towns.
+
+A second measure (sidewalk that is off the drawn road but inside a road's nominal
+width) gave false alarms at T heads where a wide street ends on a narrow one
+(`n01_*`), so it is not used.
+
+### What traffic does there (seen, with the car log)
+
+- **A plain T with the two corners** (East Bishop Street and Hughes Street,
+  `traffic/w01_t00.png` to `w01_t11.png`): car after car turning right out of the main
+  street runs onto the jutting corner and into the street-name sign on it and stays
+  there with its wheels spinning; four different cars in 2.5 minutes, each for 20 to
+  40 s, others waiting behind. The log has six cars standing 30 s or longer.
+- **A staggered T with a tongue** (Blanchard Street and East Logan Street, `w02_*`):
+  cars mostly pass; one collision in the mouth, two pedestrians run over at the corner.
+  No car stood for 30 s.
+- **A plain T with smaller corners** (East Bishop Street and Hamilton Street, `w03_*`):
+  nothing stuck in 2.5 minutes.
+- **An acute junction with a one-way street** (Pine Street, South Spring Street,
+  `w04_*`): a queue of six to seven cars builds on the one-way street and a car spins
+  in the mouth; seven cars stood 30 s or longer. Whether the curb or the angle does
+  it cannot be told from the pictures.
+- **The town center's five-way** (High Street and Allegheny Street, `w05_*`): one
+  car in view on average; nothing to see.
+
+So the fault is not only a look: at the worst plain junction it stops traffic over and
+over. The sign on the tip is part of the obstacle.
+
+### Candidate fixes (none tried)
+
+All are general rules; none needs a map's name.
+
+1. **Do not let a crosswalk node shorten the set-back.** Work out the junction's
+   ribbon ends along the street as a whole (through nodes where only two vehicle edges
+   meet and the width does not change) instead of per edge, so the cap of step 2 only
+   bites where the next real junction is close. It removes the cause for about nine in
+   ten cases on the US towns. Risks: it changes the road surface of every map (a
+   generator step), the junction-height zones and traffic-light spots read the same
+   set-backs, and two real junctions a few metres apart (the 3 to 12 "next junction"
+   cases a map) still need the cap or a merged junction.
+2. **Take the road's outline from the merged surface.** Build the curb line from the
+   union of the drawn pieces instead of from unshared triangle edges, so nothing inside
+   another piece counts as outline. It also cures the small spikes of the control
+   junction and helps verges and skirts, which read the same outline. Risks: a robust
+   polygon union on every map's road surface (time, edge cases at overlapping
+   carriageways), heights for the new corner points, and again every map's bytes.
+3. **Guard the sidewalk itself.** In `_sidewalk_chain`: a width per vertex instead of
+   one per run, the strip's corners tested against the carriageway (not only the
+   midpoint probe), the mitre held to the width at re-entrant turns, and a run ended
+   before a spike. The smallest change, and the only one that also covers the acute
+   wedge. Risks: it hides the symptom and leaves the malformed road mouth; corners may
+   lose a short piece of sidewalk; the sign and the lamp that stand on the corner are
+   placed from the same strips and must follow.
+4. **Round the corner.** A real corner radius between the two curbs would also give
+   turning cars room. The largest change (junction fill, sidewalk, crosswalk, signs);
+   named for completeness.
+
+Order suggested by the counts: 3 is cheap and stops cars hitting curbs on every map;
+1 removes most causes; 2 is the thorough one. Which to do, and whether as one generator
+step, is the owner's call.
+
+## 2. Buildings in the street
+
+### What was already known
+
+- The lane spacing of the stock game is 5.4 m, read from the executable (spike 10;
+  `docs/research/road-width-and-markings.md`): a two-way street's lanes run 2.7 m
+  either side of the path line. Since spike 10 every street that carries traffic is
+  drawn at least 8.2 m wide (`roads.widen_for_game_lanes`), called there a stopgap, "a
+  per-map lane spacing set from the plugin is the planned fix". The research page
+  already says the widening "makes dense old street grids eat into the building plots
+  beside them".
+- Spike 46 counted the buildings on a carriageway on Bellefonte (69) and Lock Haven
+  (43), sorted them by cause and left them as findings with no rule ("trimming roads or
+  nudging mapped buildings would hide real mapping faults").
+- The build lists each as a `building_on_road` finding whose two offered fixes are
+  "Remove the building" and "Remove the road piece" (`analysis.detect_buildings_on_roads`).
+  That is the "delete buildings" answer the owner does not want.
+- `KNOWN_ISSUES.md` tells users that the streets "will not be made narrower".
+
+### The fire hall (measured; seen)
+
+The building of the story place "Castanea Fire Hall" on Lock Haven
+(`gers:2a79b336-...`, 470 m2) beside Lower Creek Road, an unclassified two-way road.
+
+- Its east corner reaches **0.8 m into the drawn carriageway along 6.5 m** of road,
+  across the line of the sidewalk.
+- The road is drawn **8.2 m** wide; its mapped width is **5.5 m** (the class default;
+  no width tag). At the mapped width the corner stands 0.5 m **outside** the road. So
+  the overlap comes from drawing the road wider than it is, not from the centerline or
+  the footprint.
+- The far side is free: no building within 15 m of the far curb.
+- The wall is 3.3 m from the path line. A car on the near lane has its center at
+  2.7 m and its body to about 3.75 m, so traffic brushes the corner by up to 0.5 m; the
+  lane's center line is not inside the wall.
+- The place's door (1168.8, -748.4) is on another face, 10 m from the corner.
+- In game (`firehall/firehall_low1.png`, `firehall_low2.png`, `firehall_top.png`, and
+  `firehall_t00.png` to `t08.png`): the brick corner stands on the roadway with no
+  sidewalk left in front of it, and the place's red marker lies on the carriageway beside
+  the wall, in the near lane. In about 2 minutes, 40 car sightings: every car passes,
+  most by holding toward the middle; one taxi is nose-on to the corner in one picture and
+  gone in the next. No car stood for 30 s. A mild case, as the owner said.
+
+### The distribution (measured)
+
+A site is one building against one road piece, counted when the footprint reaches more
+than 0.5 m into the drawn carriageway (the finding's own tolerance; the build's count
+is per building, so a little lower).
+
+| | Bellefonte | Lock Haven | Cochem | Largest test map |
+|---|---:|---:|---:|---:|
+| Buildings kept | 7,475 | 5,563 | 5,145 | 48,265 |
+| Sites (buildings) | 79 (63) | 51 (42) | 1,147 (864) | 3,512 (2,693) |
+| On a street with traffic / on a service road or track | 25 / 54 | 3 / 48 | 1,099 / 48 | 2,850 / 662 |
+| Cause: only the drawn width is too wide (clear at the mapped width) | 21 (27 %) | 2 (4 %) | 553 (48 %) | 2,068 (59 %) |
+| Cause: overlaps at the mapped width too | 37 (47 %) | 37 (73 %) | 550 (48 %) | 1,130 (32 %) |
+| Cause: the road runs through or under the footprint | 21 (27 %) | 11 (22 %) | 29 (3 %) | 224 (6 %) |
+| A canopy over the road (meant) | 0 | 1 | 15 | 90 |
+| Depth into the road, median / 90 % / most (m) | 0.9 / 1.6 / 2.6 | 0.8 / 1.4 / 2.1 | 1.6 / 2.8 / 3.8 | 1.2 / 2.5 / 3.8 |
+| Length along the road, median (m) | 10 | 13.5 | 11.5 | 10.5 |
+| Wall to wall under 8.2 m / under 6.8 m / under 5 m | 19 / 11 / 6 | 15 / 13 / 8 | 842 / 515 / 71 | 1,872 / 977 / 195 |
+| Traffic streets: the wall is inside a lane car's body | 25 | 3 | 1,066 | 2,807 |
+| Traffic streets: the lane's center line is inside the wall | 6 | 1 | 627 | 1,291 |
+
+"Overlaps at the mapped width too" cannot be split further offline. All but five of
+those roads have no width tag, so "mapped width" is the class default (6 m for a
+residential street); in an old town the real street is narrower than the default, which
+is a third cause beside a centerline that is off and a footprint that is off. The
+wall-to-wall row shows it: on Cochem three quarters of the sites have less than 8.2 m
+between the two rows of houses, and half less than 6.8 m. No sideways shift helps
+there.
+
+### What each rule would clear (measured; "clear" means no longer over 0.5 m)
+
+Share of all sites, and in brackets of the sites on streets with traffic.
+
+| Rule | Bellefonte | Lock Haven | Cochem | Largest test map |
+|---|---:|---:|---:|---:|
+| (a) Narrow that stretch to the least width with stock lanes (street 8.2 m, one-way 2.8 m, service road 3.0 m) | 28 % (0 of 25) | 51 % (0 of 3) | 3 % (18 of 1,099) | 8 % (12 of 2,850) |
+| (a) The same with the lanes 4.0 m apart: two-way street 6.8 m | 49 % (17) | 55 % (2) | 32 % (353) | 43 % (1,260) |
+| (a) A one-lane pinch: street 2.8 m | 59 % (25) | 57 % (3) | 90 % (1,021) | 87 % (2,774) |
+| (b) Shift the road up to 1 m where the far side is free | 61 % (20) | 73 % (2) | 19 % (201) | 33 % (915) |
+| (b) Shift up to 2 m | 68 % (23) | 75 % (3) | 26 % (277) | 43 % (1,233) |
+| (a) with stock lanes, then (b) up to 1 m | 66 % (20) | 75 % (2) | 20 % (210) | 36 % (918) |
+| (c) Drop the sidewalk on that side | 0 | 0 | 0 | 0 |
+| (d) Clip the footprint, at most 1.5 m deep and 15 % of the building | 66 % (21) | 73 % (2) | 46 % (500) | 54 % (1,528) |
+| (d) Clip the footprint, any depth | 73 % (25) | 76 % (3) | 96 % (1,079) | 91 % (2,813) |
+
+What is left after the best rule in every column is the roads that run through or
+under a building (drive-throughs, passages, garages) and the canopies; they need their
+own answer (a passage, or no traffic).
+
+Notes on the rules:
+
+- **(a) Narrowing with stock lanes does nothing for streets with traffic**: they are
+  already at the 8.2 m the stock lanes need. It only helps service roads, which carry
+  no traffic, down to a width the player's car still fits. Narrowing a street needs the
+  lanes closer together first (rule e2) or one lane (e4).
+- **(b) Shifting** fits the towns with room (it clears the fire hall) and fails in the
+  old towns, where the far side is another wall. It moves the road off its mapped line,
+  so everything keyed to the line (sidewalks, crosswalks, signs, the junction at each
+  end) moves with it; a shift must fade out before the next junction.
+- **(c) The sidewalk** never clears a carriageway site. It is its own, larger fault:
+  132 buildings on Bellefonte, 112 on Lock Haven, 1,238 on Cochem and 5,167 on the
+  largest map have 2 m or more of their outline under a drawn sidewalk. Dropping or
+  narrowing the sidewalk where a wall stands on it would fix that look and costs
+  nothing in traffic.
+- **(d) Clipping** keeps every building and is the only rule that clears nearly
+  everything, at the price of a slice: within 1.5 m and 15 % of the building for half
+  to two thirds of the sites, more on Cochem. The clipped face is the street front, so
+  the door, the shopfront and the name board on it move back with the wall if the clip
+  happens before fronts are found (inferred from the order of the stages: fronts and
+  doors are made from the kept outline; not tried). A mission marker or shop door that
+  was placed from the old front would stand in the road if the clip came later. The
+  roof of a pitched house is drawn on its rectangle, so a clipped corner needs the
+  rectangle refitted. Clips over about 2 m (a quarter of Cochem's sites) leave odd
+  buildings.
+
+### Traffic at overlap sites (seen, with the car log)
+
+- **South Water Street** (primary; a block reaches 2.6 m in along 9.5 m;
+  `buildings/b01_low1.png`, `traffic/v01_t00.png` to `v01_t11.png`): three cars stand
+  nose-first in the wall, half inside it, for the whole 2.5 minutes, with a queue
+  behind them back to the signal. The log has a car whose center is inside the
+  footprint in all 12 samples; eleven cars in all stand for 30 s or more, most of them
+  for the whole watch. Whether the first car was
+  created inside the wall or drove into it is not known: it was there when the
+  camera arrived.
+- **Railroad Street** (a house 1.8 m in along 6.5 m, on a bend; `v02_*`): cars brake
+  and swerve at the pinch, two collisions and a pile-up of four in 2.5 minutes,
+  pedestrians run over on the far sidewalk.
+- **Lee Street** (a garage and a house 1.4 m in along 13 m; `v03_*`): light traffic;
+  two of about ten cars hit the garage corner and spin (smoke), the rest pass.
+
+So the owner's words are confirmed for the "stopped up" half. A car appearing inside a
+wall was not caught in the act.
+
+### Traffic-only measures (read in the code; none tried)
+
+How the paths are made today: `build/terrain.py` turns every street edge of the
+traffic classes into one path edge on the road's centerline with 1 + 1 lanes (one-way:
+its lanes one way), `spawn_probability` 15 and the class's traffic level
+(`pathnodes.VehicleEdge`). Service roads and tracks get no car path at all. The game
+puts a car (lane offset + lane) x 5.4 m to the right of the path line; the plugin
+already redirects all 26 reads of that 5.4 for left-hand maps (`plugin/src/lanes.cpp`).
+
+- **e1. Shift the path line, not the road.** The path line need not be the
+  centerline. Moving it away from the wall by the overlap moves both lanes. Costs
+  nothing drawn. Room: only 0.35 m before the far lane's car reaches the far curb on an
+  8.2 m street, so alone it clears few sites; with the far sidewalk given up, or with
+  (b), more. Unknown: how cars take the kink at each end of the shifted stretch.
+- **e2. Lanes closer together, per map, from the plugin.** The reads are already
+  found and patched as a set; pointing them at 4.0 instead of 5.4 would let a two-way
+  street be 6.8 m (row "(a) lanes 4.0 m apart": a third to a half of all sites, and
+  streets close to their real width everywhere). It is the fix spike 10 planned.
+  Unknown, and all of it needs the game: whether oncoming cars clip each other (stock
+  cars are about 2.1 m wide, trucks and buses more), what the same constant does in the
+  places that pick a road edge by distance, parked cars, and the siren pull-over. It is
+  one number per map, not per street.
+- **e3. No new cars on that link.** `spawn_probability` 0 (or a low traffic level) on
+  the nodes of the stretch. Cars would not appear in the wall but would still drive
+  into it, so it answers "spawns through buildings" and not "stopped up". Unknown:
+  whether 0 is honored for cars (the stock files use 15, 7, 2 and 1 on car nodes; test
+  11 of the path research was never run).
+- **e4. One lane through the pinch.** Written as a one-way link, a car runs on the
+  path line and needs 2.8 m, which clears nine in ten sites even on Cochem. The game
+  has no two-way single lane, so the stretch is one-way for traffic (the player is
+  not bound by it). Cost: routes change, and a one-way stretch on a dead-end street
+  traps or starves traffic, so it needs a loop check; the drawn street could then be
+  narrowed to its real width. Old towns are full of real one-way lanes, so it fits the
+  look.
+- **e5. No traffic on that link.** Leave the path edge out, as for service roads: the
+  street stays drawn and drivable, traffic never enters. Cost: the car network must
+  stay connected without it; missions and the routes of scripted drivers that follow
+  car paths lose the link; long runs of it make a town look empty.
+- **e6. Set the building face back only where it overlaps**: that is rule (d).
+
+A middle ground the numbers support, as a chain of general rules and with nothing
+deleted: (1) drop the sidewalk where a wall stands on it; (2) where the far side is
+free, shift up to 1 or 2 m; (3) where it is not, clip up to 1.5 m; (4) where that is
+not enough, one lane or no traffic on the stretch; with e2 as the larger step that
+shrinks every class at once. Which of these, in what order and with what limits is the
+owner's decision; e2 and e4 need game tests before anyone can promise them.
+
+## Not done
+
+- No car was seen being created inside a wall; only standing in one.
+- The traffic watches are 2.5 minutes each at eight places on one map, at noon, from a
+  fixed camera with the player parked above it. They show what happens, not how often.
+- Cochem and the largest map were measured offline only; no game run, as asked.
+- The curb count is of sidewalk on the drawn road. Corners that are only misshapen
+  (the control junction) are not counted, and nothing measures how close a sign or lamp
+  on a corner stands to the lane.
+- The three "notch" junctions photographed (`n01` to `n03`) came from the discarded
+  second measure and show no fault.

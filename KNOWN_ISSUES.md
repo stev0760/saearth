@@ -86,11 +86,19 @@ Please do not attach game files or a built map. They contain material from the g
   dry bed meets a stream with water, or a stream meets a broad river, the join can look
   rough.
 - **Road tunnels, narrow old-town streets and quays are weak.** Where streets are
-  dense and winding, a building can reach into a street, and a sidewalk curb can jut
-  into the roadway where two streets meet. Both show most in dense towns and cities.
-- **Traffic struggles in narrow streets.** Cars can get stuck against walls in tight
-  streets and lanes. The streets are already about as narrow as the game's traffic can
-  use, so they will not be made narrower.
+  dense and winding, a building can reach into a street. It shows most in dense towns
+  and cities: streets used by traffic are drawn wider than the real ones, because the
+  game's two lanes need the room, and the extra width can run into a wall.
+- **Traffic cuts corners and can stop at them.** At a junction of narrow streets a car
+  can turn across the corner, run into the street-name sign post or the curb and stand
+  there, usually for under half a minute, sometimes with a short queue behind it. The
+  corners have no rounding, and traffic's path starts its turn a few meters short of
+  the junction where a crosswalk is mapped.
+- **Traffic struggles in narrow streets.** Where a building reaches into a street, cars
+  can stand half inside its wall and hold up the cars behind. The streets are already
+  about as narrow as the game's traffic can use, so they will not be made narrower.
+- **Where a wide sidewalk meets a narrow one at a corner,** the wide slab can end at an
+  angle and leave a small patch of grass in the corner.
 - **Some bridge edges have no parapet,** where two bridge decks run close side by side
   or overlap at slightly different heights.
 - **Driving on the left is new.** The runtime plugin keeps the game's traffic on the

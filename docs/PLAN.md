@@ -18,6 +18,29 @@ same loop of scripted work with some randomisation.
 
 ## Now
 
+### Generator 40 and what the owner wants next (2026-12-15)
+
+The curb fix of spike 112 is merged as generator 40 on the owner's word. Not pushed.
+Cochem and Cork were built and measured on the branch; only Bellefonte was run in game.
+
+Left open by that work, and not to be worked on yet (owner: "I don't know if I want to
+work on that just yet. I need to spend more time surveying different maps"):
+
+- Cars cut the corner at junctions of narrow streets and stop on the name-sign post
+  or the curb. It is in the known issues. Ideas, untested: name signs further back
+  from the corner, a corner radius, car paths through crosswalk points as one link.
+- Buildings in the street: shift the road up to 1 m, then clip the building slightly;
+  one-way conversion is rejected by the owner; narrower lanes through the plugin is
+  its own later experiment.
+- The grass patch where a wide sidewalk meets a narrow one; where 20 name signs on
+  one test map went.
+
+The owner is weighing two directions and has not chosen: more work on biomes and
+locales, or bringing in more of the base game's things to do (vending machines, food
+stands, working convenience stores, more variety in barbers and tattoo parlors). He
+asked for light work for now, to save usage and leave him time to test.
+
+
 2026-12-15: 0.9.0 (generator 39) is tagged and pushed for a CI pre-release, the owner:
 "either 0.9.0 or 0.9.1", then "0.9.0 it is, go ahead" and "publish it as a pre-release
 once CI passes". It holds the speed work; its record, the build times and what is left are in "The speed work is

@@ -112,3 +112,18 @@ def test_maps_rename_and_delete(tmp_path: Path, capsys: pytest.CaptureFixture[st
     assert (tmp_path / "library" / "maps" / map_id).is_dir()
     assert main(["--library", library, "maps", "delete", map_id, "--yes"]) == EXIT_OK
     assert not (tmp_path / "library" / "maps" / map_id).exists()
+
+
+def test_json_is_printed_as_utf8_whatever_the_console_encoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A map name in another script must not fail on a console that cannot encode it."""
+    import io
+    import sys
+
+    from saearth.cli import main as cli_main
+
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    cli_main._print_json({"name": "\u039d\u03b1\u03cd\u03c0\u03bb\u03b9\u03bf"})
+    assert "\u039d\u03b1\u03cd\u03c0\u03bb\u03b9\u03bf" in raw.getvalue().decode("utf-8")

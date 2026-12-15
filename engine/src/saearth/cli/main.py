@@ -980,4 +980,13 @@ def _serve(ctx: EngineContext, args: argparse.Namespace) -> int:
 
 
 def _print_json(value: Any) -> None:
-    print(json.dumps(value, indent=2, ensure_ascii=False))
+    """Print a result as JSON in UTF-8, whatever the console's own encoding: map names
+    are in any script, and a piped Windows console would otherwise fail on them."""
+    text = json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+    out = getattr(sys.stdout, "buffer", None)
+    if out is None:
+        sys.stdout.write(text)
+        return
+    sys.stdout.flush()
+    out.write(text.encode("utf-8"))
+    out.flush()

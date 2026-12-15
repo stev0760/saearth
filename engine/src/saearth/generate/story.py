@@ -144,7 +144,6 @@ ERRAND_WORDS = {
 }
 """How an errand names its shop: the stock shop the build puts behind the door (never
 the real business's name from the map data)."""
-ERRAND_REACH_M = 2500.0
 REMAKE_TRIES = 8
 
 
@@ -1524,23 +1523,20 @@ def _errand_kinds() -> list[Mapping[str, Any]]:
 def _errand(
     ctx: _Ctx, kind: Mapping[str, Any], home: _Spot, blanks: dict[str, Any], key: str, step: int
 ) -> dict[str, Any] | str:
-    """An everyday errand: one of the map's shops of the kind near the contact (the
-    nearest few, one chosen by hash): go in, buy something, come back out."""
+    """An everyday errand: one of the map's shops of the kind (the nearest few to the
+    contact, one chosen by hash): go in, buy something, come back out. No limit on the
+    distance (the owner, 2026-12-14): a map's shops of a kind can all lie across town
+    from the first contact, and the errand is then a longer drive, not a missing one."""
     services = set(kind["services"])
     near = sorted(
-        (
-            s
-            for s in ctx.inputs.shops
-            if s.get("service") in services
-            and _dist((float(s["x"]), float(s["y"])), (home.x, home.y)) <= ERRAND_REACH_M
-        ),
+        (s for s in ctx.inputs.shops if s.get("service") in services),
         key=lambda s: (
             _dist((float(s["x"]), float(s["y"])), (home.x, home.y)),
             str(s.get("pick", "")),
         ),
     )[:3]
     if not near:
-        return f"no {kind['id']} shop the build makes within 2.5 km of the contact"
+        return f"no {kind['id']} shop the build makes on this map"
     shop = _pick(near, key, "shop")
     service = str(shop["service"])
     fills = {**blanks, "place": (ERRAND_WORDS.get(service), "the shop")}

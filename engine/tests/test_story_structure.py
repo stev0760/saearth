@@ -66,6 +66,17 @@ def test_errands_sit_in_the_first_contacts_chain_at_the_maps_shops() -> None:
     assert any(s["template"] == "errand" for s in bare.skipped)
 
 
+def test_an_errand_goes_to_a_shop_however_far_from_the_contact() -> None:
+    """The map's only shops of a kind can lie across town from the first contact: the
+    errand is then a longer drive, not a missing one."""
+    far = tuple({**s, "x": 2600.0 + 50.0 * i, "y": -2700.0} for i, s in enumerate(SHOPS))
+    # The first contact's place is at (100, 100): every shop is over 3.5 km away.
+    story = gs.generate_story(inputs(shops=far, city="Elm Harbor, ZZ"), "medium")
+    errands = [d for d in story.missions.values() if d["template"] == "errand"]
+    assert [d["objectives"][0]["service"] for d in errands] == ["burger_shot", "barber"]
+    assert not any(s["template"] in ("errand:eat", "errand:haircut") for s in story.skipped)
+
+
 def test_briefings_carry_the_premise_and_introduce_each_contact() -> None:
     story = story_with_shops("medium")
     chains = list(by_contact(story).values())

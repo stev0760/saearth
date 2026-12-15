@@ -13,6 +13,8 @@ Changed:
   rewritten in a drier voice closer to the base game, with no slang from after 1992 and
   no lines about the player's clothes or the size of the map. A map keeps its present
   story until "Make the story again".
+- An errand (eat, haircut, clothes, tattoo) goes to the nearest shop of its kind however
+  far it is from the first contact. It used to be left out when none was within 2.5 km.
 
 Fixed:
 

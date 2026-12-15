@@ -45,7 +45,7 @@ jobs:
       # (engine/native), which tools/package.py freezes into the engine and checks.
       - name: Rust toolchain
         run: |
-          rustup toolchain install 1.100 --profile minimal --component clippy rustfmt --no-self-update
+          rustup toolchain install 1.100 --profile minimal --component clippy --component rustfmt --no-self-update
           rustup default 1.100
 
       - uses: Swatinem/rust-cache@v2

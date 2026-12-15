@@ -18,6 +18,172 @@ same loop of scripted work with some randomisation.
 
 ## Now
 
+### How many gaps are left, and what "complete" could mean (2026-12-15)
+
+On the owner's word ("figure out how many gaps we still have and get that all documented
+in the plan"), four read-only audits were made on 2026-12-15: world generation, story and
+play, the tool and engine, and the base game's features. Nothing was built or run in game.
+Their rows are merged in `docs/gap-register.md`: 222 gaps, 164 open, 32 partly done, 26
+unclear; 96 small, 82 medium, 43 large, 1 not sizeable yet. The base-game claims behind
+the TD rows were then checked by reading the game's scripts and exe (not tested in game);
+where the check corrected the first reading, the rows follow the check.
+
+#### A definition of complete (a proposal for the owner to edit, not a decision; he has
+#### not yet read it)
+
+The owner's aim: a place turned into a playable San Andreas sandbox with things to do,
+edits that do not cost hours, and saves that survive. Each id is a register row.
+
+**1.0 needs (51).** Things to do, mod garages first because he marked them "Also, more
+importantly!" ("Mod shops. This really gives something to do. And would flesh out the
+game more."): TD-1 to TD-3; gyms ("gyms are currently not working at all yet"): TD-4 to
+TD-6; barbers and tattoo parlors ("different offerings for styles, different workers,
+and different interiors"): TD-7, TD-8, with Ammu-Nation beside them (TD-9); Sprunk
+machines, hot dog stands, working convenience stores: TD-11 to TD-13. Story proved end to
+end: ST-5, ST-6, ST-10, ST-13, ST-14, ST-20, ST-22. Saves: EC-1, EC-2, EC-6, EC-15,
+AP-1. Edits: BS-1, BS-4, BS-7, AP-2, AP-11. Sharing (rule 3): AP-12, AP-17, ER-15. A
+release a stranger can install and update: ER-9 to ER-11, ER-13 to ER-17. World: WG-18,
+WG-26, WG-31, WG-40, WG-44, WG-72, WG-92. Records: DO-1 to DO-5.
+
+**After 1.0 (159).** TD-10, TD-14 to TD-21; ST-1 to ST-4, ST-7 to ST-9, ST-11, ST-12,
+ST-15 to ST-19, ST-21, ST-23 to ST-28; EC-3 to EC-5, EC-7 to EC-14, EC-16 to EC-18; WG-1
+to WG-4, WG-6 to WG-10, WG-12 to WG-17, WG-19, WG-20, WG-22 to WG-25, WG-27 to WG-30,
+WG-32 to WG-39, WG-41 to WG-43, WG-45 to WG-71, WG-73 to WG-91, WG-93 to WG-100; AP-3 to
+AP-8, AP-13 to AP-16, AP-18; BS-2, BS-3, BS-5, BS-6; ER-1 to ER-8; DO-6, DO-7.
+
+**Not planned unless the owner asks (12).** ST-29 to ST-31 (police lettering,
+girlfriends, co-op); EC-19, EC-20 (mansion room, driveways); WG-5 (other box sizes),
+WG-11 (quays), WG-21 (road tunnels), WG-101 (hitching, parked unless it returns); AP-9,
+AP-10 (card grid, the "how well will this place play" report); ER-12 (the app on Linux).
+
+Judgment calls, and what would move them:
+- WG-18, WG-26 (traffic in narrow streets): in 1.0 because they touch every old town; he
+  parked them ("I need to spend more time surveying different maps").
+- BS-1 (rebuild step 3): in 1.0 only because he agreed to it. Edits already take about
+  35 to 150 s and road edits minutes, so "edits that do not cost hours" is met without it.
+- Biomes and locales (WG-88, WG-89): after 1.0. "It may be worth spending more time on
+  biomes and locales, since that's a lot of open work"; naming rows moves them.
+- Car parks (WG-1), builds per region (BS-2): after 1.0 because he deferred them. The
+  save upgrader (EC-1) is in 1.0 on "I don't want to lose saves after upgrades happen".
+- TD-10, TD-14, TD-15, TD-17 (range, arcade, pool, casino) lead "after 1.0"; "The entire
+  game has things like this and we are not leveraging it at all" could pull them in.
+
+#### Order of work proposed for the next sessions
+
+One sitting of testing each; light work first. Mod garages stay the owner's first
+feature, but they are no longer a light first step. Verified by reading the game's
+scripts and exe (not tested in game): the stock mod-shop script holds the stock garage
+points, so a copy with them rewritten at build time is unavoidable (question 3); how the
+game would load that copy is untested; the script's globals overlap the tool's economy
+block, which must move first; one map can have at most 3 ordinary, 1 lowrider and 1
+street-racer garage. So the cheap confirmed items come first, and mod garages follow as
+soon as question 3 is answered.
+
+1. **Records.** Register and this section tracked; "Records to correct" worked through
+   (items 4 and 8 wait on questions 33 and 45); old "Decisions waiting" replaced. DO-1 to
+   DO-4. No game.
+2. **Shops differ; machines work.** Barber, tattoo and Ammu-Nation variants (styles,
+   worker, room) spread by a fixed rule (a small engine change); Sprunk, candy and gym
+   machines registered, with the globals the gym brains write reserved. TD-7 to TD-9,
+   TD-12, TD-5. In game: one shop of each variant on Lock Haven; a street machine; a gym
+   machine.
+3. **The first mod garage.** The economy block moved; one ordinary-car garage with a
+   patched copy of the mod-shop script, testing how the game loads it. TD-3, TD-2, part
+   of TD-1. In game: the door opens only for an ordinary car; a part bought; out again;
+   house income and the job board still work. If question 3 is "no", gyms come here.
+4. **Mod garages, all kinds.** Up to 3 ordinary, 1 lowrider, 1 street racer. TD-1. In
+   game: a car of each kind; a wrong car refused.
+5. **Gyms.** The GYM thread and three fighting-style missions; all three rooms. TD-4,
+   TD-6. In game: train at each, use the style outside.
+6. **Street food and 24/7s.** Food carts placed by rule (one registration); 24/7s as
+   question 2 decides. TD-13, TD-11 (TD-14 if arcades are in). In game: buy from a cart.
+7. **Proof run and saves design.** A whole story chain on Lock Haven; the list of what a
+   save holds that a rebuild moves (on paper). ST-5, ST-6, ST-10, EC-6, EC-1.
+
+Then, by his choice: a locale or biome row (WG-88 to WG-90), BS-1, ER-9 to ER-17.
+
+#### Decisions waiting on the owner
+
+The three gap audits list 55. Merged, 41 remain (4 to 44); new: 1 to 3 from the base-game
+inventory and its check, 45 from the records list. Dropped as answered: buildings in the street and
+cars at corners (parked until his survey); builds per region (deferred); locales or
+features first (mod shops "more importantly"; the locale order stays as 27); whether
+variety, gyms and more base-game features are wanted (yes). Moved to housekeeping:
+worktrees and history bundles. Car parks and the save upgrader stay: deferred "after the
+speed work", which has shipped, though his wish for light work argues against them now.
+
+Things to do
+1. (blocks step 2) Shop variants over one map: by district, by distance, or a rotation?
+2. (shapes steps 3, 6) 24/7s sell nothing in stock: machines only, or counter buying too?
+3. (blocks steps 3 and 4) May the tool write a patched copy of the mod-shop script,
+   derived from the user's own game file, into the work copy (as a loose file for
+   ModLoader or by the plugin in memory)? And how many of each kind, within 3 + 1 + 1?
+4. The casino: per-map choice, placing by hand, dice icon; when?
+5. Which stock side activities, schools and bar uses are wanted, and when?
+
+Story and missions
+6. Difficulty: when to tune; is the six-row rise fine until then?
+7. Generator 5's pays, finale reward, row-3 wanted level, board jobs, four icons: keep?
+8. When the next contact opens: one_left, after_first or after_last?
+9. Pause-map legend: stock words, or override the stock text keys?
+10. The contact icon table, or new letters?
+11. The one kept base-game line; his own pass on the rewritten text.
+12. What the ending is, and whether anything unlocks after it.
+13. Next template (terrain kinds, steal a car, an assault); race opponents?
+14. The gang-war guard as default; rural gang slots?
+15. Girlfriends, co-op, police lettering: any for a near release?
+
+Economy, saves and progression
+16. Save upgrader: go ahead now; how much instability is acceptable?
+17. Should a shop pick, a building look or a text edit keep saves?
+18. Errand pay, house income rate, the starter house paying.
+19. Icons of the betting shop and the job board.
+20. Collectible reward weapons; hidden vehicles first; replace lost stunt jumps?
+
+World generation
+21. Car parks: resume now?
+22. Water limits (wider handover or a plugin); the channel frame-rate cost.
+23. Filter building roofs out of the ground on every map?
+24. Concrete foundations on US maps.
+25. Bottom clouds from a plane; the weather table for wet coasts.
+26. Quays, road tunnels, life on the water: in scope, and the first step?
+27. Which locale or biome row next, its test place, the shopping-center order.
+28. Houses on residential land with none mapped?
+29. Street-furniture budgets on dense maps.
+30. A "local mix" of people and cars per locale?
+31. The zone-name fold table; names made again for old maps?
+32. Road signs: split the British Isles locale; Norway and Finland lines.
+33. What `tested=` means (and so the app label).
+34. Which map-edge guards to offer.
+35. Larger than 6 x 6 km: when to research; smaller boxes wanted?
+36. Small rules: highway-speed numbers, pass-through joining, commercial-only roads,
+    a traffic-speed setting, the fuel-sign default, the cemetery guard order.
+
+The app, the modder path, release
+37. Show and free a map's stored work (about 2.5 GB)?
+38. Which hand edits belong in the app; how far placement and own textures go.
+39. When and where the modder test runs; compare builds for assistants?
+40. The gang editor: easier to find?
+41. A recipe format version; the bundle for sharing recipes plus edits.
+42. Linux for the app; a stable assistant-connection path; an update notice.
+43. Elevation license note; code signing; a stated memory minimum.
+44. Scheduled network tests; a synthetic build test in CI; the site report or its stubs.
+
+Records
+45. Was the lift of the dense-city test rule (2026-12-13) for that night only?
+
+Blocking the first two milestones: questions 33 and 45 hold two records items in step 1;
+question 1 blocks step 2. Question 3 blocks the mod garages (steps 3 and 4).
+
+#### Housekeeping (proposals; each needs the owner's word)
+
+- Archive the dated record sections of `docs/STATUS.md` (about three quarters of it) and
+  of this file; the tool audit's section 5 lists which. Fill the spike index (50 rows for
+  110 spikes).
+- Remove stale agent worktrees and branches (37 and 33), keeping the car-park worktree
+  and branch (commit 20280b0): deferred, not dropped. Decide on the two local history
+  bundles; confirm or retire decisions 0003, 0007 and 0017.
+
 ### Generator 40 and what the owner wants next (2026-12-15)
 
 The curb fix of spike 112 is merged as generator 40 on the owner's word. Not pushed.

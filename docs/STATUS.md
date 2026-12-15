@@ -71,9 +71,17 @@ what the output must match: `docs/decisions/0018`.
   and worktree, PLAN); a save upgrader or import tool.
 - **Agreed, not started.** Step 3 of the incremental plan: typed stage boundaries, and
   a stage whose output did not change ends the rebuild there.
-- **Not verified.** The changed CI and release workflows ran for the first time with
-  this tag (their result is on the Actions page, not recorded here); the native module
-  on Linux outside CI; a build stopped from the app while worker processes run; the
+- **The release.** 0.9.0 was published on GitHub as a pre-release on 2026-12-15, on
+  the owner's word. The workflows' first run with the Rust step failed twice on their
+  own mistakes (a colon in an unquoted line of `ci.yml`; one `--component` flag for two
+  components), fixed in the two commits after the tag. CI then passed on Linux and
+  Windows with the native module built and in use. The zip was built by the release
+  workflow started by hand on `main` at cc2b056, which differs from the tag (539a93f)
+  only in the two workflow files, and attached to the release by hand; the tag was
+  not moved.
+- **Not verified.** The release workflow run from a tag since the Rust step (the next
+  tag is its first); the 0.9.0 zip downloaded and started; a map built with the native
+  module on Linux; a build stopped from the app while worker processes run; the
   package step since the worker pools.
 
 State on 2026-12-14 (a record of that day; the note above supersedes its numbers).

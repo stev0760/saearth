@@ -97,7 +97,10 @@ v0.7.7, about 10 minutes each, plugin included). The v0.7.7 zip it attached was
 downloaded and started on the developer's computer with a test library and settings:
 the app starts its engine, shows the library and the map, and stops the engine when
 closed; its map tiles go out with the app's own User-Agent. The workflow has built
-every tag since, to v0.8.7; v0.9.0 is the first with the Rust step. Each draft is published by hand, on the owner's word:
+every tag since, to v0.8.7. v0.9.0 was the first with the Rust step: its tag run
+failed on a mistake in the workflow file, so its zip was built by the same workflow
+started by hand on `main` two commits later (only the workflow files differ) and
+attached by hand; it was published as a pre-release on 2026-12-15. Each draft is published by hand, on the owner's word:
 v0.8.1 and v0.8.2 were published as pre-releases on 2026-12-04, v0.8.3 and v0.8.4 on 2026-12-05, v0.8.5 and v0.8.6 on 2026-12-06; v0.8.0 stayed a
 draft (0.8.1 superseded it).
 
@@ -110,8 +113,9 @@ Not proven:
   owner built and played maps with the packaged app, on his own computer and on
   another.
 - Everything the speed work changed since v0.8.7 (as of 2026-12-15; nothing has been
-  pushed since that tag): the CI and release workflows with the Rust step run for
-  the first time with v0.9.0; `package` has not been run since builds use worker processes; the
+  pushed since that tag): the release workflow has not yet built from a tag with the
+  Rust step (v0.9.0 was built by a run started by hand); the v0.9.0 zip has not been
+  downloaded and started; `package` has not been run since builds use worker processes; the
   native module has not been built on Linux; a build stopped from the app while its
   worker processes run has not been tried. The frozen-engine build times above are
   from 0.7.0 and are not what a build takes now (`docs/PLAN.md`, "The speed work is

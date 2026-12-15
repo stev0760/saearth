@@ -40,6 +40,13 @@ locales, or bringing in more of the base game's things to do (vending machines, 
 stands, working convenience stores, more variety in barbers and tattoo parlors). He
 asked for light work for now, to save usage and leave him time to test.
 
+His word on barbers and tattoo parlors (2026-12-15): variety is not only the room. In
+the base game each shop has its own styles on offer, its own worker and its own
+interior, spread out so that another city gives the player something different. Read
+in the door table that day, not tested: every barber links to the one marker `BARBERS`
+and every tattoo parlor to `TATTOO`, though the shop rule already knows `BARBER2`,
+`BARBER3`, `TATTO2` and `TATTO3`; so all of a map's barbers are the same shop today.
+
 
 2026-12-15: 0.9.0 (generator 39) is tagged and pushed for a CI pre-release, the owner:
 "either 0.9.0 or 0.9.1", then "0.9.0 it is, go ahead" and "publish it as a pre-release

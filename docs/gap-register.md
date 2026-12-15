@@ -420,47 +420,29 @@ H4).
 Documentation work: each line is a record that says something the code or a later
 record contradicts.
 
-1. `KNOWN_ISSUES.md` "Some trees are not solid": the 30 m rule is gone in code
-   (`LAND_COVER_COLLIDE_M` absent, commit ad8a5bb, 0.8.7). Reword rather than delete:
-   the check in game and the benchmark are owed (WG-72). (world sec. 4)
-2. `KNOWN_ISSUES.md` "Saves do not carry over a rebuild": a change to pins, reviewed
-   findings or the weather mix keeps saves, and a build that changes only models,
-   collision or textures may (`save_outlook` in `build/rebuildplan.py`). Tool D3's own
-   wording ("an edit that changes only scripts can keep saves") is also wrong by that
-   code: a script change other than those three gives "no". (tool D3; story F2)
+1. Corrected on 2026-12-15 (KNOWN_ISSUES.md).
+2. Corrected on 2026-12-15 (KNOWN_ISSUES.md).
 3. App text: `BuildPanel.svelte` (lines 609 and 885) and `WorldMap.svelte` (line 138)
    say every new build starts a new game; the fix is AP-1. (tool A1)
 4. App biome label "not tested in game yet" (four biomes at `tested=no` in
    `data/biomes/biomes.txt`) against `KNOWN_ISSUES.md` "has been seen in game"; the
    wording waits on WG-92. World BL-E names three biomes; the file has four.
-5. `docs/PLAN.md` checkboxes BL-1, BL-2, BL-6, BL-7, BL-8, BL-11, BL-15 and BL-19 are
-   still `[ ]` though the text under each says built and seen. (world sec. 4)
-6. `docs/PLAN.md` "Dense city test" still proposes the bridge-lamp fix done at
-   generator 36 (spike 107). (world sec. 4)
-7. Spike 107 items 1 and 2 (dry bed under rivers, silent default locale) read as open;
-   generator 37 and 0.9.0 closed them (spike 108, CHANGELOG). A pointer line is enough.
-   (world sec. 4)
+5. Corrected on 2026-12-15 (docs/PLAN.md): BL-6, 7, 8, 11, 15, 19 ticked; BL-1 and BL-2 left, they do not say seen in game.
+6. Corrected on 2026-12-15 (docs/PLAN.md).
+7. Corrected on 2026-12-15 (docs/spikes/107-all-dev-maps-at-generator-36.md).
 8. The rule against tests on the dense city test map was lifted by the owner for the
    night of 2026-12-13; `docs/test-places.md` and PLAN carry only the rule. Record
    whether the lift was for that night only. (world sec. 4)
-9. `docs/STATUS.md` "Not built yet" calls `lane_mirror` "not in the app"; the setting
-   no longer exists. (tool A5)
-10. `docs/STATUS.md` "Not built yet" and `BUILDING.md` disagree on the native module on
-    Linux. (tool D4)
-11. `engine/native/Cargo.toml` describes the module as the texture encoder only.
-    (tool D8, B9)
+9. Corrected on 2026-12-15 (docs/STATUS.md).
+10. Corrected on 2026-12-15 (docs/STATUS.md and BUILDING.md).
+11. Corrected on 2026-12-15 (engine/native/Cargo.toml).
 12. PLAN "Now" and STATUS "Not verified" lists use different words for the same items.
     (tool D7)
 13. Older notes give the MCP tool count as 98; it is 102. (tool sec. 4)
 14. PLAN's Cork play-test list leaves PT-7 open; world calls it covered by the garage
     rules, story calls it unreproduced, not closed (EC-16). Settle before ticking.
-15. `engine/src/saearth/scm/layout.py` says global 16 is the player group "as every
-    stock script expects"; stock keeps it at 44 (verify sec. 2). The economy block's
-    docstring says it sits above every stock streamed script's globals; the mod-shop
-    script's do not (verify sec. 1.4, TD-3).
-16. Knock-over road signs (spike 44) and timed all-way stops (spike 45) read as done;
-    both were only offline, and spike 62 saw a dead-end sign not return (WG-69,
-    WG-32). (world sec. 4)
+15. Corrected on 2026-12-15 (engine/src/saearth/scm/layout.py and economy.py).
+16. Corrected on 2026-12-15 (docs/spikes/44 and 45).
 
 ## Disagreements between the audits
 

@@ -7,6 +7,10 @@ marked **read** (gta-reversed as documentation, or the owner's own game files re
 **measured** (offline scripts on the owner's files or on the build `d41c`), or
 **inferred**. The in-game checks wanted are at the end.
 
+Later note: this result was offline only. Spike 62 (`docs/spikes/62-six-maps.md`) was the
+first look in game: the stop sign and the name post came back after the area streamed out,
+and one dead-end sign stayed down.
+
 The owner's play-test (2026-11-27): our generated sign posts stop a car dead while a stock
 lamp post smashes down; "it doesn't make sense that you can smash down a light post but
 not a street sign. Plus it's annoying." Utility poles must stay solid like trees. Second

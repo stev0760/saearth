@@ -32,8 +32,13 @@ Please do not attach game files or a built map. They contain material from the g
   generous. Difficulty rises along a contact's chain but has not been tuned by play.
 - **"Mission failed" does not show when you die or are arrested** during a mission. The
   stock game behaves the same way.
-- **Saves do not carry over a rebuild.** A map built again starts from a new game; the
-  older saves stay on disk and cannot be loaded.
+- **Most rebuilds start a new game.** Your saved games load again after a rebuild only
+  when the build changes no script and no placed thing. Changing only your teleport
+  pins, reviewing findings or changing the weather mix keeps them. A build that changes
+  only how things look (models, collision, textures) may keep them; the build result
+  says whether it did. Any other change, including a script change, starts a new save
+  folder. The older saves stay on disk and load again if you go back to that build. The
+  app does not show this yet.
 - **The pause map's legend uses the stock game's words** for the icons the tool reuses
   for missions and contacts.
 - **The casino is not in yet.** The betting shop is. A map made before version 0.7 needs
@@ -79,8 +84,10 @@ Please do not attach game files or a built map. They contain material from the g
   large buildings, so the ground under and just around a supercenter or a warehouse is
   a few metres higher than the parking lot. Stores stand at the lot's level with their
   doors on the ground in front of them, but the lot can slope up to their walls.
-- **Some trees are not solid.** Trees added from satellite land cover have no collision
-  away from roads.
+- **Some trees may still not be solid.** Trees added from satellite land cover used to
+  have no collision away from roads. The code now gives them collision everywhere, but
+  that has not been checked by driving into them in game, and the effect on frame rate
+  has not been measured yet.
 - **Narrow streams have no water.** A stream under about 13 m wide is a dry stony bed
   in the ground, and so is a wider one that the game's water limits leave out. Where a
   dry bed meets a stream with water, or a stream meets a broad river, the join can look

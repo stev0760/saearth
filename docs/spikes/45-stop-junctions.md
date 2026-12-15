@@ -6,6 +6,10 @@ plugin build, no full map build (the owner was playing in the work copy). Words 
 (offline scripts on the captured `d41c` layers and the user's files), **inferred** (my
 reasoning), **untested** (needs the game).
 
+Later note: this result was offline only. Spike 62 (`docs/spikes/62-six-maps.md`) saw cars
+flowing (7, 5 and 7 within 40 m at three samples) at one four-way stop junction on Lock
+Haven; it did not check the timing or other junctions.
+
 Owner's play-test: unsignalled four-way junctions have no stop signs, and traffic
 breaks down there because the cars follow no pattern. Owner's decision: "use the light
 timing without a light, at 4 way stop signs. This hack should work."

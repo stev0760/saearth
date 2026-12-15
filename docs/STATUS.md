@@ -213,7 +213,7 @@ became data checked by a test (`data/locales/coverage.txt`), and the plan and th
 docs were audited against git, the code and the spikes. Next: `docs/PLAN.md`, "Now".
 
 State on 2026-12-03, evening: generator 29 (in 0.8.2). Left-hand traffic by the
-plugin (BL-9b, `docs/spikes/93`): the recipe setting `lane_mirror` (not in the app)
+plugin (BL-9b, `docs/spikes/93`): the recipe setting `lane_mirror` (since removed)
 keeps the paths two-way and the plugin mirrors the lanes. Seen in game on Lock
 Haven, Graaff-Reinet and Cork; open: a jam at one Graaff-Reinet junction, lane 0
 off its side more often, turns by lane not measured. The owner's call: whether it
@@ -501,9 +501,10 @@ and `CHANGELOG.md`.
 - The casino; a "how well will this place play" report when picking an area.
 - Biomes and locales: what is built is in the tracker
   (`docs/research/biomes-and-locales.md`), not restated here.
-- Linux: the engine's checks run on Linux in CI; the desktop app on Linux has not been
-  tried, and neither has the native module (`engine/native`) or a build with worker
-  processes there.
+- Linux: the engine's checks run on Linux in CI, and the native module (`engine/native`)
+  builds there and its tests pass (first seen on 2026-12-15). A map built with it on
+  Linux, a build with worker processes there, and the desktop app on Linux have not
+  been tried.
 - Builds per region or per building, a save upgrader, car parks: deferred by the owner
   (the "State on 2026-12-15" note above; `docs/PLAN.md`).
 

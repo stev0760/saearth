@@ -13,7 +13,10 @@ neighbouring branches):
   angular sectors of neighbouring ribbons never overlap) and at least to where its kerb
   meets the neighbour's kerb (so a narrow branch never ends inside a wider road);
   capped at 45 % of the length of the street up to its next real node and
-  ``MAX_SETBACK_M``. The street runs on through plain joints (below): a node that only
+  ``MAX_SETBACK_M``, and, beyond the junction's own extent, at where the street has
+  bent ``BEND_SAG_M`` off the straight line from the junction (``_straight_reach``);
+  and a branch goes no further for a neighbour's sake than that neighbour can go.
+  The street runs on through plain joints (below): a node that only
   splits a street (a mapped crosswalk or sidewalk crossing a few metres from the
   corner) does not shorten what the cap is measured against, and the ribbon end may
   lie beyond it, on a later edge of the street (``_street``, ``_set_back``). The cap
@@ -1252,30 +1255,54 @@ def _junction(
     branches.sort(key=lambda b: (b[0], b[1], b[2]))
     n = len(branches)
     tau = 2 * math.pi
+    widest = max(edges[b[1]].width_m for b in branches)
+    # What each branch needs against each of its two neighbours, and how far it can go.
+    needs: list[tuple[tuple[int, float], tuple[int, float]]] = []
+    limits: list[float] = []
+    plans = []
     for i, (theta, eid, at_start, _o) in enumerate(branches):
         nxt = branches[(i + 1) % n][0]
         prv = branches[(i - 1) % n][0]
         gap_left = (nxt - theta) % tau or tau
         gap_right = (theta - prv) % tau or tau
-        sector = min(SECTOR_SHARE * min(gap_left, gap_right), math.radians(MAX_SECTOR_DEG))
-        edge = edges[eid]
-        prof = profiles[eid]
-        h = edge.width_m / 2.0
-        want = h / math.tan(sector) if sector > 1e-6 else math.inf
-        # Never end inside a neighbour's carriageway: go at least to where this
-        # branch's kerb meets the neighbour's kerb, (h_j + h_i cos phi) / sin phi.
+        h = edges[eid].width_m / 2.0
+        pair = []
         for j, phi in (((i + 1) % n, gap_left), ((i - 1) % n, gap_right)):
+            # The end segment covers less than its share of the angle to the neighbour.
+            sector = min(SECTOR_SHARE * phi, math.radians(MAX_SECTOR_DEG))
+            need = h / math.tan(sector) if sector > 1e-6 else math.inf
+            # Never end inside a neighbour's carriageway: go at least to where this
+            # branch's kerb meets the neighbour's kerb, (h_j + h_i cos phi) / sin phi.
             if phi < math.pi - 1e-6:
                 h_j = edges[branches[j][1]].width_m / 2.0
-                want = max(want, (h_j + h * math.cos(phi)) / math.sin(phi))
+                need = max(need, (h_j + h * math.cos(phi)) / math.sin(phi))
+            pair.append((j, need))
+        needs.append((pair[0], pair[1]))
         street = [(eid, at_start)]
         if streets is not None:
             street = streets.get((eid, at_start), street)
         reach = sum(profiles[e].length for e, _ in street)
-        cap = min(SETBACK_EDGE_FRACTION * reach, MAX_SETBACK_M)
-        if want > cap:
+        limit = min(SETBACK_EDGE_FRACTION * reach, MAX_SETBACK_M)
+        # The fill's edge to a ribbon end is a straight line: beyond the junction's own
+        # extent (where a neighbour square to this branch would meet it) a street that
+        # bends within its set-back would lose the outside of its bend to it.
+        own = h + widest / 2.0
+        looked = min(limit, max(pair[0][1], pair[1][1]))
+        if looked > own:
+            straight = _straight_reach(street, profiles, looked)
+            if straight < looked:
+                limit = max(own, straight)
+        limits.append(limit)
+        plans.append((street, reach, h))
+    for i, (street, reach, h) in enumerate(plans):
+        full = max(need for _, need in needs[i])
+        # No further for a neighbour's sake than that neighbour can go itself: with
+        # one of two ribbon ends far out and the other near, the fill between them
+        # leaves part of the far one's carriageway undrawn.
+        sb = min(limits[i], max(min(need, limits[j]) for j, need in needs[i]))
+        if sb < full - 1e-9:
             stats.capped += 1
-        _set_back(street, min(want, cap), reach, h, profiles, lift, ends)
+        _set_back(street, sb, reach, h, profiles, lift, ends)
 
     ring: list[tuple[float, float, float]] = []
     for i, (theta, eid, at_start, o) in enumerate(branches):
@@ -1354,6 +1381,44 @@ def _street_outward(street: list[tuple[str, bool]], profiles: Mapping[str, EdgeP
     v = point - origin
     n = float(np.hypot(*v))
     return np.asarray(v / n if n > 0 else np.array([1.0, 0.0]), dtype=np.float64)
+
+
+BEND_SAG_M = 0.3
+"""A set-back ends where the street has bent this far from the straight line between the
+junction and the ribbon end (the fill's edges are straight; with a longer set-back a
+bending street's carriageway is not all drawn). Own choice: what the eye passes."""
+
+
+def _straight_reach(
+    street: list[tuple[str, bool]], profiles: Mapping[str, EdgeProfile], limit: float
+) -> float:
+    """How far along a street (``_street``) from its junction, up to ``limit``, its
+    centreline stays within ``BEND_SAG_M`` of the chord from the junction to that
+    point."""
+    parts = []
+    for eid, at_start in street:
+        prof = profiles[eid]
+        parts.append(prof.xy if at_start else prof.xy[::-1])
+        if sum(float(np.hypot(*np.diff(q, axis=0).T).sum()) for q in parts) >= limit:
+            break
+    xy = np.concatenate([parts[0]] + [q[1:] for q in parts[1:]])
+    step = np.hypot(*np.diff(xy, axis=0).T)
+    along = np.concatenate([[0.0], np.cumsum(step)])
+    if along[-1] > limit:
+        k = int(np.searchsorted(along, limit))
+        t = (limit - along[k - 1]) / max(along[k] - along[k - 1], 1e-12)
+        xy = np.vstack([xy[:k], xy[k - 1] + (xy[k] - xy[k - 1]) * t])
+        along = np.concatenate([along[:k], [limit]])
+    rel = xy - xy[0]
+    for k in range(2, len(xy)):
+        chord = rel[k]
+        length = float(np.hypot(chord[0], chord[1]))
+        if length < 1e-9:
+            continue
+        sag = np.abs(rel[1:k, 0] * chord[1] - rel[1:k, 1] * chord[0]) / length
+        if float(sag.max()) > BEND_SAG_M:
+            return float(along[k - 1])
+    return min(limit, float(along[-1]))
 
 
 JOINT_CLEAR_M = 0.05

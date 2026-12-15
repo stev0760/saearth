@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from typing import Any
 
@@ -234,6 +235,41 @@ def test_a_short_block_still_caps_the_set_back() -> None:
     assert (signed_areas(tris) > 0).all()
     # The block's ribbon is still there, between the two fills.
     assert coverage(tris, np.array([[0.3, -3.1]]))[0] >= 1
+
+
+def _missing(m: RoadMeshes, lines: list[list[tuple[float, float]]], half: float) -> int:
+    """Sample points well inside the width of a street (``half`` from one of the centre
+    lines) that no road triangle covers."""
+    pts = sample_points((30.0, 5.0), half=45.0)
+    inside = np.zeros(pts.shape[0], dtype=bool)
+    for line in lines:
+        p = np.asarray(line)
+        for a, b in itertools.pairwise(p):
+            d = b - a
+            t = np.clip(((pts - a) @ d) / float(d @ d), 0.0, 1.0)
+            inside |= np.hypot(*(pts - (a + t[:, None] * d)).T) < half
+    return int((inside & (coverage(all_triangles(m), pts) == 0)).sum())
+
+
+def test_a_long_set_back_ends_where_the_street_bends() -> None:
+    # A street leaves another at 12 degrees and bends away. Its kerb meets the other's
+    # 20 m out, and a set-back that long drew the fill's straight edge inside the bend:
+    # a strip of the carriageway was missing on its outside (docs/spikes/112, the dense
+    # map). The set-back stops where the street has bent off the straight line.
+    fork = [(0.0, 0.0)]
+    for r in (6.0, 12.0, 18.0, 24.0, 30.0, 40.0, 80.0):
+        a = math.radians(12.0 + 1.2 * r)
+        fork.append((r * math.cos(a), r * math.sin(a)))
+    nodes = {"j": (0.0, 0.0), "w": (-80.0, 0.0), "e": (80.0, 0.0), "f": fork[-1]}
+    edges = [
+        edge("west", "w", "j", [nodes["w"], nodes["j"]], width_m=8.0),
+        edge("east", "j", "e", [nodes["j"], nodes["e"]], width_m=8.0),
+        edge("fork", "j", "f", fork, width_m=8.0),
+    ]
+    m = mesh_for(nodes, edges)
+    assert m.setbacks_capped >= 1
+    lines = [[nodes["w"], nodes["e"]], fork]
+    assert _missing(m, lines, half=3.4) == 0
 
 
 def test_ribbon_width_lift_and_uvs() -> None:

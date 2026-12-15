@@ -6,6 +6,12 @@ section of the speed work, Pittsburgh included (his word that night; the standin
 "no tests on Pittsburgh" in docs/test-places.md and docs/PLAN.md is older), take many
 pictures and judge how the generated world looks.
 
+Later: items 1 and 2 of "What recurs across maps" (water that is not a broad flat body;
+the silent default locale) were closed afterwards, the river bed by generator 37
+(`docs/spikes/108-water-cover.md`) and the silent locale by the 0.9.0 changelog entry
+("A map that does not have its country and region downloaded yet ..."; the creek part
+of item 1 by `docs/spikes/110-creeks.md`).
+
 ## What was run
 
 - **Builds**, one at a time, full, from the frozen copy: the two gate maps in a private

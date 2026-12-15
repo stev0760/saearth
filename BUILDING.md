@@ -112,8 +112,9 @@ For development the game folder and the library are set in `local/dev.env`; see
 
 The engine, the command line and the MCP server run on Linux with the same commands
 (CI checks the engine and the app's type check there); the desktop app on Linux has
-not been tried, and neither has `engine/native` or a map build with worker processes
-(CI builds the module there since 0.9.0; nobody has built a map with it on Linux). The runtime plugin, the packaged application and the game itself are
+not been tried. `engine/native` builds on Linux and its tests pass on the CI runner
+(first seen on 2026-12-15); a map built with it on Linux, or with worker processes
+there, has not been tried. The runtime plugin, the packaged application and the game itself are
 Windows only.
 
 ## Rules that hold while you build

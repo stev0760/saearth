@@ -1309,7 +1309,7 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
 - [x] BL-5 stock region palette survey: `docs/research/stock-region-palettes.md`
       (2026-12-01; read from the catalog, no texture viewed yet: each candidate look
       needs a contact sheet before a preset uses it)
-- [ ] BL-6 US West Coast and Pacific Northwest preset from San Fierro's palette (owner,
+- [x] BL-6 US West Coast and Pacific Northwest preset from San Fierro's palette (owner,
       2026-12-01: the Pacific Northwest must not look like the north-east; Astoria)
       First version 2026-12-03 (job D, `docs/spikes/91`, generator 27): region line
       `us-west` (US-CA, US-OR, US-WA) with `us-west-coast-town` (San Fierro's painted
@@ -1321,7 +1321,7 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       roofs (the general 80 %-fill rule for a pitched roof meets L-shaped ranch
       houses); its mission is a white flat block with a spired tower; Astoria's
       weather (CO-9).
-- [ ] BL-7 European town preset (Cochem). First version 2026-12-02 from existing looks
+- [x] BL-7 European town preset (Cochem). First version 2026-12-02 from existing looks
       (`data/presets/eu-central-town.txt`, locale `central-europe`): plastered houses in
       pale colours, steep slate and clay-tile roofs, no porches, stone churches, the
       neutral (European) road signs, German, French and Dutch building names. Seen on
@@ -1331,7 +1331,7 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       from the camera shots with the white markings): "very good", clear progress since
       the map was last played. Not done: half-timber (no stock texture), the kit,
       vineyards; driven in game by the owner not yet.
-- [ ] BL-8 Nordic and post-Soviet presets (Kiruna, Murmansk). First version 2026-12-03
+- [x] BL-8 Nordic and post-Soviet presets (Kiruna, Murmansk). First version 2026-12-03
       (job B, `docs/spikes/89`, generator 26): locales `nordic` and `post-soviet`, presets
       `nordic-town` and `post-soviet-town`, white markings. Seen in game (camera shots,
       `local/shots/bl8-kiruna/`, `bl8-murmansk/`): Kiruna's Falu red, ochre and white
@@ -1492,7 +1492,7 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
   right-hand test in game and a generator step.
 - [x] BL-10 East African preset with its own small-building floors (Jinka): built
       2026-12-05 (`east-africa-town`, locale `east-africa`; `docs/spikes/98`)
-- [ ] BL-11 new biomes, one at a time. Boreal first (2026-12-02, `docs/spikes/83`):
+- [x] BL-11 new biomes, one at a time. Boreal first (2026-12-02, `docs/spikes/83`):
       table and looks built on Kiruna; the first in-game look found three blend
       textures tiling as stripes, swapped for whole-tile ones; seen again in game
       (camera shots): grass, gravel, bog, peat and pine woods read right up close.
@@ -1518,7 +1518,7 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       narrow. they are already pretty narrow and traffic has problems with them
       sometimes." Relief comes from less jank (PT-1) and slower town traffic (PT-2).
 - [ ] BL-14 rice paddies and terraces
-- [ ] BL-15 the other locale rows. British Isles first (owner, 2026-12-02, with Cork
+- [x] BL-15 the other locale rows. British Isles first (owner, 2026-12-02, with Cork
       working left-hand): `data/presets/british-isles-town.txt`, locale `british-isles`
       (GB, IE, IM, GG, JE): painted render terraces in many colours, red-brick and
       Georgian terraces with sash windows, pebbledash semis, limestone churches and civic
@@ -1557,7 +1557,7 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       lot of grass and lawn though." Fixed the same day: a preset can set its region's
       ground looks over the biome's (`ground lawn ...`), and this one sets dry grass in
       built-up land; California keeps its lawns. Seen in game on Nafplio.
-- [ ] BL-19 road-marking colors per locale (2026-12-02, from the locale list in the
+- [x] BL-19 road-marking colors per locale (2026-12-02, from the locale list in the
       research): a locale line names its style, `markings=us|white` (`roadlook.MARKINGS`):
       `us` (yellow centre lines, the Americas; the default, so every other map is
       unchanged) or `white` (every line white, a dashed centre line), given to the
@@ -2679,7 +2679,8 @@ What the report pictures show (positions are in `saearth-reports.txt` in the gam
 - Street lamps on highway bridges stand at about half height (owner): they look set
   from the ground under the deck, not from the deck. Cause found and fixed in code on
   2026-12-13 (`docs/spikes/104`): the lamp was placed by its model's origin, which is
-  at mid-height; not built or seen in game yet.
+  at mid-height. Done at generator 36 and seen in game: the lamps stand on the parapet
+  (`docs/spikes/107`).
 - Downtown from the air (155 to 158): the towers are there and the scale reads as a
   city; they are plain brick and grey blocks with one flat look.
 

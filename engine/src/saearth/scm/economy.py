@@ -30,7 +30,10 @@ here in our words, no stock bytes):
   ``betting``).
 
 Globals: a block of our own (``G_BLOCK``..``G_BLOCK_END``, above every offset the stock
-streamed scripts we start use) plus the stock request global 2832 and the stock
+streamed scripts we start today use; the stock mod-shop script CARMOD1, which is not
+started yet, keeps its state at 40328..41948 and would overlap it: read from the game's
+scripts in ``docs/research/gap-audits-2026-12-15/stock-features-verification.md``
+section 1.4, not tested in game) plus the stock request global 2832 and the stock
 "busy" flags 1560 the betting machine reads (kept at 0).
 """
 

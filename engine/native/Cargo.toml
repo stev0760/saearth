@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
-description = "Native helpers for the saearth engine: the DXT texture encoder"
+description = "Native helpers for the saearth engine: the DXT texture encoder, the water cover loops, terrain and surface height lookups, and the water trap check"
 publish = false
 
 [lib]

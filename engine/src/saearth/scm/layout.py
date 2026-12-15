@@ -8,8 +8,11 @@ state cannot land on an old one by accident.
 
 Stock offsets kept on purpose (interop facts, read from the user's own files):
 
-- 8, 12, 16: the player, the player's ped and the player's group, as every stock
-  script expects them;
+- 8, 12: the player and the player's ped, as every stock script expects them. 16 is
+  kept for the player's group, but stock keeps its player group at 44 (read from the
+  game's scripts, ``main@56333``, in
+  ``docs/research/gap-audits-2026-12-15/stock-features-verification.md`` section 2; not
+  tested in game), so 16 is our own choice and not a stock offset;
 - 1636: the mission flag. The user's stock streamed scripts (gyms, barber, shops and
   others) read it at that offset to stay out of the way during a mission, and our
   script declares it there (``DECLARE_MISSION_FLAG``) so the game's own "on a mission"

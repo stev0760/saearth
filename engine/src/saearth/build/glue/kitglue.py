@@ -162,8 +162,11 @@ def build(  # type: ignore[no-untyped-def]
     fields=None,
     power=True,
     keep_cells=None,
+    road_surface=None,
 ):
-    """(plan, space, style, note). The kit's data source is optional: without it only
+    """(plan, space, style, note). ``road_surface``: a sampler of the drawn road
+    surface, which the kit and the road signs keep off as off the carriageways. The
+    kit's data source is optional: without it only
     the fallback rules run, and the note says so. ``fields``: the farmland's field
     edges (``farmland.FieldEdges``, docs/spikes/57), or None. ``power``: the mapped
     power lines' supports (rule ``power``, docs/spikes/76)."""
@@ -207,9 +210,12 @@ def build(  # type: ignore[no-untyped-def]
         sidewalk_lines=tuple(getattr(scape, "sidewalk_lines", ())) if scape is not None else (),
         # Creek and channel beds and banks (docs/spikes/110), as trees keep off them.
         # The look of a bed blends over one cell beside it: kept clear too.
-        extra=(gspace.CellLayer("bed", _grow_cells(keep_cells), ORIGIN, SPACING),)
-        if keep_cells is not None
-        else (),
+        extra=(
+            (gspace.CellLayer("bed", _grow_cells(keep_cells), ORIGIN, SPACING),)
+            if keep_cells is not None
+            else ()
+        )
+        + ((gspace.SurfaceLayer("carriageway", road_surface),) if road_surface is not None else ()),
     )
     land = []
     skip_land = []

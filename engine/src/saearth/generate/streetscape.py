@@ -29,7 +29,10 @@ triangle), so the map writer handles both alike.
   (from the buildings that front it) and the road group. The kerb stands
   ``kerb_m`` (stock kerbs measure 0.148 m) above the road edge and collides, so cars
   mount it as in the stock game; the outer edge follows the ground within a gentle
-  cross fall and hangs a face down to lower ground.
+  cross fall and hangs a face down to lower ground. A run of kerb has one width per
+  face (between two corners of the kerb line, ``_faces``), and a guard keeps every
+  strip off the drawn carriageway: it is narrowed where another carriageway is near
+  and ends where no kerb stone fits (``_off_the_road``, docs/spikes/112).
 - **Door walks**: from each drawn door (``buildings.BuildingMeshes.doors``) straight
   out to the first sidewalk, walk or carriageway within ``door_reach_m`` (not through
   another building); from a porch or stoop, or wherever the ground falls, the walk
@@ -947,6 +950,35 @@ def _sidewalk_chain(
             cut_all |= f.contains(look_all[:, 0], look_all[:, 1], 0.3)
     probe_all = mid_all - nrm_all * SIDEWALK_PROBE_M
     near_all = ctx.vehicle_index.nearest_many(probe_all[:, 0], probe_all[:, 1])
+    # The edge of a junction's fill runs from one street's kerb to the next one's, and
+    # where a narrow street leaves a wide one nearly straight on it lies along the wide
+    # street's kerb line for metres, well outside the narrow street's own width. Such a
+    # piece (off the kerb line of the road nearest to it) goes with the kerb it
+    # continues: it takes the road of the piece before or after it that runs on into it
+    # without a corner.
+    heading_all = np.arctan2(seg_all[:, 1], seg_all[:, 0])
+    owner = ctx.vehicle_index.data[:, 5]
+    loose = [
+        near is not None and near.clearance > KERB_OFF_LINE_M - SIDEWALK_PROBE_M
+        for near in near_all
+    ]
+    taken = [False] * nseg
+    for order, step in ((range(nseg), -1), (range(nseg - 1, -1, -1), 1)):
+        for i in order:
+            j = (i + step) % nseg if closed else i + step
+            mine, theirs = near_all[i], near_all[j] if 0 <= j < nseg and j != i else None
+            if not loose[i] or taken[i] or mine is None or theirs is None:
+                continue
+            if loose[j] and not taken[j]:
+                continue
+            if owner[theirs.segment] == owner[mine.segment]:
+                continue
+            if len_all[i] < 1e-6 or len_all[j] < 1e-6:
+                continue
+            turn = abs((heading_all[j] - heading_all[i] + math.pi) % (2 * math.pi) - math.pi)
+            if turn < math.radians(CORNER_DEG):
+                near_all[i] = theirs
+                taken[i] = True
     beside_probes = (mid_all[:, None, :] + nrm_all[:, None, :] * BESIDE_DD[None, :, None]).reshape(
         -1, 2
     )
@@ -1032,28 +1064,230 @@ def _sidewalk_chain(
         stack = np.stack([pad[k : k + nseg] for k in range(5)])
         smooth = np.median(stack, axis=0)
         widths = np.where(widths > 0, np.maximum(smooth, KERB_STONE_M), 0.0)
-    runs = _runs(widths > 0, closed)
-    for a, n_run in runs:
-        idx = [(a + k) % nseg for k in range(n_run)]
-        vidx = [(a + k) % len(pts) for k in range(n_run + 1)]
-        run_pts = pts[vidx]
-        length = float(np.hypot(*np.diff(run_pts[:, :2], axis=0).T).sum())
-        if length < MIN_RUN_M:
+    # A run of kerb is drawn face by face: between two corners of the kerb line it has
+    # one width (the median of its pieces), so a wide sidewalk and a narrow one that
+    # meet round a corner each keep their own.
+    drawn: list[tuple[F64, F64, F64, float, bool, bool]] = []
+    for a, n_all in _runs(widths > 0, closed):
+        idx_all = [(a + k) % nseg for k in range(n_all)]
+        whole = pts[[(a + k) % len(pts) for k in range(n_all + 1)]]
+        if float(np.hypot(*np.diff(whole[:, :2], axis=0).T).sum()) < MIN_RUN_M:
             continue
-        w = float(np.median(widths[idx]))
-        kerb = float(np.max(kerbs[idx]))
-        o = off[vidx]
-        keep = _kerb_keep(run_pts)
-        _sidewalk_strip(b, ctx.ground, run_pts[keep], o[keep], w, kerb, ctx.style)
-        if w <= KERB_STONE_M + 1e-6:
-            adds.append(("kerb_only_m", length))
-        else:
-            adds.append(("sidewalk_m", length))
-            if joined[idx].mean() > 0.5:
-                adds.append(("joined_m", length))
-        centre = run_pts[:, :2] + o * (w / 2.0)
-        for k in range(len(centre) - 1):
-            strips.append((*centre[k], *centre[k + 1], w / 2.0 + SIDE_STRIP_PAD_M, 0))
+        ring = closed and n_all == nseg
+        shift, faces = _faces(whole[:, :2], ring)
+        if shift:
+            idx_all = idx_all[shift:] + idx_all[:shift]
+            a = (a + shift) % nseg
+        face_w = _face_widths(
+            [float(np.median(widths[idx_all[k0:k1]])) for k0, k1 in faces],
+            [float(len_all[idx_all[k0:k1]].sum()) for k0, k1 in faces],
+        )
+        # Faces of one width (a kerb stone, or a sidewalk) go on as one strip.
+        first = 0
+        for nxt in range(1, len(faces) + 1):
+            if nxt < len(faces) and face_w[nxt] == face_w[first]:
+                continue
+            k0, k1 = faces[first][0], faces[nxt - 1][1]
+            w = face_w[first]
+            first = nxt
+            idx = idx_all[k0:k1]
+            vidx = [(a + k) % len(pts) for k in range(k0, k1 + 1)]
+            run_pts = pts[vidx]
+            keep = _kerb_keep(run_pts)
+            drawn.append(
+                (
+                    run_pts[keep],
+                    off[vidx][keep],
+                    np.full(len(keep), w),
+                    float(np.max(kerbs[idx])),
+                    w <= KERB_STONE_M + 1e-6,
+                    bool(joined[idx].mean() > 0.5),
+                )
+            )
+    guarded = _off_the_road(ctx.ground, [(p, o, w) for p, o, w, _, _, _ in drawn])
+    for (_, _, _, kerb, is_stone, is_joined), parts in zip(drawn, guarded, strict=True):
+        for part_pts, part_off, part_w in parts:
+            _sidewalk_strip(b, ctx.ground, part_pts, part_off, part_w, kerb, ctx.style, is_stone)
+            length = float(np.hypot(*np.diff(part_pts[:, :2], axis=0).T).sum())
+            if is_stone:
+                adds.append(("kerb_only_m", length))
+            else:
+                adds.append(("sidewalk_m", length))
+                if is_joined:
+                    adds.append(("joined_m", length))
+            mid = part_pts[:, :2] + part_off * (part_w / 2.0)[:, None]
+            for k in range(len(mid) - 1):
+                half = float(max(part_w[k], part_w[k + 1])) / 2.0 + SIDE_STRIP_PAD_M
+                strips.append((*mid[k], *mid[k + 1], half, 0))
+
+
+KERB_OFF_LINE_M = 0.3
+"""A kerb piece this far or more outside the width of the road nearest to it is not on
+that road's kerb line (the edge of a junction's fill)."""
+CORNER_DEG = 30.0
+"""The kerb line turns a corner where it turns by this or more at one point (as the road
+surface's ``CONTINUATION_MAX_DEG``: less is the same street going on)."""
+
+
+def _faces(xy: F64, ring: bool) -> tuple[int, list[tuple[int, int]]]:
+    """A run of kerb (its points; on a ``ring`` the last is the first again) cut at its
+    corners into faces: (pieces to turn a ring by so that it starts at a corner, the
+    faces as (first piece, one past the last) after that turn)."""
+    n = len(xy) - 1
+    d = np.diff(xy, axis=0)
+    length = np.hypot(d[:, 0], d[:, 1])
+    heading = np.arctan2(d[:, 1], d[:, 0])
+    for k in range(n):
+        # A piece without length turns nothing: it heads as the piece before it.
+        if length[k] < 1e-6:
+            heading[k] = heading[k - 1] if k else heading[int(np.argmax(length >= 1e-6))]
+    turn = np.abs((np.diff(heading) + math.pi) % (2 * math.pi) - math.pi)
+    corners = [k + 1 for k in np.flatnonzero(turn >= math.radians(CORNER_DEG)).tolist()]
+    shift = 0
+    if ring:
+        wrap = abs((heading[0] - heading[-1] + math.pi) % (2 * math.pi) - math.pi)
+        if wrap < math.radians(CORNER_DEG) and corners:
+            shift = corners[0]
+            corners = [k - shift for k in corners[1:]] + [k + n - shift for k in corners[:1]]
+            corners = [k for k in corners if 0 < k < n]
+    cuts = [0, *corners, n]
+    return shift, list(itertools.pairwise(cuts))
+
+
+def _face_widths(median: Sequence[float], length: Sequence[float]) -> list[float]:
+    """The width of each face of a run from the median of its own pieces. A face shorter
+    than ``MIN_RUN_M`` (the cut corner between two streets) is no face of its own: it
+    takes the narrower of the nearest long faces either side, or, in a run without a
+    long face, all take the run's median."""
+    long = [k for k, m in enumerate(length) if m >= MIN_RUN_M]
+    if not long:
+        return [float(np.median(np.asarray(median)))] * len(median)
+    out = list(median)
+    for k in range(len(out)):
+        if length[k] >= MIN_RUN_M:
+            continue
+        before = [j for j in long if j < k]
+        after = [j for j in long if j > k]
+        near = [median[j] for j in (before[-1:] + after[:1])]
+        out[k] = min(near)
+    return out
+
+
+GUARD_STEP_M = 0.5
+"""The guard tests a sidewalk against the carriageway this often along its kerb."""
+GUARD_CLEAR_M = 0.3
+"""A sidewalk is drawn to this short of the first carriageway found across it (as the
+rule for a whole kerb piece's width, above)."""
+GUARD_MIN_RUN_M = 1.0
+"""What is left of a run between two places with no room for a kerb is drawn only when
+it is at least this long."""
+
+
+def _off_the_road(
+    ground: _Ground, runs: Sequence[tuple[F64, F64, F64]]
+) -> list[list[tuple[F64, F64, F64]]]:
+    """The guard that keeps a kerbed sidewalk off the drawn carriageway
+    (docs/spikes/112). ``runs``: the kerb points, mitred offsets and the width at each
+    point of every run as it would be drawn. For each run its parts as (points, offsets,
+    widths): the run itself where all of it is clear.
+
+    A kerb piece's width is measured across its middle only, and a corner stands on a
+    mitred offset of up to twice the width: where two streets leave at an acute angle,
+    or the road's outline turns in at a junction mouth, the strip or its corner lay on
+    the other carriageway. So every ``GUARD_STEP_M`` along the kerb, and along the mitre
+    at every point, the strip is probed across its width; where a carriageway is found
+    it is narrowed to ``GUARD_CLEAR_M`` short of it (which also holds the mitre there),
+    and where less than a kerb stone is left the run ends. Points are added only where
+    the width changes, so a clear run keeps its points."""
+    probes: list[F64] = []
+    plans: list[tuple[F64, list[tuple[F64, F64, F64]]]] = []
+    for pts, off, wv in runs:
+        w_max = float(wv.max())
+        dd = np.arange(0.25, w_max + 0.01, 0.25)
+        if dd.size == 0 or dd[-1] < w_max - 1e-6:
+            dd = np.append(dd, w_max)
+        xy = pts[:, :2]
+        probes.append((xy[:, None, :] + off[:, None, :] * dd[None, :, None]).reshape(-1, 2))
+        cells: list[tuple[F64, F64, F64]] = []
+        for k in range(len(pts) - 1):
+            seg = xy[k + 1] - xy[k]
+            length = float(np.hypot(seg[0], seg[1]))
+            if length < 1e-6:
+                cells.append((np.zeros(0), np.zeros(2), np.zeros(0)))
+                continue
+            count = max(1, math.ceil(length / GUARD_STEP_M))
+            t = (np.arange(count) + 0.5) / count
+            nrm = np.array([seg[1], -seg[0]]) / length
+            at = xy[k][None, :] + seg[None, :] * t[:, None]
+            probes.append((at[:, None, :] + nrm[None, None, :] * dd[None, :, None]).reshape(-1, 2))
+            cells.append((t, nrm, wv[k] + (wv[k + 1] - wv[k]) * t))
+        plans.append((dd, cells))
+    out: list[list[tuple[F64, F64, F64]]] = []
+    if not probes:
+        return out
+    every = np.concatenate(probes)
+    hit_all = ground.on_carriage(every[:, 0], every[:, 1])
+    at_probe = 0
+
+    def room(want: F64, dd: F64) -> F64:
+        """The width that fits at each probed place: the one wanted, or to short of the
+        first carriageway found within it."""
+        nonlocal at_probe
+        n = want.size
+        hit = hit_all[at_probe : at_probe + n * dd.size].reshape(n, dd.size)
+        at_probe += n * dd.size
+        hit = hit & (dd[None, :] <= want[:, None] + 1e-6)
+        first = dd[np.argmax(hit, axis=1)] - GUARD_CLEAR_M
+        fits: F64 = np.where(hit.any(axis=1), np.minimum(first, want), want)
+        return fits
+
+    for (pts, off, wv), (dd, cells) in zip(runs, plans, strict=True):
+        corner = room(wv, dd)
+        along = [room(want, dd) for _, _, want in cells]
+        if bool((corner >= wv).all()) and all(
+            bool((fits >= want).all()) for fits, (_, _, want) in zip(along, cells, strict=True)
+        ):
+            out.append([(pts, off, wv)])
+            continue
+        # The run as places in order: its points and, between them, the probed places
+        # that are narrowed or stand next to a narrowed one.
+        p_out: list[F64] = []
+        o_out: list[F64] = []
+        w_out: list[float] = []
+        for k in range(len(pts)):
+            p_out.append(pts[k])
+            o_out.append(off[k])
+            w_out.append(float(corner[k]))
+            if k == len(pts) - 1:
+                break
+            t, nrm, want = cells[k]
+            if t.size == 0:
+                continue
+            fits = along[k]
+            narrow = fits < want
+            near = narrow.copy()
+            near[1:] |= narrow[:-1]
+            near[:-1] |= narrow[1:]
+            near[0] |= bool(corner[k] < wv[k])
+            near[-1] |= bool(corner[k + 1] < wv[k + 1])
+            for i in np.flatnonzero(near):
+                p_out.append(pts[k] + (pts[k + 1] - pts[k]) * float(t[i]))
+                o_out.append(nrm)
+                w_out.append(float(fits[i]))
+        all_p = np.array(p_out)
+        all_o = np.array(o_out)
+        all_w = np.array(w_out)
+        parts: list[tuple[F64, F64, F64]] = []
+        for a, n_run in _runs(all_w >= KERB_STONE_M - 1e-9, closed=False):
+            sl = slice(a, a + n_run)
+            if n_run < 2:
+                continue
+            length = float(np.hypot(*np.diff(all_p[sl, :2], axis=0).T).sum())
+            if length < GUARD_MIN_RUN_M:
+                continue
+            parts.append((all_p[sl], all_o[sl], all_w[sl]))
+        out.append(parts)
+    return out
 
 
 SIDE_STRIP_PAD_M = 0.1
@@ -1185,20 +1419,23 @@ def _sidewalk_strip(
     ground: _Ground,
     pts: F64,
     off: F64,
-    width: float,
+    widths: F64,
     kerb: float,
     style: StreetStyle,
+    stone: bool = False,
 ) -> None:
-    """One kerbed sidewalk run: the kerb face, the top and the outer face."""
+    """One kerbed sidewalk run: the kerb face, the top and the outer face. ``widths``:
+    the strip's width at each point; ``stone``: a kerb stone only (the kerb's look on
+    top)."""
     z_edge = pts[:, 2]
     inner = np.column_stack([pts[:, :2], z_edge + kerb])
-    outer_xy = pts[:, :2] + off * width
+    outer_xy = pts[:, :2] + off * widths[:, None]
     g_out = ground.surface(outer_xy[:, 0], outer_xy[:, 1])
-    fall = min(CROSS_FALL * width, kerb)
+    fall = np.minimum(CROSS_FALL * widths, kerb)
     z_out = np.clip(g_out + style.walk_lift_m, z_edge + kerb - fall, z_edge + kerb + fall)
     outer = np.column_stack([outer_xy, z_out])
     base = np.column_stack([pts[:, :2], z_edge])
-    look_top = LOOK["sidewalk"] if width > KERB_STONE_M + 1e-6 else LOOK["kerb"]
+    look_top = LOOK["kerb"] if stone else LOOK["sidewalk"]
     s = _polyline_s(pts)
     up = (0.0, 0.0, 1.0)
     for k in range(len(pts) - 1):
@@ -1236,6 +1473,7 @@ def _sidewalk_strip(
         lo = min(z_edge[k], g_out[k]) - SKIRT_BURY_M
         face = np.array([base[k], [*outer[k, :2], lo], outer[k], inner[k]])
         face[0, 2] = lo
+        width = float(widths[k])
         uv = np.array([[0.0, kerb], [width, kerb], [width, 0.0], [0.0, 0.0]])
         tile = b.tile_of(float(pts[k, 0]), float(pts[k, 1]))
         b.quad(tile, face, uv, LOOK["kerb"], (t[0] * sign, t[1] * sign, 0.0), collide=None)

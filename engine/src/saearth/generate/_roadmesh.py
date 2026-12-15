@@ -12,11 +12,20 @@ neighbouring branches):
   segment covers less than 45 % of the angle to each neighbouring branch (so the
   angular sectors of neighbouring ribbons never overlap) and at least to where its kerb
   meets the neighbour's kerb (so a narrow branch never ends inside a wider road);
-  capped at 45 % of the edge length and ``MAX_SETBACK_M``;
+  capped at 45 % of the length of the street up to its next real node and
+  ``MAX_SETBACK_M``, and, beyond the junction's own extent, at where the street has
+  bent ``BEND_SAG_M`` off the straight line from the junction (``_straight_reach``);
+  and a branch goes no further for a neighbour's sake than that neighbour can go.
+  The street runs on through plain joints (below): a node that only
+  splits a street (a mapped crosswalk or sidewalk crossing a few metres from the
+  corner) does not shorten what the cap is measured against, and the ribbon end may
+  lie beyond it, on a later edge of the street (``_street``, ``_set_back``). The cap
+  only bites where the next node at which carriageways branch, end, change width or
+  turn sharply is near, so two set-backs on one street still never meet;
 - the fill is a fan from the node through the ribbon ends in angle order. Each ribbon
   end segment is one fan edge, with the same vertex values, so ribbons and fill share
   their edges exactly: no hole and no overlap for straight branches with uncapped
-  setbacks. A capped setback (short edges) or a sharply curving branch can overlap a
+  setbacks. A capped setback (short blocks) or a sharply curving branch can overlap a
   neighbour; downward-facing triangles are then dropped and counted.
   Between two branches more than 180 degrees apart the fan walks round the outside
   corner (the kerb lines of both branches carried back to the node and their mitre
@@ -355,26 +364,54 @@ def surface_pieces(
     for eid in sorted(edges):
         at_node.setdefault(edges[eid].start, []).append((eid, True))
         at_node.setdefault(edges[eid].end, []).append((eid, False))
+    joints = frozenset(
+        node_id
+        for node_id, incident in at_node.items()
+        if len(incident) == 2 and _is_joint(incident, edges, profiles)
+    )
+
+    def height_of(node_id: str) -> float:
+        nz = grade.node_heights.get(node_id)
+        if nz is None:
+            eid, at_start = at_node[node_id][0]
+            nz = float(profiles[eid].z[0 if at_start else -1])
+        return float(nz)
+
+    # Dead ends and joints first: a junction's set-back may reach past a joint and then
+    # replaces the ribbon ends the joint gave.
     for node_id in sorted(at_node):
         node = graph.node(node_id)
-        nz = grade.node_heights.get(node_id)
         incident = at_node[node_id]
-        if nz is None:
-            nz = float(profiles[incident[0][0]].z[0 if incident[0][1] else -1])
-        centre = np.array([node.x, node.y])
         if len(incident) == 1:
             eid, at_start = incident[0]
             ends[(eid, at_start)] = _flat_end(profiles[eid], edges[eid], at_start, lift)
-        elif len(incident) == 2 and _is_joint(incident, edges, profiles):
+        elif node_id in joints:
             stats.joints += 1
-            _joint(incident, edges, profiles, centre, nz + lift, ends)
-        else:
-            stats.junctions += 1
-            fills.add(node_id)
-            piece = _junction(incident, edges, profiles, centre, nz + lift, lift, ends, stats)
-            if piece is not None:
-                piece.owner = f"node:{node_id}"
-                pieces.append(piece)
+            centre = np.array([node.x, node.y])
+            _joint(incident, edges, profiles, centre, height_of(node_id) + lift, ends)
+    for node_id in sorted(at_node):
+        incident = at_node[node_id]
+        if len(incident) == 1 or node_id in joints:
+            continue
+        node = graph.node(node_id)
+        centre = np.array([node.x, node.y])
+        stats.junctions += 1
+        fills.add(node_id)
+        streets = {end: _street(end, edges, at_node, joints) for end in incident}
+        piece = _junction(
+            incident,
+            edges,
+            profiles,
+            centre,
+            height_of(node_id) + lift,
+            lift,
+            ends,
+            stats,
+            streets,
+        )
+        if piece is not None:
+            piece.owner = f"node:{node_id}"
+            pieces.append(piece)
 
     blend = (
         _roadjunction.build_blend(
@@ -1198,45 +1235,74 @@ def _junction(
     lift: float,
     ends: dict[tuple[str, bool], _EndGeom],
     stats: _Stats,
+    streets: Mapping[tuple[str, bool], list[tuple[str, bool]]] | None = None,
 ) -> _Piece | None:
+    """The ribbon ends of the branches at a junction and its fill. ``streets``: per
+    branch the edges of its street out to the next real node (``_street``); without it
+    every branch is its own edge."""
     branches = []
     for eid, at_start in incident:
         prof = profiles[eid]
-        o = outward(prof.xy, prof.s, at_start, min(BRANCH_M, prof.length / 2.0))
+        street = [(eid, at_start)]
+        if streets is not None:
+            street = streets.get((eid, at_start), street)
+        if len(street) == 1:
+            o = outward(prof.xy, prof.s, at_start, min(BRANCH_M, prof.length / 2.0))
+        else:
+            o = _street_outward(street, profiles)
         theta = math.atan2(o[1], o[0]) % (2 * math.pi)
         branches.append((theta, eid, at_start, o))
     branches.sort(key=lambda b: (b[0], b[1], b[2]))
     n = len(branches)
     tau = 2 * math.pi
+    widest = max(edges[b[1]].width_m for b in branches)
+    # What each branch needs against each of its two neighbours, and how far it can go.
+    needs: list[tuple[tuple[int, float], tuple[int, float]]] = []
+    limits: list[float] = []
+    plans = []
     for i, (theta, eid, at_start, _o) in enumerate(branches):
         nxt = branches[(i + 1) % n][0]
         prv = branches[(i - 1) % n][0]
         gap_left = (nxt - theta) % tau or tau
         gap_right = (theta - prv) % tau or tau
-        sector = min(SECTOR_SHARE * min(gap_left, gap_right), math.radians(MAX_SECTOR_DEG))
-        edge = edges[eid]
-        prof = profiles[eid]
-        h = edge.width_m / 2.0
-        want = h / math.tan(sector) if sector > 1e-6 else math.inf
-        # Never end inside a neighbour's carriageway: go at least to where this
-        # branch's kerb meets the neighbour's kerb, (h_j + h_i cos phi) / sin phi.
+        h = edges[eid].width_m / 2.0
+        pair = []
         for j, phi in (((i + 1) % n, gap_left), ((i - 1) % n, gap_right)):
+            # The end segment covers less than its share of the angle to the neighbour.
+            sector = min(SECTOR_SHARE * phi, math.radians(MAX_SECTOR_DEG))
+            need = h / math.tan(sector) if sector > 1e-6 else math.inf
+            # Never end inside a neighbour's carriageway: go at least to where this
+            # branch's kerb meets the neighbour's kerb, (h_j + h_i cos phi) / sin phi.
             if phi < math.pi - 1e-6:
                 h_j = edges[branches[j][1]].width_m / 2.0
-                want = max(want, (h_j + h * math.cos(phi)) / math.sin(phi))
-        cap = min(SETBACK_EDGE_FRACTION * prof.length, MAX_SETBACK_M)
-        if want > cap:
+                need = max(need, (h_j + h * math.cos(phi)) / math.sin(phi))
+            pair.append((j, need))
+        needs.append((pair[0], pair[1]))
+        street = [(eid, at_start)]
+        if streets is not None:
+            street = streets.get((eid, at_start), street)
+        reach = sum(profiles[e].length for e, _ in street)
+        limit = min(SETBACK_EDGE_FRACTION * reach, MAX_SETBACK_M)
+        # The fill's edge to a ribbon end is a straight line: beyond the junction's own
+        # extent (where a neighbour square to this branch would meet it) a street that
+        # bends within its set-back would lose the outside of its bend to it.
+        own = h + widest / 2.0
+        looked = min(limit, max(pair[0][1], pair[1][1]))
+        if looked > own:
+            straight = _straight_reach(street, profiles, looked)
+            if straight < looked:
+                limit = max(own, straight)
+        limits.append(limit)
+        plans.append((street, reach, h))
+    for i, (street, reach, h) in enumerate(plans):
+        full = max(need for _, need in needs[i])
+        # No further for a neighbour's sake than that neighbour can go itself: with
+        # one of two ribbon ends far out and the other near, the fill between them
+        # leaves part of the far one's carriageway undrawn.
+        sb = min(limits[i], max(min(need, limits[j]) for j, need in needs[i]))
+        if sb < full - 1e-9:
             stats.capped += 1
-        sb = min(want, cap)
-        s = sb if at_start else prof.length - sb
-        p, t = _point_at(prof, s)
-        od = t if at_start else -t
-        zz = float(prof.z_at(s)) + lift
-        left = p + _perp(od) * h
-        right = p - _perp(od) * h
-        ends[(eid, at_start)] = _EndGeom(
-            sb, (float(left[0]), float(left[1]), zz), (float(right[0]), float(right[1]), zz)
-        )
+        _set_back(street, sb, reach, h, profiles, lift, ends)
 
     ring: list[tuple[float, float, float]] = []
     for i, (theta, eid, at_start, o) in enumerate(branches):
@@ -1266,6 +1332,153 @@ def _junction(
     look = stats.look_id(roadlook.junction_look(top))
     piece = _Piece(positions, uvs, _with_look(edge_color(top), look), tris)
     return _keep_up(piece, stats)
+
+
+def _street(
+    end: tuple[str, bool],
+    edges: Mapping[str, RoadEdge],
+    at_node: Mapping[str, list[tuple[str, bool]]],
+    joints: frozenset[str],
+) -> list[tuple[str, bool]]:
+    """The edges of one street walked away from a junction: ``end`` (edge, whether it
+    leaves the junction at its start), then the edge beyond each plain joint (``joints``:
+    nodes where two ribbons of one width continue each other, ``_is_joint``), each with
+    whether it is walked from its start. It stops at the first node that is not a joint
+    (carriageways branch or end there, or the width or the heading changes), which is
+    what a set-back must keep clear of."""
+    out = [end]
+    seen = {end[0]}
+    eid, at_start = end
+    while True:
+        edge = edges[eid]
+        far = edge.end if at_start else edge.start
+        if far not in joints:
+            return out
+        a, b = at_node[far]
+        nxt = b if a == (eid, not at_start) else a
+        if nxt[0] in seen:
+            return out
+        seen.add(nxt[0])
+        out.append(nxt)
+        eid, at_start = nxt
+
+
+def _street_outward(street: list[tuple[str, bool]], profiles: Mapping[str, EdgeProfile]) -> F64:
+    """The branch direction of a street of several edges (``_street``): from the
+    junction to the point ``BRANCH_M`` along it, or half way where it is shorter, as for
+    a single edge."""
+    reach = sum(profiles[eid].length for eid, _ in street)
+    rest = min(BRANCH_M, reach / 2.0)
+    first, first_start = street[0]
+    origin = profiles[first].xy[0 if first_start else -1]
+    point = origin
+    for eid, at_start in street:
+        prof = profiles[eid]
+        if rest <= prof.length or (eid, at_start) == street[-1]:
+            point, _ = _point_at(prof, rest if at_start else prof.length - rest)
+            break
+        rest -= prof.length
+    v = point - origin
+    n = float(np.hypot(*v))
+    return np.asarray(v / n if n > 0 else np.array([1.0, 0.0]), dtype=np.float64)
+
+
+BEND_SAG_M = 0.3
+"""A set-back ends where the street has bent this far from the straight line between the
+junction and the ribbon end (the fill's edges are straight; with a longer set-back a
+bending street's carriageway is not all drawn). Own choice: what the eye passes."""
+
+
+def _straight_reach(
+    street: list[tuple[str, bool]], profiles: Mapping[str, EdgeProfile], limit: float
+) -> float:
+    """How far along a street (``_street``) from its junction, up to ``limit``, its
+    centreline stays within ``BEND_SAG_M`` of the chord from the junction to that
+    point."""
+    parts = []
+    for eid, at_start in street:
+        prof = profiles[eid]
+        parts.append(prof.xy if at_start else prof.xy[::-1])
+        if sum(float(np.hypot(*np.diff(q, axis=0).T).sum()) for q in parts) >= limit:
+            break
+    xy = np.concatenate([parts[0]] + [q[1:] for q in parts[1:]])
+    step = np.hypot(*np.diff(xy, axis=0).T)
+    along = np.concatenate([[0.0], np.cumsum(step)])
+    if along[-1] > limit:
+        k = int(np.searchsorted(along, limit))
+        t = (limit - along[k - 1]) / max(along[k] - along[k - 1], 1e-12)
+        xy = np.vstack([xy[:k], xy[k - 1] + (xy[k] - xy[k - 1]) * t])
+        along = np.concatenate([along[:k], [limit]])
+    rel = xy - xy[0]
+    for k in range(2, len(xy)):
+        chord = rel[k]
+        length = float(np.hypot(chord[0], chord[1]))
+        if length < 1e-9:
+            continue
+        sag = np.abs(rel[1:k, 0] * chord[1] - rel[1:k, 1] * chord[0]) / length
+        if float(sag.max()) > BEND_SAG_M:
+            return float(along[k - 1])
+    return min(limit, float(along[-1]))
+
+
+JOINT_CLEAR_M = 0.05
+"""A ribbon end set back to just short of a joint keeps this much, plus the joint's
+mitre, between itself and the joint (else it moves onto the joint or back from it)."""
+
+
+def _set_back(
+    street: list[tuple[str, bool]],
+    setback: float,
+    reach: float,
+    h: float,
+    profiles: Mapping[str, EdgeProfile],
+    lift: float,
+    ends: dict[tuple[str, bool], _EndGeom],
+) -> None:
+    """End the ribbon of a junction branch ``setback`` along its ``street`` (``_street``,
+    ``reach`` long), square to the street there. Edges wholly within the set-back get no
+    ribbon (the junction fill covers them); the edge the end falls on starts there in
+    place of its joint. The branch's own end keeps the whole set-back and the end's
+    corners, which the fill is drawn from."""
+    rest = setback
+    done = 0.0
+    k = 0
+    while k < len(street) - 1:
+        eid, at_start = street[k]
+        length = profiles[eid].length
+        if rest < length:
+            # Short of the joint. A ribbon piece shorter than the joint's mitre would
+            # fold over: end on the joint instead, or keep clear of it where that
+            # would take more than half the street.
+            nxt, nxt_start = street[k + 1]
+            here = _first_dir(profiles[eid], not at_start)
+            there = _first_dir(profiles[nxt], nxt_start)
+            half_turn = math.acos(min(1.0, max(-1.0, -float(np.dot(here, there))))) / 2.0
+            clear = h * math.tan(half_turn) + JOINT_CLEAR_M
+            if rest <= length - clear:
+                break
+            if done + length > 0.5 * reach:
+                rest = max(length - clear, 0.0)
+                break
+            rest = length
+        ends[(eid, at_start)] = _EndGeom(length, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        rest -= length
+        done += length
+        k += 1
+    eid, at_start = street[k]
+    prof = profiles[eid]
+    rest = min(max(rest, 0.0), prof.length)
+    s = rest if at_start else prof.length - rest
+    p, t = _point_at(prof, s)
+    od = t if at_start else -t
+    zz = float(prof.z_at(s)) + lift
+    left = p + _perp(od) * h
+    right = p - _perp(od) * h
+    lt = (float(left[0]), float(left[1]), zz)
+    rt = (float(right[0]), float(right[1]), zz)
+    ends[(eid, at_start)] = _EndGeom(rest, lt, rt)
+    if k > 0:
+        ends[street[0]] = _EndGeom(done + rest, lt, rt)
 
 
 def _line_hit(p: F64, d: F64, q: F64, e: F64) -> F64 | None:

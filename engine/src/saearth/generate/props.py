@@ -762,6 +762,9 @@ class _Ctx:
     alone: a tree that hits one is nudged aside rather than dropped."""
     nudged: dict[str, int] = field(default_factory=dict)
     """Trees and bushes moved off a walk, stair, driveway or pump, by rule."""
+    on_road: Callable[[F64, F64], NDArray[np.bool_]] | None = None
+    """The test of points on the drawn road surface: at a junction it reaches further
+    than the widths of its streets (docs/spikes/112)."""
 
     def count(self, reason: str, n: int = 1) -> None:
         self.rejected[reason] = self.rejected.get(reason, 0) + n
@@ -785,6 +788,10 @@ def _check(ctx: _Ctx, x: F64, y: F64, margins: F64) -> NDArray[np.int8]:
     if todo.any():
         clear = ctx.roads.clearance(x[todo], y[todo])
         bad = clear < margins[todo, 0]
+        code[np.flatnonzero(todo)[bad]] = 2
+    todo = code == 0
+    if ctx.on_road is not None and todo.any():
+        bad = ctx.on_road(x[todo], y[todo])
         code[np.flatnonzero(todo)[bad]] = 2
     todo = code == 0
     if todo.any():
@@ -1760,6 +1767,7 @@ def _space(
     water: WaterBuild | None,
     extent: tuple[float, float],
     keep_out: Sequence[RoadEdge] = (),
+    on_road: Callable[[F64, F64], NDArray[np.bool_]] | None = None,
 ) -> _Ctx:
     roads: list[tuple[float, float, float, float, float, int]] = []
     paths: list[tuple[float, float, float, float, float, int]] = []
@@ -1790,6 +1798,7 @@ def _space(
         WaterMask(water, WATER_MARGIN_M),
         {},
         SegmentIndex(walk_keeps, reach=60.0) if walk_keeps else None,
+        on_road=on_road,
     )
 
 
@@ -1908,6 +1917,7 @@ def decide_props(
     ground: GroundFn | None = None,
     peak_radius_m: float = 300.0,
     keep_out: Sequence[RoadEdge] = (),
+    on_road: Callable[[F64, F64], NDArray[np.bool_]] | None = None,
 ) -> PropPlan:
     """Placements for the features (see the module docstring for the method).
 
@@ -1915,9 +1925,10 @@ def decide_props(
     the buildings that are drawn, ``water`` the water bodies. ``ground`` (optional,
     terrain height for arrays of x, y) only keeps tree groups off steep slopes.
     ``keep_out`` are more carriageways to keep clear (airfield strips and aprons,
-    ``airfield.keep_out_edges``); they take no part in the road rules.
+    ``airfield.keep_out_edges``); they take no part in the road rules. ``on_road``
+    tests points against the drawn road surface, kept clear like a carriageway.
     """
-    ctx = _space(graph, buildings, water, extent, keep_out)
+    ctx = _space(graph, buildings, water, extent, keep_out, on_road)
     graph = graph if graph is not None else RoadGraph((), ())
     notes: list[str] = list(models.notes)
     cands: list[_Cand] = []

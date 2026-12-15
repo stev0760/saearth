@@ -371,6 +371,202 @@ not enough, one lane or no traffic on the stretch; with e2 as the larger step th
 shrinks every class at once. Which of these, in what order and with what limits is the
 owner's decision; e2 and e4 need game tests before anyone can promise them.
 
+## 3. The curb fault fixed (generator 40)
+
+Date: 2026-12-15, the same day, on the owner's word that sections 1 and 2 "found the
+exact issues". Only section 1 (the curbs) is acted on here; the buildings in the street
+are untouched. Candidate fixes 1 and 3 of section 1 were made, as general rules.
+
+### What was changed
+
+1. **The road surface: a street is measured as a whole** (`_roadmesh._street`,
+   `_set_back`, `_street_outward`). A real node, for the set-back's cap, is any node
+   that is not a plain joint: carriageways branch or end there, or the width or the
+   heading changes (30 degrees or more). A plain joint (two ribbons of one width that
+   continue each other, which is all a mapped crosswalk or a sidewalk crossing leaves
+   in the vehicle graph) no longer shortens anything: the cap is 45 % of the street's
+   length to its next real node, the branch's direction is taken along the street, and
+   the ribbon end may lie beyond the joint, on a later edge. Edges wholly inside the
+   set-back get no ribbon; the junction's fill covers them. A ribbon end that would fall
+   within a joint's mitre is put on the joint. Two real junctions a few metres apart
+   keep the cap, each taking at most 45 % of the block.
+2. **The sidewalk: a guard** (`streetscape._off_the_road`). Every 0.5 m along the kerb
+   of every run, and along the mitre at every point, the strip is probed across its
+   width against the drawn carriageway. Where one is found the strip is narrowed to
+   0.3 m short of it (which holds the mitre), and where less than a kerb stone fits
+   the run ends. Points are added only where the width changes. This is what covers
+   the tip between two streets at an acute angle.
+3. **What the first full builds showed**, mended in the same code:
+   - With the corners mended, a run of kerb no longer broke at them, and its one
+     median width went round the corner: a mapped sidewalk at the kerb of the main
+     street lost its width to the side street's, or the reverse. A run now has one
+     width per face, between two corners of the kerb line (`_faces`, `_face_widths`).
+   - Where a narrow street leaves a wide one nearly straight on, the junction's fill
+     runs along the wide street's kerb line for metres, and that edge, nearest the
+     narrow street, got no sidewalk. A kerb piece off the kerb line of the road
+     nearest to it takes the road of the piece it continues.
+   - With the cap out of the way, a long set-back at an acute fork drew the fill's
+     straight edge inside a bending street: on the dense map up to 20 m2 of a lane
+     was not road at 62 junctions. A set-back longer than the junction's own extent
+     now ends where the street has bent 0.3 m off the straight line
+     (`_straight_reach`), and a branch goes no further for a neighbour's sake than
+     that neighbour can go (one ribbon end far out and the other near left part of
+     the far one's carriageway undrawn; this was also true before, with the cap).
+   - Street-name signs, stop signs, signals and lamps were placed against the widths
+     of the streets, not against the road as drawn: on Bellefonte 13 sign posts stood
+     on a junction's asphalt before the change. Props, kit and road signs now also
+     keep off the drawn road surface (`kit_space.SurfaceLayer`, `props._check`).
+
+### How often (measured, full builds)
+
+The scan of section 1, unchanged, on full builds of the same four maps before
+(generator 39) and after (generator 40, this branch).
+
+| | Bellefonte | Lock Haven | Cochem | Largest test map |
+|---|---:|---:|---:|---:|
+| Junctions | 1,030 | 1,269 | 996 | 5,262 |
+| Faulty, before | 72 | 101 | 53 | 1,113 |
+| Faulty, after | 0 | 0 | 0 | 8 |
+| T, before / after | 40 / 0 | 38 / 0 | 28 / 0 | 798 / 7 |
+| Cross | 21 / 0 | 42 / 0 | 3 / 0 | 89 / 1 |
+| Acute fork | 4 / 0 | 17 / 0 | 19 / 0 | 133 / 0 |
+| Acute cross | 7 / 0 | 4 / 0 | 3 / 0 | 93 / 0 |
+| Reaching 1 m or more into the road | 24 / 0 | 41 / 0 | 35 / 0 | 462 / 3 |
+| Lying where a car on its lane passes | 61 / 0 | 69 / 0 | 34 / 0 | 781 / 4 |
+| Ribbon ends with a limited set-back (`setbacks_capped`) | 448 / 183 | 613 / 225 | 201 / 295 | 4,207 / 2,298 |
+
+The eight left on the largest map are not this fault. Four are on one street where
+mapped steps run along the road's edge and are drawn a metre into it (a stair, not a
+sidewalk; the same before). Four are strips 0.3 m deep along a kerb where two road
+pieces overlap, at the scan's threshold (0.2 to 0.44 m2; the same before).
+
+`setbacks_capped` now also counts the two new limits. What limits a set-back
+(measured, ribbon ends):
+
+| | Bellefonte | Lock Haven | Cochem | Largest test map |
+|---|---:|---:|---:|---:|
+| The next junction (three or more carriageways) is near | 53 | 64 | 65 | 626 |
+| The street bends within the set-back | 51 | 52 | 88 | 408 |
+| A sharp turn, a change of width or a dead end is near | 7 | 10 | 20 | 308 |
+| The 40 m limit | 4 | 24 | 0 | 45 |
+| No further than a neighbour can go | 68 | 75 | 122 | 911 |
+
+None of these has sidewalk on the road: the guard covers them. The road's outline
+there is still the old shape (candidate fix 2 of section 1, the merged outline, was not
+done).
+
+What else changed (measured; before / after):
+
+| | Bellefonte | Lock Haven | Cochem | Largest test map |
+|---|---:|---:|---:|---:|
+| Road surface drawn, m2 | 1,208,869 / 1,209,481 | 1,533,900 / 1,534,141 | 1,317,324 / 1,317,430 | 4,283,518 / 4,286,095 |
+| Triangles dropped as folded | 301 / 137 | 377 / 139 | 175 / 176 | 3,241 / 1,605 |
+| Road missing inside a street's width near junctions, m2 | 860 / 497 | 902 / 644 | 800 / 693 | 6,251 / 3,402 |
+| Junctions with 1 m2 or more of it | 117 / 35 | 124 / 28 | 82 / 64 | 956 / 354 |
+| Junctions where it shrank / grew by 1 m2 or more | 94 / 0 | 100 / 3 | 30 / 9 | 695 / 34 |
+| Junctions with ground enclosed by road (islands) | 18 / 16 | 21 / 19 | 29 / 31 | 297 / 294 |
+| Sidewalk, m | 165,846 / 164,272 | 190,308 / 189,716 | 93,121 / 92,543 | 586,342 / 574,107 |
+| ... of it from a mapped sidewalk at the kerb | 12,588 / 14,052 | 9,425 / 11,314 | 2,014 / 2,444 | 178,968 / 172,701 |
+| Kerb stone only, m | 24,199 / 25,593 | 35,045 / 35,348 | 6,241 / 6,840 | 43,038 / 53,222 |
+| Sidewalk top, m2 | 266,172 / 272,992 | 301,679 / 304,105 | 156,632 / 159,244 | 935,706 / 928,829 |
+| Road sign posts | 523 / 509 | 853 / 842 | 408 / 403 | 900 / 900 |
+| ... of them moved | 30 | 47 | 22 | 39 |
+| ... on the drawn road | 13 / 0 | 29 / 0 | 47 / 30 | 25 / 4 |
+| Lamps, signals and kit poles on the drawn road | 1 / 0 | 4 / 0 | 1 / 0 | 6 / 0 |
+| Findings: `junction_step` | 68 / 62 | 40 / 37 | 171 / 171 | 363 / 339 |
+| Findings: `rough_road` | 102 / 100 | 104 / 102 | 225 / 227 | 557 / 562 |
+| Findings: `grade_break` | 34 / 34 | 37 / 37 | same | 97 / 101 |
+| Findings, all | 929 / 920 | 660 / 655 | 2,264 / 2,266 | 16,570 / 16,552 |
+
+- **Holes and gaps.** The check written for them is in the scan: per junction, the road
+  missing inside a street's width (within 12 m of the node), the ground enclosed by
+  road, and how much of the road's edge carries sidewalk or kerb. Missing road shrank
+  at far more junctions than it grew at (the row above). Where it grew it is by 1 to
+  2 m2 on the towns and up to 9 m2 on the dense map, at short blocks and at lanes of
+  4 m or less (looked at as plans, not in game). Enclosed ground that grew is islands
+  closed round by a fill: a roundabout's splitter island and a car park's on Cochem
+  (`plans/cochem_1025_-1097.png`).
+- **Sidewalk at the road's edge.** 89 junctions on Bellefonte have 2 m or more less of
+  their road edge under sidewalk, 337 m in all, and the edge itself is 300 m shorter
+  there: it is the tongues and notches that went. Lock Haven 108 junctions, 388 m, the
+  edge 290 m shorter. Cochem 31, 139 m against 55 m; the dense map 683, 2,780 m
+  against 2,210 m. The rest is mostly the tips between streets at an acute angle,
+  which now end where no kerb stone fits.
+- **Signs.** The posts that went (14 on Bellefonte, 11 on Lock Haven, 5 on Cochem) had
+  no free spot off the junction's surface. On Bellefonte 149 name signs stand on a
+  kerbed sidewalk where 169 did; where the other 20 stand now was not looked at. The
+  posts still over the drawn road on Cochem (30) and the dense map (4) are name
+  plates on walls that stand in the street (section 2).
+- **Widths per face** change sidewalks away from junctions too. On the three towns
+  more length is taken from mapped sidewalks at the kerb (12 to 21 % more) and more is
+  kerb stone only where the mapped sidewalk runs behind a verge (1 to 10 % more); on
+  the dense map 4 % less is joined and 24 % more is kerb stone only. It is the rule
+  that was there, applied per face of a block instead of per run.
+- **The same bytes twice.** Bellefonte built twice from this code gives one output hash
+  (`ccdcd006c156...`). The kerb chains are still worked out per chain from the chain
+  and the shared context alone, so the worker count does not enter
+  (`test_streetwork`).
+
+### In game (seen)
+
+Bellefonte, built from this branch in the private library `local/rust/lib-curbs`,
+installed in the throwaway copy `local/spikes/night/work-copy` (`installed` shows the
+build's hash `ccdcd006c156...`), run muted through `tools/spikes/run_unattended.py`.
+Both logs have `audio muted`, `game state 9`, `shots done` and no FAULT. Pictures:
+`local/shots/junctions-bellefonte-fix/` (the 93 cameras of section 1, same names;
+`traffic/` the two watches; `plans/` plans before and after). The cameras were taken
+again each time a rule above was added; what is described is the last set.
+
+- **The corners read as street corners.** `c06_low1.png` and `c06_top.png` (the plain
+  T): two square corners, the side street's mouth its full width, the name sign on the
+  corner's sidewalk. `c04_low1.png`, `c03_top.png` (the staggered T): the tongue across
+  the street is gone. `c16_low1.png` (the cross), `c08_low1.png`, `c08_top.png` (the
+  town center), `c01_top.png`, `c12_low2.png`, `c09_low1.png` (the acute ones): no curb
+  in a lane. The control with a capped set-back that still showed small spikes
+  (`k03_low1.png`) is clean; `k02_top.png` is as it was.
+- **Not a street corner yet:** where a wide sidewalk meets a narrow one at a corner the
+  wide slab ends square and a small patch of grass is left in the angle
+  (`c06_top.png`, right corner). At a level crossing a sidewalk still lies over the end
+  of the track (`c01_low1.png`; it did before).
+
+### Traffic (seen, with the car log): not cured
+
+The two junctions where cars stuck, watched for 2.5 minutes each (12 pictures and car
+logs, as in section 1), once on each of three builds of this branch. Cars standing
+30 s or longer, from the log:
+
+| | Before | First watch | Second | Third (the final build) |
+|---|---:|---:|---:|---:|
+| East Bishop Street and Hughes Street | 6 | 7 | 9 | 0 |
+| Pine Street and South Spring Street | 7 | 7 | 12 | 10 |
+
+- **East Bishop and Hughes** (`traffic/w01_t00.png` to `w01_t11.png`): the corner is a
+  normal corner now, and cars turning right out of the main street still cut it and
+  stop against the street-name sign with their wheels spinning. In the first two
+  watches a car stood there for 40 s and more, with others waiting behind; in the third
+  three cars stopped within 2 m of the post and each got away inside 20 s
+  (`traffic/w01_t03.png`, a taxi against the post). The same crosswalk nodes that
+  shortened the set-back also put a path node 4 to 5 m either side of the junction, so
+  the turn is tight, the corner has no radius, and the post is solid and stands
+  0.85 m behind both curbs. The jutting curb was not the whole cause. Three watches
+  are too few to say the third is better than the first two.
+- **Pine and South Spring** (`w04_*`): the queue on and around the one-way street is as
+  before. The curb in the mouth is gone, so it was not the cause there.
+
+### Not done, and open
+
+- **Cars at corners** (above). Candidates, none tried, the owner's to choose: a corner
+  radius or a longer cut at the corner (candidate fix 4 of section 1); name signs
+  further back from the corner or as knock-over objects; car paths that run through
+  crosswalk nodes as one link, as the road surface now does.
+- The merged outline (candidate fix 2) was not made: the road's outline is still the
+  unshared triangle edges, and where a set-back is limited it is still malformed; the
+  guard only keeps the sidewalk off it.
+- Cochem, Lock Haven and the largest map were built and measured, not run in game.
+- Curbs shallower than 0.3 m into a carriageway are below what the scan counts and
+  what the guard probes.
+- Nothing was changed for the buildings in the street.
+
 ## Not done
 
 - No car was seen being created inside a wall; only standing in one.

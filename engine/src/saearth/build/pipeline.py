@@ -1826,6 +1826,7 @@ def _placements(  # type: ignore[no-untyped-def]
                 right_hand=opts.right_hand,
             ),
             region=gprops.REGIONS.get(biome.name, gprops.TEMPERATE),
+            on_road=_drawn_road(road_meshes),
         )
         # No prop stands on ground a stream's bed or banks reshape (docs/spikes/110): the
         # cells the channels' and creeks' finer ground changes, as trees and kit keep
@@ -1929,6 +1930,7 @@ def _placements(  # type: ignore[no-untyped-def]
             fields=farmglue.edges(farm_layout, farm_features, farm_layer, map_edits),
             power=opts.power_lines,
             keep_cells=None if water is None else water.bed_cells,
+            road_surface=_drawn_surface(road_meshes),
         )
         log.note(kit_note)
         if opts.textures:
@@ -4051,6 +4053,26 @@ _STATE = tuple(
     )
 )
 """The world's locals the stages from the shops on use: what a stored world keeps."""
+
+
+def _drawn_surface(road_meshes: Any) -> Any:
+    """A sampler of the road as it is drawn (carriageways and junction surfaces), or
+    None without one. Props, kit and road signs keep off it: a junction's surface
+    reaches further than the widths of its streets (docs/spikes/112)."""
+    if road_meshes is None:
+        return None
+    from saearth.build.glue import forecourtglue
+
+    return forecourtglue.on_carriage_of(road_meshes)[1]
+
+
+def _drawn_road(road_meshes: Any) -> Any:
+    """``_drawn_surface`` as a test of points, or None."""
+    if road_meshes is None:
+        return None
+    from saearth.build.glue import forecourtglue
+
+    return forecourtglue.on_carriage_of(road_meshes)[0]
 
 
 def _takes(function: Any) -> frozenset[str]:

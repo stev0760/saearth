@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from typing import Any
 
@@ -141,6 +142,134 @@ def test_junction_fill_covers_once(name: str) -> None:
         assert m.junctions == 1
     assert m.setbacks_capped == 0
     assert m.triangles_dropped == 0
+
+
+def tee(
+    side_node: float | None = None, main_node: float | None = None, kink_deg: float = 0.0
+) -> tuple[dict[str, tuple[float, float]], list[RoadEdge]]:
+    """A T of two 8 m streets at (0, 0): the main street along x, the side street to the
+    south. ``side_node`` and ``main_node``: a node that only splits the street (a mapped
+    crosswalk) that far from the corner, on the side street and on both arms of the
+    main street; beyond its node the side street turns by ``kink_deg``."""
+    nodes = {"j": (0.0, 0.0), "w": (-80.0, 0.0), "e": (80.0, 0.0)}
+    a = math.radians(-90.0 + kink_deg)
+    edges = []
+    if main_node is None:
+        edges += [edge("west", "w", "j", [nodes["w"], nodes["j"]], width_m=8.0)]
+        edges += [edge("east", "j", "e", [nodes["j"], nodes["e"]], width_m=8.0)]
+    else:
+        nodes |= {"mw": (-main_node, 0.0), "me": (main_node, 0.0)}
+        edges += [edge("west", "w", "mw", [nodes["w"], nodes["mw"]], width_m=8.0)]
+        edges += [edge("west1", "mw", "j", [nodes["mw"], nodes["j"]], width_m=8.0)]
+        edges += [edge("east1", "j", "me", [nodes["j"], nodes["me"]], width_m=8.0)]
+        edges += [edge("east", "me", "e", [nodes["me"], nodes["e"]], width_m=8.0)]
+    if side_node is None:
+        nodes["s"] = (0.0, -80.0)
+        edges += [edge("side", "j", "s", [nodes["j"], nodes["s"]], width_m=8.0)]
+    else:
+        nodes["c"] = (0.0, -side_node)
+        far = 80.0 - side_node
+        nodes["s"] = (far * math.cos(a), -side_node + far * math.sin(a))
+        edges += [edge("side1", "j", "c", [nodes["j"], nodes["c"]], width_m=8.0)]
+        edges += [edge("side2", "c", "s", [nodes["c"], nodes["s"]], width_m=8.0)]
+    return nodes, edges
+
+
+def test_a_crosswalk_node_near_the_corner_does_not_shorten_the_set_back() -> None:
+    # docs/spikes/112: a node 4 m from the corner made the side street's first edge
+    # 4 m long, its ribbon was set back 1.8 m where 5.3 m was needed, and the ribbon end
+    # lay inside the main carriageway. The street is measured through such nodes: the
+    # road surface is the plain T's.
+    plain = mesh_for(*tee())
+    split = mesh_for(*tee(side_node=4.0, main_node=5.0))
+    assert plain.setbacks_capped == 0 and split.setbacks_capped == 0
+    assert split.junctions == 1 and split.joints == 3
+    assert split.triangles_dropped == 0
+    pts = sample_points((0.0, 0.0), half=20.0)
+    want = coverage(all_triangles(plain), pts)
+    got = coverage(all_triangles(split), pts)
+    assert got.max() == 1, "overlap"
+    assert np.array_equal(got, want), "not the plain T's carriageway"
+    assert (signed_areas(all_triangles(split)) > 1e-4).all()
+
+
+def test_a_bent_street_split_by_a_node_is_drawn_as_the_unsplit_street() -> None:
+    # The side street turns at its crosswalk node, 10 or 25 degrees. The branch is
+    # measured along the street, so the junction is the one the same street gets as a
+    # single edge with a bend, wherever the node lies; near the end of the set-back
+    # (5.3 m) no ribbon piece is left folded over the joint's mitre.
+    pts = sample_points((0.0, 0.0), half=20.0)
+    for kink in (10.0, 25.0):
+        for at in (2.0, 4.0, 5.2, 5.3, 5.4, 7.0):
+            nodes, edges = tee(side_node=at, kink_deg=kink)
+            m = mesh_for(nodes, edges)
+            tris = all_triangles(m)
+            assert m.triangles_dropped == 0, (kink, at)
+            assert m.setbacks_capped == 0, (kink, at)
+            assert (signed_areas(tris) > 1e-4).all(), (kink, at)
+            got = coverage(tris, pts)
+            assert got.max() == 1, (kink, at)
+            whole = [e for e in edges if not e.id.startswith("side")]
+            bent = [nodes["j"], nodes["c"], nodes["s"]]
+            whole += [edge("side", "j", "s", bent, width_m=8.0)]
+            one = mesh_for({k: v for k, v in nodes.items() if k != "c"}, whole)
+            # The same but for the ribbon piece at the bend itself (a few samples of
+            # 0.14 m2), where the single edge has a mitre and the split street its end.
+            differ = int((got != coverage(all_triangles(one), pts)).sum())
+            assert differ <= 4, (kink, at, differ)
+
+
+def test_a_short_block_still_caps_the_set_back() -> None:
+    # Two real junctions 6 m apart: carriageways branch at both, so the cap of 45 % of
+    # the block still keeps the two set-backs apart.
+    nodes, edges = tee()
+    nodes |= {"k": (0.0, -6.0), "x": (-80.0, -6.0)}
+    edges = [e for e in edges if e.id != "side"]
+    edges += [edge("block", "j", "k", [nodes["j"], nodes["k"]], width_m=8.0)]
+    edges += [edge("side", "k", "s", [nodes["k"], nodes["s"]], width_m=8.0)]
+    edges += [edge("branch", "k", "x", [nodes["k"], nodes["x"]], width_m=8.0)]
+    m = mesh_for(nodes, edges)
+    assert m.junctions == 2 and m.joints == 0
+    assert m.setbacks_capped >= 2
+    tris = all_triangles(m)
+    assert (signed_areas(tris) > 0).all()
+    # The block's ribbon is still there, between the two fills.
+    assert coverage(tris, np.array([[0.3, -3.1]]))[0] >= 1
+
+
+def _missing(m: RoadMeshes, lines: list[list[tuple[float, float]]], half: float) -> int:
+    """Sample points well inside the width of a street (``half`` from one of the centre
+    lines) that no road triangle covers."""
+    pts = sample_points((30.0, 5.0), half=45.0)
+    inside = np.zeros(pts.shape[0], dtype=bool)
+    for line in lines:
+        p = np.asarray(line)
+        for a, b in itertools.pairwise(p):
+            d = b - a
+            t = np.clip(((pts - a) @ d) / float(d @ d), 0.0, 1.0)
+            inside |= np.hypot(*(pts - (a + t[:, None] * d)).T) < half
+    return int((inside & (coverage(all_triangles(m), pts) == 0)).sum())
+
+
+def test_a_long_set_back_ends_where_the_street_bends() -> None:
+    # A street leaves another at 12 degrees and bends away. Its kerb meets the other's
+    # 20 m out, and a set-back that long drew the fill's straight edge inside the bend:
+    # a strip of the carriageway was missing on its outside (docs/spikes/112, the dense
+    # map). The set-back stops where the street has bent off the straight line.
+    fork = [(0.0, 0.0)]
+    for r in (6.0, 12.0, 18.0, 24.0, 30.0, 40.0, 80.0):
+        a = math.radians(12.0 + 1.2 * r)
+        fork.append((r * math.cos(a), r * math.sin(a)))
+    nodes = {"j": (0.0, 0.0), "w": (-80.0, 0.0), "e": (80.0, 0.0), "f": fork[-1]}
+    edges = [
+        edge("west", "w", "j", [nodes["w"], nodes["j"]], width_m=8.0),
+        edge("east", "j", "e", [nodes["j"], nodes["e"]], width_m=8.0),
+        edge("fork", "j", "f", fork, width_m=8.0),
+    ]
+    m = mesh_for(nodes, edges)
+    assert m.setbacks_capped >= 1
+    lines = [[nodes["w"], nodes["e"]], fork]
+    assert _missing(m, lines, half=3.4) == 0
 
 
 def test_ribbon_width_lift_and_uvs() -> None:

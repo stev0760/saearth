@@ -158,7 +158,10 @@ class SignSpace:
         if bool(sp.water.wet(px, py).any()):
             return "water"
         for layer in sp.extra:
-            if bool(layer.hits(px, py, 0.0).any()):
+            # The drawn road surface (wider than its streets at a junction) is kept
+            # as clear as the carriageways.
+            margin = self.clear if layer.name == "carriageway" else 0.0
+            if bool(layer.hits(px, py, margin).any()):
                 return str(layer.name)
         if bool(sp.objects.hits(px, py, self.object_margin).any()):
             return "object"

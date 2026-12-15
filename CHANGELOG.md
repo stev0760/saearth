@@ -3,6 +3,27 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
+## Unreleased
+
+Maps build differently (generator 40): build them again.
+
+Fixed:
+
+- Sidewalk curbs no longer jut into the roadway where streets meet. A wedge of raised
+  sidewalk used to lie in the mouth of the side street or across a lane at about one
+  junction in twelve of a town, and at one in five of a dense city, wherever a mapped
+  crosswalk split the street a few metres from the corner; cars ran onto it and stuck.
+  The road surface at a junction is now worked out along the street as a whole, so a
+  crosswalk no longer shortens it, and a sidewalk is never laid on a carriageway: it
+  narrows, and ends where there is no room for it, as at the tip between two streets
+  that leave at a sharp angle.
+- Street-name signs, stop signs, traffic lights, lamps and poles keep off the road as it
+  is drawn at a junction, not only off the width of each street: a few stood on the
+  junction's asphalt.
+- A wide sidewalk and a narrow one that meet round a corner each keep their own width.
+  Both used to take the width of the longer one, so a mapped sidewalk could be drawn
+  twice, or a street's sidewalk shrink to a curb stone, for a whole block.
+
 ## 0.9.0 (2026-12-15)
 
 Maps build differently (generator 39): build them again.

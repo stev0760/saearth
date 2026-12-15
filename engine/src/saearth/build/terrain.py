@@ -611,8 +611,10 @@ def build_props(
     keep_out=(),
     rules=None,
     region=None,
+    on_road=None,
 ):
     """Mapped and rule-made trees and street furniture as stock-model placements.
+    ``on_road``: the test of points on the drawn road surface (kept clear).
     ``region``: the prop region (``props.REGIONS``, by biome); temperate when None."""
     times = {}
     start = time.perf_counter()
@@ -648,6 +650,7 @@ def build_props(
         water=water_bodies,
         ground=ground,
         keep_out=keep_out,
+        on_road=on_road,
         **({} if rules is None else {"rules": rules}),
     )
     times["decide"] = time.perf_counter() - start

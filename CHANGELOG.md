@@ -17,6 +17,9 @@ Fixed:
   crosswalk no longer shortens it, and a sidewalk is never laid on a carriageway: it
   narrows, and ends where there is no room for it, as at the tip between two streets
   that leave at a sharp angle.
+- Street-name signs, stop signs, traffic lights, lamps and poles keep off the road as it
+  is drawn at a junction, not only off the width of each street: a few stood on the
+  junction's asphalt.
 - A wide sidewalk and a narrow one that meet round a corner each keep their own width.
   Both used to take the width of the longer one, so a mapped sidewalk could be drawn
   twice, or a street's sidewalk shrink to a curb stone, for a whole block.

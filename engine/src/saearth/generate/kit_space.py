@@ -55,6 +55,7 @@ __all__ = [
     "KitMargins",
     "KitSpace",
     "LineLayer",
+    "SurfaceLayer",
     "footprint_points",
     "junction_discs",
     "measure",
@@ -105,6 +106,31 @@ class CellLayer:
             r = np.floor((np.asarray(y) + dy - self.origin[1]) / self.spacing).astype(np.int64)
             ok = (r >= 0) & (r < rows) & (c >= 0) & (c < cols)
             out[ok] |= self.cells[r[ok], c[ok]]
+        return out
+
+
+class _Tops(Protocol):
+    def top(self, x: F64, y: F64) -> F64: ...
+
+
+class SurfaceLayer:
+    """A drawn surface kept clear (the drawn road surface, which at a junction reaches
+    further than the widths of its streets, docs/spikes/112). ``surface``: a sampler of
+    its triangles (``roadride.SurfaceSampler``: the height at a point, not a number off
+    it). A point is in the layer when it, or a point ``margin`` to either side of it, is
+    on the surface."""
+
+    def __init__(self, name: str, surface: _Tops) -> None:
+        self.name = name
+        self.surface = surface
+
+    def hits(self, x: F64, y: F64, margin: float) -> NDArray[np.bool_]:
+        xs = np.asarray(x, dtype=np.float64)
+        ys = np.asarray(y, dtype=np.float64)
+        out: NDArray[np.bool_] = np.isfinite(self.surface.top(xs, ys))
+        if margin > 0.0:
+            for dx, dy in ((margin, 0.0), (-margin, 0.0), (0.0, margin), (0.0, -margin)):
+                out |= np.isfinite(self.surface.top(xs + dx, ys + dy))
         return out
 
 

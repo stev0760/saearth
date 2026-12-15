@@ -38,7 +38,8 @@ jobs:
       - name: Set up
         run: python tools/dev.py setup
       - name: The native texture encoder is built and in use
-        run: python tools/dev.py engine --version | grep "texture encoder: native"
+        run: |
+          python tools/dev.py engine --version | grep "texture encoder: native"
         shell: bash
       - name: Lint, type-check, test
         run: python tools/dev.py check

@@ -506,6 +506,20 @@ in 550536e with a test, and that map then built. In work on a branch, to merge o
 the owner's word: channels and beds in the far view, smooth beds and creek mouths, banks
 that take the look of the ground beside them.
 
+Generator 39 (d4e5cb1; the owner on the follow-up pictures: "bump to generator 39"): the
+creek follow-ups of spike 110 (collision on coarser squares, stony dry beds, banks in the
+ground's own look, streams on the radar). The largest map built alone at generator 38 in
+807 s, so the finer channel ground costs it about 3 %. Every test map was rebuilt in
+full at 39, two builds side by side, all clean: 114 to 250 s for the nine smaller maps,
+379 s and 752 s for the two dense ones, 876 s for the largest. Not yet seen in game at
+39: wading and driving on the new collision, the pause map. Left for a later round: the
+join of a dry bed and a channel, creek mouths, a channel's zigzag in the far view, a dry
+flat inside one channel, deep trenches on slopes (needs water rectangles the limit does
+not leave).
+
+Story text (704fed4): rewritten in a drier voice after the owner's review; the rules
+are in `docs/story-writing.md`.
+
 Later on 2026-12-14: the country fetch is on `main` (8df404a; a real build of a map
 without its country downloaded it and gave the reference hash). Creeks, the owner:
 "D and A" of spike 108: a stream under a set width is ground with a wet bed and no game

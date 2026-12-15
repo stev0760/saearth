@@ -85,8 +85,9 @@ Please do not attach game files or a built map. They contain material from the g
   in the ground, and so is a wider one that the game's water limits leave out. Where a
   dry bed meets a stream with water, or a stream meets a broad river, the join can look
   rough.
-- **Road tunnels, narrow old-town streets and quays are weak.** Streets and
-  footpaths in tight alleys can come out wrong.
+- **Road tunnels, narrow old-town streets and quays are weak.** Where streets are
+  dense and winding, a building can reach into a street, and a sidewalk curb can jut
+  into the roadway where two streets meet. Both show most in dense towns and cities.
 - **Traffic struggles in narrow streets.** Cars can get stuck against walls in tight
   streets and lanes. The streets are already about as narrow as the game's traffic can
   use, so they will not be made narrower.

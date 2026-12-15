@@ -579,7 +579,14 @@ The owner in game, 2026-12-15, a generator 39 build of Bellefonte in his play co
 first play of generator 39 and of the rewritten story text: "bellefonte is great. this
 is really coming together". He saw small world-generation faults with streets and
 paths in tight alleys ("not unlike european cities", "not a big deal"); his reports
-come later. On the creeks: "the dry creek beds are OK - not sure a better way to deal
+come later. He made it exact the same day: the alleys themselves look right on that
+map; the faults are buildings that sometimes cross into the street, traffic that
+struggles where there are many tight one-way alleys ("Im not sure if there is a
+solution to this"), and sidewalk curbs that generate partly into the street where
+streets connect, which "appears everywhere" and shows most in dense cities ("It's hard
+to explain properly with words alone ... You need to see it"). He offered agent
+sessions on that map to find junctions with the curb fault and watch traffic, and
+otherwise his own reports when he has time. On the creeks: "the dry creek beds are OK - not sure a better way to deal
 with this yet". He said nothing specific about wading or driving on the creek
 collision or about the pause map, so the "not yet seen in game at 39" items above stay
 not confirmed one by one (spike 110).

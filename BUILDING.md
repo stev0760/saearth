@@ -62,7 +62,7 @@ folder, why it is laid out the way it is, and how a release is made on GitHub.
 
 ## 4. Check your work
 
-    python tools/dev.py check        lint, type check and tests of the engine (about 3 minutes)
+    python tools/dev.py check        lint, type check and tests of the engine (about 4 minutes)
     python tools/dev.py app check    type check of the app's screens
 
 Both must pass before a commit. The same checks run on GitHub for every push to main
@@ -74,12 +74,15 @@ and every pull request.
     python tools/dev.py app web      the app's screens in a browser
     python tools/dev.py engine --help    the command line (the same engine)
     python tools/dev.py plugin       the runtime plugin alone
-    python tools/dev.py native       the native texture encoder alone (engine/native)
+    python tools/dev.py native       the engine's compiled module alone (engine/native)
 
-`setup` also builds `engine/native`, a Rust module with a fast DXT texture encoder, when
-`cargo` is installed, and says so when it is not. Without it the engine uses its Python
-encoder, which writes the same bytes, only much slower; `check` runs either way and
-prints which encoder the tests used. `SAEARTH_NATIVE=0` forces the Python encoder.
+`setup` also builds `engine/native`, a Rust module with a fast DXT texture encoder and
+some of the builder's dense loops, when `cargo` is installed, and says so when it is
+not. Without it the engine uses its Python code, which writes the same bytes, only much
+slower; `check` runs either way and prints which encoder the tests used. A map build
+also runs its terrain tiles, buildings and streetscape on worker processes (as many
+as the computer has cores, up to a cap per stage; `SAEARTH_BUILD_WORKERS` sets the
+number, 1 for none), with the same output whatever the number. `SAEARTH_NATIVE=0` forces the Python encoder.
 `python tools/dev.py engine --version` shows which one an install uses. `package` is
 stricter: it always builds `engine/native`, freezes it into the engine and fails if the
 packaged engine does not report `texture encoder: native`, so a release never ships the
@@ -109,7 +112,8 @@ For development the game folder and the library are set in `local/dev.env`; see
 
 The engine, the command line and the MCP server run on Linux with the same commands
 (CI checks the engine and the app's type check there); the desktop app on Linux has
-not been tried. The runtime plugin, the packaged application and the game itself are
+not been tried, and neither has `engine/native` or a map build with worker processes
+(CI builds the module there since 0.9.0; nobody has built a map with it on Linux). The runtime plugin, the packaged application and the game itself are
 Windows only.
 
 ## Rules that hold while you build

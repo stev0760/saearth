@@ -9,6 +9,9 @@ ever committed (see `docs/decisions/0001-repo-and-local-layout.md`).
     python tools/dev.py check
 
 Needs Python 3.12 on the machine. `tools/dev.py` itself runs on any Python 3.10+.
+With Rust installed (`cargo`), `setup` also builds the engine's compiled module
+(`engine/native`; `python tools/dev.py native` builds it alone). Without it map builds
+give the same output, much slower (`BUILDING.md`, section 5).
 
 ## 2. App
 
@@ -67,8 +70,9 @@ The work copy needs an ASI loader and ModLoader:
 
       python tools/dev.py workcopy modloader local/tools/modloader/<version>
 
-Optional later: CLEO 5 (https://github.com/cleolibrary/CLEO5/releases) and a limit
-adjuster. Which limit adjuster is an open question.
+Optional later: CLEO 5 (https://github.com/cleolibrary/CLEO5/releases). No limit
+adjuster is used: the runtime plugin raises the pools a map needs (`docs/STATUS.md`,
+"Decisions made").
 
 ## 5. Spikes (Windows)
 
@@ -324,7 +328,9 @@ to the hidden vehicle).
 
 The first build downloads elevation and map data into `local/library/cache`. The map
 data comes from the public Overpass service, which is often busy; later builds read
-the cache.
+the cache. A full build of the Lock Haven test map takes about 3 to 4
+minutes on the 24-core dev machine at generator 39 (it was 15 to 20 minutes before the
+speed work of `docs/PLAN.md`, "The speed work is 0.9.0").
 
 ## 8. Stock model catalogue
 

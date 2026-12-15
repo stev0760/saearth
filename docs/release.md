@@ -97,7 +97,7 @@ v0.7.7, about 10 minutes each, plugin included). The v0.7.7 zip it attached was
 downloaded and started on the developer's computer with a test library and settings:
 the app starts its engine, shows the library and the map, and stops the engine when
 closed; its map tiles go out with the app's own User-Agent. The workflow has built
-every tag since, to v0.8.7. Each draft is published by hand, on the owner's word:
+every tag since, to v0.8.7; v0.9.0 is the first with the Rust step. Each draft is published by hand, on the owner's word:
 v0.8.1 and v0.8.2 were published as pre-releases on 2026-12-04, v0.8.3 and v0.8.4 on 2026-12-05, v0.8.5 and v0.8.6 on 2026-12-06; v0.8.0 stayed a
 draft (0.8.1 superseded it).
 
@@ -109,6 +109,13 @@ Not proven:
   map, whose downloads failed (spike 78; fixed in 0.7.8, not retested there); the
   owner built and played maps with the packaged app, on his own computer and on
   another.
+- Everything the speed work changed since v0.8.7 (as of 2026-12-15; nothing has been
+  pushed since that tag): the CI and release workflows with the Rust step run for
+  the first time with v0.9.0; `package` has not been run since builds use worker processes; the
+  native module has not been built on Linux; a build stopped from the app while its
+  worker processes run has not been tried. The frozen-engine build times above are
+  from 0.7.0 and are not what a build takes now (`docs/PLAN.md`, "The speed work is
+  0.9.0").
 
 ## Rough edges a player will meet
 
@@ -119,4 +126,6 @@ Not proven:
   computers too; `README.txt` says where to get it.
 - Starting the exe from inside the zip does not work; the app says to unzip first.
 - The first download of a map waits on a public map server and can take minutes.
-- Building a town takes 15 to 20 minutes; a dense city is experimental.
+- Building a town takes 2 to 4 minutes on the developer's 24-core PC (generator 39)
+  and longer on a PC with fewer cores, which has not been measured; a dense city is
+  experimental and takes 10 to 15 minutes there.

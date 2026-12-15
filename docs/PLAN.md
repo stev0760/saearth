@@ -1,6 +1,6 @@
 # Development plan
 
-Written 2026-11-28; revised through 2026-12-04. This is the one place that says what is
+Written 2026-11-28; revised through 2026-12-15. This is the one place that says what is
 being worked on, in what order, and what is not to be touched. If work is not on this page,
 it does not start without the owner's word. `docs/STATUS.md` records what works and
 every decision; `docs/research/gameplay-loop-plan.md` holds the agreed gameplay design;
@@ -17,6 +17,18 @@ content is generated, the player must always have something to do, even if it is
 same loop of scripted work with some randomisation.
 
 ## Now
+
+2026-12-15: 0.9.0 (generator 39) is tagged and pushed for a CI pre-release, the owner:
+"either 0.9.0 or 0.9.1", then "0.9.0 it is, go ahead" and "publish it as a pre-release
+once CI passes". It holds the speed work; its record, the build times and what is left are in "The speed work is
+0.9.0" below (the last paragraphs are the newest). The owner played a generator 39
+build that day ("bellefonte is great. this is really coming together"). Waiting on him: his reports on streets and paths
+in tight alleys; the open rulings of spike 104 (rewards, icons, lines from the base
+game). Deferred by him: builds per region or per building, car parks, the save
+upgrader. Agreed and not started: step 3 of "Rebuilding only what an edit touches".
+Not verified: the changed CI and release workflows before this tag (it is their first
+run), the native module on Linux outside CI, a build stopped from the app while worker processes run, the package step since
+the worker pools. The entries below are the record of earlier days, newest first.
 
 Evening of 2026-12-06: the first Mediterranean mountain village (owner: "Try to make
 Georgitsi, Greece"; "We had not done the Mediterranean mountain class yet"; "Do some
@@ -200,6 +212,11 @@ shut by default. Whether it needs to be easier to find is his call. 7 parked
 ("Parked", Gameplay).
 
 ## Open after the session of 2026-12-12 (nothing here is finished)
+
+Note of 2026-12-15: the batch went out in 0.8.7 as generator 35 the same day (spike
+104), without the car parks, which the owner has deferred. Every dev map has been built
+and loaded in game since (spikes 107, 111), but the items below were not checked off
+one by one, so they stand as written.
 
 The day's record is `docs/spikes/101` (custom models, runs 1 to 8), `docs/spikes/102`
 (the owner's play test, causes, rulings, state at the end of the day),
@@ -524,7 +541,55 @@ Later on 2026-12-14: the country fetch is on `main` (8df404a; a real build of a 
 without its country downloaded it and gave the reference hash). Creeks, the owner:
 "D and A" of spike 108: a stream under a set width is ground with a wet bed and no game
 water, wider narrow channels are cut as a flat-bottomed band; in work on a branch
-(spike 110), to be merged with a generator bump after his look at the pictures.
+(spike 110), to be merged with a generator bump after his look at the pictures (merged
+since: generators 38 and 39, above).
+
+Evening of 2026-12-14, after the story text: an errand (eat, haircut, clothes, tattoo)
+goes to the nearest shop of its kind however far it is from the first contact; it used
+to be left out when none was within 2.5 km (ee95215). The command line prints its
+results as UTF-8 whatever the console's encoding: a story command on a map with Greek
+names had failed at the print on a piped Windows console, after its work was done
+(8aa8908). Missions were switched on for every map of the dev library and for the
+largest test map, and every one was rebuilt in full at generator 39 with the rewritten
+story, from a frozen copy of ee95215, two builds side by side on the 24-core
+development PC (so each a little slow), all clean. This is the table the documents
+quote:
+
+| Map | Full build, generator 39 | At the start of the speed work |
+|---|---:|---:|
+| Graaff-Reinet | 112 s | |
+| Nafplio | 147 s | |
+| Kiruna | 185 s | |
+| Cochem | 186 s | 993 s (already with the Rust encoder) |
+| Astoria | 189 s | |
+| Lock Haven | 228 s | 927 s |
+| Bellefonte | 242 s | |
+| two more towns of the dev library | 168 s and 247 s | |
+| York | 407 s | |
+| Pittsburgh | 750 s | over two hours (not recorded) |
+| Cork | 877 s (807 s alone at generator 38) | 6,471 s (an estimate) |
+
+For users that is: a town builds in 2 to 4 minutes on that PC, a dense city in 10 to
+15. Nothing was measured on another computer; one with fewer cores is slower and no
+figure is promised for it. Dense cities stay experimental for what they build
+(interchanges, thinned street furniture, the missing big-city look), no longer for
+taking hours.
+
+The owner in game, 2026-12-15, a generator 39 build of Bellefonte in his play copy, his
+first play of generator 39 and of the rewritten story text: "bellefonte is great. this
+is really coming together". He saw small world-generation faults with streets and
+paths in tight alleys ("not unlike european cities", "not a big deal"); his reports
+come later. On the creeks: "the dry creek beds are OK - not sure a better way to deal
+with this yet". He said nothing specific about wading or driving on the creek
+collision or about the pause map, so the "not yet seen in game at 39" items above stay
+not confirmed one by one (spike 110).
+
+Where the speed work stands on 2026-12-15. Deferred by the owner: builds per region or
+per building (step 4 below), car parks (until after the speed work), a save upgrader
+or import tool. Agreed and not started: step 3 below, typed stage boundaries and the
+early stop. Not verified: the changed CI and release workflows (nothing has been
+pushed since 6c413be), the native module on Linux, a build stopped from the app while
+worker processes run, the package step since the worker pools.
 
 ## Rebuilding only what an edit touches: the agreed plan (owner, 2026-12-13)
 
@@ -569,10 +634,12 @@ to drastically speed up map generation. So, I'm proposing a major version bump a
 rust-rewrite starting next work session." Not for the session of 2026-12-12; it starts
 the next one. Nothing below is decided beyond that sentence.
 
-What is known today: a full build of the Lock Haven test map takes about 17 to 20
-minutes, the Cork test map about two hours (`long builds` notes in STATUS.md); every
-in-game check of a generation change costs one such build per test map, and stored
-stages only help when the world stage is untouched.
+What was known that day (superseded: at generator 39 these builds take about 4 and 15
+minutes and an edit to a building, sign or prop no longer needs a full build; "The
+speed work is 0.9.0" above): a full build of the Lock Haven test map took about 17 to
+20 minutes, the Cork test map about two hours; every in-game check of a generation
+change cost one such build per test map, and stored stages only helped when the world
+stage was untouched.
 
 To settle with the owner at the start of that session, before any code:
 
@@ -2380,6 +2447,8 @@ What this says, before the play test:
    placements (88%), dummy objects (83%), zone boxes (already coarsened).
 4. Build time and memory are the practical wall: nearly two hours, and the banks stage
    scales badly with steep ground. This belongs to the build speed job below.
+   (2026-12-15: no longer the wall. The same map builds in 750 s at generator 39 on
+   the 24-core development PC; "The speed work is 0.9.0".)
 5. A big-city look (towers, a downtown class) is missing from the presets.
 
 ### The game half (owner's play and his reports 146 to 163, 2026-11-28)
@@ -2729,6 +2798,12 @@ driveways for every house (a budget question), a plugin change for the pad case.
 
 ## Next build job (owner, 2026-11-28: with the Overture work, 2026-11-29)
 
+Note of 2026-12-15: this section is the record of 2026-11-28 and 29. Its "today" is
+that day's. What came of it is in "The speed work is 0.9.0" and "Rebuilding only what
+an edit touches" above: script-only rebuilds in about 35 s, stored cuts for building,
+sign and prop edits, the work on several cores, and compiled code for the hot loops.
+Not done, deferred by the owner: rebuilding only the tiles an edit touches.
+
 Only rebuild what changed. Today any change means a full build of the map, 15 minutes
 or more, even when only the missions changed. The owner: this is very bad for a user
 who wants to iterate and tweak; changing scripts should take seconds, and so should
@@ -2854,7 +2929,9 @@ World generation
 - Yard objects for the desert style. (Cables between the poles: done, spike 76.)
 - Power lines (spike 76): a stand-in for the stock pylon (it pops in at 299 m);
   substations seen in game.
-- Build speed: several cores (step B) and per-tile rebuilds (stage caching done, spike 70).
+- Build speed: builds per region or per building for edits in seconds (deferred by the
+  owner, 2026-12-14). Several cores, stored cuts and the tile store are done ("The
+  speed work is 0.9.0").
 
 Gameplay, next after the MCP test (owner, 2026-11-28)
 - A reliable way to make money: done 2026-11-29 (docs/spikes/72: rewards scaled to
@@ -2886,7 +2963,8 @@ Tool
 | Side jobs | Four proven in game on Lock Haven, off by default |
 | Missions | Generated chains (spikes 68, 73); a takeover, a defend and an errand passed in unattended runs (spikes 69, 73); the full-chain proof run parked |
 | Story places and contacts | Picked by rule; contacts stand at their markers, icons seen in game (spike 73) |
-| MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; not used by him since; his assistant connection set to the 0.8.4 engine and answering (2026-12-05) |
+| MCP hand edits | Built; the owner's first use (2026-11-30) lost the server (spike 79); fixed in 0.7.9, replayed offline; spike 60 has no results from him yet (goal A); his assistant connection was set to the 0.8.6 engine on 2026-12-06 |
 | App | One flow per map, Setup with add-ons, findings, safe houses, story, gangs, money, the Assistant (MCP) screen, biome and locale |
-| Releases | 0.8.4 (generator 32) published 2026-12-05 (pre-release, the newest download) |
+| Releases | 0.8.6 (generator 34) published 2026-12-06 (pre-release); 0.8.7 (generator 35) tagged 2026-12-12, its GitHub release a draft on 2026-12-13; 0.9.0 (generator 39) tagged 2026-12-15 for a pre-release |
+| Build speed | Towns 2 to 4 minutes, dense cities 10 to 15, on the 24-core development PC at generator 39; common edits carry on from stored work ("The speed work is 0.9.0") |
 | Saving, garages, SilentPatch | Proven in game |

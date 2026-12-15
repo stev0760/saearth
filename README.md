@@ -52,8 +52,9 @@ You choose in the build step which of these a map gets.
    work in and offers the add-ons a map needs, each downloaded from its own author only
    when you agree. Your game install is only ever read.
 2. **Make a map.** Search for a place, set the area, download its data, build, install,
-   play. A town builds in 15 to 20 minutes. Several maps can be kept installed, with
-   one switched on at a time.
+   play. A town builds in a few minutes on a fast PC with many processor cores, and
+   takes longer on a smaller one; a big, dense city takes longer and is experimental.
+   Several maps can be kept installed, with one switched on at a time.
 3. **Change it.** Decide which businesses become which shops, add or remove safe houses,
    pick where you start, shape the story, the gang territories, the money and the
    weather, then build again. Every change is kept as an edit and survives rebuilds;
@@ -102,7 +103,7 @@ to do when a step fails. In short:
 
 | For | You need |
 |---|---|
-| Engine, CLI, MCP server | Python 3.12 |
+| Engine, CLI, MCP server | Python 3.12; Rust (stable) for the engine's compiled module, without which builds are much slower |
 | Desktop app | Node.js 22+, pnpm, Rust (stable), and the Tauri 2 system prerequisites |
 | Runtime plugin, running the game | Windows, Visual Studio 2022 or newer with the C++ x86 tools |
 
@@ -112,6 +113,7 @@ Windows only.
     python tools/dev.py setup --app    # engine + app dependencies
     python tools/dev.py check          # lint, type-check and tests (what CI runs)
     python tools/dev.py app dev        # the desktop app
+    python tools/dev.py native         # the engine's compiled module (needs Rust)
     python tools/dev.py plugin         # build the runtime plugin (Windows)
     python tools/dev.py package        # the Windows application folder and zip
     python tools/dev.py engine mcp     # the MCP server (add --read-only)

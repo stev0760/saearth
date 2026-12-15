@@ -3,12 +3,22 @@
 Versions follow semantic versioning. Before 1.0 a minor version may change how maps are
 built: a map built by an older version shows as out of date and can be built again.
 
-## Unreleased
+## 0.9.0 (2026-12-15)
 
 Maps build differently (generator 39): build them again.
 
 Changed:
 
+- Builds are several times faster, with the same result. On the developer's 24-core PC
+  a town now builds in 2 to 4 minutes (it took 15 to 20) and a big, dense city in 10 to
+  15; a PC with fewer cores is slower. Part of the builder is now compiled code, and
+  terrain, buildings and streets are made on several processor cores at once.
+- A build after an edit keeps more of the last build. A change to a building's look or
+  height, a name board, a shop or garage choice, a prop or a kit item no longer makes
+  the whole map again. A change to a road, a junction, a railway or a flood bank, and
+  removing a building, still does. The build panel says before the build how much is
+  made again.
+- Installing a map that is already in the game copy copies only the files that changed.
 - The story's writing: briefings, objectives, titles and the opening boxes are
   rewritten in a drier voice closer to the base game, with no slang from after 1992 and
   no lines about the player's clothes or the size of the map. A map keeps its present
@@ -36,6 +46,8 @@ Fixed:
   props, pylons and other street kit no longer stand in stream beds or on their banks.
   Along channels the frame rate is much better than in the first version (about 10 %
   under a map without them, was 40 %).
+- The command line prints its results as UTF-8 whatever the console's encoding, so a
+  place name with letters outside the console's code page no longer stops a command.
 
 ## 0.8.7 (2026-12-12)
 

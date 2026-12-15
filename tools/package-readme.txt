@@ -40,8 +40,9 @@ How to start
 Good to know
 ------------
 
-- Building a small town takes about 15 to 20 minutes. A big city takes much longer
-  and is experimental.
+- Building a small town takes a few minutes on a fast PC with many processor cores,
+  and longer on a smaller one. A big city takes several times as long and is
+  experimental.
 - A map starts with a new game. Saves belong to one build of a map: after you build a
   map again, its older saves are kept on disk but cannot be loaded.
 - Missions, gangs, side jobs and money are switched on per map, in the map's story and

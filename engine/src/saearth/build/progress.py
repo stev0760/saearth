@@ -2,7 +2,9 @@
 check between and inside stages.
 
 The weights are the seconds each stage took in a full Lock Haven build (one run on the
-development machine, 2026-11-26, 446 s in all); they only shape the progress bar. Durations are kept
+development machine, 24 cores, 2026-12-15, generator 39, 221 s in all, beside another
+build); they shape the progress bar and the time a first build on a computer is told to
+expect, after which that computer's own last build is used. Durations are kept
 in memory for the build status and the progress messages, never written into the
 build output (rule 8).
 """
@@ -13,27 +15,27 @@ import time
 from collections.abc import Callable
 
 STAGES: tuple[tuple[str, str, float], ...] = (
-    ("elevation", "Ground: reading the elevation", 0.5),
-    ("roads", "Roads: grading into the ground", 9.4),
-    ("water", "Water: carving the river beds", 40.2),
-    ("banks", "Flood banks", 0.5),
-    ("road_surface", "Roads: surfaces and bridges", 24.8),
-    ("buildings", "Buildings: shapes, facades and signs", 46.9),
-    ("streetscape", "Streets: walks, steps and sidewalks", 69.3),
-    ("props", "Trees and street furniture", 10.5),
-    ("zones", "Zones and parked vehicles", 9.9),
-    ("kit", "Small things: poles, bins and fences", 6.0),
-    ("ground", "Ground: surfaces and textures", 8.4),
-    ("forest", "Forest: planting the woods", 30.0),
-    ("tiles", "Terrain tiles", 114.5),
-    ("ring", "Scenic ring", 0.5),
-    ("models", "Stand-ins, signs and radar", 62.1),
-    ("files", "Placement files and railway", 4.6),
-    ("paths", "Traffic paths", 2.1),
-    ("shops", "Shops, garages and pickups", 4.2),
-    ("script", "Game script", 0.9),
+    ("elevation", "Ground: reading the elevation", 2.7),
+    ("roads", "Roads: grading into the ground", 9.5),
+    ("water", "Water: carving the river beds", 18.8),
+    ("banks", "Flood banks", 7.5),
+    ("road_surface", "Roads: surfaces and bridges", 15.4),
+    ("buildings", "Buildings: shapes, facades and signs", 40.0),
+    ("streetscape", "Streets: walks, steps and sidewalks", 13.8),
+    ("props", "Trees and street furniture", 7.9),
+    ("zones", "Zones and parked vehicles", 6.4),
+    ("kit", "Small things: poles, bins and fences", 10.6),
+    ("ground", "Ground: surfaces and textures", 6.2),
+    ("forest", "Forest: planting the woods", 11.4),
+    ("tiles", "Terrain tiles", 23.5),
+    ("ring", "Scenic ring", 6.2),
+    ("models", "Stand-ins, signs and radar", 4.6),
+    ("files", "Placement files and railway", 17.4),
+    ("paths", "Traffic paths", 5.5),
+    ("shops", "Shops, garages and pickups", 2.4),
+    ("script", "Game script", 9.8),
     ("places", "Teleport places", 0.5),
-    ("findings", "Places that need a look", 6.5),
+    ("findings", "Places that need a look", 1.3),
     ("done", "Done", 0.0),
 )
 STAGE_IDS = tuple(s[0] for s in STAGES)

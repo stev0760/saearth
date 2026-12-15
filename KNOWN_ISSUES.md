@@ -68,7 +68,8 @@ Please do not attach game files or a built map. They contain material from the g
 
 - **Big, dense cities are experimental.** Interchanges and stacked roads come out
   broken, steep streets are rough, street furniture is thinned hard, and a build takes
-  hours. Towns and small cities are what the tool does well today.
+  several times as long as a town's (10 to 15 minutes on the developer's 24-core PC,
+  longer on a smaller one). Towns and small cities are what the tool does well today.
 - **Crowded junctions in dense cities can come out mangled.** Where several roads, a
   bridge, footpaths and a plaza meet in a small space, the tool can draw traffic lights
   where no traffic passes, sidewalks that wind around each other, and guardrails that
@@ -80,7 +81,12 @@ Please do not attach game files or a built map. They contain material from the g
   doors on the ground in front of them, but the lot can slope up to their walls.
 - **Some trees are not solid.** Trees added from satellite land cover have no collision
   away from roads.
-- **Road tunnels, narrow old-town streets and quays are weak.**
+- **Narrow streams have no water.** A stream under about 13 m wide is a dry stony bed
+  in the ground, and so is a wider one that the game's water limits leave out. Where a
+  dry bed meets a stream with water, or a stream meets a broad river, the join can look
+  rough.
+- **Road tunnels, narrow old-town streets and quays are weak.** Streets and
+  footpaths in tight alleys can come out wrong.
 - **Traffic struggles in narrow streets.** Cars can get stuck against walls in tight
   streets and lanes. The streets are already about as narrow as the game's traffic can
   use, so they will not be made narrower.
@@ -122,7 +128,6 @@ Please do not attach game files or a built map. They contain material from the g
   building stands between the station and the street.
 - **Power lines:** transmission towers appear at about 300 m, substations are sparse,
   and a street wire can pass through a single tree.
-- **Street lamps on highway bridges can stand at half height.**
 - **Landmarks are plain.** Stadiums are solid blocks, shopping centers are ordinary
   buildings, and tall buildings share one look.
 - **A business can get the wrong kind of shop** when the open map data labels it
@@ -131,9 +136,15 @@ Please do not attach game files or a built map. They contain material from the g
 
 ## The app and builds
 
-- **A full build of a town takes 15 to 20 minutes.** Changes to the story, missions,
-  gangs, money, weather, pins or the starter house rebuild in under a minute; a change
-  to a building, a safe house pick or a garage is a full build.
+- **How long a build takes depends on your computer.** On the developer's 24-core PC
+  a full build of a town takes 2 to 4 minutes and a big, dense city 10 to 15; a PC
+  with fewer cores is slower, and no figure is promised for it. The app shows an
+  estimate from your own last build. Changes to the story, missions, gangs, money,
+  weather, pins or the starter house rebuild in under a minute. A change to a
+  building's look or height, a name board, a shop or garage choice, a prop or a kit
+  item keeps the first part of the last build and is somewhat faster than a full
+  build. A change to a road, a junction, a railway or a flood bank, and removing a
+  building, is a full build.
 - **Closing the app or putting the computer to sleep stops a running build.**
 - **The first download of a map waits on a public map server** and can take a few
   minutes.

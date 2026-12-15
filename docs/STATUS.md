@@ -1,41 +1,86 @@
 # Project status
 
-**Start here (2026-12-12).** Released: 0.8.7 (generator 35), tagged on 2026-12-12 for
-CI pre-release (story generator 5 overhaul, custom building models, cemeteries, spike 102
-fixes; before it 0.8.6, generator 34, on 2026-12-06). The "State on" notes below are newest first.
+**Start here (2026-12-15).** Released: 0.9.0 (generator 39), tagged and pushed on
+2026-12-15 for a CI pre-release on the owner's word: the speed work, the creeks and the
+rewritten story text (the first "State on" note below). Before it 0.8.7 (generator 35,
+story generator 5), tagged on 2026-12-12, its GitHub release a draft that was not
+published; 0.8.6 (generator 34) was published on 2026-12-06. The "State on" notes are
+newest first.
 What is in work, in what order, and what is parked: `docs/PLAN.md`.
 To build from a fresh clone: `BUILDING.md`. How a release is made: `docs/release.md`.
 For users: `KNOWN_ISSUES.md` and `CHANGELOG.md`. How far biomes and locales are: the
 tracker in `docs/research/biomes-and-locales.md`, written from
 `data/locales/coverage.txt`. What was run and seen: `docs/spikes/` (69 to 76 cover
 0.7.0; 77 0.7.2 to 0.7.6; 78 0.7.8; 79 0.7.9; 80 and 81 0.7.10; 82 to 86 0.8.0; 87 and
-88 0.8.1; 89 to 94 0.8.2; 95 to 97 0.8.3; 98 0.8.4; 99 0.8.5; 100 0.8.6). Decisions up to 2026-11-28 are recorded below, oldest
-first; later ones are in `docs/PLAN.md`. The sections below the "State on" notes are
-dated records of their day, not the current state.
+88 0.8.1; 89 to 94 0.8.2; 95 to 97 0.8.3; 98 0.8.4; 99 0.8.5; 100 0.8.6; 101 to 104
+0.8.7; 105 to 111 0.9.0). Decisions up to 2026-11-28 are recorded
+below, oldest first; later ones are in `docs/PLAN.md`. Every note and section below the
+first "State on" note is a dated record of its day, not the current state.
 
-State on 2026-12-14, after the night's speed work (`docs/spikes/105` to `107`, `109`;
-`docs/decisions/0018`; the numbers in `docs/PLAN.md`, "The speed work is 0.9.0"). On
-`main`, not pushed, not released, version still 0.8.7: generator 36 then (the bridge
-lamps), 37 since (below).
-The build is 4 to 8 times faster with the same output bytes at every step: full builds
-of the towns take 2 to 4 minutes (Lock Haven 189 s, was 927 s), York 402 s, Pittsburgh
-792 s, Cork 1,106 s (was 6,471 s). What did it: a compiled module in Rust
-(`engine/native/`, built by `python tools/dev.py native`; the texture encoder and some
-dense loops, the Python kept as reference and fallback), terrain tiles, building meshes
-and streetscape runs on worker processes (`SAEARTH_BUILD_WORKERS`), and the removal of
-all-against-all searches and work done twice in most stages. A build is stored at three
-cuts and tile by tile, and a plain build after an edit carries on from the first stage
-that reads the edit (about 100 s after a prop or kit edit on Lock Haven, about 150 s
-after a building edit; road, junction, rail and bank edits and a removed building are
-still a full build); install copies only changed files. Seen in game that night, muted,
-in a throwaway copy (spike 107): every dev map and Cork load; the lamps stand on the
-parapet; a delta install after an edit shows in game. What that survey found wrong with
-the look of the maps is listed in spike 107 and is not fixed. Not tried: the changed CI
-and release workflows (never pushed), Linux, a build stopped from the app while worker
-processes run, the package step since the pools. Since then on `main` (2026-12-14): generator 37, ground under inland water is drawn
-before the water (`docs/spikes/108`, seen in game); a build downloads the country and
-region of a map that lacks them and stops if it cannot (one real download and build
-run; the offline stop only unit-tested). In work on a branch: creeks (PLAN).
+State on 2026-12-15. Version 0.9.0, generator 39, tagged that day; nothing had been
+pushed between the 0.8.7 tag and this one. The numbers and their history:
+`docs/PLAN.md`, "The speed work is 0.9.0"; what was run: `docs/spikes/105` to `111`;
+what the output must match: `docs/decisions/0018`.
+
+- **Build times.** Full builds on the 24-core development PC at generator 39, two
+  builds side by side (so a little slow), missions on: nine towns 112 to 247 s (Lock
+  Haven 228, Bellefonte 242, Cochem 186, Kiruna 185, Astoria 189, Nafplio 147,
+  Graaff-Reinet 112), York 407 s, Pittsburgh 750 s, Cork 877 s (807 s alone at
+  generator 38). At the start of the speed work Lock Haven took 927 s and Cork an
+  estimated 6,471 s. Not measured on any other computer: one with fewer cores is
+  slower.
+- **What did it.** A compiled module in Rust (`engine/native/`, built by `python
+  tools/dev.py native`: the texture encoder and some dense loops, the Python kept as
+  reference and fallback); terrain tiles, building meshes and streetscape runs on
+  worker processes (`SAEARTH_BUILD_WORKERS`); no more all-against-all searches or work
+  done twice in most stages. The output bytes were held equal at every step
+  (decision 0018).
+- **Edits.** A build is stored at three cuts and tile by tile, and a plain build after
+  an edit carries on from the first stage that reads the edit (measured on Lock Haven
+  during the speed work: about 100 s after a prop or kit edit, about 150 s after a
+  building edit, about 35 s after a mission text or pin edit). Road, junction, rail and bank
+  edits and a removed building are still a full build. Install copies only changed
+  files.
+- **Downloads.** A build downloads one source itself: the country and region of a map
+  that lacks them, and it stops if it cannot (one real download and build run; the
+  offline stop only unit-tested). Everything else a build reads comes from the cache
+  that `fetch_map_data` fills.
+- **World.** Generator 36: lamps on a bridge stand on the parapet. 37: the ground under
+  inland water is drawn before the water (`docs/spikes/108`). 38 and 39: a narrow
+  stream is a stony dry bed in the ground or a channel with smooth shores
+  (`docs/spikes/110`, `111`).
+- **Story.** The text is rewritten in a drier voice (rules: `docs/story-writing.md`);
+  an errand goes to the nearest shop of its kind however far. The command line prints
+  results as UTF-8.
+- **Seen in game.** By the assistant, muted, in a throwaway copy: every dev map and
+  Cork loaded at generator 36, the lamps, a delta install after an edit (spike 107);
+  the water fix (spike 108); every test map at generator 38, its channels on foot and
+  by car (spike 111); the creek follow-ups of generator 39 in still pictures (spike
+  110). By the owner, 2026-12-15, a generator 39 build of Bellefonte in his play copy,
+  his first play of generator 39 and of the rewritten story text: "bellefonte is
+  great. this is really coming together"; small faults with streets and paths in tight
+  alleys ("not unlike european cities", "not a big deal"; his reports come later); "the
+  dry creek beds are OK - not sure a better way to deal with this yet". He gave no
+  word on wading or driving on the creek collision or on the pause map, so those stay
+  not confirmed item by item (spike 110).
+- **Open from the surveys.** What spike 107 found wrong with the look of the maps is
+  listed there; the water and the silent default locale are fixed since, the rest is
+  not. What is left of the creeks is in spike 110 ("What still looks wrong").
+- **Deferred by the owner.** Builds per region or per building for edits in seconds;
+  car parks (spike 102, item 6: after the speed work; the work is kept on its branch
+  and worktree, PLAN); a save upgrader or import tool.
+- **Agreed, not started.** Step 3 of the incremental plan: typed stage boundaries, and
+  a stage whose output did not change ends the rebuild there.
+- **Not verified.** The changed CI and release workflows ran for the first time with
+  this tag (their result is on the Actions page, not recorded here); the native module
+  on Linux outside CI; a build stopped from the app while worker processes run; the
+  package step since the worker pools.
+
+State on 2026-12-14 (a record of that day; the note above supersedes its numbers).
+After the night's speed work the generator was 36, then 37 that day; the full builds
+of round six (generator 36) were Lock Haven 189 s, York 402 s, Pittsburgh 792 s and
+Cork 1,106 s. The creek work was on a branch that day and is merged since (generators
+38 and 39).
 
 State on 2026-12-13 (`docs/spikes/104`). 0.8.7 (generator 35, story generator 5) is
 tagged and pushed; its GitHub release is a draft, not published. It carries everything
@@ -46,7 +91,7 @@ else of 0.8.7 has a record of being seen. Not in 0.8.7: the car park work (PLAN:
 deferred until after the Rust rewrite). In code and unit-tested since the release, not
 built or seen in game, generator not bumped: lamps on a bridge stand with their foot on
 the parapet (they were placed by the model's origin, which is at mid-height, so half
-the pole hung below the deck).
+the pole hung below the deck). Since then: generator 36, seen in game (spike 107).
 
 Written on 2026-12-12, before 0.8.7 (`docs/spikes/103`): cemeteries
 get stock gravestones. A kit rule `cemetery` with its table `data/kit/stock-cemetery.txt`
@@ -449,7 +494,10 @@ and `CHANGELOG.md`.
 - Biomes and locales: what is built is in the tracker
   (`docs/research/biomes-and-locales.md`), not restated here.
 - Linux: the engine's checks run on Linux in CI; the desktop app on Linux has not been
-  tried.
+  tried, and neither has the native module (`engine/native`) or a build with worker
+  processes there.
+- Builds per region or per building, a save upgrader, car parks: deferred by the owner
+  (the "State on 2026-12-15" note above; `docs/PLAN.md`).
 
 ## Findings that changed the plan
 
@@ -711,20 +759,21 @@ page no longer keeps its own list.
 - Left-hand traffic and narrow streets matter for most places outside North America,
   not only for Cork. A suitability report should warn about them before a build. See
   `research/road-width-and-markings.md`.
-- Left-hand traffic works from the path files alone (spike 82, in game on Lock Haven
-  and Cork). Since 2026-12-02 it is the map setting `driving_side` (app: build settings,
+- Left-hand traffic: done. It is the map setting `driving_side` (app: build settings,
   "Traffic drives on the"), which also moves signs, signals, street furniture, kerbside
-  parking and bridge lamps to the left. Cork fits the game's navi limit only just; a
-  denser town is refused at the paths stage with a plain message. Left-hand lane
-  lines are mirrored; seen only in the white style, where the mirror makes no
-  visible difference (PLAN BL-9a). The plugin route (BL-9b) is a working
-  prototype behind the recipe setting `lane_mirror` (spike 93, in game on Lock Haven,
-  Graaff-Reinet and Cork): the plugin mirrors the game's lanes, so the paths stay
-  two-way and no map is refused. Open: a jam seen at one Graaff-Reinet junction with
-  the mirror on, not explained; turns by lane not yet measured. Whether it replaces the
-  split route is the owner's call.
+  parking and bridge lamps to the left. Since generator 31 the runtime plugin mirrors
+  the game's lanes on every left-hand map, so the paths stay two-way and no map is
+  refused; the path-file route of spike 82 and the recipe key `lane_mirror` are gone
+  (the owner's call of 2026-12-04; spikes 93 and 95, the "State on 2026-12-04, night"
+  note above). The two questions spike 93 left open, the jam at one Graaff-Reinet
+  junction and the turns by lane, were answered in spike 95. Left-hand lane lines are
+  mirrored; seen only in the white style, where the mirror makes no visible difference
+  (PLAN BL-9a).
 - A dense big-city district as a stress test: done 2026-11-28 (PLAN, "Dense city
-  test"); dense cities stay experimental.
+  test"); dense cities stay experimental. Their build time is no longer the wall it
+  was then (10 to 15 minutes on the development PC at generator 39, not two hours);
+  the broken interchanges, the thinned street furniture and the missing big-city look
+  are unchanged.
 
 ## Notes from the owner (2026-11-25)
 
@@ -784,7 +833,9 @@ page no longer keeps its own list.
 | You want | Read |
 |---|---|
 | The rules | `CLAUDE.md` |
-| How to set up and run | `README.md`, `docs/dev-setup.md`, `plugin/README.md` |
+| How to set up and run | `README.md`, `BUILDING.md`, `docs/dev-setup.md`, `plugin/README.md` |
+| Build speed, stored work and what its output must match | `docs/PLAN.md` ("The speed work is 0.9.0"), `docs/spikes/105` to `109`, `docs/decisions/0018` |
+| How the story's text is written | `docs/story-writing.md` |
 | What each experiment found | `docs/spikes/` |
 | Engine limits and prior art | `docs/research/prior-art-and-limits.md` |
 | How other projects do roads and buildings | `docs/research/beamng-earth-notes.md`, `docs/research/brick-island-notes.md` |

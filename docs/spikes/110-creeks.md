@@ -664,3 +664,22 @@ are in `g38-<map>/`, from the same cameras.
     Their pictures show no stepped pools, and the cap touched only the ground beside a
     channel under its water.
   - Cochem was built, not shot.
+
+## The owner in game (2026-12-15)
+
+The owner played a generator 39 build of Bellefonte in his own play copy, his first
+play of generator 39. The assistant was not there and has no pictures or log of it;
+these are his words afterwards.
+
+- On the map: "bellefonte is great. this is really coming together".
+- On the creeks: "the dry creek beds are OK - not sure a better way to deal with this
+  yet". So the dry stony bed stays as the rule for narrow streams for now; it is not a
+  final answer.
+- Not about creeks: small world-generation faults with streets and paths in tight
+  alleys ("not unlike european cities", "not a big deal"). His reports come later;
+  nothing is recorded about where.
+
+What he did not report on, so it stays not verified as listed above: wading in a
+channel and driving across one or along a bed on the generator 39 collision, the pause
+map in game, a moving far approach, and the joins and creek mouths. One map only; the
+other maps at generator 39 have been seen only in the assistant's still pictures.

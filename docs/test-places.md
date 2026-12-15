@@ -1,6 +1,6 @@
 # Test places: the one list
 
-Date: 2026-12-01, rows updated to 2026-12-04. Agreed by the owner on 2026-12-01 ("your suggestions are good for
+Date: 2026-12-01, rows updated to 2026-12-06. Agreed by the owner on 2026-12-01 ("your suggestions are good for
 now").
 
 Every map built to test the tool comes from this list, so that testing covers every

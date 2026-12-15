@@ -24,6 +24,14 @@ generator 4, more coherent, funnier and closer to the base game; the old story "
 absolutely zero character". In places the new lines read as machine writing; he will
 revise them by hand.
 
+Later, for the record: on 2026-12-14 the text of all three story files was rewritten
+in a drier voice after his review (704fed4; rules in `docs/story-writing.md`). On
+2026-12-15 he played a generator 39 build of Bellefonte in his play copy, the first
+build he played that carries the rewritten text: "bellefonte is great. this is really
+coming together". He said nothing about the story text itself or about any single
+mission, so the rewritten lines have no verdict from him yet, and the list "Never run
+in game" below stands.
+
 ## What the review found
 
 Read and checked, not played:

@@ -77,6 +77,9 @@ His to keep or change; nothing here was touched:
 
 ## Editing the writing
 
+The rules for the voice (set by the owner on 2026-12-14, when the text of all three
+files was rewritten) are in `docs/story-writing.md`. Read them before adding a line.
+
 Two levels. The first changes what the generator writes on every map; the second
 changes one map.
 

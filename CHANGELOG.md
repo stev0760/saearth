@@ -7,6 +7,13 @@ built: a map built by an older version shows as out of date and can be built aga
 
 Maps build differently (generator 39): build them again.
 
+Changed:
+
+- The story's writing: briefings, objectives, titles and the opening boxes are
+  rewritten in a drier voice closer to the base game, with no slang from after 1992 and
+  no lines about the player's clothes or the size of the map. A map keeps its present
+  story until "Make the story again".
+
 Fixed:
 
 - Rivers and lakes above sea level no longer show a dry bed from some distances: the

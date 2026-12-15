@@ -28,872 +28,917 @@
       "prefers": ["heat", "sabotage", "chase", "ambush"],
       "first": [
         [
-          "{contact}: Carl Johnson. Funny seeing a Grove Street boy in {city}.",
-          "CJ: Man, I ain't even know how I got here. Wait -- you a cop?",
-          "{first}: Relax. Ballas are wrecking my pension. Help me clean up {city}."
+          "{contact}: Carl Johnson. I pulled your file. Thick file.",
+          "CJ: I ain't done nothing here. I don't even know where here is.",
+          "{first}: {city}. The Ballas got here first. You're going to help me with that."
         ],
         [
-          "{contact}: Keep your hands visible, Carl. Welcome to {city}.",
-          "CJ: Aw shit, another crooked cop. Thought I left Tenpenny in Los Santos.",
-          "{first}: Ballas took half the town. You're Grove Street -- go earn your keep."
+          "{contact}: Hands where I can see them. You're Grove Street, right?",
+          "CJ: Another cop who knows my name. I had enough of that in Los Santos.",
+          "{first}: Ballas are all over {city}. I can't touch them. You can."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} told me you got loose morals and a fast car, Carl.",
-          "CJ: Man, why is every crooked cop in {city} hanging out at {place}?",
-          "{first}: Less lip, more felony. I'll keep patrol cars looking the other way."
+          "{contact}: {prev} says you work cheap and keep quiet.",
+          "CJ: I never said cheap.",
+          "{first}: You do the job, and my patrol cars find somewhere else to be."
         ],
         [
-          "{contact}: {prev} vouched for you. Good, I need deniability in {city}.",
-          "CJ: Sounds like the kind of work that gets me four stars.",
-          "{first}: Only if you get sloppy. Now listen up."
+          "{contact}: {prev} vouched for you. That ain't worth much, but it's something.",
+          "CJ: What do you need?",
+          "{first}: Things I can't put in a report. Listen."
         ]
       ],
       "mission": {
         "heat": [
           [
-            "{first}: Evidence locker's light on cash. Hit {place} before my shift ends.",
-            "CJ: You're a cop sending me to rob {place}? {city} is wild, man."
+            "{first}: There's cash sitting at {place}. It never made it into evidence.",
+            "CJ: And your boys are gonna chase me for it.",
+            "{first}: They don't know you work for me. Keep it that way."
           ]
         ],
         "sabotage": [
           [
-            "{first}: Some clowns parked contraband rides all over {city}. Torch 'em.",
-            "CJ: Can't you just impound 'em? / {first}: Paperwork sucks, Carl."
+            "{first}: Some cars around {city} need to stop existing. Don't ask whose.",
+            "CJ: You got a tow truck for that.",
+            "{first}: A tow truck leaves paperwork."
           ]
         ],
         "chase": [
           [
-            "{first}: A snitch skipped bail and bolted down {district}. Go handle it.",
-            "CJ: Ain't that your job? / {first}: That's why I'm paying you, fool."
+            "{first}: A witness of mine is leaving town through {district}. He shouldn't.",
+            "CJ: Ain't that police work?",
+            "{first}: That's why I'm paying you."
           ]
         ],
         "ambush": [
           [
-            "{first}: Got an anonymous tip on a drop at {place}. Smells dirty.",
-            "CJ: Dirty like a setup? / {first}: Bring ammo, Carl."
+            "{first}: I got a tip about a drop at {place}. Anonymous.",
+            "CJ: Those always go well.",
+            "{first}: Bring a gun."
           ]
         ],
         "takeover": [
           [
-            "{first}: Dispatch says Ballas are loud in {district}. Go shut 'em up.",
-            "CJ: Grove Street's taking {district} anyway. Don't send backup."
+            "{first}: Ballas are getting loud in {district}. I get complaints.",
+            "CJ: I'll handle it. Keep your people out of the way."
           ]
         ]
       },
       "outros": [
-        "{first}: Clean work, Carl. I'll lose the police report by lunch.",
-        "CJ: Swear to God, the cops in {city} are worse than Los Santos.",
-        "{first}: Nobody saw shit. Go spend that money before I fine you.",
-        "{first}: Smooth. Almost makes me forget I took an oath."
+        "{first}: Good. This never happened, and I was at lunch.",
+        "CJ: Cops here are the same as cops back home.",
+        "{first}: Take the money and go. I'll call when I need you.",
+        "{first}: Nobody saw anything. I checked."
       ]
     },
     "preacher": {
       "prefers": ["takeover", "ambush", "delivery", "tour"],
       "first": [
         [
-          "{contact}: Praise the Lord, a miracle! Grove Street dropped right into {city}.",
-          "CJ: Wait -- I'm taking street jobs from a preacher at {place}?",
-          "{first}: The Ballas stole the collection plate, Carl. Smite 'em."
+          "{contact}: You're the young man from Los Santos. I prayed for help in {city}.",
+          "CJ: I don't think I'm what you prayed for, Reverend.",
+          "{first}: The Ballas took the collection box. You'll do fine."
         ],
         [
-          "{contact}: Welcome to {city}, brother Carl. Mysterious ways brought you here.",
-          "CJ: Mysterious ways better bring me back to Los Santos, man.",
-          "{first}: First we cast the Ballas out of {city}. The Lord loves green."
+          "{contact}: Welcome to {city}, son. The Lord put you here for a reason.",
+          "CJ: He could've asked first.",
+          "{first}: The Ballas are on every corner. We'll start with them."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} sent a sinner to {place}. Just who I prayed for.",
-          "CJ: Look, Reverend, I ain't here for Sunday school.",
-          "{first}: Good. Today's sermon is about taking {city} back by force."
+          "{contact}: {prev} tells me you're a man who gets things done.",
+          "CJ: I ain't much for church, Reverend.",
+          "{first}: That's fine. This isn't church business. Not exactly."
         ],
         [
-          "{contact}: Brother Carl! {prev} says you do the Lord's dirty work.",
-          "CJ: I do cash work, man. What's the play?",
-          "{first}: Sinners are running wild in {city}. Time for some wrath."
+          "{contact}: {prev} sent you. Good. Sit down, son.",
+          "CJ: I'm just here about the work.",
+          "{first}: So am I. {city} has a problem, and prayer's been slow."
         ]
       ],
       "mission": {
         "delivery": [
           [
-            "{first}: Pick up a blessed parcel at {place} and run it to {place2}.",
-            "CJ: Why does a church parcel tick like that? / {first}: Have faith, Carl."
+            "{first}: There's a parcel at {place}. It goes to {place2}. Don't open it.",
+            "CJ: What's a church got that I can't look at?",
+            "{first}: Drive carefully, son."
           ]
         ],
         "takeover": [
           [
-            "{first}: Heathens in {district} need an old-testament attitude check.",
-            "CJ: Say less, Reverend. Grove Street's bringing the fire."
+            "{first}: The men in {district} don't listen to sermons. I tried.",
+            "CJ: I'll talk to them my way."
           ]
         ],
         "ambush": [
           [
-            "{first}: Go claim our donation at {place}. Walk softly, carry a big piece.",
-            "CJ: Last time a preacher told me that, I got shot at."
+            "{first}: A donation is waiting at {place}. The donors may have changed their minds.",
+            "CJ: So I'm robbing them.",
+            "{first}: Collecting. Take a gun."
           ]
         ],
         "tour": [
           [
-            "{first}: Time to pass the collection plate across {city}, brother Carl.",
-            "CJ: You mean shake down half the town? / {first}: Tithes are mandatory."
+            "{first}: Some folks in {city} are behind on their giving. Go remind them.",
+            "CJ: You want me shaking people down for the church.",
+            "{first}: I want you visiting. Bring back the envelopes."
           ]
         ],
         "dealing": [
           [
-            "{first}: Deliver this holy incense around {district}. Cash up front.",
-            "CJ: Incense my ass. You're the wildest preacher I ever met."
+            "{first}: The youth group has some packages for {district}. Cash only.",
+            "CJ: I ain't asking what's in them.",
+            "{first}: Thank you, son."
           ]
         ]
       },
       "outros": [
-        "{first}: Amen, Carl! Keep the cash, I'll pray away your wanted level.",
-        "CJ: I am definitely going to hell for working out of {home}.",
-        "{first}: The flock sleeps safe tonight -- and the Ballas don't sleep at all.",
-        "{first}: Blessed are the ones with good aim. Nice work, brother."
+        "{first}: Bless you, son. Keep the money. The roof can wait.",
+        "CJ: I been to church more this week than in five years.",
+        "{first}: The congregation thanks you. They don't know it, but they do.",
+        "{first}: Go in peace. And keep that car out of sight a day or two."
       ]
     },
     "bartender": {
       "prefers": ["delivery", "chase", "tour", "dealing"],
       "first": [
         [
-          "{contact}: You look lost, kid. That green shirt's a long way from home.",
-          "CJ: Man, I blinked in Los Santos and woke up in {city}.",
-          "{first}: Ballas moved in last week too. Grab a ride and help clean house."
+          "{contact}: You look lost, kid. You ain't from around here.",
+          "CJ: Los Santos. I went to sleep there and woke up in {city}.",
+          "{first}: Happens. The Ballas showed up the same way. You want work?"
         ],
         [
-          "{contact}: Pull up a stool at {place}, Carl. {city} ain't what it used to be.",
-          "CJ: No kidding. Half this town's wearing purple like it's Idlewood.",
-          "{first}: You're Grove Street, right? Help me run those bustas out of {city}."
+          "{contact}: Sit down. {city} ain't what it was. Too much purple.",
+          "CJ: Ballas. Out here?",
+          "{first}: Since last week. You're Grove Street, so I figure you got opinions."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} said you'd wander into {place} eventually.",
-          "CJ: Heard you got work that actually pays in {city}.",
-          "{first}: Pays better than pouring cheap beer for Ballas. Listen close."
+          "{contact}: {prev} said you'd come by {place} sooner or later.",
+          "CJ: Heard you got work that pays.",
+          "{first}: Pays better than pouring beer. Sit down."
         ],
         [
-          "{contact}: So you're the guy {prev} won't shut up about.",
-          "CJ: CJ. Just point me at whoever owes you money.",
-          "{first}: Half of {city}, honestly. Let's start small."
+          "{contact}: So you're the one {prev} keeps talking about.",
+          "CJ: CJ. Who owes you money?",
+          "{first}: Most of {city}. We'll start small."
         ]
       ],
       "mission": {
         "chase": [
           [
-            "{first}: Some busta just ran out on a bar tab at {home}.",
-            "CJ: You want me to wreck his car over a bar tab? / {first}: It was top shelf."
+            "{first}: A guy just walked out on a tab. Forty dollars.",
+            "CJ: You want me to wreck a man's car over forty dollars.",
+            "{first}: It's the principle."
           ]
         ],
         "delivery": [
           [
-            "{first}: Got a crate behind {place} that needs to hit {place2} fast.",
-            "CJ: What's inside? / {first}: Drink your beer and drive, Carl."
+            "{first}: There's a crate behind {place}. It goes to {place2}.",
+            "CJ: What's in it?",
+            "{first}: Bottles. Mostly."
           ]
         ],
         "tour": [
           [
-            "{first}: Deadbeats all across {city} owe {home} money. Go collect.",
-            "CJ: Guess I'm the neighborhood repo man now. Let's roll."
+            "{first}: Three places in {city} owe me. I wrote them down for you.",
+            "CJ: And if they don't pay?",
+            "{first}: They'll pay. I told them you were coming."
           ]
         ],
         "heat": [
           [
-            "{first}: Snatch the strongbox at {place}. Cops drink there, so move.",
-            "CJ: Sounds like my kinda night. I'm on it."
+            "{first}: There's a strongbox at {place}. Cops drink near there, so be quick.",
+            "CJ: Cops everywhere I go."
           ]
         ]
       },
       "outros": [
-        "{first}: Drinks are on the house, Carl. Well, the cheap stuff anyway.",
-        "CJ: Nothing like a little felony to work up a thirst.",
-        "{first}: You're alright for an out-of-towner. Stop by {home} later.",
-        "{first}: Tab's settled. Whole town's gonna hear about that one."
+        "{first}: Have one on the house. The cheap one.",
+        "CJ: I could use that drink now.",
+        "{first}: You're alright. Come by {home} when you want more.",
+        "{first}: That's the tab settled. People will hear about it."
       ]
     },
     "blue_collar": {
       "prefers": ["race", "sabotage", "chase", "defend"],
       "first": [
         [
-          "{contact}: Hey! You the Grove Street cat everyone's talking about?",
-          "CJ: CJ. Somebody dropped me in {city} with no ride and no explanation.",
-          "{first}: Ballas been tearing up {city} too. You drive, I pay. Deal?"
+          "{contact}: You're the Grove Street guy. People said you'd turn up.",
+          "CJ: People I never met, in a town I never heard of.",
+          "{first}: Ballas have been wrecking {city}. You drive, I pay."
         ],
         [
-          "{contact}: Welcome to {place}, Carl. Keep your hands off my tools.",
-          "CJ: Man, how does everybody in {city} already know my name?",
-          "{first}: Small town, big mouths. Ballas run the block -- let's wreck 'em."
+          "{contact}: Don't touch anything. You Carl?",
+          "CJ: How does everybody in {city} know my name?",
+          "{first}: Small town. Ballas run half of it now. I want that fixed."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} said you can drive without wrapping it around a pole.",
-          "CJ: Man, I drove across three cities and a desert. {city} is easy.",
-          "{first}: Prove it. Got some heavy work waiting out there."
+          "{contact}: {prev} says you can drive without hitting things.",
+          "CJ: Most of the time.",
+          "{first}: Good enough. I got work."
         ],
         [
-          "{contact}: You must be Carl. {prev} sent you over to {place}.",
-          "CJ: Yeah, looking for cash and maybe a halfway decent car.",
-          "{first}: You're in luck -- I got plenty of trouble lined up in {city}."
+          "{contact}: You're Carl. {prev} sent you.",
+          "CJ: I'm looking for money and a car that runs.",
+          "{first}: I can help with one of those."
         ]
       ],
       "mission": {
         "race": [
           [
-            "{first}: Bet you twenty bucks you can't make it to {place2} on time.",
-            "CJ: In {city} traffic? Watch me dust this whole map, fool."
+            "{first}: Twenty bucks says you can't make {place2} before the clock.",
+            "CJ: Twenty? Make it worth my time.",
+            "{first}: Twenty, plus the job pays."
           ]
         ],
         "sabotage": [
           [
-            "{first}: Rival crew got stash rides parked all over {city}. Junk 'em.",
-            "CJ: Turn 'em into scrap? Right up my alley."
+            "{first}: There's cars parked around {city} I'd like to see as scrap.",
+            "CJ: Whose cars?",
+            "{first}: Guys who undercut me."
           ]
         ],
         "defend": [
           [
-            "{first}: Goons are rolling up on {place} to jack our stock. Hold it.",
-            "CJ: Nobody's touching {place} on my watch. I'm rolling."
+            "{first}: Some guys are coming to clean out {place}. I need it held.",
+            "CJ: How many?",
+            "{first}: Didn't count. Bring bullets."
           ]
         ],
         "chase": [
           [
-            "{first}: Some clown drove off without paying for a full engine swap.",
-            "CJ: Say no more. I'm gonna void his warranty real quick."
+            "{first}: A guy drove off without paying for an engine swap.",
+            "CJ: So I wreck the engine you just put in.",
+            "{first}: I'll bill him for that too."
           ]
         ]
       },
       "outros": [
-        "{first}: Runs like a dream, Carl. Here's your cut.",
-        "CJ: Told you I know my way around four wheels.",
-        "{first}: Insurance ain't covering that mess. Good shit, Carl.",
-        "{first}: Best driver in {city} -- not that there's much competition."
+        "{first}: Good. Here's your cut.",
+        "CJ: Told you I can drive.",
+        "{first}: That'll cost somebody. Not us.",
+        "{first}: Best driver in {city}. It's a short list."
       ]
     },
     "dj": {
       "prefers": ["tour", "race", "heat", "ambush"],
       "first": [
         [
-          "{contact}: Yo! You're the glitch guy! You fell straight outta 1992!",
-          "CJ: The hell you talking about? Where am I? What is {city}?",
-          "{first}: Simulation's fried, man! Ballas spawned in {city}. Take it back!"
+          "{contact}: Carl Johnson, in {city}. I told my listeners this would happen.",
+          "CJ: Told them what? I don't know how I got here.",
+          "{first}: Nobody does. Same night the Ballas showed up. Think about it."
         ],
         [
-          "{contact}: Carl Johnson live at {place}! Listeners ain't gonna believe this!",
-          "CJ: Man, get that mic out my face. Why are Ballas in {city}?",
-          "{first}: Someone imported the wrong map, bro! Grove Street's gotta fix it."
+          "{contact}: You're on the air. Carl, how does a town appear overnight?",
+          "CJ: Get that mic out my face. Why are Ballas in {city}?",
+          "{first}: Good question. Help me get rid of them and I'll tell you my theory."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} hooked us up! You're the star of {city}, Carl!",
-          "CJ: Man, you sound like The Truth after too much bad weed.",
-          "{first}: Ever notice the world ends three clicks out? Stay woke, do this job."
+          "{contact}: {prev} sent you. Did you check if you were followed?",
+          "CJ: By who?",
+          "{first}: Exactly. Drive out of {city} some time. See how far the road goes."
         ],
         [
-          "{contact}: Welcome to {place}, Carl! {prev} says you bring big ratings.",
-          "CJ: I bring bullets and bad decisions. What's the gig?",
-          "{first}: Pure chaos across {city}. Gonna make great drivetime radio."
+          "{contact}: {prev} says you're reliable. I need reliable.",
+          "CJ: What's the job?",
+          "{first}: It'll sound strange. Most of what happens in {city} does."
         ]
       ],
       "mission": {
         "tour": [
           [
-            "{first}: Listener challenge! Hit three spots across {city} before the ad break!",
-            "CJ: I'm doing radio stunts now? Man, what happened to my life."
+            "{first}: Three stops around {city} before the next ad break. It's a contest.",
+            "CJ: What do I win?",
+            "{first}: You get paid. The listeners win."
           ]
         ],
         "race": [
           [
-            "{first}: Live traffic report: some maniac is tearing toward {place2}!",
-            "CJ: That maniac's me, ain't it? / {first}: Floor it, Carl!"
+            "{first}: I need you at {place2} fast. I'll call it live from the booth.",
+            "CJ: You're putting me on the radio.",
+            "{first}: No names. Mostly."
           ]
         ],
         "heat": [
           [
-            "{first}: Boost the tape from {place}. Cops are tuned in, so bounce!",
-            "CJ: Why am I stealing mixtapes in {city}? Whatever, cash is cash."
+            "{first}: There's a tape at {place}. I need it before the police hear it.",
+            "CJ: What's on it?",
+            "{first}: The truth about {city}. Also some music."
           ]
         ],
         "ambush": [
           [
-            "{first}: Promo drop at {place}. Careful, rival callers are salty.",
-            "CJ: Salty with Uzis? Yeah, I'm bringing hardware."
+            "{first}: A caller left something for me at {place}. Could be a setup.",
+            "CJ: Then why send me?",
+            "{first}: You have a gun."
           ]
         ]
       },
       "outros": [
-        "{first}: Ratings just spiked! Shoutout to Grove Street!",
-        "CJ: Somebody turn this fool's transmitter off before I lose my mind.",
-        "{first}: That was pure gold, Carl! Almost broke the render distance!",
-        "{first}: Callers are losing it! Catch you on the next frequency, bro."
+        "{first}: The phones are lit up. Nobody believes it was real.",
+        "CJ: Somebody needs to take that man's radio away.",
+        "{first}: Good. That's one less thing they can cover up.",
+        "{first}: I'll play something for you tonight. Don't tell me what you like."
       ]
     },
     "hospitality": {
       "prefers": ["delivery", "heat", "dealing", "chase"],
       "first": [
         [
-          "{contact}: Look, I been on shift 14 hours. You're Carl, right?",
-          "CJ: Yeah, and I still got no clue how I ended up in {city}.",
-          "{first}: Ballas stiffed me on a tip and took over {city}. Wreck their day."
+          "{contact}: I been on shift fourteen hours. You're Carl?",
+          "CJ: Yeah. Don't ask me how I got to {city}.",
+          "{first}: Wasn't going to. Ballas stiffed me on a check. I want it back."
         ],
         [
-          "{contact}: Welcome to {place}. Coffee's burnt and {city} is full of Ballas.",
-          "CJ: Damn, they followed me all the way out here?",
-          "{first}: Yep. You're wearing green, so you're hired. Go make a mess."
+          "{contact}: Coffee's burnt. And {city} is full of Ballas, before you ask.",
+          "CJ: They followed me out here?",
+          "{first}: You're Grove Street, so you're hired. Go bother them."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} sent you to {place}? Thank God, somebody useful.",
-          "CJ: You look like you're about to snap, man.",
-          "{first}: Six double shifts in {city} will do that. Here's your job."
+          "{contact}: {prev} sent you? Good. Somebody useful for once.",
+          "CJ: You look tired.",
+          "{first}: Six doubles in a row. Here's the job."
         ],
         [
-          "{contact}: Carl, right? {prev} says you don't ask stupid questions.",
-          "CJ: Only when the pay's right. What's going down at {place}?",
-          "{first}: Bad tippers and crooked guests. Time to collect."
+          "{contact}: Carl, right? {prev} says you don't ask a lot of questions.",
+          "CJ: Depends on the pay.",
+          "{first}: Pay's fine. It's the customers that are the problem."
         ]
       ],
       "mission": {
         "delivery": [
           [
-            "{first}: Left a bag behind {place}. Run it to {place2} before it cools.",
-            "CJ: I look like DoorDash to you? / {first}: You look like you need cash."
+            "{first}: I left a bag behind {place}. Take it to {place2}.",
+            "CJ: I look like a delivery boy?",
+            "{first}: You look broke."
           ]
         ],
         "chase": [
           [
-            "{first}: Guest skipped out on a three-night bill at {home}.",
-            "CJ: Lemme guess -- check him out permanently? / {first}: Wreck his ride."
+            "{first}: A guest left without paying. Three nights.",
+            "CJ: And you want the money.",
+            "{first}: I want his car ruined. Then the money."
           ]
         ],
         "heat": [
           [
-            "{first}: Some loudmouth left a stash at {place}. Grab it and vanish.",
-            "CJ: Easy money. Tell the front desk I was never here."
+            "{first}: Somebody left a bag at {place} and won't be back for it. Go get it.",
+            "CJ: Why won't he be back?",
+            "{first}: Police took him. They'll want the bag too."
           ]
         ],
         "dealing": [
           [
-            "{first}: Room service run across {district}. Strictly off-menu.",
-            "CJ: Off-menu usually means sirens. Good thing I drive fast."
+            "{first}: A few orders for {district}. Not on the menu.",
+            "CJ: I figured."
           ]
         ]
       },
       "outros": [
-        "{first}: Finally, somebody in {city} who knows how to tip.",
-        "CJ: Five stars, zero witnesses. Just how I like it.",
-        "{first}: Better than minimum wage, right Carl? See you next shift.",
-        "{first}: Clean checkout. Don't forget to leave a good review."
+        "{first}: Thanks. First decent tip I got all week.",
+        "CJ: Nobody saw me. I think.",
+        "{first}: Beats minimum wage. See you next shift.",
+        "{first}: That's done. I'm going to go sit down."
       ]
     },
     "jock": {
       "prefers": ["takeover", "defend", "race", "ambush"],
       "first": [
         [
-          "{contact}: Yo! You're CJ! Look at those stats -- zero respect in {city}!",
-          "CJ: Hey man, I just got dropped here. What's with the Ballas?",
-          "{first}: Purple clowns think they own {city}! Time to hit the streets, bro!"
+          "{contact}: You're CJ. You look like you skipped a lot of meals.",
+          "CJ: I woke up in {city} this morning. Give me a minute.",
+          "{first}: No minutes. Ballas are all over town. We start today."
         ],
         [
-          "{contact}: Welcome to {place}, Carl! Ready to get swole and wreck Ballas?",
-          "CJ: Man, I just woke up in {city}, slow down.",
-          "{first}: No rest days! Grove Street's taking {city} back starting right now!"
+          "{contact}: Carl. Good. I need somebody who can run.",
+          "CJ: Run from what?",
+          "{first}: Ballas took {city}. You're going to take it back. I'll keep count."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} says you got crazy stamina, Carl! Welcome to {place}!",
-          "CJ: Why is everybody at the gym yelling all the time?",
-          "{first}: 'Cause {city} is soft and Ballas are loud! Let's fix both!"
+          "{contact}: {prev} says you got stamina.",
+          "CJ: Why's everybody in here shouting?",
+          "{first}: They're motivated. You will be too."
         ],
         [
-          "{contact}: Bro! {prev} sent a real heavyweight over to {place}!",
-          "CJ: Just tell me who needs their head cracked, man.",
-          "{first}: That's the energy! Today's workout is full-contact!"
+          "{contact}: {prev} sent me a real one. Finally.",
+          "CJ: Who needs hitting?",
+          "{first}: That's the attitude. I'll show you."
         ]
       ],
       "mission": {
         "takeover": [
           [
-            "{first}: Cardio day in {district}! Clear those purple bustas off the block!",
-            "CJ: Best workout in {city}. Time to put in work."
+            "{first}: Ballas in {district}. Go clear them out. Think of it as roadwork.",
+            "CJ: Roadwork with a gun.",
+            "{first}: Whatever gets you moving."
           ]
         ],
         "defend": [
           [
-            "{first}: Hold {place} like your gains depend on it! Wave's incoming!",
-            "CJ: Ain't nobody pushing me off {place}. Let 'em come."
+            "{first}: Some guys are coming for {place}. You hold it till they quit.",
+            "CJ: And if they don't quit?",
+            "{first}: Everybody quits."
           ]
         ],
         "race": [
           [
-            "{first}: Sprint drill to {place2}! Pedal down, no excuses!",
-            "CJ: In a car? Hell yeah, that's my kind of cardio."
+            "{first}: {place2}, on the clock. No stopping.",
+            "CJ: In a car.",
+            "{first}: I don't care how. I care about the time."
           ]
         ],
         "ambush": [
           [
-            "{first}: Heavy bag session over at {place} -- except the bags shoot back!",
-            "CJ: Real funny, fool. Watch me clear 'em out."
+            "{first}: Pick something up for me at {place}. There may be guys waiting.",
+            "CJ: You could've led with that."
           ]
         ]
       },
       "outros": [
-        "{first}: Pure gains, Carl! {city} ain't ready for Grove Street!",
-        "CJ: Who needs a gym when half of {city} is shooting at you?",
-        "{first}: New personal record! Hydrate and come back for more!",
-        "{first}: Beast mode! Here's your cash, go buy some protein."
+        "{first}: Good work. Drink some water.",
+        "CJ: I get my exercise just staying alive in {city}.",
+        "{first}: Better time than last week. Keep it up.",
+        "{first}: Here's your money. Eat something."
       ]
     },
     "nightlife": {
       "prefers": ["dealing", "heat", "tour", "chase"],
       "first": [
         [
-          "{contact}: Baby, you're the guy from Los Santos! {city} needs your energy!",
-          "CJ: Man, how'd I go from Vinewood to {place} in {city}?",
-          "{first}: Ballas are killing my vibe and my door cover. Fix 'em for me."
+          "{contact}: You're the guy from Los Santos. I heard you were in {city}.",
+          "CJ: Everybody heard. Nobody can tell me how I got here.",
+          "{first}: Ballas are scaring off my customers. Fix that and we'll talk."
         ],
         [
-          "{contact}: VIP right this way, Carl! Welcome to {city}'s hottest spot!",
-          "CJ: Place looks dead, man. Ballas scared everybody off?",
-          "{first}: Totally. You're Grove Street -- clean up {city} and we're rich."
+          "{contact}: Come in, Carl. No line tonight. No line any night, lately.",
+          "CJ: Place is empty.",
+          "{first}: Ballas. You're Grove Street. Clean up {city} and we both eat."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} told me you got the juice, Carl. Welcome to {place}.",
-          "CJ: Juice costs extra. What you need done in {city}?",
-          "{first}: Something loud, fast, and definitely illegal."
+          "{contact}: {prev} says you're good. Welcome to {place}.",
+          "CJ: What do you need done?",
+          "{first}: Something loud. I'll explain."
         ],
         [
-          "{contact}: Darling, {prev} raved about you. {city} is too small for us.",
-          "CJ: Tell me about it, I can cross the whole map in three minutes.",
-          "{first}: Then this job'll be a breeze. Get moving."
+          "{contact}: Carl. {prev} talked you up. {city} is small, word gets around.",
+          "CJ: It's real small.",
+          "{first}: Then this won't take you long."
         ]
       ],
       "mission": {
         "dealing": [
           [
-            "{first}: Party favors need moving in {district}. VIPs are waiting.",
-            "CJ: And the cops? / {first}: Just don't invite 'em back to {home}."
+            "{first}: I got guests in {district} waiting on a few things.",
+            "CJ: And the cops?",
+            "{first}: Not invited."
           ]
         ],
         "tour": [
           [
-            "{first}: Make the rounds across {city} and collect my promo cut.",
-            "CJ: Doing club promoter collections in {city}. Crazy times."
+            "{first}: Three places in {city} owe me a cut from last month. Go get it.",
+            "CJ: They know I'm coming?",
+            "{first}: They will."
           ]
         ],
         "heat": [
           [
-            "{first}: Grab the guest list cash at {place}. Expect drama.",
-            "CJ: Drama's my middle name, fool. I'm on it."
+            "{first}: The door money's at {place}. Somebody else is holding it. Take it back.",
+            "CJ: Somebody's gonna call the cops.",
+            "{first}: Probably."
           ]
         ],
         "chase": [
           [
-            "{first}: Some clown bounced with my bottle-service cash. Get him!",
-            "CJ: Time to shut his afterparty down."
+            "{first}: A guy just left with the bar cash. He's in a car.",
+            "CJ: I'll get him."
           ]
         ]
       },
       "outros": [
-        "{first}: Fabulous, Carl! You're on the VIP list at {home} forever.",
-        "CJ: Keep the VIP list, just hand over the cash.",
-        "{first}: Whole town's buzzing already! Love it!",
-        "{first}: Smooth operator. {city} just got a whole lot flashier."
+        "{first}: Good. You don't wait in line at {home}. Ever.",
+        "CJ: Keep the line. Just pay me.",
+        "{first}: People are already talking. That's good for business.",
+        "{first}: That went better than I thought. Here."
       ]
     },
     "gambler": {
       "prefers": ["chase", "tour", "race", "heat"],
       "first": [
         [
-          "{contact}: Well, well -- ten-to-one odds said you'd show up in {city}.",
-          "CJ: Man, who's taking bets on me getting stranded out here?",
-          "{first}: Ballas rigged the whole town, Carl. Help Grove Street flip the odds."
+          "{contact}: I had ten to one on you showing up in {city}.",
+          "CJ: Who's betting on that?",
+          "{first}: Me. I won. The Ballas have this town fixed, and I want it unfixed."
         ],
         [
-          "{contact}: Step up, Carl. {city} ain't Las Venturas, but the cash is real.",
-          "CJ: Real enough to get me home? Ballas are crawling everywhere.",
-          "{first}: Knock 'em down a peg and I'll make sure your pockets stay heavy."
+          "{contact}: Sit down, Carl. {city} ain't much, but the money's real.",
+          "CJ: Enough to get me home?",
+          "{first}: Could be. First you deal with the Ballas."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} said you're a sure thing, Carl. Welcome to {place}.",
-          "CJ: Only sure thing in {city} is somebody shooting at me.",
-          "{first}: I'll give you 3-to-1 you walk away rich. Listen up."
+          "{contact}: {prev} says you're a sure thing.",
+          "CJ: Only sure thing in {city} is getting shot at.",
+          "{first}: I'd give three to one you come out fine. Listen."
         ],
         [
-          "{contact}: Look what {prev} rolled into {place}. Need quick cash, Carl?",
-          "CJ: Always. What's the hustle?",
-          "{first}: High stakes, zero paperwork. Just how we play in {city}."
+          "{contact}: {prev} sent you. You need money?",
+          "CJ: Always.",
+          "{first}: Good. No paperwork here."
         ]
       ],
       "mission": {
         "chase": [
           [
-            "{first}: A welder's kid welched on a five-grand bet. Wreck his car.",
-            "CJ: Ain't no running from the house, fool. I got him."
+            "{first}: A guy lost five grand to me and left town. He's still driving.",
+            "CJ: Not for long."
           ]
         ],
         "race": [
           [
-            "{first}: Got big action on you reaching {place2} before the buzzer.",
-            "CJ: Put it all on green, man. I don't lose."
+            "{first}: I got money on you making {place2} on time.",
+            "CJ: How much?",
+            "{first}: More than I'm paying you."
           ]
         ],
         "tour": [
           [
-            "{first}: Markers are due all over {city}. Hit every spot before dark.",
-            "CJ: Collection run across town? Easy money."
+            "{first}: People around {city} owe me. Today's the day.",
+            "CJ: All of them today?",
+            "{first}: I said it was the day."
           ]
         ],
         "heat": [
           [
-            "{first}: Rival bookie left his bankroll at {place}. Go liberate it.",
-            "CJ: Cops gonna care? / {first}: Two-to-one says yes. Drive fast."
+            "{first}: Another bookie keeps his money at {place}. Go get it.",
+            "CJ: Cops gonna care?",
+            "{first}: Even odds."
           ]
         ]
       },
       "outros": [
-        "{first}: Jackpot, Carl! Knew I picked the right horse.",
-        "CJ: House always wins -- especially when I'm driving.",
-        "{first}: Easiest money in {city}. Come back when you're feeling lucky.",
-        "{first}: Paid in full. You just ruined somebody's weekend."
+        "{first}: I picked right. Here's yours.",
+        "CJ: You bet against me, didn't you.",
+        "{first}: Easy money. Come back when you feel lucky.",
+        "{first}: Paid in full. Somebody's having a bad weekend."
       ]
     },
     "suit": {
       "prefers": ["sabotage", "ambush", "delivery", "tour"],
       "first": [
         [
-          "{contact}: Carl Johnson. My clients noticed a sudden Grove Street presence.",
-          "CJ: Who the hell are you? I look like I need a lawyer in {city}?",
-          "{first}: Ballas are bad for property values here. Let's do business."
+          "{contact}: Mr. Johnson. My clients noticed you arrived in {city}.",
+          "CJ: Who are you? I need a lawyer already?",
+          "{first}: Not yet. The Ballas are bad for business here. Sit down."
         ],
         [
-          "{contact}: Step into {place}, Mr. Johnson. Welcome to {city}.",
-          "CJ: Man, I ain't signing shit. Why are Ballas running this town?",
-          "{first}: Hostile takeover. You're Grove Street -- make them a counter-offer."
+          "{contact}: Come in, Mr. Johnson. Welcome to {city}.",
+          "CJ: I ain't signing nothing. Why are Ballas running this town?",
+          "{first}: They moved in. My clients would like them to move out."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} forwarded your resume. Very impressive collateral damage.",
-          "CJ: Don't talk to me like HR, man. What's the job?",
-          "{first}: Asset liquidation across {city}. Strictly off the books."
+          "{contact}: {prev} speaks well of you. There was damage, but well.",
+          "CJ: What's the job?",
+          "{first}: Some things in {city} need to change hands. Quietly."
         ],
         [
-          "{contact}: Welcome to {place}, Carl. {prev} says you deliver results.",
-          "CJ: If results means broken windows and sirens, yeah.",
-          "{first}: Precisely what {city} needs right now. Pay attention."
+          "{contact}: Carl. {prev} says you get results.",
+          "CJ: Depends what you call results.",
+          "{first}: I'm flexible. Pay attention."
         ]
       ],
       "mission": {
         "sabotage": [
           [
-            "{first}: Competitors parked company vehicles across {city}. Write 'em off.",
-            "CJ: Total 'em for the insurance? / {first}: Don't ask, just torch 'em."
+            "{first}: A competitor has vehicles around {city}. I'd like them gone.",
+            "CJ: Gone how?",
+            "{first}: I'd rather not know."
           ]
         ],
         "ambush": [
           [
-            "{first}: Pick up a briefcase at {place}. Expect an aggressive audit.",
-            "CJ: An audit with guns? Man, I hate lawyers."
+            "{first}: Collect a briefcase at {place}. The other side may object.",
+            "CJ: Object with guns.",
+            "{first}: That's been their habit."
           ]
         ],
         "delivery": [
           [
-            "{first}: Courier a sensitive file from {place} to {place2}. Fast.",
-            "CJ: Sensitive meaning stolen? / {first}: Billable hours are ticking."
+            "{first}: A file goes from {place} to {place2}. Today.",
+            "CJ: Whose file?",
+            "{first}: Mine, as of this morning."
           ]
         ],
         "tour": [
           [
-            "{first}: Quarterly compliance check across {city}. Collect every envelope.",
-            "CJ: Fancy way of saying shakedown. I'm in."
+            "{first}: Three payments are due around {city}. Collect each one.",
+            "CJ: So it's a shakedown.",
+            "{first}: It's a schedule."
           ]
         ]
       },
       "outros": [
-        "{first}: Pleased to do business, Carl. Wire transfer's already cleared.",
-        "CJ: Suit-and-tie crooks are the same in every damn town.",
-        "{first}: Plausible deniability intact. Pleasure working with you.",
-        "{first}: That'll look great on the quarterly report. Good work."
+        "{first}: Thank you, Carl. You'll be paid by the end of the day.",
+        "CJ: Crooks in suits. Same in every town.",
+        "{first}: My clients are satisfied. They won't say so.",
+        "{first}: Good. I was never here, and neither were you."
       ]
     },
     "country": {
       "prefers": ["defend", "delivery", "sabotage", "takeover"],
       "first": [
         [
-          "{contact}: Well I'll be damned! City boy in a green shirt out in {city}!",
-          "CJ: Man, I ain't asked to be out in the sticks. Who let Ballas in?",
-          "{first}: Purple varmints trampled my fence! Help me run 'em off!"
+          "{contact}: Well. A Los Santos boy, out here in {city}.",
+          "CJ: I didn't pick it. Who let Ballas out here?",
+          "{first}: Nobody. They drove through my fence. I want them gone."
         ],
         [
-          "{contact}: Easy there, Carl. You're a long way from Los Santos.",
-          "CJ: Tell me about it. Looks like Red County had a baby with {city}.",
-          "{first}: Ballas took over half the county. Grab a gun and lend a hand."
+          "{contact}: Easy. You're a long way from Los Santos.",
+          "CJ: I noticed.",
+          "{first}: Ballas took half of {city}. You can shoot, I hear."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} told me a city slicker was heading out to {place}.",
-          "CJ: City slicker who knows how to shoot, old man.",
-          "{first}: Good, 'cause {city}'s crawling with trouble today."
+          "{contact}: {prev} said a city fella was coming out to {place}.",
+          "CJ: I can handle myself.",
+          "{first}: Good. {city}'s got trouble today."
         ],
         [
-          "{contact}: Howdy, Carl! {prev} says you ain't scared of getting muddy.",
-          "CJ: Long as the mud pays green, I'm listening.",
-          "{first}: Pays real nice. Let's go ruin somebody's afternoon."
+          "{contact}: Carl. {prev} says you don't mind getting dirty.",
+          "CJ: If it pays.",
+          "{first}: It pays. Come on."
         ]
       ],
       "mission": {
         "defend": [
           [
-            "{first}: City punks are heading for {place}! Keep 'em off our land!",
-            "CJ: Nobody's messing with {place}. I got the shotgun ready."
+            "{first}: Some boys from town are headed for {place}. Keep them off it.",
+            "CJ: I'll be there."
           ]
         ],
         "delivery": [
           [
-            "{first}: Haul a fresh crop from {place} to {place2}. Don't stall out.",
-            "CJ: Fresh crop of what? / {first}: Mind your own harvest, Carl."
+            "{first}: Take a load from {place} to {place2}. Don't stop on the way.",
+            "CJ: A load of what?",
+            "{first}: Produce."
           ]
         ],
         "sabotage": [
           [
-            "{first}: Rival trucks been tearing up {city} roads. Scrap 'em.",
-            "CJ: Time to turn some fenders into plowshares."
+            "{first}: Some trucks been tearing up the roads round {city}. Put a stop to it.",
+            "CJ: You want them wrecked.",
+            "{first}: I want them stopped. Wrecked'll do."
           ]
         ],
         "takeover": [
           [
-            "{first}: Ballas set up camp in {district}. Go run 'em off the turf!",
-            "CJ: Grove Street's taking {district} back right now."
+            "{first}: Ballas set up in {district}. That used to be a quiet road.",
+            "CJ: It'll be quiet again."
           ]
         ]
       },
       "outros": [
-        "{first}: Yeehaw! You fight better than you farm, Carl!",
-        "CJ: Damn, country folks in {city} don't play around.",
-        "{first}: That oughta keep the varmints quiet till Sunday.",
-        "{first}: Honest day's felony right there. Here's your pay."
+        "{first}: You shoot better than you'd farm. Here.",
+        "CJ: Folks out here don't play.",
+        "{first}: That'll keep them quiet till Sunday.",
+        "{first}: Good day's work. Here's your pay."
       ]
     },
     "smuggler": {
       "prefers": ["delivery", "heat", "race", "defend"],
       "first": [
         [
-          "{contact}: Touchdown in {city}, huh Carl? Nobody told customs you're here.",
-          "CJ: Man, I didn't even take a plane. How'd Ballas beat me to {city}?",
-          "{first}: Beats me, pal. You're Grove Street -- help me clear the airspace."
+          "{contact}: You're Carl. Nobody saw you come into {city}. I asked around.",
+          "CJ: I didn't see it either. How'd the Ballas get here?",
+          "{first}: Same way as you, I guess. Help me get them out."
         ],
         [
-          "{contact}: Keep your head down at {place}, Carl. {city}'s hot today.",
-          "CJ: Hot with Ballas, yeah, I noticed. Thought this was a quiet town.",
-          "{first}: Was till those purple clowns showed up. Ready to fly low?"
+          "{contact}: Keep your head down, Carl. {city}'s busy today.",
+          "CJ: Busy with Ballas. I thought this was a quiet town.",
+          "{first}: It was. Quiet was good for business."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} says you don't blink when the radar lights up.",
-          "CJ: Learned to fly in a desert graveyard, man. {city}'s nothing.",
-          "{first}: Good, 'cause we got cargo moving and zero permits."
+          "{contact}: {prev} says you don't scare easy.",
+          "CJ: I been shot at plenty.",
+          "{first}: Good. I got cargo moving and no permits."
         ],
         [
-          "{contact}: Carl! {prev} sent you down to {place} right on schedule.",
-          "CJ: You got a flight back to San Andreas? / {first}: Nope, just cash."
+          "{contact}: Carl. {prev} said you'd be on time.",
+          "CJ: You got a way back to Los Santos?",
+          "{first}: No. I got money."
         ]
       ],
       "mission": {
         "delivery": [
           [
-            "{first}: Hot cargo landed at {place}. Burn rubber to {place2}!",
-            "CJ: Customs gonna be mad? / {first}: Only if you're slow, Carl."
+            "{first}: Cargo just came in at {place}. It needs to be at {place2}.",
+            "CJ: Anybody looking for it?",
+            "{first}: Not yet."
           ]
         ],
         "heat": [
           [
-            "{first}: Snatch the drop at {place}. Expect blue lights right away.",
-            "CJ: Story of my life. I'll shake 'em and bring it home."
+            "{first}: There's a drop at {place}. Police know about it too.",
+            "CJ: So I get there first.",
+            "{first}: And leave first."
           ]
         ],
         "race": [
           [
-            "{first}: Clock's ticking -- run the route to {place2} like a getaway.",
-            "CJ: Fast and low, just how I like it."
+            "{first}: I need you at {place2} before the clock. Don't get stopped.",
+            "CJ: I won't."
           ]
         ],
         "defend": [
           [
-            "{first}: Pirates are rushing our cargo at {place}. Hold the line!",
-            "CJ: Land pirates in {city}? Whatever, they're going down."
+            "{first}: Somebody's coming for my cargo at {place}. Hold them off.",
+            "CJ: Who?",
+            "{first}: Competitors."
           ]
         ]
       },
       "outros": [
-        "{first}: Smooth landing, Carl. Customs never saw a thing.",
-        "CJ: Next time, charter me a flight back to Los Santos.",
-        "{first}: Cargo's clear and pockets are full. Good run, kid.",
-        "{first}: Fastest courier in {city}. Don't spend it all on jet fuel."
+        "{first}: Good run. Nobody saw a thing.",
+        "CJ: Next time, find me a ride home.",
+        "{first}: Cargo's clear. Here's your end.",
+        "{first}: Fast. I'll remember that."
       ]
     },
     "default": {
       "prefers": [],
       "first": [
         [
-          "{contact}: CJ? Word travels fast -- even all the way out to {city}.",
-          "CJ: Man, I went to sleep in Los Santos and woke up here. Where's Sweet?",
-          "{first}: Ballas took over {city}, Carl. Grove Street's gotta take it back."
+          "{contact}: You're CJ. People said somebody from Grove Street was in {city}.",
+          "CJ: I went to sleep in Los Santos and woke up here. Where's Sweet?",
+          "{first}: Don't know him. Ballas took {city}. You want to do something about it?"
         ],
         [
-          "{contact}: Look who fell outta San Andreas. Welcome to {city}, Carl.",
-          "CJ: Aw shit, not Ballas out here too. Can't I catch a break?",
-          "{first}: Not in {city}. Help me push those purple bustas off our streets."
+          "{contact}: Carl Johnson. Welcome to {city}, I guess.",
+          "CJ: Ballas out here too. I can't get away from them.",
+          "{first}: Not in {city}. Help me push them out."
         ]
       ],
       "contact": [
         [
-          "{contact}: {prev} told me a Grove Street legend was tearing up {city}.",
-          "CJ: Just trying to get paid and figure out what the hell this map is.",
-          "{first}: Plenty of cash waiting if you got the nerve. Listen up."
+          "{contact}: {prev} told me about you. Grove Street, right?",
+          "CJ: Right. I'm trying to get paid and get home.",
+          "{first}: I can help with the first one. Listen."
         ],
         [
-          "{contact}: You're Carl, right? {prev} sent you over to {place}.",
-          "CJ: Yeah, heard you got beef with the local clowns.",
-          "{first}: Half of {city} thinks they're tough now. Go remind 'em who runs it."
+          "{contact}: You're Carl. {prev} sent you to {place}.",
+          "CJ: Heard you got a problem.",
+          "{first}: Half of {city} is my problem. Start with this."
         ]
       ],
       "mission": {
         "delivery": [
           [
-            "{first}: Got a hot pickup waiting at {place}. Needs to hit {place2} fast.",
-            "CJ: Lemme guess -- don't look inside and don't scratch the paint."
+            "{first}: There's a pickup at {place}. It goes to {place2}, fast.",
+            "CJ: Don't look inside, don't scratch it. I know."
           ],
           [
-            "{first}: Run over to {place}, grab the parcel, and haul ass to {place2}.",
-            "CJ: Always playing delivery boy. Better pay good, {first}."
+            "{first}: Get the parcel from {place} and take it to {place2}.",
+            "CJ: Delivery again. It better pay."
           ]
         ],
         "heat": [
           [
-            "{first}: Lift the stash from {place}, shake the cops, and bring it in.",
-            "CJ: Why do the cops in {city} care so much about one little bag?"
+            "{first}: Take the bag from {place}, lose the cops, bring it in.",
+            "CJ: Cops in {city} care a lot about one bag."
           ],
           [
-            "{first}: Someone left something valuable at {place}. Go liberate it.",
-            "CJ: Sounds like sirens are guaranteed. Good thing I drive fast."
+            "{first}: Somebody left something at {place}. I want it.",
+            "CJ: That means sirens."
           ]
         ],
         "sabotage": [
           [
-            "{first}: Rival crew stashed getaway rides all over {city}. Wreck 'em.",
-            "CJ: Smash 'em, burn 'em, blow 'em up -- my kind of afternoon."
+            "{first}: The other crew has cars parked around {city}. Wreck them.",
+            "CJ: All of them?",
+            "{first}: The ones I marked."
           ],
           [
-            "{first}: Time to hit 'em in the garage. Trash their rides across {city}.",
-            "CJ: Say less. Hope they paid their insurance."
+            "{first}: Hit their cars. They can't chase us on foot.",
+            "CJ: Alright."
           ]
         ],
         "ambush": [
           [
-            "{first}: Go grab a drop at {place}. Keep one hand on your piece, Carl.",
-            "CJ: That's code for 'it's a trap,' ain't it? / {first}: Maybe."
+            "{first}: Pick up a drop at {place}. Keep a gun handy.",
+            "CJ: It's a setup, ain't it.",
+            "{first}: Could be."
           ],
           [
-            "{first}: Pickup waiting at {place}. Word is some bustas are watching it.",
-            "CJ: Let 'em watch. They're gonna regret stepping to Grove Street."
+            "{first}: There's a pickup at {place}. I hear somebody's watching it.",
+            "CJ: Then they'll see me coming."
           ]
         ],
         "tour": [
           [
-            "{first}: Time to see the sights of {city} -- and collect what we're owed.",
-            "CJ: Sightseeing with a shakedown? Now that's tourism, man."
+            "{first}: Three stops around {city}. Collect at each one.",
+            "CJ: I'm gonna know every street in this town."
           ],
           [
-            "{first}: Hit three spots across {city} and grab every envelope.",
-            "CJ: Guess I'm about to learn every damn street in {city}."
+            "{first}: Make the rounds in {city} and bring back what we're owed.",
+            "CJ: And if they're short?",
+            "{first}: They won't be."
           ]
         ],
         "race": [
           [
-            "{first}: Grab a fast ride and tear across {city} to {place2}.",
-            "CJ: Street racing in {city}? Watch me set the track record."
+            "{first}: Get a fast car and get to {place2}. You're on the clock.",
+            "CJ: What's the hurry?",
+            "{first}: There's money on it."
           ],
           [
-            "{first}: Think you know these roads? Beat the clock to {place2}.",
-            "CJ: Ain't nobody outdriving Carl Johnson, fool."
+            "{first}: You know these roads yet? Prove it. {place2}, on time.",
+            "CJ: I'll be there."
           ]
         ],
         "chase": [
           [
-            "{first}: Some snake took off with my cash. Hunt down his car!",
-            "CJ: Nobody skips out on a tab while I'm in town. I'm rolling."
+            "{first}: A guy just took off with my money. Stop his car.",
+            "CJ: I'm on it."
           ],
           [
-            "{first}: Busta's trying to bolt out of {city}. Put him in a ditch!",
-            "CJ: Ain't nowhere to run on a six-kilometer map anyway. I got him."
+            "{first}: He's trying to get out of {city}. Don't let him.",
+            "CJ: Ain't that many roads out."
           ]
         ],
         "defend": [
           [
-            "{first}: Armed clowns are rolling on {place}. Get there and hold it!",
-            "CJ: Always cleaning up everybody's mess. I'm on my way."
+            "{first}: Armed guys are headed for {place}. Get there and hold it.",
+            "CJ: Always somebody else's mess."
           ],
           [
-            "{first}: {place} is about to get hit hard. Stand your ground, Carl.",
-            "CJ: Let 'em bring the whole crew. I got plenty of ammo."
+            "{first}: {place} is about to get hit. I need you there.",
+            "CJ: I got ammo. I'll go."
           ]
         ],
         "takeover": [
           [
-            "{first}: {district} is crawling with rival colors. Time for a turf war.",
-            "CJ: Grove Street's taking {district}. Tell 'em to pack their shit."
+            "{first}: {district} is full of Ballas. Time to take it.",
+            "CJ: Grove Street's taking {district}."
           ],
           [
-            "{first}: Go stir up hell in {district} and claim that block for Grove.",
-            "CJ: Finally! Something that actually feels like Los Santos."
+            "{first}: Start something in {district} and finish it. I want that block.",
+            "CJ: Finally. Something I know how to do."
           ]
         ],
         "dealing": [
           [
-            "{first}: Got product ready at {place}. Work the corners in {district}.",
-            "CJ: Peddling in {district}? Cops are gonna be on me like flies."
+            "{first}: Pick up at {place}, then work the corners in {district}.",
+            "CJ: Cops are gonna be all over me."
           ],
           [
-            "{first}: Move this stash through {district} before the rivals wake up.",
-            "CJ: Quick cash, loud sirens. Just another Tuesday."
+            "{first}: Move this through {district} before the Ballas notice.",
+            "CJ: Alright. Quick."
           ]
         ],
         "finale": [
           [
-            "{contact}: This is it, Carl. One last big push and {city} is ours.",
-            "CJ: Never thought I'd conquer {city}, man. Sweet ain't gonna believe this.",
-            "{first}: Hit 'em hard, take their turf, and bring it home. Grove for life!"
+            "{contact}: This is it, Carl. One more push and {city} is ours.",
+            "CJ: Never thought I'd care about {city}. Alright.",
+            "{first}: Hit them, take the block, come home."
           ],
           [
-            "{contact}: Whole town's watching, Carl. Time to end the Ballas in {city}.",
-            "CJ: Aw yeah. Let's wrap this whole weird-ass chapter up in green.",
-            "{first}: Smash their gear, take the block, and come collect your crown."
+            "{contact}: Whole town's waiting on you. Finish the Ballas in {city}.",
+            "CJ: Then maybe somebody can tell me how to get home.",
+            "{first}: One thing at a time."
           ]
         ],
         "errand": [
           [
-            "{first}: Before we hit the streets, stop by {place} and sort yourself out.",
-            "CJ: Man, I can't believe {city} even has one of these."
+            "{first}: Before anything else, go to {place} and sort yourself out.",
+            "CJ: {city} has one of those? Alright."
           ]
         ]
       },
       "outros": [
-        "{first}: Solid work, Carl. {city} is starting to respect Grove Street.",
-        "CJ: All in a day's work. Where's my damn paycheck?",
-        "{first}: Clean, loud, and paid in full. Catch you next job, Carl.",
-        "CJ: Damn, maybe {city} ain't so bad after all."
+        "{first}: Good work, Carl. People in {city} are noticing.",
+        "CJ: Where's my money?",
+        "{first}: Done and paid. I'll call you.",
+        "CJ: Maybe {city} ain't so bad."
       ]
     },
     "work": {
@@ -902,367 +947,367 @@
       "contact": [],
       "mission": {},
       "outros": [
-        "Job board pays on time. Not bad for freelance work in {city}.",
-        "CJ: Easy cash. Wonder who keeps pinning felonies on this board.",
-        "Done and dusted. Check back at the board for more work."
+        "The board pays on time. More work is posted there.",
+        "CJ: Easy money. Who keeps putting these jobs up?",
+        "Job done. Check the board for more."
       ]
     }
   },
   "place_lines": {
     "church": {
       "collect": [
-        "Grab the stash behind {place}. Forgive us, Father -- we're in a hurry.",
-        "Pick up the parcel at {place}. Cops never check behind a church."
+        "Pick up the parcel behind {place}.",
+        "Get the bag from {place}. Nobody checks behind a church."
       ],
       "deliver": [
-        "Drop the goods at {place2}. Even {city}'s churches are in the game now.",
-        "Get the package to {place2} before the bells ring."
+        "Take it to {place2}.",
+        "Get the package to {place2} before the service lets out."
       ],
       "ambush": [
-        "Setup at {place}! Shootout on church steps -- definitely going to hell!",
-        "Ballas ambushed you outside {place}! Show 'em some old-testament aim!"
+        "It's a setup. Kill them all before you leave {place}.",
+        "Ballas were waiting at {place}. Take them out."
       ],
       "sabotage": [
-        "Wreck the rival ride parked right outside {place}. No respect, man.",
-        "Torch their getaway car by {place}. Gonna wake the whole congregation."
+        "Wreck the car parked outside {place}.",
+        "Destroy their car by {place}. Mind the congregation."
       ],
       "tour": [
-        "Collect the 'donation' at {place}. Tell 'em Grove Street sends blessings.",
-        "Swing by {place} and grab the envelope. Don't knock over the sign."
+        "Collect the envelope at {place}.",
+        "Stop at {place} for the donation."
       ],
       "race_finish": [
-        "Finish line at {place2}! Pull up squealing tires like a true sinner!"
+        "Finish at {place2}. Slow down for the churchyard."
       ]
     },
     "police": {
       "collect": [
-        "Grab the drop right outside {place}. Yeah, the cops. Act casual, Carl.",
-        "Snatch the package by {place}. Boldest stash spot in {city}."
+        "Pick up the drop outside {place}. Yes, that one. Act normal.",
+        "Get the package by {place}. Don't run."
       ],
       "deliver": [
-        "Drop it off by {place2}. Right under the cops' noses -- classic.",
-        "Deliver to {place2} and don't make eye contact with the desk sergeant."
+        "Leave it by {place2}. Don't look at the desk sergeant.",
+        "Take it to {place2}. Park like a citizen."
       ],
       "ambush": [
-        "It's a trap right outside {place}! Drop these fools and bounce!",
-        "Hostiles jumped you by {place}! Wipe 'em out before backup wakes up!"
+        "It's a setup outside {place}. Kill them before the cops come out.",
+        "They were waiting by {place}. Take them out and go."
       ],
       "sabotage": [
-        "Wreck the rival car parked near {place}. Somebody's got nerve.",
-        "Blow up their stash ride outside {place}. That'll wake the precinct."
+        "Wreck the car parked near {place}.",
+        "Destroy their car outside {place}. Then leave quickly."
       ],
       "tour": [
-        "Grab the payoff right by {place}. Cops in {city} must be asleep.",
-        "Swing past {place} for the cash. Wave at the squad cars, Carl."
+        "Collect the payoff by {place}.",
+        "Stop at {place} for the cash. Keep it short."
       ],
       "race_finish": [
-        "Finish line right outside {place2}! Nothing says subtle like 100 mph!"
+        "Finish outside {place2}. Slow down after."
       ]
     },
     "bar": {
       "collect": [
-        "Pick up the bag behind {place}. Watch out for drunks and broken glass.",
-        "Grab the parcel out back of {place} before happy hour gets rowdy."
+        "Pick up the bag behind {place}.",
+        "Get the parcel out back of {place}."
       ],
       "deliver": [
-        "Run the goods over to {place2}. Regulars are getting thirsty.",
-        "Get to {place2} before last call, Carl."
+        "Take it to {place2}. They're waiting on it.",
+        "Get to {place2} before last call."
       ],
       "ambush": [
-        "Bar fight spilled outside {place} -- except they brought guns! Drop 'em!",
-        "Setup outside {place}! Clear these fools off the patio!"
+        "They came out of {place} shooting. Take them out.",
+        "It's a setup outside {place}. Kill them all."
       ],
       "sabotage": [
-        "Trash the rival ride parked outside {place}. Ruin their night out.",
-        "Blow up their car by {place}. Somebody's walking home tonight."
+        "Wreck the car parked outside {place}.",
+        "Destroy their car by {place}. Somebody's walking home."
       ],
       "tour": [
-        "Collect the bar cut at {place}. No drinking on the clock, Carl.",
-        "Grab the envelope from {place}. Tell the regulars Grove says hi."
+        "Collect the bar's cut at {place}.",
+        "Pick up the envelope at {place}. No drinking."
       ],
       "race_finish": [
-        "Finish line at {place2}! First round's on whoever loses!"
+        "Finish at {place2}. Loser buys."
       ]
     },
     "diner": {
       "collect": [
-        "Grab the takeout bag behind {place}. Extra spicy, zero receipt.",
-        "Pick up the stash at {place}. Smells like grease and bad decisions."
+        "Pick up the takeout bag behind {place}. It isn't food.",
+        "Get the bag at {place}."
       ],
       "deliver": [
-        "Deliver to {place2} before the fries get cold and the buyer gets mad.",
-        "Get the cargo to {place2}, fast. Lunch rush waits for nobody."
+        "Take it to {place2} while it's hot.",
+        "Get the bag to {place2} before the lunch rush."
       ],
       "ambush": [
-        "Ambush in the {place} parking lot! They ruined lunch -- wipe 'em out!",
-        "Setup at {place}! Drop these clowns before the coffee gets cold!"
+        "It's a setup in the lot at {place}. Kill them all.",
+        "They were waiting at {place}. Take them out."
       ],
       "sabotage": [
-        "Wreck the rival ride outside {place}. Tell 'em they forgot to tip.",
-        "Scrap their car in front of {place}. Dinner and a show for {city}."
+        "Wreck the car outside {place}.",
+        "Destroy their car in front of {place}."
       ],
       "tour": [
-        "Collect the protection cash at {place}. Grab a napkin while you're there.",
-        "Hit {place} for the envelope. Everybody eats, everybody pays."
+        "Collect the envelope at {place}.",
+        "Stop at {place} for the cash. Everybody pays."
       ],
       "race_finish": [
-        "Finish line at {place2}! Pull up hot like you're late for breakfast!"
+        "Finish at {place2}."
       ]
     },
     "gym": {
       "collect": [
-        "Lift the duffel bag outside {place}. Heaviest thing you'll lift today.",
-        "Grab the stash behind {place}. Definitely ain't protein powder."
+        "Pick up the duffel bag outside {place}.",
+        "Get the bag behind {place}. It's heavy."
       ],
       "deliver": [
-        "Haul the goods to {place2}. Count it as arm day, Carl.",
-        "Get to {place2} before the clock dies."
+        "Carry it to {place2}.",
+        "Get to {place2} before time runs out."
       ],
       "ambush": [
-        "Roid-raged goons jumped you at {place}! Put 'em on the mat!",
-        "Setup outside {place}! Show these gym rats some real cardio!"
+        "Some big guys were waiting at {place}. Take them out.",
+        "It's a setup outside {place}. Kill them all."
       ],
       "sabotage": [
-        "Wreck their ride outside {place}. Guess they're jogging home.",
-        "Torch the rival car at {place}. Instant leg day for the owner."
+        "Wreck their car outside {place}. They can jog home.",
+        "Destroy the car at {place}."
       ],
       "tour": [
-        "Collect the membership dues at {place}. No cancellations allowed.",
-        "Swing by {place} and grab the cash. Skip the treadmill."
+        "Collect the dues at {place}.",
+        "Stop at {place} for the cash."
       ],
       "race_finish": [
-        "Finish line at {place2}! Park it before the timer runs out!"
+        "Finish at {place2} before the timer runs out."
       ]
     },
     "farm": {
       "collect": [
-        "Grab the crate out at {place}. Watch your Jordans in the mud, Carl.",
-        "Pick up the country stash at {place}. Smells loud out here."
+        "Pick up the crate out at {place}. Watch the mud.",
+        "Get the load at {place}."
       ],
       "deliver": [
-        "Haul it all the way out to {place2}. Welcome to the sticks.",
-        "Get the cargo to {place2} before sunset."
+        "Haul it out to {place2}.",
+        "Get the load to {place2} before dark."
       ],
       "defend": [
-        "Get to {place} and keep those city bustas off the farm!",
-        "Hold {place}! Rival crew's trying to jack the harvest!"
+        "Get to {place} and keep them off the farm.",
+        "Hold {place}. They're after the harvest."
       ],
       "ambush": [
-        "Ambush out at {place}! Ain't no witnesses out in the fields -- drop 'em!"
+        "It's a setup out at {place}. No witnesses out here. Kill them all."
       ],
       "sabotage": [
-        "Wreck the rival truck out at {place}. Scare the cows while you're at it."
+        "Wreck the truck out at {place}."
       ],
       "tour": [
-        "Head out to {place} for the farm cut. Nice drive, ain't it?"
+        "Drive out to {place} for the farm's cut."
       ],
       "race_finish": [
-        "Finish line out at {place2}! Don't end up in a cornfield!"
+        "Finish out at {place2}. Stay out of the fields."
       ]
     },
     "warehouse": {
       "collect": [
-        "Grab the crate outside {place}. Fell off a truck, obviously.",
-        "Pick up the pallet stash at {place}. Classic crime-movie spot."
+        "Pick up the crate outside {place}.",
+        "Get the pallet at {place}. It fell off a truck."
       ],
       "deliver": [
-        "Drop the load at {place2}. Loading dock's waiting.",
-        "Get the cargo to {place2} before the shift changes."
+        "Drop the load at {place2}.",
+        "Get the load to {place2} before the shift changes."
       ],
       "defend": [
-        "Hold {place}! Rival crew's rushing the yard for our stash!",
-        "Get to {place} and light up anybody who tries to breach the depot!"
+        "Hold {place}. They're coming for the stock.",
+        "Get to {place} and stop anybody who comes through the gate."
       ],
       "ambush": [
-        "Warehouse ambush at {place}! Classic GTA trap -- wipe 'em all out!"
+        "It's a setup at {place}. Kill them all."
       ],
       "sabotage": [
-        "Blow up the rival delivery rig outside {place}."
+        "Destroy the delivery truck outside {place}."
       ],
       "tour": [
-        "Hit {place} and grab the dock foreman's envelope."
+        "Collect the foreman's envelope at {place}."
       ],
       "race_finish": [
-        "Finish line at {place2}! Slide it right up to the loading bay!"
+        "Finish at {place2}, at the loading bay."
       ]
     },
     "airfield": {
       "collect": [
-        "Grab the drop out at {place}. Definitely didn't clear customs.",
-        "Snatch the air-drop package at {place} before security wakes up."
+        "Pick up the drop out at {place}. It skipped customs.",
+        "Get the package at {place} before security comes round."
       ],
       "deliver": [
-        "Burn rubber to {place2} before the charter takes off!",
-        "Get the cargo to {place2}, fast -- runway's hot."
+        "Get to {place2} before the plane leaves.",
+        "Take the cargo to {place2}. Hurry."
       ],
       "defend": [
-        "Get to {place} and defend the strip! Goons are closing in!",
-        "Hold the tarmac at {place}! Don't let those bustas near the cargo!"
+        "Get to {place} and hold the strip.",
+        "Hold the tarmac at {place}. Keep them off the cargo."
       ],
       "ambush": [
-        "Ambush on the tarmac at {place}! Clear the runway the hard way!"
+        "It's a setup on the tarmac at {place}. Kill them all."
       ],
       "sabotage": [
-        "Wreck the rival transport parked out by {place}."
+        "Wreck the truck parked out by {place}."
       ],
       "tour": [
-        "Swing all the way out to {place} and grab the tarmac payoff."
+        "Drive out to {place} and collect the payoff."
       ],
       "race_finish": [
-        "Finish line at {place2}! Hit the strip at full throttle!"
+        "Finish at {place2}, on the strip."
       ]
     },
     "stadium": {
       "collect": [
-        "Grab the bag outside {place}. Tailgaters won't notice a thing.",
-        "Pick up the stash by {place}. Big league hustle in {city}."
+        "Pick up the bag outside {place}.",
+        "Get the bag by {place}. Nobody's watching the lot."
       ],
       "deliver": [
-        "Run it over to {place2} before the fourth quarter ends.",
-        "Get the cargo to {place2}, fast -- crowd's waiting."
+        "Take it to {place2} before the game ends.",
+        "Get the bag to {place2}."
       ],
       "ambush": [
-        "Ambush outside {place}! Home-field advantage belongs to Grove Street!"
+        "It's a setup outside {place}. Kill them all."
       ],
       "sabotage": [
-        "Wreck the rival ride parked outside {place}. Call it a tailgate party."
+        "Wreck the car parked outside {place}."
       ],
       "tour": [
-        "Collect the scalper cut outside {place}. Easy money."
+        "Collect the scalpers' cut outside {place}."
       ],
       "race_finish": [
-        "Finish line at {place2}! Victory lap in front of the whole stadium!"
+        "Finish at {place2}, in front of the stands."
       ]
     },
     "marina": {
       "collect": [
-        "Grab the waterproof bag down at {place}. Try not to fall in.",
-        "Pick up the dock drop at {place}. Smells like fish and felony."
+        "Pick up the bag down at {place}. Don't fall in.",
+        "Get the drop at the dock at {place}."
       ],
       "deliver": [
-        "Get the goods down to {place2} before the tide turns.",
-        "Deliver to {place2} -- keep four wheels out of the water, Carl."
+        "Take it down to {place2}.",
+        "Get it to {place2}. Keep the car out of the water."
       ],
       "ambush": [
-        "Ambush by the water at {place}! Send these fools swimming!"
+        "It's a setup by the water at {place}. Kill them all."
       ],
       "sabotage": [
-        "Torch the rival ride down by {place}. Don't follow it into the drink."
+        "Destroy the car down by {place}. Don't follow it in."
       ],
       "tour": [
-        "Roll down to {place} and collect the dock slip money."
+        "Collect the slip money at {place}."
       ],
       "race_finish": [
-        "Finish line down at {place2}! Hit the brakes before the water!"
+        "Finish down at {place2}. Brake before the water."
       ]
     },
     "hotel": {
       "collect": [
-        "Grab the bag outside {place}. Room 104 checked out in a hurry.",
-        "Pick up the drop at {place}. Classic shady motel energy."
+        "Pick up the bag outside {place}. The guest left early.",
+        "Get the drop at {place}."
       ],
       "deliver": [
-        "Run it over to {place2}. Leave it by the curb, no small talk.",
-        "Get the parcel to {place2} before checkout time."
+        "Take it to {place2}. Leave it at the curb.",
+        "Get the parcel to {place2} before checkout."
       ],
       "ambush": [
-        "Motel shootout at {place}! Just like the good old days -- drop 'em!"
+        "It's a setup at {place}. Kill them all."
       ],
       "sabotage": [
-        "Trash the rival ride in the {place} lot. Wake up every guest."
+        "Wreck the car in the lot at {place}."
       ],
       "tour": [
-        "Swing by {place} and collect the night desk envelope."
+        "Collect the night desk's envelope at {place}."
       ],
       "race_finish": [
-        "Finish line at {place2}! Pull up to the lobby hot!"
+        "Finish at {place2}, by the lobby."
       ]
     },
     "garage_scrapyard": {
       "collect": [
-        "Grab the parts box behind {place}. Definitely not street legal.",
-        "Pick up the stash at {place}. Mind the oil slicks, Carl."
+        "Pick up the box of parts behind {place}.",
+        "Get the bag at {place}. Mind the oil."
       ],
       "deliver": [
-        "Haul the goods to {place2}. Chop shop's on the clock.",
-        "Get to {place2} before the wrench monkeys leave."
+        "Haul it to {place2}. They're waiting to start.",
+        "Get to {place2} before they close up."
       ],
       "defend": [
-        "Hold {place}! Rival crew's trying to clean out the yard!",
-        "Get to {place} and wreck anybody who steps into the garage!"
+        "Hold {place}. They want to clean out the yard.",
+        "Get to {place} and stop anybody who comes in."
       ],
       "ambush": [
-        "Ambush at {place}! Use the bumpers for cover and clear 'em out!"
+        "It's a setup at {place}. Use the wrecks for cover and kill them all."
       ],
       "sabotage": [
-        "Turn the rival ride at {place} into instant scrap metal."
+        "Wreck the car at {place}. It's in the right place for it."
       ],
       "tour": [
-        "Collect the chop-shop cut at {place}. Cash only."
+        "Collect the yard's cut at {place}. Cash only."
       ],
       "race_finish": [
-        "Finish line at {place2}! Bring it in smoking!"
+        "Finish at {place2}."
       ]
     },
     "radio_station": {
       "collect": [
-        "Snatch the drop behind {place}. Don't get caught on a live mic.",
-        "Grab the parcel at {place}. Top-secret broadcast material."
+        "Pick up the drop behind {place}. Stay away from the microphones.",
+        "Get the parcel at {place}."
       ],
       "deliver": [
-        "Run it to {place2} before the top-of-the-hour news hits."
+        "Take it to {place2} before the news at the top of the hour."
       ],
       "ambush": [
-        "Ambush outside {place}! Going out live on FM -- wipe 'em out!"
+        "It's a setup outside {place}. Kill them all."
       ],
       "sabotage": [
-        "Wreck the rival van parked outside {place}. Kill their signal."
+        "Wreck the van parked outside {place}."
       ],
       "tour": [
-        "Hit {place} for the payola envelope. Classic radio business."
+        "Collect the envelope at {place}. That's how records get played."
       ],
       "race_finish": [
-        "Finish line at {place2}! Honk so the whole town hears it!"
+        "Finish at {place2}."
       ]
     },
     "casino": {
       "collect": [
-        "Grab the chip bag behind {place}. High-roller hustle in {city}."
+        "Pick up the bag of chips behind {place}."
       ],
       "deliver": [
-        "Get the goods to {place2} before the pit boss notices."
+        "Get it to {place2} before the pit boss notices."
       ],
       "ambush": [
-        "Ambush outside {place}! House security ain't saving these clowns!"
+        "It's a setup outside {place}. Security won't help them. Kill them all."
       ],
       "sabotage": [
-        "Trash the rival ride outside {place}. Valet's gonna hate this."
+        "Wreck the car outside {place}. Leave the valet out of it."
       ],
       "tour": [
-        "Collect the house cut at {place}. Don't blow it on blackjack."
+        "Collect the house's cut at {place}. Don't play any of it."
       ],
       "race_finish": [
-        "Finish line at {place2}! Roll up like a high roller!"
+        "Finish at {place2}."
       ]
     },
     "office": {
       "collect": [
-        "Grab the briefcase outside {place}. Strictly off the spreadsheet."
+        "Pick up the briefcase outside {place}."
       ],
       "deliver": [
-        "Get the file to {place2} before closing bell."
+        "Get the file to {place2} before they close."
       ],
       "ambush": [
-        "Hostile meeting outside {place}! Cancel their appointments!"
+        "It's a setup outside {place}. Kill them all."
       ],
       "sabotage": [
-        "Wreck the company car outside {place}. Call it downsizing."
+        "Wreck the company car outside {place}."
       ],
       "tour": [
-        "Collect the consulting fee at {place}. No receipt needed."
+        "Collect the fee at {place}. No receipt."
       ],
       "race_finish": [
-        "Finish line at {place2}! Beat the 5 o'clock rush!"
+        "Finish at {place2} before five."
       ]
     }
   }

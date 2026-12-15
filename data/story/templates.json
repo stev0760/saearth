@@ -149,23 +149,23 @@
           "well_stacked_pizza"
         ],
         "titles": [
-          "Two Number Nines",
-          "Busta Needs Calories",
-          "Drive-Thru Diplomacy"
+          "Number Nine",
+          "Eat Something",
+          "Drive-Thru"
         ],
         "lines": [
-          "Hit {place} and grab a meal. You're looking skinny, Carl.",
-          "Go eat at {place}. Two number nines and a large soda -- you know the drill.",
-          "Head into {place} and put some grease in your tank before we shoot anything."
+          "Go to {place} and eat something.",
+          "Get a meal at {place}.",
+          "Go into {place} and eat before the next job."
         ],
         "briefings": [
           [
-            "{first}: You look like you ain't eaten since Los Santos, Carl.",
-            "CJ: Wait -- how the hell does {city} even have {place}?"
+            "{first}: You look like you ain't eaten since Los Santos.",
+            "CJ: {place}, in {city}. Alright."
           ],
           [
-            "{first}: Go get some food at {place} before you pass out on my clock.",
-            "CJ: Man, I ain't even gonna ask how that franchise got to {city}."
+            "{first}: Go eat at {place} before you fall over.",
+            "CJ: I ain't gonna ask how that got out here."
           ]
         ]
       },
@@ -176,18 +176,18 @@
           "barber"
         ],
         "titles": [
-          "No Busta Cuts",
-          "Fresh Outta Nowhere",
-          "Clippers & Chaos"
+          "A Fresh Cut",
+          "The Barber",
+          "Trim"
         ],
         "lines": [
-          "Go to {place} and fix that yee-yee trim before {city} laughs at you.",
-          "Hit {place} for a fresh cut. Can't run {city} looking like a tourist."
+          "Go to {place} and get a haircut.",
+          "Get a fresh cut at {place}."
         ],
         "briefings": [
           [
-            "{first}: Carl, that haircut is embarrassing the whole block. Hit {place}.",
-            "CJ: Hey! Nothing wrong with my cut -- alright fine, whatever."
+            "{first}: Carl, get a haircut. People in {city} talk. Go to {place}.",
+            "CJ: Nothing wrong with my hair. Fine."
           ]
         ]
       },
@@ -199,17 +199,17 @@
         ],
         "titles": [
           "Green Means Go",
-          "Local Drip",
-          "Dressed For Felony"
+          "New Threads",
+          "Dressed For It"
         ],
         "lines": [
-          "Swing by {place} and buy some gear so you stop looking like you just spawned in.",
-          "Hit {place} and grab some new threads. Represent Grove Street in {city}."
+          "Go to {place} and buy some clothes.",
+          "Pick out something new at {place}. Green, if they have it."
         ],
         "briefings": [
           [
-            "{first}: Still wearing that white tank top in {city}? Go hit {place}.",
-            "CJ: Hey, this tank top's iconic, fool! Alright, I'll check the rack."
+            "{first}: You been wearing that since you got to {city}. Go to {place}.",
+            "CJ: I didn't exactly pack. Alright."
           ]
         ]
       },
@@ -220,49 +220,49 @@
           "tattoo"
         ],
         "titles": [
-          "Ink & Respect",
-          "Permanent Souvenir",
-          "Grove On Skin"
+          "Ink",
+          "Souvenir",
+          "Needlework"
         ],
         "lines": [
-          "Head over to {place} and get some ink. Show {city} you ain't a tourist.",
-          "Hit {place} and get a tattoo. Nothing says local like cheap needles."
+          "Go to {place} and get a tattoo.",
+          "Get some ink at {place}."
         ],
         "briefings": [
           [
-            "{first}: Go get inked at {place} so the Ballas know you're here to stay.",
-            "CJ: Fine. Better not spell 'Grove Street' wrong in {city}."
+            "{first}: Get a tattoo at {place}. Shows the Ballas you plan to stay.",
+            "CJ: I don't plan to stay. Fine."
           ]
         ]
       }
     ],
     "outros": [
-      "CJ: Much better. Now let's go ruin somebody's day in {city}.",
-      "{first}: Looking sharp, Carl. Now get back here for some real work.",
-      "CJ: Not bad for {city}. Still beats walking around broke.",
-      "CJ: All sorted. Time to remind {city} what Grove Street does."
+      "CJ: Better. What's next?",
+      "{first}: Good. Now come back, there's real work.",
+      "CJ: Not bad for {city}.",
+      "CJ: Done. Back to work."
     ]
   },
   "briefings": {
     "about": "Fallback briefings and new-contact help lines (role-specific briefings live in data/story/personas.json).",
     "first": [
       [
-        "{contact}: CJ? Word travels fast -- even all the way out to {city}.",
-        "CJ: Man, I went to sleep in Los Santos and woke up here. Where's Sweet?",
-        "{first}: Ballas took over {city}, Carl. Grove Street's gotta take it back."
+        "{contact}: You're CJ. People said somebody from Grove Street was in {city}.",
+        "CJ: I went to sleep in Los Santos and woke up here. Where's Sweet?",
+        "{first}: Don't know him. Ballas took {city}. You want to do something about it?"
       ]
     ],
     "contact": [
       [
-        "{contact}: {prev} told me a Grove Street legend was tearing up {city}.",
-        "CJ: Just trying to get paid and figure out what the hell this map is.",
-        "{first}: Plenty of cash waiting if you got the nerve. Listen up."
+        "{contact}: {prev} told me about you. Grove Street, right?",
+        "CJ: Right. I'm trying to get paid and get home.",
+        "{first}: I can help with the first one. Listen."
       ]
     ],
     "contact_help": [
-      "Word on the street: {contact} over at {place} has work for you. Check the map for their icon.",
-      "New contact unlocked: {contact} is waiting at {place}. Follow their icon on the radar.",
-      "{contact} over at {place} heard you're wrecking {city} and wants in. Hit their icon on the map."
+      "{contact} at {place} has work for you. Look for the icon on the map.",
+      "New contact: {contact} is waiting at {place}. Follow the icon on the radar.",
+      "{contact} at {place} has heard about you and wants to talk. Look for the icon on the map."
     ]
   },
   "templates": [
@@ -274,22 +274,22 @@
         "two other story places 300 m to 3 km apart, both near a street"
       ],
       "titles": [
-        "Same-Day Felony",
+        "Special Delivery",
         "Hot Cargo",
-        "Cross-Town Express",
+        "Cross-Town",
         "No Return Address",
-        "Curbside Hustle"
+        "Door To Door"
       ],
       "lines": {
         "collect": [
-          "Grab the parcel waiting behind {place}. Don't ask what's ticking.",
-          "Pick up the stash at {place} and move before somebody gets nosy.",
-          "Snatch {first}'s package over at {place}. Keep it moving, Carl."
+          "Pick up the parcel behind {place}.",
+          "Get the package at {place}.",
+          "Pick up {first}'s package at {place}."
         ],
         "deliver": [
-          "Burn rubber to {place2} in a ride before the clock runs dry.",
-          "Get that cargo across town to {place2} in a car -- buyer hates waiting.",
-          "Haul it to {place2} in a vehicle, fast. Late deliveries come outta your hide."
+          "Drive it to {place2} before time runs out.",
+          "Take the cargo to {place2} in a car. The buyer is waiting.",
+          "Get it to {place2} in a vehicle before the timer ends."
         ]
       }
     },
@@ -301,27 +301,27 @@
         "two other story places 300 m to 3 km apart"
       ],
       "titles": [
-        "Five-Star Souvenir",
-        "Local Law Trouble",
-        "Smash And Dash",
-        "Blue Light Special",
-        "Borrowing Permanently"
+        "Smash And Grab",
+        "Local Law",
+        "Blue Lights",
+        "Hot Property",
+        "Borrowed"
       ],
       "lines": {
         "collect": [
-          "Boost the stash behind {place}. Cops are gonna light you up right away.",
-          "Snatch the goods at {place} -- whole block's got nosy neighbors.",
-          "Lift the duffel from {place}. Hope you parked a fast car outside."
+          "Take the bag behind {place}. The cops will come.",
+          "Grab the goods at {place}. Somebody will call it in.",
+          "Take the duffel from {place}. Have a fast car ready."
         ],
         "lose_wanted": [
-          "Lose the cops! Don't drag half the {city} force back to the drop.",
-          "Shake the heat before you head to the drop-off. Pay 'n' Spray works too.",
-          "Dump your wanted level -- sirens ruin the handoff."
+          "Lose the cops. Don't lead them to the drop.",
+          "Lose your wanted level before the drop. A Pay 'n' Spray works.",
+          "Lose your wanted level."
         ],
         "deliver": [
-          "Heat's off. Drop the cooled-off loot over at {place2}.",
-          "Cops are off your tail. Bring the goods to {place2} and collect.",
-          "Coast is clear -- run the stash to {place2} to finish the job."
+          "The cops are gone. Take the goods to {place2}.",
+          "You lost them. Bring the bag to {place2}.",
+          "All clear. Take it to {place2}."
         ]
       }
     },
@@ -333,25 +333,25 @@
       ],
       "titles": [
         "Totaled In {city}",
-        "Scrap Metal Special",
-        "No Insurance Claim",
+        "Scrap Metal",
+        "No Insurance",
         "Parking Violation",
-        "Torch The Fleet"
+        "Burn The Fleet"
       ],
       "lines": {
         "destroy": [
-          "Rival stash ride spotted near {place}. Turn it into scrap metal.",
-          "Wreck the rival car parked over by {place} -- blow it sky high.",
-          "Hit {place} and trash their getaway ride before they move it."
+          "Their car is parked near {place}. Destroy it.",
+          "Wreck the car parked by {place}.",
+          "Go to {place} and destroy their car before they move it."
         ],
         "destroy_next": [
-          "One down. Next rival ride is parked over near {place}. Wreck it!",
-          "Keep rolling -- another stash car's sitting by {place}. Light it up!",
-          "Last one's over near {place}. Send it to the junkyard, Carl!"
+          "One down. The next car is near {place}. Destroy it.",
+          "Another one is parked by {place}. Destroy it.",
+          "The last one is near {place}. Destroy it."
         ],
         "lose_wanted": [
-          "Fireworks woke the whole town. Lose the cops to wrap this up.",
-          "Shake the heat before the {city} police box you in."
+          "That was loud. Lose the cops.",
+          "Lose your wanted level before the {city} police box you in."
         ]
       }
     },
@@ -365,21 +365,21 @@
         "Smells Like A Setup",
         "Welcome Committee",
         "Wrong Neighborhood",
-        "Crossfire Express",
+        "Crossfire",
         "Double-Crossed"
       ],
       "lines": {
         "collect": [
-          "Head to {place} and pick up the drop. Keep your eyes peeled, Carl.",
-          "Grab the package over at {place}. Place looks way too quiet."
+          "Go to {place} and pick up the drop. Stay sharp.",
+          "Pick up the package at {place}. It's quiet there."
         ],
         "ambush": [
-          "Aw shit, it's a setup! Drop every single one of these bustas!",
-          "Ambush at {place}! Wipe out the whole crew before they ventilate you!",
-          "Trap sprung! Show these clowns why you don't step to Grove Street!"
+          "It's a setup. Kill them all.",
+          "Ambush at {place}. Take out the whole crew.",
+          "They were waiting for you. Kill them all."
         ],
         "lose_wanted": [
-          "Shootout brought the cops. Shake the heat and get clear."
+          "The shooting brought the cops. Lose them."
         ]
       }
     },
@@ -391,26 +391,26 @@
       ],
       "titles": [
         "Grand Tour Of {city}",
-        "Local Shakedown",
-        "Postcards & Payoffs",
-        "Hometown Hustle",
-        "Three-Stop Racket"
+        "The Rounds",
+        "Three Stops",
+        "Collection Day",
+        "Paying Respects"
       ],
       "lines": {
         "stop1": [
-          "First stop: hit {place} and grab the protection envelope.",
-          "Start the rounds over at {place} -- collect what {city} owes us."
+          "First stop: collect the envelope at {place}.",
+          "Start at {place}. Collect what's owed."
         ],
         "stop2": [
-          "Nice. Now cross town to {place} and collect from the next spot.",
-          "Pocket that cash and head over to {place} -- clock's still ticking."
+          "Now go across town to {place} and collect.",
+          "Next stop is {place}. The clock is running."
         ],
         "stop3": [
-          "Last stop: swing by {place} for the final payoff before time runs out!",
-          "Finish the tour over at {place} -- grab the last envelope and bounce!"
+          "Last stop: collect at {place} before time runs out.",
+          "Finish at {place}. Take the last envelope."
         ],
         "lose_wanted": [
-          "Somebody finally dialed 911. Shake the cops to keep the loot!"
+          "Somebody called the cops. Lose them to keep the money."
         ]
       }
     },
@@ -421,17 +421,17 @@
         "a street 150 to 800 m from the contact"
       ],
       "titles": [
-        "Skip-Town Special",
+        "Skip Town",
         "Bumper To Bumper",
-        "Tail Lights & Trouble",
-        "Runaway Busta",
-        "Repo By Force"
+        "Tail Lights",
+        "Runaway",
+        "Repo Man"
       ],
       "lines": {
         "chase": [
-          "Target spotted near {district} in that ride. Ram 'em off the road!",
-          "That clown owes {first} big money. Wreck the car before they bail!",
-          "Catch up to the fleeing ride near {district} and put 'em out of commission!"
+          "The car is near {district}. Ram it off the road.",
+          "That driver owes {first} money. Wreck the car before it gets away.",
+          "Catch the car near {district} and wreck it."
         ]
       }
     },
@@ -445,14 +445,14 @@
         "Hold The Yard",
         "Turf Guard",
         "Uninvited Guests",
-        "Last Stand At Home",
+        "Last Stand",
         "Keep Off The Grass"
       ],
       "lines": {
         "defend": [
-          "Get to {place} fast -- armed goons are rushing the yard. Hold it down!",
-          "Roll over to {place} and defend the spot until every attacker is dust!",
-          "Rival crew's hitting {place}. Stand your ground and light 'em up!"
+          "Get to {place}. Armed men are coming. Hold it.",
+          "Go to {place} and defend it until every attacker is dead.",
+          "They're hitting {place}. Stand your ground."
         ]
       },
       "variants": [
@@ -469,16 +469,16 @@
       ],
       "titles": [
         "Painting {district} Green",
-        "Turf War Tourism",
+        "Turf War",
         "Eviction Notice",
         "Block Party",
         "Grove Takes Over"
       ],
       "lines": {
         "take_over_zone": [
-          "Rivals are camping in {district}. Drop a few and win the turf war!",
-          "Roll into {district}, provoke a gang war, and paint that block green!",
-          "{first} wants {district} cleared out. Pick a fight and take the turf!"
+          "Rivals hold {district}. Kill a few to start a gang war, then win it.",
+          "Go to {district}, start a gang war and take the block.",
+          "{first} wants {district} cleared. Start a gang war and take the turf."
         ]
       }
     },
@@ -490,32 +490,32 @@
       ],
       "titles": [
         "Cannonball {city}",
-        "Speed Limit Optional",
-        "Red Light Runner",
+        "Speed Limit",
+        "Red Lights",
         "Midnight In {city}",
-        "Local Drag Strip"
+        "Back Roads"
       ],
       "lines": {
         "start": [
-          "Grab some wheels and hit the start line. Clock's running to {place2}!",
-          "Steal something fast and roll up to the start -- race is on to {place2}!"
+          "Get a car and drive to the start. The clock runs to {place2}.",
+          "Find something fast and get to the start. The race ends at {place2}."
         ],
         "checkpoint": [
-          "Floor it through {district}! Nobody in {city} drives this fast anyway!",
-          "Blast through {district} -- watch the corners and the locals!",
-          "Keep the pedal buried across {district}, Carl!",
-          "Tearing up {district} like it's the Los Santos freeway!",
-          "Stay on the gas through {district} -- don't wrap it around a pole!",
-          "Clean line through {district}! Keep pushing toward {place2}!"
+          "Drive through {district}.",
+          "Keep going through {district}. Watch the corners.",
+          "Stay on it through {district}.",
+          "Through {district}. Don't lift.",
+          "Keep it on the road through {district}.",
+          "Through {district}, toward {place2}."
         ],
         "checkpoint_late": [
-          "Almost there! Tear through {district} -- {place2} is right ahead!",
-          "Final stretch through {district}! Don't choke now, Carl!",
-          "Push it! One last blast through {district} to {place2}!"
+          "Nearly there. Through {district}, {place2} is just ahead.",
+          "Last stretch through {district}.",
+          "One more stretch through {district} to {place2}."
         ],
         "finish": [
-          "Finish line at {place2}! Bring it home before the clock hits zero!",
-          "Slide across the finish at {place2}! Show {city} how Grove drives!"
+          "Finish at {place2} before the clock runs out.",
+          "Cross the line at {place2}."
         ]
       }
     },
@@ -526,26 +526,26 @@
         "three street points at least 150 m apart in a district within 2 km of the contact"
       ],
       "titles": [
-        "Corner Store Hustle",
-        "Sidewalk Economics",
-        "Supply & Sirens",
+        "Corner Business",
+        "Sidewalk Sales",
+        "Supply And Demand",
         "Local Delivery",
-        "Repeat Offenders"
+        "Repeat Customers"
       ],
       "lines": {
         "collect": [
-          "Grab the product behind {place}. Cash in hand, eyes on the mirrors.",
-          "Pick up the stash at {place}. Time to boost {city}'s local economy."
+          "Pick up the product behind {place}.",
+          "Get the stash at {place}."
         ],
         "drop": [
-          "Make a drop in {district}. Locals are buying -- and somebody's snitching.",
-          "Hit the next corner in {district}. Cash goes up, heat goes up.",
-          "Serve the buyer in {district}. Sirens are starting to wake up.",
-          "One more drop in {district} -- grab the cash and get ready to bolt."
+          "Make a drop in {district}. Somebody will call the cops.",
+          "Go to the next corner in {district}.",
+          "Meet the buyer in {district}. The cops are getting close.",
+          "One more drop in {district}. Then be ready to run."
         ],
         "lose_wanted": [
-          "Lose the cops! Hard to spend street money from the county lockup.",
-          "Shake the heat across {city} and the whole take is yours."
+          "Lose the cops. You can't spend it in jail.",
+          "Lose your wanted level and the money is yours."
         ]
       }
     }
@@ -554,38 +554,38 @@
     "about": "Capstone multi-stage mission on the final contact's last slot when the map supports it.",
     "titles": [
       "Grove Owns {city}",
-      "End Of The Line ({city})",
+      "The Last Block",
       "Green Over {city}",
       "King Of {city}"
     ],
     "lines": {
       "destroy": [
-        "First: blow up the Ballas command ride parked near {place}!",
-        "Hit 'em where it hurts -- torch their war wagon over by {place}!"
+        "First, destroy the Ballas' car parked near {place}.",
+        "Burn their lead car over by {place}."
       ],
       "ambush": [
-        "Hit squad guarding {place}! Clear every last one of 'em out!",
-        "Rival lieutenants are dug in at {place} -- wipe 'em off the map!"
+        "They have men guarding {place}. Kill them all.",
+        "Their lieutenants are at {place}. Take them out."
       ],
       "takeover": [
-        "Now finish 'em in {district}! Start the final turf war and take it!",
-        "Roll into {district} and crush their last stronghold for Grove Street!"
+        "Now {district}. Start the last gang war and win it.",
+        "Go to {district} and take their last block for Grove Street."
       ],
       "defend": [
-        "They're throwing everything left at {place}! Hold out and end this!"
+        "They're sending everyone they have left to {place}. Hold it."
       ],
       "lose_wanted": [
-        "Whole {city} police force is on you! Shake the heat before the victory lap!"
+        "Every cop in {city} is after you. Lose them."
       ],
       "victory": [
-        "It's over! Cruise back to {place2} and claim {city} for Grove Street!",
-        "Bring it home to {place2} -- {city} officially belongs to Grove Street!"
+        "It's over. Drive back to {place2}.",
+        "Go home to {place2}. {city} belongs to Grove Street."
       ]
     },
     "outros": [
-      "CJ: {city} is green from edge to edge. Wait till I tell Sweet about this shit.",
-      "{first}: You actually did it, Carl. {city} belongs to Grove Street now!",
-      "CJ: Six kilometers of real-world turf, all green. Not bad for a wrong turn."
+      "CJ: {city} is Grove Street now. Wait till I tell Sweet.",
+      "{first}: You did it, Carl. {city} is ours.",
+      "CJ: All this from falling asleep in Los Santos."
     ]
   }
 }

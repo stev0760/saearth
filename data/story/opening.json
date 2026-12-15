@@ -3,10 +3,10 @@
   "about": "The opening's help boxes at a new game (docs/spikes/68 and 73), our own words, shown once each in this order a while apart, never again after a load. They carry the premise, said lightly: CJ is moved to a new place, gangs have taken it over, he and Grove Street bring it back to order. Blanks: {city} the map's own name, {district} the district of the new-game start, {contact} and {place} the first available mission's contact and place; a blank the map cannot fill takes the fallback, and a box whose blank has no fallback is left out. Plain ASCII, at most 200 characters after filling.",
   "fallbacks": {"city": "this town", "district": "some street you don't recognize"},
   "boxes": [
-    {"key": "SAEOP01", "text": "Aw shit, here we go again. You woke up in {district}, {city}. Somebody swapped Los Santos for this place while you were out. Roll with it."},
-    {"key": "SAEOP05", "text": "Somehow the Ballas followed you all the way to {city} and claimed half the streets. You're still Grove Street, Carl -- time to paint this whole town green."},
-    {"key": "SAEOP02", "text": "Good news: you somehow own the house behind you. Step inside and hit the spinning floppy disk to save your game. Don't ask how the floating disk works."},
-    {"key": "SAEOP03", "text": "Check the pause map to get your bearings. Letters and icons mark locals with work -- plus shops, garages, and whatever passes for fast food out here."},
-    {"key": "SAEOP04", "text": "Start by linking up with {contact} over at {place}. Follow the blip on your radar and step into the marker. Might as well see what this town's about."}
+    {"key": "SAEOP01", "text": "Aw shit, here we go again. You woke up in {district}, {city}. It was Los Santos when you went to sleep. Nobody here thinks that's strange."},
+    {"key": "SAEOP05", "text": "The Ballas got to {city} before you did and hold half the streets. You're still Grove Street. Take the town back, one block at a time."},
+    {"key": "SAEOP02", "text": "The house behind you is yours. Nobody can say why. Walk in and step on the spinning disk to save your game."},
+    {"key": "SAEOP03", "text": "Open the pause map to find your way around. Letters and icons mark people with work, and the shops, garages and places to eat."},
+    {"key": "SAEOP04", "text": "Start with {contact} at {place}. Follow the blip on your radar and step into the marker."}
   ]
 }

@@ -29,7 +29,10 @@ triangle), so the map writer handles both alike.
   (from the buildings that front it) and the road group. The kerb stands
   ``kerb_m`` (stock kerbs measure 0.148 m) above the road edge and collides, so cars
   mount it as in the stock game; the outer edge follows the ground within a gentle
-  cross fall and hangs a face down to lower ground.
+  cross fall and hangs a face down to lower ground. A run of kerb has one width per
+  face (between two corners of the kerb line, ``_faces``), and a guard keeps every
+  strip off the drawn carriageway: it is narrowed where another carriageway is near
+  and ends where no kerb stone fits (``_off_the_road``, docs/spikes/112).
 - **Door walks**: from each drawn door (``buildings.BuildingMeshes.doors``) straight
   out to the first sidewalk, walk or carriageway within ``door_reach_m`` (not through
   another building); from a porch or stoop, or wherever the ground falls, the walk
@@ -947,6 +950,35 @@ def _sidewalk_chain(
             cut_all |= f.contains(look_all[:, 0], look_all[:, 1], 0.3)
     probe_all = mid_all - nrm_all * SIDEWALK_PROBE_M
     near_all = ctx.vehicle_index.nearest_many(probe_all[:, 0], probe_all[:, 1])
+    # The edge of a junction's fill runs from one street's kerb to the next one's, and
+    # where a narrow street leaves a wide one nearly straight on it lies along the wide
+    # street's kerb line for metres, well outside the narrow street's own width. Such a
+    # piece (off the kerb line of the road nearest to it) goes with the kerb it
+    # continues: it takes the road of the piece before or after it that runs on into it
+    # without a corner.
+    heading_all = np.arctan2(seg_all[:, 1], seg_all[:, 0])
+    owner = ctx.vehicle_index.data[:, 5]
+    loose = [
+        near is not None and near.clearance > KERB_OFF_LINE_M - SIDEWALK_PROBE_M
+        for near in near_all
+    ]
+    taken = [False] * nseg
+    for order, step in ((range(nseg), -1), (range(nseg - 1, -1, -1), 1)):
+        for i in order:
+            j = (i + step) % nseg if closed else i + step
+            mine, theirs = near_all[i], near_all[j] if 0 <= j < nseg and j != i else None
+            if not loose[i] or taken[i] or mine is None or theirs is None:
+                continue
+            if loose[j] and not taken[j]:
+                continue
+            if owner[theirs.segment] == owner[mine.segment]:
+                continue
+            if len_all[i] < 1e-6 or len_all[j] < 1e-6:
+                continue
+            turn = abs((heading_all[j] - heading_all[i] + math.pi) % (2 * math.pi) - math.pi)
+            if turn < math.radians(CORNER_DEG):
+                near_all[i] = theirs
+                taken[i] = True
     beside_probes = (mid_all[:, None, :] + nrm_all[:, None, :] * BESIDE_DD[None, :, None]).reshape(
         -1, 2
     )
@@ -1089,6 +1121,9 @@ def _sidewalk_chain(
                 strips.append((*mid[k], *mid[k + 1], half, 0))
 
 
+KERB_OFF_LINE_M = 0.3
+"""A kerb piece this far or more outside the width of the road nearest to it is not on
+that road's kerb line (the edge of a junction's fill)."""
 CORNER_DEG = 30.0
 """The kerb line turns a corner where it turns by this or more at one point (as the road
 surface's ``CONTINUATION_MAX_DEG``: less is the same street going on)."""

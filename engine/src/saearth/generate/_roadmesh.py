@@ -1240,7 +1240,13 @@ def _junction(
     branches = []
     for eid, at_start in incident:
         prof = profiles[eid]
-        o = outward(prof.xy, prof.s, at_start, min(BRANCH_M, prof.length / 2.0))
+        street = [(eid, at_start)]
+        if streets is not None:
+            street = streets.get((eid, at_start), street)
+        if len(street) == 1:
+            o = outward(prof.xy, prof.s, at_start, min(BRANCH_M, prof.length / 2.0))
+        else:
+            o = _street_outward(street, profiles)
         theta = math.atan2(o[1], o[0]) % (2 * math.pi)
         branches.append((theta, eid, at_start, o))
     branches.sort(key=lambda b: (b[0], b[1], b[2]))
@@ -1328,6 +1334,26 @@ def _street(
         seen.add(nxt[0])
         out.append(nxt)
         eid, at_start = nxt
+
+
+def _street_outward(street: list[tuple[str, bool]], profiles: Mapping[str, EdgeProfile]) -> F64:
+    """The branch direction of a street of several edges (``_street``): from the
+    junction to the point ``BRANCH_M`` along it, or half way where it is shorter, as for
+    a single edge."""
+    reach = sum(profiles[eid].length for eid, _ in street)
+    rest = min(BRANCH_M, reach / 2.0)
+    first, first_start = street[0]
+    origin = profiles[first].xy[0 if first_start else -1]
+    point = origin
+    for eid, at_start in street:
+        prof = profiles[eid]
+        if rest <= prof.length or (eid, at_start) == street[-1]:
+            point, _ = _point_at(prof, rest if at_start else prof.length - rest)
+            break
+        rest -= prof.length
+    v = point - origin
+    n = float(np.hypot(*v))
+    return np.asarray(v / n if n > 0 else np.array([1.0, 0.0]), dtype=np.float64)
 
 
 JOINT_CLEAR_M = 0.05

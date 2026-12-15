@@ -815,3 +815,196 @@ def test_a_zero_length_kerb_segment_is_passed_over() -> None:
     )
     assert odd.counts["sidewalk_m"] == pytest.approx(plain.counts["sidewalk_m"], abs=1.0)
     assert odd.counts["sidewalk_m"] > 0
+
+
+# --------------------------------------------------------------------------------------
+# Sidewalks keep off the carriageway (docs/spikes/112)
+# --------------------------------------------------------------------------------------
+
+
+def on_road_m2(
+    scape: gss.Streetscape, meshes: Any, centre: tuple[float, float], half: float = 40.0
+) -> tuple[float, NDArray[np.bool_], NDArray[np.float64]]:
+    """(area of raised sidewalk or kerb lying 0.3 m or more inside the drawn
+    carriageway, which sample points carry sidewalk, the sample points): the measure of
+    docs/spikes/112, on a 0.1 m grid."""
+    from saearth.generate.roadride import surface_sampler
+
+    step = 0.1
+    axis = np.arange(-half, half, step) + 0.013
+    gx, gy = np.meshgrid(axis + centre[0], axis + centre[1])
+    x, y = gx.ravel(), gy.ravel()
+    carriage, _ = gss._road_samplers(meshes)
+    walk = surface_sampler([np.concatenate([faces(scape, "sidewalk"), faces(scape, "kerb")])])
+    on = np.isfinite(walk.top(x, y))
+    deep = on & np.isfinite(carriage.top(x, y))
+    for k in range(8):
+        a = k * np.pi / 4
+        deep &= np.isfinite(carriage.top(x + 0.3 * np.cos(a), y + 0.3 * np.sin(a)))
+    return float(deep.sum()) * step * step, on, np.column_stack([x, y])
+
+
+def test_sidewalk_at_a_t_with_crosswalk_nodes_keeps_off_the_carriageway() -> None:
+    # A plain T whose three streets are each split by a mapped crosswalk a few metres
+    # from the corner (the footways are in the graph): 2.5 m2 of raised sidewalk lay in
+    # the side street's mouth before.
+    n = {"w": (-150.0, 0.0), "e": (150.0, 0.0), "j": (0.0, 0.0), "s": (0.0, -150.0)}
+    n |= {"c": (0.0, -4.0), "mw": (-5.0, 0.0), "me": (5.0, 0.0)}
+    n |= {"cw": (-12.0, -4.0), "ce": (12.0, -4.0)}
+    edges = [
+        edge("west", "w", "mw", [n["w"], n["mw"]]),
+        edge("west1", "mw", "j", [n["mw"], n["j"]]),
+        edge("east1", "j", "me", [n["j"], n["me"]]),
+        edge("east", "me", "e", [n["me"], n["e"]]),
+        edge("side1", "j", "c", [n["j"], n["c"]]),
+        edge("side2", "c", "s", [n["c"], n["s"]]),
+        edge("x1", "cw", "c", [n["cw"], n["c"]], highway="footway", mode="pedestrian"),
+        edge("x2", "c", "ce", [n["c"], n["ce"]], highway="footway", mode="pedestrian"),
+    ]
+    g = graph(n, edges)
+    scape, _res, meshes = run(g, {e.id: "residential" for e in edges})
+    assert meshes.setbacks_capped == 0
+    bad, on, pts = on_road_m2(scape, meshes, (0.0, 0.0))
+    assert bad == 0.0
+    # Both corners of the mouth carry sidewalk right up to the corner: nothing was cut
+    # short to get there.
+    for cx in (-4.1, 4.1):
+        near = np.hypot(pts[:, 0] - (cx + np.sign(cx) * 0.8), pts[:, 1] + 4.9) < 0.4
+        assert on[near].all()
+    # And the mouth itself is clear road.
+    mouth = (np.abs(pts[:, 0]) < 3.9) & (pts[:, 1] > -30.0) & (pts[:, 1] < 3.9)
+    assert not on[mouth].any()
+
+
+def test_sidewalk_between_two_streets_at_an_acute_angle_keeps_off_both() -> None:
+    # A street leaves the main street at 20 degrees and bends back towards it: the
+    # sidewalk in the wedge kept its full width to the tip and 1.75 m2 of it lay on the
+    # other carriageway (the single width per run, docs/spikes/112). No short edge is
+    # involved, so only the guard covers it.
+    import math
+
+    pts = [(0.0, 0.0)]
+    for r in (15.0, 30.0, 60.0, 150.0):
+        a = math.radians(20.0) - 0.3 * r / 150.0
+        pts.append((r * math.cos(a), r * math.sin(a)))
+    n = {"w": (-150.0, 0.0), "j": (0.0, 0.0), "e": (150.0, 0.0), "f": pts[-1]}
+    edges = [
+        edge("west", "w", "j", [n["w"], n["j"]]),
+        edge("east", "j", "e", [n["j"], n["e"]]),
+        edge("fork", "j", "f", pts),
+    ]
+    g = graph(n, edges)
+    scape, _res, meshes = run(g, {e.id: "residential" for e in edges})
+    bad, on, grid = on_road_m2(scape, meshes, (30.0, 0.0))
+    assert bad == 0.0
+    # The wedge still has its sidewalks where there is room for them.
+    assert on[(np.hypot(grid[:, 0] - 60.0, grid[:, 1] - 5.0) < 0.4)].all()
+
+
+class _HalfPlane:
+    """A ground whose carriageway is everything below a line (y < y0 + slope * x)."""
+
+    def __init__(self, y0: float, slope: float = 0.0) -> None:
+        self.y0, self.slope = y0, slope
+
+    def on_carriage(self, x: Any, y: Any) -> Any:
+        return np.asarray(y) < self.y0 + self.slope * np.asarray(x)
+
+
+def _kerb(length: float, width: float) -> tuple[Any, Any, Any]:
+    """A straight kerb along x from 0, the sidewalk on its right (y < 0)."""
+    pts = np.array([[0.0, 0.0, 10.0], [length, 0.0, 10.0]])
+    return pts, np.array([[0.0, -1.0], [0.0, -1.0]]), np.full(2, width)
+
+
+def test_guard_leaves_a_clear_run_as_it_is() -> None:
+    run_ = _kerb(30.0, 1.5)
+    (parts,) = gss._off_the_road(_HalfPlane(-1.6), [run_])  # type: ignore[arg-type]
+    assert len(parts) == 1
+    for got, want in zip(parts[0], run_, strict=True):
+        assert np.array_equal(got, want)
+
+
+def test_guard_narrows_a_run_and_ends_it_where_no_kerb_fits() -> None:
+    # Another carriageway closes in on the kerb: 4 m off at x = 0, on it at x = 20.
+    (parts,) = gss._off_the_road(_HalfPlane(-4.0, 0.2), [_kerb(30.0, 1.5)])  # type: ignore[arg-type]
+    assert len(parts) == 1
+    pts, off, widths = parts[0]
+    assert pts[0, 0] == 0.0 and widths[0] == 1.5
+    # Never on the other carriageway, at any point of the strip's outer edge.
+    outer = pts[:, :2] + off * widths[:, None]
+    gap = outer[:, 1] - (-4.0 + 0.2 * outer[:, 0])
+    assert (gap > 0.0).all()
+    # Narrower and narrower, never under a kerb stone, ended before the carriageway.
+    assert (np.diff(widths) <= 1e-9).all()
+    assert widths[-1] >= gss.KERB_STONE_M - 1e-9 and widths[-1] < 0.8
+    assert 15.0 < pts[-1, 0] < 19.0
+    # Full width for as long as it fits (the other road is 1.8 m off at x = 11).
+    assert widths[pts[:, 0] < 10.5].min() == 1.5
+
+
+def test_guard_holds_a_corner_whose_mitre_reaches_a_carriageway() -> None:
+    # A kerb that turns sharply towards its sidewalk side: the mitred corner stands
+    # twice the width out. With a carriageway 2 m off the corner, the corner is pulled
+    # in short of it and the rest of the run keeps its width.
+    pts = np.array([[0.0, 0.0, 10.0], [20.0, 0.0, 10.0], [8.0, -20.0, 10.0]])
+    from saearth.generate.bridges import offsets
+
+    off = offsets(pts, closed=False)
+    reach = float(np.hypot(*off[1])) * 1.5
+    corner = pts[1, :2] + off[1] * 1.5
+    assert reach > 2.5
+
+    class Disc:
+        def on_carriage(self, x: Any, y: Any) -> Any:
+            return np.hypot(np.asarray(x) - corner[0], np.asarray(y) - corner[1]) < 0.6
+
+    (parts,) = gss._off_the_road(Disc(), [(pts, off, np.full(3, 1.5))])  # type: ignore[arg-type]
+    assert len(parts) == 1
+    p, o, w = parts[0]
+    at = int(np.flatnonzero((p[:, :2] == pts[1, :2]).all(axis=1))[0])
+    assert w[at] < 1.5
+    outer = p[:, :2] + o * w[:, None]
+    assert (np.hypot(outer[:, 0] - corner[0], outer[:, 1] - corner[1]) >= 0.6).all()
+    assert w[0] == 1.5 and w[-1] == 1.5
+
+
+def test_kerb_faces_are_cut_at_corners_and_each_keeps_its_width() -> None:
+    # A wide sidewalk along one street, a cut corner, a narrow one along the next.
+    xy = np.array([[0.0, 0.0], [30.0, 0.0], [60.0, 0.0], [61.0, -1.0], [61.0, -40.0]])
+    shift, found = gss._faces(xy, ring=False)
+    assert shift == 0 and found == [(0, 2), (2, 3), (3, 4)]
+    assert gss._face_widths([3.0, 0.3, 1.5], [60.0, 1.4, 39.0]) == [3.0, 1.5, 1.5]
+    assert gss._face_widths([3.0, 3.0], [60.0, 39.0]) == [3.0, 3.0]
+    # A run of short pieces only has one width.
+    assert gss._face_widths([3.0, 0.3, 1.5], [1.0, 1.0, 1.0]) == [1.5, 1.5, 1.5]
+    # A block's whole outline starts at one of its corners.
+    square = np.array([[5.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0], [5.0, 0.0]])
+    shift, found = gss._faces(square, ring=True)
+    assert shift == 1 and found == [(0, 1), (1, 2), (2, 3), (3, 5)]
+
+
+def test_sidewalk_follows_the_kerb_line_past_a_narrow_street_straight_on() -> None:
+    # A wide street turns west at a junction and a lane without sidewalks carries
+    # straight on. The junction's fill runs along the wide street's kerb line until the
+    # lane's own kerb meets it, 17 m on; that edge is nearest the lane, but it is the
+    # wide street's kerb, and its sidewalk goes on along it to the lane's mouth.
+    n = {"j": (0.0, 0.0), "s": (0.0, -150.0), "w": (-150.0, 0.0), "n": (26.0, 147.7)}
+    edges = [
+        edge("south", "s", "j", [n["s"], n["j"]], width_m=9.9),
+        edge("west", "w", "j", [n["w"], n["j"]], width_m=9.9),
+        edge("lane", "j", "n", [n["j"], n["n"]], width_m=4.0, highway="service"),
+    ]
+    g = graph(n, edges)
+    scape, _res, meshes = run(g, {"south": "residential", "west": "residential", "lane": "rural"})
+    bad, on, pts = on_road_m2(scape, meshes, (0.0, 0.0))
+    assert bad == 0.0
+    carriage, _ = gss._road_samplers(meshes)
+    # The fill's east edge is the south street's kerb line carried on (x = 4.95)...
+    ys = np.arange(1.0, 12.0, 1.0)
+    assert np.isfinite(carriage.top(np.full(ys.size, 4.7), ys)).all()
+    # ... and the sidewalk is there beside it, where the lane alone would have none.
+    for y in ys:
+        assert on[np.hypot(pts[:, 0] - 5.7, pts[:, 1] - y) < 0.3].all(), y
+    # The lane beyond its mouth has none.
+    assert not on[np.hypot(pts[:, 0] - 8.6, pts[:, 1] - 30.0) < 0.5].any()

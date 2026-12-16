@@ -6,7 +6,10 @@ app never finished on Windows, because the build's worker processes did not star
 while the engine waited on the app's pipe (found by the owner on a second computer,
 reproduced with the release zip, fixed in 6957eaf with a test; builds from the command
 line and through an assistant were not affected, which is why no test build met it).
-0.9.1 also holds the curb fix of generator 40. Before it 0.9.0 (generator 39), tagged and pushed on
+0.9.1 also holds the curb fix of generator 40. Its zip was built by the release workflow
+from the tag; a full build through its packaged engine, started as the app starts it,
+finished on the developer's computer, and the owner then built a map from the app on
+the second computer (2026-12-15). Before it 0.9.0 (generator 39), tagged and pushed on
 2026-12-15 for a CI pre-release on the owner's word: the speed work, the creeks and the
 rewritten story text (the first "State on" note below). Before it 0.8.7 (generator 35,
 story generator 5), tagged on 2026-12-12, its GitHub release a draft that was not

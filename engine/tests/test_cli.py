@@ -83,6 +83,42 @@ def test_serve_announces_its_port_and_exits_with_parent(tmp_path: Path) -> None:
             process.kill()
 
 
+_WORKER_UNDER_PARENT_WATCH = """
+import asyncio, sys, threading
+from saearth import _platform
+from saearth.rpc import server
+
+if __name__ == "__main__":
+    loop = asyncio.new_event_loop()
+    server._watch_stdin(loop, asyncio.Event())
+    threading.Event().wait(0.5)
+    with _platform.process_context().Pool(1) as pool:
+        print(pool.apply_async(int, ("3",)).get(30), flush=True)
+"""
+
+
+def test_worker_processes_start_while_the_parent_watch_waits(tmp_path: Path) -> None:
+    """The app starts the engine with a pipe as its standard input and the engine waits
+    on it; a worker process of a build must still start (on Windows it did not: every
+    worker of the buildings stage waited for ever, with no load on the machine)."""
+    script = tmp_path / "worker_under_watch.py"
+    script.write_text(_WORKER_UNDER_PARENT_WATCH, encoding="utf-8", newline="\n")
+    process = subprocess.Popen(
+        [sys.executable, str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert process.stdout is not None
+        assert process.stdin is not None
+        # The input stays open while the worker starts, as the app holds it: closing
+        # it would end the waiting read and hide the fault.
+        assert process.stdout.readline().strip() == "3"
+        process.stdin.close()
+        process.wait(timeout=30)
+    finally:
+        if process.poll() is None:
+            process.kill()
+
+
 def test_setup_and_places_commands(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

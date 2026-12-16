@@ -9,6 +9,10 @@ Maps build differently (generator 40): build them again.
 
 Fixed:
 
+- A build started from the app no longer stops for ever at the buildings stage with no
+  load on the computer. In 0.9.0 the worker processes of a build never got past their
+  own start when the app had started the engine (Windows). Builds from the command line
+  and through an assistant were not affected.
 - Sidewalk curbs no longer jut into the roadway where streets meet. A wedge of raised
   sidewalk used to lie in the mouth of the side street or across a lane at about one
   junction in twelve of a town, and at one in five of a dense city, wherever a mapped

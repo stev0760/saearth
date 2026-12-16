@@ -38,12 +38,13 @@ import contextlib
 import hmac
 import json
 import logging
+import os
 import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from http import HTTPStatus
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import parse_qs, urlsplit
 
 from websockets.asyncio.server import Server, ServerConnection, serve
@@ -317,14 +318,31 @@ async def run(
 def _watch_stdin(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> None:
     """The app keeps our stdin open; when it exits or crashes the pipe closes."""
 
+    pipe = _private_stdin()
+
     def watch() -> None:
         with contextlib.suppress(OSError, ValueError):
-            while sys.stdin.buffer.read(4096):
+            while pipe.read(4096):
                 pass
         with contextlib.suppress(RuntimeError):
             loop.call_soon_threadsafe(stop.set)
 
     threading.Thread(target=watch, name="stdin-watch", daemon=True).start()
+
+
+def _private_stdin() -> BinaryIO:
+    """The parent's pipe as a handle of our own, with the standard input replaced by
+    the null device. On Windows a process started while another thread waits in a read
+    on the standard input does not get past its own start-up (it asks for the type of
+    the handle it inherited, and that call waits for the read). The build's worker
+    processes are started that way, so the read must not be on the standard input."""
+    own = os.dup(sys.stdin.fileno())
+    null = os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(null, sys.stdin.fileno())
+    finally:
+        os.close(null)
+    return os.fdopen(own, "rb", buffering=0)
 
 
 def _is_request(message: Any) -> bool:

@@ -100,7 +100,8 @@ closed; its map tiles go out with the app's own User-Agent. The workflow has bui
 every tag since, to v0.8.7. v0.9.0 was the first with the Rust step: its tag run
 failed on a mistake in the workflow file, so its zip was built by the same workflow
 started by hand on `main` two commits later (only the workflow files differ) and
-attached by hand; it was published as a pre-release on 2026-12-15. Each draft is published by hand, on the owner's word:
+attached by hand; it was published as a pre-release on 2026-12-15 and withdrawn that
+day (a build from its app never finished on Windows; v0.9.1 replaces it). Each draft is published by hand, on the owner's word:
 v0.8.1 and v0.8.2 were published as pre-releases on 2026-12-04, v0.8.3 and v0.8.4 on 2026-12-05, v0.8.5 and v0.8.6 on 2026-12-06; v0.8.0 stayed a
 draft (0.8.1 superseded it).
 

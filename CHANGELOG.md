@@ -5,7 +5,11 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
-Maps build differently (generator 40): build them again.
+## 0.9.1 (2026-12-15)
+
+Replaces 0.9.0, which was withdrawn: on Windows a build started from its app never
+finished (the first item below). Maps build differently (generator 40): build them
+again.
 
 Fixed:
 
@@ -28,7 +32,10 @@ Fixed:
   Both used to take the width of the longer one, so a mapped sidewalk could be drawn
   twice, or a street's sidewalk shrink to a curb stone, for a whole block.
 
-## 0.9.0 (2026-12-15)
+## 0.9.0 (2026-12-15, withdrawn)
+
+Withdrawn the day it was published: a build started from the app stopped for ever at
+the buildings stage on Windows. Use 0.9.1.
 
 Maps build differently (generator 39): build them again.
 

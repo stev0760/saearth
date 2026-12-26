@@ -3799,6 +3799,10 @@ def _finish(  # type: ignore[no-untyped-def]
     )
     for line in mod_notes:
         log.note(line)
+    # Picks beyond what the stock script serves are left out of the build: named here
+    # as check_build names them.
+    for line in services.garage_kind_problems(map_entry):
+        log.note(f"mod garages: {line}")
     modglue.write_report(out, mod_report)
     # The zone labels the script names come from the same plan as info.zon.
     write_minimal_scm(

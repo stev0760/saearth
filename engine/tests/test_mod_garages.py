@@ -234,6 +234,7 @@ def test_the_build_report_lists_every_site(sa_install: Path, tmp_path: Path) -> 
         and rows[3]["heading_set_by_our_thread"] is False
     )
     assert rows[0]["made_as"] == "stock building" and rows[2]["made_as"].startswith("bay")
+    assert rows[3]["made_as"] == "bay built on the forecourt"
     assert report["unused_sites"] == ["Wheel Arch Angels site 1"]
     assert report["tested_in_game"] is False
     assert any("not tested in game" in n for n in notes)

@@ -24,7 +24,11 @@ override takes a loose file by its name (``std.stream``)."""
 FIX_TOLERANCE_DEG = 1.0
 """Own choice: a later TransFender whose heading differs from the first one's by more
 than this gets its car turned by our thread."""
-SOURCES = {"saes": "stock building", "saeb": "bay built onto the business", "saeg": "box"}
+SOURCES = {
+    "saes": "stock building",
+    "saeb": "bay built onto the side of the business",
+    "saeg": "bay built on the forecourt",
+}
 
 
 def _angle(a: float, b: float) -> float:
@@ -159,9 +163,11 @@ def mod_shop_parts(
             "its activation work.",
             f"2. Global {ms.G_INSTANCES} reads 1 or more once the door is open: our start "
             "condition started the script.",
-            "3. Stopping on the trigger point draws the stock marker sphere and global 40328 "
-            "goes to 1 or more: the patched copy runs (the stock copy watches the stock "
-            "points only and does nothing here).",
+            "3. While the script runs and the player sits in a car, a marker sphere stands "
+            "on each site's trigger point (the script's idle checks draw it every frame), "
+            "visible before the car stops: the patched copy runs (the stock copy draws its "
+            "spheres at the stock San Andreas points, none here). Stopping on it starts the "
+            "shop and global 40328 goes to 1 or more.",
         ],
     }
     for row in rows:

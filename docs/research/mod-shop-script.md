@@ -226,9 +226,13 @@ lines and the default order). Tests: `engine/tests/test_scm_modshops.py`,
    in a ground model with no shell of its own within 40 m, and Wheel Arch Angels' door
    (`modshopdoor1_SFS`) and inner shell (`modshopint1_SFS`) sit in an 84 x 112 m block
    of shops (`subshops3_SFS`). So Loco Low Co draws its own door, and Wheel Arch Angels
-   its own door and inner shell, in the TransFender's places (`swap=`; the swapped
-   models have the same collision boxes within a few centimetres, and all three doors
-   have object.dat rows like `CE_spraydoor1`). Where the set does not fit, the pick
+   its own door and inner shell, in the TransFender's places (`swap=`; all three doors
+   have object.dat rows like `CE_spraydoor1`). Wheel Arch Angels' door and inner shell
+   have the TransFender's collision boxes within a few centimetres; Loco Low Co's door
+   (`modlas2`) is as wide (7.0 m) but 3.1 m high against 3.96 m, so standing at the
+   TransFender door's middle it leaves a gap of about 0.4 m under and over it when
+   closed (found, not fixed: a cosmetic gap; lowering it would move the gap to the
+   top). Where the set does not fit, the pick
    gets a bay or a forecourt box, as a Pay 'n' Spray does. Own choice, the owner's to
    rule on.
 4. **Stop point and heading.** In a stock set the car stops where the stock script
@@ -274,7 +278,9 @@ lines and the default order). Tests: `engine/tests/test_scm_modshops.py`,
 9. **The report.** `modshops.json` in the build folder (kept in the library's build
    folder too) and one build-log line per site: kind, site number, garage name, pick,
    building id, how it was made (stock building, bay, box), stop point, heading, the
-   heading the copy holds, whether our thread sets it, the unused sites.
+   heading the copy holds, whether our thread sets it, the unused sites. A garage made
+   as a forecourt box (`saeg###`) is built as a bay with a shed door, like a bay onto
+   the business (`saeb###`).
 
 ### The first test in game: how to tell which copy ran
 
@@ -283,9 +289,12 @@ lines and the default order). Tests: `engine/tests/test_scm_modshops.py`,
    The door opening shows the garage type and activation work.
 2. Global 29000 reads 1 or more once the door is open: our start condition started
    the script.
-3. Stop on the stop point the report lists. The patched copy draws the stock marker
-   sphere there and global 40328 goes to 1 or more; the stock copy watches only the
-   stock points and does nothing. That settles which copy the game ran.
+3. With the script running and the player in a car, its idle checks draw a marker
+   sphere on every site's stop point each frame (@1584, an OR of the three ordinary
+   sites, then the lowrider and racer checks, all with the sphere flag): the patched
+   copy shows a sphere inside our garage before the car stops; the stock copy draws
+   its spheres at the stock San Andreas points, none on our map. That settles which
+   copy the game ran. Stopping on it starts the shop; global 40328 goes to 1 or more.
 4. Leave the shop: the car stands at the stop point facing into the garage; at a
    second or third TransFender (`heading_set_by_our_thread` true) it faces that
    garage's own way.

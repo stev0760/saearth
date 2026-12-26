@@ -12,6 +12,12 @@
 *.exe
 *.dll
 
+# Saved games and what is read from them stay on the player's computer:
+# save slots, a map's progress snapshot and its build indexes (docs/story-continuity.md).
+GTASAsf*.b
+local_progress.json
+save-index/
+
 # Python
 .venv/
 __pycache__/

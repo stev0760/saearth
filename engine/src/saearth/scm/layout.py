@@ -47,7 +47,8 @@ Some stock streamed scripts jump into the stock main part (GOSUB or START_NEW_SC
 with a positive target): BCESAR2, BCESAR3, SLOT_MACHINE, BASKETB, BLACKJ, WHEELO,
 LOWR_CONT and DANCE (``reader.StreamedScript.main_jumps``). Under our main.scm those
 offsets hold our code, so none of them may be started until that is handled; the
-scripts we start now (``runs``) and CARMOD1 make no such jump.
+scripts we start now (``runs``), the brains we register (``saearth.scm.brains``) and
+CARMOD1 make no such jump.
 
 - Below 9328 the stock scripts use scattered values (the player, scratch, the mission
   flag, the shop values at 2824 and 4996..5040, the gym brains' 7252..7364). Above it

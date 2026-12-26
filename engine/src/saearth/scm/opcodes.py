@@ -10,10 +10,11 @@ the stock ``main.scm``, and every streamed script in ``script.img``) and every c
 our own writer emits.
 
 The counts of the stock commands came from the Sanny Builder command library for San
-Andreas (``sa.json``, version 1.68, inputs plus outputs; the library carries no licence,
-so only the counts and the command names are taken, never its text) and were checked
-on the user's own files: with them every stock block walks to its exact end and every
-jump lands on an instruction the walk found (``tests/test_stock_walk.py``, which needs
+Andreas (``sa.json``, version 1.68: inputs plus outputs) and were checked on the user's
+own files. The counts are interop facts (how many values the game reads); the comments
+give the usual command names. Nothing else of the library is used. With these counts
+every stock block walks to its exact end and every jump lands on an instruction the
+walk found (``tests/test_stock_walk.py``, which needs
 ``SAEARTH_SA_INSTALL``). 05B6 is not in the table: it has no parameters, the game skips
 the 128 bytes after it (``saearth.scm.walk``).
 

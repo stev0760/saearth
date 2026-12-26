@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from saearth.scm import layout, reader, walk
+from saearth.scm import brains, layout, reader, walk
 from saearth.scm.minimal import Assembler, End, Global, Label, Local, Text
 from saearth.scm.opcodes import LABEL_PARAMS, PARAM_COUNTS
 from saearth.scm.stock import read_header
@@ -184,8 +184,12 @@ def test_the_stock_script_table_matches_the_users_files(sa_install: Path) -> Non
         script = reader.read_installed_streamed(sa_install, entry.name)
         assert script.number == entry.number, entry.name
         assert script.global_ranges() == entry.ranges, entry.name
-        # a script we start under our own main.scm must not jump into the main part
-        assert entry.status != "runs" or not script.main_jumps, entry.name
+
+    # a script our main.scm starts or registers as a brain must not jump into the main
+    # part: those offsets hold our code, not the stock subroutines
+    started = {s.name for s in layout.STOCK_SCRIPTS if s.status == "runs"}
+    for name in sorted(started | set(brains.STOCK_BRAIN_GLOBALS)):
+        assert not reader.read_installed_streamed(sa_install, name).main_jumps, name
 
 
 def test_the_mod_shop_script_holds_the_points_a_patch_rewrites(sa_install: Path) -> None:

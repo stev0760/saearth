@@ -110,7 +110,7 @@ library's input and output lists; the counts are from the files).
 - **Own state, 40328..41948** (no other stock streamed script names it): 40328 is the
   shop state (0 idle, 1 or more while a car is in the shop), 40332 the step within it,
   40336..40348 scratch, 40352..40711 interior placement and view values [inferred],
-  40712..40720 three floats zeroed on each entry, 40828..41643 seventeen arrays of 12 values (parts, names, prices, the car's
+  40712..40720 three floats zeroed on each entry, 40828..41644 seventeen arrays of 12 values (parts, names, prices, the car's
   current parts), 41664 a "message shown" flag, 41696..41748 the script's own menus and
   their exists flags, 41712..41720 the exit point, 41724 the car, 41728 and 41736 text
   labels, 41788 and 41792 car state (lowrider flag, door lock status), 41796..41923 the
@@ -240,5 +240,5 @@ by a positive jump target: BCESAR2 and BCESAR3, SLOT_MACHINE, BASKETB, BLACKJ, W
 LOWR_CONT and DANCE (main offsets 98095, 99487, 101932, 103840, 117409, 118148, 118250).
 Under our own main.scm those offsets hold our code, so starting any of them would run
 whatever lies there. None of the scripts our maps start today does this (the test checks
-every script marked `runs`), and CARMOD1 does not; the casino and basketball scripts on
+every script marked `runs` and every brain we register), and CARMOD1 does not; the casino and basketball scripts on
 the plan do.

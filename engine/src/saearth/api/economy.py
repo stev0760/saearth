@@ -213,8 +213,7 @@ def generate_work(ctx: EngineContext, map_id: str, count: int | None = None) -> 
         "map_id": entry.map_id,
         "board": result.board,
         "jobs": [
-            {"id": j["id"], "template": j["template"], "pay": _job_pay(j)}
-            for j in result.jobs
+            {"id": j["id"], "template": j["template"], "pay": _job_pay(j)} for j in result.jobs
         ],
         "notes": notes + result.notes,
     }

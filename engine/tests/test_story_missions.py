@@ -288,9 +288,7 @@ def test_missions_round_trip_through_the_override_log(ctx: EngineContext, librar
     assert len(call(ctx, "list_missions", map_id=map_id)["missions"]) == 2
 
 
-def test_edit_mission_changes_the_reward_part_by_part(
-    ctx: EngineContext, library: Library
-) -> None:
+def test_edit_mission_changes_the_reward_part_by_part(ctx: EngineContext, library: Library) -> None:
     """Every front door edits through the engine function: money alone keeps the
     respect (it opens recruiting); a part given as null is taken off."""
     from saearth.api import story

@@ -4,6 +4,7 @@ synthetic map of the story generator's tests (invented names only)."""
 from __future__ import annotations
 
 import statistics
+from typing import Any
 
 from saearth.build.glue import economy as econglue
 from saearth.generate import economy as ge
@@ -66,7 +67,7 @@ def test_objective_pay_counts_toward_the_target() -> None:
     step = int(ge.economy_rules()["rewards"]["money_step"])
     target = min(PRICES) * float(gw.work_rules()["pay_share"])
     drop = {"type": "go_to", "at": [1, 1], "pay": 400, "text": "Drop."}
-    jobs = [
+    jobs: list[dict[str, Any]] = [
         {"reward": {"money": 100}, "objectives": [drop]},
         {"reward": {"money": 500}, "objectives": [{"type": "go_to", "at": [1, 1], "text": "Go."}]},
     ]

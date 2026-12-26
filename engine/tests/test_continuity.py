@@ -534,7 +534,7 @@ def test_an_index_reads_its_own_layout_after_the_globals_move(
 ) -> None:
     """A save is read where the index says its build kept progress, whatever the code's
     layout is now; an index without that record reads as layout version 4 did."""
-    source, target, _ = _two_layouts()
+    source, _, _ = _two_layouts()
     data = _source_slot()
     legacy = c.read_slot(data, source)
     kept = json.loads(json.dumps(c.with_reading(source, None)))
@@ -585,7 +585,7 @@ def test_only_territory_changed_in_play_moves() -> None:
     """With the source build's New Game territory on record, a box moves only where play
     changed it; one as the source started keeps the destination's own holder (the rule's
     or a hand edit after the save). Without that record: every matching box, with a note."""
-    source, target, (dst, dst_houses) = _two_layouts()
+    source, target, _ = _two_layouts()
     # The source started d1 with Vagos 25: play made it Grove 30 (moves). d2 began with
     # Vagos and was saved with Ballas; d3 is saved as it began.
     start = [("SZ00001", 2, 25), ("SZ00002", 2, 25), ("SZ00003", 2, 25)]
@@ -609,7 +609,7 @@ def test_only_territory_changed_in_play_moves() -> None:
 def test_territory_counts_leave_out_empty_boxes() -> None:
     """Hundreds of boxes hold no gang; the counts are of boxes a player would notice."""
     source, target, _ = _two_layouts()
-    empty = {f"e{k}": ["SE%05d" % k, k, 0, -500, k + 1, 1, 2000] for k in range(200)}
+    empty = {f"e{k}": [f"SE{k:05d}", k, 0, -500, k + 1, 1, 2000] for k in range(200)}
     source = {**source, "zones": {**source["zones"], **empty}}
     target = {**target, "zones": {**target["zones"], **dict(list(empty.items())[:100])}}
     saved = c.read_slot(_source_slot(), source)

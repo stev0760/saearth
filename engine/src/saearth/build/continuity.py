@@ -61,9 +61,7 @@ def layout_signature(index: dict[str, Any]) -> str:
     return signature({k: index[k] for k in CORE if k in index})
 
 
-def with_reading(
-    index: dict[str, Any], gangs: list[tuple[str, int, int]] | None
-) -> dict[str, Any]:
+def with_reading(index: dict[str, Any], gangs: list[tuple[str, int, int]] | None) -> dict[str, Any]:
     """The index as a build stores it: its layout plus where this build's script keeps
     progress (``read``) and, when it sets territory, the strengths of the three war
     gangs in every indexed box at a New Game (``start_zones``, after any snapshot)."""

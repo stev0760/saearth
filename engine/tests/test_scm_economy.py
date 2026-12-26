@@ -214,9 +214,7 @@ def test_the_board_counts_jobs_finished_not_started() -> None:
     from saearth.scm import storymissions as sm
 
     def adds(code: list[walk.Instruction]) -> int:
-        return sum(
-            1 for i in code if i.opcode == 0x0008 and i.operands[0].value == se.G_WORK_DONE
-        )
+        return sum(1 for i in code if i.opcode == 0x0008 and i.operands[0].value == se.G_WORK_DONE)
 
     ms, econ = _script()
     assert adds(_main(build_minimal_scm(START, missions=ms, economy=econ))) == 0
@@ -235,7 +233,6 @@ def test_the_board_counts_jobs_finished_not_started() -> None:
     assert adds(code) == 1 and adds(walk.walk(story.block)) == 0
     # After the pay, before the failure path.
     ops = [i.opcode for i in code]
-    at = next(
-        k for k, i in enumerate(code) if i.opcode == 0x0008 and i.operands[0].value == se.G_WORK_DONE
-    )
+    done = se.G_WORK_DONE
+    at = next(k for k, i in enumerate(code) if i.opcode == 0x0008 and i.operands[0].value == done)
     assert ops.index(0x0109) < at

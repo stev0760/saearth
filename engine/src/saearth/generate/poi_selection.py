@@ -42,6 +42,10 @@ Override entries (layer ``SERVICE_LAYER``, feature ``<service>/<feature id>``):
                                                 a spot the user added (feature
                                                 ``<service>/user:<hash>``)
 
+A chosen or added spot may also carry ``"variant": ".."``: the door variant the user
+chose for it (a stock shop of the service, ``data/services/stock-doors.txt``), which
+wins over the rule's and over the build's spread of variants.
+
 An entry whose candidate is gone after a rescan is reported as an orphan and ignored,
 so it can be re-pointed by hand; it is never dropped from the log.
 """
@@ -189,6 +193,12 @@ def target_count(
     return max(min(count, candidates), 1)
 
 
+def _variant(props: Mapping[str, Any], default: str | None) -> str | None:
+    """The variant a hand choice set (module docstring), else ``default``."""
+    value = props.get("variant")
+    return value if isinstance(value, str) and value else default
+
+
 def _num(value: object) -> float | None:
     if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
         return float(value)
@@ -319,7 +329,7 @@ def select_spots(
                     y,
                     _num(props.get("heading_deg")),
                     "user",
-                    None,
+                    _variant(props, None),
                     None,
                     None,
                     None,
@@ -353,7 +363,7 @@ def select_spots(
                 py,
                 heading,
                 cand.match,
-                cand.variant,
+                _variant(props, cand.variant),
                 cand.score,
                 cand,
                 None,

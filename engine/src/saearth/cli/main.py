@@ -289,6 +289,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s_choose.add_argument("map_id")
     s_choose.add_argument("candidate_id")
     s_choose.add_argument("--reject", action="store_true", help="never pick this candidate")
+    s_choose.add_argument("--variant", help="which of the service's stock shops (e.g. barber2)")
     s_choose.set_defaults(handler=_services_choose)
     s_move = s_commands.add_parser(
         "move", help="move or turn a spot (a candidate is picked at the same time)"
@@ -306,6 +307,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s_add.add_argument("y", type=float)
     s_add.add_argument("--heading", type=float, help="degrees, 0 north, counter-clockwise")
     s_add.add_argument("--note", default="")
+    s_add.add_argument("--variant", help="which of the service's stock shops (e.g. tatto3)")
     s_add.set_defaults(handler=_services_add)
     s_clear = s_commands.add_parser("clear", help="take back a hand choice")
     s_clear.add_argument("map_id")
@@ -882,6 +884,8 @@ def _services_choose(ctx: EngineContext, args: argparse.Namespace) -> int:
         "candidate_id": args.candidate_id,
         "chosen": not args.reject,
     }
+    if args.variant:
+        arguments["variant"] = args.variant
     _print_json(REGISTRY.call(ctx, "choose_service_spot", arguments))
     return EXIT_OK
 
@@ -908,6 +912,8 @@ def _services_add(ctx: EngineContext, args: argparse.Namespace) -> int:
     }
     if args.heading is not None:
         arguments["heading_deg"] = args.heading
+    if args.variant:
+        arguments["variant"] = args.variant
     _print_json(REGISTRY.call(ctx, "add_service_spot", arguments))
     return EXIT_OK
 

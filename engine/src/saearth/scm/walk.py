@@ -15,8 +15,10 @@ its parameters. Every parameter starts with a type byte that fixes its length:
 
 How many parameters a command takes is not in the bytes; ``saearth.scm.opcodes``
 holds the counts. The walker refuses what it does not know (an unknown command, an
-unknown type byte, the 128-byte debug string of 05B6) instead of guessing, so a
-walk that succeeds has read every byte as the game would.
+unknown type byte) instead of guessing, so a walk that succeeds has read every byte as
+the game would. One command has no type bytes: 05B6 (SAVE_STRING_TO_DEBUG_FILE) is
+followed by 128 untyped bytes the game skips; the walker keeps them as one operand of
+the pseudo type ``DEBUG_BYTES`` (the stock main part has 211 of them).
 
 Jump targets inside a mission block are negative: minus the offset from the block's
 start (the game adds the block's base). Positive targets are absolute offsets in the
@@ -33,6 +35,7 @@ from dataclasses import dataclass
 from saearth.scm.opcodes import LABEL_PARAMS, PARAM_COUNTS, VARARGS
 
 __all__ = [
+    "DEBUG_BYTES",
     "GLOBAL_ARRAY_TAGS",
     "GLOBAL_TAGS",
     "Instruction",
@@ -46,6 +49,9 @@ __all__ = [
 
 NEGATED = 0x8000
 OP_DEBUG_STRING = 0x05B6
+DEBUG_BYTES = 0x100
+"""Pseudo type of the 128 untyped bytes after 05B6 (no type byte in the data)."""
+DEBUG_LENGTH = 128
 
 GLOBAL_TAGS = frozenset({0x02, 0x0A, 0x10})
 """Type bytes whose u16 value is a global byte offset."""
@@ -68,16 +74,20 @@ class WalkError(ValueError):
 @dataclass(frozen=True)
 class Operand:
     pos: int
-    """Offset of the type byte, relative to the start of the walked data."""
+    """Offset of the type byte, relative to the start of the walked data (for
+    ``DEBUG_BYTES``: of the first of the 128 bytes)."""
     tag: int
-    value: int | float | str | tuple[int, int, int, int] | None
+    value: int | float | str | bytes | tuple[int, int, int, int] | None
     """int for 01 02 03 04 05 0A 0B 10 11, float for 06, str for 09 0E 0F, (base,
-    index variable, size, flags) for arrays, None for 00."""
+    index variable, size, flags) for arrays, None for 00, the raw bytes for
+    ``DEBUG_BYTES``."""
 
     @property
     def size(self) -> int:
         if self.tag == 0x00:
             return 1
+        if self.tag == DEBUG_BYTES:
+            return DEBUG_LENGTH
         if self.tag == 0x0E:
             assert isinstance(self.value, str)
             return 2 + len(self.value.encode("latin-1"))
@@ -155,11 +165,14 @@ def walk(data: bytes, start: int = 0, end: int | None = None) -> list[Instructio
             raise WalkError(f"half a command at {pos}")
         raw = struct.unpack_from("<H", data, pos)[0]
         opcode = raw & ~NEGATED & 0xFFFF
-        if opcode == OP_DEBUG_STRING:
-            raise WalkError(f"debug string command at {pos}")
         q = pos + 2
         ops: list[Operand] = []
-        if opcode in VARARGS:
+        if opcode == OP_DEBUG_STRING:
+            if q + DEBUG_LENGTH > stop:
+                raise WalkError(f"debug string runs past the end at {pos}")
+            ops.append(Operand(q, DEBUG_BYTES, bytes(data[q : q + DEBUG_LENGTH])))
+            q += DEBUG_LENGTH
+        elif opcode in VARARGS:
             fixed = VARARGS[opcode]
             for _ in range(fixed):
                 o = _operand(data, q, stop)

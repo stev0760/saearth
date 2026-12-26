@@ -37,13 +37,21 @@ The stock streamed scripts (script.img; numbers are positions in the streamed-sc
 table). Read from the user's own ``main.scm`` and ``script.img`` by walking every
 instruction of the 78 scripts of the 79-entry table that hold code (the last, AAA, is
 8 bytes and no code) and collecting every global operand (plain, text and array
-globals and global array indexes), 2026-12-26; the opcode lengths came from the
-local research disassembler, because ``saearth.scm.walk`` does not know every stock
-command. CARMOD1's 40328..41948 and gate 9328, and the gym brains' 16, 24, 28, 36,
-agree with the earlier read in
+globals and global array indexes). The ranges are checked, not trusted:
+``tests/test_stock_walk.py`` recomputes every script's ranges from the user's files
+through ``saearth.scm.reader`` and fails when they differ from this table (it skips
+without ``SAEARTH_SA_INSTALL``). CARMOD1's 40328..41948 and gate 9328, and the gym
+brains' 16, 24, 28, 36, agree with the earlier read in
 ``docs/research/gap-audits-2026-12-15/stock-features-verification.md`` sections 1.4
 and 2. Read only; not tested in game. Offsets are interop facts, like opcode numbers;
 no script bytes are kept. ``docs/research/script-globals.md`` has the whole map.
+
+Some stock streamed scripts jump into the stock main part (GOSUB or START_NEW_SCRIPT
+with a positive target): BCESAR2, BCESAR3, SLOT_MACHINE, BASKETB, BLACKJ, WHEELO,
+LOWR_CONT and DANCE (``reader.StreamedScript.main_jumps``). Under our main.scm those
+offsets hold our code, so none of them may be started until that is handled; the
+scripts we start now (``runs``), the brains we register (``saearth.scm.brains``) and
+CARMOD1 make no such jump.
 
 - Below 9328 the stock scripts use scattered values (the player, scratch, the mission
   flag, the shop values at 2824 and 4996..5040, the gym brains' 7252..7364). Above it

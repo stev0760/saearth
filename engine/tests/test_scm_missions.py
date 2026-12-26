@@ -74,8 +74,8 @@ def test_walk_refuses_what_it_cannot_read_exactly() -> None:
         walk.walk(struct.pack("<H", 0x0001) + b"\x30")
     with pytest.raises(walk.WalkError, match="past the end"):
         walk.walk(struct.pack("<H", 0x0001) + b"\x01\x00")
-    with pytest.raises(walk.WalkError, match="debug string"):
-        walk.walk(struct.pack("<H", 0x05B6) + bytes(128))
+    with pytest.raises(walk.WalkError, match="debug string runs past"):
+        walk.walk(struct.pack("<H", 0x05B6) + bytes(100))
     with pytest.raises(walk.WalkError, match="list end"):
         walk.walk(struct.pack("<H", 0x0001) + b"\x00")
 

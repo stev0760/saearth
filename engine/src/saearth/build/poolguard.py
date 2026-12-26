@@ -229,7 +229,7 @@ def apply_thinning(maps: Path, drop: Iterable[tuple[str, int]]) -> None:
         path = Path(maps) / name
         raw = path.read_text(encoding="latin-1").splitlines()
         kept = [line for k, line in enumerate(raw) if k not in lines]
-        path.write_text("\n".join(kept) + "\n", encoding="latin-1")
+        path.write_bytes(("\n".join(kept) + "\n").encode("latin-1"))
 
 
 def junction_counter(

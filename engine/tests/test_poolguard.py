@@ -53,6 +53,8 @@ def test_an_over_full_map_is_thinned_in_order_down_to_the_budget(tmp_path: Path)
     assert {"sae_t000", "lamppost3", "shopfront", "wastebin"} <= kept
     poolguard.apply_thinning(maps, drop2)
     assert len(poolguard.read_placements(maps)) == len(places) - 50
+    # Thinned files keep LF on every platform (same bytes on Windows and Linux).
+    assert all(b"\r" not in (maps / name).read_bytes() for name in {f for f, _ in drop2})
 
 
 def test_dummies_are_thinned_from_dynamic_placements_only(tmp_path: Path) -> None:

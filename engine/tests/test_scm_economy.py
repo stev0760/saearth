@@ -107,7 +107,8 @@ def test_checks() -> None:
         list(layout.BASE_RESERVATIONS) + ms.reservations() + econ.reservations(),
         layout.GLOBAL_SPACE,
     )
-    assert se.G_BLOCK_END <= houses.G_BLOCK
+    # and lies on no global of a stock script we start or plan to (CARMOD1 included)
+    assert not layout.stock_conflicts(econ.reservations())
 
 
 def test_glue_builds_income_from_the_house_script() -> None:

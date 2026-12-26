@@ -999,7 +999,9 @@ def build_minimal_scm(
         reserved = list(_layout.BASE_RESERVATIONS) + missions.reservations()
         for off in sorted({o for o, _ in (shops.global_ints if shops else ())}):
             if _layout.owner_of(off, reserved) is None:
-                reserved.append(_layout.Reservation(off, off + 4, "shops: stock setting"))
+                reserved.append(
+                    _layout.Reservation(off, off + 4, "shops: stock setting", shared=True)
+                )
         if economy is not None:
             reserved += economy.reservations()
         if brains is not None:

@@ -419,9 +419,12 @@ def plan_shops(
     skip=(),
     fronts=None,
     meshes=None,
+    zone_plan=None,
 ):
     """(doors, garages, table, notes) for the picks of the wanted services. ``fronts``
-    and ``meshes``: the build's decided fronts and drawn buildings (``door_finder``)."""
+    and ``meshes``: the build's decided fronts and drawn buildings (``door_finder``);
+    ``zone_plan``: its districts, for a door table that spreads shop variants by
+    district (``shop_doors.spread_variants``)."""
     from saearth.generate.shop_doors import load_door_table, plan_garages, plan_shop_doors
 
     table = load_door_table()
@@ -439,6 +442,7 @@ def plan_shops(
         services=None if "all" in wanted else wanted,
         reserved=reserved,
         finder=finder,
+        district_of=district_lookup(zone_plan),
     )
     notes += list(door_notes)
     garages = ()
@@ -447,6 +451,22 @@ def plan_shops(
         garages, g_notes = plan_garages(rest, built or (), road_graph, ground, table, finder=finder)
         notes += list(g_notes)
     return doors, garages, table, notes, inside
+
+
+def district_lookup(zone_plan):
+    """(x, y) -> the district ID of the smallest zone box holding the map point (the
+    game's own rule), or None; None without a zone plan."""
+    if zone_plan is None:
+        return None
+    boxes = sorted(((z.x2 - z.x1) * (z.y2 - z.y1), z.id, z) for z in zone_plan.zones)
+
+    def find(x, y):
+        for _, _, z in boxes:
+            if z.x1 <= x <= z.x2 and z.y1 <= y <= z.y2:
+                return z.district
+        return None
+
+    return find
 
 
 def write_shop_ipl(doors, garages, path):

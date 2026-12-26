@@ -8,6 +8,16 @@
 #   matches the pick's service and variant wins; a line without a variant matches any.
 #   The marker leads into the stock interior with that name (it must exist in the
 #   interior placement files the map keeps). sprite: the radar icon (game number).
+#   A service's variant lines come before its plain line (a variant line after it
+#   could never match); the first variant line of a service is its base variant.
+#
+# spread <distance|district|rotation|off> <service>,<service>,...
+#   How the listed services' door variants are spread over one map: picks without a
+#   variant of their own get one (saearth.generate.shop_doors.spread_variants, which
+#   describes the methods). Variants come from the stock game's own shops: each has its
+#   own interior and, read from the stock shop scripts (not tested in game), its own
+#   item list and worker (barbers), its own item list (tattoo parlors), its own clerk
+#   spot (Ammu-Nation). One line for the whole table; off: every pick the plain door.
 #
 # shop <MARKER>[,<MARKER>...] stream=<SCRIPT>,... start=<SCRIPT>[(<int>)],...
 #      [anims=<BLOCK>,...] [models=<NAME>,...] [set=<global>:<int>,...] [area=<n>]
@@ -34,6 +44,12 @@
 # global <offset> <int> [note="..."]
 #   A stock global variable set once at start-up (off unless asked for: --shop-globals).
 
+# AMMUN4 last: the stock map gives it no street door at all.
+door ammu_nation/ammun1 AMMUN1  sprite=6
+door ammu_nation/ammun2 AMMUN2  sprite=6
+door ammu_nation/ammun3 AMMUN3  sprite=6
+door ammu_nation/ammun5 AMMUN5  sprite=6
+door ammu_nation/ammun4 AMMUN4  sprite=6
 door ammu_nation        AMMUN1  sprite=6
 door burger_shot        FDBURG  sprite=10
 door cluckin_bell       FDCHICK sprite=14
@@ -45,14 +61,33 @@ door clothes_shop/victim       CSDESGN sprite=45
 door clothes_shop/zip          CLOTHGP sprite=45
 door clothes_shop/didier_sachs CSEXL   sprite=45
 door clothes_shop              CSCHP   sprite=45
+# Barbers, tattoo parlors, gyms and Ammu-Nations differ by their stock door marker
+# (docs/research/gap-audits-2026-12-15/stock-features-verification.md, sections 2, 3
+# and 5): the variant names are the shop sections of the stock shopping.dat (gyms
+# have none: gym1 to gym3). The base variant is the marker every pick used before.
+door barber/barbers     BARBERS sprite=7
+door barber/barber2     BARBER2 sprite=7
+door barber/barber3     BARBER3 sprite=7
 door barber             BARBERS sprite=7
+door tattoo/tattoo      TATTOO  sprite=39
+door tattoo/tatto2      TATTO2  sprite=39
+door tattoo/tatto3      TATTO3  sprite=39
 door tattoo             TATTOO  sprite=39
+door gym/gym1           GYM1    sprite=54
+door gym/gym2           GYM2    sprite=54
+door gym/gym3           GYM3    sprite=54
 door gym                GYM1    sprite=54
 door twenty_four_seven  X7_11S
 # The stock betting shop (Inside Track): one interior, GENOTB, with two betting machines
 # placed by the user's own interior files (docs/spikes/72). No stock radar icon exists
 # for it; 25 is the stock casino icon.
 door betting_shop       GENOTB  sprite=25
+
+# The spread of the variants above. Which method is the owner's to decide (open
+# question 1 of docs/PLAN.md, "by district, by distance, or a rotation?"); distance
+# is a default taken while he was away, after his word of 2026-12-15 that the shops
+# are "spread out so that another city gives the player something different".
+spread distance barber,tattoo,ammu_nation,gym
 
 garage pay_n_spray 5 sprite=63 stock=CEspray models=sw_SHED02,ce_spray,CE_spraydoor1 door=CE_spraydoor1
 

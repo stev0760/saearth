@@ -167,7 +167,9 @@ class BrainTable:
         for start, end in _merge(spans):
             if end <= 40:
                 continue
-            out.append(Reservation(start, end, "stock object brains (vending, carts, gym)"))
+            out.append(
+                Reservation(start, end, "stock object brains (vending, carts, gym)", shared=True)
+            )
         return out
 
     def startup_ops(self) -> Iterator[tuple[int, tuple[int | float, ...]]]:

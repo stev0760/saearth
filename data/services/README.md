@@ -79,10 +79,23 @@ user's own install (their `main.scm` header, `peds.ide` and the kept map files).
          [area=<n>] [load=0]
     garage <service> <type> [sprite=<n>] [stock=<GARAGE> models=<MODEL>,... door=<MODEL>]
     global <offset> <int> [note="..."]
+    spread <distance|district|rotation|off> <service>,<service>,...
 
 - `door`: the stock door marker name a pick of the service gets (7 characters at
   most). The first line matching the service and the pick's variant wins; a line
-  without a variant matches any. `sprite` is the radar icon (the game's number).
+  without a variant matches any, so a service's variant lines come before its plain
+  line (the table is refused otherwise). The first variant line of a service is its
+  base variant. Variant names are lower case. `sprite` is the radar icon (the game's
+  number).
+- `spread`: one line for the whole table. The picks of the listed services that carry
+  no variant of their own (from a rule or chosen by hand: `choose_service_spot` or
+  `add_service_spot` with `variant`) get one of the service's variants whose interior
+  the map keeps, among the picks that get an entrance (`shop_doors.spread_variants`):
+  `distance` far apart (the pick nearest the map's centre gets the base, then the
+  farthest from those already given one, the rest share the nearest one's), `district`
+  one per district of the zone plan, `rotation` in turn by pick ID, `off` the plain
+  line for all. A map with one pick of a service gets the base variant. Without the
+  line: off.
 - `shop`: what to load and start on arrival through one of the markers. Models are ped
   names or names in the stock script's model table.
   `area` limits it to arrivals in that interior number (the wardrobe's closet door

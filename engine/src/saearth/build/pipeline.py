@@ -759,7 +759,7 @@ def _terrain(
             f"{len(water.dropped_regions)} small pieces; narrow streams: "
             f"{len(water.creeks)} creek reaches drawn as ground, {len(water.channels)} "
             f"channel reaches ({len(water.channels_as_creeks)} of them left out for the "
-            f"stock limits and drawn as creek beds); {mapextras.slipway_note(carve)}"
+            f"stock limits and drawn as creek beds); {mapextras.slipway_note(water)}"
         )
     # Piers over the water (docs/spikes/81): their decks, and the buildings on them.
     pier_plan = None
@@ -1236,6 +1236,7 @@ def _streets(  # type: ignore[no-untyped-def]
                         road_graph,
                         real_ground,
                         services=(spray_rule.service,),
+                        fronts=door_fronts,
                     )
                     # Too steep to level under the set and its door: a bay instead.
                     spray_placed, spray_steep = services.steep_sprays(
@@ -1258,6 +1259,7 @@ def _streets(  # type: ignore[no-untyped-def]
                             {sp.id: (sp.x, sp.y) for sp in shop_pts}
                             if typing is not None
                             else None,
+                            door_fronts=door_fronts,
                         )
                     )
                     built.extend(housesglue.built_buildings(garage_pre))
@@ -1363,7 +1365,12 @@ def _streets(  # type: ignore[no-untyped-def]
                 )
 
             house_pre = housesglue.preselect_garages(
-                map_entry, roofed, road_graph, recipe.settings, ground=pre_ground
+                map_entry,
+                roofed,
+                road_graph,
+                recipe.settings,
+                ground=pre_ground,
+                fronts=door_fronts,
             )
             # One garage door per safe house: a guessed garage beside a house that has
             # its own is drawn as a shed.
@@ -2642,7 +2649,9 @@ def _placements(  # type: ignore[no-untyped-def]
     from saearth.build.glue import customglue as _customglue
 
     _customglue.write_sites(out / _customglue.SITES_FILE, roofed, road_graph)
-    _customglue.write_report(out / _customglue.REPORT_FILE, custom_plan)
+    _customglue.write_report(out / _customglue.REPORT_FILE, custom_plan, datum)
+    if custom_plan is not None and custom_plan.placed:
+        log.note(_customglue.floor_note(custom_plan, datum))
     radar_note = "no radar (stock tiles)"
     if opts.radar:
         radar_note = write_radar(
@@ -3045,6 +3054,9 @@ def _finish(  # type: ignore[no-untyped-def]
     entrance_findings: list[str] = []  # picks without an entrance (findings)
     bay_garages: tuple = ()
     shop_services = {v for v in opts.shops.split(",") if v}
+    # The fronts doors were found on, for the service scan (its candidates' doors as
+    # this build finds them).
+    services.write_door_fronts(out / services.DOOR_FRONTS_FILE, door_fronts, built)
     if shop_services or opts.garages:
         # Doors high over the ground with a long stair (docs/spikes/26): the marker
         # stands at the door's step, where the stair brings the player, whatever the
@@ -3156,6 +3168,7 @@ def _finish(  # type: ignore[no-untyped-def]
             reserved_garages=len(shop_garages),
             drawn=housesglue.drawn_doors(building_meshes, datum),
             garage_supports=garage_pre,
+            fronts=door_fronts,
         )
         if house_plan is not None and house_plan.houses:
             housesglue.write_files(house_plan, out, maps)
@@ -4139,6 +4152,7 @@ REPORT_FILES = (
     Path("kit.json"),
     Path("modelsites.json"),
     Path("custommodels.json"),
+    Path("doorfronts.json"),
 )
 """Files of a built map folder that the library map keeps in its ``build/`` folder: the
 world map's place and respawn layers and the findings tools read them there

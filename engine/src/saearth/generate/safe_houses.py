@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from saearth.generate.building_class import Front
 from saearth.generate.house_garages import GarageSupport, find_garage
 from saearth.generate.poi_doors import building_at, buildings_index
 from saearth.generate.poi_rules import default_services_dir
@@ -751,6 +752,7 @@ def plan_safe_houses(
     drawn_doors: Sequence[DrawnDoor] = (),
     garage_choice: Mapping[str, bool | str] | None = None,
     garage_supports: Mapping[str, GarageSupport] | None = None,
+    fronts: Mapping[str, Front] | None = None,
 ) -> HousePlan:
     """One house per safe-house pick (``picks`` may hold other services; they are
     skipped). ``linkable`` are the interior-side marker names the map keeps,
@@ -759,8 +761,10 @@ def plan_safe_houses(
     user's garage on/off per house, keyed by pick id or house id (stable across
     rebuilds); a house switched off gets no garage. ``garage_supports``: the garage
     facts chosen before the buildings were built (house building id -> fact), whose
-    footprints the build turned into drive-in garages."""
-    finder = DoorFinder(buildings, roads)
+    footprints the build turned into drive-in garages. ``fronts``: the build's decided
+    fronts (``restarts.DoorFinder``), so a house's door is on the wall its drawn front
+    is on, as a shop's is."""
+    finder = DoorFinder(buildings, roads, fronts)
     grid = buildings_index(buildings)
     by_id = {b.id: b for b in buildings}
     keep = {n.upper() for n in linkable}

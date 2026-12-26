@@ -27,6 +27,12 @@ The rules, all from the regional preset's ``sign`` lines (``parse_sign_rules``):
   a wall holds no more boards than fit at the plain width (the least prominent places
   are left out, ``front full``), and the big board goes to the place that bears the
   building's own name (docs/spikes/47).
+- **One business, one board.** A place whose name is already on a board of the same
+  building is left out: the same name ignoring case, or, when the two places come from
+  different data sources (OpenStreetMap and Overture), the same business spelled
+  another way (``same_business``: punctuation and spaces aside, one name inside the
+  other, or nearly equal; names with different numbers stay apart). OpenStreetMap's
+  spelling wins. A board added or a text typed by hand is never left out for this.
 - **Mounting.** On the street wall (``building_class.road_fronts``' direction, the
   wall facing it best), centred over the drawn door when the building has one, the
   board's top ``TOP_GAP_M`` under the top of the ground-floor band (the eave for a
@@ -743,6 +749,12 @@ def plan_signs(
 
     cands: list[tuple[tuple[int, int, int, str], NamedPlace, SignSite, str, str]] = []
     seen_names: set[tuple[str, str]] = set()
+    # Per building: (source, name) of the places kept so far, for one business spelled
+    # two ways in two sources.
+    kept_names: dict[str, list[tuple[str, str]]] = {}
+    added_ids: frozenset[str] = (
+        frozenset(edits.added) if edits is not None and edits.added else frozenset()
+    )
     # OpenStreetMap first: where both sources name a place in one building, its
     # spelling wins.
     for p in sorted(places, key=lambda q: (not q.id.startswith("osm:"), q.id)):
@@ -770,7 +782,19 @@ def plan_signs(
         if key in seen_names:
             drop("same name twice in a building")
             continue
+        source = _source(p.id)
+        if (
+            not typed
+            and p.id not in added_ids
+            and any(
+                src != source and _digits(n) == _digits(name) and same_business(n, name)
+                for src, n in kept_names.get(bid, ())
+            )
+        ):
+            drop("same business in two data sources")
+            continue
         seen_names.add(key)
+        kept_names.setdefault(bid, []).append((source, name))
         if bid in skip_buildings or p.id in skip_places:
             drop("service pick (business front)")
             continue
@@ -1092,6 +1116,30 @@ def plan_signs(
 
 SLOT_FILL = 0.85
 """A board spans at most this share of its slot of the wall."""
+
+
+def same_business(a: str, b: str) -> bool:
+    """Whether two names are one business under two spellings: equal letters and
+    digits, one inside the other, or nearly equal (two sources often differ by a
+    letter)."""
+    import difflib
+
+    x = "".join(ch for ch in str(a).casefold() if ch.isalnum())
+    y = "".join(ch for ch in str(b).casefold() if ch.isalnum())
+    if not x or not y:
+        return False
+    if x == y or (min(len(x), len(y)) >= 4 and (x in y or y in x)):
+        return True
+    return difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() >= 0.85
+
+
+def _digits(name: str) -> str:
+    return "".join(ch for ch in name if ch.isdigit())
+
+
+def _source(place_id: str) -> str:
+    """The data source of a place ID (``osm``, ``gers``, ...): its prefix."""
+    return place_id.split(":", 1)[0]
 
 
 def _same_name(place: str, building: str | None) -> bool:

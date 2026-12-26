@@ -553,3 +553,72 @@ def test_list_building_models(ctx: EngineContext, library: Library, tmp_path: Pa
         ("gers:0123aaa1", "drawn"),
         ("gers:0123ccc3", "not built yet"),
     ]
+
+
+def test_the_build_and_the_check_give_a_floor_in_the_same_heights(
+    ctx: EngineContext, library: Library, tmp_path: Path
+) -> None:
+    """The build finds a model's floor on its ground in the map's heights; the check
+    finds it on the built ground in the game's (the map's less the datum). The build's
+    report and log give it as the check does, in the heights of the exported ground."""
+    from test_custom_models import _plain_building, _slope_world, _sloped
+
+    heights, origin = _sloped(0.4)  # the map's heights: 48 - 0.4 x
+    datum = -2.0  # the built ground (the plane map): 50 - 0.4 x
+    out, floors, note = customglue.ground(
+        heights, cm.CustomPlan((_slope_world(),), ()), [_plain_building()], None, 1.0, origin
+    )
+    report = tmp_path / customglue.REPORT_FILE
+    customglue.write_report(report, out, datum)
+    (row,) = json.loads(report.read_text(encoding="utf-8"))
+    assert row["floor"] == pytest.approx(floors["gers:abc"] - datum, abs=0.01)
+    assert customglue.FLOOR_MAP not in row
+    line = customglue.floor_note(out, datum)
+    assert f"gers:abc {row['floor']:.2f} m" in line and "export_ground_model" in line
+
+    map_id, entry = _plane_map(library, "Plane same", 0.4)
+    _write_sites(entry, [_building("gers:abc")])
+    checked = _check(ctx, map_id, "gers:abc", _box_file(tmp_path))
+    assert checked["floor"] == pytest.approx(row["floor"], abs=0.02)
+    assert "export_ground_model" in checked["heights"]
+    del note
+
+
+def test_export_ground_model_round_a_building(
+    ctx: EngineContext, library: Library, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Naming a building exports its outline's box grown by the margin, wherever the
+    building is (a model outside a hand-drawn box was made blind, docs/spikes/101)."""
+    from saearth.cli.main import EXIT_OK, main
+
+    map_id = _built_map(library)
+    entry = library.open_map(map_id)
+    _write_sites(entry, [_building("gers:abc")])  # outline x 96..104, y 197..203
+    target = tmp_path / "round.glb"
+
+    def call(**kw: Any) -> dict[str, Any]:
+        out: dict[str, Any] = REGISTRY.call(
+            ctx, "export_ground_model", {"map_id": map_id, "file": str(target), **kw}
+        )
+        return out
+
+    out = call(building_id="gers:abc", margin_m=10.0)
+    assert out["box"] == [86.0, 187.0, 114.0, 213.0]
+    assert out["triangles"] == 2 and out["surfaces"] == {_surface_name(GRASS): 2}
+    # The default margin reaches the paved triangle 50 m east of the tile.
+    assert call(building_id="gers:abc")["triangles"] == 3
+    with pytest.raises(EngineError, match="not both"):
+        call(building_id="gers:abc", west=0.0, south=0.0, east=10.0, north=10.0)
+    with pytest.raises(EngineError, match="building_id"):
+        call(west=0.0, south=0.0, east=10.0)
+    with pytest.raises(EngineError, match="no building"):
+        call(building_id="gers:nope")
+    with pytest.raises(EngineError, match="at most"):
+        call(building_id="gers:abc", margin_m=600.0)
+    # The command line: the file and --building, or the box and the file as before.
+    root = str(library.root)
+    args = ["--library", root, "edit", "ground-model", map_id]
+    assert main([*args, str(target), "--building", "gers:abc", "--margin", "10"]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["box"] == [86.0, 187.0, 114.0, 213.0]
+    assert main([*args, "90", "190", "120", "210", str(target)]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["triangles"] == 2

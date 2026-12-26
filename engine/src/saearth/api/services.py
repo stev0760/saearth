@@ -239,8 +239,11 @@ def scan_service_spots(
     """Scan a map for candidate spots for every stock service and store them as the
     map's candidate layer (replacing the previous scan; hand choices in the override
     log are kept and re-applied). Reads cached map data; with allow_network true it
-    fetches what is missing (OpenStreetMap through Overpass, Overture). Returns the
-    counts per service."""
+    fetches what is missing (OpenStreetMap through Overpass, Overture). When the map has
+    been built, each candidate's door is found on the fronts the last build found its
+    doors on, so the scan agrees with the build; before the first build the doors are an
+    estimate from the street fronts (each candidate's door_from says which, and
+    doors_from in the result). Returns the counts per service."""
     entry = ctx.library.open_map(map_id)
     rules = _rules()
     frame = LocalFrame(*entry.recipe.center)
@@ -268,6 +271,16 @@ def scan_service_spots(
     ctx.progress(0.6, "finding candidates")
     seed = map_seed(entry)
     keep = frozenset(_overrides(entry))
+    # The doors as the last build found them, when there is one (docs/spikes/102).
+    from saearth.build.glue.services import DOOR_FRONTS_FILE, read_door_fronts
+
+    stored = read_door_fronts(entry.build_dir / DOOR_FRONTS_FILE)
+    fronts, entrances = (stored[0], stored[1]) if stored is not None else (None, None)
+    doors_from = (
+        f"the fronts of the last build (generator {stored[2]})"
+        if stored is not None
+        else "street fronts, an estimate: the map has no build with door fronts yet"
+    )
     scan = find_candidates(
         inputs.places,
         inputs.buildings,
@@ -277,8 +290,12 @@ def scan_service_spots(
         seed=seed,
         keep=keep,
         airfields=inputs.airfields,
+        fronts=fronts,
+        entrances=entrances,
     )
-    doc = scan_document(scan, {**inputs.provenance, "mapping": rules.name})
+    doc = scan_document(
+        scan, {**inputs.provenance, "mapping": rules.name, "doors_from": doors_from}
+    )
     doc["scale"] = {
         "reference_density": rules.scale.reference_density,
         "min_density": rules.scale.min_density,
@@ -294,6 +311,7 @@ def scan_service_spots(
         "places": scan.place_count,
         "buildings": scan.building_count,
         "seed": seed,
+        "doors_from": doors_from,
         "services": {
             s.service.id: {
                 **dict(scan.stats[s.service.id]),

@@ -203,6 +203,29 @@ def test_plan_signs_places_boards_on_the_street_wall(fonts: FontSet) -> None:
     assert plan.cost()["atlases"] == 1
 
 
+def test_one_business_spelled_two_ways_in_two_sources_gets_one_board(fonts: FontSet) -> None:
+    """OpenStreetMap and Overture name one shop with another spelling: one board, in
+    OpenStreetMap's spelling. Two different businesses in one building, and two places
+    of one source, keep their own boards."""
+    rules = parse_sign_rules(RULES)
+    sites = [_site("b1", 0.0, w=40.0)]
+    shop = (("shop", "x"),)
+    places = [
+        NamedPlace("osm:node/1", "Joe's Made-up Pizza", 5.0, 15.0, shop),
+        NamedPlace("gers:a", "Joes Made Up Pizza", 6.0, 15.0, shop, 0.9),
+        NamedPlace("gers:b", "Invented Hardware", 20.0, 15.0, shop, 0.9),
+        NamedPlace("osm:node/2", "Shop Unit 1", 30.0, 15.0, shop),
+        NamedPlace("gers:c", "Shop Unit 2", 31.0, 15.0, shop, 0.9),
+        NamedPlace("gers:d", "Invented Hardware Annex", 32.0, 15.0, shop, 0.9),
+    ]
+    plan = plan_signs(places, sites, {p.id: "b1" for p in places}, rules, fonts)
+    shown = sorted(s.place for s in plan.signs)
+    assert "gers:a" not in shown and "osm:node/1" in shown
+    assert plan.left_out.get("same business in two data sources") == 1
+    # Different numbers are different shops; one source's own two places both stay.
+    assert {"osm:node/2", "gers:c", "gers:b", "gers:d"} <= set(shown)
+
+
 def test_tile_cap_and_map_cap(fonts: FontSet) -> None:
     rules = parse_sign_rules(RULES.replace("max=10", "max=3"))
     sites = [_site(f"b{k}", k * 30.0) for k in range(5)]

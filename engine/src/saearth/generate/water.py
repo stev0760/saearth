@@ -23,6 +23,8 @@ which enforces it):
    surface (``SLIPWAY_GRADE``), so the ramp runs into the water.
 5. ``cover_water(carve)``: axis-aligned rectangles at each level that cover the visible
    water, may spill under higher banks, and never cover dry ground below their level.
+   A slipway whose water is left out here (the stock limits) is a road again: its
+   profile and the ground it sank are put back.
 6. ``build_road_meshes(graph, carve.grade)`` so road skirts reach the carved ground.
 
 Output is plain data (``WaterRect``); ``WaterRect.corners(datum)`` gives the four corners
@@ -1087,6 +1089,16 @@ class SlipwayRamp:
     """Grade of the ramp above the waterline."""
     wet_m: float
     """Length of the ramp under the surface."""
+    before: EdgeProfile | None = field(default=None, compare=False, repr=False)
+    """The road's profile before it was graded into the water (``carve_water``)."""
+    water_node: str = field(default="", compare=False)
+    """The road node at the water end."""
+    node_z: float | None = field(default=None, compare=False)
+    """That node's height before (None: the grade had none)."""
+    nodes: tuple[int, ...] = field(default=(), compare=False, repr=False)
+    """Grid nodes (flat indices) the ramp sank."""
+    sunk_from: tuple[float, ...] = field(default=(), compare=False, repr=False)
+    """Their heights before it sank them (carved and lipped), in ``nodes`` order."""
 
     @property
     def under_m(self) -> float:
@@ -1729,6 +1741,7 @@ def carve_water(
     if ramps:
         by_id = {e.id: e for e in graph.edges}
         node_heights = dict(node_heights)
+        done: list[SlipwayRamp] = []
         for ramp in ramps:
             e = by_id[ramp.edge_id]
             new = ramp_profiles[ramp.edge_id]
@@ -1736,6 +1749,8 @@ def carve_water(
             tris = _ramp_triangles(new, old.z, e.width_m / 2.0 + SHOULDER_M, ramp.at_end)
             sunk = sink(carved, spec, tris, 0.0, spread="above")
             moved = sunk < carved - 1e-9
+            sunk_idx = np.flatnonzero(moved)
+            sunk_from = tuple(float(v) for v in carved.ravel()[sunk_idx])
             carved = sunk
             take = moved & ~inside & (carved < ramp.level_m)
             inside[take] = True
@@ -1745,8 +1760,20 @@ def carve_water(
             depth[wet] = np.maximum(level[wet] - carved[wet], 0.0)
             road_nodes = road_nodes | moved
             water_node = e.end if ramp.at_end else e.start
+            node_z = node_heights.get(water_node)
             if water_node in node_heights:
                 node_heights[water_node] = ramp.end_z
+            done.append(
+                replace(
+                    ramp,
+                    before=old,
+                    water_node=water_node,
+                    node_z=node_z,
+                    nodes=tuple(int(i) for i in sunk_idx),
+                    sunk_from=sunk_from,
+                )
+            )
+        ramps = done
         profiles = {k: ramp_profiles.get(k, v) for k, v in road_grade.profiles.items()}
         node_heights = dict(sorted(node_heights.items()))
     bed_mask = depth > 0
@@ -1869,6 +1896,11 @@ class WaterCover:
     bed_cells: NDArray[np.bool_] | None = None
     """Terrain cells kept free of trees and kit: the creek beds' and the cells whose
     ground a channel's banks change (docs/spikes/110)."""
+    slipways: tuple[SlipwayRamp, ...] = ()
+    """The slipways graded into water that is kept (``WaterCarve.slipways`` less those
+    whose water was left out)."""
+    slipway_notes: tuple[str, ...] = ()
+    """``WaterCarve.slipway_notes`` and a note for each slipway made a road again."""
 
 
 def _cell_min_terrain(
@@ -2502,8 +2534,9 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
     to ``FILL_PASSES`` times; the last pass keeps every rectangle). Raising never floods
     anything. Then the groups to draw are chosen within the stock limits, water people
     will see first (``_choose_groups``); the others are dropped whole and their ground
-    restored to the road-graded heights (listed in ``dropped_regions``). Hand
-    ``cover.grade`` to ``build_road_meshes``.
+    restored to the road-graded heights (listed in ``dropped_regions``). A slipway
+    graded into a region left out, or into one with no quad left, is a road again
+    (``_unramp``). Hand ``cover.grade`` to ``build_road_meshes``.
     """
     levels = carve.levels
     lat = levels.build.lattice
@@ -2593,6 +2626,9 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
         for k, r in enumerate(levels.regions)
         if f"{r.body_id}#{r.reach}" in {d for d, _ in dropped}
     ]
+    # A slipway into water that is not drawn runs into no water: it is a road again.
+    dry_ks = set(dropped_ks) | {k for _, ks, rects, _, _ in done if not rects for k in ks}
+    profiles, node_heights, slipways, unramp_notes = _unramp(carve, h, dry_ks)
     final_bed = (
         carve.bed
         & (np.asarray(carve.levels_at_nodes) > h)
@@ -2630,6 +2666,8 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
     grade = replace(
         carve.grade,
         heights=h.astype(np.float32),
+        profiles=profiles,
+        node_heights=node_heights,
         max_raise_m=max(carve.grade.max_raise_m, float(diff.max()) if diff.size else 0.0),
     )
     kept_cut = (
@@ -2679,6 +2717,57 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
         channels_as_creeks=tuple(as_creeks),
         channel_cut=kept_cut,
         bed_cells=bed_cells,
+        slipways=slipways,
+        slipway_notes=(*carve.slipway_notes, *unramp_notes),
+    )
+
+
+def _unramp(
+    carve: WaterCarve, h: F64, dry: Collection[int]
+) -> tuple[
+    Mapping[str, EdgeProfile], Mapping[str, float], tuple[SlipwayRamp, ...], tuple[str, ...]
+]:
+    """Make the slipways into the regions ``dry`` (left out, or with no quad left)
+    roads again: each one's profile and water-end node height as they were before
+    ``carve_water`` graded it down, and the grid nodes it sank (``h``, changed in place)
+    no lower than before it sank them, except a node another, kept, slipway sank or a
+    node of water that is kept. Slipways in edge ID order (rule 8). Returns the
+    profiles, the node heights, the kept slipways and a note per slipway undone."""
+    profiles = dict(carve.grade.profiles)
+    node_heights = dict(carve.grade.node_heights)
+    kept: list[SlipwayRamp] = []
+    gone: list[SlipwayRamp] = []
+    for r in sorted(carve.slipways, key=lambda q: q.edge_id):
+        (gone if r.region in dry and r.before is not None else kept).append(r)
+    if not gone:
+        return profiles, node_heights, tuple(carve.slipways), ()
+    held = {i for r in kept for i in r.nodes}
+    flat = h.ravel()
+    region = carve.node_region.ravel()
+    notes = []
+    for r in gone:
+        assert r.before is not None
+        profiles[r.edge_id] = r.before
+        if r.node_z is None:
+            node_heights.pop(r.water_node, None)
+        elif r.water_node:
+            node_heights[r.water_node] = r.node_z
+        idx = np.asarray(r.nodes, dtype=np.int64)
+        was = np.asarray(r.sunk_from, dtype=np.float64)
+        if idx.size == was.size and idx.size:
+            ok = np.asarray([i not in held for i in r.nodes], dtype=bool)
+            ok &= (region[idx] < 0) | np.isin(region[idx], sorted(dry))
+            flat[idx[ok]] = np.maximum(flat[idx[ok]], was[ok])
+        reg = carve.levels.regions[r.region]
+        notes.append(
+            f"slipway {r.edge_id}: its water ({reg.body_id}#{reg.reach}) is not drawn "
+            "(the stock water limits), left as a road"
+        )
+    return (
+        dict(sorted(profiles.items())),
+        dict(sorted(node_heights.items())),
+        tuple(sorted(kept, key=lambda q: q.edge_id)),
+        tuple(notes),
     )
 
 

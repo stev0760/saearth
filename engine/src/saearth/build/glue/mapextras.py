@@ -153,6 +153,8 @@ def slipway_ids(sites) -> frozenset[str]:
 
 
 def slipway_note(carve) -> str:
+    """The slipways graded into the water (``carve``: the water cover, which leaves out
+    those whose water is not drawn, or the carve) and those left as roads."""
     ramps = "; ".join(
         f"{r.edge_id} lowered {r.lowered_m:.2f} m, {r.grade:.0%} above the water, "
         f"{r.wet_m:.1f} m under it, end {r.under_m:.2f} m deep"

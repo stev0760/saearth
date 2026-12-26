@@ -20,6 +20,9 @@ from saearth.api.registry import (
 )
 
 MAX_BOX_M = 1000.0
+MARGIN_M = 60.0
+"""Own choice: the ground round a building named to export_ground_model reaches this far
+past its outline by default (its walks, stairs and the street in front)."""
 BUILDING_SURFACE = 0
 """The surface the generated buildings collide with (``surfaces.Surface.BUILDING``):
 their walls and roofs are in the build's ground file but are not ground."""
@@ -109,8 +112,10 @@ def check_building_model(
     a new build: whether it fits (inside the building's outline within 1 m, out of
     every road), where its door marks land, and how it will stand on the ground the
     build made. Returns fits and problem (why the build would keep the generated
-    building), floor (the game height its height 0 gets) and floor_from, ground_low
-    and ground_high along the outline, into_ground_m (how far the ground stands over
+    building), floor (the height its height 0 gets) and floor_from, ground_low
+    and ground_high along the outline (all three in the heights of the ground
+    export_ground_model writes, as in the build log and list_building_models; see
+    heights), into_ground_m (how far the ground stands over
     the floor at the outline: that much of the ground floor is hidden), walls_continued_m
     (how far the build must continue walls below the model to reach the ground: model
     lower storeys instead when this is large), doors, and advice in plain words. The
@@ -213,38 +218,80 @@ def check_building_model(
         ],
         "triangles": model.triangle_count,
         "advice": advice,
+        "heights": f"floor, ground_low and ground_high are in {customglue.HEIGHTS}",
     }
+
+
+def _building_box(entry: Any, building_id: str, margin_m: float) -> tuple[float, ...]:
+    """(west, south, east, north): a built building's outline box grown by ``margin_m``,
+    from the build's model check data (``customglue.SITES_FILE``)."""
+    import json
+
+    from saearth.build.glue import customglue
+
+    if not margin_m >= 0.0:
+        raise EngineError(INVALID_INPUT, "margin_m must be 0 or more")
+    path = entry.build_dir / customglue.SITES_FILE
+    if not path.is_file():
+        raise EngineError(
+            NOT_FOUND,
+            "the map's build has no building outlines to export round",
+            fix="Build the map (again) with this version, or give a box.",
+        )
+    site = json.loads(path.read_text(encoding="utf-8"))["buildings"].get(building_id)
+    if site is None:
+        raise EngineError(NOT_FOUND, f"no building {building_id} in the built map")
+    ring = np.asarray(site["ring"], dtype=np.float64)
+    lo, hi = ring.min(axis=0) - margin_m, ring.max(axis=0) + margin_m
+    return float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])
 
 
 @engine_function()
 def export_ground_model(
     ctx: EngineContext,
     map_id: str,
-    west: float,
-    south: float,
-    east: float,
-    north: float,
+    *,
+    west: float | None = None,
+    south: float | None = None,
+    east: float | None = None,
+    north: float | None = None,
     file: str,
+    building_id: str | None = None,
+    margin_m: float = MARGIN_M,
 ) -> dict[str, Any]:
     """Write the ground of a built map inside a box as a binary glTF (.glb) for a 3D program:
     terrain, roads, pavements, walks and stairs exactly as the game collides with them, one
     mesh per surface kind (ground_...), and the generated buildings as they stand
     (buildings_generated, for reference: not ground), in the map's metres (x east, y north
     from the map centre, as get_map_shapes gives them). Heights are the game's own (the
-    map's heights less the build's datum); return value "floor_note" says how a model's
-    floor relates to them. Use it to make a building model that meets the real ground before
-    set_building_model: the build never moves ground for a model. The box is at most 1000 m
-    a side. The map must be built; nothing in the map is changed."""
+    map's heights less the build's datum): the floors check_building_model,
+    list_building_models and the build log give are in these heights; return value
+    "floor_note" says how a model's floor relates to them. Use it to make a building
+    model that meets the real ground before set_building_model: the build never moves
+    ground for a model. The box is west, south, east, north, at most 1000 m a side; or
+    give building_id instead, and the box is that building's outline grown by margin_m
+    (60 m unless given), wherever the building is. The answer gives the box used. The map
+    must be built; nothing in the map is changed."""
     from saearth.generate.surfaces import SA_SURFACES
     from saearth.writers.glb import GlbPart, glb_bytes
 
+    sides = (west, south, east, north)
+    entry = ctx.library.open_map(map_id)
+    if building_id is not None:
+        if any(v is not None for v in sides):
+            raise EngineError(INVALID_INPUT, "give a box or a building_id, not both")
+        west, south, east, north = _building_box(entry, building_id, margin_m)
+    elif any(v is None for v in sides):
+        raise EngineError(
+            INVALID_INPUT, "give the box (west, south, east and north) or a building_id"
+        )
+    assert west is not None and south is not None and east is not None and north is not None
     if not (west < east and south < north):
         raise EngineError(INVALID_INPUT, "the box needs west < east and south < north")
     if east - west > MAX_BOX_M or north - south > MAX_BOX_M:
         raise EngineError(INVALID_INPUT, f"the box is at most {MAX_BOX_M:g} m a side")
     if not file.lower().endswith(".glb"):
         raise EngineError(INVALID_INPUT, "file must end in .glb")
-    entry = ctx.library.open_map(map_id)
     names = {s.id: s.name for s in SA_SURFACES.values()}
     grouped: dict[int, list[np.ndarray]] = {}
     for _name, tri, mats in _built_ground(entry):
@@ -274,11 +321,14 @@ def export_ground_model(
     target.write_bytes(glb_bytes(parts))
     return {
         "file": str(target),
+        "box": [round(west, 2), round(south, 2), round(east, 2), round(north, 2)],
         "triangles": int(sum(counts.values())),
         "surfaces": counts,
         "floor_note": (
             "A model's height 0 is set on this ground at its first door mark (an empty "
-            "named door...), else on the highest ground along the building's outline."
+            "named door...), else on the highest ground along the building's outline. "
+            "The floors check_building_model, list_building_models and the build log "
+            "give are in this file's heights."
         ),
     }
 
@@ -288,7 +338,8 @@ def list_building_models(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     """The buildings of a map that have the user's own model (set_building_model), and
     what the last build did with each: drawn or not, the problem in plain words when
     the build kept the generated building, and for a drawn model how it stands
-    (floor_from, into_ground_m, walls_continued_m, doors, own_door_marks). state is
+    (floor, in the heights of the ground export_ground_model writes; floor_from,
+    into_ground_m, walls_continued_m, doors, own_door_marks). state is
     "not built yet" for a model set or changed after the last build. Changes nothing."""
     import json
 

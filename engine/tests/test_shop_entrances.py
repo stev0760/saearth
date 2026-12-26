@@ -8,6 +8,8 @@ from __future__ import annotations
 import dataclasses
 from types import SimpleNamespace
 
+import pytest
+
 from saearth.build.glue.bizfronts import BusinessPlan, business_sites
 from saearth.generate.business import parse_business_styles, parse_front_table
 from saearth.generate.poi_candidates import Candidate
@@ -195,3 +197,45 @@ def test_a_pick_without_an_entrance_keeps_the_business_own_front() -> None:
     assert sites["guns/g1"].front_only and sites["guns/g1"].style.roof == "keep"
     assert not sites["guns/g1"].style.tint_walls
     assert not sites["guns/g5"].front_only and sites["guns/g5"].style.roof == "flat"
+
+
+def test_a_door_on_a_car_park_front_has_room_straight_out_of_it() -> None:
+    """A building whose decided front faces the car park behind it, not its nearest
+    street: the room in front of its door is measured straight out of the door, to the
+    first carriageway; with none within reach no street limits it, so the marker and the
+    exit stand at their full distance (docs/spikes/102, the late change). The nearest
+    street, behind the building, must not cut the room to nothing."""
+    from saearth.generate.building_class import Front
+    from saearth.generate.restarts import WIDE_REACH_M
+    from saearth.generate.shop_doors import EXIT_OUT_M, MARKER_OUT_M
+    from saearth.model.roadgraph import RoadGraph
+    from test_restarts import pick
+
+    b = make("h1", -10.0, 20.0, 20.0, 12.0)  # the street at y = 0 is behind it
+    lot = {"h1": Front((0.0, 1.0), 0.5, "parking", "parking", 0)}
+    p = pick("clothes_shop", "n1", 0.0, 26.0, "h1")
+    finder = DoorFinder([b], street(), lot)
+    assert "h1" in finder.off_street
+    found, _ = finder.find(p)
+    assert found is not None and found.how == "front"
+    d = found.door
+    assert d.heading_deg == 0.0 and d.y > 32.0
+    assert d.edge_id == "" and d.distance_m == WIDE_REACH_M
+    spot, why, _ = entrance_spot(finder, p)
+    assert spot is not None, why
+    assert spot.marker[1] == pytest.approx(32.0 + MARKER_OUT_M, abs=0.01)
+    assert spot.exit[1] == pytest.approx(32.0 + EXIT_OUT_M, abs=0.01)
+
+    # A carriageway straight out of the door limits the room: 46 m is its near edge.
+    north = street(50.0)
+    roads = RoadGraph(
+        (*street().nodes, *(dataclasses.replace(n, id=n.id + "n") for n in north.nodes)),
+        (
+            *street().edges,
+            dataclasses.replace(north.edges[0], id="e2", start="an", end="bn"),
+        ),
+    )
+    found, _ = DoorFinder([b], roads, lot).find(p)
+    assert found is not None
+    assert found.door.edge_id == "e2"
+    assert found.door.distance_m == pytest.approx(46.0 - found.door.y + 4.0, abs=0.5)

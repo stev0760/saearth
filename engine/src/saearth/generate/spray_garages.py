@@ -53,6 +53,7 @@ from numpy.typing import NDArray
 
 from saearth.generate._buildgeom import ground_extremes
 from saearth.generate._roadgrade import GridSpec, sample_triangles
+from saearth.generate.building_class import Front
 from saearth.generate.poi_doors import DOOR_OUT_M, buildings_index
 from saearth.generate.poi_selection import Pick
 from saearth.generate.restarts import DoorFinder
@@ -324,9 +325,14 @@ def place_garage_sets(
     *,
     services: Sequence[str] = ("pay_n_spray",),
     extent: tuple[float, float] = (-3000.0, 3000.0),
+    fronts: Mapping[str, Front] | None = None,
 ) -> tuple[tuple[SprayPlacement, ...], tuple[tuple[str, str], ...]]:
-    """(placements, unplaced (pick id, reason)) for the picks of ``services``."""
-    finder = DoorFinder(buildings, roads)
+    """(placements, unplaced (pick id, reason)) for the picks of ``services``.
+    ``fronts``: the build's decided fronts (``restarts.DoorFinder``): the set's door is
+    on the front the business's facade and boards would be on. A door on such a front
+    with no carriageway straight out of it (a car park side) has no approach to drive:
+    the set is not placed there, and the pick takes a bay."""
+    finder = DoorFinder(buildings, roads, fronts)
     grid = buildings_index(buildings)
     lanes = [e for e in (roads.edges if roads is not None else ()) if e.for_vehicles]
     xmin, xmax, ymin, ymax = stock.footprint
@@ -357,6 +363,9 @@ def place_garage_sets(
         # the set stands on open ground there, under the same clearances, and replaces
         # nothing (docs/spikes/22-junction-mouths.md).
         door = found.door
+        if not door.edge_id:
+            unplaced.append((p.id, "no street straight out of its front"))
+            continue
         h = math.radians(door.heading_deg)
         ux, uy = -math.sin(h), math.cos(h)
         wall = (door.x - ux * DOOR_OUT_M, door.y - uy * DOOR_OUT_M)

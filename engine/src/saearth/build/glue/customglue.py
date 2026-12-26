@@ -115,6 +115,11 @@ def _fit_problem(p: PlacedModel, outer, lanes) -> str | None:  # type: ignore[no
     return None
 
 
+FLOOR_MAP = "floor_map_m"
+"""In ``CustomPlan.report`` rows: the floor in the map's heights (the build's datum is
+not known yet when the floors are found; ``write_report`` and ``floor_note`` give it in
+``HEIGHTS``)."""
+
 SITES_FILE = "modelsites.json"
 """In the build folder: every building's outline and middle and the carriageways, what
 ``check_building_model`` tests a model against without a new build."""
@@ -144,15 +149,43 @@ REPORT_FILE = "custommodels.json"
 why, and how each drawn model stands), for ``list_building_models``."""
 
 
-def write_report(path: Path, cplan: CustomPlan | None) -> None:
+HEIGHTS = (
+    "the heights of the ground export_ground_model writes (the game's heights: the "
+    "map's heights less the build's datum)"
+)
+"""What every floor height the tool gives a modeller is measured in: the build log,
+``list_building_models`` and ``check_building_model`` all use it."""
+
+
+def _game_floor(row: Mapping[str, object], datum: float) -> float | None:
+    v = row.get(FLOOR_MAP)
+    return None if v is None else round(float(v) - datum, 2)  # type: ignore[arg-type]
+
+
+def write_report(path: Path, cplan: CustomPlan | None, datum: float = 0.0) -> None:
+    """``REPORT_FILE``: each model edit, drawn or not; a drawn one with its ``floor`` in
+    ``HEIGHTS`` (``datum``: the build's)."""
     import json
 
     rows: list[dict[str, object]] = []
     if cplan is not None:
-        rows += [{**dict(r), "drawn": True} for r in cplan.report]
+        for r in cplan.report:
+            row = {k: v for k, v in dict(r).items() if k != FLOOR_MAP}
+            row["floor"] = _game_floor(dict(r), datum)
+            rows.append({**row, "drawn": True})
         rows += [{"building": b, "drawn": False, "problem": why} for b, why in cplan.problems]
     rows.sort(key=lambda r: str(r["building"]))
     path.write_text(json.dumps(rows, separators=(",", ":")), encoding="utf-8", newline="\n")
+
+
+def floor_note(cplan: CustomPlan | None, datum: float) -> str:
+    """The floors of the drawn models in ``HEIGHTS``, for the build log."""
+    if cplan is None or not cplan.report:
+        return "custom model floors: none"
+    rows = sorted((dict(r) for r in cplan.report), key=lambda r: str(r["building"]))
+    return f"custom model floors, in {HEIGHTS}: " + ", ".join(
+        f"{r['building']} {_game_floor(r, datum):.2f} m" for r in rows
+    )
 
 
 @dataclass(frozen=True)
@@ -321,6 +354,7 @@ def ground(real, cplan: CustomPlan, buildings, road_graph, spacing, origin, fron
                         "walls_continued_m": round(max(deepest - BURY_M, 0.0), 2),
                         "doors": len(seat.doors),
                         "own_door_marks": len(p.doors),
+                        FLOOR_MAP: floor,
                     }.items()
                 )
             )
@@ -329,8 +363,9 @@ def ground(real, cplan: CustomPlan, buildings, road_graph, spacing, origin, fron
         walls.append(deepest)
         plain.append(max(0.0, top - lo))
         if buried > LOOK_M or deepest - BURY_M > LOOK_M:
+            # The floor itself goes to the log in the export's heights (``floor_note``).
             look.append(
-                f"{p.building_id} (floor {floor:.1f} m, {buried:.1f} m into the ground, "
+                f"{p.building_id} ({buried:.1f} m into the ground, "
                 f"walls continued {max(deepest - BURY_M, 0.0):.1f} m)"
             )
         kept.append(p)

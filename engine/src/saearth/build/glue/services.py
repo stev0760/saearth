@@ -32,6 +32,71 @@ entrance (made by hand, or no candidate of the service that gets one is left). T
 keep the business's own front and name, and each is a finding."""
 
 
+DOOR_FRONTS_FILE = "doorfronts.json"
+"""In the build folder: the fronts the build found doors on (the facades' fronts with
+the sign fronts) and the buildings' entrances, so the service scan finds its
+candidates' doors as the last build did (``read_door_fronts``)."""
+DOOR_FRONTS_FORMAT = 1
+
+
+def write_door_fronts(path: Path, fronts, buildings) -> None:  # type: ignore[no-untyped-def]
+    """``DOOR_FRONTS_FILE``: building id -> its decided front (direction, setback,
+    highway, edge id, side) and building id -> its entrance point (mapped, or a big
+    store's on its car park), in id order."""
+    import json
+
+    from saearth import GENERATOR_VERSION
+
+    doc = {
+        "format": DOOR_FRONTS_FORMAT,
+        "generator": GENERATOR_VERSION,
+        "fronts": {
+            bid: [
+                float(f.direction[0]),
+                float(f.direction[1]),
+                float(f.setback_m),
+                str(f.highway),
+                str(f.edge_id),
+                int(f.side),
+            ]
+            for bid, f in sorted((fronts or {}).items())
+        },
+        "entrances": {
+            b.id: [float(b.entrance[0]), float(b.entrance[1])]
+            for b in sorted(buildings or (), key=lambda q: q.id)
+            if b.entrance is not None
+        },
+    }
+    path.write_text(
+        json.dumps(doc, separators=(",", ":"), sort_keys=True), encoding="utf-8", newline="\n"
+    )
+
+
+def read_door_fronts(path: Path):  # type: ignore[no-untyped-def]
+    """(fronts, entrances, generator) from a ``DOOR_FRONTS_FILE``, or None when there is
+    none or it cannot be read (an older build, a format this engine does not know)."""
+    import json
+
+    from saearth.generate.building_class import Front
+
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        if doc.get("format") != DOOR_FRONTS_FORMAT:
+            return None
+        fronts = {
+            str(bid): Front(
+                (float(v[0]), float(v[1])), float(v[2]), str(v[3]), str(v[4]), int(v[5])
+            )
+            for bid, v in doc["fronts"].items()
+        }
+        entrances = {
+            str(bid): (float(v[0]), float(v[1])) for bid, v in doc.get("entrances", {}).items()
+        }
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    return fronts, entrances, doc.get("generator")
+
+
 def clear_state() -> None:
     """Forget the module state of an earlier build in this process."""
     PICK_BUILDINGS.clear()

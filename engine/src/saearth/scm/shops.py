@@ -12,7 +12,13 @@ documented opcodes (docs/spikes/20-shop-doors.md):
 - for a marker name in its table it streams the listed scripts, requests the
   animation blocks and models, and once everything is loaded starts the listed
   scripts (with their start arguments);
-- on leaving the interior it releases them again.
+- on leaving the interior it releases them again;
+- every frame, as the stock main loop does, it clears the fast-food meal count three
+  minutes of game time after the first meal of a run. The stock food script (JUNKFUD)
+  counts meals and refuses to sell more after 11 (the player throws up); only the stock
+  main part ever sets the count back (read from the user's main.scm: main@60102..60183,
+  ``G_MEAL_WINDOW`` and the names after it). Without this a player who overate could
+  never eat in a food shop again.
 
 The stock streamed scripts share the main script's global variables. The ones they
 read that the starting script is expected to keep (the player, the shop loaded by the
@@ -34,15 +40,21 @@ from dataclasses import dataclass, field
 
 __all__ = [
     "DECISION_MAKER_TEMPLATE",
+    "FOOD_RESET_GLOBALS",
     "G_AREA",
     "G_AREA_ENTERED",
     "G_DECISION_CUSTOMERS",
     "G_DECISION_STAFF",
     "G_DOOR_NAME",
+    "G_FOOD_REFUSED",
     "G_LOADED_SHOP",
+    "G_MEALS",
+    "G_MEAL_WINDOW",
+    "G_MEAL_WINDOW_START",
     "G_SHOP_CLOSED",
     "G_SHOP_RUNNING",
     "G_WANTED_AT_ENTRY",
+    "MEAL_WINDOW_MS",
     "Blip",
     "ShopEntry",
     "ShopTable",
@@ -68,6 +80,20 @@ G_WANTED_AT_ENTRY = 5036
 arrival); the betting shop's staff panic when it rises (docs/spikes/72)."""
 G_SHOP_RUNNING = 5044
 """1 while the watcher has scripts running for the current interior."""
+G_MEAL_WINDOW = 2688
+"""1 while a run of meals is being counted. The stock fast-food script (JUNKFUD) sets it
+on the first meal of a run and takes the game timer into ``G_MEAL_WINDOW_START``."""
+G_MEALS = 2696
+"""Meals eaten in the current run. JUNKFUD adds one per meal; at 11 the player throws
+up, and from then on the shop refuses to sell food while it stays at 11 or more."""
+G_MEAL_WINDOW_START = 21140
+"""Game timer (ms) at the first meal of the run (written by JUNKFUD)."""
+G_FOOD_REFUSED = 40180
+"""JUNKFUD's own flag: it has shown the "too full" message this visit."""
+MEAL_WINDOW_MS = 180_000
+"""How long after the first meal of a run the stock main loop clears the count."""
+FOOD_RESET_GLOBALS = (G_MEAL_WINDOW, G_MEALS, G_MEAL_WINDOW_START, G_FOOD_REFUSED)
+"""The stock offsets the meal reset reads or writes (shared with JUNKFUD)."""
 DECISION_MAKER_TEMPLATE = 65543
 """The decision-maker template the stock script copies for both (a game constant)."""
 CUSTOMER_EVENTS_CLEARED = (27, 48)

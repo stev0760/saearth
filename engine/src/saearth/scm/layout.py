@@ -25,6 +25,10 @@ base number):
                    stock gym state, shared by the gym brains and the lifted gym
                    missions (``GYM_SHARED``)
     4996..5048     shops: the watcher's state, mostly at stock offsets (``shops``)
+    2688, 2696, 21140, 40180
+                   shops: the fast-food meal count, its run flag and start time and
+                   JUNKFUD's "too full" flag; the watcher clears them as the stock main
+                   loop does (``shops.FOOD_RESET_GLOBALS``, stock offsets, shared)
     1560, 2832     betting: the stock busy flags and request (``economy``)
     2388, 5032     stock settings the shop table sets (``stock-doors.txt`` ``global``)
     24000..27204   missions: state block and job slots (``missions``, versioned by
@@ -309,6 +313,8 @@ lifted fighting-style missions (GYMLS, GYMSF, GYMLV) both use, so both stay at t
 21380..21400 the date of the last workout and the day's workout total. Read from the
 user's script.img and main.scm; held in the base reservations under one owner."""
 
+FOOD_RESET_OWNER = "shops: the fast-food meal count (JUNKFUD's, cleared as stock main does)"
+
 BASE_RESERVATIONS: tuple[Reservation, ...] = (
     Reservation(8, 16, "player, player ped (stock offsets)", shared=True),
     Reservation(16, 20, GYM_BRAINS, shared=True),
@@ -324,6 +330,7 @@ BASE_RESERVATIONS: tuple[Reservation, ...] = (
     Reservation(
         _shops.G_SHOP_CLOSED, _shops.G_SHOP_RUNNING + 4, "shops: watcher state", shared=True
     ),
+    *(Reservation(g, g + 4, FOOD_RESET_OWNER, shared=True) for g in _shops.FOOD_RESET_GLOBALS),
     Reservation(_houses.G_BLOCK, _houses.G_BLOCK_END, "safe houses and save points"),
     *HELD_BACK,
 )

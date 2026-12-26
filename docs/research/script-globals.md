@@ -43,6 +43,7 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
 | 1560, 2832 | betting: busy flags, request | yes (OTB_SCRIPT, ARCADE, POOL_SCRIPT) |
 | 1636..1640 | mission flag | yes |
 | 2388, 5032 | stock settings the shop table sets | yes (AMMU tier, CLOTHES) |
+| 2688, 2696, 21140, 40180 | the fast-food meal count, cleared by the shop watcher as stock main does (`shops.FOOD_RESET_GLOBALS`, 2026-12-26) | yes (JUNKFUD) |
 | 2824..2832 | loaded shop text | yes (shop scripts) |
 | 4996..5048 | shop watcher state, mostly stock offsets | yes (shop and ambience scripts) |
 | 9648, 21380..21400 | gym state: "a gym mission runs", the last workout's date and the day's total (`layout.GYM_SHARED`) | yes (gym brains and the lifted gym missions) |
@@ -97,6 +98,32 @@ stock `GYM` thread (main@75338, 495 bytes) they are started by. Read from the us
 - **Shared scratch:** 292..300 (`GYMLV` only), mapped as for the side jobs.
 - 32608..32632 is used by nothing else in the stock script (32636 belongs to mission 117, the
   trucking job). It does not touch the missions, economy or houses blocks.
+
+## The fast-food meal count
+
+Read from the user's own `main.scm` and `script.img` (2026-12-26; not tested in game).
+`engine/tests/test_food_reset.py` checks these facts against the install.
+
+- **JUNKFUD** (Burger Shot, Cluckin' Bell, Well Stacked Pizza):
+  - On the first meal of a run it takes the game timer into 21140 and sets 2688 to 1
+    (JUNKFUD@6256..6275).
+  - Each meal adds 1 to 2696 (@6296).
+  - At 11 or more the player throws up (@7318, `EAT_VOMIT_P`).
+  - From then on every buy fails its `11 > 2696` test (@1591, @6188). The shop shows `FOOD1`
+    once per visit, using its own flag 40180.
+  - JUNKFUD never clears 2688 or 2696.
+- **The stock main loop** clears them (main@60102..60183):
+  - It runs every frame while the player is playing.
+  - When 2688 is 1 and the game timer minus 21140 is 180,000 ms or more, it sets 2688, 2696,
+    40180 and its scratch 21132 to 0.
+  - Nothing else in the stock script clears them. No mission block touches 2688 or 2696; the
+    new-game start-up sets both to 0 once.
+- **Our main.scm** had no such code, so one overeat locked the food shops for good, and the
+  save kept the lock.
+  - The shop watcher (`minimal._emit_shop_watcher`) now does the same check every frame,
+    with two of its own locals in place of stock's main-only scratch 21136 and 21132.
+- **Vending machines, food carts, hot dog vans and bar staff** (VENDING_MACHINE,
+  FOOD_VENDOR, HOTDOG, BAR_STAFF) never touch these globals and have no meal limit.
 
 ## Known overlaps (not fixed here)
 

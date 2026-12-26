@@ -363,6 +363,10 @@ OP_IS_INT_VAR_EQUAL_TO_INT_VAR = 0x003A
 OP_GOTO_IF_FALSE = 0x004D
 OP_START_NEW_SCRIPT = 0x004F
 OP_SET_VAR_INT_TO_VAR_INT = 0x0084
+OP_SET_LVAR_INT_TO_VAR_INT = 0x008B
+OP_SUB_INT_LVAR_FROM_INT_LVAR = 0x0062
+OP_IS_INT_LVAR_GREATER_OR_EQUAL_TO_NUMBER = 0x0029
+OP_GET_GAME_TIMER = 0x01BD
 OP_IF = 0x00D6
 OP_REQUEST_MODEL = 0x0247
 OP_HAS_MODEL_LOADED = 0x0248
@@ -420,9 +424,11 @@ def _if(
 def _emit_shop_watcher(asm: Assembler, table: _shops.ShopTable) -> None:
     """The interior watcher thread (see ``saearth.scm.shops``). Locals: 0 state (0
     outside, 1 loading, 2 done for this interior), 1 entry number (1-based, 0 none),
-    2 scratch."""
+    2 scratch, 3 and 4 the meal reset's timer scratch (stock uses main-only globals
+    21136 and 21132 for them)."""
     s = _shops
     state, entry, scratch = Local(0), Local(1), Local(2)
+    now, since = Local(3), Local(4)
     area, entered = Global(s.G_AREA), Global(s.G_AREA_ENTERED)
     door = GlobalText16(s.G_DOOR_NAME)
     loaded_shop = GlobalText8(s.G_LOADED_SHOP)
@@ -439,6 +445,19 @@ def _emit_shop_watcher(asm: Assembler, table: _shops.ShopTable) -> None:
     asm.label("sw_loop")
     asm.op(OP_WAIT, 0)
     _if(asm, [(OP_IS_PLAYER_PLAYING, (Global(PLAYER_CHAR),))], "sw_loop")
+    # The fast-food meal count, cleared as the stock main loop clears it (main@60102:
+    # every frame while the player plays, three minutes of game time after the first
+    # meal of a run). Only the stock main part does it; without it an overeaten player
+    # could never buy food again.
+    asm.op(OP_GET_GAME_TIMER, now)
+    _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (Global(s.G_MEAL_WINDOW), 1))], "sw_fed")
+    asm.op(OP_SET_LVAR_INT_TO_VAR_INT, since, Global(s.G_MEAL_WINDOW_START))
+    asm.op(OP_SUB_INT_LVAR_FROM_INT_LVAR, now, since)
+    _if(asm, [(OP_IS_INT_LVAR_GREATER_OR_EQUAL_TO_NUMBER, (now, s.MEAL_WINDOW_MS))], "sw_fed")
+    asm.op(OP_SET_VAR_INT, Global(s.G_MEAL_WINDOW), 0)
+    asm.op(OP_SET_VAR_INT, Global(s.G_MEALS), 0)
+    asm.op(OP_SET_VAR_INT, Global(s.G_FOOD_REFUSED), 0)
+    asm.label("sw_fed")
     asm.op(OP_GET_CHAR_AREA_VISIBLE, Global(PLAYER_ACTOR), area)
     _if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (state, 0))], "sw_inside")
     # Outside: wait for the player to arrive in an interior through a door marker.

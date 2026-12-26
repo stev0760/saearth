@@ -29,6 +29,10 @@ built: a map built by an older version shows as out of date and can be built aga
   kind with `variant` (transfender, loco_low, wheel_arch), and `check_build` names a pick
   beyond what the script serves. Each build lists the garages in `modshops.json`. Not
   yet tested in game.
+- Fixed: after CJ overate in a Burger Shot, Cluckin' Bell or Well Stacked Pizza and threw
+  up, the food shops would never serve him again, even after a save and load. As in the
+  stock game, the meal count now clears three minutes of play after the first meal of a
+  run. Vending machines and food carts were not affected. Not yet tested in game.
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).

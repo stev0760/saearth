@@ -759,7 +759,7 @@ def _terrain(
             f"{len(water.dropped_regions)} small pieces; narrow streams: "
             f"{len(water.creeks)} creek reaches drawn as ground, {len(water.channels)} "
             f"channel reaches ({len(water.channels_as_creeks)} of them left out for the "
-            f"stock limits and drawn as creek beds); {mapextras.slipway_note(carve)}"
+            f"stock limits and drawn as creek beds); {mapextras.slipway_note(water)}"
         )
     # Piers over the water (docs/spikes/81): their decks, and the buildings on them.
     pier_plan = None

@@ -313,3 +313,31 @@ def test_a_slipway_too_short_for_the_grade_limit_keeps_the_limit() -> None:
     assert ramp.under_m < 0.0  # it ends dry, and the build says so
     (note,) = carve.slipway_notes
     assert note.startswith("slipway slip#0: too short to reach the water at 15%")
+
+
+def test_a_slipway_into_water_the_cover_leaves_out_is_a_road_again() -> None:
+    """The stock water limits leave the slipway's water out (here every quad): the
+    ramp is not graded down into a dry hollow, its profile, its end's height and the
+    ground it sank are as without the slipway rule, and the note says so. With the
+    water kept the ramp stays (docs/spikes/102)."""
+    from saearth.build.glue.mapextras import slipway_note
+    from saearth.generate.water import cover_water
+
+    graph = slipway_roads()
+    graded, carve = slip_setup(graph)
+    assert carve.slipways
+    _graded, plain = slip_setup(graph, ())
+    dry = cover_water(carve, max_quads=0)
+    assert dry.dropped_regions and not dry.slipways
+    assert np.array_equal(dry.grade.profiles["slip#0"].z, graded.profiles["slip#0"].z)
+    assert dry.grade.node_heights["foot"] == graded.node_heights["foot"]
+    without = cover_water(plain, max_quads=0)
+    assert np.array_equal(np.asarray(dry.grade.heights), np.asarray(without.grade.heights))
+    assert any("slip#0" in n and "left as a road" in n for n in dry.slipway_notes)
+    assert "graded into the water: 0" in slipway_note(dry)
+    # Deterministic, and the kept water keeps its ramp.
+    again = cover_water(slip_setup(graph)[1], max_quads=0)
+    assert np.array_equal(np.asarray(again.grade.heights), np.asarray(dry.grade.heights))
+    wet = cover_water(carve)
+    assert [r.edge_id for r in wet.slipways] == ["slip#0"]
+    assert np.array_equal(wet.grade.profiles["slip#0"].z, carve.grade.profiles["slip#0"].z)

@@ -108,6 +108,12 @@ block k; `CARMOD1@N` is offset N inside the streamed script.
 
 ### 1.5 Practical answer: a mod shop at an arbitrary point
 
+Correction of 2026-12-26: where this section says the tool's walker can find the float
+positions, that was not so when it was written (the walker stopped on CARMOD1 at command
+0A0F, and on every stock streamed script). It is so since `saearth.scm.reader` of that day;
+the points by offset are in `docs/research/mod-shop-script.md` (42 float values: 13 points
+and 3 headings).
+
 What must differ from stock:
 
 1. **The garage.**

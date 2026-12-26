@@ -37,8 +37,9 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
 | Range | Owner | Shared with stock on purpose |
 |---|---|---|
 | 8..16 | player, player's ped | yes (every stock script) |
-| 16..20 | our player group (`minimal.PLAYER_GROUP`) | no; stock keeps its own at 44 |
-| 20..32 | handles: car generator, blip, pickup | no |
+| 16..20, 24..32, 36..40 | left free: the stock gym brains write them | yes (GYMBIKE, GYMTREAD) |
+| 20..24, 32..36, 40..44 | handles: car generator, blip, pickup | no |
+| 44..48 | player group (`minimal.PLAYER_GROUP`), where stock keeps it | yes |
 | 1560, 2832 | betting: busy flags, request | yes (OTB_SCRIPT, ARCADE, POOL_SCRIPT) |
 | 1636..1640 | mission flag | yes |
 | 2388, 5032 | stock settings the shop table sets | yes (AMMU tier, CLOTHES) |
@@ -98,12 +99,9 @@ stock `GYM` thread (main@75338, 495 bytes) they are started by. Read from the us
 
 ## Known overlaps (not fixed here)
 
-- **Gym brains.** GYMBIKE writes 16 and 24, and GYMTREAD writes 28 and 36. These are our player
-  group, blip handle and pickup handle.
-  - Nothing of ours reads them back today.
-  - The handles must move before the brains are registered (TD-5). Another change does this.
-  - Until it lands, `test_the_gym_brains_globals_are_free` is an expected failure (strict). When
-    the handles move, it starts to pass and its marker must go.
+- **Gym brains.** GYMBIKE writes 16 and 24, and GYMTREAD writes 28 and 36. Our player group,
+  blip handle and pickup handle sat there; they moved to 44, 32 and 40 with TD-5 (2026-12-26),
+  and `test_the_gym_brains_globals_are_free` holds it.
 - **Safe-house block.** 42000..43184 lies on the cranes', IMPOUND's and VALET's state.
   - None of those scripts is started or planned.
   - Lifting valet or impound (TD-19) needs that block moved first. The save gate moves with it,

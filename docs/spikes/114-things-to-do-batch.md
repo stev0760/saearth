@@ -85,6 +85,30 @@ carts fit; 5 to 17 name boards a map; one new report file; two safe houses and o
 set over the six stored worlds counted. All inside generator 41, which no one has built
 or released. Work variants change when made again.
 
+## Added the same evening: gyms and the script reader
+
+- **Gyms (TD-4).** The three stock fighting-style missions and our copy of the stock gym
+  thread are carried from the user's own script at build time, for the rooms a map's gym
+  doors lead into (`scm/gyms.py`, `build/glue/gyms.py`). Stock muscle checks and trainer
+  fights are kept. Unlike stock: gyms are open from the start, and their doors are not
+  switched off during other missions. With the gym cap at two a map, the third room
+  (kick boxing) is reached only with a gym added by hand: the cap is the owner's call. A
+  learned style is not carried by a progress transfer.
+- **The script reader (before any mod garage).** The walker reads every stock script of
+  the user's install: 78 of 79 streamed scripts (the last holds no code), the main part
+  and all 135 mission blocks; before, none, the main part not, and 5. `scm/reader.py`
+  gives a script's globals and float operands by offset; a test recomputes the stock
+  global ranges from the files. `docs/research/mod-shop-script.md` is the plan for a
+  patched mod-shop copy, not built: plan question 3 is the owner's. Eight stock scripts
+  (casino games, basketball, dance, lowrider) jump into the stock main part, so they
+  cannot simply be started under our script.
+- The opcode table carries each command's name from the Sanny Builder library, which
+  has no licence file. Counts are interop facts; whether the 1,134 names stay is the
+  owner's call.
+- To see in game: in each gym room, the trainer's offer, the refusal on low muscle, the
+  style learned and used outside, a machine during the mission, leaving mid-fight, no
+  second progress point, save and reload.
+
 ## To see in game
 
 - A haircut at each of three barbers: another worker, room and style list at each. Both

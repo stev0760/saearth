@@ -20,6 +20,8 @@ built: a map built by an older version shows as out of date and can be built aga
   busy shopping streets.
 - One business named two ways in the map data gets one name board. The service scan
   finds doors where the last build put them.
+- Gyms teach their fighting styles (boxing, kung fu; kick boxing where a third gym is
+  added by hand).
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).

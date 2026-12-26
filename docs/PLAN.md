@@ -34,9 +34,9 @@ the order of work below (shop variety, machines, food carts, the economy block m
 the open items of 2026-12-12 that needed no decision, and the defects the review left
 (`spikes/114`). Question 1 below is answered (owner, that evening, on the spread by distance:
 "reasonable"), as are four defaults of the review (`spikes/113`); question 3 is still
-his and nothing was built for it. In work that
+his and nothing was built for it. Also built that
 day: gyms (step 5) and the script walker reading every stock script (needed before any
-mod garage). Next is the Lock Haven playthrough, which now has more to look at; the
+mod garage; `docs/research/mod-shop-script.md`). Next is the Lock Haven playthrough, which now has more to look at; the
 lists are at the end of both spike notes.
 
 ### How many gaps are left, and what "complete" could mean (2026-12-15)

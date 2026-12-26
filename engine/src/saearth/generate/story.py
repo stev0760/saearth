@@ -1998,23 +1998,50 @@ def first_gang_mission(
     missions: Mapping[str, Mapping[str, Any]], order: Sequence[str], table: Mapping[str, Any]
 ) -> str | None:
     """Prefer the first gang mission that the ending actually requires."""
-    gang = set(table["rules"]["respect"]["gang_templates"])
+    _, required = required_route(missions, order)
+    return recruiting_recipient(missions, required, table)
+
+
+RECRUITING_OPENS_AT = 10
+"""Total respect from which the stock game lets the player recruit gang members
+(``CStats::FindMaxNumberOfGroupMembers``; ``scm.missions.MISSION_RESPECT_TOTAL`` makes
+one point of a mission's ``respect`` one point of total respect; docs/spikes/88 PT-8)."""
+
+
+def required_route(
+    missions: Mapping[str, Mapping[str, Any]], order: Sequence[str]
+) -> tuple[str | None, list[str]]:
+    """(end, required): the story's end (the last finale in ``order``, else the last
+    mission) and, in ``order``, every mission a player must pass to reach it (what it
+    waits for, and what those wait for). A finale is never in ``required``; a story
+    without one counts its last mission as required."""
     ids = [m for m in order if m in missions]
     if not ids:
-        return None
+        return None, []
     end = next((m for m in reversed(ids) if missions[m].get("template") == "finale"), ids[-1])
-    required: set[str] = set()
+    needed: set[str] = set()
     pending = [end]
     while pending:
         mid = pending.pop()
-        if mid in missions and mid not in required:
-            required.add(mid)
-            pending.extend(missions[mid].get("unlocks_after", ()))
-    ids = [m for m in ids if m in required and missions[m].get("template") != "finale"]
-    for m in ids:
+        if mid in missions and mid not in needed:
+            needed.add(mid)
+            pending.extend(str(a) for a in missions[mid].get("unlocks_after", ()))
+    return end, [m for m in ids if m in needed and missions[m].get("template") != "finale"]
+
+
+def recruiting_recipient(
+    missions: Mapping[str, Mapping[str, Any]],
+    required: Sequence[str],
+    table: Mapping[str, Any],
+) -> str | None:
+    """The mission of ``required`` that carries the recruiting respect: the first made
+    from a gang template (``rules.respect.gang_templates``), else the first that is not
+    an errand; None when there is none."""
+    gang = set(table["rules"]["respect"]["gang_templates"])
+    for m in required:
         if missions[m].get("template") in gang:
             return m
-    return next((m for m in ids if missions[m].get("template") != "errand"), None)
+    return next((m for m in required if missions[m].get("template") != "errand"), None)
 
 
 # ---- one mission made again ------------------------------------------------------------

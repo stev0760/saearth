@@ -14,7 +14,8 @@ with ``kit`` are skipped (the preset's other entries belong to other stages). Th
 holds no region name and no place: every choice is in the files (docs/spikes/33).
 
 The kit file's folder may hold companion tables of the same form (``COMPANION_FILES``,
-today the cemetery fill's ``stock-cemetery.txt``): they are read after the kit file and
+today the cemetery fill's ``stock-cemetery.txt`` and the food carts'
+``stock-carts.txt``): they are read after the kit file and
 before the preset.
 """
 
@@ -37,7 +38,7 @@ __all__ = [
 ]
 
 ENV_KIT_FILE = "SAEARTH_KIT_FILE"
-COMPANION_FILES = ("stock-cemetery.txt",)
+COMPANION_FILES = ("stock-cemetery.txt", "stock-carts.txt")
 """Further tables beside the kit file, read after it in this order when present."""
 
 RULE_KEYS: Mapping[str, frozenset[str]] = {
@@ -122,6 +123,20 @@ RULE_KEYS: Mapping[str, frozenset[str]] = {
     ),
     "clutter": frozenset({"classes", "wall_gap", "per_m2", "max", "containers", "row", "back_lot"}),
     "farm": frozenset({"classes", "bales", "wall_gap"}),
+    "carts": frozenset(
+        {
+            "park_m2",
+            "park_per_m2",
+            "park_max",
+            "inset",
+            "back",
+            "classes",
+            "min_fronts",
+            "wall_gap",
+            "spacing",
+            "max",
+        }
+    ),
     "lots": frozenset({"classes", "share", "rear", "side", "clear", "height", "look"}),
     "fences": frozenset(
         {

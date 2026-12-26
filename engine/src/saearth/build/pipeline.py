@@ -3740,6 +3740,13 @@ def _finish(  # type: ignore[no-untyped-def]
             gang_zones,
             start_money,
         )
+    # Street machines, food carts and gym machines run their stock scripts
+    # (saearth.scm.brains): registered at a new game, as the stock start-up does.
+    from saearth.build.glue import brains as brainsglue
+
+    stock_tables, brain_table, brain_notes = brainsglue.brain_script(install, stock_tables)
+    for line in brain_notes:
+        log.note(line)
     # The zone labels the script names come from the same plan as info.zon.
     write_minimal_scm(
         script_dir / "main.scm",
@@ -3758,6 +3765,7 @@ def _finish(  # type: ignore[no-untyped-def]
         start_heading=start_pick.heading_deg,
         gang_zones=gang_zones,
         economy=economy_script,
+        brains=brain_table,
     )
     # The weather sequence and the save folder of this build (saearth-map.ini).
     build_id = housesglue.finish_settings(

@@ -73,7 +73,7 @@ MAX_PICKUPS = 620
 including the collectibles."""
 MAX_STUNT_JUMPS = 256
 """The game's stunt jump pool (gta-reversed ``STUNT_JUMP_COUNT``)."""
-PICKUP_HANDLE = 28
+PICKUP_HANDLE = 40
 """Global variable that receives each new pickup's handle (own scratch slot, next to
 the car generator and blip slots)."""
 COORD_LIMIT = 4095.0

@@ -59,6 +59,7 @@ KIT_RULES = frozenset(
         "fields",
         "power",
         "cemetery",
+        "carts",
     }
 )
 LAND_KINDS = ("industrial", "commercial", "retail")
@@ -241,6 +242,7 @@ def build(  # type: ignore[no-untyped-def]
         fields=fields,
         rules=KIT_RULES if power else KIT_RULES - {"power"},
         cemeteries=prop_features.areas_of("cemetery") if prop_features is not None else (),
+        parks=prop_features.areas_of("park") if prop_features is not None else (),
     )
     # Later stages (road signs) keep off the kit's fences as well as its objects.
     space.extra = (*space.extra, gkit.fence_keep_layer(plan))
@@ -441,6 +443,7 @@ PLACE_KINDS = (
     ("kit_commercial_back", ("dumpster", "bags")),
     ("kit_farmyard", ("bale",)),
     ("kit_chainlink", ("chainlink",)),
+    ("kit_carts", (gkit.CART_ROLE,)),
 )
 
 

@@ -342,6 +342,9 @@ class _Cand:
     source: str
     pick: str = ""
     """Key for the model choice (defaults to the ID)."""
+    toward: bool = False
+    """The option's tangent is the way the model's +x must point (no hashed flip): a
+    food cart's front, where its buyer stands."""
 
 
 def _edges(ring: F64) -> list[tuple[F64, F64, F64, float]]:
@@ -750,6 +753,182 @@ def _clutter(
                         )
                     )
     return out
+
+
+CART_ROLE = "foodcart"
+CART_VENDOR_M = 1.0
+"""The stock food vendor script stands its vendor this far behind the cart (model -x)
+and the buyer this far in front (+x); read from the user's script.img."""
+CART_BACK_PAD_M = 1.4
+"""The cart's tested box reaches this far behind it, so the vendor's spot is clear."""
+CART_HALF_X = 0.8
+"""About half the carts' depth along the model's x (their bounds: 0.66 to 0.83 m)."""
+CART_MAX_OPTIONS = 80
+
+
+def _cart_count(area_m2: float, style: KitStyle) -> int:
+    per = style.num("carts", "park_per_m2", 60000.0)
+    most = int(style.num("carts", "park_max", 2))
+    n = int(area_m2 // per) if per > 0 else 1
+    return max(1, min(most, n))
+
+
+def _park_cart_spots(
+    park: PropArea, space: KitSpace, back: float, inset: float
+) -> list[tuple[float, float, float, float]]:
+    """(x, y, front x, front y) spots for a cart in a park: beside the paths inside it
+    (front to the path), then just inside its edge (front to the edge), each group in
+    hashed order."""
+    x0, y0, x1, y1 = park.bbox()
+    segs = space.walk.segments
+    paths: list[tuple[float, float, float, float]] = []
+    if segs.shape[0]:
+        ax, ay, bx, by = segs[:, 0], segs[:, 1], segs[:, 2], segs[:, 3]
+        near = (
+            (np.minimum(ax, bx) <= x1)
+            & (np.maximum(ax, bx) >= x0)
+            & (np.minimum(ay, by) <= y1)
+            & (np.maximum(ay, by) >= y0)
+        )
+        rows: list[tuple[float, float, float, float, float]] = []
+        for i in np.flatnonzero(near):
+            sx, sy, ex, ey, half = (float(v) for v in segs[i, :5])
+            length = math.hypot(ex - sx, ey - sy)
+            if length < 1.0:
+                continue
+            tx, ty = (ex - sx) / length, (ey - sy) / length
+            for k in range(max(1, int(length // 6.0))):
+                s = (k + 0.5) * length / max(1, int(length // 6.0))
+                rows.append((sx + tx * s, sy + ty * s, tx, ty, half))
+        if rows:
+            arr = np.array(rows, dtype=np.float64)
+            inside = points_inside(park.rings, arr[:, 0], arr[:, 1])
+            for px, py, tx, ty, half in arr[inside]:
+                off = half + space.margins.walk + back + CART_HALF_X
+                for side in (1.0, -1.0):
+                    nx, ny = -ty * side, tx * side
+                    paths.append((px + nx * off, py + ny * off, -nx, -ny))
+    if paths:
+        arr = np.array(paths, dtype=np.float64)
+        keep = points_inside(park.rings, arr[:, 0], arr[:, 1])
+        paths = [p for p, ok in zip(paths, keep, strict=True) if ok]
+    edges: list[tuple[float, float, float, float]] = []
+    for ring in park.rings:
+        for a, t, nrm, length in _edges(np.asarray(ring, dtype=np.float64)):
+            for k in range(max(1, int(length // 8.0))):
+                p = a + t * ((k + 0.5) * length / max(1, int(length // 8.0)))
+                for sign in (1.0, -1.0):
+                    q = p + nrm * sign * inset
+                    edges.append(
+                        (float(q[0]), float(q[1]), float(-nrm[0] * sign), float(-nrm[1] * sign))
+                    )
+    if edges:
+        arr = np.array(edges, dtype=np.float64)
+        keep = points_inside(park.rings, arr[:, 0], arr[:, 1])
+        edges = [e for e, ok in zip(edges, keep, strict=True) if ok]
+    paths.sort(key=lambda o: _h("cartpath", park.id, round(o[0], 2), round(o[1], 2)))
+    edges.sort(key=lambda o: _h("cartedge", park.id, round(o[0], 2), round(o[1], 2)))
+    return (paths + edges)[:CART_MAX_OPTIONS]
+
+
+def _carts(
+    parks: Sequence[PropArea],
+    buildings: Sequence[Building],
+    fronts: Mapping[str, Front],
+    style: KitStyle,
+    space: KitSpace,
+) -> list[_Cand]:
+    """Food carts: in parks beside their paths (or just inside their edge), and on busy
+    downtown streets in front of a shop or civic building with room before the
+    sidewalk. Tier 1: after mapped things, before poles and clutter, so the budget keeps
+    them (they are few: ``carts max``)."""
+    min_m2 = style.num("carts", "park_m2", 4000.0)
+    inset = style.num("carts", "inset", 3.0)
+    back = style.num("carts", "back", 1.0)
+    out: list[_Cand] = []
+    for park in sorted(parks, key=lambda a: a.id):
+        area = park.area_m2
+        if area < min_m2:
+            continue
+        spots = _park_cart_spots(park, space, back, inset)
+        if not spots:
+            continue
+        n = _cart_count(area, style)
+        for k in range(n):
+            start = k * len(spots) // n
+            out.append(
+                _Cand(
+                    f"kit/carts/{park.id}/{k}",
+                    CART_ROLE,
+                    "carts",
+                    1,
+                    0.9 + min(area, 1e6) * 1e-8 - 0.01 * k,
+                    spots[start:] + spots[:start],
+                    park.id,
+                    toward=True,
+                )
+            )
+    classes = style.words("carts", "classes")
+    min_fronts = int(style.num("carts", "min_fronts", 6))
+    gap = style.num("carts", "wall_gap", 1.6)
+    by_edge: dict[str, list[Building]] = {}
+    for b in sorted(buildings, key=lambda q: q.id):
+        f = fronts.get(b.id)
+        if f is not None and rule_class(b) in classes:
+            by_edge.setdefault(f.edge_id, []).append(b)
+    busy = sorted(
+        ((len(bs), e) for e, bs in by_edge.items() if len(bs) >= max(1, min_fronts)),
+        key=lambda r: (-r[0], r[1]),
+    )
+    for count, edge_id in busy:
+        opts: list[tuple[float, float, float, float]] = []
+        for b in sorted(by_edge[edge_id], key=lambda q: (_h("cartfront", q.id), q.id)):
+            f = fronts[b.id]
+            if f.setback_m < gap + 2.0 * CART_HALF_X:
+                continue  # the wall meets the sidewalk: no room for a cart
+            street = np.asarray(f.direction, dtype=np.float64)
+            for x, y, _tx, _ty in _wall_spots(b, street, 0.5, 4.0, gap, CART_HALF_X):
+                opts.append((x, y, float(street[0]), float(street[1])))
+            if len(opts) >= CART_MAX_OPTIONS:
+                break
+        if opts:
+            out.append(
+                _Cand(
+                    f"kit/carts/{edge_id}/0",
+                    CART_ROLE,
+                    "carts",
+                    1,
+                    0.8 + min(count, 99) * 1e-3,
+                    opts[:CART_MAX_OPTIONS],
+                    edge_id,
+                    toward=True,
+                )
+            )
+    return out
+
+
+def _front_clear(space: KitSpace, x: float, y: float, heading: float) -> bool:
+    """The buyer's spot in front of a cart is on open ground: not on a carriageway, in a
+    building or in water (a walk is fine: that is where the buyer comes from)."""
+    h = math.radians(heading)
+    px = np.array([x + math.cos(h) * CART_VENDOR_M])
+    py = np.array([y + math.sin(h) * CART_VENDOR_M])
+    return not (
+        bool(space.carriageway.hits(px, py, 0.0).any())
+        or bool(space.buildings.blocked(px, py, 0.0).any())
+        or bool(space.water.wet(px, py).any())
+    )
+
+
+def _weighted(variants: Sequence[KitModelInfo], u: float) -> KitModelInfo:
+    """The variant whose share of the summed weights holds ``u`` (0..1), in table order."""
+    total = sum(v.weight for v in variants)
+    acc = 0.0
+    for v in variants:
+        acc += v.weight
+        if u * total < acc:
+            return v
+    return variants[-1]
 
 
 def _farm(
@@ -1285,16 +1464,19 @@ def decide_kit(
             "fields",
             "power",
             "cemetery",
+            "carts",
         }
     ),
     fields: FieldEdges | None = None,
     cemeteries: Sequence[PropArea] = (),
+    parks: Sequence[PropArea] = (),
 ) -> KitPlan:
     """The kit for a map (see the module docstring). ``models``: role -> usable models
     (checked against the install); ``space``: the keep-outs, objects placed before the
     kit included; ``land_rings``: the land-use rings where a fence with no type is
     chain-link; ``ground``: terrain height (for the chain-link step test and the
-    cemetery fill); ``cemeteries``: the mapped cemetery areas (rule ``cemetery``)."""
+    cemetery fill); ``cemeteries``: the mapped cemetery areas (rule ``cemetery``);
+    ``parks``: the mapped park areas (rule ``carts``)."""
     graph = graph if graph is not None else RoadGraph((), ())
     buildings = sorted(buildings, key=lambda b: b.id)
     notes: list[str] = []
@@ -1315,32 +1497,53 @@ def decide_kit(
         cands += _clutter(buildings, fronts, style, models)
     if "farm" in rules:
         cands += _farm(buildings, fronts, style)
+    if "carts" in rules:
+        cands += _carts(parks, buildings, fronts, style, space)
     cands = [c for c in cands if c.id not in deleted]
     cands.sort(key=lambda c: (c.tier, -c.value, c.id))
 
     accepted: list[tuple[Placement, tuple[float, float, float, float]]] = []
     poles = DiscPoles(style.num("poles", "span", 30.0) / 4)
+    carts = DiscPoles(style.num("carts", "spacing", 140.0) / 2)
+    cart_cap = int(style.num("carts", "max", 20))
+    n_carts = 0
     tall_ids: set[str] = set()
     for c in cands:
         variants = models.get(c.role, ())
         if not variants:
             space.count(f"{c.rule}:no model for {c.role}")
             continue
-        model = variants[
-            min(int(_h("model", c.role, c.pick or c.id) * len(variants)), len(variants) - 1)
-        ]
+        if c.role == CART_ROLE and n_carts >= cart_cap:
+            space.count(f"{c.rule}:cap")
+            continue
+        if c.role == CART_ROLE:
+            # A mix by weight (the stock world's share of each cart).
+            model = _weighted(variants, _h("model", c.role, c.pick or c.id))
+        else:
+            model = variants[
+                min(int(_h("model", c.role, c.pick or c.id) * len(variants)), len(variants) - 1)
+            ]
         tall = model.height > space.margins.sight_height
+        # A cart's box reaches back over its vendor's spot.
+        box = model.box
+        if c.role == CART_ROLE:
+            box = (min(box[0], -CART_BACK_PAD_M), box[1], box[2], box[3])
         placed = None
         first = None
         for x, y, tx, ty in c.options:
             if not in_core_box(x, y):
                 first = first or "outside the core box"
                 continue
-            heading = _heading(model, tx, ty, c.id)
-            pts = footprint_points(x, y, heading, model.box)
+            heading = _deg(tx, ty) if c.toward else _heading(model, tx, ty, c.id)
+            pts = footprint_points(x, y, heading, box)
             why = space.check(pts, tall)
             if why is None and c.role == "pole" and not poles.free(x, y):
                 why = "pole spacing"
+            if why is None and c.role == CART_ROLE:
+                if not carts.free(x, y):
+                    why = "cart spacing"
+                elif not _front_clear(space, x, y, heading):
+                    why = "no room in front"
             if why is None:
                 placed = (x, y, heading)
                 break
@@ -1354,6 +1557,9 @@ def decide_kit(
         space.objects.add(x, y, min(radius, 1.0) if c.role == "pole" else radius * 0.7)
         if c.role == "pole":
             poles.add(x, y)
+        if c.role == CART_ROLE:
+            carts.add(x, y)
+            n_carts += 1
         if tall:
             tall_ids.add(c.id)
         accepted.append(

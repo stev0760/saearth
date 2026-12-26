@@ -28,6 +28,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from saearth.scm import brains as _brains
 from saearth.scm import economy as _economy
 from saearth.scm import houses as _houses
 from saearth.scm import layout as _layout
@@ -43,10 +44,10 @@ MAIN_SCRIPT_SIZE = 200_000
 ``CTheScripts::MAIN_SCRIPT_SIZE``): globals, header tables and the main code."""
 SEGMENT_HEADER_SIZE = 8  # the 7-byte GOTO plus the segment's tag byte
 
-# Global variables at the offsets every stock script expects them.
+# Global variables at the offsets every stock script expects them (saearth.scm.layout).
 PLAYER_CHAR = 8
 PLAYER_ACTOR = 12
-PLAYER_GROUP = 16
+PLAYER_GROUP = 44
 
 OP_WAIT = 0x0001
 OP_GOTO = 0x0002
@@ -390,8 +391,9 @@ OP_DOES_DECISION_MAKER_EXIST = 0x09F2
 NOT = 0x8000
 """Added to a condition's opcode to negate it."""
 
-BLIP_HANDLE = 24
-"""Global variable that holds each new radar blip's handle (own scratch slot)."""
+BLIP_HANDLE = 32
+"""Global variable that holds each new radar blip's handle (own scratch slot; not 24,
+which a stock gym brain writes, ``saearth.scm.layout``)."""
 SHOP_THREAD = "SAESHOP"
 MAX_STREAMED_SCRIPTS = 82
 """The game's streamed script slots (gta-reversed ``CStreamedScripts``)."""
@@ -779,6 +781,8 @@ def main_code(
     start_heading: float | None = None,
     gang_zones: Sequence[tuple[str, int, int]] | None = None,
     economy: _economy.EconomyScript | None = None,
+    *,
+    brains: _brains.BrainTable | None = None,
 ) -> Assembler:
     x, y, z = (float(value) for value in start)
     hospital_points = _restart_points(hospitals, start, "hospital")
@@ -856,6 +860,11 @@ def main_code(
         # (saearth.scm.economy, docs/spikes/72).
         for opcode, eargs in economy.startup_ops():
             asm.op(opcode, *(_house_arg(a) for a in eargs))
+    if brains is not None:
+        # Street machines, food carts and gym machines run their stock scripts
+        # (saearth.scm.brains), registered as the stock start-up does.
+        for opcode, bargs in brains.startup_ops():
+            asm.op(opcode, *bargs)
     # asm.op(OP_REQUEST_COLLISION, x, y)
     # asm.op(OP_LOAD_SCENE, x, y, z)
     asm.op(OP_CREATE_PLAYER, 0, x, y, z, Global(PLAYER_CHAR))
@@ -926,6 +935,8 @@ def build_minimal_scm(
     start_heading: float | None = None,
     gang_zones: Sequence[tuple[str, int, int]] | None = None,
     economy: _economy.EconomyScript | None = None,
+    *,
+    brains: _brains.BrainTable | None = None,
 ) -> bytes:
     """The bytes of a main.scm that starts the player at `start` and does nothing else.
 
@@ -951,7 +962,8 @@ def build_minimal_scm(
     flag, the job launcher, the mission table and the blocks after the main part; left
     out, the script is byte for byte what it was without it. `start_heading` (game
     degrees) turns the player that way right after the player is created; left out, the
-    game's default facing and the bytes as before.
+    game's default facing and the bytes as before. `brains` attaches stock streamed
+    scripts to models at a new game (``saearth.scm.brains``); it needs the stock tables.
     """
     if start_money is not None and not 0 <= start_money <= 999_999_999:
         raise ValueError(f"start money {start_money} is out of range")
@@ -961,6 +973,10 @@ def build_minimal_scm(
         shops.validate(GLOBAL_SPACE_SIZE, len(stock.streamed))
     if stock is not None:
         stock.validate()
+    if brains is not None:
+        if stock is None:
+            raise ValueError("object brains need the stock tables (script and model numbers)")
+        brains.validate(len(stock.streamed), len(stock.model_names))
     if pickups is not None:
         pickups.validate()
     if houses is not None:
@@ -986,6 +1002,8 @@ def build_minimal_scm(
                 reserved.append(_layout.Reservation(off, off + 4, "shops: stock setting"))
         if economy is not None:
             reserved += economy.reservations()
+        if brains is not None:
+            reserved += brains.reservations()
         _layout.check(reserved, GLOBAL_SPACE_SIZE)
     out = bytearray()
     out += _segment(0, ord("s"), bytes(GLOBAL_SPACE_SIZE))
@@ -1011,6 +1029,7 @@ def build_minimal_scm(
         start_heading,
         gang_zones,
         economy,
+        brains=brains,
     )
     blocks = missions.ordered() if missions is not None else []
     # The mission segment needs the size of the main part, which depends on what
@@ -1101,6 +1120,8 @@ def write_minimal_scm(
     start_heading: float | None = None,
     gang_zones: Sequence[tuple[str, int, int]] | None = None,
     economy: _economy.EconomyScript | None = None,
+    *,
+    brains: _brains.BrainTable | None = None,
 ) -> None:
     Path(path).write_bytes(
         build_minimal_scm(
@@ -1120,6 +1141,7 @@ def write_minimal_scm(
             start_heading,
             gang_zones,
             economy,
+            brains=brains,
         )
     )
 

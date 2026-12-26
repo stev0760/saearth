@@ -900,6 +900,10 @@ def main_code(
         asm.op(OP_START_NEW_SCRIPT, Label("lj_start"), End())
         if missions.opening:
             asm.op(OP_START_NEW_SCRIPT, Label("op_start"), End())
+        if missions.has_rooms():
+            # The gyms' fighting styles (saearth.scm.gyms), as the stock start-up
+            # starts its GYM thread.
+            asm.op(OP_START_NEW_SCRIPT, Label("gy_start"), End())
     if economy is not None and economy.needs_thread:
         asm.op(OP_START_NEW_SCRIPT, Label("ec_start"), End())
     asm.label("idle")

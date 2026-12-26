@@ -382,6 +382,33 @@ def kept_interior_markers(install, stock_lines):
     return names, count, where
 
 
+def kept_interior_areas(install, stock_lines, names):
+    """{marker name: interior area} of the interior markers ``names`` in the stock
+    placement files the map keeps (the area the marker stands in, its enex interior
+    number); names not found are left out."""
+    from saearth.writers.ipl import IplEnex, parse_ipl
+
+    wanted = {n.upper() for n in names}
+    out = {}
+    for line in stock_lines:
+        parts = line.split(None, 1)
+        if len(parts) != 2 or parts[0].upper() != "IPL":
+            continue
+        path = Path(install) / parts[1].strip().replace("\\", "/")
+        if not path.is_file() or path.suffix.lower() != ".ipl":
+            continue
+        try:
+            entries = parse_ipl(path)
+        except Exception:
+            continue
+        for e in entries:
+            if not isinstance(e, IplEnex) or e.flags & 4 or e.target_interior <= 0:
+                continue
+            if e.name.upper() in wanted:
+                out.setdefault(e.name.upper(), int(e.target_interior))
+    return out
+
+
 def _ide_names(install, stock_lines):
     names = set()
     for line in [*stock_lines, "IDE DATA\\DEFAULT.IDE", "IDE DATA\\PEDS.IDE"]:

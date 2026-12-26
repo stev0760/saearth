@@ -7,7 +7,9 @@ our path nodes), so they can run on our maps as they are, apart from three kinds
 reference that point outside the block:
 
 - **global variables**: the player (8, 12) and the mission flag (1636) stay where they
-  are; everything else the job keeps at a stock offset is moved into our mission
+  are, and so does state a job shares with unmodified stock streamed scripts (the gym
+  missions and the gym machines, ``JobSpec.keep``); everything else the job keeps at a
+  stock offset is moved into our mission
   block (``saearth.scm.missions``): job state into the job's slot, the shared scratch
   values into the shared places;
 - **jumps into the main part** (positive targets): the firefighter has one, the start
@@ -129,14 +131,25 @@ class JobSpec:
     patch: str | None = None
     """Name of the map-data patch (``saearth.scm.jobpatch.PATCHES``)."""
     launch: str = "vehicle"
-    """How the job starts: ``vehicle`` (the launcher's vehicle trigger) or ``request``
+    """How the job starts: ``vehicle`` (the launcher's vehicle trigger), ``request``
     (a stock object script asks for it through a global, which our own watcher answers:
-    the betting machine, ``saearth.scm.economy``)."""
+    the betting machine, ``saearth.scm.economy``) or ``room`` (on foot in a stock
+    interior room, our copy of the stock thread that starts it: the gyms,
+    ``saearth.scm.gyms``)."""
+    state_of: str | None = None
+    """The job whose slot holds this one's state (None: its own). The three gym
+    missions share one state, so all three map it into one slot."""
+    uses: frozenset[int] | None = None
+    """The offsets of ``private`` this block uses (None: all of them), for a state
+    several blocks share."""
+    keep: frozenset[int] = field(default_factory=frozenset)
+    """Stock offsets the block keeps besides the player and the mission flag, because
+    unmodified stock streamed scripts share them there (``layout.GYM_SHARED``)."""
 
     def global_map(self) -> dict[int, int]:
         out = {k: SHARED_GLOBALS[k] for k in self.shared}
-        number = _m.JOB_NUMBERS[self.name]
-        at = _m.job_slot(number) + _m.SLOT_STATE
+        number = _m.JOB_NUMBERS[self.state_of or self.name]
+        at = self.state_start()
         for off, size in self.private:
             out[off] = at
             at += size
@@ -144,10 +157,28 @@ class JobSpec:
             raise LiftError(f"{self.name}: its state does not fit its slot")
         return out
 
+    def state_start(self) -> int:
+        """Where the job's state begins in the mission block."""
+        return _m.job_slot(_m.JOB_NUMBERS[self.state_of or self.name]) + _m.SLOT_STATE
+
+    def state_end(self) -> int:
+        return self.state_start() + sum(size for _, size in self.private)
+
     def expected_globals(self) -> set[tuple[int, int]]:
-        """Every (offset, bytes) the job's block must use: its own and shared globals
-        (the kept ones, the player and the mission flag, may or may not appear)."""
-        return {(k, 4) for k in self.shared} | set(self.private)
+        """Every (offset, bytes) the job's block must use: its own, shared and kept
+        globals (the player and the mission flag may or may not appear)."""
+        own = {p for p in self.private if self.uses is None or p[0] in self.uses}
+        return {(k, 4) for k in self.shared | self.keep} | own
+
+    def stock_globals(self) -> tuple[tuple[int, int], ...]:
+        """The kept stock offsets as merged (start, end) spans."""
+        out: list[tuple[int, int]] = []
+        for k in sorted(self.keep):
+            if out and out[-1][1] == k:
+                out[-1] = (out[-1][0], k + 4)
+            else:
+                out.append((k, k + 4))
+        return tuple(out)
 
     def trigger(self) -> _m.VehicleTrigger | None:
         if self.launch != "vehicle":
@@ -167,6 +198,12 @@ class JobSpec:
 
 def _words(*offsets: int) -> tuple[tuple[int, int], ...]:
     return tuple((o, 4) for o in offsets)
+
+
+GYM_STATE = _words(172, 32608, 32612, 32616, 32620, 32624, 32628, 32632)
+"""The gym missions' shared state at its stock offsets, in slot order."""
+GYM_KEEP = frozenset({9648, 21380, 21384, 21388, 21392, 21396})
+"""Stock gym state the gym machine scripts share (``layout.GYM_SHARED``)."""
 
 
 JOBS: dict[str, JobSpec] = {
@@ -259,6 +296,57 @@ JOBS: dict[str, JobSpec] = {
         shared=frozenset({64, 276, 280, 284}),
         progress=0,
         launch="request",
+    ),
+    # The stock gyms' fighting-style missions (saearth.scm.gyms): each runs while the
+    # player is in its gym room, the trainer teaches the style once the muscle stat is
+    # high enough and the trainer is beaten. They work only inside the stock gym
+    # interiors (every position they name is in the room), make no call into the main
+    # part and share one state: which style the player last learned (stock 32620,
+    # 32624, 32628, read by all three), a "progress given" flag each (32612, 32616,
+    # 32632), a flag only GYMLS clears (32608) and the area scratch 172. 9648 and
+    # 21380..21396 stay where they are: the stock gym machine scripts share them.
+    "gym_ls": JobSpec(
+        name="gym_ls",
+        script_name="GYMLS",
+        stock_index=114,
+        size=6_247,
+        fingerprint="aed7b535f208e766",
+        title_key="",
+        help_key="",
+        private=GYM_STATE,
+        uses=frozenset({172, 32608, 32612, 32620, 32624, 32628}),
+        keep=GYM_KEEP,
+        state_of="gym_ls",
+        launch="room",
+    ),
+    "gym_sf": JobSpec(
+        name="gym_sf",
+        script_name="GYMSF",
+        stock_index=115,
+        size=5_703,
+        fingerprint="763888e90fd79066",
+        title_key="",
+        help_key="",
+        private=GYM_STATE,
+        uses=frozenset({172, 32616, 32620, 32624, 32628}),
+        keep=GYM_KEEP,
+        state_of="gym_ls",
+        launch="room",
+    ),
+    "gym_lv": JobSpec(
+        name="gym_lv",
+        script_name="GYMLV",
+        stock_index=116,
+        size=5_577,
+        fingerprint="f95929c3d4445cc8",
+        title_key="",
+        help_key="",
+        private=GYM_STATE,
+        uses=frozenset({172, 32620, 32624, 32628, 32632}),
+        shared=frozenset({292, 296, 300}),
+        keep=GYM_KEEP,
+        state_of="gym_ls",
+        launch="room",
     ),
 }
 
@@ -417,7 +505,7 @@ def lift_job(
             )
         patched, text, patch_note = _jp.PATCHES[spec.patch](block, code, map_data)
         block = bytes(patched)
-    moved = relocate(block, spec.global_map(), KEEP_GLOBALS, spec.externals)
+    moved = relocate(block, spec.global_map(), KEEP_GLOBALS | spec.keep, spec.externals)
     number = _m.JOB_NUMBERS[spec.name]
     return _m.MissionEntry(
         id=f"job.{spec.name}",
@@ -434,6 +522,7 @@ def lift_job(
         globals_used=moved.globals_used,
         progress=progress,
         text=text,
+        stock_globals=spec.stock_globals(),
     )
 
 

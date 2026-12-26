@@ -3725,8 +3725,24 @@ def _finish(  # type: ignore[no-untyped-def]
         )
         for line in econ_notes:
             log.note(line)
-        if mission_script is not None:
-            sidejobs.write_text(out, mission_script, install)
+    # The gyms' fighting styles (saearth.scm.gyms): the stock mission of each gym room
+    # a door of the map leads into, with our copy of the stock thread that starts it.
+    from saearth.build.glue import gyms as gymglue
+
+    gym_markers = {d.marker for d in shop_doors if d.service == gymglue.GYM_SERVICE}
+    if gym_markers:
+        mission_script, gym_notes = gymglue.add_gyms(
+            install,
+            mission_script,
+            services.kept_interior_areas(install, stock, gym_markers),
+            gym_markers,
+        )
+        for line in gym_notes:
+            log.note(line)
+    if mission_script is not None:
+        from saearth.build.glue import sidejobs as _sjtext
+
+        _sjtext.write_text(out, mission_script, install)
     # Gang territory (docs/spikes/68): by rule and hand edits, set at a new game.
     gang_zones = None
     if opts.side_jobs:

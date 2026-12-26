@@ -36,6 +36,8 @@ What this module writes:
   the jobs read, and each job slot's registry number;
 - the launcher thread ``SAEJOBS`` (our own code in the stock trigger's shape), one
   vehicle trigger per job;
+- ``SAEGYM``, our own copy of the stock ``GYM`` thread, on maps with lifted missions
+  that start in an interior room (the gyms' fighting styles, ``saearth.scm.gyms``);
 - ``SAEBKON``, our own copy of the small stock thread a job starts after it ends (wait
   5 s, show the stats update), so a lifted block's call into the main part has a target;
 - the mission table entries and the blocks after the main part (``saearth.scm.minimal``);
@@ -61,7 +63,9 @@ later co-op code read them; ``LAYOUT_VERSION`` changes when this table does):
     24096  job slots, 128 bytes each, slot = registry number - 1:
              +0  registry number    +4  times started    +8..+15 reserved
              +16 the job's own state, its stock globals moved here in a fixed order
-             (``saearth.scm.lift.JOBS``)
+             (``saearth.scm.lift.JOBS``); the three gym missions (registry 6 to
+             8) share the state of slot 6, and ``SAEGYM`` reads the player's area
+             into the word after it (``saearth.scm.gyms``)
     26144  launcher vehicle scratch (stock g:252)
     26148  reserved to 26176
     26176  our own missions' "passed" flags, one per registry number 64..127
@@ -164,6 +168,11 @@ JOB_NUMBERS: dict[str, int] = {
     "paramedic": 3,
     "taxi": 4,
     "betting": 5,  # the stock horse-race betting (docs/spikes/72, saearth.scm.economy)
+    # the stock gyms' fighting-style missions (saearth.scm.gyms); their shared state
+    # lives in the slot of gym_ls whichever of the three a map carries
+    "gym_ls": 6,
+    "gym_sf": 7,
+    "gym_lv": 8,
 }
 """Stable registry numbers of the side jobs (never reuse or renumber one: the plugin,
 saves and later co-op code know a job by it). Our own generated missions will take
@@ -171,6 +180,8 @@ numbers from 64 up, by stable mission id."""
 
 THREAD_LAUNCHER = "SAEJOBS"
 THREAD_BACKON = "SAEBKON"
+THREAD_ROOMS = "SAEGYM"
+"""Our copy of the stock ``GYM`` thread: missions that start in an interior room."""
 LAUNCHER_WAIT_MS = 70
 """The stock trigger thread's wait."""
 BUTTON_SUBMISSION = 19
@@ -263,6 +274,8 @@ OP_PLAYER_MADE_PROGRESS = 0x030C
 OP_LOCATE_CHAR_IN_CAR_3D = 0x0100
 OP_LOCATE_CHAR_ANY_MEANS_3D = 0x00FE
 OP_LOCATE_CHAR_ON_FOOT_3D = 0x00FF
+OP_CAN_PLAYER_START_MISSION = 0x03EE
+OP_GET_CHAR_AREA_VISIBLE = 0x09E8
 OP_ADD_SPRITE_BLIP_FOR_CONTACT_POINT = 0x02A7
 OP_IS_INT_VAR_GREATER_THAN_NUMBER = 0x0018
 OP_IS_NUMBER_GREATER_THAN_INT_VAR = 0x001A
@@ -368,6 +381,25 @@ class PlaceTrigger:
 
 
 @dataclass(frozen=True)
+class RoomTrigger:
+    """Start a mission when the player is on foot in an interior room, as the stock
+    ``GYM`` thread starts the fighting-style missions: inside a box around a point and
+    in that interior area, not on a mission and able to start one. The mission itself
+    decides what happens in the room (stock gyms: talk to the trainer) and ends when
+    the player leaves it."""
+
+    x: float
+    y: float
+    z: float
+    reach: tuple[float, float, float]
+    """Half sizes of the box around the point (x, y, z)."""
+    area: int
+    """The interior area the player must be in (``GET_CHAR_AREA_VISIBLE``)."""
+    area_scratch: int
+    """A global of ours the thread reads the player's area into."""
+
+
+@dataclass(frozen=True)
 class MissionEntry:
     """One mission or side job in our script's mission table."""
 
@@ -396,6 +428,12 @@ class MissionEntry:
     """Our own text entries the block needs (key, text), e.g. taxi destinations."""
     place_trigger: PlaceTrigger | None = None
     """For our own missions: where on foot it starts."""
+    room_trigger: RoomTrigger | None = None
+    """For a lifted mission that starts in an interior room (the stock gyms)."""
+    stock_globals: tuple[tuple[int, int], ...] = ()
+    """(start, end) of stock offsets the block keeps on purpose because unmodified stock
+    streamed scripts share them there (the gym state, ``layout.GYM_SHARED``); each must
+    lie in a shared base reservation."""
 
 
 @dataclass(frozen=True)
@@ -470,12 +508,27 @@ class MissionScript:
             for pos, _, _ in e.externals:
                 if not 0 <= pos <= len(e.block) - 4:
                     raise ValueError(f"{e.id}: external jump at {pos} is outside the block")
+            for start, end in e.stock_globals:
+                if not _held_for_stock(start, end):
+                    raise ValueError(
+                        f"{e.id}: keeps stock globals {start}..{end} that no shared base "
+                        "reservation holds"
+                    )
             for start, end in e.globals_used:
-                if not _allowed_global(start, end):
+                kept = any(a <= start and end <= b for a, b in e.stock_globals)
+                if not kept and not _allowed_global(start, end):
                     raise ValueError(
                         f"{e.id}: uses globals {start}..{end} outside the player, the mission "
                         "flag and the mission block"
                     )
+            r = e.room_trigger
+            if r is not None:
+                if not 1 <= e.number <= MAX_SLOTS:
+                    raise ValueError(f"{e.id}: a room trigger needs a slot number 1..{MAX_SLOTS}")
+                if not _allowed_global(r.area_scratch, r.area_scratch + 4):
+                    raise ValueError(f"{e.id}: the room's area scratch is outside the block")
+                if not 0 < r.area < 256 or min(r.reach) <= 0.0:
+                    raise ValueError(f"{e.id}: room area {r.area}, reach {r.reach}")
         for key, text in self.text().items():
             if not key.startswith("SAE") or not 4 <= len(key) <= 7:
                 raise ValueError(f"our text key {key!r} must be SAE plus 1..4 characters")
@@ -557,6 +610,7 @@ class MissionScript:
         asm.op(OP_SHOW_UPDATE_STATS, 1)
         asm.op(OP_TERMINATE_THIS_SCRIPT)
 
+        self.emit_rooms(asm)
         jobs = [e for e in self.ordered() if e.trigger is not None]
         asm.label("lj_start")
         asm.op(OP_SCRIPT_NAME, THREAD_LAUNCHER)
@@ -658,6 +712,47 @@ class MissionScript:
             asm.op(OP_CLEAR_THIS_PRINT, key)
         asm.op(OP_SET_VAR_INT, _g(G_HELP_SHOWN), 0)
         asm.op(OP_GOTO, _l("lj_loop"))
+
+    def has_rooms(self) -> bool:
+        return any(e.room_trigger is not None for e in self.entries)
+
+    def emit_rooms(self, asm: Assembler) -> None:
+        """The room thread (label ``gy_start``), our copy of the stock ``GYM`` thread:
+        every 70 ms, with no mission running and the player playing and able to start
+        one, on foot in a room's box and in its area, it launches the room's mission.
+        As our launcher does, the flag is set a frame before the launch, so no other
+        thread starts a mission in the frame we wait. Nothing without room triggers."""
+        rooms = [e for e in self.ordered() if e.room_trigger is not None]
+        if not rooms:
+            return
+        player, actor = _g(8), _g(12)
+        flag = _g(MISSION_FLAG)
+        asm.label("gy_start")
+        asm.op(OP_SCRIPT_NAME, THREAD_ROOMS)
+        asm.label("gy_loop")
+        asm.op(OP_WAIT, LAUNCHER_WAIT_MS)
+        _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (flag, 0))], "gy_loop")
+        _if(asm, [(OP_IS_PLAYER_PLAYING, (player,))], "gy_loop")
+        _if(asm, [(OP_CAN_PLAYER_START_MISSION, (player,))], "gy_loop")
+        for e in rooms:
+            r = e.room_trigger
+            assert r is not None
+            nxt = f"gy_n{e.number}"
+            rx, ry, rz = (float(v) for v in r.reach)
+            locate = (actor, float(r.x), float(r.y), float(r.z), rx, ry, rz, 0)
+            _if(asm, [(OP_LOCATE_CHAR_ON_FOOT_3D, locate)], nxt)
+            asm.op(OP_GET_CHAR_AREA_VISIBLE, actor, _g(r.area_scratch))
+            _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(r.area_scratch), int(r.area)))], nxt)
+            asm.op(OP_SET_VAR_INT, flag, 1)
+            asm.op(OP_WAIT, 0)
+            asm.op(OP_SET_VAR_INT, _g(G_CURRENT), e.number)
+            asm.op(OP_SET_VAR_INT, _g(G_LAST), e.number)
+            asm.op(OP_ADD_VAL_TO_INT_VAR, _g(G_LAUNCHES), 1)
+            asm.op(OP_ADD_VAL_TO_INT_VAR, _g(job_slot(e.number) + 4), 1)
+            asm.op(OP_LOAD_AND_LAUNCH_MISSION_INTERNAL, self.index_of(e))
+            asm.op(OP_GOTO, _l("gy_loop"))
+            asm.label(nxt)
+        asm.op(OP_GOTO, _l("gy_loop"))
 
     def _start_blips(self, asm: Assembler) -> None:
         """Our own missions' radar blips: up while the mission can be started (not
@@ -775,6 +870,12 @@ def _if(
     from saearth.scm.minimal import _if as if_
 
     if_(asm, conds, false_label, any_of=any_of)
+
+
+def _held_for_stock(start: int, end: int) -> bool:
+    from saearth.scm.layout import BASE_RESERVATIONS
+
+    return any(r.shared and r.start <= start and end <= r.end for r in BASE_RESERVATIONS)
 
 
 def _allowed_global(start: int, end: int) -> bool:

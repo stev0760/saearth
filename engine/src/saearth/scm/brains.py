@@ -43,7 +43,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from saearth.scm.layout import Reservation
+from saearth.scm.layout import GYM_SHARED, Reservation
 
 __all__ = [
     "GYM_SCRATCH",
@@ -159,12 +159,13 @@ class BrainTable:
 
     def reservations(self) -> list[Reservation]:
         """The globals of every registered stock script, merged (the low gym scratch
-        offsets are in the base reservations already, so they are left out here)."""
+        offsets and the gym state the lifted gym missions share, ``layout.GYM_SHARED``,
+        are in the base reservations already, so they are left out here)."""
         spans: list[tuple[int, int]] = []
         for name in self.scripts():
             spans += list(STOCK_BRAIN_GLOBALS.get(name, ()))
         out: list[Reservation] = []
-        for start, end in _merge(spans):
+        for start, end in _subtract(_merge(spans), GYM_SHARED):
             if end <= 40:
                 continue
             out.append(
@@ -179,6 +180,25 @@ class BrainTable:
                 OP_ALLOCATE_STREAMED_SCRIPT_TO_OBJECT,
                 (b.script, b.model, b.chance, float(b.radius), b.kind),
             )
+
+
+def _subtract(
+    spans: Sequence[tuple[int, int]], held: Sequence[tuple[int, int]]
+) -> list[tuple[int, int]]:
+    """``spans`` without the parts that lie in ``held``."""
+    out = list(spans)
+    for a, b in held:
+        nxt: list[tuple[int, int]] = []
+        for s, e in out:
+            if e <= a or b <= s:
+                nxt.append((s, e))
+                continue
+            if s < a:
+                nxt.append((s, a))
+            if b < e:
+                nxt.append((b, e))
+        out = nxt
+    return out
 
 
 def _merge(spans: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:

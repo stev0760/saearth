@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from saearth.scm import economy as se
-from saearth.scm import houses, layout, lift, missions, walk
+from saearth.scm import gyms, houses, layout, lift, missions, walk
 from saearth.scm import jobpatch as jp
 from saearth.scm import storymissions as sm
 from saearth.scm.minimal import build_minimal_scm
@@ -52,6 +52,19 @@ def _stub(number: int, eid: str) -> missions.MissionEntry:
     return missions.MissionEntry(id=eid, number=number, block=TERMINATE)
 
 
+def _gym_stub() -> missions.MissionEntry:
+    """A gym mission's shape: a room trigger whose area scratch is in the gym slot, and
+    the stock gym state it keeps (``layout.GYM_SHARED``)."""
+    room = missions.RoomTrigger(1.0, 2.0, 1000.0, (50.0, 50.0, 10.0), 5, gyms.AREA_SCRATCH)
+    return missions.MissionEntry(
+        id="job.gym_ls",
+        number=missions.JOB_NUMBERS["gym_ls"],
+        block=TERMINATE,
+        room_trigger=room,
+        stock_globals=layout.GYM_SHARED,
+    )
+
+
 def _economy(betting: int | None = 5) -> se.EconomyScript:
     return se.EconomyScript(
         houses=(se.HouseIncome(1, (1.0, 2.0, 3.0), 1000, 1000),),
@@ -74,7 +87,7 @@ def _houses() -> houses.HouseScript:
 
 
 def _ours() -> list[layout.Reservation]:
-    ms = missions.MissionScript((_stub(5, "job.betting"),))
+    ms = missions.MissionScript((_stub(5, "job.betting"), _gym_stub()))
     return list(layout.BASE_RESERVATIONS) + ms.reservations() + _economy().reservations()
 
 
@@ -155,6 +168,10 @@ def test_the_stock_map_agrees_with_the_verified_read() -> None:
     assert covers("GYMTREAD", 28) and covers("GYMTREAD", 36)
     numbers = [s.number for s in layout.STOCK_SCRIPTS]
     assert numbers == sorted(set(numbers))
+    # The gym state the lifted gym missions keep is the gym brains' (section 2).
+    for a, b in layout.GYM_SHARED:
+        for name in ("GYMBIKE", "GYMBENCH", "GYMTREAD", "GYMDUMB"):
+            assert all(covers(name, o) for o in range(a, b, 4))
     for s in layout.STOCK_SCRIPTS:
         assert s.status in ("runs", "listed", "planned")
         assert all(0 <= a < b <= layout.GLOBAL_SPACE for a, b in s.ranges)
@@ -193,7 +210,9 @@ def test_the_compiled_script_keeps_to_the_layout() -> None:
     work_doc = {**copy.deepcopy(MISSION_DOC), "id": "mission:work_a", "number": 126}
     work = sm.compile_mission(work_doc, ground=lambda x, y: 0.0, repeatable=True).entry
     assert story is not None and work is not None
-    ms = missions.MissionScript((_stub(5, "job.betting"), work, _stub(127, "work:b"), story))
+    ms = missions.MissionScript(
+        (_stub(5, "job.betting"), _gym_stub(), work, _stub(127, "work:b"), story)
+    )
     econ = _economy()
     data = build_minimal_scm(START, missions=ms, economy=econ, houses=_houses())
     refs = _refs(data)
@@ -234,3 +253,35 @@ def test_lifted_jobs_keep_off_the_mod_shop_globals(sa_install: Path) -> None:
     built = build_minimal_scm(START, missions=ms, economy=econ, houses=_houses())
     assert len(parse_missions(built).offsets) >= len(lift.JOBS)
     _assert_clear_of_mod_shop(_refs(built))
+
+
+def test_lifted_gyms_keep_to_the_layout(sa_install: Path) -> None:
+    """The gym missions and our copy of the GYM thread name only reserved globals, and
+    their own ranges lie on no other block of ours (gap register TD-4)."""
+    data = (sa_install / "data" / "script" / "main.scm").read_bytes()
+    try:
+        lift.verify_script(data)
+    except lift.LiftError:
+        pytest.skip("the install's main.scm is not the 1.0 US script")
+    entries, notes = gyms.lift_gyms(data, [5, 6, 7])
+    assert len(entries) == 3 and not notes
+    ms = missions.MissionScript((_stub(5, "job.betting"), *entries))
+    econ = se.EconomyScript(
+        district=se.DistrictIncome((4.0, 5.0, 6.0), 5000, 10000),
+        betting_number=5,
+        betting_slot=missions.job_slot(5) + missions.SLOT_STATE,
+    )
+    built = build_minimal_scm(START, missions=ms, economy=econ, houses=_houses())
+    refs = _refs(built)
+    _assert_clear_of_mod_shop(refs)
+    ours = list(layout.BASE_RESERVATIONS) + ms.reservations() + econ.reservations()
+    layout.check(ours, layout.GLOBAL_SPACE)
+    stray = sorted({off for off, _ in refs if layout.owner_of(off, ours) is None})
+    assert not stray, f"globals outside every reservation: {stray}"
+    kept = {off for off, _ in refs if layout.owner_of(off, ours) == layout.GYM_SHARED_OWNER}
+    assert kept == {9648, 21380, 21384, 21388, 21392, 21396}
+    gym_slot = missions.job_slot(missions.JOB_NUMBERS["gym_ls"])
+    moved = {off for off, _ in refs if gym_slot <= off < gym_slot + missions.SLOT_SIZE}
+    state = set(range(gym_slot + missions.SLOT_STATE, gyms.AREA_SCRATCH + 4, 4))
+    # registry number and launch count, the eight stock values moved, the area scratch
+    assert moved == {gym_slot, gym_slot + 4} | state and len(state) == 9

@@ -21,6 +21,9 @@ base number):
     44..48         the player group (``minimal.PLAYER_GROUP``; the stock offset, shared)
     1636..1640     the mission flag (stock offset, declared by our script)
     2824..2832     shops: loaded shop text (stock offset)
+    9648..9652, 21380..21400
+                   stock gym state, shared by the gym brains and the lifted gym
+                   missions (``GYM_SHARED``)
     4996..5048     shops: the watcher's state, mostly at stock offsets (``shops``)
     1560, 2832     betting: the stock busy flags and request (``economy``)
     2388, 5032     stock settings the shop table sets (``stock-doors.txt`` ``global``)
@@ -93,6 +96,8 @@ from saearth.scm import shops as _shops
 __all__ = [
     "BASE_RESERVATIONS",
     "GLOBAL_SPACE",
+    "GYM_SHARED",
+    "GYM_SHARED_OWNER",
     "HELD_BACK",
     "MOD_SHOP_GATE",
     "MOD_SHOP_STATE",
@@ -286,6 +291,13 @@ HELD_BACK: tuple[Reservation, ...] = (
 placed on them; they are not ours, so ``stock_conflicts`` skips them."""
 
 GYM_BRAINS = "stock gym brains write these (GYMBIKE, GYMTREAD)"
+GYM_SHARED_OWNER = "stock gym state (the gym brains and the lifted gym missions share it)"
+GYM_SHARED: tuple[tuple[int, int], ...] = ((9648, 9652), (21380, 21400))
+"""Stock offsets the gym machine brains (GYMBIKE, GYMBENCH, GYMTREAD, GYMDUMB) and the
+lifted fighting-style missions (GYMLS, GYMSF, GYMLV) both use, so both stay at them:
+9648 is "a gym mission runs" (the brains work during a mission only while it is 1), and
+21380..21400 the date of the last workout and the day's workout total. Read from the
+user's script.img and main.scm; held in the base reservations under one owner."""
 
 BASE_RESERVATIONS: tuple[Reservation, ...] = (
     Reservation(8, 16, "player, player ped (stock offsets)", shared=True),
@@ -298,6 +310,7 @@ BASE_RESERVATIONS: tuple[Reservation, ...] = (
     Reservation(44, 48, "player group (stock offset)", shared=True),
     Reservation(1636, 1640, "mission flag (stock offset, declared by our script)", shared=True),
     Reservation(2824, 2832, "shops: loaded shop text (stock offset)", shared=True),
+    *(Reservation(a, b, GYM_SHARED_OWNER, shared=True) for a, b in GYM_SHARED),
     Reservation(
         _shops.G_SHOP_CLOSED, _shops.G_SHOP_RUNNING + 4, "shops: watcher state", shared=True
     ),

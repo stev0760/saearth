@@ -42,6 +42,7 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
 | 2388, 5032 | stock settings the shop table sets | yes (AMMU tier, CLOTHES) |
 | 2824..2832 | loaded shop text | yes (shop scripts) |
 | 4996..5048 | shop watcher state, mostly stock offsets | yes (shop and ambience scripts) |
+| 9648, 21380..21400 | gym state: "a gym mission runs", the last workout's date and the day's total (`layout.GYM_SHARED`) | yes (gym brains and the lifted gym missions) |
 | 24000..27204 | missions: state block, job slots, own missions (`missions.LAYOUT_VERSION` 4) | no |
 | **28000..28552** | **economy: income pickups, the job board** (`economy.G_BLOCK`) | no |
 | 42000..43184 | safe houses, save points, save gate | no |
@@ -77,6 +78,21 @@ The other stock scripts are not started and not planned. Their state:
   below 21412.
 
 **No stock streamed script uses 21412..33072.** Our mission and economy blocks sit there.
+
+## The lifted gym missions (gap register TD-4)
+
+Stock missions 114 to 116 (`GYMLS`, `GYMSF`, `GYMLV`), lifted by `saearth.scm.gyms`, and the
+stock `GYM` thread (main@75338, 495 bytes) they are started by. Read from the user's own
+`main.scm` by walking every instruction (2026-12-26; not tested in game):
+
+- **Kept at stock offsets:** 8, 12, 1636, and 9648, 21380..21396, which the gym brains share.
+- **Moved into the mission block** (slot of registry number 6, which all three share):
+  172 (area scratch), 32608 (cleared by `GYMLS` only), 32612, 32616, 32632 (progress given, one
+  each), 32620, 32624, 32628 (which style was learned last, read by all three). Our copy of the
+  thread reads the player's area into the word after them (the stock thread uses 2880).
+- **Shared scratch:** 292..300 (`GYMLV` only), mapped as for the side jobs.
+- 32608..32632 is used by nothing else in the stock script (32636 belongs to mission 117, the
+  trucking job). It does not touch the missions, economy or houses blocks.
 
 ## Known overlaps (not fixed here)
 

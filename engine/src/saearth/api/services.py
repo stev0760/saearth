@@ -373,17 +373,54 @@ def get_service_selection(
     }
 
 
+def _check_variant(service: str, variant: str) -> None:
+    """A door variant the stock door table offers for the service, else INVALID_INPUT."""
+    from saearth.generate.shop_doors import DoorTableError, load_door_table
+
+    try:
+        offered = load_door_table().variants(service)
+    except (OSError, DoorTableError) as exc:
+        raise EngineError(INVALID_INPUT, f"the stock door table cannot be read: {exc}") from exc
+    if variant not in offered:
+        choices = ", ".join(offered) if offered else "none"
+        raise EngineError(
+            INVALID_INPUT, f"{service} has no variant {variant!r} (variants: {choices})"
+        )
+
+
 @engine_function(idempotent=True)
 def choose_service_spot(
-    ctx: EngineContext, map_id: str, candidate_id: str, chosen: bool = True
+    ctx: EngineContext,
+    map_id: str,
+    candidate_id: str,
+    chosen: bool = True,
+    variant: str | None = None,
 ) -> dict[str, Any]:
     """Pick a candidate for its service (chosen true), or rule it out (chosen false) so
-    the default selection never uses it. Recorded in the override log by candidate id;
-    survives rescans. Use clear_service_choice to go back to the default."""
+    the default selection never uses it. variant: which of the service's stock shops
+    its door leads into (barber: barbers, barber2, barber3; tattoo: tattoo, tatto2,
+    tatto3; gym: gym1 to gym3; ammu_nation: ammun1 to ammun5; clothes_shop: its
+    brands); left out, the build spreads the variants over the map. Recorded in the
+    override log by candidate id; survives rescans. Use clear_service_choice to go back
+    to the default."""
     entry = ctx.library.open_map(map_id)
     _load(entry).candidate(candidate_id)
-    edit = _write_override(ctx, entry, candidate_id, {"state": "chosen" if chosen else "rejected"})
-    return {"map_id": entry.map_id, "candidate_id": candidate_id, "chosen": chosen, "edit": edit}
+    props: dict[str, Any] = {"state": "chosen" if chosen else "rejected"}
+    if variant is not None:
+        if not chosen:
+            raise EngineError(INVALID_INPUT, "a variant is chosen with the spot, not a rejection")
+        _check_variant(candidate_id.split("/", 1)[0], variant)
+        props["variant"] = variant
+    edit = _write_override(ctx, entry, candidate_id, props)
+    result: dict[str, Any] = {
+        "map_id": entry.map_id,
+        "candidate_id": candidate_id,
+        "chosen": chosen,
+        "edit": edit,
+    }
+    if variant is not None:
+        result["variant"] = variant
+    return result
 
 
 @engine_function()
@@ -437,14 +474,18 @@ def add_service_spot(
     y: float,
     heading_deg: float | None = None,
     note: str = "",
+    variant: str | None = None,
 ) -> dict[str, Any]:
     """Add a spot for a service where the scan found none, at local map coordinates x,
-    y in metres (optional heading, degrees, 0 north, counter-clockwise). Recorded in
-    the override log; returns the new spot's id."""
+    y in metres (optional heading, degrees, 0 north, counter-clockwise; optional
+    variant, as for choose_service_spot). Recorded in the override log; returns the new
+    spot's id."""
     entry = ctx.library.open_map(map_id)
     layer = _load(entry)
     if service not in layer.service_ids():
         raise EngineError(INVALID_INPUT, f"unknown service {service!r}")
+    if variant is not None:
+        _check_variant(service, variant)
     half = entry.recipe.core_km * 500.0
     if not (-half <= x <= half and -half <= y <= half):
         raise EngineError(INVALID_INPUT, f"x and y must lie within -{half:g}..{half:g}")
@@ -458,6 +499,8 @@ def add_service_spot(
         props["heading_deg"] = round(heading_deg % 360.0, 1)
     if note:
         props["note"] = note
+    if variant is not None:
+        props["variant"] = variant
     edit = EditLog(entry.edits_path).append("add", SERVICE_LAYER, spot_id, props, client=ctx.client)
     return {
         "map_id": entry.map_id,

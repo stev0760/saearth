@@ -3088,6 +3088,7 @@ def _finish(  # type: ignore[no-untyped-def]
             | store_garage_picks,
             fronts=door_fronts,
             meshes=building_meshes,
+            zone_plan=zone_plan,
         )
         # A roof on posts has no wall to hold a door: no marker in the open air under
         # a canopy (docs/spikes/47, reports 109-111).

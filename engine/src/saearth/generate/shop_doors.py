@@ -39,6 +39,7 @@ from saearth.model.roadgraph import RoadGraph
 __all__ = [
     "DEFAULT_DOORS",
     "MAX_ENEX",
+    "SPREAD_METHODS",
     "DoorRule",
     "DoorTable",
     "DoorTableError",
@@ -53,6 +54,7 @@ __all__ = [
     "parse_door_table",
     "plan_garages",
     "plan_shop_doors",
+    "spread_variants",
 ]
 
 DEFAULT_DOORS = "stock-doors"
@@ -148,6 +150,23 @@ class StockExpect:
         return out
 
 
+SPREAD_METHODS = ("distance", "district", "rotation", "off")
+"""How a service's door variants are spread over one map's picks (``spread_variants``):
+
+- ``distance``: far apart. The pick nearest the map's centre gets the base variant,
+  then the pick farthest from every pick already given one gets the next variant, and
+  so on; once every variant is given, each other pick takes the variant of the nearest
+  pick that set one. Picks close together share a shop, a far part of the map has a
+  different one.
+- ``district``: one variant per district (the zone plan's districts): districts in
+  order of their pick nearest the map's centre, the first gets the base variant, the
+  next ones the next variants, round again when there are more districts than
+  variants. Without a zone plan it works as ``distance``.
+- ``rotation``: the picks in order of their IDs, variants given in turn.
+- ``off``: every pick the base variant (the plain door line), as before variants.
+"""
+
+
 @dataclass(frozen=True)
 class DoorTable:
     doors: tuple[DoorRule, ...]
@@ -155,12 +174,21 @@ class DoorTable:
     garages: tuple[GarageRule, ...] = ()
     globals: tuple[tuple[int, int], ...] = ()
     expect: StockExpect = StockExpect()
+    spread: str = "off"
+    """How the door variants of the ``spread_services`` are spread (``SPREAD_METHODS``)."""
+    spread_services: tuple[str, ...] = ()
 
     def door_for(self, service: str, variant: str | None) -> DoorRule | None:
         for d in self.doors:
             if d.service == service and d.variant in (None, variant):
                 return d
         return None
+
+    def variants(self, service: str) -> tuple[str, ...]:
+        """The service's door variants in table order (the first is the base)."""
+        return tuple(
+            d.variant for d in self.doors if d.service == service and d.variant is not None
+        )
 
     def garage_for(self, service: str) -> GarageRule | None:
         for g in self.garages:
@@ -202,6 +230,7 @@ def parse_door_table(text: str, source: str = "<text>") -> DoorTable:
     garages: list[GarageRule] = []
     globs: list[tuple[int, int]] = []
     expect = StockExpect()
+    spread: tuple[str, tuple[str, ...]] | None = None
     for number, raw in enumerate(text.splitlines(), start=1):
         where = f"{source}:{number}"
         try:
@@ -219,9 +248,26 @@ def parse_door_table(text: str, source: str = "<text>") -> DoorTable:
             if len(marker) > 7:
                 raise DoorTableError(f"{where}: a door marker name has at most 7 characters")
             kv = _kv(rest[2:], where)
+            if variant and any(d.service == service and d.variant is None for d in doors):
+                # The first matching line wins: after the plain line it could never match.
+                raise DoorTableError(
+                    f"{where}: door {service}/{variant} after the plain door line of "
+                    f"{service}; the plain line must come last"
+                )
+            if variant and not re.match(r"^[a-z][a-z0-9_]*$", variant):
+                raise DoorTableError(f"{where}: bad variant {variant!r}")
             doors.append(
                 DoorRule(service, variant or None, marker, _int(kv.pop("sprite", "0"), where))
             )
+        elif word == "spread":
+            if len(rest) != 2 or rest[0] not in SPREAD_METHODS:
+                raise DoorTableError(
+                    f"{where}: spread <{'|'.join(SPREAD_METHODS)}> <service>,<service>,..."
+                )
+            if spread is not None:
+                raise DoorTableError(f"{where}: spread given twice")
+            spread = (rest[0], tuple(v for v in rest[1].split(",") if v))
+            continue
         elif word == "shop":
             if not rest:
                 raise DoorTableError(f"{where}: shop <MARKER,...> stream=... start=...")
@@ -305,7 +351,13 @@ def parse_door_table(text: str, source: str = "<text>") -> DoorTable:
             if marker in seen:
                 raise DoorTableError(f"{source}: marker {marker} is in two shop lines")
             seen.add(marker)
-    return DoorTable(tuple(doors), tuple(shops), tuple(garages), tuple(globs), expect)
+    method, spread_services = spread if spread is not None else ("off", ())
+    for service in spread_services:
+        if not any(d.service == service and d.variant is not None for d in doors):
+            raise DoorTableError(f"{source}: spread names {service}, which has no door variants")
+    return DoorTable(
+        tuple(doors), tuple(shops), tuple(garages), tuple(globs), expect, method, spread_services
+    )
 
 
 def load_door_table(name: str = DEFAULT_DOORS, directory: Path | None = None) -> DoorTable:
@@ -393,6 +445,108 @@ def entrance_spot(
     return EntranceSpot(found, (mx, my), (ex, ey)), None, note
 
 
+DistrictOf = Callable[[float, float], str | None]
+
+
+def _round_m(value: float) -> float:
+    return round(value, 3)
+
+
+def spread_variants(
+    picks: Sequence[Pick],
+    table: DoorTable,
+    linkable: Iterable[str] | None = None,
+    *,
+    district_of: DistrictOf | None = None,
+) -> dict[str, str]:
+    """Pick ID -> door variant for the picks of the table's ``spread_services`` that
+    carry no variant of their own, spread by the table's ``spread`` method
+    (``SPREAD_METHODS``). A pick with its own variant (chosen by hand, or from a rule)
+    keeps it and its variant is given out last. Only variants whose door marker is in
+    ``linkable`` (the interiors the map keeps; None: all) are given; the first variant
+    of the service is the base, the one a map with a single pick gets.
+
+    Deterministic (rule 8): positions are compared at millimetres, ties broken by pick
+    ID, and the result does not depend on the order of ``picks``. ``district_of``: the
+    district (an ID) at a map point, for the ``district`` method."""
+    method = table.spread
+    out: dict[str, str] = {}
+    if method == "off":
+        return out
+    links = None if linkable is None else {n.upper() for n in linkable}
+    for service in table.spread_services:
+        variants = []
+        for v in table.variants(service):
+            rule = table.door_for(service, v)
+            if rule is not None and (links is None or rule.marker in links):
+                variants.append(v)
+        mine = sorted((p for p in picks if p.service == service), key=lambda p: p.id)
+        free = [p for p in mine if p.variant is None]
+        if not variants or not free:
+            continue
+        fixed = [p for p in mine if p.variant in variants]
+        taken = {p.variant for p in fixed}
+        unused = [v for v in variants if v not in taken]
+
+        def give(k: int, unused: list[str] = unused, variants: list[str] = variants) -> str:
+            # The unused variants first, then all of them in turn.
+            if k < len(unused):
+                return unused[k]
+            return variants[(k - len(unused)) % len(variants)]
+
+        if method == "rotation":
+            for k, p in enumerate(free):
+                out[p.id] = give(k)
+        elif method == "district" and district_of is not None:
+            groups: dict[str, list[Pick]] = {}
+            for p in free:
+                d = district_of(p.x, p.y)
+                groups.setdefault(d if d is not None else f"pick:{p.id}", []).append(p)
+            held: dict[str, str] = {}
+            for p in fixed:
+                d = district_of(p.x, p.y)
+                if d is not None and d in groups:
+                    held.setdefault(d, p.variant)  # type: ignore[arg-type]
+            order = sorted(
+                (k for k in groups if k not in held),
+                key=lambda k: (min(_round_m(math.hypot(p.x, p.y)) for p in groups[k]), k),
+            )
+            for k, d in enumerate(order):
+                held[d] = give(k)
+            for d, members in groups.items():
+                for p in members:
+                    out[p.id] = held[d]
+        else:  # distance (and district without a zone plan)
+            seeds: list[tuple[float, float, str]] = [
+                (p.x, p.y, p.variant)  # type: ignore[misc]
+                for p in fixed
+            ]
+            pending = list(free)
+            for v in unused:
+                if not pending:
+                    break
+                if not seeds:
+                    best = min(pending, key=lambda p: (_round_m(math.hypot(p.x, p.y)), p.id))
+                else:
+                    best = min(
+                        pending,
+                        key=lambda p: (
+                            -min(_round_m(math.hypot(p.x - sx, p.y - sy)) for sx, sy, _ in seeds),
+                            p.id,
+                        ),
+                    )
+                pending.remove(best)
+                out[best.id] = v
+                seeds.append((best.x, best.y, v))
+            for p in pending:
+                near = min(
+                    range(len(seeds)),
+                    key=lambda i: (_round_m(math.hypot(p.x - seeds[i][0], p.y - seeds[i][1])), i),
+                )
+                out[p.id] = seeds[near][2]
+    return out
+
+
 def plan_shop_doors(
     picks: Sequence[Pick],
     buildings: Sequence[Building],
@@ -404,12 +558,17 @@ def plan_shop_doors(
     services: Iterable[str] | None = None,
     reserved: int = 0,
     finder: DoorFinder | None = None,
+    district_of: DistrictOf | None = None,
 ) -> tuple[tuple[ShopDoor, ...], tuple[str, ...]]:
     """Door markers for the picks of door services with a ``door`` line, whose marker
     name is in ``linkable`` (the interior-side markers the map keeps). ``services``
     limits the services; ``reserved`` is the number of markers already in use (the
     stock interior side), so the total stays within ``MAX_ENEX``. ``finder``: the
-    build's door finder (decided fronts, drawn door bays) instead of a plain one."""
+    build's door finder (decided fronts, drawn door bays) instead of a plain one.
+
+    The picks of the table's ``spread_services`` without a variant of their own get
+    one by ``spread_variants``, among the picks that get an entrance (so a pick left
+    without a door takes no variant from the others); ``district_of``: its districts."""
     if finder is None:
         finder = DoorFinder(buildings, roads)
     links = {n.upper() for n in linkable}
@@ -417,10 +576,21 @@ def plan_shop_doors(
     out: list[ShopDoor] = []
     notes: list[str] = []
     room = MAX_ENEX - reserved
+    spread_set = set(table.spread_services)
+    spots: dict[str, tuple[EntranceSpot | None, str | None, str | None]] = {}
+    for p in picks:
+        if p.service in spread_set and (wanted is None or p.service in wanted):
+            spots[p.id] = entrance_spot(finder, p)
+    chosen = spread_variants(
+        [p for p in picks if p.id in spots and spots[p.id][0] is not None],
+        table,
+        links,
+        district_of=district_of,
+    )
     for p in picks:
         if wanted is not None and p.service not in wanted:
             continue
-        rule = table.door_for(p.service, p.variant)
+        rule = table.door_for(p.service, p.variant or chosen.get(p.id))
         if rule is None:
             continue
         if rule.marker not in links:
@@ -429,7 +599,7 @@ def plan_shop_doors(
         if len(out) >= room:
             notes.append(f"{p.id}: door marker pool full ({MAX_ENEX}), no door")
             continue
-        spot, why, note = entrance_spot(finder, p)
+        spot, why, note = spots[p.id] if p.id in spots else entrance_spot(finder, p)
         if note is not None:
             notes.append(note)
         if spot is None:

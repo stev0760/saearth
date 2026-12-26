@@ -63,6 +63,10 @@
   <summary>Transfer progress from another build (experimental)</summary>
   <p class="sub">This sets the starting progress for every New Game on this map until cleared and rebuilt.
     It leaves the original saves untouched. Vehicles, weapons, clothing, other stats, pickups and side job records stay behind.</p>
+  <p class="sub">A build with transferred progress keeps its saves in a folder of its own, so the
+    game does not list the saves of this map's build without it. Clearing the starting progress
+    and building again brings those saves back (if nothing else changed) and puts the saves made
+    with the transfer aside; no save is deleted.</p>
   {#if error}<ErrorBox {error} onDismiss={() => (error = null)} />{/if}
   {#if notice}<p class="note">{notice}</p>{/if}
   {#if list?.active}

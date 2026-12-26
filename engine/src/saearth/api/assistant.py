@@ -31,6 +31,7 @@ _GROUPS = (
     ("Money: rewards, income and paid work", ("economy",)),
     ("Weather", ("weather",)),
     ("Places the build flagged", ("findings",)),
+    ("Gameplay: Story, Free Roam or Custom", ("gameplay",)),
     ("Build, install and switch maps", ("build",)),
     ("Game setup", ("setup",)),
 )

@@ -368,6 +368,16 @@ def _build_parser() -> argparse.ArgumentParser:
     mo_work.add_argument("map_id")
     mo_work.add_argument("--count", type=int, help="work variants (1 to 32)")
     mo_work.set_defaults(handler=_call("generate_work", ("map_id", "count")))
+    play = commands.add_parser("gameplay", help="a map's gameplay setup: story, roam or custom")
+    pl_commands = play.add_subparsers(title="gameplay commands", metavar="<action>", required=True)
+    pl_show = pl_commands.add_parser("show", help="the setup, what it switches on, what is missing")
+    pl_show.add_argument("map_id")
+    pl_show.set_defaults(handler=_call("get_gameplay", ("map_id",)))
+    pl_set = pl_commands.add_parser("set", help="choose story, roam (Free Roam) or custom")
+    pl_set.add_argument("map_id")
+    pl_set.add_argument("setup", choices=("story", "roam", "custom"))
+    pl_set.add_argument("--side-jobs", dest="side_jobs", help="custom only: comma separated")
+    pl_set.set_defaults(handler=_call("set_gameplay", ("map_id", "setup", "side_jobs")))
     weather = commands.add_parser("weather", help="weather profiles and a map's weather mix")
     we_commands = weather.add_subparsers(
         title="weather commands", metavar="<action>", required=True

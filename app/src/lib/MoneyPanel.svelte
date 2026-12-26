@@ -25,8 +25,12 @@
   interface Props {
     engine: EngineClient;
     mapId: string;
+    /** Changes when something the money depends on (the story) changed elsewhere. */
+    stamp?: number;
+    /** Called after a money part was switched or paid jobs were made. */
+    onChanged?: () => void;
   }
-  let { engine, mapId }: Props = $props();
+  let { engine, mapId, stamp = 0, onChanged }: Props = $props();
 
   type Part = "income" | "work" | "betting";
   const PARTS: { key: Part; label: string; note: string }[] = [
@@ -77,6 +81,7 @@
 
   $effect(() => {
     void mapId;
+    void stamp;
     econ = null;
     done = "";
     if (open) void load();
@@ -90,6 +95,7 @@
       await what();
       await load();
       done = said;
+      onChanged?.();
     } catch (e) {
       error = e;
     } finally {

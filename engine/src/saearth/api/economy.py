@@ -54,6 +54,13 @@ def _switches(entry: MapEntry) -> set[str]:
     return {v for v in str(entry.recipe.settings.get("side_jobs", "")).split(",") if v}
 
 
+def _job_pay(job: dict[str, Any]) -> int:
+    """What one finished run of a job pays: the reward plus its objectives' pay."""
+    from saearth.scm.storymissions import objective_pay
+
+    return int((job.get("reward") or {}).get("money", 0) or 0) + objective_pay(job)
+
+
 @engine_function(read_only=True)
 def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     """The map's money: the house prices the rules use (the last build's, else the
@@ -107,8 +114,7 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
                     "id": j.get("id"),
                     "template": j.get("template"),
                     "title": j.get("title"),
-                    # What one finished run pays: the reward plus its objectives.
-                    "pay": int((j.get("reward") or {}).get("money", 0) or 0) + objective_pay(j),
+                    "pay": _job_pay(j),
                 }
                 for j in jobs
             ],
@@ -178,7 +184,7 @@ def generate_work(ctx: EngineContext, map_id: str, count: int | None = None) -> 
         "map_id": entry.map_id,
         "board": result.board,
         "jobs": [
-            {"id": j["id"], "template": j["template"], "pay": j["reward"]["money"]}
+            {"id": j["id"], "template": j["template"], "pay": _job_pay(j)}
             for j in result.jobs
         ],
         "notes": notes + result.notes,

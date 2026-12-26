@@ -1,0 +1,103 @@
+# Global variables: ours and the stock scripts'
+
+Date: 2026-12-26. Read only. Nothing was built or installed, and the game was not started.
+Nothing here was tested in game.
+
+The table in code is `engine/src/saearth/scm/layout.py`:
+
+- `BASE_RESERVATIONS` and each module's `reservations()` hold our blocks.
+- `STOCK_SCRIPTS` holds every global offset of each stock streamed script we start or plan to
+  start.
+
+`engine/tests/test_script_globals.py` fails when one of our blocks lands on another block or on a
+stock script's globals. It also walks a compiled script and fails if any global operand falls
+outside our blocks, or if the script touches the mod-shop gate 9328 or CARMOD1's 40328..41948.
+Offsets are byte offsets into the 43,800-byte global space that a save keeps whole.
+
+## How the stock side was read
+
+- **Files.** The user's own `data/script/main.scm` (for the streamed-script table) and
+  `data/script/script.img`, read from `SAEARTH_SA_INSTALL`.
+- **Walk.** Every instruction of all 79 streamed scripts was walked, and every global operand
+  was collected: plain, 8-byte and 16-byte text globals, global array spans, and global array
+  indexes.
+- **Command lengths.** These came from the local research disassembler (`local/tools/scm`,
+  untracked), because `saearth.scm.walk` does not know every stock command. All 79 scripts
+  walked to their table size.
+- **Agreement with the earlier read.** The results match
+  `gap-audits-2026-12-15/stock-features-verification.md` sections 1.4 and 2: CARMOD1's
+  40328..41948 and its gate 9328, and the gym brains' 16, 24, 28 and 36.
+- **What the repo keeps.** Offsets only (interop facts). No script bytes are kept.
+
+## Our blocks
+
+| Range | Owner | Shared with stock on purpose |
+|---|---|---|
+| 8..16 | player, player's ped | yes (every stock script) |
+| 16..20 | our player group (`minimal.PLAYER_GROUP`) | no; stock keeps its own at 44 |
+| 20..32 | handles: car generator, blip, pickup | no |
+| 1560, 2832 | betting: busy flags, request | yes (OTB_SCRIPT, ARCADE, POOL_SCRIPT) |
+| 1636..1640 | mission flag | yes |
+| 2388, 5032 | stock settings the shop table sets | yes (AMMU tier, CLOTHES) |
+| 2824..2832 | loaded shop text | yes (shop scripts) |
+| 4996..5048 | shop watcher state, mostly stock offsets | yes (shop and ambience scripts) |
+| 24000..27204 | missions: state block, job slots, own missions (`missions.LAYOUT_VERSION` 4) | no |
+| **28000..28552** | **economy: income pickups, the job board** (`economy.G_BLOCK`) | no |
+| 42000..43184 | safe houses, save points, save gate | no |
+
+The economy block was at 41000..41552 until this change (gap register TD-3), on top of CARMOD1.
+Every economy offset is now `G_BLOCK` plus a fixed step, so the move is one number. The order
+within the block is unchanged.
+
+## Stock scripts we start or plan to start
+
+Low shared values come first. Then each script's own state:
+
+| Script (table number) | Status | Own state |
+|---|---|---|
+| OTB_SCRIPT (6), ARCADE (7) | runs / planned | none beyond 1560, 1636, 2832, scratch 292..304 |
+| SLOT_MACHINE (4), ROULETTE (5) | planned (casino) | 13584..15716, 33592..34848 |
+| VENDING_MACHINE (8), FOOD_VENDOR (9), HOTDOG (77) | planned | 1664, 13580..13628, scratch 64, 288..304 |
+| GYMBIKE, GYMBENCH, GYMTREAD, GYMDUMB (11..14) | planned | **16, 24, 28, 36** (bike, treadmill), 1628, 7252..7364, 9648, 21380..21400, 34848..35128 |
+| BASKETB (15) | planned | 7612..7716, 35128..35304 |
+| VIDPOK, BLACKJ, WHEELO (16..18) | planned (casino) | 35304..37804, 37880..37884 |
+| POOL_SCRIPT (21) | planned | 37828..37884 |
+| FOODBRAINS, OTB_AMBIENCE, SHOPKEEPER, CUSTOMER_PANIC, OTB_STAFF, OTBWTCH, OTBSLP, OTBTILL | runs | 2708, 4996..5040, 11524 |
+| BAR_STAFF (38), BOUNCER (39) | in the shop table's expect line | 37880..37896, 38152..38156 |
+| AMMU, TATTOO, BARBER, WARDROBE, CLOTHES, JUNKFUD (60..65) | runs | 9660..11032 (shared menus), 38160..40328 |
+| CARMOD1 (66) | planned (mod garages) | **gate 9328**, 9676..10184 and 11016..11036 (shared menus), **40328..41948** |
+
+The other stock scripts are not started and not planned. Their state:
+
+- the cranes: 41948..42064;
+- IMPOUND: 42064..42984;
+- VALET: 42984..43792;
+- parachute, BCESAR, dance, strip club, girlfriends, planes and trains: elsewhere above 33072 or
+  below 21412.
+
+**No stock streamed script uses 21412..33072.** Our mission and economy blocks sit there.
+
+## Known overlaps (not fixed here)
+
+- **Gym brains.** GYMBIKE writes 16 and 24, and GYMTREAD writes 28 and 36. These are our player
+  group, blip handle and pickup handle.
+  - Nothing of ours reads them back today.
+  - The handles must move before the brains are registered (TD-5). Another change does this.
+  - Until it lands, `test_the_gym_brains_globals_are_free` is an expected failure (strict). When
+    the handles move, it starts to pass and its marker must go.
+- **Safe-house block.** 42000..43184 lies on the cranes', IMPOUND's and VALET's state.
+  - None of those scripts is started or planned.
+  - Lifting valet or impound (TD-19) needs that block moved first. The save gate moves with it,
+    and progress transfer finds a map's save by the gate.
+
+## Saves
+
+A save holds the whole global space.
+
+- **Save folders.** A build whose `main.scm` changed gets its own save folder, because the
+  fingerprint in `build/glue/houses.py` covers `.scm` files. An old save is never loaded
+  against the moved economy block.
+- **Progress transfer.** `build/continuity.py` reads cash, the save gate (42000), the mission
+  block's mark, version and passed flags, the safe-house owned flags and the zone block. It reads
+  nothing from the economy block. The move therefore needs no change to the mission block's
+  `LAYOUT_VERSION`.

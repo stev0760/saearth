@@ -29,12 +29,20 @@ here in our words, no stock bytes):
   (every frame) and launches our copy of that block (``saearth.scm.lift``, job
   ``betting``).
 
-Globals: a block of our own (``G_BLOCK``..``G_BLOCK_END``, above every offset the stock
-streamed scripts we start today use; the stock mod-shop script CARMOD1, which is not
-started yet, keeps its state at 40328..41948 and would overlap it: read from the game's
-scripts in ``docs/research/gap-audits-2026-12-15/stock-features-verification.md``
-section 1.4, not tested in game) plus the stock request global 2832 and the stock
-"busy" flags 1560 the betting machine reads (kept at 0).
+Globals: a block of our own (``G_BLOCK``..``G_BLOCK_END``) plus the stock request global
+2832 and the stock "busy" flags 1560 the betting machine reads (kept at 0). The block
+sits in the largest stretch of global space (21412..33072) that none of the 79 stock
+streamed scripts touches, above the mission block, so it is clear of the shop scripts
+we start and of every one we plan to start: the mod-shop script CARMOD1 keeps its state
+at 40328..41948, where this block used to sit, and the gym, vending and
+food-cart brains keep theirs lower down. Every offset below is ``G_BLOCK`` plus a fixed
+step, so moving the block is one number. Who uses which globals: ``saearth.scm.layout``
+and ``docs/research/script-globals.md``.
+
+Nothing reads this block from a save: progress transfer (``saearth.build.continuity``)
+reads the mission block, the safe-house block and the save gate only, and a build whose
+script changed gets a save folder of its own (``saearth.build.glue.houses.fingerprint``
+covers main.scm), so an old save is never loaded against the moved block.
 """
 
 from __future__ import annotations
@@ -65,24 +73,25 @@ __all__ = [
 
 THREAD = "SAECASH"
 
-G_BLOCK = 41000
-G_DISTRICT_PICKUP = 41000
-G_DISTRICT_RATE = 41004
-G_TERRITORY = 41008
-G_WORK_DRAW = 41012
-G_WORK_BLIP = 41016
-G_WORK_DONE = 41020
+G_BLOCK = 28000
+"""Start of the economy block; the one number that places it (``saearth.scm.layout``)."""
+G_DISTRICT_PICKUP = G_BLOCK + 0
+G_DISTRICT_RATE = G_BLOCK + 4
+G_TERRITORY = G_BLOCK + 8
+G_WORK_DRAW = G_BLOCK + 12
+G_WORK_BLIP = G_BLOCK + 16
+G_WORK_DONE = G_BLOCK + 20
 """Jobs started from the board in this game."""
-G_TICKS = 41024
+G_TICKS = G_BLOCK + 24
 """Half-second ticks, for the 20 s territory check."""
-G_WORK_HELP = 41032
-"""1 once the board's help box was shown in this game."""
-G_WORK_AWAY = 41028
+G_WORK_AWAY = G_BLOCK + 28
 """1 once the player has left the board after a job (a job starts only then)."""
-G_PREVIOUS_JOB = 41036
-G_HOUSES = 41040
+G_WORK_HELP = G_BLOCK + 32
+"""1 once the board's help box was shown in this game."""
+G_PREVIOUS_JOB = G_BLOCK + 36
+G_HOUSES = G_BLOCK + 40
 HOUSE_STRIDE = 8
-G_BLOCK_END = G_HOUSES + HOUSE_STRIDE * _houses.MAX_HOUSES  # 41552
+G_BLOCK_END = G_HOUSES + HOUSE_STRIDE * _houses.MAX_HOUSES  # 28552
 MAX_WORK_JOBS = 32
 
 BETTING_REQUEST = 2832
@@ -208,8 +217,12 @@ class EconomyScript:
         out = [Reservation(G_BLOCK, G_BLOCK_END, "economy: income pickups and the job board")]
         if self.betting_number is not None:
             out += [
-                Reservation(STOCK_BUSY_FLAGS, STOCK_BUSY_FLAGS + 4, "betting: stock busy flags"),
-                Reservation(BETTING_REQUEST, BETTING_REQUEST + 4, "betting: stock request"),
+                Reservation(
+                    STOCK_BUSY_FLAGS, STOCK_BUSY_FLAGS + 4, "betting: stock busy flags", shared=True
+                ),
+                Reservation(
+                    BETTING_REQUEST, BETTING_REQUEST + 4, "betting: stock request", shared=True
+                ),
             ]
         return out
 

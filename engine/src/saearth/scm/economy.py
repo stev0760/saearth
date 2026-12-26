@@ -410,8 +410,9 @@ class EconomyScript:
             nxt = f"ec_wj{k}"
             if_([(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (g(G_WORK_DRAW), k))], nxt)
             asm.op(OP_PRINT_BIG, j.title_key, TITLE_MS, TITLE_STYLE)
-            asm.op(OP_WAIT, 0)
+            # On a mission before the frame we wait, so no other launcher starts one in it.
             asm.op(OP_SET_VAR_INT, flag, 1)
+            asm.op(OP_WAIT, 0)
             self._launch(asm, j.number, index_of)
             asm.op(OP_GOTO, Label("ec_wend"))
             asm.label(nxt)

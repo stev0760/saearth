@@ -612,6 +612,9 @@ class MissionScript:
                 asm.label(f"lj_t{k}_{j}")
             asm.op(OP_PRINT_BIG, t.title_key, TITLE_MS, TITLE_STYLE)
             asm.label(f"lj_tt{k}")
+            # On a mission from here: no other thread starts one in the frame we wait
+            # (the mission sets the flag again when it starts).
+            asm.op(OP_SET_VAR_INT, flag, 1)
             asm.op(OP_WAIT, 0)
             asm.op(OP_SET_VAR_INT, _g(G_CURRENT), e.number)
             asm.op(OP_SET_VAR_INT, _g(G_LAST), e.number)
@@ -641,6 +644,7 @@ class MissionScript:
             r = float(p.radius)
             _if(asm, [(OP_LOCATE_CHAR_ON_FOOT_3D, (actor, p.x, p.y, p.z, r, r, 2.0, 1))], nxt)
             asm.op(OP_PRINT_BIG, p.title_key, TITLE_MS, STORY_TITLE_STYLE)
+            asm.op(OP_SET_VAR_INT, flag, 1)  # as above: before the frame we wait
             asm.op(OP_WAIT, 0)
             asm.op(OP_SET_VAR_INT, _g(G_CURRENT), e.number)
             asm.op(OP_SET_VAR_INT, _g(G_LAST), e.number)

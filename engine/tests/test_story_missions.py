@@ -225,7 +225,9 @@ def test_drops_pay_and_raise_the_heat() -> None:
     drop = {"type": "go_to", "at": [9, 9], "wanted": 1, "pay": 150, "text": "Drop one."}
     code = _walked(doc(time_limit_s=0, fail=[], objectives=[drop]))
     ops = [i.opcode for i in code]
-    assert 0x010E in ops and ops.count(0x0109) == 2  # the drop and the reward
+    # The drop's pay comes with the reward at the pass (one payment, never on the way).
+    assert 0x010E in ops and ops.count(0x0109) == 1
+    assert [i.operands[1].value for i in code if i.opcode == 0x0109] == [650]
 
 
 def test_text_keys_are_ours_and_distinct() -> None:

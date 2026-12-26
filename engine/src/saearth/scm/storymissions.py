@@ -1516,6 +1516,11 @@ def compile_mission(
     if not repeatable:
         asm.op(OP_PLAYER_MADE_PROGRESS, 1)
         asm.op(OP_SET_VAR_INT, Global(m.passed_global(number)), 1)
+    else:
+        # The board's count of jobs finished in this game (kept in the save).
+        from saearth.scm import economy as se
+
+        asm.op(m.OP_ADD_VAL_TO_INT_VAR, Global(se.G_WORK_DONE), 1)
     asm.op(OP_GOTO, Label("body_end"))
     asm.label("timed_out")
     asm.op(OP_SET_VAR_INT, timer, 0)

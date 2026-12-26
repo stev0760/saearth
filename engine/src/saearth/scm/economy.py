@@ -392,7 +392,6 @@ class EconomyScript:
         r = float(w.radius)
         if_([(OP_LOCATE_CHAR_ON_FOOT_3D, (actor, x, y, z, r, r, 2.0, 1))], "ec_whelp")
         asm.op(OP_SET_VAR_INT, g(G_WORK_AWAY), 0)
-        asm.op(OP_ADD_VAL_TO_INT_VAR, g(G_WORK_DONE), 1)
         asm.op(OP_GENERATE_RANDOM_INT_IN_RANGE, 0, len(w.jobs), g(G_WORK_DRAW))
         if len(w.jobs) > 1:
             # Move a repeated draw to the next variant without a retry loop.

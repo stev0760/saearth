@@ -18,12 +18,13 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
 
 - **Files.** The user's own `data/script/main.scm` (for the streamed-script table) and
   `data/script/script.img`, read from `SAEARTH_SA_INSTALL`.
-- **Walk.** Every instruction of all 79 streamed scripts was walked, and every global operand
+- **Walk.** The streamed-script table has 79 entries. The last, `AAA`, is 8 bytes and holds no
+  code. Every instruction of the other 78 was walked, and every global operand
   was collected: plain, 8-byte and 16-byte text globals, global array spans, and global array
   indexes.
 - **Command lengths.** These came from the local research disassembler (`local/tools/scm`,
-  untracked), because `saearth.scm.walk` does not know every stock command. All 79 scripts
-  walked to their table size.
+  untracked), because `saearth.scm.walk` does not know every stock command (it stops on
+  every one of them). All 78 walked to their table size.
 - **Agreement with the earlier read.** The results match
   `gap-audits-2026-12-15/stock-features-verification.md` sections 1.4 and 2: CARMOD1's
   40328..41948 and its gate 9328, and the gym brains' 16, 24, 28 and 36.

@@ -31,7 +31,7 @@ here in our words, no stock bytes):
 
 Globals: a block of our own (``G_BLOCK``..``G_BLOCK_END``) plus the stock request global
 2832 and the stock "busy" flags 1560 the betting machine reads (kept at 0). The block
-sits in the largest stretch of global space (21412..33072) that none of the 79 stock
+sits in the largest stretch of global space (21412..33072) that none of the stock
 streamed scripts touches, above the mission block, so it is clear of the shop scripts
 we start and of every one we plan to start: the mod-shop script CARMOD1 keeps its state
 at 40328..41948, where this block used to sit, and the gym, vending and

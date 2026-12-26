@@ -28,8 +28,9 @@ base number):
 
 The stock streamed scripts (script.img; numbers are positions in the streamed-script
 table). Read from the user's own ``main.scm`` and ``script.img`` by walking every
-instruction of all 79 scripts and collecting every global operand (plain, text and
-array globals and global array indexes), 2026-12-26; the opcode lengths came from the
+instruction of the 78 scripts of the 79-entry table that hold code (the last, AAA, is
+8 bytes and no code) and collecting every global operand (plain, text and array
+globals and global array indexes), 2026-12-26; the opcode lengths came from the
 local research disassembler, because ``saearth.scm.walk`` does not know every stock
 command. CARMOD1's 40328..41948 and gate 9328, and the gym brains' 16, 24, 28, 36,
 agree with the earlier read in

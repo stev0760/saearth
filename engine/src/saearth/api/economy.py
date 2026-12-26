@@ -65,6 +65,7 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     from saearth.api import story
     from saearth.build.glue import services, sidejobs
     from saearth.generate import economy
+    from saearth.scm.storymissions import objective_pay
 
     entry = ctx.library.open_map(map_id)
     prices, source = _prices(entry)
@@ -77,12 +78,8 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     order = [c["id"] for c in gen.get("chain", ()) if c["id"] in docs]
     order += sorted(k for k in docs if k not in order)
     pays = [int((docs[k].get("reward") or {}).get("money", 0)) for k in order]
-    extras = sum(
-        int(o.get("pay") or 0)
-        for d in docs.values()
-        for o in d.get("objectives", ())
-        if o.get("type") in {"go_to", "deliver", "collect", "destroy", "ambush"}
-    )
+    # Paid with each mission's reward when it is passed, so once per mission.
+    extras = sum(objective_pay(d) for d in docs.values())
     third = pays[: -(-len(pays) // 3)] if pays else []
     houses = [{"price": p, **economy.house_income(p).__dict__} for p in prices]
     work = load_work(entry) or {}
@@ -115,7 +112,8 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
                     "id": j.get("id"),
                     "template": j.get("template"),
                     "title": j.get("title"),
-                    "pay": (j.get("reward") or {}).get("money", 0),
+                    # What one finished run pays: the reward plus its objectives.
+                    "pay": int((j.get("reward") or {}).get("money", 0) or 0) + objective_pay(j),
                 }
                 for j in jobs
             ],

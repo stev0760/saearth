@@ -136,7 +136,8 @@
         Completing all {econ.story.missions} missions pays {dollars(econ.story.pays)} in final rewards,
         {dollars(econ.story.first_third_pays)} in the first third (the cheapest house is
         {dollars(econ.story.cheapest_house)}).
-        Objectives pay another {dollars(econ.story.objective_pay)} along the way.
+        Objectives add another {dollars(econ.story.objective_pay)}, paid with each mission's
+        reward when it is passed, so a failed try pays nothing.
       </p>
     {/if}
     {#each PARTS as p (p.key)}

@@ -28,7 +28,8 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
 
     go_to        {"at": [x, y(, z)], "radius": 2..50, "in_vehicle": bool,
                   "wanted": 0..6, "pay": 0..100000}
-                 on arrival: stars at least "wanted", "pay" money (a drop, a checkpoint)
+                 on arrival: stars at least "wanted"; "pay" money (a drop, a
+                 checkpoint) is added to the reward when the mission is passed
     collect      {"at": [...], "pickup_model": <object id>, "wanted": 0..6, "pay": ...}
                  pick a package up; with "wanted" the police notice (stars at least that many)
     deliver      like go_to, the last leg
@@ -100,6 +101,7 @@ __all__ = [
     "LAYER",
     "MAX_OBJECTIVES",
     "OBJECTIVES",
+    "PAYING_OBJECTIVES",
     "Compiled",
     "ZoneFinder",
     "compile_mission",
@@ -109,6 +111,7 @@ __all__ = [
     "effective_missions",
     "first_number",
     "icon_for",
+    "objective_pay",
     "pass_on_waits",
     "reach_points",
     "story_order",
@@ -150,6 +153,10 @@ shop names), each with its stock radar icon (gta-reversed ``RadarBlipFileNames``
 icon of an errand that has no contact."""
 SHOP_SERVICES = tuple(SHOP_ICONS)
 COMPILED_OBJECTIVES = frozenset(OBJECTIVES)
+PAYING_OBJECTIVES = frozenset({"go_to", "collect", "deliver", "destroy", "ambush"})
+"""Objectives that may carry a ``pay``. Their pay is added to the reward when the mission
+is passed, never paid on the way: a failed attempt then pays nothing, so a retry cannot
+pay an objective twice and the money view's one-pass totals hold."""
 WEAPONS: dict[str, tuple[int, int | None]] = {
     "fists": (0, None),
     "bat": (5, 336),
@@ -576,6 +583,16 @@ def validate_mission(
     return problems
 
 
+def objective_pay(doc: Mapping[str, Any]) -> int:
+    """The money a document's objectives add to its reward when it is passed (the
+    compiled script pays exactly this plus ``reward.money``, once per pass)."""
+    total = 0
+    for ob in doc.get("objectives") or ():
+        if isinstance(ob, Mapping) and ob.get("type") in PAYING_OBJECTIVES:
+            total += int(ob.get("pay", 0) or 0)
+    return total
+
+
 def contact_spot(x: float, y: float, heading: float) -> tuple[float, float]:
     """Where a mission's contact stands: ``CONTACT_STEP_M`` to the left of the way the
     start faces."""
@@ -886,6 +903,15 @@ def compile_mission(
                     f"objective {k}: {ob['type']} is in the mission vocabulary but cannot "
                     "be compiled yet; the map builds without this mission."
                 )
+    # A repeatable job never sets its passed flag, so the war clean-up would read it as
+    # "no takeover passed" and switch gang wars off after every run.
+    if (
+        not problems
+        and repeatable
+        and isinstance(objectives, list)
+        and any(ob["type"] == "take_over_zone" for ob in objectives)
+    ):
+        problems.append("a repeatable job cannot take over a zone (only a story mission can).")
     if problems:
         return Compiled(None, {}, tuple(problems))
     notes_extra: list[str] = []
@@ -1357,8 +1383,6 @@ def compile_mission(
         unmark(peds)
         if int(ob.get("wanted", 0) or 0):
             asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
-        if int(ob.get("pay", 0) or 0):
-            asm.op(OP_ADD_SCORE, player, int(ob["pay"]))
 
     def _shop(k: int, ob: Mapping[str, Any], loop: str) -> None:
         """Into a shop (any interior), money spent there, back out. Leaving without
@@ -1404,8 +1428,6 @@ def compile_mission(
             m.remove_blip(asm, blip)
             if int(ob.get("wanted", 0) or 0):
                 asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
-            if int(ob.get("pay", 0) or 0):
-                asm.op(OP_ADD_SCORE, player, int(ob["pay"]))
         elif kind == "collect":
             x, y, z = _xyz(ob["at"], ground)
             asm.op(OP_CREATE_PICKUP, int(ob.get("pickup_model", 1210)), PICKUP_ONCE, x, y, z, thing)
@@ -1416,8 +1438,6 @@ def compile_mission(
             m.remove_blip(asm, blip)
             if int(ob.get("wanted", 0) or 0):
                 asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
-            if int(ob.get("pay", 0) or 0):
-                asm.op(OP_ADD_SCORE, player, int(ob["pay"]))
         elif kind == "defend":
             _defend(k, ob, key, loop)
         elif kind == "ambush":
@@ -1445,8 +1465,6 @@ def compile_mission(
             asm.op(OP_REMOVE_BLIP, hb)
             if int(ob.get("wanted", 0) or 0):
                 asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
-            if int(ob.get("pay", 0) or 0):
-                asm.op(OP_ADD_SCORE, player, int(ob["pay"]))
         elif kind == "survive":
             # Our own counter in the second on-screen timer slot would clash with the
             # mission timer; count in a local instead (timers 32/33 are locals).
@@ -1469,7 +1487,8 @@ def compile_mission(
         okey = text_key(number, OUTRO_LINE)
         text[okey] = str(outro)
         asm.op(OP_PRINT_NOW, okey, PRINT_MS, 1)
-    money = int(doc.get("reward", {}).get("money", 0) or 0)
+    # Objective pay comes with the reward (``PAYING_OBJECTIVES``), once per pass.
+    money = int(doc.get("reward", {}).get("money", 0) or 0) + objective_pay(doc)
     respect = int(doc.get("reward", {}).get("respect", 0) or 0)
     if repeatable:
         respect = 0

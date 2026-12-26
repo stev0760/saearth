@@ -39,8 +39,10 @@
     engine: EngineClient;
     mapId: string;
     managed?: boolean;
+    /** Called after the story or its switch changed, for panels that show what depends on it. */
+    onChanged?: () => void | Promise<void>;
   }
-  let { engine, mapId, managed = false }: Props = $props();
+  let { engine, mapId, managed = false, onChanged }: Props = $props();
 
   let open = $state(false);
   let story = $state<Story | null>(null);
@@ -99,10 +101,16 @@
       if (story.size === "short" || story.size === "medium" || story.size === "long") {
         size = story.size;
       }
-      const now = await engine.call<{ side_jobs: string }>("set_build_switches", {
-        map_id: mapId,
-      });
-      inBuild = now.side_jobs.split(",").includes("missions");
+      // Managed by the gameplay setup, the panel is shown only while missions are on.
+      // Not asked then: reading the switches saves the recipe again, which could cross
+      // a setup change made at the same time.
+      if (managed) inBuild = true;
+      else {
+        const now = await engine.call<{ side_jobs: string }>("set_build_switches", {
+          map_id: mapId,
+        });
+        inBuild = now.side_jobs.split(",").includes("missions");
+      }
     } catch (e) {
       error = e;
     }
@@ -128,6 +136,7 @@
       await what();
       await load();
       done = said;
+      await onChanged?.();
     } catch (e) {
       error = e;
     } finally {
@@ -182,6 +191,7 @@
         side_jobs: await withMoney(on ? EVERYTHING : ""),
       });
       inBuild = out.side_jobs.split(",").includes("missions");
+      await onChanged?.();
     } catch (e) {
       error = e;
     } finally {

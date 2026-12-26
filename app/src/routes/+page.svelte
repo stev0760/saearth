@@ -242,6 +242,7 @@
   let switchBusy = $state(false);
   let removing = $state<string | null>(null);
   let panelKey = $state(0);
+  let storyStamp = $state(0);
 
   async function refreshInstalled() {
     if (!engine) return;
@@ -574,8 +575,22 @@
               />
             {/key}
             <GangEditor {engine} mapId={selected.map_id} />
-            <StoryPanel {engine} mapId={selected.map_id} />
-            <MoneyPanel {engine} mapId={selected.map_id} />
+            <!-- A story or money change changes the build plan (and whether saves carry
+              over) and what the story pays: read both panels again. -->
+            <StoryPanel
+              {engine}
+              mapId={selected.map_id}
+              onChanged={() => {
+                panelKey += 1;
+                storyStamp += 1;
+              }}
+            />
+            <MoneyPanel
+              {engine}
+              mapId={selected.map_id}
+              stamp={storyStamp}
+              onChanged={() => (panelKey += 1)}
+            />
             <p class="mcp-hint">
               An AI assistant can make these changes too, through MCP.
               <button class="linkish" onclick={() => (view = "assistant")}>How to connect one</button>

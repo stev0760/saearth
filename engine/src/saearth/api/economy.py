@@ -62,15 +62,12 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     pickup holds, what the held districts pay at all of the territory, the job board
     and its work variants with their pay, and which of income, work and betting are
     switched on."""
-    from saearth.api import story
-    from saearth.build.glue import services, sidejobs
+    from saearth.api import gameplay, story
     from saearth.generate import economy
 
     entry = ctx.library.open_map(map_id)
     prices, source = _prices(entry)
-    picks, _ = services.picks(entry, {"safe_house", "betting_shop"})  # type: ignore[no-untyped-call]
-    spots = {key: sum(p.service == key for p in picks) for key in ("safe_house", "betting_shop")}
-    recommended = [job for job in sidejobs.SIDE_JOBS if job != "betting" or spots["betting_shop"]]
+    spots = gameplay._spots(entry)
 
     docs = story.map_missions(entry) or {}
     gen = story.generated_story(entry) or {}
@@ -92,10 +89,7 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
         "map_id": entry.map_id,
         "side_jobs": sorted(on),
         "spots": spots,
-        "presets": {
-            "story": recommended,
-            "roam": [job for job in sidejobs.LIFTED if job != "betting"],
-        },
+        "presets": gameplay.presets(spots),
         "prices": list(prices),
         "prices_from": source,
         "story": {

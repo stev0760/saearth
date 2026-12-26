@@ -471,15 +471,19 @@ def _build_parser() -> argparse.ArgumentParser:
     fe_m.set_defaults(handler=_call("set_building_model", ("map_id", "building_id", "file")))
     fe_g = fe_c.add_parser(
         "ground-model",
-        help="write the built ground inside a box as a .glb, to make models that fit it",
+        help="write the built ground inside a box, or round a building, as a .glb, to make "
+        "models that fit it",
     )
     fe_g.add_argument("map_id")
-    for side in ("west", "south", "east", "north"):
-        fe_g.add_argument(side, type=float)
-    fe_g.add_argument("file")
-    fe_g.set_defaults(
-        handler=_call("export_ground_model", ("map_id", "west", "south", "east", "north", "file"))
+    fe_g.add_argument(
+        "args",
+        nargs="+",
+        metavar="WEST SOUTH EAST NORTH FILE",
+        help="the box and the .glb file; with --building only the file",
     )
+    fe_g.add_argument("--building", help="the building id: the box is its outline and a margin")
+    fe_g.add_argument("--margin", type=float, help="metres round the building (default 60)")
+    fe_g.set_defaults(handler=_ground_model)
     fe_k = fe_c.add_parser(
         "check-model",
         help="test a .glb against the built map: fit, doors, how it stands on the ground",
@@ -739,6 +743,31 @@ def _call(name: str, params: tuple[str, ...]) -> Any:
         return EXIT_OK
 
     return handler
+
+
+def _ground_model(ctx: EngineContext, args: argparse.Namespace) -> int:
+    """``edit ground-model``: the box and file, or the file and ``--building``."""
+    arguments: dict[str, Any] = {"map_id": args.map_id}
+    if args.building is not None:
+        if len(args.args) != 1:
+            print("saearth: with --building give only the .glb file", file=sys.stderr)
+            return EXIT_ERROR
+        arguments["building_id"] = args.building
+        if args.margin is not None:
+            arguments["margin_m"] = args.margin
+    else:
+        if len(args.args) != 5:
+            print("saearth: give west south east north and the .glb file", file=sys.stderr)
+            return EXIT_ERROR
+        try:
+            box = [float(v) for v in args.args[:4]]
+        except ValueError:
+            print("saearth: west, south, east and north are numbers", file=sys.stderr)
+            return EXIT_ERROR
+        arguments.update(zip(("west", "south", "east", "north"), box, strict=True))
+    arguments["file"] = args.args[-1]
+    _print_json(REGISTRY.call(_with_progress(ctx), "export_ground_model", arguments))
+    return EXIT_OK
 
 
 def _with_progress(ctx: EngineContext) -> EngineContext:

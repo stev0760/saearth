@@ -582,3 +582,43 @@ def test_the_build_and_the_check_give_a_floor_in_the_same_heights(
     assert checked["floor"] == pytest.approx(row["floor"], abs=0.02)
     assert "export_ground_model" in checked["heights"]
     del note
+
+
+def test_export_ground_model_round_a_building(
+    ctx: EngineContext, library: Library, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Naming a building exports its outline's box grown by the margin, wherever the
+    building is (a model outside a hand-drawn box was made blind, docs/spikes/101)."""
+    from saearth.cli.main import EXIT_OK, main
+
+    map_id = _built_map(library)
+    entry = library.open_map(map_id)
+    _write_sites(entry, [_building("gers:abc")])  # outline x 96..104, y 197..203
+    target = tmp_path / "round.glb"
+
+    def call(**kw: Any) -> dict[str, Any]:
+        out: dict[str, Any] = REGISTRY.call(
+            ctx, "export_ground_model", {"map_id": map_id, "file": str(target), **kw}
+        )
+        return out
+
+    out = call(building_id="gers:abc", margin_m=10.0)
+    assert out["box"] == [86.0, 187.0, 114.0, 213.0]
+    assert out["triangles"] == 2 and out["surfaces"] == {_surface_name(GRASS): 2}
+    # The default margin reaches the paved triangle 50 m east of the tile.
+    assert call(building_id="gers:abc")["triangles"] == 3
+    with pytest.raises(EngineError, match="not both"):
+        call(building_id="gers:abc", west=0.0, south=0.0, east=10.0, north=10.0)
+    with pytest.raises(EngineError, match="building_id"):
+        call(west=0.0, south=0.0, east=10.0)
+    with pytest.raises(EngineError, match="no building"):
+        call(building_id="gers:nope")
+    with pytest.raises(EngineError, match="at most"):
+        call(building_id="gers:abc", margin_m=600.0)
+    # The command line: the file and --building, or the box and the file as before.
+    root = str(library.root)
+    args = ["--library", root, "edit", "ground-model", map_id]
+    assert main([*args, str(target), "--building", "gers:abc", "--margin", "10"]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["box"] == [86.0, 187.0, 114.0, 213.0]
+    assert main([*args, "90", "190", "120", "210", str(target)]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["triangles"] == 2

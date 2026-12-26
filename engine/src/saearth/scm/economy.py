@@ -81,7 +81,7 @@ G_TERRITORY = G_BLOCK + 8
 G_WORK_DRAW = G_BLOCK + 12
 G_WORK_BLIP = G_BLOCK + 16
 G_WORK_DONE = G_BLOCK + 20
-"""Jobs started from the board in this game."""
+"""Board jobs finished in this game."""
 G_TICKS = G_BLOCK + 24
 """Half-second ticks, for the 20 s territory check."""
 G_WORK_AWAY = G_BLOCK + 28

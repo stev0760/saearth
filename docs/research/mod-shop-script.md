@@ -1,11 +1,12 @@
 # The stock mod-shop script (CARMOD1), read through the tool's own reader
 
-Date: 2026-12-26. Read only. Nothing was built or installed, no patched script was
-written, and the game was not started. Nothing here was tested in game.
+Date: 2026-12-26. The reading below was done read only. The same day the owner answered
+plan question 3 ("yes do the mod garage patch"), and the patch was built: see "What was
+built". It is built and unit-tested; no map with it was built here, and the game was not
+started. **Nothing here was tested in game.**
 
 This note is the reading side of the mod garages (gap register TD-1 to TD-3, plan steps
-3 and 4). Whether the tool may write a patched copy of this script is plan question 3,
-the owner's to decide; the last section is a plan for when he answers, not work done.
+3 and 4), and the record of what the build now does with it.
 
 ## Sources, and what each claim rests on
 
@@ -191,45 +192,127 @@ the stock main starts it again the next time a garage opens. [files for the jump
   of a game. Whether a box written with type 36..38 straight into the IPL works is
   untested (the verification note read `CGarages::AddOne` as storing any type).
 
-## What a patched copy would change (plan for when question 3 is answered)
+## What was built (2026-12-26, not tested in game)
 
-Not built. If the owner says yes:
+The owner's words: "yes do the mod garage patch. I think mod garage and pay n spray can
+more or less take the same businesses. remember there are multiple types of mod
+garages though." Code: `saearth.scm.modshops` (the copy and our thread),
+`saearth.build.glue.modshops` (the build step and its report),
+`saearth.generate.shop_doors` (the kinds), `data/services/stock-doors.txt` (the garage
+lines and the default order). Tests: `engine/tests/test_scm_modshops.py`,
+`engine/tests/test_mod_garages.py`.
 
-1. **Inputs.** The user's own `script.img` entry CARMOD1, sized by the stock table (entry
-   66). The build refuses unless `reader.read_streamed` finds exactly the shape above: 8
-   LOCATE_STOPPED_CHAR_IN_CAR_3D, 5 exit runs into 41712..41720, the 3 headings, no jump
-   into the main part, size 24,477. A different script means a different file, not a
-   different patch.
-2. **Patch in place.** Rewrite only float values at the offsets above: per normal site k
-   (at most 3), the trigger triple twice (idle and pick) and the exit run; the lowrider
-   site and the racer site once each plus their exit runs; the 3 headings from the boxes'
-   facing. Same size, so every jump and the streamed table's size stay valid. A site the
-   map does not use gets a point no car can reach (for example far below the ground);
-   which one is a design choice to make then.
-3. **Limits** follow from the code, not from the patch: 3 normal sites, 1 lowrider, 1
-   racer per map, and one exit heading per kind, so the normal garages of one map must
-   face the same way. More needs a rewritten script, not a patch.
-4. **Our main.scm** gets the start condition of main@60190 over our garage names, with
-   the instance guard (its own scratch global, not 2852 unless reserved), the garage
-   type set at start (CHANGE_GARAGE_TYPE, or 36..38 in the IPL if that is proven), the
-   garages activated, 9328 left 0, nothing in 40328..41948 (already held back in
-   `layout.HELD_BACK`).
-5. **Delivery**, untested either way: a loose `carmod1.scm` in the map's ModLoader
-   folder (ModLoader's streamed-script override), or the runtime plugin rewriting the 42
-   floats in memory after the script loads. Both keep the copy out of the repo and the
-   user's install (rules 1 and 2). The first in-game test must show which copy the game
-   ran (for example a site moved to a point only the patched copy knows).
-6. **The garage.** A `grge` box with a stock door model, the trigger point inside it as
-   in the stock boxes (about 4 to 6 m in from the box's sides, near the floor), a name of at most 7
-   characters; the Pay 'n' Spray work (`garage` rules, `IplGarage`) carries over.
+1. **Kinds.** `mod_garage` has three garage lines, one per stock kind:
+   `mod_garage/transfender` (type 38), `mod_garage/loco_low` (36),
+   `mod_garage/wheel_arch` (37), each with radar icon 27 (the stock mod-garage icon of
+   all three) and `ipl=1`. The service may take 5 picks. By default the picks take, in
+   pick order, TransFender, Loco Low Co, Wheel Arch Angels, then two more TransFenders
+   (the `order` line; a default taken while the owner was away, his to rule on). A kind
+   chosen by hand (`choose_service_spot` / `add_service_spot` with `variant`) takes its
+   slot first. A pick beyond the script's sites (a 4th TransFender, a 2nd Loco Low Co,
+   a 6th pick) is left out of the build and named by `check_build` (item
+   `mod_garages`), never dropped without a word (`shop_doors.assign_garage_kinds`).
+2. **Businesses.** The mod garage takes the Pay 'n' Spray's businesses too (body
+   shops, repair garages, car washes, tyre shops, fuel stations, industrial units),
+   below the tuning and parts places, which stay its best matches
+   (`data/services/stock-services.txt`). Pay 'n' Spray is listed earlier and picks
+   first; two drive-in garage services never share a building, also where the later
+   one would otherwise share rather than have none (`poi_selection.select_spots`).
+3. **The building.** All three kinds stand in with the stock San Fierro TransFender
+   set (`mdsSFSe`: shell `modshop2_SFSe`, inner shell `modshopint2_SFSe`, door
+   `modshopdoor_SFSe`, about 16 x 17 m), placed by the Pay 'n' Spray's code
+   (`spray_garages.place_garage_sets`, one pass for every set, so no two overlap). It
+   is the only stock mod garage that stands alone: Loco Low Co's door (`modlas2`) is set
+   in a ground model with no shell of its own within 40 m, and Wheel Arch Angels' door
+   (`modshopdoor1_SFS`) and inner shell (`modshopint1_SFS`) sit in an 84 x 112 m block
+   of shops (`subshops3_SFS`). So Loco Low Co draws its own door, and Wheel Arch Angels
+   its own door and inner shell, in the TransFender's places (`swap=`; all three doors
+   have object.dat rows like `CE_spraydoor1`). Wheel Arch Angels' door and inner shell
+   have the TransFender's collision boxes within a few centimetres; Loco Low Co's door
+   (`modlas2`) is as wide (7.0 m) but 3.1 m high against 3.96 m, so standing at the
+   TransFender door's middle it leaves a gap of about 0.4 m under and over it when
+   closed (found, not fixed: a cosmetic gap; lowering it would move the gap to the
+   top). Where the set does not fit, the pick
+   gets a bay or a forecourt box, as a Pay 'n' Spray does. Own choice, the owner's to
+   rule on.
+4. **Stop point and heading.** In a stock set the car stops where the stock script
+   stops it in the stock box: the build reads the five stock stop points from the
+   user's CARMOD1 and keeps the one inside the set's stock box (for `mdsSFSe` the second
+   ordinary site, 7.5 m in from the door, 0.13 m over the floor) in the set's frame. A
+   bay or a box stops the car in its middle, 0.15 m over the ground. The exit heading
+   faces into the garage, away from its door, as at all five stock garages (each stock
+   exit heading points from the door side to the back of its box).
+5. **The patched copy** (`modshops.patch`). The build reads CARMOD1 through the reader
+   (sized and numbered by the user's main.scm) and refuses it, leaving the mod garages
+   out with a plain note while the rest of the build goes on, unless it has exactly the
+   measured shape (`STOCK_SHAPE`): 24,477 bytes, SHA-256 prefix `b2562d2e8ea363f8`, no
+   jump into the main part, the 8 stop checks of the player's car at the listed
+   positions and no others, the 5 exit runs and the start's zeroing run and no other
+   value into 41712..41720, the 3 exit headings. It rewrites only the float values at
+   the walked positions; the size stays. A site the map does not use is moved to
+   (0, 0, -1000), 1 km under the map. The kind's heading is that of its first site.
+6. **The one-heading-per-kind limit.** Chosen answer: every picked garage stays in use;
+   the first TransFender gives the ordinary kind's heading, and our own thread turns the
+   car of a later TransFender whose heading differs by more than 1 degree. CARMOD1 puts
+   the car at the exit and sets the kind's heading in one go (no WAIT between
+   SET_CAR_COORDINATES @9765 and SET_CAR_HEADING @9797, then DO_FADE 1000 1 @9883), and
+   player control comes back only when the fade is done (@9928). Our thread
+   (`SAEMODS`) arms when the player's area is not 0, and on the first frame the area is
+   0 again, if the player's car stands within 2 m of such a site's exit, sets that
+   site's heading and puts the camera behind the player; either way it disarms. It
+   reads no CARMOD1 global. Why not the alternative (giving later TransFender picks only
+   to sites facing within a tolerance): that would drop picked garages on most real maps.
+   Without the fix the car would still stand inside the box, only turned.
+7. **Our main.scm** (`ModShopScript`): at a new game CHANGE_GARAGE_TYPE where the IPL
+   carries another type (the lines carry 1, as the stock map's do) and ACTIVATE_GARAGE
+   for each; the thread checks IS_GARAGE_OPEN over our garage names (the stock
+   condition of main@60190), counts instances into our own global 29000 (stock: 2852),
+   streams and starts the user's CARMOD1 by its table number, else marks it no longer
+   needed. 9328 is never written; nothing of ours is in 40328..41948 (tested by walking
+   the written script). Garage names are the build's (`saes###` stock sets, `saeb###`
+   bays, `saeg###` boxes), 7 characters; the garage writer refuses two garages of one
+   name.
+8. **Delivery.** `data/script/carmod1.scm` in the map's ModLoader folder, beside
+   main.scm (ModLoader's `std.stream` loads loose streamed scripts in place of the
+   archive's entry). Written only when the map has a mod garage; removed otherwise.
+9. **The report.** `modshops.json` in the build folder (kept in the library's build
+   folder too) and one build-log line per site: kind, site number, garage name, pick,
+   building id, how it was made (stock building, bay, box), stop point, heading, the
+   heading the copy holds, whether our thread sets it, the unused sites. A garage made
+   as a forecourt box (`saeg###`) is built as a bay with a shed door, like a bay onto
+   the business (`saeb###`).
+
+### The first test in game: how to tell which copy ran
+
+1. Drive a car of the garage's kind to it (ordinary car: TransFender; lowrider such
+   as the Savanna: Loco Low Co; street racer such as the Sultan: Wheel Arch Angels).
+   The door opening shows the garage type and activation work.
+2. Global 29000 reads 1 or more once the door is open: our start condition started
+   the script.
+3. With the script running and the player in a car, its idle checks draw a marker
+   sphere on every site's stop point each frame (@1584, an OR of the three ordinary
+   sites, then the lowrider and racer checks, all with the sphere flag): the patched
+   copy shows a sphere inside our garage before the car stops; the stock copy draws
+   its spheres at the stock San Andreas points, none on our map. That settles which
+   copy the game ran. Stopping on it starts the shop; global 40328 goes to 1 or more.
+4. Leave the shop: the car stands at the stop point facing into the garage; at a
+   second or third TransFender (`heading_set_by_our_thread` true) it faces that
+   garage's own way.
 
 ## Still unknown
 
-- Which copy the game loads: a loose `.scm` through ModLoader, or a plugin patch. Not
-  tested.
-- Whether a `grge` line with type 36..38 works without CHANGE_GARAGE_TYPE. Not tested.
-- Where the trigger point must sit in a box of another size or facing: the five stock
-  boxes are all the evidence.
+- Whether the game loads the loose `carmod1.scm` through ModLoader. Not tested; the
+  plugin patching the 42 floats in memory is the fallback, not built.
+- Whether a `grge` line with type 36..38 works without CHANGE_GARAGE_TYPE. Not tested;
+  the build writes type 1 and changes it, as the stock game does (`ipl=` in the garage
+  lines flips it for a test).
+- Where the stop point must sit in a bay or a forecourt box (smaller than the stock
+  boxes): the five stock boxes are all the evidence. A stock set uses the stock one.
+- Whether the player's area reads 1 to 3 inside the mod shop (the heading fix arms on
+  it); the stock script sets it with SET_AREA_VISIBLE and SET_CHAR_AREA_VISIBLE, so
+  likely, not tested.
+- Whether the swapped Loco Low Co and Wheel Arch Angels doors open as the TransFender
+  door does in its place. Likely (same size, same object.dat row), not tested.
 - Whether IS_CAR_LOW_RIDER and IS_CAR_STREET_RACER test the same handling bits as the
   door. Likely, not decompiled.
 

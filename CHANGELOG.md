@@ -22,6 +22,13 @@ built: a map built by an older version shows as out of date and can be built aga
   finds doors where the last build put them.
 - Gyms teach their fighting styles (boxing, kung fu; kick boxing where a third gym is
   added by hand).
+- Mod garages: TransFender, Loco Low Co and Wheel Arch Angels. A map gets up to five
+  (by default one of each, then two more TransFenders; up to 3, 1 and 1), in the same
+  kinds of business as a Pay 'n' Spray, never the same building. The build copies your
+  own mod-shop script with the map's garages in it into the map folder; choose a pick's
+  kind with `variant` (transfender, loco_low, wheel_arch), and `check_build` names a pick
+  beyond what the script serves. Each build lists the garages in `modshops.json`. Not
+  yet tested in game.
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).

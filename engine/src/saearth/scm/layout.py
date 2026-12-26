@@ -30,6 +30,8 @@ base number):
     24000..27204   missions: state block and job slots (``missions``, versioned by
                    ``missions.LAYOUT_VERSION``)
     28000..28552   economy: income pickups, the job board (``economy.G_BLOCK``)
+    29000..29008   mod garages: the stock mod-shop script's instance count and the
+                   player's area (``modshops.G_INSTANCES``)
     42000..43184   safe houses and save points, with the save gate the plugin writes
                    (``houses.G_BLOCK``)
 

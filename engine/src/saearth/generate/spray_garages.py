@@ -43,6 +43,7 @@ Pure geometry, deterministic (picks in order, shifts in a fixed order).
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -57,6 +58,7 @@ from saearth.generate.building_class import Front
 from saearth.generate.poi_doors import DOOR_OUT_M, buildings_index
 from saearth.generate.poi_selection import Pick
 from saearth.generate.restarts import DoorFinder
+from saearth.generate.shop_doors import GarageRule
 from saearth.generate.standin_pad import PAD_RELIEF_MAX_M, pad_nodes
 from saearth.model.buildings import Building, point_in_ring
 from saearth.model.roadgraph import RoadEdge, RoadGraph
@@ -132,6 +134,10 @@ class StockGarageSet:
     """(xmin, xmax, ymin, ymax) of all the models' collision boxes in the set frame."""
     door_width: float
     """Length of the box side that holds the door."""
+    stop: tuple[float, float, float] | None = None
+    """Where a car stops inside the box, in the set frame (z above the box floor):
+    the stock stop point of the stock garage, when the stock script has one in its box
+    (the mod garages, ``saearth.scm.modshops``)."""
 
     @classmethod
     def from_placements(
@@ -140,12 +146,14 @@ class StockGarageSet:
         placements: Sequence[tuple[str, float, float, float, float]],
         bboxes: Mapping[str, Sequence[float]],
         door: str,
+        stops: Sequence[tuple[float, float, float]] = (),
     ) -> StockGarageSet:
         """``box``: the stock grge numbers (x1, y1, z1, front_x, front_y, x2, y2, z2);
         ``placements``: (model, x, y, z, heading degrees) in world coordinates;
         ``bboxes``: model -> (xmin, ymin, zmin, xmax, ymax, zmax) of its collision;
         ``door``: the name of the door model (which box side it is on decides the
-        frame)."""
+        frame); ``stops``: stock stop points (world coordinates), the first one inside
+        the box (within 1 m of its floor) becomes ``stop``."""
         x1, y1, z1, fx, fy, x2, y2, z2 = (float(v) for v in box)
         p1 = np.array([x1, y1])
         a = np.array([fx, fy]) - p1
@@ -195,12 +203,33 @@ class StockGarageSet:
                     xmin, xmax = min(xmin, px), max(xmax, px)
                     ymin, ymax = min(ymin, py), max(ymax, py)
         box_local = (local(p1), local(p1 + a), local(p1 + b))
+        stop = None
+        for sx, sy, sz in stops:
+            d = np.array([sx, sy]) - p1
+            ta = float(d @ a) / max(float(a @ a), 1e-9)
+            tb = float(d @ b) / max(float(b @ b), 1e-9)
+            if 0.0 <= ta <= 1.0 and 0.0 <= tb <= 1.0 and -1.0 <= sz - z1 <= 1.0:
+                lx, ly = local(np.array([sx, sy]))
+                stop = (lx, ly, round(sz - z1, 4))
+                break
         return cls(
             tuple(models),
             box_local,
             round(z2 - z1, 4),
             (round(xmin, 3), round(xmax, 3), round(ymin, 3), round(ymax, 3)),
             round(width, 3),
+            stop,
+        )
+
+    def renamed(self, swap: Sequence[tuple[str, str]]) -> StockGarageSet:
+        """The set with each model named first in a pair drawn as the second, in the
+        same place (``GarageRule.swap``)."""
+        names = {a.lower(): b for a, b in swap}
+        return dataclasses.replace(
+            self,
+            models=tuple(
+                dataclasses.replace(m, name=names.get(m.name.lower(), m.name)) for m in self.models
+            ),
         )
 
 
@@ -223,6 +252,11 @@ class SprayPlacement:
     approach: tuple[tuple[float, float], tuple[float, float]]
     """From the street end of the approach to the back of the set (centre line)."""
     approach_width: float
+    stock: StockGarageSet | None = None
+    """The set placed here, when the build places more than one kind of set (one per
+    garage line with ``stock=``); None: the build's one set."""
+    rule: GarageRule | None = None
+    """The garage line of the pick (its type, icon and kind)."""
 
     def to_world(self, lx: float, ly: float) -> tuple[float, float]:
         h = math.radians(self.heading_deg)
@@ -326,8 +360,11 @@ def place_garage_sets(
     services: Sequence[str] = ("pay_n_spray",),
     extent: tuple[float, float] = (-3000.0, 3000.0),
     fronts: Mapping[str, Front] | None = None,
+    sets: Mapping[str, tuple[StockGarageSet, GarageRule]] | None = None,
 ) -> tuple[tuple[SprayPlacement, ...], tuple[tuple[str, str], ...]]:
     """(placements, unplaced (pick id, reason)) for the picks of ``services``.
+    ``sets``: pick ID -> (set, garage line) for picks that take another set than
+    ``stock`` (the mod garages' kinds); every set placed keeps clear of the others.
     ``fronts``: the build's decided fronts (``restarts.DoorFinder``): the set's door is
     on the front the business's facade and boards would be on. A door on such a front
     with no carriageway straight out of it (a car park side) has no approach to drive:
@@ -335,9 +372,6 @@ def place_garage_sets(
     finder = DoorFinder(buildings, roads, fronts)
     grid = buildings_index(buildings)
     lanes = [e for e in (roads.edges if roads is not None else ()) if e.for_vehicles]
-    xmin, xmax, ymin, ymax = stock.footprint
-    half_w = max(abs(xmin), abs(xmax))
-    set_area = (xmax - xmin) * (ymax - ymin)
     by_id = {b.id: b for b in buildings}
     out: list[SprayPlacement] = []
     unplaced: list[tuple[str, str]] = []
@@ -345,6 +379,11 @@ def place_garage_sets(
     for p in picks:
         if p.service not in services:
             continue
+        own, rule = (sets or {}).get(p.id, (None, None))
+        st = own if own is not None else stock
+        xmin, xmax, ymin, ymax = st.footprint
+        half_w = max(abs(xmin), abs(xmax))
+        set_area = (xmax - xmin) * (ymax - ymin)
         found, _ = finder.find(p)
         if found is None:
             unplaced.append((p.id, "no street front at the pick"))
@@ -438,6 +477,8 @@ def place_garage_sets(
                     (round(back[0], 3), round(back[1], 3)),
                 ),
                 round(2 * half_w, 3),
+                own,
+                rule,
             )
         )
     return tuple(out), tuple(unplaced)

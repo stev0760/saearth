@@ -392,11 +392,13 @@ def get_service_selection(
 
 
 def _check_variant(service: str, variant: str) -> None:
-    """A door variant the stock door table offers for the service, else INVALID_INPUT."""
+    """A door variant or a garage kind the stock door table offers for the service,
+    else INVALID_INPUT."""
     from saearth.generate.shop_doors import DoorTableError, load_door_table
 
     try:
-        offered = load_door_table().variants(service)
+        table = load_door_table()
+        offered = table.variants(service) + table.garage_variants(service)
     except (OSError, DoorTableError) as exc:
         raise EngineError(INVALID_INPUT, f"the stock door table cannot be read: {exc}") from exc
     if variant not in offered:
@@ -418,7 +420,11 @@ def choose_service_spot(
     the default selection never uses it. variant: which of the service's stock shops
     its door leads into (barber: barbers, barber2, barber3; tattoo: tattoo, tatto2,
     tatto3; gym: gym1 to gym3; ammu_nation: ammun1 to ammun5; clothes_shop: its
-    brands); left out, the build spreads the variants over the map. Recorded in the
+    brands), or for a mod_garage which kind it is (transfender: ordinary cars,
+    loco_low: lowriders, wheel_arch: street racers; a map has at most 3, 1 and 1, and
+    check_build names a pick beyond that, which the build leaves out); left out, the
+    build spreads the variants over the map (mod garages: TransFender, Loco Low Co,
+    Wheel Arch Angels, then two more TransFenders, in pick order). Recorded in the
     override log by candidate id; survives rescans. Use clear_service_choice to go back
     to the default."""
     entry = ctx.library.open_map(map_id)

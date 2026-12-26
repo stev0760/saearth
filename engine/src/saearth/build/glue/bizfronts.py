@@ -652,22 +652,36 @@ def drawn_models(
 
     unknown = []
     try:
-        set_faces = ()
-        if sprays and spray_set is not None:
-            parts = []
-            moving = None
-            for k, sm in enumerate(spray_set.models):
-                got = mesh(spray_cat, sm.name)
-                if got is None:
-                    parts = None
-                    break
-                parts.append((got[0], got[1], sm.x, sm.y, sm.z, sm.heading_deg))
-                if spray_rule is not None and sm.name.lower() == spray_rule.door.lower():
-                    moving = k
-            if parts:
-                pos, tri, of = merge_parts(parts)
-                set_faces = wall_faces(pos, tri, moving=(of == moving))
+        faces_of: dict = {}
+
+        def set_faces_for(st, rule):  # type: ignore[no-untyped-def]
+            # The walls of one stock set (each kind of garage has its own set).
+            if st is None:
+                return ()
+            if st not in faces_of:
+                parts = []
+                moving = None
+                door = (
+                    (getattr(rule, "placed_door", None) or rule.door) if rule is not None else None
+                )
+                for k, sm in enumerate(st.models):
+                    got = mesh(spray_cat, sm.name)
+                    if got is None:
+                        parts = None
+                        break
+                    parts.append((got[0], got[1], sm.x, sm.y, sm.z, sm.heading_deg))
+                    if door is not None and sm.name.lower() == door.lower():
+                        moving = k
+                faces_of[st] = ()
+                if parts:
+                    pos, tri, of = merge_parts(parts)
+                    faces_of[st] = wall_faces(pos, tri, moving=(of == moving))
+            return faces_of[st]
+
         for g in sprays:
+            set_faces = set_faces_for(
+                getattr(g, "stock", None) or spray_set, getattr(g, "rule", None) or spray_rule
+            )
             h = math.radians(g.heading_deg)
             out_dir = (-math.sin(h), math.cos(h))
             # The set frame is turned by heading + 180 (``SprayPlacement.model_heading``).

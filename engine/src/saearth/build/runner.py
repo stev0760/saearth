@@ -384,6 +384,26 @@ def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, 
                 else {"function": function, "label": "Scan now", "map_id": entry.map_id},
             )
         )
+    # Mod garages beyond what the stock mod-shop script serves (3 TransFender, 1 Loco
+    # Low Co, 1 Wheel Arch Angels): named here, never dropped without a word.
+    if opts.garages:
+        from saearth.build.glue.services import garage_kind_problems
+
+        left_out = garage_kind_problems(entry)
+        if left_out:
+            items.append(
+                _item(
+                    "mod_garages",
+                    "Mod garages",
+                    "warning",
+                    f"{len(left_out)} mod garage pick(s) will be left out.",
+                    " ".join(left_out)
+                    + " A map can have at most 3 TransFender, 1 Loco Low Co and 1 Wheel "
+                    "Arch Angels: choose another kind for the pick (choose_service_spot "
+                    "with variant transfender, loco_low or wheel_arch) or reject it.",
+                    required=False,
+                )
+            )
     progress = _progress_item(entry)
     if progress is not None:
         items.append(progress)

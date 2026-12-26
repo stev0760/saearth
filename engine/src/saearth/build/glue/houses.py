@@ -412,8 +412,9 @@ def bay_pick_ids(pre) -> frozenset[str]:  # type: ignore[no-untyped-def]
     return frozenset(k[len(BAY_PREFIX) :] for k in (pre or {}) if k.startswith(BAY_PREFIX))
 
 
-def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ignore[no-untyped-def]
-    """The service garage boxes of the bays in ``pre`` (``shop_doors.GaragePlan``)."""
+def bay_garage_plans(pre, table, z_of, start: int = 0, variants=None) -> list[Any]:  # type: ignore[no-untyped-def]
+    """The service garage boxes of the bays in ``pre`` (``shop_doors.GaragePlan``).
+    ``variants``: pick ID -> its kind (the mod garages' kinds pick the garage line)."""
     from saearth.generate.shop_doors import GARAGE_HEIGHT_M, GaragePlan
 
     out = []
@@ -421,7 +422,7 @@ def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ig
         if not key.startswith(BAY_PREFIX) or not f.box:
             continue
         pid = key[len(BAY_PREFIX) :]
-        rule = table.garage_for(pid.split("/", 1)[0])
+        rule = table.garage_for(pid.split("/", 1)[0], (variants or {}).get(pid))
         if rule is None:
             continue
         (lx, ly), (rx, ry), _, (bx, by) = f.box
@@ -437,6 +438,7 @@ def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ig
                 (bx, by, round(max(zs) - 0.5 + GARAGE_HEIGHT_M, 3)),
                 f"saeb{start + len(out):03d}",
                 rule.sprite,
+                rule.ipl_type,
             )
         )
     return out

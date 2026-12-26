@@ -1,6 +1,6 @@
 # Development plan
 
-Written 2026-11-28; revised through 2026-12-15. This is the one place that says what is
+Written 2026-11-28; revised through 2026-12-26. This is the one place that says what is
 being worked on, in what order, and what is not to be touched. If work is not on this page,
 it does not start without the owner's word. `docs/STATUS.md` records what works and
 every decision; `docs/research/gameplay-loop-plan.md` holds the agreed gameplay design;
@@ -17,6 +17,15 @@ content is generated, the player must always have something to do, even if it is
 same loop of scripted work with some randomisation.
 
 ## Now
+
+### First story playthrough (owner, 2026-12-26)
+
+Keep the opening and let the player take their chosen region back from the Ballas.
+Keep side chains optional. Prioritize progression, repeatable work, payouts and
+continuity across builds. The [implementation and playtest guide](story-continuity.md)
+covers the unreleased changes. Next up is a review and a later Lock Haven playthrough
+before expanding scripted events or revisiting procedural scenery. The gap counts
+below describe the December 15 baseline.
 
 ### How many gaps are left, and what "complete" could mean (2026-12-15)
 

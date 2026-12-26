@@ -294,6 +294,13 @@ def generate_story(
         for c in result.chain
         if c["id"] in kept
     ]
+    # A failed compile may have removed the mission that would unlock recruiting.
+    if kept and not any(d.get("reward", {}).get("respect") for d in kept.values()):
+        recipient = gs.first_gang_mission(kept, [c["id"] for c in chain], gs.templates())
+        if recipient is not None:
+            points = gs.templates()["rules"]["respect"]["first_gang_mission"]
+            kept[recipient]["reward"] = {**kept[recipient].get("reward", {}), "respect": points}
+            notes.append(f"Recruiting reward moved to {recipient} after validation.")
     _write_atomic(
         generated_path(entry),
         {

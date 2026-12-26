@@ -1,5 +1,9 @@
 # Gap register
 
+The counts here are historical. For the 2026-12-26 changes to gameplay setup, story
+progression, economy and rebuilds see [Story and continuity](story-continuity.md).
+Keep runtime findings open until the playtest.
+
 Date: 2026-12-15 (version 0.9.0, generator 39 released; generator 40 merged, not
 released).
 

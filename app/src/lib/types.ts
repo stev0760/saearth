@@ -366,6 +366,7 @@ export interface BuildCheck {
 }
 
 export interface RebuildPlan {
+  saves?: { carry_over: "yes" | "no" | "maybe"; summary: string };
   mode: RebuildMode;
   why: string[];
   estimate_s: number;
@@ -413,6 +414,9 @@ export interface LiveBuild {
 
 /** build_map's answer. */
 export interface BuildResult {
+  saves_carry_over?: boolean;
+  previous_build?: boolean;
+  gameplay_notes?: string[];
   map_id: string;
   out: string;
   files: number;
@@ -457,6 +461,7 @@ export interface BuildStatus {
   installed_current?: boolean;
   /** Save files of this map's other builds kept in the game copy. */
   older_saves?: number;
+  transfer_active?: boolean;
   /** Seconds a build of this map is expected to take, and from which earlier build. */
   estimate_s?: number;
   estimate_from?: string;

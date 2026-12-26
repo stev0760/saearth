@@ -63,15 +63,26 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     and its work variants with their pay, and which of income, work and betting are
     switched on."""
     from saearth.api import story
+    from saearth.build.glue import services, sidejobs
     from saearth.generate import economy
 
     entry = ctx.library.open_map(map_id)
     prices, source = _prices(entry)
+    picks, _ = services.picks(entry, {"safe_house", "betting_shop"})  # type: ignore[no-untyped-call]
+    spots = {key: sum(p.service == key for p in picks) for key in ("safe_house", "betting_shop")}
+    recommended = [job for job in sidejobs.SIDE_JOBS if job != "betting" or spots["betting_shop"]]
+
     docs = story.map_missions(entry) or {}
     gen = story.generated_story(entry) or {}
     order = [c["id"] for c in gen.get("chain", ()) if c["id"] in docs]
     order += sorted(k for k in docs if k not in order)
     pays = [int((docs[k].get("reward") or {}).get("money", 0)) for k in order]
+    extras = sum(
+        int(o.get("pay") or 0)
+        for d in docs.values()
+        for o in d.get("objectives", ())
+        if o.get("type") in {"go_to", "deliver", "collect", "destroy", "ambush"}
+    )
     third = pays[: -(-len(pays) // 3)] if pays else []
     houses = [{"price": p, **economy.house_income(p).__dict__} for p in prices]
     work = load_work(entry) or {}
@@ -79,11 +90,18 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     on = _switches(entry)
     return {
         "map_id": entry.map_id,
+        "side_jobs": sorted(on),
+        "spots": spots,
+        "presets": {
+            "story": recommended,
+            "roam": [job for job in sidejobs.LIFTED if job != "betting"],
+        },
         "prices": list(prices),
         "prices_from": source,
         "story": {
             "missions": len(pays),
             "pays": sum(pays),
+            "objective_pay": extras,
             "first_third_pays": sum(third),
             "cheapest_house": min(prices) if prices else 0,
         },
@@ -91,6 +109,7 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
         "district_income": economy.district_income(prices).__dict__,
         "work": {
             "board": work.get("board"),
+            "prepared": bool(work),
             "jobs": [
                 {
                     "id": j.get("id"),

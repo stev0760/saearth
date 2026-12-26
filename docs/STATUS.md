@@ -1,5 +1,11 @@
 # Project status
 
+**Unreleased work, 2026-12-26.** Generator 41, story generator 6. New map gameplay
+presets, campaign and paid work fixes, build compatibility reporting and experimental
+progress transfer are ready for offline review. Start with the
+[Claude handoff](story-continuity.md#claude-handoff) for the owner's decisions,
+review priorities and checks that still need a live playthrough.
+
 **Start here (2026-12-15).** Released: 0.9.1 (generator 40), tagged the same day as
 0.9.0 to replace it. 0.9.0 was withdrawn on the owner's word: a build started from its
 app never finished on Windows, because the build's worker processes did not start

@@ -415,6 +415,29 @@ def story_entries(edits, ground, half: float = 2950.0, story=None):
         for mid, after in moved.items():
             docs[mid] = {**docs[mid], "unlocks_after": after}
             compiled_by[mid] = compile_one(docs[mid])
+    # A cycle has no first playable mission. Reject instead of silently shipping
+    # unreachable contacts. The compiled chain already bypasses omitted shops.
+    waiting = set(ok_ids)
+    while waiting:
+        available = {
+            k for k in waiting if not waiting.intersection(docs[k].get("unlocks_after", ()))
+        }
+        if not available:
+            raise ValueError("Circular mission prerequisites: " + ", ".join(sorted(waiting)))
+        waiting -= available
+
+    # If a required mission could not compile, keep recruiting reachable. Hand
+    # rewards are authoritative and are never rewritten here.
+    from saearth.generate import story as gs
+
+    generated_order = [mid for mid in order if mid in ok_ids and mid in story.base]
+    rewards = [mid for mid in chain if (story.base.get(mid, {}).get("reward") or {}).get("respect")]
+    if rewards and not any(mid in ok_ids for mid in rewards):
+        chosen = gs.first_gang_mission(docs, generated_order, gs.templates())
+        if chosen and docs[chosen].get("reward") == story.base[chosen].get("reward"):
+            reward = dict(docs[chosen].get("reward") or {})
+            reward["respect"] = gs.templates()["rules"]["respect"]["first_gang_mission"]
+            compiled_by[chosen] = compile_one({**docs[chosen], "reward": reward})
     entries, notes, ok = [], [], set()
     for mid in sorted(docs):
         compiled = compiled_by[mid]
@@ -428,5 +451,9 @@ def story_entries(edits, ground, half: float = 2950.0, story=None):
     notes.append(
         f"missions: {len(ok)} compiled ({generated} generated, {len(ok) - generated} by hand)"
     )
+    if story.base and not any(docs[k].get("template") == "finale" for k in ok):
+        notes.append(
+            "missions: no playable finale. Check contacts, open ground and rival districts."
+        )
     opening = _opening(docs, story, ok) if ok else ()
     return entries, notes, opening

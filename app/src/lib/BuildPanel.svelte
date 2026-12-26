@@ -8,6 +8,7 @@
   // for the next build and the explanations are folded away below.
   import { onDestroy, onMount } from "svelte";
   import { isCancelled, type EngineClient } from "./engine";
+  import ProgressTransfer from "./ProgressTransfer.svelte";
   import ErrorBox from "./ErrorBox.svelte";
   import WeatherPicker from "./WeatherPicker.svelte";
   import type {
@@ -237,6 +238,11 @@
   }
 
   onMount(load);
+
+  export async function refreshGameplay() {
+    status = await engine.call<BuildStatus>("get_build_status", { map_id: mapId });
+    await refreshPlan();
+  }
 
   async function setSwitch(key: keyof BuildSwitches, value: unknown) {
     switchError = null;
@@ -581,7 +587,7 @@
           {:else}
             {gb(status.bytes ?? 0)}.
             {#if status.active && status.installed_current}
-              Installed and switched on: press Play and choose New Game.
+              Installed and switched on. Press Play to start or resume.
             {:else if status.installed && status.installed_current}
               Installed; another map is switched on.
             {:else if status.installed}
@@ -591,6 +597,9 @@
             {/if}
           {/if}
         </p>
+        {#if status.transfer_active}
+          <p class="note">Progress transfer is set for New Game. Clear it below to build a fresh start.</p>
+        {/if}
         {#if hasBuild && check.rebuild && !status.current}
           <p class="sub">
             {#if check.rebuild.mode === "scripts"}
@@ -606,8 +615,7 @@
                 check.rebuild.estimate_s,
               )}. {check.rebuild.why.join(" ")}
             {/if}
-            <strong>The new build starts from a new game: saves of the current build cannot be
-              loaded into it.</strong>
+            <strong>{check.rebuild.saves?.summary ?? "Save compatibility will be checked after building."}</strong>
           </p>
         {/if}
         {#if hasBuild && !status.current && status.outdated_because?.length}
@@ -646,6 +654,14 @@
                 ? ` ${built.rebuilt_note}`
                 : ""}
           </p>
+          {#if built.previous_build}
+            <p class="note">{built.saves_carry_over
+              ? "Saves from the previous build will still load."
+              : "This build uses a different save folder. Previous saves stay on disk."}</p>
+          {/if}
+          {#each built.gameplay_notes ?? [] as note}
+            <p class="note">{note}</p>
+          {/each}
           {#if built.story_note}
             <p class="note">{built.story_note}</p>
           {/if}
@@ -674,6 +690,12 @@
       {/if}
     </div>
 
+    {#if hasBuild && !status.building && !progress && !confirm}
+      {#key mapId + status.output_sha256}
+        <ProgressTransfer {engine} {mapId} changed={load} />
+      {/key}
+    {/if}
+
     {#if actionError && !progress}
       <ErrorBox error={actionError} onDismiss={() => (actionError = null)} />
     {/if}
@@ -690,7 +712,7 @@
           </p>
           {#if (status.older_saves ?? 0) > 0}
             <p class="sub">
-              This map was rebuilt, so it starts with a new game. {status.older_saves} save{status.older_saves ===
+              {status.older_saves} save{status.older_saves ===
               1
                 ? ""
                 : "s"} from its older builds stay on disk in the game copy (saearth-saves) but cannot
@@ -708,8 +730,7 @@
           <p class="sub">
             {#if !status.active}This map is switched on first, in place of the one the game loads
               now.{/if}
-            The game starts from the game copy. Choose New Game in its menu: saved games do not
-            carry over between builds.
+            The game starts from the game copy. Choose New Game or load a save listed for this build.
           </p>
           <div class="actions">
             <button class="primary" onclick={play}>Start the game</button>
@@ -721,7 +742,7 @@
         <p class="ok">Installed and switched on. Press Play to start the game.</p>
       {/if}
       {#if launched}
-        <p class="ok">The game is starting. Choose New Game in its menu.</p>
+        <p class="ok">The game is starting.</p>
       {/if}
       {#if !check.install_ready && hasBuild}
         <p class="note">

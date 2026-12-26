@@ -37,7 +37,7 @@
     "near_m": 1500,
     "far_m": 3000,
     "respect": {
-      "about": "Respect a mission gives, in points of the game's total respect (0 to 1000). The player can recruit gang members only from 10 total respect, and nothing else in a new game gives any, so the first gang mission in play order (the first made from one of gang_templates; a story without one: its first mission that is not an errand) gives first_gang_mission points. 12, not 10, to stand clear of the game's own rounding at the threshold.",
+      "about": "Respect a mission gives, in points of the game's total respect (0 to 1000). The player can recruit gang members only from 10 total respect, and nothing else in a new game gives any, so the first required gang mission in play order (the first made from one of gang_templates; a story without one: its first required mission that is not an errand) gives first_gang_mission points. 12, not 10, to stand clear of the game's own rounding at the threshold.",
       "first_gang_mission": 12,
       "gang_templates": ["takeover", "defend"]
     }
@@ -553,10 +553,10 @@
   "finale": {
     "about": "Capstone multi-stage mission on the final contact's last slot when the map supports it.",
     "titles": [
-      "Grove Owns {city}",
-      "The Last Block",
+      "Grove In {city}",
+      "The Pushback",
       "Green Over {city}",
-      "King Of {city}"
+      "Back In {city}"
     ],
     "lines": {
       "destroy": [
@@ -568,8 +568,8 @@
         "Their lieutenants are at {place}. Take them out."
       ],
       "takeover": [
-        "Now {district}. Start the last gang war and win it.",
-        "Go to {district} and take their last block for Grove Street."
+        "Now {district}. Take that block from the Ballas.",
+        "Go to {district} and take the block for Grove Street."
       ],
       "defend": [
         "They're sending everyone they have left to {place}. Hold it."
@@ -579,12 +579,12 @@
       ],
       "victory": [
         "It's over. Drive back to {place2}.",
-        "Go home to {place2}. {city} belongs to Grove Street."
+        "Go home to {place2}. The Ballas took a hit in {city}."
       ]
     },
     "outros": [
-      "CJ: {city} is Grove Street now. Wait till I tell Sweet.",
-      "{first}: You did it, Carl. {city} is ours.",
+      "CJ: Grove is back in {city}. Wait till I tell Sweet.",
+      "{first}: You did it, Carl. They know who runs this block.",
       "CJ: All this from falling asleep in Los Santos."
     ]
   }

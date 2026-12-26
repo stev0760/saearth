@@ -112,6 +112,8 @@ TOOL_NAMES = (
 )
 """Left out on purpose, because they need the user's own say:
 
+- Progress transfer and its preview are local app actions on personal saves.
+
 - ``browse_folders``: the app's folder picker; an agent is given paths by its user
   instead of listing the user's folders.
 - ``set_place_search_online``: the user's own privacy choice.

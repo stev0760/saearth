@@ -5,6 +5,14 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
+- New maps offer Story, Free Roam and Custom gameplay settings.
+- Generated stories award recruiting respect on the route to the Ballas finale.
+  Already captured territory counts. Repeatable work pays separately from story progress.
+- The build panel explains save compatibility and offers experimental progress transfer
+  for the same map. Older saves without a build index can supply cash only.
+- Generator 41 changes the build fingerprint. Keep your old builds and their saves.
+  See the [review and playtest guide](docs/story-continuity.md).
+
 ## 0.9.1 (2026-12-15)
 
 Replaces 0.9.0, which was withdrawn: on Windows a build started from its app never

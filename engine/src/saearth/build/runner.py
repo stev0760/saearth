@@ -669,6 +669,24 @@ def _build(
         "timings": {k: round(v, 1) for k, v in progress.timings.items()},
         "rebuilt": rebuilt,
         "rebuilt_note": rebuildplan.rebuilt_words(rebuilt),
+        "gameplay_notes": [
+            item["message"]
+            for item in log.entries
+            if item["message"].startswith(("economy:", "missions:", "side jobs:"))
+            and any(
+                word in item["message"]
+                for word in (
+                    "no playable finale",
+                    "left out",
+                    "no work variant",
+                    "no betting-shop door",
+                    "no work variants",
+                    "job board at",
+                    " compiled (",
+                )
+            )
+        ],
+        "previous_build": before is not None,
         "saves_carry_over": saves_carry_over,
     }
 

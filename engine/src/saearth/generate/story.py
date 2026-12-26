@@ -83,8 +83,9 @@ __all__ = [
     "templates",
 ]
 
-GENERATOR_VERSION = 5
-"""5: overhauled GTA writing, role-based contact personas, place-kind comedy hooks,
+GENERATOR_VERSION = 6
+"""6: Ballas finale and recruiting on the required path.
+5: overhauled GTA writing, role-based contact personas, place-kind comedy hooks,
 exploration-first targeting, landmark-to-landmark races, sabotage/ambush/tour/finale
 templates, per-mission briefings and completion quips.
 4: the first gang mission gives respect, which opens recruiting (docs/spikes/88).
@@ -200,6 +201,7 @@ def fill(pattern: str, blanks: Mapping[str, tuple[str | None, str]], limit: int 
     """A pattern with its blanks filled: each blank is (name, kind word); the name when
     it fits, else the kind word, so the line stays within ``limit``."""
     full = dict(blanks)
+    full.setdefault("rival", ("Ballas", "Ballas"))
     if "first" not in full and "contact" in full:
         cname, cfallback = full["contact"]
         full["first"] = (cname.split()[0] if cname else None, cfallback)
@@ -1003,12 +1005,16 @@ def _ambush(
             enemies_at.append([s.x, s.y])
         if len(enemies_at) == count:
             break
+    # These encounters include a place-specific line naming the Ballas.
+    from saearth.generate.gangs import gang_by_key
+
+    ballas = gang_by_key("ballas")
     ambush_ob: dict[str, Any] = {
         "type": "ambush",
         "at": [a.x, a.y],
         "radius": 45,
         "enemies": {
-            "model": _pick(ctx.thugs, key, "amb_enemy"),
+            "model": _pick(ballas.ped_models if ballas else ctx.thugs, key, "amb_enemy"),
             "count": count,
             "weapon": str(ctx.rule("weapon")),
         },
@@ -1156,12 +1162,13 @@ def _visible(ctx: _Ctx, z: Zone, x: float, y: float) -> bool:
 
 
 def _pick_takeover_zone(
-    ctx: _Ctx, home: _Spot, max_dist: float, key: str
+    ctx: _Ctx, home: _Spot, max_dist: float, key: str, *, ballas_only: bool = False
 ) -> tuple[Zone, Street, list[Street]] | str:
     held = [
         z
         for z in ctx.inputs.zones
         if z.gang in ("ballas", "vagos")
+        and (not ballas_only or z.gang == "ballas")
         and z.strength > 0
         and z.id not in ctx.used_zones
         and _dist(z.centre, (home.x, home.y)) <= max_dist
@@ -1224,7 +1231,12 @@ def _takeover(
     ctx.used_zones.add(z.id)
     ctx.used_districts.add(z.district)
     ctx.used_quadrants.add(ctx.quadrant(at.x, at.y))
-    fills = {**blanks, "district": (plain_name(z.name), "the neighborhood")}
+    rival = "Vagos" if z.gang == "vagos" else "Ballas"
+    fills = {
+        **blanks,
+        "district": (plain_name(z.name), "the neighborhood"),
+        "rival": (rival, rival),
+    }
     n_prov = max(3, int(ctx.rule("provokers")))
     return {
         "reward": {"money": _money(_dist((home.x, home.y), (at.x, at.y)), step, 500)},
@@ -1388,7 +1400,12 @@ def _finale(
 ) -> dict[str, Any] | str:
     """Multi-stage story climax on the final contact's last mission: hit a rival war
     wagon or crew at a landmark, take a final rival zone (or hold a stronghold), then
-    cruise home to claim the city for Grove Street."""
+    return to the final contact."""
+    from saearth.generate.gangs import gang_by_key
+
+    ballas = gang_by_key("ballas")
+    if ballas is None or not ballas.ped_models:
+        return "no Ballas models for the finale"
     fin = templates()["finale"]
     lines = fin["lines"]
     obs: list[dict[str, Any]] = []
@@ -1424,7 +1441,7 @@ def _finale(
                 "at": [target.x, target.y],
                 "radius": 45,
                 "enemies": {
-                    "model": _pick(ctx.thugs, key, "fin_thug"),
+                    "model": _pick(ballas.ped_models, key, "fin_thug"),
                     "count": int(ctx.rule("ambush_count")),
                     "weapon": str(ctx.rule("weapon")),
                 },
@@ -1432,7 +1449,7 @@ def _finale(
                 "text": fill(str(_pick(lines["ambush"], key, "a")), fills),
             }
         )
-    zone_pick = _pick_takeover_zone(ctx, home, 3000.0, key)
+    zone_pick = _pick_takeover_zone(ctx, home, 3000.0, key, ballas_only=True)
     if not isinstance(zone_pick, str):
         z, at, group = zone_pick
         ctx.used_zones.add(z.id)
@@ -1453,6 +1470,9 @@ def _finale(
         )
     else:
         yards = _others(ctx, home, 200.0, 3500.0, OPEN_GROUND_HOSTS)
+        if not yards:
+            # The last contact can be at one corner of town. Try the whole map.
+            yards = _others(ctx, home, 200.0, 3 * ctx.inputs.half, OPEN_GROUND_HOSTS)
         if yards:
             yard = _pick(yards, key, "fin_yard")
             fills_y = {**fills, "place": yard.blank()}
@@ -1465,7 +1485,7 @@ def _finale(
                     "seconds": int(ctx.rule("defend_s")),
                     "radius": 20,
                     "attackers": {
-                        "model": _pick(ctx.thugs, key, "fin_def"),
+                        "model": _pick(ballas.ped_models, key, "fin_def"),
                         "count": int(ctx.rule("attackers")),
                         "weapon": str(ctx.rule("weapon")),
                     },
@@ -1965,7 +1985,7 @@ def generate_story(
     scale = economy.fit_rewards(result.missions, [c["id"] for c in result.chain], size, prices)
     result.notes.append(f"rewards times {scale:.2f}, from {len(prices)} house prices")
     gives = first_gang_mission(result.missions, [c["id"] for c in result.chain], table)
-    if gives is not None:
+    if gives is not None and not is_work_only:
         points = int(table["rules"]["respect"]["first_gang_mission"])
         reward = dict(result.missions[gives].get("reward") or {})
         reward["respect"] = points
@@ -1977,12 +1997,20 @@ def generate_story(
 def first_gang_mission(
     missions: Mapping[str, Mapping[str, Any]], order: Sequence[str], table: Mapping[str, Any]
 ) -> str | None:
-    """The mission whose passing opens recruiting (owner, 2026-12-02: "They should give
-    10 respect when you clear the first gang mission or something"): the first in play
-    order made from a gang template (``rules.respect.gang_templates``), else the first
-    that is not an errand; None for a story without missions."""
+    """Prefer the first gang mission that the ending actually requires."""
     gang = set(table["rules"]["respect"]["gang_templates"])
     ids = [m for m in order if m in missions]
+    if not ids:
+        return None
+    end = next((m for m in reversed(ids) if missions[m].get("template") == "finale"), ids[-1])
+    required: set[str] = set()
+    pending = [end]
+    while pending:
+        mid = pending.pop()
+        if mid in missions and mid not in required:
+            required.add(mid)
+            pending.extend(missions[mid].get("unlocks_after", ()))
+    ids = [m for m in ids if m in required and missions[m].get("template") != "finale"]
     for m in ids:
         if missions[m].get("template") in gang:
             return m

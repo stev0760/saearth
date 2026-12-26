@@ -450,3 +450,25 @@ def test_available_missions_have_a_start_blip() -> None:
     # The second one's blip waits for the first one's passed flag.
     passed = {i.operands[0].value for i in main if i.opcode == 0x0038}
     assert missions.passed_global(64) in passed and missions.passed_global(65) in passed
+
+
+def test_repeatable_job_keeps_cash_without_story_credit() -> None:
+    job = doc(reward={"money": 500, "respect": 12})
+    entry = sm.compile_mission(job, repeatable=True).entry
+    assert entry and entry.progress == 0 and entry.respect == 0
+    ops = [i.opcode for i in walk.walk(entry.block)]
+    assert sm.OP_PLAYER_MADE_PROGRESS not in ops
+    assert missions.OP_AWARD_PLAYER_MISSION_RESPECT not in ops
+    assert sm.OP_ADD_SCORE in ops
+    normal = sm.compile_mission(job).entry
+    assert normal and normal.progress == 1
+    assert "SAERECR" in dict(normal.text)
+
+
+def test_dependency_cycle_rejected() -> None:
+    base = {
+        "mission:a": doc(id="mission:a", number=64, unlocks_after=["mission:b"]),
+        "mission:b": doc(id="mission:b", number=65, unlocks_after=["mission:a"]),
+    }
+    with pytest.raises(ValueError, match="Circular"):
+        sidejobs.story_entries([], None, story=sidejobs.StoryContext(base=base))

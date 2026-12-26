@@ -82,7 +82,9 @@ Windows 10 computers already have.
 - It contains no game files. Everything a map needs from the game is read from your own
   copy at build time, and nothing is written into your game install.
 - It does not work with other versions of the game or with the remastered edition.
-- Saves belong to the build that made them: a map built again starts a new game.
+- Compatible builds share saves. For an incompatible rebuild, start a new game.
+  You can [preview a transfer of selected progress](docs/story-continuity.md)
+  from the same map first. Older builds without an index support cash only.
 - It is not affiliated with or endorsed by the makers of the game.
 
 ## Use an AI assistant (MCP)

@@ -79,6 +79,7 @@ G_WORK_HELP = 41032
 """1 once the board's help box was shown in this game."""
 G_WORK_AWAY = 41028
 """1 once the player has left the board after a job (a job starts only then)."""
+G_PREVIOUS_JOB = 41036
 G_HOUSES = 41040
 HOUSE_STRIDE = 8
 G_BLOCK_END = G_HOUSES + HOUSE_STRIDE * _houses.MAX_HOUSES  # 41552
@@ -240,6 +241,7 @@ class EconomyScript:
         yield OP_SET_VAR_INT, (("G", G_TICKS), 0)
         yield OP_SET_VAR_INT, (("G", G_WORK_AWAY), 1)
         yield OP_SET_VAR_INT, (("G", G_WORK_HELP), 0)
+        yield OP_SET_VAR_INT, (("G", G_PREVIOUS_JOB), -1)
         for h in self.houses:
             _, made = house_income_globals(h.index)
             yield OP_SET_VAR_INT, (("G", made), 0)
@@ -392,6 +394,18 @@ class EconomyScript:
         asm.op(OP_SET_VAR_INT, g(G_WORK_AWAY), 0)
         asm.op(OP_ADD_VAL_TO_INT_VAR, g(G_WORK_DONE), 1)
         asm.op(OP_GENERATE_RANDOM_INT_IN_RANGE, 0, len(w.jobs), g(G_WORK_DRAW))
+        if len(w.jobs) > 1:
+            # Move a repeated draw to the next variant without a retry loop.
+            from saearth.scm.minimal import OP_IS_INT_VAR_EQUAL_TO_INT_VAR
+
+            if_(
+                [(OP_IS_INT_VAR_EQUAL_TO_INT_VAR, (g(G_WORK_DRAW), g(G_PREVIOUS_JOB)))], "ec_picked"
+            )
+            asm.op(OP_ADD_VAL_TO_INT_VAR, g(G_WORK_DRAW), 1)
+            if_([(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (g(G_WORK_DRAW), len(w.jobs)))], "ec_picked")
+            asm.op(OP_SET_VAR_INT, g(G_WORK_DRAW), 0)
+            asm.label("ec_picked")
+            asm.op(OP_SET_VAR_INT_TO_VAR_INT, g(G_PREVIOUS_JOB), g(G_WORK_DRAW))
         for k, j in enumerate(w.jobs):
             nxt = f"ec_wj{k}"
             if_([(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (g(G_WORK_DRAW), k))], nxt)

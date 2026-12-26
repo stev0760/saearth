@@ -3726,6 +3726,20 @@ def _finish(  # type: ignore[no-untyped-def]
         from saearth.api.gangs import write_zones
 
         write_zones(map_entry.model_dir, zone_plan, (start[0], start[1]))
+    from saearth.build import continuity
+
+    index = continuity.layout(
+        mission_script, house_script, zone_plan if gang_zones is not None else None
+    )
+    if map_entry is not None:
+        mission_script, house_script, gang_zones, start_money = continuity.apply(
+            map_entry.model_dir / continuity.SEED,
+            index,
+            mission_script,
+            house_script,
+            gang_zones,
+            start_money,
+        )
     # The zone labels the script names come from the same plan as info.zon.
     write_minimal_scm(
         script_dir / "main.scm",
@@ -3750,8 +3764,12 @@ def _finish(  # type: ignore[no-untyped-def]
         out,
         map_entry.map_id if map_entry is not None else recipe.name,
         weather_cycle,
-        "saearth-generator-2",
+        "saearth-generator-2|" + continuity.signature(index),
     )
+    if map_entry is not None:
+        from saearth.api.services import _write_atomic
+
+        _write_atomic(map_entry.path / "save-index" / f"{build_id}.json", index)
     house_note += f"; build fingerprint {build_id}"
 
     if scape is not None and road_meshes is not None:

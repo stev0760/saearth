@@ -864,6 +864,8 @@ def main_code(
         # Facing the way the start was chosen to face (game degrees, 0 north, 90 west).
         asm.op(OP_SET_CHAR_HEADING, Global(PLAYER_ACTOR), float(start_heading) % 360.0)
     asm.op(OP_GET_PLAYER_GROUP, Global(PLAYER_CHAR), Global(PLAYER_GROUP))
+    if missions is not None:
+        missions.restore(asm)
     if start_money:
         asm.op(OP_ADD_SCORE, Global(PLAYER_CHAR), int(start_money))
     asm.op(OP_SET_CAMERA_BEHIND_PLAYER)

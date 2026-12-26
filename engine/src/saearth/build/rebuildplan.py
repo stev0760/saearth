@@ -170,6 +170,8 @@ def _input_words(key: str) -> str:
         return LAYER_WORDS.get(name, name.replace("_", " "))
     if kind in ("setting", "recipe"):
         return SETTING_WORDS.get(name, name.replace("_", " "))
+    if kind == "scan" and name == "local_progress.json":
+        return "starting progress"
     if kind == "scan":
         return "the shop and pickup scans"
     return "the build switches"

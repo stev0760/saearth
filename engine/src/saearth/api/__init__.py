@@ -8,6 +8,7 @@ from saearth.api import areas as _areas  # registers the area functions
 from saearth.api import assistant as _assistant  # registers the assistant guide
 from saearth.api import build as _build  # registers build, install and play
 from saearth.api import catalog as _catalog  # registers the catalogue functions
+from saearth.api import continuity as _continuity
 from saearth.api import economy as _economy  # registers the money functions (spike 72)
 from saearth.api import findings as _findings  # registers the findings functions
 from saearth.api import gangs as _gangs  # registers the gang territory functions
@@ -50,7 +51,7 @@ del (
     _weather,
     _worldmap,
 )
-del _storygen, _economy
+del _storygen, _economy, _continuity
 
 __all__ = [
     "REGISTRY",

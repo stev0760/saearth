@@ -7,8 +7,8 @@
   // data: shown as text, never interpreted.
   import { onDestroy, onMount } from "svelte";
   import AreaMap from "./AreaMap.svelte";
-  import BuildPanel from "./BuildPanel.svelte";
-  import StoryPanel from "./StoryPanel.svelte";
+  import GameplayPanel from "./GameplayPanel.svelte";
+
   import { isCancelled, type EngineClient } from "./engine";
   import ErrorBox from "./ErrorBox.svelte";
   import WeatherPicker from "./WeatherPicker.svelte";
@@ -91,6 +91,7 @@
   let sourcesError = $state<unknown>(null);
 
   let mapId = $state<string | null>(null);
+  let startedSetup = $state(false);
   let createError = $state<unknown>(null);
   let progress = $state<{ fraction: number; message: string } | null>(null);
   let outcomes = $state<Record<string, FetchOutcome>>({});
@@ -654,11 +655,7 @@
       </div>
     {:else if step === "build" && mapId}
       <p class="lead">Build the map into game files, install it in the game copy and play.</p>
-      <p class="note">
-        Want missions, gangs and side jobs? Make a story first, below; it goes into the build.
-      </p>
-      <StoryPanel {engine} {mapId} />
-      <BuildPanel
+      <GameplayPanel fresh={!resume && !startedSetup} onReady={() => (startedSetup = true)}
         {engine}
         {mapId}
         mapName={name}

@@ -134,7 +134,9 @@ def _work(work_doc: Any, entries: list[Any], ground: Any, half: float, zone_plan
     zone_at = sm.zone_finder(zones)
     out, board_jobs, notes = [], [], []
     for doc in jobs:
-        compiled = sm.compile_mission(doc, ground=ground, half=half, numbers={}, zone_at=zone_at)
+        compiled = sm.compile_mission(
+            doc, ground=ground, half=half, numbers={}, zone_at=zone_at, repeatable=True
+        )
         entry = compiled.entry
         if entry is None or entry.place_trigger is None:
             notes.append(f"economy: work {doc['id']} left out: " + " ".join(compiled.problems))

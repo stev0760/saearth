@@ -388,6 +388,8 @@ class MissionEntry:
     the user's file hash)."""
     globals_used: tuple[tuple[int, int], ...] = ()
     """(start, end) of every global span the block touches after relocation."""
+    respect: int = 0
+    war: bool = False
     progress: int = 0
     """Progress points the block can award (its ``PLAYER_MADE_PROGRESS`` calls)."""
     text: tuple[tuple[str, str], ...] = ()
@@ -403,6 +405,28 @@ class MissionScript:
     opening: tuple[tuple[str, str], ...] = ()
     """The opening's help boxes at a new game (key, text), shown once each, in order,
     a while apart (docs/spikes/68); empty: none."""
+
+    completed: tuple[str, ...] = ()
+    restored_respect: int = 0
+
+    def restore(self, asm: Assembler) -> None:
+        """Seed only logical progress, after the new player and territory exist."""
+        if not self.completed:
+            return
+        from saearth.scm.storymissions import OP_PLAYER_MADE_PROGRESS, OP_SET_GANG_WARS_ACTIVE
+
+        if not 0 <= self.restored_respect <= MAX_OWN_MISSIONS * 100:
+            raise ValueError("Invalid transferred mission respect")
+        wars = False
+        for e in self.ordered():
+            if e.place_trigger and e.id in self.completed:
+                asm.op(OP_SET_VAR_INT, _g(passed_global(e.number)), 1)
+                asm.op(OP_PLAYER_MADE_PROGRESS, 1)
+                wars |= e.war
+        if self.restored_respect:
+            asm.op(OP_AWARD_PLAYER_MISSION_RESPECT, self.restored_respect)
+        if wars:
+            asm.op(OP_SET_GANG_WARS_ACTIVE, 1)
 
     def ordered(self) -> list[MissionEntry]:
         """Entries in mission-table order (by registry number)."""

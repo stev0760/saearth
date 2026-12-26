@@ -11,7 +11,7 @@
     map_id: string;
     prices: number[];
     prices_from: string;
-    story: { missions: number; pays: number; first_third_pays: number; cheapest_house: number };
+    story: { missions: number; pays: number; objective_pay: number; first_third_pays: number; cheapest_house: number };
     house_income: { price: number; per_day: number; limit: number }[];
     district_income: { per_day: number; limit: number };
     work: {
@@ -43,7 +43,7 @@
     {
       key: "betting",
       label: "Horse-race betting",
-      note: "the stock betting shop; not proven in game yet",
+      note: "requires a betting shop with a usable entrance",
     },
   ];
   const KINDS: Record<string, string> = {
@@ -133,9 +133,10 @@
     </p>
     {#if econ.story.missions > 0}
       <p class="sub">
-        The story pays {dollars(econ.story.pays)} in {econ.story.missions} missions,
+        Completing all {econ.story.missions} missions pays {dollars(econ.story.pays)} in final rewards,
         {dollars(econ.story.first_third_pays)} in the first third (the cheapest house is
         {dollars(econ.story.cheapest_house)}).
+        Objectives pay another {dollars(econ.story.objective_pay)} along the way.
       </p>
     {/if}
     {#each PARTS as p (p.key)}

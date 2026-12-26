@@ -38,8 +38,9 @@
   interface Props {
     engine: EngineClient;
     mapId: string;
+    managed?: boolean;
   }
-  let { engine, mapId }: Props = $props();
+  let { engine, mapId, managed = false }: Props = $props();
 
   let open = $state(false);
   let story = $state<Story | null>(null);
@@ -145,7 +146,7 @@
 
   async function putInBuild() {
     // A story that was just made is meant to be played: put it in the next build.
-    if (!inBuild) {
+    if (!managed && !inBuild) {
       await engine.call("set_build_switches", {
         map_id: mapId,
         side_jobs: await withMoney(EVERYTHING),
@@ -278,8 +279,8 @@
   {:else}
     <p class="sub">
       A few contacts, each with a chain of missions made from this map's own places and
-      districts: the player goes back to the same contact for the next one, and finishing a
-      contact's chain brings the next contact. You can change, make again, move or remove any
+      districts. Return to a contact for their next mission. Another contact can open up
+      while earlier missions are still available. You can change, make again, move or remove any
       mission below; making the story again keeps those changes. Missions reach the game when
       they are switched on for the next build.
     </p>
@@ -307,7 +308,7 @@
     {#if story.generated && (story.generator ?? 0) < story.generator_now}
       <p class="warn">
         This story was made by an older version of the tool. Press "Make the story again"
-        to get the updated mission templates, contact personas, cross-town routes and finale.
+        to update the Ballas finale and put recruiting on the required path.
         Changes you made to its missions are kept.
       </p>
     {/if}
@@ -317,7 +318,7 @@
         "Make a different story" moves to the next number.
       </p>
     {/if}
-    {#if inBuild !== null}
+    {#if inBuild !== null && !managed}
       <label class="inbuild">
         <input
           type="checkbox"

@@ -858,6 +858,7 @@ def compile_mission(
     contact_icons: Mapping[str, int] | None = None,
     shop_at: Callable[[str, Any, float, float], tuple[float, float, float] | None] | None = None,
     intro: str | None = None,
+    repeatable: bool = False,
     **refs: Any,
 ) -> Compiled:
     """The mission block for a document (stock shape: ``missions.mission_shell``), our
@@ -1237,6 +1238,21 @@ def compile_mission(
         else:
             m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, x, y, 40.0, 40.0, 0))], f"o{k}_go")
         m.remove_blip(asm, blip)
+        # A free-roam victory already counts. Skip before spawning rivals or changing turf.
+        asm.op(OP_GET_ZONE_GANG_STRENGTH, label, 1, g)
+        asm.op(OP_GET_ZONE_GANG_STRENGTH, label, 0, b)
+        asm.op(OP_GET_ZONE_GANG_STRENGTH, label, 2, v)
+        asm.op(OP_ADD_INT_LVAR_TO_INT_LVAR, b, v)
+        m._if(
+            asm,
+            [
+                (OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (g, 0)),
+                (OP_IS_INT_LVAR_GREATER_OR_EQUAL_TO_INT_LVAR, (g, b)),
+            ],
+            f"o{k}_contest",
+        )
+        asm.op(OP_GOTO, Label(f"o{k}_done"))
+        asm.label(f"o{k}_contest")
         # The gang holds the zone (the map's territory; else from now on: they moved in).
         asm.op(OP_GET_ZONE_GANG_STRENGTH, label, slot, have)
         m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (have, 0))], f"o{k}_held")
@@ -1455,12 +1471,20 @@ def compile_mission(
         asm.op(OP_PRINT_NOW, okey, PRINT_MS, 1)
     money = int(doc.get("reward", {}).get("money", 0) or 0)
     respect = int(doc.get("reward", {}).get("respect", 0) or 0)
+    if repeatable:
+        respect = 0
     m.story_passed(asm, money, respect)
+    if respect >= 10:
+        text["SAERECR"] = (
+            "Target a Grove Street member and press Group Control Forward to recruit them."
+        )
+        asm.op(m.OP_PRINT_HELP, "SAERECR")
     # The save is named after the last mission passed, as stock (the load menu shows
     # the title; gta-reversed CSimpleVariablesSaveStructure::Construct).
     asm.op(OP_REGISTER_MISSION_PASSED, title_key)
-    asm.op(OP_PLAYER_MADE_PROGRESS, 1)
-    asm.op(OP_SET_VAR_INT, Global(m.passed_global(number)), 1)
+    if not repeatable:
+        asm.op(OP_PLAYER_MADE_PROGRESS, 1)
+        asm.op(OP_SET_VAR_INT, Global(m.passed_global(number)), 1)
     asm.op(OP_GOTO, Label("body_end"))
     asm.label("timed_out")
     asm.op(OP_SET_VAR_INT, timer, 0)
@@ -1528,7 +1552,9 @@ def compile_mission(
         place_trigger=trigger,
         source=f"compiled from the mission document {doc['id']}",
         globals_used=(),
-        progress=1,
+        progress=0 if repeatable else 1,
+        respect=respect,
+        war=is_war,
         text=tuple(sorted(text.items())),
     )
     notes = (

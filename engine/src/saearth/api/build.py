@@ -697,6 +697,8 @@ def _story_for_build(ctx: EngineContext, entry: MapEntry) -> str:
     except EngineError as exc:
         return f"Missions are switched on, but no story could be made: {exc}"
     count = len(made.get("chain", []))
+    if not count:
+        return "No playable story was generated. Check the map for usable contact locations."
     return (
         f"Missions were switched on and this map had none, so a medium story of {count} "
         "missions was made for this build."
@@ -776,7 +778,10 @@ def get_build_status(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     is true; when it runs in this engine, "live" holds its last message, elapsed time,
     an estimate of the time left and its last messages."""
     entry = ctx.library.open_map(map_id)
+    from saearth.build.continuity import SEED
+
     out = runner.status(entry)
+    out["transfer_active"] = (entry.model_dir / SEED).is_file()
     if out.get("outdated_because"):
         out["outdated_because"] = plain_outdated(out["outdated_because"])
     expect, source = buildtrack.expected(ctx.library.root, entry.map_id)

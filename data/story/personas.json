@@ -81,7 +81,7 @@
         ],
         "takeover": [
           [
-            "{first}: Ballas are getting loud in {district}. I get complaints.",
+            "{first}: {rival} are getting loud in {district}. I get complaints.",
             "CJ: I'll handle it. Keep your people out of the way."
           ]
         ]
@@ -441,7 +441,7 @@
       "mission": {
         "takeover": [
           [
-            "{first}: Ballas in {district}. Go clear them out. Think of it as roadwork.",
+            "{first}: {rival} in {district}. Go clear them out. Think of it as roadwork.",
             "CJ: Roadwork with a gun.",
             "{first}: Whatever gets you moving."
           ]
@@ -710,7 +710,7 @@
         ],
         "takeover": [
           [
-            "{first}: Ballas set up in {district}. That used to be a quiet road.",
+            "{first}: {rival} set up in {district}. That used to be a quiet road.",
             "CJ: It'll be quiet again."
           ]
         ]
@@ -897,7 +897,7 @@
         ],
         "takeover": [
           [
-            "{first}: {district} is full of Ballas. Time to take it.",
+            "{first}: {district} is full of {rival}. Time to take it.",
             "CJ: Grove Street's taking {district}."
           ],
           [

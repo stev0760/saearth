@@ -337,3 +337,57 @@ def test_a_given_start_gives_the_player_its_zone(ctx: EngineContext, library: Li
     takes = [o["at"] for d in story["missions"].values() for o in d["objectives"]
              if o["type"] == "take_over_zone"]  # fmt: skip
     assert takes and not any(0 <= x <= 500 for x, _ in takes)
+
+
+@pytest.mark.parametrize("rival", ["ballas", "vagos"])
+def test_ballas_finale_and_required_respect(rival: str) -> None:
+    from dataclasses import replace
+
+    territory = tuple(replace(z, gang=rival) for z in zones())
+    result = gs.generate_story(inputs(zones=territory))
+    final = result.missions[result.chain[-1]["id"]]
+    assert final["template"] == "finale"
+    roles = {ob["type"]: ob for ob in final["objectives"]}
+    assert roles["ambush"]["enemies"]["model"] in {102, 103, 104}
+    if rival == "ballas":
+        assert roles["take_over_zone"]["gang"] == rival
+    else:
+        assert "take_over_zone" not in roles
+        assert roles["defend"]["attackers"]["model"] in {102, 103, 104}
+    prev = final["unlocks_after"]
+    earned = 0
+    while prev:
+        mission = result.missions[prev[0]]
+        earned += mission["reward"].get("respect", 0)
+        prev = mission["unlocks_after"]
+    assert earned == 12
+
+
+def test_optional_gang_mission_cannot_gate_recruiting() -> None:
+    docs: dict[str, dict[str, Any]] = {
+        "first": {"template": "delivery"},
+        "optional": {"template": "takeover", "unlocks_after": ["first"]},
+        "end": {"template": "finale", "unlocks_after": ["first"]},
+    }
+    assert gs.first_gang_mission(docs, list(docs), gs.templates()) == "first"
+
+
+def test_gameplay_presets(
+    ctx: EngineContext, library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from saearth.build.glue import services
+
+    entry = library.create_map(Recipe.from_dict({"name": "Presets", "center": [41, -77]}))
+    picks = [SimpleNamespace(service="safe_house")]
+    monkeypatch.setattr(services, "picks", lambda *_: (picks, ""))
+    info = call(ctx, "get_economy", map_id=entry.map_id)
+    assert info["spots"] == {"safe_house": 1, "betting_shop": 0}
+    assert set(info["presets"]["roam"]) == {"taxi", "firefighter", "paramedic", "vigilante"}
+    assert set(info["presets"]["story"]) == set(sidejobs.SIDE_JOBS) - {"betting"}
+    picks.append(SimpleNamespace(service="betting_shop"))
+    ready = call(ctx, "get_economy", map_id=entry.map_id)
+    assert ready["presets"]["story"] == list(sidejobs.SIDE_JOBS)
+    for jobs in [ready["presets"]["story"], info["presets"]["roam"], []]:
+        saved = call(ctx, "set_build_switches", map_id=entry.map_id, side_jobs=",".join(jobs))
+        assert saved["side_jobs"] == ",".join(jobs)
+        assert call(ctx, "get_economy", map_id=entry.map_id)["side_jobs"] == sorted(jobs)

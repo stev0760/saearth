@@ -38,7 +38,9 @@ Please do not attach game files or a built map. They contain material from the g
   only how things look (models, collision, textures) may keep them; the build result
   says whether it did. Any other change, including a script change, starts a new save
   folder. The older saves stay on disk and load again if you go back to that build. The
-  app does not show this yet.
+  build panel shows the outcome. [Progress transfer](docs/story-continuity.md)
+  is experimental. It sets New Game defaults and requires a rebuild. An older
+  save without an index can provide cash only.
 - **The pause map's legend uses the stock game's words** for the icons the tool reuses
   for missions and contacts.
 - **The casino is not in yet.** The betting shop is. A map made before version 0.7 needs

@@ -46,6 +46,15 @@ def test_the_parts_land_in_the_script() -> None:
     data = build_minimal_scm(START, missions=ms, economy=econ)
     code = _main(data)
     ops = [i.opcode for i in code]
+    assert any(
+        i.opcode == se.OP_SET_VAR_INT and [o.value for o in i.operands] == [se.G_PREVIOUS_JOB, -1]
+        for i in code
+    )
+    assert any(
+        i.opcode == se.OP_SET_VAR_INT_TO_VAR_INT
+        and [o.value for o in i.operands] == [se.G_PREVIOUS_JOB, se.G_WORK_DRAW]
+        for i in code
+    )
     # start-up: the district pickup, the board's icon, the machine's script and brains
     assert ops.count(se.OP_CREATE_PROTECTION_PICKUP) == 2  # the district one, a house's
     assert ops.count(se.OP_ALLOCATE_STREAMED_SCRIPT_TO_OBJECT) == 1

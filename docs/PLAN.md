@@ -140,6 +140,10 @@ Things to do
 3. (blocks steps 3 and 4) May the tool write a patched copy of the mod-shop script,
    derived from the user's own game file, into the work copy (as a loose file for
    ModLoader or by the plugin in memory)? And how many of each kind, within 3 + 1 + 1?
+   Answered 2026-12-26: yes ("yes do the mod garage patch. I think mod garage and pay n
+   spray can more or less take the same businesses. remember there are multiple types
+   of mod garages though"). The Sanny command names in the opcode table stay
+   ("probably keep the opcode names").
 4. The casino: per-map choice, placing by hand, dice icon; when?
 5. Which stock side activities, schools and bar uses are wanted, and when?
 

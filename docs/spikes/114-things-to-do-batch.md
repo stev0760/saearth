@@ -91,8 +91,8 @@ or released. Work variants change when made again.
   thread are carried from the user's own script at build time, for the rooms a map's gym
   doors lead into (`scm/gyms.py`, `build/glue/gyms.py`). Stock muscle checks and trainer
   fights are kept. Unlike stock: gyms are open from the start, and their doors are not
-  switched off during other missions. With the gym cap at two a map, the third room
-  (kick boxing) is reached only with a gym added by hand: the cap is the owner's call. A
+  switched off during other missions. The gym cap is three a map (owner, 2026-12-26:
+  "yes raise the gym cap to three"), so a map with three gyms offers all three styles. A
   learned style is not carried by a progress transfer.
 - **The script reader (before any mod garage).** The walker reads every stock script of
   the user's install: 78 of 79 streamed scripts (the last holds no code), the main part

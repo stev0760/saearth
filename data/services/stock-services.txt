@@ -20,7 +20,7 @@ service pay_n_spray        label="Pay 'n' Spray"           stock=10 min=1 max=6 
 service mod_garage         label="Mod garage"              stock=5  min=1 max=3  spacing=1500 entry=drive_in note="stock TransFender, Loco Low Co and Wheel Arch Angels"
 service ammu_nation        label="Ammu-Nation"             stock=9  min=1 max=4  spacing=1200 entry=door
 service car_dealer         label="Car showroom"            stock=3  min=1 max=2  spacing=1500 entry=door     note="a showroom with cars to buy"
-service gym                label="Gym"                     stock=3  min=1 max=2  spacing=1500 entry=door
+service gym                label="Gym"                     stock=3  min=1 max=3  spacing=1500 entry=door
 service burger_shot        label="Burger Shot"             stock=11 min=1 max=5  spacing=700  entry=door
 service cluckin_bell       label="Cluckin' Bell"           stock=11 min=1 max=5  spacing=700  entry=door
 service well_stacked_pizza label="Well Stacked Pizza"      stock=8  min=1 max=4  spacing=800  entry=door

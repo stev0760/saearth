@@ -15,7 +15,8 @@ that keeps a story's points reachable applies to them too:
   ``count`` of them;
 - every variant starts at the board and waits for nothing; its pay is set by rule:
   the variants keep the story rule's proportions (longer jobs pay more) and pay on
-  average ``pay_share`` of the cheapest house (``data/services/economy.json``, work).
+  average ``pay_share`` of the cheapest house (``data/services/economy.json``, work),
+  counting the objectives' pay that comes with the reward.
 
 Deterministic for a map: the salts are fixed, the generator is deterministic. Nothing
 here writes SA files; the variants are compiled at build time like story missions.
@@ -142,16 +143,25 @@ def work_variants(
 
 
 def _set_pay(jobs: list[dict[str, Any]], prices: Sequence[int]) -> None:
-    """Pay by rule: the mean of the variants is ``pay_share`` of the cheapest house;
-    each keeps its share of the story rule's proportions."""
+    """Pay by rule: what a job pays in all when it is passed (its reward plus the pay of
+    its objectives, which the script pays with the reward; ``objective_pay``) is on
+    average ``pay_share`` of the cheapest house, each job keeping its share of the story
+    rule's proportions. Only the reward is set; the objectives' pay stays as made, so a
+    job whose objectives alone pay more than its share gets the smallest reward."""
+    from saearth.scm.storymissions import objective_pay
+
     rules = work_rules()
     step = max(int(economy.economy_rules()["rewards"]["money_step"]), 1)
-    raw = [max(int((j.get("reward") or {}).get("money", 0)), 1) for j in jobs]
+    extra = [objective_pay(j) for j in jobs]
+    raw = [
+        max(int((j.get("reward") or {}).get("money", 0)) + e, 1)
+        for j, e in zip(jobs, extra, strict=True)
+    ]
     target = economy.quantile_price(prices, 0.0) * float(rules["pay_share"])
     factor = target / (sum(raw) / len(raw))
-    for j, r in zip(jobs, raw, strict=True):
+    for j, r, e in zip(jobs, raw, extra, strict=True):
         reward: dict[str, Any] = dict(j.get("reward") or {})
-        reward["money"] = max(step, int(math.ceil(r * factor / step) * step))
+        reward["money"] = max(step, int(math.ceil((r * factor - e) / step) * step))
         j["reward"] = reward
 
 

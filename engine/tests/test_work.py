@@ -4,10 +4,12 @@ synthetic map of the story generator's tests (invented names only)."""
 from __future__ import annotations
 
 import statistics
+from typing import Any
 
 from saearth.build.glue import economy as econglue
 from saearth.generate import economy as ge
 from saearth.generate import work as gw
+from saearth.scm.storymissions import objective_pay
 from test_story_generator import CONTACTS, PLACES, inputs
 
 PRICES = (20000, 25000, 38000, 60000)
@@ -37,7 +39,8 @@ def test_variants_start_at_the_board_wait_for_nothing_and_pay_by_rule() -> None:
         assert j["unlocks_after"] == [] and j["contact"] is None
         assert j["id"].startswith("mission:w_")
         assert j["start"]["at"] == out.board["at"]
-    pays = [j["reward"]["money"] for j in out.jobs]
+    # What a job pays in all at the pass: the reward and its objectives' pay.
+    pays = [j["reward"]["money"] + objective_pay(j) for j in out.jobs]
     target = min(PRICES) * float(rules["pay_share"])
     assert abs(statistics.mean(pays) - target) <= 0.1 * target
     assert len({j["id"] for j in out.jobs}) == len(out.jobs)
@@ -58,3 +61,18 @@ def test_build_compiles_them_without_start_markers() -> None:
     assert {e.number for e in ms.entries} == set(numbers)
     assert any("job board" in n for n in notes)
     assert ge.economy_rules()["work"]["count"] >= len(numbers)
+
+
+def test_objective_pay_counts_toward_the_target() -> None:
+    step = int(ge.economy_rules()["rewards"]["money_step"])
+    target = min(PRICES) * float(gw.work_rules()["pay_share"])
+    drop = {"type": "go_to", "at": [1, 1], "pay": 400, "text": "Drop."}
+    jobs: list[dict[str, Any]] = [
+        {"reward": {"money": 100}, "objectives": [drop]},
+        {"reward": {"money": 500}, "objectives": [{"type": "go_to", "at": [1, 1], "text": "Go."}]},
+    ]
+    gw._set_pay(jobs, PRICES)
+    totals = [j["reward"]["money"] + objective_pay(j) for j in jobs]
+    assert abs(statistics.mean(totals) - target) <= step
+    # Both jobs were worth 500 in all before, so they still pay the same in all.
+    assert abs(totals[0] - totals[1]) <= step

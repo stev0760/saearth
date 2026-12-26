@@ -3765,12 +3765,17 @@ def _finish(  # type: ignore[no-untyped-def]
         out,
         map_entry.map_id if map_entry is not None else recipe.name,
         weather_cycle,
-        "saearth-generator-2|" + continuity.signature(index),
+        "saearth-generator-2|" + continuity.layout_signature(index),
     )
     if map_entry is not None:
         from saearth.api.services import _write_atomic
 
-        _write_atomic(map_entry.path / "save-index" / f"{build_id}.json", index)
+        # With where this build keeps progress and the territory its New Game sets, so
+        # a later layout can still read its saves (the fingerprint hashes only the layout).
+        _write_atomic(
+            map_entry.path / "save-index" / f"{build_id}.json",
+            continuity.with_reading(index, gang_zones),
+        )
     house_note += f"; build fingerprint {build_id}"
 
     if scape is not None and road_meshes is not None:

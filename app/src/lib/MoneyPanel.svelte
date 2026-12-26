@@ -11,7 +11,15 @@
     map_id: string;
     prices: number[];
     prices_from: string;
-    story: { missions: number; pays: number; objective_pay: number; first_third_pays: number; cheapest_house: number };
+    story: {
+      missions: number; pays: number; objective_pay: number; first_third_pays: number; cheapest_house: number;
+      /** True when every mission document is counted (no up-to-date build says which it made). */
+      estimate: boolean;
+      /** Titles of missions the up-to-date last build left out (not counted). */
+      left_out: string[];
+      /** Where the count comes from, in plain words. */
+      counted_from: string;
+    };
     house_income: { price: number; per_day: number; limit: number }[];
     district_income: { per_day: number; limit: number };
     work: {
@@ -144,6 +152,10 @@
         {dollars(econ.story.cheapest_house)}).
         Objectives add another {dollars(econ.story.objective_pay)}, paid with each mission's
         reward when it is passed, so a failed try pays nothing.
+      </p>
+      <p class="sub">
+        {econ.story.counted_from}{#if econ.story.left_out.length}
+          Left out of the build and not counted: {econ.story.left_out.join(", ")}.{/if}
       </p>
     {/if}
     {#each PARTS as p (p.key)}

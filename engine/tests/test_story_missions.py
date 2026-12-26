@@ -180,6 +180,23 @@ def test_chase_flees_along_the_roads_and_passes_on_a_wreck_or_the_driver() -> No
     assert ops.index(0x0202) < wander  # waits for the player first
 
 
+def test_vehicle_destroyed_fails_on_a_wreck_of_the_chased_or_defended_car() -> None:
+    def car_checks(d: dict[str, Any]) -> int:
+        return sum(1 for i in _walked(d) if i.opcode & 0x7FFF == 0x0119)
+
+    drive = {"type": "deliver", "at": [70, 80], "in_vehicle": True, "text": "Bring it."}
+    guard = {**DEFEND, "protect": {"vehicle": {"model": 400, "heading": 0}}}
+    for objectives in ([CHASE, drive], [guard, drive]):
+        off = car_checks(doc(time_limit_s=0, fail=[], objectives=objectives))
+        on = car_checks(doc(time_limit_s=0, fail=["vehicle_destroyed"], objectives=objectives))
+        assert on > off, objectives
+    # The car of a destroy objective is the target: its wreck never fails the mission.
+    wreck = DOC["objectives"][1]
+    assert car_checks(doc(time_limit_s=0, fail=[], objectives=[wreck, drive])) == car_checks(
+        doc(time_limit_s=0, fail=["vehicle_destroyed"], objectives=[wreck, drive])
+    )
+
+
 def test_takeover_runs_the_stock_war_on_the_zone_at_the_point() -> None:
     seen: list[tuple[float, float]] = []
 
@@ -269,6 +286,28 @@ def test_missions_round_trip_through_the_override_log(ctx: EngineContext, librar
     assert [e.id for e in entries] == [mid] and notes
     log.undo(client="test")
     assert len(call(ctx, "list_missions", map_id=map_id)["missions"]) == 2
+
+
+def test_edit_mission_changes_the_reward_part_by_part(ctx: EngineContext, library: Library) -> None:
+    """Every front door edits through the engine function: money alone keeps the
+    respect (it opens recruiting); a part given as null is taken off."""
+    from saearth.api import story
+
+    map_id = make_map(library)
+    document = {**copy.deepcopy(DOC), "reward": {"money": 500, "respect": 12}}
+    mid = call(ctx, "add_mission", map_id=map_id, document=document)["mission"]["id"]
+
+    def reward() -> Any:
+        return story.map_missions(library.open_map(map_id))[mid]["reward"]
+
+    call(ctx, "edit_mission", map_id=map_id, mission_id=mid, changes={"reward": {"money": 900}})
+    assert reward() == {"money": 900, "respect": 12}
+    # The app sends the whole reward: the same result.
+    call(ctx, "edit_mission", map_id=map_id, mission_id=mid,
+         changes={"reward": {"money": 700, "respect": 12}})  # fmt: skip
+    assert reward() == {"money": 700, "respect": 12}
+    call(ctx, "edit_mission", map_id=map_id, mission_id=mid, changes={"reward": {"respect": None}})
+    assert reward() == {"money": 700}
 
 
 def _write_story_layer(library: Library, map_id: str) -> None:

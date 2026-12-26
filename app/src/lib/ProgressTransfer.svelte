@@ -12,7 +12,14 @@
     seed: { cash: number; missions: string[]; houses: string[]; zones: Record<string, number[]>; respect: number };
     unmatched_missions: string[];
     unmatched_houses: string[];
+    /** Territory boxes left behind that hold a gang or that play changed. */
     unmatched_zones: number;
+    /** Territory boxes carried over that hold a gang or that play changed. */
+    zones_carried: number;
+    /** Why only cash can be carried over, in plain words. */
+    reason?: string;
+    /** Said when the source build did not record its starting territory. */
+    zones_note?: string;
   };
   let list = $state<List | null>(null);
   let preview = $state<Preview | null>(null);
@@ -56,6 +63,10 @@
   <summary>Transfer progress from another build (experimental)</summary>
   <p class="sub">This sets the starting progress for every New Game on this map until cleared and rebuilt.
     It leaves the original saves untouched. Vehicles, weapons, clothing, other stats, pickups and side job records stay behind.</p>
+  <p class="sub">A build with transferred progress keeps its saves in a folder of its own, so the
+    game does not list the saves of this map's build without it. Clearing the starting progress
+    and building again brings those saves back (if nothing else changed) and puts the saves made
+    with the transfer aside; no save is deleted.</p>
   {#if error}<ErrorBox {error} onDismiss={() => (error = null)} />{/if}
   {#if notice}<p class="note">{notice}</p>{/if}
   {#if list?.active}
@@ -77,12 +88,13 @@
   {#if preview}
     <p>${preview.seed.cash.toLocaleString("en-US")} cash, {preview.seed.missions.length} missions,
       {preview.seed.respect} mission respect, {preview.seed.houses.length} houses and
-      {Object.keys(preview.seed.zones).length} matching territory boxes.</p>
+      gang territory in {preview.zones_carried} boxes.</p>
     {#if preview.cash_only}
-      <p class="warn">The source build has no saved index. Only cash can be recovered.</p>
+      <p class="warn">{preview.reason ?? "The source build has no saved index. Only cash can be carried over."}</p>
     {:else}
       <p class="sub">The transfer excludes {preview.unmatched_missions.length} missions,
         {preview.unmatched_houses.length} houses and {preview.unmatched_zones} territory boxes.</p>
+      {#if preview.zones_note}<p class="sub">{preview.zones_note}</p>{/if}
     {/if}
     <button disabled={busy} onclick={() => run("apply")}>Use this progress for New Game</button>
   {/if}

@@ -47,7 +47,10 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
                   "speed": 8..50 m/s, "escape_m": 100..800}
                  the car waits until the player is within 60 m, then flees along the
                  road network (the game's own wandering driver); pass when the car is
-                 wrecked or the driver is dead; fail when it gets escape_m away
+                 wrecked or the driver is dead; fail when it gets escape_m away. With
+                 "fail": ["vehicle_destroyed"] the car must be taken intact: a wreck
+                 fails the mission, then or in any later objective (as does a wreck of
+                 a defended vehicle); a destroy objective's car never counts
     shop         {"service": "burger_shot" | "barber" | ..., "at": [x, y], "pick": id}
                  an everyday errand: go into one of the map's shops of that kind (the
                  build points the blip at the door it made nearest "at"), buy something
@@ -534,6 +537,7 @@ def validate_mission(
                     problems.append(f'{w} protect: {{"vehicle": {{"model": id}}}}.')
                 else:
                     _number(pr["vehicle"].get("model"), 400, 611, f"{w} protect vehicle", problems)
+                    has_vehicle = True
         if kind == "chase":
             _number(ob.get("driver", 7), 7, 299, f"{w} driver", problems)
             _number(ob.get("speed", 25), 8, 50, f"{w} speed", problems)
@@ -571,7 +575,9 @@ def validate_mission(
                     for j, q in enumerate(pa, start=1):
                         _point(q, f"{w} provokers_at {j}", half, problems)
     if isinstance(fail, list) and "vehicle_destroyed" in fail and not has_vehicle:
-        problems.append("fail: vehicle_destroyed needs a destroy or chase objective's vehicle.")
+        problems.append(
+            "fail: vehicle_destroyed needs a chase objective's car or a defended vehicle."
+        )
     if blockers is not None and not problems:
         for where, (x, y) in reach_points(doc):
             if blockers.inside(x, y) is not None:
@@ -992,6 +998,10 @@ def compile_mission(
     fails = set(doc.get("fail", ()))
     blip, thing = Local(0), Local(1)
     cars: list[Any] = []
+    """Cars whose wreck fails the mission under ``fail: vehicle_destroyed``, from the
+    moment they are made to the end: a chased car (to be taken intact: stop its driver)
+    and a defended one. A destroy objective's car is never here: wrecking it is the
+    point."""
     start_ms, left_ms, now_ms = Local(28), Local(29), Local(30)
     # Handles and scratch of the defend, chase and takeover objectives: locals from 40
     # (0..2+ blip, pickup and destroy cars; 28..30 the clock; 32/33 the timers).
@@ -1169,6 +1179,7 @@ def compile_mission(
             asm.op(OP_CREATE_CAR, car_model, x, y, z, car)
             asm.op(OP_SET_CAR_HEADING, car, float(protect["vehicle"].get("heading", 0.0)))
             made_cars.append(car)
+            cars.append(car)
             own.append((NOT | OP_IS_CAR_DEAD, (car,)))
         peds = ring_peds(x, y, z, count, PED_TYPE_MISSION1, [attacker], weapon, target)
         unload(models)
@@ -1213,6 +1224,7 @@ def compile_mission(
         asm.op(OP_SET_CAR_HEADING, car, float(v.get("heading", 0.0)))
         asm.op(OP_CREATE_CHAR_INSIDE_CAR, car, PED_TYPE_MISSION1, driver_model, driver)
         made_cars.append(car)
+        cars.append(car)
         chars.append(driver)
         unload([model, driver_model])
         asm.op(OP_ADD_BLIP_FOR_CAR, car, hb)
@@ -1504,6 +1516,11 @@ def compile_mission(
     if not repeatable:
         asm.op(OP_PLAYER_MADE_PROGRESS, 1)
         asm.op(OP_SET_VAR_INT, Global(m.passed_global(number)), 1)
+    else:
+        # The board's count of jobs finished in this game (kept in the save).
+        from saearth.scm import economy as se
+
+        asm.op(m.OP_ADD_VAL_TO_INT_VAR, Global(se.G_WORK_DONE), 1)
     asm.op(OP_GOTO, Label("body_end"))
     asm.label("timed_out")
     asm.op(OP_SET_VAR_INT, timer, 0)

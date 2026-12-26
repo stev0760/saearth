@@ -506,3 +506,147 @@ def test_damaged_or_foreign_slot_refused(
         api.set_progress_transfer(ctx, entry.map_id, f"{old}/GTASAsf1.b", "x")
     assert not (entry.model_dir / c.SEED).exists()
     assert save.read_bytes() == _damaged(kind)
+
+
+# ---- indexes kept across layouts: the reading help is outside the fingerprint ----------
+
+
+def test_reading_help_changes_no_fingerprint_or_snapshot_target() -> None:
+    """The fingerprint and a snapshot's target hash only the layout, with the same
+    values as before indexes kept where to read (old save folders and snapshots stay)."""
+    source, target, _ = _two_layouts()
+    assert c.layout_signature(target) == (
+        "81ea41ca95c198c80ca67a28117c9490cc3f00916510143582ac6bc0e9c195cd"
+    )
+    assert c.layout_signature(source) == (
+        "a1a2532444826f3370b59c758bc060310f881b1952d52336cee743baa41b70a8"
+    )
+    assert c.layout_signature(index()) == (
+        "d695887cc1144fe22516d734314393eceeff59662a195958d636a41af307e45a"
+    )
+    kept = json.loads(json.dumps(c.with_reading(target, DEFAULT_GANGS)))
+    assert "read" in kept and "start_zones" in kept
+    assert c.layout_signature(kept) == c.layout_signature(target)
+
+
+def test_an_index_reads_its_own_layout_after_the_globals_move(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A save is read where the index says its build kept progress, whatever the code's
+    layout is now; an index without that record reads as layout version 4 did."""
+    source, _, _ = _two_layouts()
+    data = _source_slot()
+    legacy = c.read_slot(data, source)
+    kept = json.loads(json.dumps(c.with_reading(source, None)))
+    # The next layout moves every global and bumps the version.
+    monkeypatch.setattr(m, "LAYOUT_VERSION", m.LAYOUT_VERSION + 1)
+    monkeypatch.setattr(m, "G_PASSED", m.G_PASSED + 400)
+    monkeypatch.setattr(h, "G_HOUSES", h.G_HOUSES + 64)
+    assert c.read_slot(data, source) == legacy
+    assert c.read_slot(data, kept) == legacy
+    # A build of another layout whose index says so: read by its own offsets.
+    moved = json.loads(json.dumps(kept))
+    moved["read"]["layout"] = 9
+    moved["read"]["passed"] = {k: 30000 + 4 * i for i, k in enumerate(sorted(source["missions"]))}
+    moved["read"]["owned"] = [31000 + 4 * i for i in range(len(source["houses"]))]
+    flags = {m.G_MAGIC: m.LAYOUT_MAGIC, m.G_VERSION: 9, h.G_SAVE_GATE: h.SAVE_GATE_VALUE}
+    flags[30000] = flags[30004] = 1  # mission:a and mission:b
+    flags[31004] = 1  # h2
+    saved = c.read_slot(_slot(77, flags, []), moved)
+    assert saved["missions"] == ["mission:a", "mission:b"] and saved["houses"] == ["h2"]
+
+
+def test_a_save_of_another_layout_than_its_index_gives_cash_only(
+    ctx: EngineContext, library: Library, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, target, _ = _two_layouts()
+    data = bytearray(_source_slot())
+    struct.pack_into("<i", data, 326 + m.G_VERSION, m.LAYOUT_VERSION + 1)
+    struct.pack_into("<i", data, c.SIZE - 4, sum(data[:-4]))
+    saved = c.read_slot(bytes(data), source)
+    assert saved["missions"] == [] and saved["cash"] == 4321 and saved["limited"]
+    entry = library.create_map(Recipe.from_dict({"name": "Test", "center": [41, -77]}))
+    old, new = "00000000000000aa", "00000000000000bb"
+    monkeypatch.setattr(api, "_copy", lambda ctx: tmp_path)
+    monkeypatch.setattr(rebuildplan, "save_id", lambda folder: new)
+    save = tmp_path / "saearth-saves" / entry.map_id / old / "GTASAsf1.b"
+    save.parent.mkdir(parents=True)
+    save.write_bytes(bytes(data))
+    (entry.path / "save-index").mkdir()
+    (entry.path / "save-index" / f"{old}.json").write_text(json.dumps(source))
+    (entry.path / "save-index" / f"{new}.json").write_text(json.dumps(target))
+    preview = api.preview_progress(ctx, entry.map_id, f"{old}/GTASAsf1.b")
+    assert preview["cash_only"] and preview["seed"]["cash"] == 4321
+    assert preview["seed"]["missions"] == [] and preview["seed"]["zones"] == {}
+    assert "another version of the map's scripts" in preview["reason"]
+
+
+def test_only_territory_changed_in_play_moves() -> None:
+    """With the source build's New Game territory on record, a box moves only where play
+    changed it; one as the source started keeps the destination's own holder (the rule's
+    or a hand edit after the save). Without that record: every matching box, with a note."""
+    source, target, _ = _two_layouts()
+    # The source started d1 with Vagos 25: play made it Grove 30 (moves). d2 began with
+    # Vagos and was saved with Ballas; d3 is saved as it began.
+    start = [("SZ00001", 2, 25), ("SZ00002", 2, 25), ("SZ00003", 2, 25)]
+    kept = json.loads(json.dumps(c.with_reading(source, start)))
+    assert kept["start_zones"]["d1/core/0_0"] == [0, 0, 25]
+    preview = c.match(c.read_slot(_source_slot(), kept), kept, target)
+    assert preview["seed"]["zones"] == {"d1/core/0_0": [0, 30, 0]}
+    assert preview["zones_carried"] == 1 and "zones_note" not in preview
+    # d2 (resized) changed in play is left behind; d3 is as the source started it.
+    assert preview["unmatched_zones"] == 1
+    unchanged = json.loads(json.dumps(kept))
+    unchanged["start_zones"]["d1/core/0_0"] = [0, 30, 0]
+    preview = c.match(c.read_slot(_source_slot(), unchanged), unchanged, target)
+    assert preview["seed"]["zones"] == {} and preview["zones_carried"] == 0
+    # An index from before: every matching box, as before, and the preview says so.
+    old = c.match(c.read_slot(_source_slot(), source), source, target)
+    assert old["seed"]["zones"] == {"d1/core/0_0": [0, 30, 0]}
+    assert "did not record its starting territory" in old["zones_note"]
+
+
+def test_territory_counts_leave_out_empty_boxes() -> None:
+    """Hundreds of boxes hold no gang; the counts are of boxes a player would notice."""
+    source, target, _ = _two_layouts()
+    empty = {f"e{k}": [f"SE{k:05d}", k, 0, -500, k + 1, 1, 2000] for k in range(200)}
+    source = {**source, "zones": {**source["zones"], **empty}}
+    target = {**target, "zones": {**target["zones"], **dict(list(empty.items())[:100])}}
+    saved = c.read_slot(_source_slot(), source)
+    saved["zones"].update({k: [0, 0, 0] for k in empty})
+    preview = c.match(saved, source, target)
+    assert preview["zones_carried"] == 1 and preview["unmatched_zones"] == 2
+
+
+def test_preflight_says_when_the_snapshot_no_longer_fits(
+    ctx: EngineContext, library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A snapshot matched against another layout fails the build at its script step;
+    check_build says so first, in plain words, before anything is built."""
+    from saearth.api import build as api_build
+
+    _, target, _ = _two_layouts()
+    entry = library.create_map(Recipe.from_dict({"name": "Test", "center": [41, -77]}))
+    build = "00000000000000bb"
+    monkeypatch.setattr(rebuildplan, "save_id", lambda folder: build)
+    (entry.path / "save-index").mkdir()
+    (entry.path / "save-index" / f"{build}.json").write_text(
+        json.dumps(c.with_reading(target, DEFAULT_GANGS))
+    )
+
+    def item() -> Any:
+        items = api_build.check_build(ctx, entry.map_id)["items"]
+        return next((i for i in items if i["id"] == "starting_progress"), None)
+
+    assert item() is None
+    seed = entry.model_dir / c.SEED
+    seed.parent.mkdir(parents=True, exist_ok=True)
+    seed.write_text(json.dumps({"format": c.FORMAT, "target": c.layout_signature(target)}))
+    assert item()["state"] == "ok"
+    monkeypatch.setattr(rebuildplan, "changed_inputs", lambda e: ["edits:story_missions"])
+    found = item()
+    assert found["state"] == "warning" and "script step" in found["summary"]
+    seed.write_text(json.dumps({"format": c.FORMAT, "target": "another layout"}))
+    found = item()
+    assert found["state"] == "problem" and "Clear the starting progress" in found["explanation"]
+    assert found["required"]  # the build waits for it

@@ -146,3 +146,94 @@ def test_betting_lifts_from_the_users_script(sa_install: Path) -> None:
     table = parse_missions(built)
     start, end = table.block(0)
     walk.check_targets(walk.walk(built, start, end), start)
+
+
+def _launch_windows(data: bytes) -> list[list[walk.Instruction]]:
+    """For each mission launch in the main part: the instructions from the last check
+    that no mission runs up to the launch."""
+    code = _main(data)
+    flag = missions.MISSION_FLAG
+    out = []
+    for k, i in enumerate(code):
+        if i.opcode != 0x0417:
+            continue
+        c = max(
+            j
+            for j in range(k)
+            if code[j].opcode == 0x0038
+            and code[j].operands[0].value == flag
+            and code[j].operands[1].value == 0
+        )
+        out.append(code[c:k])
+    return out
+
+
+def test_a_launcher_is_on_a_mission_before_it_waits() -> None:
+    """Every launcher sets the mission flag before the frame it waits ahead of the
+    launch, so no other launcher (the board, the story markers, the vehicle jobs) starts
+    a second mission in that frame."""
+    from saearth.scm import storymissions as sm
+    from test_scm_missions import _synthetic_job
+
+    story = sm.compile_mission(
+        {
+            "id": "mission:m",
+            "number": 64,
+            "title": "One Block",
+            "start": {"at": [8, 9]},
+            "objectives": [{"type": "deliver", "at": [100, 100], "text": "Go."}],
+            "reward": {"money": 400},
+        }
+    ).entry
+    assert story is not None
+    ms, econ = _script()
+    scripts = [
+        missions.MissionScript((*ms.entries[:3], story)),
+        missions.MissionScript((*ms.entries[:3], _synthetic_job())),
+    ]
+    seen = 0
+    for script in scripts:
+        for window in _launch_windows(build_minimal_scm(START, missions=script, economy=econ)):
+            seen += 1
+            on = [
+                j
+                for j, i in enumerate(window)
+                if i.opcode == 0x0004
+                and i.operands[0].value == missions.MISSION_FLAG
+                and i.operands[1].value == 1
+            ]
+            waits = [j for j, i in enumerate(window) if i.opcode == 0x0001]
+            assert on, [i.opcode for i in window]
+            assert not waits or min(waits) > min(on), [i.opcode for i in window]
+    # Per script: the board's two jobs, betting, and the story marker or the vehicle job.
+    assert seen == 8
+
+
+def test_the_board_counts_jobs_finished_not_started() -> None:
+    """G_WORK_DONE goes up when a board job is passed (its pass path), never when one is
+    drawn at the board, and a story mission leaves it alone."""
+    from saearth.scm import storymissions as sm
+
+    def adds(code: list[walk.Instruction]) -> int:
+        return sum(1 for i in code if i.opcode == 0x0008 and i.operands[0].value == se.G_WORK_DONE)
+
+    ms, econ = _script()
+    assert adds(_main(build_minimal_scm(START, missions=ms, economy=econ))) == 0
+    job = {
+        "id": "mission:w_run",
+        "number": 127,
+        "title": "Run",
+        "start": {"at": [8, 9]},
+        "objectives": [{"type": "deliver", "at": [100, 100], "text": "Go."}],
+        "reward": {"money": 400},
+    }
+    passed = sm.compile_mission(job, repeatable=True).entry
+    story = sm.compile_mission(job).entry
+    assert passed is not None and story is not None
+    code = walk.walk(passed.block)
+    assert adds(code) == 1 and adds(walk.walk(story.block)) == 0
+    # After the pay, before the failure path.
+    ops = [i.opcode for i in code]
+    done = se.G_WORK_DONE
+    at = next(k for k, i in enumerate(code) if i.opcode == 0x0008 and i.operands[0].value == done)
+    assert ops.index(0x0109) < at

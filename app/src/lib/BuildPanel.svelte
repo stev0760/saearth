@@ -239,7 +239,12 @@
 
   onMount(load);
 
+  /** Counts story and setup changes made beside this panel: an open transfer preview
+   * was made against the story before them, so it is closed. */
+  let gameplayStamp = $state(0);
+
   export async function refreshGameplay() {
+    gameplayStamp += 1;
     status = await engine.call<BuildStatus>("get_build_status", { map_id: mapId });
     await refreshPlan();
   }
@@ -691,7 +696,7 @@
     </div>
 
     {#if hasBuild && !status.building && !progress && !confirm}
-      {#key mapId + status.output_sha256}
+      {#key `${mapId}|${status.output_sha256}|${gameplayStamp}`}
         <ProgressTransfer {engine} {mapId} changed={load} />
       {/key}
     {/if}

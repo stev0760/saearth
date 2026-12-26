@@ -129,17 +129,26 @@ def district_lookup(zone_plan):
     return find
 
 
-def preselect_garages(map_entry, built, road_graph, settings, ground=None) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+def preselect_garages(
+    map_entry, built, road_graph, settings, ground=None, fronts=None
+) -> dict[str, Any]:  # type: ignore[no-untyped-def]
     """The real garages of the safe houses, chosen before the buildings are built (their
     footprints become drive-in garages): house building id -> ``GarageSupport``, for the
     houses whose tagged garage or outbuilding takes the stock box and whose garage the
-    user has not switched off (docs/spikes/46)."""
+    user has not switched off (docs/spikes/46). ``fronts``: the build's decided fronts,
+    the ones the house planner finds the doors on (``plan``)."""
     opts = house_settings(settings)
     if not opts["enabled"] or not opts["garages"] or not built:
         return {}
     found, _ = services.picks(map_entry, {SAFE_HOUSE_SERVICE})
     return choose_garages(
-        found, built, road_graph, opts["garage_choice"], load_house_rules(), ground=ground
+        found,
+        built,
+        road_graph,
+        opts["garage_choice"],
+        load_house_rules(),
+        ground=ground,
+        fronts=fronts,
     )
 
 
@@ -261,7 +270,7 @@ BAY_PREFIX = "bay:"
 
 
 def garage_bays(
-    picks, unplaced, built, road_graph, ground, fronts=None, lots=(), points=None
+    picks, unplaced, built, road_graph, ground, fronts=None, lots=(), points=None, door_fronts=None
 ) -> dict[str, Any]:  # type: ignore[no-untyped-def]
     """Drive-in bays built onto the side of the business of each garage-service pick
     whose stock garage building does not fit (``unplaced``: (pick id, why)), open to
@@ -270,7 +279,9 @@ def garage_bays(
     ``GARAGE_DEPTH_M``). For a shopping centre's bay (``retail_parks.bay_sites``):
     ``fronts`` the buildings' fronts, ``lots`` the car parks' rings (a bay opening onto
     the car park is reached from it), ``points`` the shop points by feature id (the
-    pick's own place in the centre; its candidate stands at the building's middle)."""
+    pick's own place in the centre; its candidate stands at the building's middle).
+    ``door_fronts``: the build's decided fronts, for the door finder that names each
+    pick's business (``restarts.DoorFinder``)."""
     from saearth.generate.buildings import RETAIL_PARK_CLASSES, rule_class
     from saearth.generate.house_garages import BUILT_MARGIN_M, WALL_M, built_garage
     from saearth.generate.poi_doors import building_at, buildings_index
@@ -281,7 +292,7 @@ def garage_bays(
     wanted = {pid for pid, _ in unplaced}
     if not wanted or not built:
         return {}
-    finder = DoorFinder(built, road_graph)
+    finder = DoorFinder(built, road_graph, door_fronts)
     grid = buildings_index(built)
     by_id = {b.id: b for b in built}
 
@@ -431,13 +442,16 @@ def bay_garage_plans(pre, table, z_of, start: int = 0) -> list[Any]:  # type: ig
     return out
 
 
-def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+def choose_garages(
+    found, built, road_graph, garage_choice, rules, ground=None, fronts=None
+) -> dict[str, Any]:  # type: ignore[no-untyped-def]
     """``preselect_garages`` for given picks: house building id -> ``GarageSupport``.
     Preference per house: a mapped garage, an outbuilding beside it, a garage built
     onto or beside a detached house, else nothing: the house then has no garage, unless
     the user asked for the open pad, which the house planner makes; a user's
     ``garage_choice`` narrows it. A hotel gets none of them: its suite has no garage,
-    so no footprint beside it is turned into one."""
+    so no footprint beside it is turned into one. ``fronts``: the build's decided
+    fronts, so the door a garage keeps clear of is the one the house planner uses."""
     from saearth.generate.house_garages import (
         DOOR_BLOCKED,
         built_garage,
@@ -448,7 +462,7 @@ def choose_garages(found, built, road_graph, garage_choice, rules, ground=None) 
     from saearth.generate.restarts import DoorFinder
     from saearth.generate.safe_houses import house_id
 
-    finder = DoorFinder(built, road_graph)
+    finder = DoorFinder(built, road_graph, fronts)
     grid = buildings_index(built)
     by_id = {b.id: b for b in built}
 
@@ -554,8 +568,10 @@ def plan(
     garages_on: bool = True,
     drawn=(),
     garage_supports=None,
+    fronts=None,
 ):
-    """(HousePlan or None, rooms by marker, rules, note)."""
+    """(HousePlan or None, rooms by marker, rules, note). ``fronts``: the build's decided
+    fronts (``restarts.DoorFinder``)."""
     opts = house_settings(settings)
     if not opts["enabled"]:
         return None, {}, None, "safe houses: off (settings.safe_houses.enabled)"
@@ -589,6 +605,7 @@ def plan(
         drawn_doors=tuple(drawn),
         garage_choice=opts["garage_choice"],
         garage_supports=garage_supports,
+        fronts=fronts,
     )
     hs = house_plan.houses
     with_garage = [h for h in hs if h.garage]

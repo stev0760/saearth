@@ -780,3 +780,25 @@ def test_a_generated_starter_is_of_the_lowest_tier_near_the_start() -> None:
         picks, [big, small], street(), flat, town, ROOMS, [], starter_id=picks[0].id
     )
     assert mine.starter is not None and mine.starter.building == "osm:way/1"
+
+
+def test_a_house_door_is_on_the_build_s_decided_front() -> None:
+    """With the build's decided fronts a safe house's door is on the wall its drawn
+    front is on (the side street here, not the nearest street), as a shop's door is;
+    a decided front that is the house's own street front leaves the plan as it was."""
+    from saearth.generate.building_class import Front
+    from saearth.generate.restarts import DoorFinder
+    from test_restarts import two_streets
+
+    blds = [make("osm:way/1", -5, 20, 10, 9)]
+    p = [pick("safe_house", "osm:way/1", 0.0, 24.5, "osm:way/1")]
+    roads = two_streets(30.0)
+    plain = plan_safe_houses(p, blds, roads, flat, RULES, ROOMS, [])
+    (h,) = plain.houses
+    assert h.door[1] < 20.0
+    own = dict(DoorFinder(blds, roads).fronts)
+    assert plan_safe_houses(p, blds, roads, flat, RULES, ROOMS, [], fronts=own) == plain
+    side = {"osm:way/1": Front((1.0, 0.0), 21.0, "residential", "e2", 1)}
+    (s,) = plan_safe_houses(p, blds, roads, flat, RULES, ROOMS, [], fronts=side).houses
+    assert s.door[0] > 5.0 and 20.0 < s.door[1] < 29.0
+    assert s.heading_deg == pytest.approx(270.0)

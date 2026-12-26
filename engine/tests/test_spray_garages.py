@@ -236,3 +236,27 @@ def test_a_set_on_ground_too_steep_to_level_is_not_used() -> None:
     assert pick_id == g.pick_id and "rises" in reason and "limit 3 m" in reason
     flat_heights, flat_spec = cross_slope(0.0)
     assert too_steep(flat_heights, flat_spec, [placed_set(flat_heights, flat_spec)])[1] == ()
+
+
+def test_the_set_stands_on_the_build_s_decided_front() -> None:
+    """With the build's decided fronts the set's door is on the front the business's
+    facade would be on (here the side street to the east, not the nearest street to the
+    south); a decided front with no carriageway straight out of it (a car park side)
+    has no approach to drive, and the set is not placed there."""
+    from saearth.generate.building_class import Front
+    from test_restarts import two_streets
+
+    b = make("shop", -8, 20, 16, 20)  # centre (0, 30): the south street is nearest
+    p = pick("pay_n_spray", "shop", 0, 30, "shop")
+    roads = two_streets(40.0)
+    (plain,), _ = place_garage_sets([p], stock(), [b], roads, flat)
+    assert plain.heading_deg == pytest.approx(180.0)
+    side = {"shop": Front((1.0, 0.0), 28.0, "residential", "e2", 1)}
+    (g,), unplaced = place_garage_sets([p], stock(), [b], roads, flat, fronts=side)
+    assert unplaced == ()
+    assert g.heading_deg == pytest.approx(270.0) and g.x == pytest.approx(8.0)
+    lot = {"shop": Front((0.0, 1.0), 0.5, "parking", "parking", 0)}
+    placed, unplaced = place_garage_sets([p], stock(), [b], roads, flat, fronts=lot)
+    assert placed == () and unplaced == (
+        ("pay_n_spray/shop", "no street straight out of its front"),
+    )

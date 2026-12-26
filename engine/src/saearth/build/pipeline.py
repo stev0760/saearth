@@ -1236,6 +1236,7 @@ def _streets(  # type: ignore[no-untyped-def]
                         road_graph,
                         real_ground,
                         services=(spray_rule.service,),
+                        fronts=door_fronts,
                     )
                     # Too steep to level under the set and its door: a bay instead.
                     spray_placed, spray_steep = services.steep_sprays(
@@ -1258,6 +1259,7 @@ def _streets(  # type: ignore[no-untyped-def]
                             {sp.id: (sp.x, sp.y) for sp in shop_pts}
                             if typing is not None
                             else None,
+                            door_fronts=door_fronts,
                         )
                     )
                     built.extend(housesglue.built_buildings(garage_pre))
@@ -1363,7 +1365,12 @@ def _streets(  # type: ignore[no-untyped-def]
                 )
 
             house_pre = housesglue.preselect_garages(
-                map_entry, roofed, road_graph, recipe.settings, ground=pre_ground
+                map_entry,
+                roofed,
+                road_graph,
+                recipe.settings,
+                ground=pre_ground,
+                fronts=door_fronts,
             )
             # One garage door per safe house: a guessed garage beside a house that has
             # its own is drawn as a shed.
@@ -3158,6 +3165,7 @@ def _finish(  # type: ignore[no-untyped-def]
             reserved_garages=len(shop_garages),
             drawn=housesglue.drawn_doors(building_meshes, datum),
             garage_supports=garage_pre,
+            fronts=door_fronts,
         )
         if house_plan is not None and house_plan.houses:
             housesglue.write_files(house_plan, out, maps)

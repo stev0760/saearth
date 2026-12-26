@@ -271,3 +271,12 @@ def test_a_pick_under_a_roof_on_posts_takes_the_door_of_its_walled_neighbour() -
     )
     found, note = DoorFinder([canopy, far], street()).find(p)
     assert found is None and note is not None and "left out" in note
+
+
+def two_streets(x: float = 40.0) -> RoadGraph:
+    """``street()`` along y = 0 and a second street along x = ``x`` (edge ``e2``)."""
+    a = street()
+    e2 = dataclasses.replace(
+        a.edges[0], id="e2", start="c", end="d", points=((x, -480.0), (x, 480.0))
+    )
+    return RoadGraph((*a.nodes, RoadNode("c", x, -480.0), RoadNode("d", x, 480.0)), (*a.edges, e2))

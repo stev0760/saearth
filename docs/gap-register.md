@@ -5,6 +5,9 @@ progression, economy and rebuilds see [Story and continuity](story-continuity.md
 Keep runtime findings open until the playtest.
 On 2026-12-26 rows TD-3 to TD-9, TD-12 and TD-13 were built and unit-tested, not
 run in game (`spikes/114`): they read "partly" until seen.
+Later on 2026-12-26 rows TD-1 and TD-2 (the mod garages, after the owner's "yes do the
+mod garage patch") were built and unit-tested, not run in game
+(`research/mod-shop-script.md`, "What was built"): they read "partly" until seen.
 
 Date: 2026-12-15 (version 0.9.0, generator 39 released; generator 40 merged, not
 released).
@@ -62,8 +65,8 @@ largest one built. American spelling throughout.
 
 | Id | Gap | Status | Size | Owner decision | In game | Source |
 |---|---|---|---|---|---|---|
-| TD-1 | Mod garages: picked as a service (rules, forecourt) but no garage line, no start condition, nothing starts the stock mod-shop script. The exe opens a tuning garage (types 36, 37, 38) only for a car of its kind. A patched script serves at most 3 ordinary + 1 lowrider + 1 street racer garage per map, the 3 ordinary ones facing one way. Story J5 read it as near; it is large. | open | L | how many of each kind, within the cap | yes | stock sec. 1; verify sec. 1.2, 1.5 [verified by reading the game's scripts and exe; not tested in game]; story J5 |
-| TD-2 | Mod-garage blocker: the stock script holds 13 stock-world points and 3 exit headings, so a copy with them rewritten at build time is unavoidable. Delivery is untested (a loose file through ModLoader, or the plugin patching memory); so is a type 36 to 38 box written straight into the IPL. | open | L | may the tool write a patched copy derived from the user's own game file into the work copy | yes | stock sec. 1.4, 1.6; verify sec. 1.1, 1.5 [verified by reading the game's scripts and exe; not tested in game] |
+| TD-1 | Mod garages: built 2026-12-26, not tested in game. Three kinds as garage lines (TransFender 38, Loco Low Co 36, Wheel Arch Angels 37), up to 5 picks, default kinds in pick order TF, LL, WAA, TF, TF; the stock San Fierro TransFender set stands in for all three (own doors swapped in); the patched copy serves at most 3 + 1 + 1, picks beyond are named by check_build; later TransFenders facing another way get their car turned by our own thread. Open: the in-game test. | partly | L | the default kind order and the one building for all three kinds | yes | stock sec. 1; verify sec. 1.2, 1.5; research/mod-shop-script.md [built and unit-tested; not tested in game] |
+| TD-2 | Mod-garage patch: built 2026-12-26 (owner: "yes do the mod garage patch"), not tested in game. The build copies the user's own CARMOD1, refuses any other shape, rewrites only the 13 points and 3 headings in place and writes it as a loose data/script/carmod1.scm in the map's ModLoader folder. Open: whether ModLoader loads the loose copy, and whether a type 36 to 38 grge line works without CHANGE_GARAGE_TYPE (the build uses type 1 plus the change, as stock). | partly | L | no | yes | stock sec. 1.4, 1.6; verify sec. 1.1, 1.5; research/mod-shop-script.md [built and unit-tested; not tested in game] |
 | TD-3 | Mod-garage blocker: the mod-shop script's globals (40328 to 41948) overlap the tool's economy block (41000 to 41552); the block must move first, and global 9328 must stay 0. | partly | S | no | yes | verify sec. 1.4 [verified by reading the game's scripts and exe; not tested in game] |
 | TD-4 | Gyms do nothing: no GYM thread and no fighting-style missions (blocks 114 to 116, which need opcode 07CB the walker lacks). A shop line would not help (the inventory's cause was wrong). Owner: "gyms are currently not working at all yet". | partly | M | no | yes | stock sec. 2; verify sec. 2 [verified by reading the game's scripts and exe; not tested in game]; story J5 |
 | TD-5 | Gym machines (bike, bench, treadmill, mat) do nothing: four object brains not registered. Two of them write globals 16, 24, 28, 36, where the tool keeps other handles; those need reserving. | partly | S | no | yes | stock sec. 2, 6; verify sec. 2 [verified by reading the game's scripts and exe; not tested in game]; story J5 |

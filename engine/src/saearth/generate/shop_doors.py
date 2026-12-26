@@ -49,6 +49,7 @@ __all__ = [
     "ShopDoor",
     "ShopRule",
     "StockExpect",
+    "assign_garage_kinds",
     "entrance_spot",
     "load_door_table",
     "parse_door_table",
@@ -121,6 +122,34 @@ class GarageRule:
     """The stock models of that building, door included."""
     door: str | None = None
     """The door model among them."""
+    variant: str | None = None
+    """The kind of the service this line is for (``garage <service>/<variant>``), or
+    None: the line matches any pick of the service."""
+    ipl_type: int | None = None
+    """The type number written into the IPL ``grge`` line when it differs from
+    ``garage_type``; the script changes it to ``garage_type`` at a new game, as the
+    stock start-up does for the stock mod garages (``ipl=``)."""
+    swap: tuple[tuple[str, str], ...] = ()
+    """(stock model, model drawn in its place): the set is measured on the stock
+    models, then each listed one is drawn as the other (``swap=``)."""
+    label: str = ""
+    """The kind's name in plain words (``label=``)."""
+
+    @property
+    def placed_models(self) -> tuple[str, ...]:
+        """The models drawn, ``models`` with ``swap`` applied."""
+        swaps = {a.lower(): b for a, b in self.swap}
+        return tuple(swaps.get(m.lower(), m) for m in self.models)
+
+    @property
+    def placed_door(self) -> str | None:
+        swaps = {a.lower(): b for a, b in self.swap}
+        return None if self.door is None else swaps.get(self.door.lower(), self.door)
+
+    @property
+    def written_type(self) -> int:
+        """The type number the IPL line carries."""
+        return self.garage_type if self.ipl_type is None else self.ipl_type
 
 
 @dataclass(frozen=True)
@@ -177,6 +206,9 @@ class DoorTable:
     spread: str = "off"
     """How the door variants of the ``spread_services`` are spread (``SPREAD_METHODS``)."""
     spread_services: tuple[str, ...] = ()
+    orders: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    """(service, garage variants): the kinds a service's picks take by default, in pick
+    order (``order`` lines, ``assign_garage_kinds``)."""
 
     def door_for(self, service: str, variant: str | None) -> DoorRule | None:
         for d in self.doors:
@@ -190,11 +222,25 @@ class DoorTable:
             d.variant for d in self.doors if d.service == service and d.variant is not None
         )
 
-    def garage_for(self, service: str) -> GarageRule | None:
+    def garage_for(self, service: str, variant: str | None = None) -> GarageRule | None:
+        """The first garage line of the service that matches the variant (a line
+        without a variant matches any); with no variant, the service's first line."""
         for g in self.garages:
-            if g.service == service:
+            if g.service == service and (variant is None or g.variant in (None, variant)):
                 return g
         return None
+
+    def garage_variants(self, service: str) -> tuple[str, ...]:
+        """The service's garage kinds in table order."""
+        return tuple(
+            g.variant for g in self.garages if g.service == service and g.variant is not None
+        )
+
+    def order_for(self, service: str) -> tuple[str, ...]:
+        for s, kinds in self.orders:
+            if s == service:
+                return kinds
+        return ()
 
 
 def _kv(tokens: Iterable[str], where: str) -> dict[str, str]:
@@ -229,6 +275,7 @@ def parse_door_table(text: str, source: str = "<text>") -> DoorTable:
     shops: list[ShopRule] = []
     garages: list[GarageRule] = []
     globs: list[tuple[int, int]] = []
+    orders: list[tuple[str, tuple[str, ...]]] = []
     expect = StockExpect()
     spread: tuple[str, tuple[str, ...]] | None = None
     for number, raw in enumerate(text.splitlines(), start=1):
@@ -303,23 +350,53 @@ def parse_door_table(text: str, source: str = "<text>") -> DoorTable:
             )
         elif word == "garage":
             if len(rest) < 2:
-                raise DoorTableError(f"{where}: garage <service> <type>")
+                raise DoorTableError(f"{where}: garage <service>[/<variant>] <type>")
+            service, _, gvariant = rest[0].partition("/")
+            if gvariant and not re.match(r"^[a-z][a-z0-9_]*$", gvariant):
+                raise DoorTableError(f"{where}: bad variant {gvariant!r}")
+            if gvariant and any(g.service == service and g.variant is None for g in garages):
+                raise DoorTableError(
+                    f"{where}: garage {service}/{gvariant} after the plain garage line of "
+                    f"{service}; the plain line must come last"
+                )
+            if any(g.service == service and g.variant == (gvariant or None) for g in garages):
+                raise DoorTableError(f"{where}: garage {rest[0]} given twice")
             kv = _kv(rest[2:], where)
             stock_name = kv.pop("stock", None)
             models = tuple(v for v in kv.pop("models", "").split(",") if v)
             door = kv.pop("door", None)
             if stock_name is not None and (not models or door not in models):
                 raise DoorTableError(f"{where}: stock= needs models= including the door=")
+            swap: list[tuple[str, str]] = []
+            for item in (v for v in kv.pop("swap", "").split(",") if v):
+                old, _, new = item.partition(":")
+                if not old or not new or old not in models:
+                    raise DoorTableError(
+                        f"{where}: swap= takes <model of models=>:<model>, got {item!r}"
+                    )
+                swap.append((old, new))
+            ipl = kv.pop("ipl", None)
             garages.append(
                 GarageRule(
-                    rest[0],
+                    service,
                     _int(rest[1], where),
                     _int(kv.pop("sprite", "0"), where),
                     stock_name,
                     models,
                     door,
+                    gvariant or None,
+                    None if ipl is None else _int(ipl, where),
+                    tuple(swap),
+                    kv.pop("label", ""),
                 )
             )
+        elif word == "order":
+            if len(rest) != 2:
+                raise DoorTableError(f"{where}: order <service> <variant>,<variant>,...")
+            if any(s == rest[0] for s, _ in orders):
+                raise DoorTableError(f"{where}: order of {rest[0]} given twice")
+            orders.append((rest[0], tuple(v for v in rest[1].split(",") if v)))
+            continue
         elif word == "expect":
             kv = _kv(rest, where)
             pairs = []
@@ -355,8 +432,22 @@ def parse_door_table(text: str, source: str = "<text>") -> DoorTable:
     for service in spread_services:
         if not any(d.service == service and d.variant is not None for d in doors):
             raise DoorTableError(f"{source}: spread names {service}, which has no door variants")
+    for service, kinds in orders:
+        known = {g.variant for g in garages if g.service == service and g.variant is not None}
+        if not kinds or not set(kinds) <= known:
+            raise DoorTableError(
+                f"{source}: order of {service} names kinds without a garage line: "
+                f"{sorted(set(kinds) - known) or '(none given)'}"
+            )
     return DoorTable(
-        tuple(doors), tuple(shops), tuple(garages), tuple(globs), expect, method, spread_services
+        tuple(doors),
+        tuple(shops),
+        tuple(garages),
+        tuple(globs),
+        expect,
+        method,
+        spread_services,
+        tuple(orders),
     )
 
 
@@ -402,6 +493,114 @@ class GaragePlan:
     """The corner beside the first one on the building side (x2, y2) and the top (z2)."""
     name: str
     sprite: int = 0
+    ipl_type: int | None = None
+    """The type the IPL line carries when it differs from ``garage_type``
+    (``GarageRule.ipl_type``)."""
+    building: str | None = None
+    """The footprint the garage belongs to (the business), when known."""
+    trigger: tuple[float, float, float] | None = None
+    """Where a car stops inside the box (game coordinates), when the garage's own
+    building gives it (a stock set measured on the stock box); else ``inside_point``."""
+    exit_heading: float | None = None
+    """The heading of a car facing into the garage (game degrees), when the garage's
+    own building gives it; else ``inside_heading``."""
+
+    @property
+    def written_type(self) -> int:
+        return self.garage_type if self.ipl_type is None else self.ipl_type
+
+    def inside_point(self) -> tuple[float, float, float]:
+        """``trigger``, else the middle of the box, ``INSIDE_UP_M`` above the ground
+        (the box's floor is ``GARAGE_BELOW_M`` under the ground)."""
+        if self.trigger is not None:
+            return self.trigger
+        x = (self.front[0] + self.back[0]) / 2
+        y = (self.front[1] + self.back[1]) / 2
+        return (x, y, self.corner[2] + GARAGE_BELOW_M + INSIDE_UP_M)
+
+    def inside_heading(self) -> float:
+        """``exit_heading``, else the heading from the box's street side to its back."""
+        if self.exit_heading is not None:
+            return self.exit_heading
+        dx, dy = self.back[0] - self.corner[0], self.back[1] - self.corner[1]
+        return round(math.degrees(math.atan2(-dx, dy)) % 360.0, 3)
+
+
+GARAGE_BELOW_M = 0.5
+"""The drive-in boxes start this far under the ground (``plan_garages``)."""
+INSIDE_UP_M = 0.15
+"""Own choice: a car's stop point stands this far above the ground; the five stock mod
+garages' stop points stand 0.13 to 0.31 m above their box floors (read from the user's
+own script.img, ``docs/research/mod-shop-script.md``)."""
+
+
+def assign_garage_kinds(
+    picks: Sequence[Pick], table: DoorTable, caps: Mapping[int, int]
+) -> tuple[dict[str, str], tuple[tuple[str, str], ...]]:
+    """(pick ID -> garage variant, refused (pick ID, why in plain words)) for the picks
+    of each service with an ``order`` line, in the order of ``picks``.
+
+    A pick with a kind of its own (chosen by hand) keeps it and takes its slot first;
+    the others take the order's remaining kinds in turn. ``caps``: the most garages of
+    one game type a map may have (the stock mod-shop script's sites); a pick beyond them
+    is refused, never quietly dropped. Deterministic: depends only on the picks' order
+    and kinds."""
+    out: dict[str, str] = {}
+    refused: list[tuple[str, str]] = []
+    for service, order in table.orders:
+        rules = {g.variant: g for g in table.garages if g.service == service and g.variant}
+        mine = [p for p in picks if p.service == service]
+        used: dict[int, int] = {}
+        slots = list(order)
+
+        def what(rule: GarageRule) -> str:
+            return rule.label or rule.variant or rule.service
+
+        def full(rule: GarageRule, used: dict[int, int] = used) -> bool:
+            cap = caps.get(rule.garage_type)
+            return cap is not None and used.get(rule.garage_type, 0) >= cap
+
+        for p in mine:
+            if p.variant is None:
+                continue
+            rule = rules.get(p.variant)
+            if rule is None:
+                refused.append(
+                    (p.id, f"its kind {p.variant!r} is not one of {', '.join(sorted(rules))}")
+                )
+                continue
+            if full(rule):
+                refused.append(
+                    (
+                        p.id,
+                        f"one {what(rule)} too many: a map has at most "
+                        f"{caps[rule.garage_type]} (the stock mod-shop script's sites)",
+                    )
+                )
+                continue
+            used[rule.garage_type] = used.get(rule.garage_type, 0) + 1
+            out[p.id] = p.variant
+            if p.variant in slots:
+                slots.remove(p.variant)
+        for p in mine:
+            if p.variant is not None:
+                continue
+            while slots and full(rules[slots[0]]):
+                slots.pop(0)
+            if not slots:
+                refused.append(
+                    (
+                        p.id,
+                        f"no {service} kind left: the default order gives {len(order)} "
+                        f"({', '.join(what(rules[v]) for v in order)}) and the stock "
+                        "mod-shop script serves no more",
+                    )
+                )
+                continue
+            v = slots.pop(0)
+            used[rules[v].garage_type] = used.get(rules[v].garage_type, 0) + 1
+            out[p.id] = v
+    return out, tuple(refused)
 
 
 @dataclass(frozen=True)
@@ -643,7 +842,7 @@ def plan_garages(
     out: list[GaragePlan] = []
     notes: list[str] = []
     for p in picks:
-        rule = table.garage_for(p.service)
+        rule = table.garage_for(p.service, p.variant)
         if rule is None:
             continue
         if len(out) + reserved >= MAX_GARAGES:
@@ -678,6 +877,8 @@ def plan_garages(
                 (round(bx, 3), round(by, 3), round(z + GARAGE_HEIGHT_M, 3)),
                 f"saeg{len(out):03d}",
                 rule.sprite,
+                rule.ipl_type,
+                found.building,
             )
         )
     return tuple(out), tuple(notes)

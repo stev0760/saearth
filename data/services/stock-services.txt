@@ -17,7 +17,7 @@ service airport            label="Airport or airfield"     stock=4  min=1 max=2 
 service hospital           label="Hospital (respawn)"      stock=7  min=1 max=3  spacing=1500 entry=marker   fill=real note="hospital restart point: where the player wakes up after being wasted"
 service police             label="Police station (respawn)" stock=7 min=1 max=3  spacing=1500 entry=marker   fill=real note="police restart point: where the player is released after being busted"
 service pay_n_spray        label="Pay 'n' Spray"           stock=10 min=1 max=6  spacing=900  entry=drive_in note="a garage the player drives into"
-service mod_garage         label="Mod garage"              stock=5  min=1 max=3  spacing=1500 entry=drive_in note="stock TransFender, Loco Low Co and Wheel Arch Angels"
+service mod_garage         label="Mod garage"              stock=5  min=1 max=5  spacing=1500 entry=drive_in note="stock TransFender, Loco Low Co and Wheel Arch Angels"
 service ammu_nation        label="Ammu-Nation"             stock=9  min=1 max=4  spacing=1200 entry=door
 service car_dealer         label="Car showroom"            stock=3  min=1 max=2  spacing=1500 entry=door     note="a showroom with cars to buy"
 service gym                label="Gym"                     stock=3  min=1 max=3  spacing=1500 entry=door
@@ -96,7 +96,10 @@ rule pay_n_spray substitute 0.40 overture:taxonomy=tire_dealer_and_repair
 rule pay_n_spray substitute 0.35 amenity=fuel
 rule pay_n_spray substitute 0.20 building:class=industrial building:area>=150 building:area<=3000
 
-# mod garage: tuning and parts first (Loco Low Co, TransFender, Wheel Arch Angels)
+# mod garage: tuning and parts first (Loco Low Co, TransFender, Wheel Arch Angels), then
+# the businesses a Pay 'n' Spray takes (owner, 2026-12-26: "mod garage and pay n spray
+# can more or less take the same businesses"). Pay 'n' Spray is listed earlier, so it
+# picks first, and a building one service took is not offered to the other.
 rule mod_garage real       1.00 service:vehicle:tuning=yes
 rule mod_garage real       0.90 overture:taxonomy=car_stereo_store
 rule mod_garage real       0.85 overture:taxonomy=auto_customization
@@ -104,10 +107,18 @@ rule mod_garage real       0.80 shop=car_parts
 rule mod_garage real       0.80 overture:taxonomy=auto_parts_store
 rule mod_garage real       0.75 overture:taxonomy=auto_detailing
 rule mod_garage real       0.70 overture:taxonomy=auto_upholstery
+rule mod_garage real       0.65 shop=car_repair service:vehicle:body_repair=yes
+rule mod_garage real       0.65 shop=car_repair service:vehicle:painting=yes
+rule mod_garage real       0.62 overture:taxonomy=auto_body_shop
+rule mod_garage real       0.60 shop=car_repair
+rule mod_garage real       0.60 craft=car_repair
+rule mod_garage real       0.58 overture:taxonomy=automotive_repair
+rule mod_garage real       0.50 overture:taxonomy=automotive_service
 rule mod_garage substitute 0.45 shop=tyres
 rule mod_garage substitute 0.45 overture:taxonomy=tire_dealer_and_repair
-rule mod_garage substitute 0.40 shop=car_repair
-rule mod_garage substitute 0.40 overture:taxonomy=automotive_repair
+rule mod_garage substitute 0.45 amenity=car_wash
+rule mod_garage substitute 0.45 overture:taxonomy=car_wash
+rule mod_garage substitute 0.35 amenity=fuel
 rule mod_garage substitute 0.20 building:class=industrial building:area>=150 building:area<=3000
 
 # Ammu-Nation: a gun shop, else a shop that reads as one in a GTA town: outdoor,

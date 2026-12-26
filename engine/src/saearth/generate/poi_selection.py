@@ -376,6 +376,7 @@ def select_spots(
             if p.candidate is not None:
                 used.add(p.candidate.anchor)
     out: list[ServiceSelection] = []
+    drive_in: set[str] = set()  # anchors a drive-in garage service took
     for s in sorted(services, key=lambda d: d.order):
         ranked = [c for c in candidates.get(s.id, ()) if c.id not in rejected]
         if _fill(s, current) == "real" and any(c.match == "real" for c in ranked):
@@ -385,9 +386,16 @@ def select_spots(
         chosen_ids = {p.id for p in picks}
         _fill_picks(s, ranked, picks, target, chosen_ids, used)
         if not picks and ranked:
-            c = ranked[0]
-            picks.append(_default_pick(c, None, shared=True))
-            used.add(c.anchor)
+            # The service shares a building an earlier one took rather than have none;
+            # but two drive-in garages never share one (owner, 2026-12-26: a mod garage
+            # and a Pay 'n' Spray take the same kinds of business, never the same one).
+            free = [c for c in ranked if s.entry != "drive_in" or c.anchor not in drive_in]
+            if free:
+                c = free[0]
+                picks.append(_default_pick(c, None, shared=True))
+                used.add(c.anchor)
+        if s.entry == "drive_in":
+            drive_in.update(p.candidate.anchor for p in picks if p.candidate is not None)
         out.append(
             ServiceSelection(
                 s,

@@ -1201,22 +1201,23 @@ def _streets(  # type: ignore[no-untyped-def]
         built = list(roofed)
         if opts.garages:
             # Stock Pay 'n' Spray buildings at the picks (docs/spikes/20-shop-doors.md).
-            from saearth.generate.shop_doors import load_door_table
             from saearth.generate.spray_garages import place_garage_sets
 
-            spray_rule = next((g for g in load_door_table().garages if g.stock is not None), None)
-            if spray_rule is not None:
-                spray_set, spray_cat, set_note = services.load_spray_set(
-                    install, library, spray_rule
-                )
-                spray_note = set_note
+            # One stock set per garage line with stock=: the Pay 'n' Spray's, and the
+            # mod garages' kinds (saearth.scm.modshops), placed in one pass so no two
+            # overlap; the first loaded is the default set.
+            garage_sets, set_notes = services.load_garage_sets(install, library)
+            spray_note = "; ".join(set_notes) or spray_note
+            if garage_sets:
+                spray_rule, spray_set, spray_cat = garage_sets[0]
                 if spray_set is not None:
                     taken_ids = (
                         {p.building_id for p in standin_plan.placements}
                         if standin_plan is not None
                         else set()
                     )
-                    spray_picks, _ = services.picks(map_entry, {spray_rule.service})
+                    set_services = {r.service for r, _, _ in garage_sets}
+                    spray_picks, _ = services.picks(map_entry, set_services)
 
                     def real_ground(x, y):
                         return float(
@@ -1235,8 +1236,9 @@ def _streets(  # type: ignore[no-untyped-def]
                         roofed,
                         road_graph,
                         real_ground,
-                        services=(spray_rule.service,),
+                        services=tuple(sorted(set_services)),
                         fronts=door_fronts,
+                        sets=services.sets_by_pick(spray_picks, garage_sets),
                     )
                     # Too steep to level under the set and its door: a bay instead.
                     spray_placed, spray_steep = services.steep_sprays(
@@ -1625,7 +1627,7 @@ def _streets(  # type: ignore[no-untyped-def]
             swaps += [
                 (p.building_id, f"the stock model {p.model}") for p in standin_plan.placements
             ]
-        swaps += [(g.building, "the stock Pay 'n' Spray") for g in spray_placed if g.building]
+        swaps += [(g.building, services.set_label(g)) for g in spray_placed if g.building]
         swaps += [(str(f.footprint), "a safe-house drive-in garage") for f in garage_pre.values()]
         if custom_plan is not None:
             swaps += [(p.building_id, "the user's own model") for p in custom_plan.placed]
@@ -3113,7 +3115,12 @@ def _finish(  # type: ignore[no-untyped-def]
                 *(f"{d.pick_id}: its building is a roof on posts, no door" for d in on_roof),
             ]
         bay_garages = tuple(shop_garages)  # boxes with no stock building: built bays
-        side_bays = housesglue.bay_garage_plans(garage_pre, shop_table, shop_ground)
+        side_bays = housesglue.bay_garage_plans(
+            garage_pre,
+            shop_table,
+            shop_ground,
+            variants={p.id: p.variant for p in services.picks(map_entry)[0] if p.variant},
+        )
         shop_garages = tuple(spray_boxes) + tuple(shop_garages) + tuple(side_bays)
         if shop_doors or shop_garages:
             services.write_shop_ipl(shop_doors, shop_garages, maps / "shops.ipl")
@@ -3777,6 +3784,22 @@ def _finish(  # type: ignore[no-untyped-def]
     stock_tables, brain_table, brain_notes = brainsglue.brain_script(install, stock_tables)
     for line in brain_notes:
         log.note(line)
+    # The mod garages (saearth.scm.modshops): a copy of the user's own mod-shop script
+    # with the map's garages in it, beside main.scm, and our start condition for it.
+    from saearth.build.glue import modshops as modglue
+    from saearth.generate.shop_doors import load_door_table as _doors
+
+    mod_script, mod_notes, mod_report = modglue.mod_shop_parts(
+        install,
+        shop_garages,
+        [p.id for p in services.picks(map_entry)[0]],
+        script_dir,
+        stock_tables,
+        shop_table if shop_table is not None else _doors(),
+    )
+    for line in mod_notes:
+        log.note(line)
+    modglue.write_report(out, mod_report)
     # The zone labels the script names come from the same plan as info.zon.
     write_minimal_scm(
         script_dir / "main.scm",
@@ -3796,6 +3819,7 @@ def _finish(  # type: ignore[no-untyped-def]
         gang_zones=gang_zones,
         economy=economy_script,
         brains=brain_table,
+        mod_shops=mod_script,
     )
     # The weather sequence and the save folder of this build (saearth-map.ini).
     build_id = housesglue.finish_settings(
@@ -4169,6 +4193,7 @@ REPORT_FILES = (
     Path("modelsites.json"),
     Path("custommodels.json"),
     Path("doorfronts.json"),
+    Path("modshops.json"),
 )
 """Files of a built map folder that the library map keeps in its ``build/`` folder: the
 world map's place and respawn layers and the findings tools read them there

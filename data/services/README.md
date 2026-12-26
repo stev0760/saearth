@@ -77,7 +77,9 @@ user's own install (their `main.scm` header, `peds.ide` and the kept map files).
     shop <MARKER>[,<MARKER>...] stream=<SCRIPT>,... start=<SCRIPT>[(<int>,...)],...
          [anims=<BLOCK>,...] [models=<NAME>,...] [set=<global>:<int>,...]
          [area=<n>] [load=0]
-    garage <service> <type> [sprite=<n>] [stock=<GARAGE> models=<MODEL>,... door=<MODEL>]
+    garage <service>[/<variant>] <type> [sprite=<n>] [ipl=<n>] [label="..."]
+           [stock=<GARAGE> models=<MODEL>,... door=<MODEL> [swap=<MODEL>:<MODEL>,...]]
+    order <service> <variant>,...
     global <offset> <int> [note="..."]
     spread <distance|district|rotation|off> <service>,<service>,...
 
@@ -100,11 +102,23 @@ user's own install (their `main.scm` header, `peds.ide` and the kept map files).
   names or names in the stock script's model table.
   `area` limits it to arrivals in that interior number (the wardrobe's closet door
   has the same name on both sides); `load=0` loads no shop section by the door's name.
-- `garage`: a drive-in garage of the game's type number (5: Pay 'n' Spray) at each pick
-  of the service. With `stock=`, the stock garage of that name (its box and the listed
-  models, read from the user's install at build time) stands in for the picked
-  building where the lot takes it (`saearth.generate.spray_garages`); elsewhere a
-  doorless box stands on the forecourt.
+- `garage`: a drive-in garage of the game's type number (5: Pay 'n' Spray; 38, 36, 37:
+  the mod garages TransFender, Loco Low Co, Wheel Arch Angels) at each pick of the
+  service. A line with a variant is for the picks of that kind (variant lines before a
+  plain line, as for doors); `label` names the kind in plain words. With `stock=`, the
+  stock garage of that name (its box and the listed models, read from the user's
+  install at build time) stands in for the picked building where the lot takes it
+  (`saearth.generate.spray_garages`); `swap` draws the second model in the place the
+  first one has in the stock set; elsewhere a bay or a doorless box stands on the
+  forecourt. `ipl` is the type written into the map's garage line when it differs; the
+  script changes it at a new game, as the stock start-up does
+  (`saearth.scm.modshops`).
+- `order`: the kinds a service's picks take by default, in pick order
+  (`shop_doors.assign_garage_kinds`). A pick with a kind chosen by hand
+  (`choose_service_spot` or `add_service_spot` with `variant`) keeps it and takes its
+  slot first. A pick beyond the list, or beyond what the stock mod-shop script serves
+  (3 TransFender, 1 Loco Low Co, 1 Wheel Arch Angels), is left out of the build and
+  named by `check_build`.
 - `global`: a stock global variable set once at start-up when the recipe setting
   `weapon_tiers` is `all` (the default; `stock` or `--no-shop-globals` leaves it out).
 - `expect`: what the user's main.scm header must hold for the offsets and script

@@ -33,6 +33,7 @@ from saearth.scm import economy as _economy
 from saearth.scm import houses as _houses
 from saearth.scm import layout as _layout
 from saearth.scm import missions as _missions
+from saearth.scm import modshops as _modshops
 from saearth.scm import pickups as _pickups
 from saearth.scm import shops as _shops
 
@@ -783,6 +784,7 @@ def main_code(
     economy: _economy.EconomyScript | None = None,
     *,
     brains: _brains.BrainTable | None = None,
+    mod_shops: _modshops.ModShopScript | None = None,
 ) -> Assembler:
     x, y, z = (float(value) for value in start)
     hospital_points = _restart_points(hospitals, start, "hospital")
@@ -865,6 +867,11 @@ def main_code(
         # (saearth.scm.brains), registered as the stock start-up does.
         for opcode, bargs in brains.startup_ops():
             asm.op(opcode, *bargs)
+    if mod_shops is not None:
+        # The mod garages of their game types and switched on, as the stock start-up
+        # does for the stock ones (saearth.scm.modshops).
+        for opcode, margs in mod_shops.startup_ops():
+            asm.op(opcode, *margs)  # type: ignore[arg-type]
     # asm.op(OP_REQUEST_COLLISION, x, y)
     # asm.op(OP_LOAD_SCENE, x, y, z)
     asm.op(OP_CREATE_PLAYER, 0, x, y, z, Global(PLAYER_CHAR))
@@ -906,6 +913,8 @@ def main_code(
             asm.op(OP_START_NEW_SCRIPT, Label("gy_start"), End())
     if economy is not None and economy.needs_thread:
         asm.op(OP_START_NEW_SCRIPT, Label("ec_start"), End())
+    if mod_shops is not None:
+        asm.op(OP_START_NEW_SCRIPT, Label("mg_start"), End())
     asm.label("idle")
     asm.op(OP_WAIT, 250)
     asm.op(OP_GOTO, Label("idle"))
@@ -919,6 +928,8 @@ def main_code(
         table = missions.ordered() if missions is not None else []
         index = {e.number: k for k, e in enumerate(table)}
         economy.emit_thread(asm, index.__getitem__)
+    if mod_shops is not None:
+        mod_shops.emit_thread(asm)
     return asm
 
 
@@ -941,6 +952,7 @@ def build_minimal_scm(
     economy: _economy.EconomyScript | None = None,
     *,
     brains: _brains.BrainTable | None = None,
+    mod_shops: _modshops.ModShopScript | None = None,
 ) -> bytes:
     """The bytes of a main.scm that starts the player at `start` and does nothing else.
 
@@ -981,6 +993,15 @@ def build_minimal_scm(
         if stock is None:
             raise ValueError("object brains need the stock tables (script and model numbers)")
         brains.validate(len(stock.streamed), len(stock.model_names))
+    if mod_shops is not None:
+        if stock is None:
+            raise ValueError("mod garages need the stock tables (the script's number)")
+        mod_shops.validate()
+        if mod_shops.script_number >= len(stock.streamed):
+            raise ValueError(f"script {mod_shops.script_number} is not in the streamed table")
+        if missions is None:
+            # The missions' check below covers it otherwise.
+            _layout.check(list(_layout.BASE_RESERVATIONS) + mod_shops.reservations())
     if pickups is not None:
         pickups.validate()
     if houses is not None:
@@ -1010,6 +1031,8 @@ def build_minimal_scm(
             reserved += economy.reservations()
         if brains is not None:
             reserved += brains.reservations()
+        if mod_shops is not None:
+            reserved += mod_shops.reservations()
         _layout.check(reserved, GLOBAL_SPACE_SIZE)
     out = bytearray()
     out += _segment(0, ord("s"), bytes(GLOBAL_SPACE_SIZE))
@@ -1036,6 +1059,7 @@ def build_minimal_scm(
         gang_zones,
         economy,
         brains=brains,
+        mod_shops=mod_shops,
     )
     blocks = missions.ordered() if missions is not None else []
     # The mission segment needs the size of the main part, which depends on what
@@ -1128,6 +1152,7 @@ def write_minimal_scm(
     economy: _economy.EconomyScript | None = None,
     *,
     brains: _brains.BrainTable | None = None,
+    mod_shops: _modshops.ModShopScript | None = None,
 ) -> None:
     Path(path).write_bytes(
         build_minimal_scm(
@@ -1148,6 +1173,7 @@ def write_minimal_scm(
             gang_zones,
             economy,
             brains=brains,
+            mod_shops=mod_shops,
         )
     )
 

@@ -29,12 +29,23 @@
 #   area: only when the player arrives in that area (interior number). load=0: the
 #   door is no shop, so no shop section is loaded by its name.
 #
-# garage <service> <type> [sprite=<n>] [stock=<GARAGE> models=<MODEL>,... door=<MODEL>]
+# garage <service>[/<variant>] <type> [sprite=<n>] [ipl=<n>] [label="..."]
+#        [stock=<GARAGE> models=<MODEL>,... door=<MODEL> [swap=<MODEL>:<MODEL>,...]]
 #   A drive-in garage of the game's type number at each pick of the service (5: Pay 'n'
-#   Spray). sprite: the radar icon. stock: the stock garage (its grge name) whose
-#   building, made of the listed stock models, stands in at the pick; the build reads
-#   the garage box and the models' placements from the user's own install. Without it
-#   (or where a lot cannot take the building) a doorless box stands on the forecourt.
+#   Spray; 38, 36, 37: the mod garages). A variant line is for the picks of that kind
+#   (its variant lines come before a plain line, as for doors). sprite: the radar icon.
+#   ipl: the type written into the map's garage line when it differs; the script sets
+#   the game type at a new game, as the stock start-up does. label: the kind's name in
+#   plain words. stock: the stock garage (its grge name) whose building, made of the
+#   listed stock models, stands in at the pick; the build reads the garage box and the
+#   models' placements from the user's own install. swap: after measuring the stock
+#   set, draw the second model in the first one's place. Without stock= (or where a
+#   lot cannot take the building) a bay or a doorless box stands on the forecourt.
+#
+# order <service> <variant>,...
+#   The kinds a service's picks take by default, in pick order; a pick with a kind
+#   chosen by hand keeps it and takes its slot first. A pick beyond the list, or beyond
+#   what the game's script serves, is left out and named by check_build.
 #
 # expect streamed=<n> models=<n> globals=<bytes> scripts=<n>:<NAME>,...
 #   What the user's main.scm header must hold for the global offsets and script
@@ -90,6 +101,25 @@ door betting_shop       GENOTB  sprite=25
 spread distance barber,tattoo,ammu_nation,gym
 
 garage pay_n_spray 5 sprite=63 stock=CEspray models=sw_SHED02,ce_spray,CE_spraydoor1 door=CE_spraydoor1
+
+# Mod garages (docs/research/mod-shop-script.md): the three stock kinds. The game opens a
+# kind's door only for a car of that kind (38 ordinary cars, 36 lowriders, 37 street
+# racers), and the stock mod-shop script (CARMOD1, patched at build time from the
+# user's own script.img) serves at most 3 TransFender, 1 Loco Low Co and 1 Wheel Arch
+# Angels per map. Garage lines carry type 1 as the stock map's do; the script changes
+# them at a new game, as the stock start-up does (a type 36 to 38 written straight into
+# the line is untested). Radar icon 27 is the stock mod-garage icon of all three.
+# The building is the stock San Fierro TransFender (mdsSFSe) for all three: it is the
+# only stock mod garage that stands alone (Loco Low Co's door is set in a ground model,
+# Wheel Arch Angels' in an 84 x 112 m block of shops); Loco Low Co keeps its own door,
+# Wheel Arch Angels its own door and inner shell, drawn in the TransFender's places.
+# Own choice, the owner's to rule on.
+garage mod_garage/transfender 38 ipl=1 sprite=27 label=TransFender stock=mdsSFSe models=modshop2_SFSe,modshopint2_SFSe,modshopdoor_SFSe door=modshopdoor_SFSe
+garage mod_garage/loco_low    36 ipl=1 sprite=27 label="Loco Low Co" stock=mdsSFSe models=modshop2_SFSe,modshopint2_SFSe,modshopdoor_SFSe door=modshopdoor_SFSe swap=modshopdoor_SFSe:modlas2
+garage mod_garage/wheel_arch  37 ipl=1 sprite=27 label="Wheel Arch Angels" stock=mdsSFSe models=modshop2_SFSe,modshopint2_SFSe,modshopdoor_SFSe door=modshopdoor_SFSe swap=modshopint2_SFSe:modshopint1_SFS,modshopdoor_SFSe:modshopdoor1_SFS
+# The default kinds in pick order: one of each first, then two more TransFenders (the
+# coordinator's default of 2026-12-26 while the owner was away; his to rule on).
+order mod_garage transfender,loco_low,wheel_arch,transfender,transfender
 
 # The unmodified 1.0 script: stock streamed scripts start these by number.
 expect streamed=79 models=389 globals=43800 scripts=6:OTB_SCRIPT,29:FOODBRAINS,30:OTB_AMBIENCE,36:SHOPKEEPER,37:CUSTOMER_PANIC,38:BAR_STAFF,39:BOUNCER,40:OTB_STAFF,43:OTBWTCH,44:OTBSLP,45:OTBTILL,60:AMMU,65:JUNKFUD

@@ -44,6 +44,7 @@ __all__ = [
     "read_main",
     "read_streamed",
     "read_streamed_bytes",
+    "read_streamed_data",
 ]
 
 FLOAT = 0x06
@@ -251,6 +252,15 @@ def read_streamed(main_scm: Path, script_img: Path, name: str) -> StreamedScript
                     f"{script.name}: jump at {vpos} to main offset {target} is not an instruction"
                 )
     return script
+
+
+def read_streamed_data(main_scm: Path, script_img: Path, name: str) -> tuple[int, bytes]:
+    """(number in the streamed-script table of ``main_scm``, bytes) of the streamed
+    script ``name`` (case ignored) of ``script_img``, sized by that table: what a patch
+    step copies and rewrites in memory (``saearth.scm.modshops``)."""
+    header = parse_header(Path(main_scm).read_bytes()[: 1 << 16])
+    with ImgArchive(Path(script_img)) as img:
+        return _streamed_data(header, img, name)
 
 
 def read_installed_streamed(install: Path, name: str) -> StreamedScript:

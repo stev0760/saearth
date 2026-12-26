@@ -289,7 +289,11 @@ def _build_parser() -> argparse.ArgumentParser:
     s_choose.add_argument("map_id")
     s_choose.add_argument("candidate_id")
     s_choose.add_argument("--reject", action="store_true", help="never pick this candidate")
-    s_choose.add_argument("--variant", help="which of the service's stock shops (e.g. barber2)")
+    s_choose.add_argument(
+        "--variant",
+        help="which of the service's stock shops (e.g. barber2), or a mod garage's kind "
+        "(transfender, loco_low, wheel_arch)",
+    )
     s_choose.set_defaults(handler=_services_choose)
     s_move = s_commands.add_parser(
         "move", help="move or turn a spot (a candidate is picked at the same time)"
@@ -307,7 +311,11 @@ def _build_parser() -> argparse.ArgumentParser:
     s_add.add_argument("y", type=float)
     s_add.add_argument("--heading", type=float, help="degrees, 0 north, counter-clockwise")
     s_add.add_argument("--note", default="")
-    s_add.add_argument("--variant", help="which of the service's stock shops (e.g. tatto3)")
+    s_add.add_argument(
+        "--variant",
+        help="which of the service's stock shops (e.g. tatto3), or a mod garage's kind "
+        "(transfender, loco_low, wheel_arch)",
+    )
     s_add.set_defaults(handler=_services_add)
     s_clear = s_commands.add_parser("clear", help="take back a hand choice")
     s_clear.add_argument("map_id")

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from saearth.scm import economy as se
-from saearth.scm import gyms, houses, layout, lift, missions, walk
+from saearth.scm import gyms, houses, layout, lift, missions, modshops, walk
 from saearth.scm import jobpatch as jp
 from saearth.scm import storymissions as sm
 from saearth.scm.minimal import build_minimal_scm
@@ -88,7 +88,13 @@ def _houses() -> houses.HouseScript:
 
 def _ours() -> list[layout.Reservation]:
     ms = missions.MissionScript((_stub(5, "job.betting"), _gym_stub()))
-    return list(layout.BASE_RESERVATIONS) + ms.reservations() + _economy().reservations()
+    mods = modshops.ModShopScript((modshops.ScriptGarage("saes000", 38, 1),), 66)
+    return (
+        list(layout.BASE_RESERVATIONS)
+        + ms.reservations()
+        + _economy().reservations()
+        + mods.reservations()
+    )
 
 
 def _words(r: layout.Reservation, a: int, b: int) -> set[int]:

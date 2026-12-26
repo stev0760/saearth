@@ -261,6 +261,23 @@ rule b substitute 0.4 shop=hardware
     assert picks["a"][0].shared is False and picks["b"][0].shared is True
 
 
+def test_two_drive_in_garages_never_share_a_building() -> None:
+    # The mod garage takes the same businesses as the Pay 'n' Spray (owner, 2026-12-26),
+    # never the same one: with one building for both, the later one gets none.
+    rules = parse_service_rules(
+        """
+service a label=A stock=1 max=1 spacing=0 entry=drive_in
+service b label=B stock=1 max=1 spacing=0 entry=drive_in
+rule a real 1.0 shop=hardware
+rule b substitute 0.4 shop=hardware
+"""
+    )
+    s = find_candidates(PLACES, BUILDINGS, street(), rules, EXTENT)
+    sel = select_spots(rules.services, s.candidates, rules.scale, s.area_km2, 6)
+    picks = {x.service.id: x.picks for x in sel.services}
+    assert len(picks["a"]) == 1 and picks["b"] == ()
+
+
 # --------------------------------------------------------------------------------------
 # Engine functions
 # --------------------------------------------------------------------------------------

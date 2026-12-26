@@ -139,17 +139,47 @@ def picks(map_entry, services=None):
         state = service_state(map_entry)
     except EngineError as exc:
         return (), f"no service picks ({exc.message if hasattr(exc, 'message') else exc})"
-    out = []
+    every = []
     for sel in selection(state).services:
-        if services is None or sel.service.id in services:
-            for p in sel.picks:
-                bid = PICK_BUILDINGS.get(p.id)
-                if bid is not None and p.candidate is not None:
-                    p = dataclasses.replace(
-                        p, candidate=dataclasses.replace(p.candidate, building=bid)
-                    )
-                out.append(p)
+        for p in sel.picks:
+            bid = PICK_BUILDINGS.get(p.id)
+            if bid is not None and p.candidate is not None:
+                p = dataclasses.replace(p, candidate=dataclasses.replace(p.candidate, building=bid))
+            every.append(p)
+    kinds, refused = garage_kinds(every)
+    gone = {pid for pid, _ in refused}
+    out = [
+        dataclasses.replace(p, variant=kinds[p.id]) if p.id in kinds else p
+        for p in every
+        if p.id not in gone and (services is None or p.service in services)
+    ]
     return tuple(out), f"{len(out)} service picks from {map_entry.map_id}"
+
+
+def garage_kinds(found):  # type: ignore[no-untyped-def]
+    """(pick ID -> kind, refused (pick ID, why)) of the garage services with kinds (the
+    mod garages: TransFender, Loco Low Co, Wheel Arch Angels), in pick order, within
+    what the stock mod-shop script serves (``shop_doors.assign_garage_kinds``). A
+    refused pick takes no part in the build; ``garage_kind_problems`` names it."""
+    from saearth.generate.shop_doors import assign_garage_kinds, load_door_table
+    from saearth.scm.modshops import SITES_BY_TYPE
+
+    return assign_garage_kinds(found, load_door_table(), SITES_BY_TYPE)
+
+
+def garage_kind_problems(map_entry) -> list[str]:  # type: ignore[no-untyped-def]
+    """Plain sentences for the mod garages the build leaves out (too many of a kind for
+    the stock mod-shop script, or more than its sites), from the map's selection and the
+    door table alone (``runner.check``)."""
+    if map_entry is None:
+        return []
+    try:
+        state = service_state(map_entry)
+    except EngineError:
+        return []
+    every = [p for sel in state.selection.services for p in sel.picks]
+    _, refused = garage_kinds(every)
+    return [f"{pid} is left out: {why}." for pid, why in refused]
 
 
 def door_finder(map_entry, buildings, road_graph, fronts=None, meshes=None):
@@ -589,8 +619,12 @@ def write_shop_ipl(doors, garages, path):
                 24,
             )
         )
+    names = [g.name.lower() for g in garages]
+    if len(set(names)) != len(names):
+        # The game finds a garage by its name (the first match): one name, one garage.
+        raise ValueError(f"two garages share a name: {sorted(names)}")
     for g in garages:
-        entries.append(IplGarage(*g.corner, *g.front, *g.back, 1, g.garage_type, g.name))
+        entries.append(IplGarage(*g.corner, *g.front, *g.back, 1, g.written_type, g.name))
     write_ipl(entries, path)
 
 
@@ -826,10 +860,12 @@ def _stock_ids(install, names):
     return out
 
 
-def load_spray_set(install, library, rule):
+def load_spray_set(install, library, rule, stops=()):
     """(StockGarageSet, catalog, note) for a garage rule with ``stock=``, read from the
     user's own install: the stock garage box, the stock placements of the named models
-    (the binary placement files in gta3.img) nearest to it, their collision boxes."""
+    (the binary placement files in gta3.img) nearest to it, their collision boxes; the
+    rule's ``swap`` models drawn in their places. ``stops``: stock stop points (the mod
+    shop's, ``scm.modshops.stock_stops``); the one inside the box is the set's stop."""
     import struct
 
     from saearth.catalog.build import ensure_index
@@ -880,12 +916,71 @@ def load_spray_set(install, library, rule):
         if rec is None:
             return None, None, f"stock model {m} is not in the catalogue"
         bboxes[m] = rec["col"]["bbox"]
-    stock = StockGarageSet.from_placements(box, placements, bboxes, rule.door)
+    stock = StockGarageSet.from_placements(box, placements, bboxes, rule.door, stops)
+    if rule.swap:
+        missing = [new for _, new in rule.swap if cat.get(new.lower()) is None]
+        if missing:
+            return None, None, f"stock models {missing} are not in the catalogue"
+        stock = stock.renamed(rule.swap)
     note = (
-        f"stock garage {rule.stock}: {len(placements)} models, box "
-        f"{stock.door_width:.1f} m wide, footprint {stock.footprint}"
+        f"stock garage {rule.stock}{'/' + rule.variant if rule.variant else ''}: "
+        f"{len(placements)} models, box {stock.door_width:.1f} m wide, footprint "
+        f"{stock.footprint}" + (f", stop point {stock.stop}" if stock.stop else "")
     )
     return stock, cat, note
+
+
+def load_garage_sets(install, library):  # type: ignore[no-untyped-def]
+    """([(garage line, set, catalog)], notes): the stock set of every garage line with
+    ``stock=`` (the Pay 'n' Spray's, the mod garages' kinds), in table order; a line
+    whose set cannot be read is left out (its picks get a bay or a box) and the note
+    says why. The mod garages' sets carry the stock stop point of their stock box, read
+    from the user's own mod-shop script (``scm.modshops.stock_stops``)."""
+    from saearth.generate.shop_doors import load_door_table
+    from saearth.scm import modshops
+
+    out, notes = [], []
+    stops = None
+    for rule in load_door_table().garages:
+        if rule.stock is None:
+            continue
+        found = ()
+        if rule.garage_type in modshops.SITES_BY_TYPE:
+            if stops is None:
+                try:
+                    stops = modshops.stock_stops(modshops.installed_script(install)[1])
+                except (modshops.ModShopError, OSError, KeyError, ValueError) as exc:
+                    stops = []
+                    notes.append(f"mod garages: no stock stop points ({exc})")
+            found = tuple(stops)
+        st, cat, note = load_spray_set(install, library, rule, found)
+        notes.append(note)
+        if st is not None:
+            out.append((rule, st, cat))
+    return out, notes
+
+
+def sets_by_pick(found, garage_sets):  # type: ignore[no-untyped-def]
+    """Pick ID -> (set, garage line) for the picks whose garage line has a set: the line
+    of the pick's service and kind (``DoorTable.garage_for``)."""
+    from saearth.generate.shop_doors import load_door_table
+
+    table = load_door_table()
+    by_rule = {(r.service, r.variant): (st, r) for r, st, _ in garage_sets}
+    out = {}
+    for p in found:
+        rule = table.garage_for(p.service, p.variant)
+        if rule is not None and (rule.service, rule.variant) in by_rule:
+            out[p.id] = by_rule[(rule.service, rule.variant)]
+    return out
+
+
+def set_label(g) -> str:  # type: ignore[no-untyped-def]
+    """What stands in a stand-in garage's place, in words (the building findings)."""
+    rule = getattr(g, "rule", None)
+    if rule is None or rule.service == "pay_n_spray":
+        return "the stock Pay 'n' Spray"
+    return f"the stock mod garage ({rule.label or rule.variant or rule.service})"
 
 
 def _spec(real, spacing, origin):  # type: ignore[no-untyped-def]
@@ -962,7 +1057,10 @@ def spray_obstacles(placed, step_m=3.0):
 def write_spray_models(stock, cat, install, placed, models, col, first_id, datum, rule):
     """IDE lines, loose model files and collision (from the user's own gta3.img, into
     the build folder only) and the placements of the stand-in garages; plus a
-    ``GaragePlan`` per garage for its box (game heights)."""
+    ``GaragePlan`` per garage for its box (game heights). A placement that carries its
+    own set and garage line (``SprayPlacement.stock``, ``.rule``: the mod garages'
+    kinds) uses them; ``stock`` and ``rule`` are the rest's. Each model is defined
+    once, whichever sets use it."""
     from rwfury import Col
 
     from saearth.catalog.sources import ImgArchive
@@ -971,11 +1069,16 @@ def write_spray_models(stock, cat, install, placed, models, col, first_id, datum
 
     ide_lines, insts, boxes = [], [], []
     ids = {}
+    names = []
+    for g in placed:
+        for sm in (g.stock or stock).models:
+            if sm.name.lower() not in {n.lower() for n in names}:
+                names.append(sm.name)
     with ImgArchive(Path(install) / "models" / "gta3.img") as img:
-        for k, m in enumerate(rule.models):
+        for k, m in enumerate(names):
             rec = cat.get(m.lower())
             mid = first_id + k
-            ids[m] = (mid, rec["name"])
+            ids[m.lower()] = (mid, rec["name"])
             (models / f"{rec['name']}.dff").write_bytes(
                 img.read(img.by_name[rec["dff"]["entry"].lower()])
             )
@@ -988,9 +1091,10 @@ def write_spray_models(stock, cat, install, placed, models, col, first_id, datum
                 f"{max(float(rec['draw_distance']), 299.0):g}, {int(rec.get('flags') or 0)}"
             )
     for n, g in enumerate(placed):
+        st, rl = g.stock or stock, g.rule or rule
         floor = g.floor_z - datum
-        for sm in stock.models:
-            mid, name = ids[sm.name]
+        for sm in st.models:
+            mid, name = ids[sm.name.lower()]
             x, y = g.to_world(sm.x, sm.y)
             insts.append(
                 IplInst(
@@ -1003,17 +1107,27 @@ def write_spray_models(stock, cat, install, placed, models, col, first_id, datum
                     *quaternion_from_heading(g.model_heading(sm.heading_deg)),
                 )
             )
-        (p1, pf, p2) = (g.to_world(*pt) for pt in stock.box)
+        (p1, pf, p2) = (g.to_world(*pt) for pt in st.box)
+        trigger = None
+        if st.stop is not None:
+            tx, ty = g.to_world(st.stop[0], st.stop[1])
+            trigger = (round(tx, 3), round(ty, 3), round(floor + st.stop[2], 3))
         boxes.append(
             GaragePlan(
                 g.pick_id,
                 g.service,
-                rule.garage_type,
+                rl.garage_type,
                 (round(p1[0], 3), round(p1[1], 3), round(floor, 3)),
                 (round(pf[0], 3), round(pf[1], 3)),
-                (round(p2[0], 3), round(p2[1], 3), round(floor + stock.box_height, 3)),
+                (round(p2[0], 3), round(p2[1], 3), round(floor + st.box_height, 3)),
                 f"saes{n:03d}",
-                rule.sprite,
+                rl.sprite,
+                rl.ipl_type,
+                g.building,
+                trigger,
+                # A car leaves facing into the garage, away from its door, as at every
+                # stock mod garage (docs/research/mod-shop-script.md).
+                round((g.heading_deg + 180.0) % 360.0, 3),
             )
         )
     return ide_lines, insts, boxes

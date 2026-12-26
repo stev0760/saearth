@@ -27,6 +27,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from saearth import GENERATOR_VERSION
 from saearth.build import cached, mapstyle, rebuildplan
 from saearth.build import stages as gstages
 from saearth.build.log import LOG_FILE, BuildLog, logging_to, read_log
@@ -383,6 +384,9 @@ def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, 
                 else {"function": function, "label": "Scan now", "map_id": entry.map_id},
             )
         )
+    progress = _progress_item(entry)
+    if progress is not None:
+        items.append(progress)
     # Space for the built folder.
     free = free_bytes(entry.build_dir)
     need = BUILD_BYTES + SPARE_BYTES
@@ -404,6 +408,60 @@ def check(library: Library, entry: MapEntry, install: Path | None) -> dict[str, 
         "space_needed_bytes": BUILD_BYTES,
         "switches": switches(entry),
     }
+
+
+def _progress_item(entry: MapEntry) -> dict[str, Any] | None:
+    """Starting progress (a transfer snapshot) is matched against one build's missions,
+    houses and territory; a build with another layout stops at its script step. Said
+    here first: a problem when the last build is not the one it was matched against, a
+    warning when something changed since that build."""
+    from saearth.build import continuity
+
+    path = entry.model_dir / continuity.SEED
+    if not path.is_file():
+        return None
+    clear = (
+        'Clear the starting progress under "Transfer progress from another build", '
+        "build the map, then preview the transfer again and use it."
+    )
+    try:
+        target = str(json.loads(path.read_text(encoding="utf-8")).get("target", ""))
+    except (OSError, ValueError, AttributeError):
+        target = ""
+    build = rebuildplan.save_id(out_dir(entry))
+    index = entry.path / "save-index" / f"{build}.json" if build else None
+    try:
+        last = json.loads(index.read_text(encoding="utf-8")) if index else None
+        matched = isinstance(last, dict) and continuity.layout_signature(last) == target
+    except (OSError, ValueError, TypeError):
+        matched = False
+    if not matched:
+        return _item(
+            "starting_progress",
+            "Starting progress",
+            "problem",
+            "The starting progress was matched against another build of this map than the "
+            "last one, so this build would stop at the game script step.",
+            clear,
+        )
+    changed = [k for k in rebuildplan.changed_inputs(entry) or [] if k != "scan:" + continuity.SEED]
+    builder = (status(entry).get("generator_version") or GENERATOR_VERSION) != GENERATOR_VERSION
+    if not changed and not builder:
+        return _item("starting_progress", "Starting progress", "ok", "Set for the next build.")
+    what = rebuildplan.changed_words(changed) or []
+    if builder:
+        what.insert(0, "the map builder")
+    return _item(
+        "starting_progress",
+        "Starting progress",
+        "warning",
+        "Set for the last build's missions, houses and territory, and since that build "
+        + ", ".join(what)
+        + " changed. If that changes the missions, houses or territory, the build stops "
+        "at the game script step.",
+        clear,
+        required=False,
+    )
 
 
 def switches(entry: MapEntry) -> dict[str, Any]:

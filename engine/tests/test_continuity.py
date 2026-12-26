@@ -616,3 +616,37 @@ def test_territory_counts_leave_out_empty_boxes() -> None:
     saved["zones"].update({k: [0, 0, 0] for k in empty})
     preview = c.match(saved, source, target)
     assert preview["zones_carried"] == 1 and preview["unmatched_zones"] == 2
+
+
+def test_preflight_says_when_the_snapshot_no_longer_fits(
+    ctx: EngineContext, library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A snapshot matched against another layout fails the build at its script step;
+    check_build says so first, in plain words, before anything is built."""
+    from saearth.api import build as api_build
+
+    _, target, _ = _two_layouts()
+    entry = library.create_map(Recipe.from_dict({"name": "Test", "center": [41, -77]}))
+    build = "00000000000000bb"
+    monkeypatch.setattr(rebuildplan, "save_id", lambda folder: build)
+    (entry.path / "save-index").mkdir()
+    (entry.path / "save-index" / f"{build}.json").write_text(
+        json.dumps(c.with_reading(target, DEFAULT_GANGS))
+    )
+
+    def item() -> Any:
+        items = api_build.check_build(ctx, entry.map_id)["items"]
+        return next((i for i in items if i["id"] == "starting_progress"), None)
+
+    assert item() is None
+    seed = entry.model_dir / c.SEED
+    seed.parent.mkdir(parents=True, exist_ok=True)
+    seed.write_text(json.dumps({"format": c.FORMAT, "target": c.layout_signature(target)}))
+    assert item()["state"] == "ok"
+    monkeypatch.setattr(rebuildplan, "changed_inputs", lambda e: ["edits:story_missions"])
+    found = item()
+    assert found["state"] == "warning" and "script step" in found["summary"]
+    seed.write_text(json.dumps({"format": c.FORMAT, "target": "another layout"}))
+    found = item()
+    assert found["state"] == "problem" and "Clear the starting progress" in found["explanation"]
+    assert found["required"]  # the build waits for it

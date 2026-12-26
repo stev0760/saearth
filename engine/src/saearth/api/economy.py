@@ -54,6 +54,29 @@ def _switches(entry: MapEntry) -> set[str]:
     return {v for v in str(entry.recipe.settings.get("side_jobs", "")).split(",") if v}
 
 
+def _compiled_missions(entry: MapEntry) -> tuple[set[str] | None, str]:
+    """The story missions the build compiles, by id, and where that comes from in
+    words: the up-to-date last build's index (``save-index``), else None (every
+    mission document is counted, an estimate)."""
+    from saearth.build import rebuildplan, runner
+
+    estimate = (
+        "An estimate from the mission documents: a build can leave a mission out (for "
+        "example a shop errand whose shop has no usable door), and then the story pays less."
+    )
+    build = rebuildplan.save_id(runner.out_dir(entry))
+    if not build or not runner.status(entry).get("current"):
+        return None, estimate
+    try:
+        index = json.loads(
+            (entry.path / "save-index" / f"{build}.json").read_text(encoding="utf-8")
+        )
+        missions = set(index["missions"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, estimate
+    return missions, "Counted from the last build, which is up to date: only the missions it made."
+
+
 def _job_pay(job: dict[str, Any]) -> int:
     """What one finished run of a job pays: the reward plus its objectives' pay."""
     from saearth.scm.storymissions import objective_pay
@@ -81,9 +104,12 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     gen = story.generated_story(entry) or {}
     order = [c["id"] for c in gen.get("chain", ()) if c["id"] in docs]
     order += sorted(k for k in docs if k not in order)
+    compiled, counted_from = _compiled_missions(entry)
+    left_out = [k for k in order if compiled is not None and k not in compiled]
+    order = [k for k in order if k not in left_out]
     pays = [int((docs[k].get("reward") or {}).get("money", 0)) for k in order]
     # Paid with each mission's reward when it is passed, so once per mission.
-    extras = sum(objective_pay(d) for d in docs.values())
+    extras = sum(objective_pay(docs[k]) for k in order)
     cash = [p + objective_pay(docs[k]) for p, k in zip(pays, order, strict=True)]
     third = cash[: -(-len(cash) // 3)] if cash else []
     houses = [{"price": p, **economy.house_income(p).__dict__} for p in prices]
@@ -103,6 +129,9 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
             "objective_pay": extras,
             "first_third_pays": sum(third),
             "cheapest_house": min(prices) if prices else 0,
+            "estimate": compiled is None,
+            "left_out": [str(docs[k].get("title") or k) for k in left_out],
+            "counted_from": counted_from,
         },
         "house_income": houses,
         "district_income": economy.district_income(prices).__dict__,

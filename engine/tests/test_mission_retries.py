@@ -170,3 +170,34 @@ def test_money_view_counts_what_the_script_pays(ctx: EngineContext, library: Lib
     # The first third's cash includes the objectives, paid at the same passes.
     assert info["story"]["pays"] == 500 and info["story"]["objective_pay"] == 450
     assert info["story"]["first_third_pays"] == 950
+
+
+def test_money_view_counts_what_the_build_compiled(
+    ctx: EngineContext, library: Library, monkeypatch: Any
+) -> None:
+    """A mission the build left out (a shop errand with no usable door) pays nothing;
+    the money view counts what the up-to-date last build made, else says it estimates."""
+    from saearth.build import rebuildplan, runner
+
+    entry = library.create_map(Recipe.from_dict({"name": "Paid town", "center": [41, -77]}))
+    story = {k: v for k, v in copy.deepcopy(PAYING).items() if k not in ("id", "number")}
+    kept = call(ctx, "add_mission", map_id=entry.map_id, document=story)["mission"]["id"]
+    call(ctx, "add_mission", map_id=entry.map_id, document={**story, "title": "Left Out"})
+    info = call(ctx, "get_economy", map_id=entry.map_id)["story"]
+    assert info["missions"] == 2 and info["pays"] == 1000 and info["estimate"]
+    assert "estimate" in info["counted_from"]
+    build = "00000000000000aa"
+    folder = entry.path / "save-index"
+    folder.mkdir()
+    (folder / f"{build}.json").write_text(
+        json.dumps({"format": 1, "missions": {kept: {}}, "houses": [], "zones": {}})
+    )
+    monkeypatch.setattr(rebuildplan, "save_id", lambda out: build)
+    monkeypatch.setattr(runner, "status", lambda e: {"built": True, "current": True})
+    info = call(ctx, "get_economy", map_id=entry.map_id)["story"]
+    assert info["missions"] == 1 and info["pays"] == 500 and info["objective_pay"] == 450
+    assert info["left_out"] == ["Left Out"] and not info["estimate"]
+    # Out of date: back to every document, as an estimate.
+    monkeypatch.setattr(runner, "status", lambda e: {"built": True, "current": False})
+    info = call(ctx, "get_economy", map_id=entry.map_id)["story"]
+    assert info["missions"] == 2 and info["estimate"]

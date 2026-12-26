@@ -59,9 +59,8 @@
   let draftSeconds = $state(0);
   let confirmRemove = $state<string | null>(null);
   let done = $state("");
-  // What the next build carries: the four stock side jobs, gang districts and the
-  // map's missions (the build setting side_jobs), or none of them.
-  const EVERYTHING = "firefighter,vigilante,paramedic,taxi,gangs,missions";
+  // Whether the next build carries the map's missions (the build setting side_jobs).
+  // Switching them on brings gang territory; the other side jobs stay as they are.
   let inBuild = $state<boolean | null>(null);
 
   const KINDS: Record<string, string> = {
@@ -144,22 +143,19 @@
     }
   }
 
-  // The money parts (income, work, betting) are switched in the money panel and kept
-  // as they are here (docs/spikes/72).
-  const MONEY = ["income", "work", "betting"];
-  async function withMoney(value: string): Promise<string> {
+  /** The side jobs with the missions (and gang territory) switched on or off; off
+   * takes out only the missions, so gang territory and the other jobs stay. */
+  async function withMissions(on: boolean): Promise<string> {
     const now = await engine.call<{ side_jobs: string }>("set_build_switches", { map_id: mapId });
-    const kept = now.side_jobs.split(",").filter((v) => MONEY.includes(v));
-    return [value, ...kept].filter((v) => v).join(",");
+    const kept = now.side_jobs.split(",").filter((v) => v && v !== "missions");
+    if (on) kept.push("missions", ...(kept.includes("gangs") ? [] : ["gangs"]));
+    return kept.join(",");
   }
 
   async function putInBuild() {
     // A story that was just made is meant to be played: put it in the next build.
     if (!managed && !inBuild) {
-      await engine.call("set_build_switches", {
-        map_id: mapId,
-        side_jobs: await withMoney(EVERYTHING),
-      });
+      await engine.call("set_build_switches", { map_id: mapId, side_jobs: await withMissions(true) });
     }
   }
 
@@ -188,7 +184,7 @@
     try {
       const out = await engine.call<{ side_jobs: string }>("set_build_switches", {
         map_id: mapId,
-        side_jobs: await withMoney(on ? EVERYTHING : ""),
+        side_jobs: await withMissions(on),
       });
       inBuild = out.side_jobs.split(",").includes("missions");
       await onChanged?.();
@@ -336,8 +332,7 @@
           disabled={busy}
           onchange={(e) => setInBuild(e.currentTarget.checked)}
         />
-        Put the missions, gang districts and the four side jobs (taxi, paramedic,
-        firefighter, vigilante) in the next build
+        Put the story missions, with gang territory, in the next build
       </label>
       {#if inBuild && story.missions.length > 0}
         <p class="sub">

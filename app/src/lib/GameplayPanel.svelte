@@ -37,8 +37,9 @@
   let work = $state<Work["work"] | null>(null);
   let busy = $state(false);
   let error = $state<unknown>(null);
-  // Custom is shown for a map that never had a setup chosen (resumed, made elsewhere).
-  let mode = $derived<Setup>(gameplay?.setup ?? "custom");
+  // Null for a map that never had a setup chosen (resumed, made elsewhere): no setup is
+  // shown as chosen then, unlike a Custom setup with everything off.
+  let mode = $derived<Setup | null>(gameplay?.setup ?? null);
   let selected = $derived(gameplay?.side_jobs ?? []);
 
   /** Read what depends on the map's story and switches again: the paid jobs and the
@@ -117,11 +118,14 @@
     {:else if mode === "story"}
       <p>Take your town back from the Ballas. Earn money from jobs, houses and territory.
         Includes all four vehicle jobs, and horse-race betting where the map has a betting shop.</p>
-    {:else}
+    {:else if mode === "roam"}
       <p>Explore with the four vehicle jobs: taxi, firefighter, paramedic and vigilante. No
         story missions or gang territory.</p>
+    {:else}
+      <p>No gameplay setup has been chosen for this map yet: the next build has no missions
+        or side jobs. Choose one above.</p>
     {/if}
-    {#if mode !== "story" && !selected.includes("missions")}
+    {#if mode !== "story" && mode !== null && !selected.includes("missions")}
       <p class="sub">If you made a story, it is kept and comes back when story missions are switched on again.</p>
     {/if}
     <p class="sub">

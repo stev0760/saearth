@@ -27,6 +27,17 @@ covers the unreleased changes. Next up is a review and a later Lock Haven playth
 before expanding scripted events or revisiting procedural scenery. The gap counts
 below describe the December 15 baseline.
 
+Done on 2026-12-26, offline only (branch `story-review`, not pushed, nothing run in
+game): the review (`spikes/113`), then, on the owner's word "just build ... things ...
+that were already planned and documented", steps 2, 6 and the first half of step 3 of
+the order of work below (shop variety, machines, food carts, the economy block moved),
+the open items of 2026-12-12 that needed no decision, and the defects the review left
+(`spikes/114`). Questions 1 and 3 below are still his: a default was taken for 1 (the
+spread is by distance, one word to change) and nothing was built for 3. In work that
+day: gyms (step 5) and the script walker reading every stock script (needed before any
+mod garage). Next is the Lock Haven playthrough, which now has more to look at; the
+lists are at the end of both spike notes.
+
 ### How many gaps are left, and what "complete" could mean (2026-12-15)
 
 On the owner's word ("figure out how many gaps we still have and get that all documented

@@ -6,6 +6,13 @@ progress transfer are ready for offline review. Start with the
 [Claude handoff](story-continuity.md#claude-handoff) for the owner's decisions,
 review priorities and checks that still need a live playthrough.
 
+**Later on 2026-12-26, branch `story-review`, not pushed.** The handoff's four questions
+were reviewed and fixed (`spikes/113`); shop variety, working vending machines, gym
+machines and food carts, the economy block moved off the mod-shop script's globals, and
+the open items of 2026-12-12 were built (`spikes/114`). All of it is unit-tested only:
+no map was built and nothing was run in game or in the app. Several defaults were taken
+while the owner was away and are listed in both notes for him to rule on.
+
 **Start here (2026-12-15).** Released: 0.9.1 (generator 40), tagged the same day as
 0.9.0 to replace it. 0.9.0 was withdrawn on the owner's word: a build started from its
 app never finished on Windows, because the build's worker processes did not start

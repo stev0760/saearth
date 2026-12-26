@@ -10,6 +10,17 @@ built: a map built by an older version shows as out of date and can be built aga
   Already captured territory counts. Repeatable work pays separately from story progress.
 - The build panel explains save compatibility and offers experimental progress transfer
   for the same map. Older saves without a build index can supply cash only.
+- Objective cash in a mission is paid with its reward when the mission is passed; a
+  failed try pays nothing. Editing a mission no longer drops its recruiting respect, and
+  the build keeps recruiting open on the main route after hand edits.
+- The gameplay setup is chosen through the engine (`saearth gameplay show|set`, and the
+  assistant connection) and kept with the map.
+- Barbers, tattoo parlors, Ammu-Nations and gyms on one map lead into different stock
+  rooms. Vending machines, gym machines and food carts work; carts stand in parks and on
+  busy shopping streets.
+- One business named two ways in the map data gets one name board. The service scan
+  finds doors where the last build put them.
+- Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).
 

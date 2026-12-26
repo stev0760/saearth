@@ -48,6 +48,18 @@ that with varying the shared finale sequence across regions. For a later visual
 pass, focus on procedural street detail and lived-in places within the existing
 art style. These are candidates for planning after the playthrough.
 
+### Review of 2026-12-26 (offline)
+
+The four questions above were reviewed and what they found was fixed: `spikes/113`.
+What was built after it: `spikes/114`. Both list the defaults taken while the owner
+was away, which are his to rule on, and what is still to see in game.
+
+A build that uses transferred progress has a script of its own, so the game keeps its
+saves in a separate folder: saves of the same map built without the transfer do not
+show while it is installed. Clearing the starting progress and building again brings
+those saves back (if nothing else changed) and puts the saves made with the transfer
+aside; no save is deleted.
+
 ## Player experience
 
 The chosen place is the story. The Ballas have moved into the player's region. Local

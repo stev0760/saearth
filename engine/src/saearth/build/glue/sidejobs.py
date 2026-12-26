@@ -10,6 +10,7 @@ entry would override it).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -360,6 +361,101 @@ def _intro(contact, place, city=None):
     return gs.fill(text, blanks, gs.MAX_HELP)
 
 
+@dataclass(frozen=True)
+class RecruitingRoute:
+    """Recruiting on the compiled story's main route (``recruiting_route``)."""
+
+    end: str | None
+    """The story's end: its last finale, else its last mission; None without missions."""
+    required: tuple[str, ...]
+    """The missions a player must pass to reach the end, in play order."""
+    respect: int
+    """The respect those missions give in the compiled script."""
+
+    @property
+    def opens(self) -> bool:
+        """Whether a player who plays only the main route can recruit before the end."""
+        from saearth.generate.story import RECRUITING_OPENS_AT
+
+        return self.end is None or self.respect >= RECRUITING_OPENS_AT
+
+
+def recruiting_route(entries, templates, first=()) -> RecruitingRoute:
+    """Recruiting on the main route of compiled story missions (``entries``, as
+    ``story_entries`` returns them; side jobs are ignored): what the end waits for in the
+    compiled script, after missions left out at build time passed their waits on, and the
+    respect those missions really award. ``templates`` gives each mission id its template
+    (for the finale and the errands), ``first`` the generated chain order."""
+    from saearth.generate import story as gs
+    from saearth.scm import storymissions as sm
+
+    own = {e.id: e for e in entries if e.place_trigger is not None}
+    graph = {
+        k: {
+            "template": str(templates.get(k, "custom")),
+            "unlocks_after": list(e.place_trigger.after),
+            "number": e.number,
+        }
+        for k, e in sorted(own.items())
+    }
+    end, required = gs.required_route(graph, sm.story_order(graph, list(first)))
+    return RecruitingRoute(end, tuple(required), sum(int(own[k].respect) for k in required))
+
+
+def _keep_recruiting(docs, chain, base, compiled_by, compile_one) -> list[str]:
+    """Recruiting stays open on the compiled main route (the owner's rule: side missions
+    stay optional, recruiting respect is guaranteed on the way to the finale). Missions
+    left out at build time, removed or moved by hand, or a reward edit that dropped the
+    respect can take it off that route; then the first required generated mission that
+    can carry it (``first_gang_mission``'s rule) gets it again, and ``compiled_by`` is
+    updated. A reward whose respect was set by hand is never changed. Returns build
+    notes in plain words."""
+    from saearth.generate import story as gs
+
+    if not base:
+        return []
+    templates = {k: str(d.get("template", "custom")) for k, d in docs.items()}
+    entries = [compiled_by[k].entry for k in sorted(compiled_by) if compiled_by[k].entry]
+    route = recruiting_route(entries, templates, chain)
+    if route.opens:
+        return []
+    promised = templates.get(str(route.end)) == "finale" or any(
+        isinstance(d.get("reward"), dict) and d["reward"].get("respect") for d in base.values()
+    )
+    if not promised:
+        return []
+    where = "the finale" if templates.get(str(route.end)) == "finale" else "the story's end"
+
+    def free(mid: str) -> bool:
+        reward = docs[mid].get("reward")
+        if mid not in base:
+            return False
+        if isinstance(reward, dict) and "respect" in reward:
+            return reward == base[mid].get("reward")
+        return True
+
+    table = gs.templates()
+    points = int(table["rules"]["respect"]["first_gang_mission"])
+    chosen = gs.recruiting_recipient(docs, [m for m in route.required if free(m)], table)
+    if chosen is not None:
+        reward = dict(docs[chosen].get("reward") or {})
+        reward["respect"] = max(int(reward.get("respect", 0) or 0), points)
+        compiled = compile_one({**docs[chosen], "reward": reward})
+        if compiled.entry is not None:
+            compiled_by[chosen] = compiled
+            title = docs[chosen].get("title") or chosen
+            return [
+                f'missions: "{title}" gives {points} respect, so that recruiting opens on '
+                f"the missions a player must do before {where}."
+            ]
+    return [
+        f"missions: recruiting does not open on the missions a player must do before "
+        f"{where}: none of them can give the respect (they are errands, made by hand or "
+        "have respect set by hand). Players can recruit only after optional missions, "
+        "if at all."
+    ]
+
+
 def story_entries(edits, ground, half: float = 2950.0, story=None):
     """(entries, notes, opening): the map's own mission documents compiled (docs/spikes/56
     D3, 68): the generated story with the override log replayed over it."""
@@ -426,18 +522,7 @@ def story_entries(edits, ground, half: float = 2950.0, story=None):
             raise ValueError("Circular mission prerequisites: " + ", ".join(sorted(waiting)))
         waiting -= available
 
-    # If a required mission could not compile, keep recruiting reachable. Hand
-    # rewards are authoritative and are never rewritten here.
-    from saearth.generate import story as gs
-
-    generated_order = [mid for mid in order if mid in ok_ids and mid in story.base]
-    rewards = [mid for mid in chain if (story.base.get(mid, {}).get("reward") or {}).get("respect")]
-    if rewards and not any(mid in ok_ids for mid in rewards):
-        chosen = gs.first_gang_mission(docs, generated_order, gs.templates())
-        if chosen and docs[chosen].get("reward") == story.base[chosen].get("reward"):
-            reward = dict(docs[chosen].get("reward") or {})
-            reward["respect"] = gs.templates()["rules"]["respect"]["first_gang_mission"]
-            compiled_by[chosen] = compile_one({**docs[chosen], "reward": reward})
+    recruiting = _keep_recruiting(docs, chain, story.base, compiled_by, compile_one)
     entries, notes, ok = [], [], set()
     for mid in sorted(docs):
         compiled = compiled_by[mid]
@@ -455,5 +540,6 @@ def story_entries(edits, ground, half: float = 2950.0, story=None):
         notes.append(
             "missions: no playable finale. Check contacts, open ground and rival districts."
         )
+    notes += recruiting
     opening = _opening(docs, story, ok) if ok else ()
     return entries, notes, opening

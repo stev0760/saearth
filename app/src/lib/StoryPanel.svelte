@@ -16,7 +16,7 @@
     contact_name: string | null;
     place_name: string | null;
     unlocks_after: string[] | string | null;
-    reward: number | { money?: number } | null;
+    reward: number | { money?: number; respect?: number } | null;
     time_limit_s: number | null;
     fail: string[];
     compiles: boolean;
@@ -204,9 +204,11 @@
     // A time limit fails the mission when it runs out; no time limit, no such failure.
     const fail = (m.fail ?? []).filter((f) => f !== "time_out");
     if (seconds > 0) fail.push("time_out");
+    // Keep the reward's other parts (its respect opens recruiting); only the money changes.
+    const kept = typeof m.reward === "object" && m.reward !== null ? m.reward : {};
     const changes = {
       title: draftTitle.trim(),
-      reward: { money: Math.max(0, Math.round(draftMoney)) },
+      reward: { ...kept, money: Math.max(0, Math.round(draftMoney)) },
       time_limit_s: seconds,
       fail,
     };

@@ -1,0 +1,22 @@
+# Stock object brains: the street machines, food carts and gym machines that run the
+# user's own stock streamed scripts by themselves once our script registers them at a
+# new game, as the stock start-up does (saearth.scm.brains). Names only (no game data):
+# the build looks every script up in the streamed script table and every model in the
+# model name table of the user's own main.scm, and checks that the model is defined by
+# a file the map keeps. A name that is not found gives a build note and no brain.
+#
+# brain <SCRIPT> models=<NAME>,... radius=<m> [chance=<n>] [type=<n>]
+#   chance: the share (1..100) of objects that get the script; type: the call's last
+#   argument (-1 for these, as stock). Read from the user's main.scm: the stock values
+#   are chance 100 and type -1 for every line below.
+
+# Drinks and snack machines: a dollar for health (the street Sprunk and candy machines,
+# the shop and bar ones, and the kit's vending machine, vendmach).
+brain VENDING_MACHINE models=VENDMACHFD,VENDMACH,VENDIN3,CJ_SPRUNK1,CJ_CANDYVENDOR,CJ_EXT_CANDY,CJ_EXT_SPRUNK radius=6
+# Ice cream, hot-dog and noodle carts: the script makes its own vendor and sells food.
+brain FOOD_VENDOR models=ICESCART_PROP,CHILLIDOGCART,NOODLECART_PROP radius=70
+# The gym machines inside the stock gym rooms.
+brain GYMBIKE models=GYM_BIKE radius=20
+brain GYMBENCH models=GYM_BENCH1 radius=20
+brain GYMTREAD models=GYM_TREADMILL radius=20
+brain GYMDUMB models=GYM_MAT1 radius=20

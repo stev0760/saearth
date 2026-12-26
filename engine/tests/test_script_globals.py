@@ -21,10 +21,8 @@ START = (0.0, 0.0, 10.0)
 TERMINATE = b"\x4e\x00"
 
 GYM_HANDLES = frozenset({16, 24, 28, 36})
-"""Written by the stock gym brains GYMBIKE (16, 24) and GYMTREAD (28, 36); our player
-group and the blip and pickup handles sit on three of them today. Another change moves
-those handles (gap register TD-5); until it lands the one test below on them is
-expected to fail."""
+"""Written by the stock gym brains GYMBIKE (16, 24) and GYMTREAD (28, 36); held for them
+in the base reservations (our handles moved off them, gap register TD-5)."""
 
 CARMOD_STATE = range(*layout.MOD_SHOP_STATE)
 
@@ -116,26 +114,25 @@ def test_our_blocks_are_clear_of_the_stock_script(script: layout.StockScript) ->
         for r in _ours()
         if not r.shared and r not in layout.HELD_BACK
         for a, b in script.ranges
-        if _words(r, a, b) - GYM_HANDLES
+        if _words(r, a, b)
     ]
     assert not hits
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="our player group (16) and blip and pickup handles (24, 28) sit on globals the "
-    "gym brains write; the gym-brain change moves them (gap register TD-5)",
-)
 def test_the_gym_brains_globals_are_free() -> None:
+    """Nothing of ours, shared or not, sits on 16, 24, 28 or 36: only the reservations
+    that hold them for the gym brains."""
     hits = [
         f"{r.owner} {r.start}..{r.end}: {sorted(_words(r, a, b) & GYM_HANDLES)}"
         for r in _ours()
-        if not r.shared
+        if r.owner != layout.GYM_BRAINS
         for s in layout.STOCK_SCRIPTS
         for a, b in s.ranges
         if _words(r, a, b) & GYM_HANDLES
     ]
     assert not hits
+    held = {o for o in GYM_HANDLES if layout.owner_of(o, _ours()) == layout.GYM_BRAINS}
+    assert held == GYM_HANDLES
 
 
 def test_stock_conflicts_reports_what_the_test_checks() -> None:

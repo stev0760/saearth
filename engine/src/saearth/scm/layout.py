@@ -13,8 +13,12 @@ Our blocks (byte offsets, end exclusive; each module defines its own block from 
 base number):
 
     8..16          player, player's ped (stock offsets, shared on purpose)
-    16..20         our player group (``minimal.PLAYER_GROUP``; stock keeps its own at 44)
-    20..32         handles: car generator, blip, pickup (``minimal``, ``pickups``)
+    16..20, 24..32, 36..40
+                   held for the stock gym brains (GYMBIKE, GYMTREAD write them), shared
+    20..24         handle: car generator (``minimal``)
+    32..36         handle: blip (``minimal``)
+    40..44         handle: pickup (``pickups``)
+    44..48         the player group (``minimal.PLAYER_GROUP``; the stock offset, shared)
     1636..1640     the mission flag (stock offset, declared by our script)
     2824..2832     shops: loaded shop text (stock offset)
     4996..5048     shops: the watcher's state, mostly at stock offsets (``shops``)
@@ -51,17 +55,23 @@ no script bytes are kept. ``docs/research/script-globals.md`` has the whole map.
   map's save by it).
 - ``MOD_SHOP_GATE`` (9328): CARMOD1 waits while it is not 0. Stock main never writes
   it, only stock missions do; nothing of ours may.
-- The gym brains GYMBIKE and GYMTREAD write 16 and 24, and 28 and 36: our player
-  group, blip handle and pickup handle. Nothing of ours reads those back today, but
-  the handles must move before the brains are registered (gap register TD-5).
+- The gym brains GYMBIKE and GYMTREAD write 16 and 24, and 28 and 36. Our handles
+  moved off them when the brains were registered (gap register TD-5,
+  ``saearth.scm.brains``): the player group 16 -> 44, the blip handle 24 -> 32, the
+  pickup handle 28 -> 40.
 
 Stock offsets kept on purpose (interop facts, read from the user's own files):
 
-- 8, 12: the player and the player's ped, as every stock script expects them. 16 is
-  kept for the player's group, but stock keeps its player group at 44 (read from the
-  game's scripts, ``main@56333``, in
-  ``docs/research/gap-audits-2026-12-15/stock-features-verification.md`` section 2; not
-  tested in game), so 16 is our own choice and not a stock offset;
+- 8, 12: the player and the player's ped, as every stock script expects them;
+- 44: the player's group, where stock keeps it (``main@56333``) and where the stock
+  streamed scripts that add peds to it read it (GF_DATE, DANCE, CAMERA; read from the
+  user's script.img, not tested in game);
+- 16, 24, 28, 36: never ours. The stock gym machine scripts write running floats there
+  (GYMBIKE 16 and 24, GYMTREAD 28 and 36; ``saearth.scm.brains``,
+  ``docs/research/gap-audits-2026-12-15/stock-features-verification.md`` section 2).
+  Our scratch handles moved off them: the player group 16 -> 44, the blip handle
+  24 -> 32, the pickup handle 28 -> 40 (the car generator handle stays at 20). No
+  stock streamed script uses 20, 32 or 40 (every script of the user's script.img read);
 - 1636: the mission flag. The user's stock streamed scripts (gyms, barber, shops and
   others) read it at that offset to stay out of the way during a mission, and our
   script declares it there (``DECLARE_MISSION_FLAG``) so the game's own "on a mission"
@@ -275,10 +285,17 @@ HELD_BACK: tuple[Reservation, ...] = (
 """Stock ranges entered in the build-time table, so ``check`` refuses any block of ours
 placed on them; they are not ours, so ``stock_conflicts`` skips them."""
 
+GYM_BRAINS = "stock gym brains write these (GYMBIKE, GYMTREAD)"
+
 BASE_RESERVATIONS: tuple[Reservation, ...] = (
     Reservation(8, 16, "player, player ped (stock offsets)", shared=True),
-    Reservation(16, 20, "player group (minimal)"),
-    Reservation(20, 32, "handles: car generator, blip, pickup (minimal, pickups)"),
+    Reservation(16, 20, GYM_BRAINS, shared=True),
+    Reservation(20, 24, "handle: car generator (minimal)"),
+    Reservation(24, 32, GYM_BRAINS, shared=True),
+    Reservation(32, 36, "handle: blip (minimal)"),
+    Reservation(36, 40, GYM_BRAINS, shared=True),
+    Reservation(40, 44, "handle: pickup (pickups)"),
+    Reservation(44, 48, "player group (stock offset)", shared=True),
     Reservation(1636, 1640, "mission flag (stock offset, declared by our script)", shared=True),
     Reservation(2824, 2832, "shops: loaded shop text (stock offset)", shared=True),
     Reservation(

@@ -1,0 +1,34 @@
+# Street food: the stock ice cream, hot-dog and noodle carts, placed where the stock game
+# puts its own (park paths, squares in front of civic and shop buildings downtown).
+# Read after stock-kit.txt, in the same form (saearth.generate.kit, rule carts); a region
+# changes the rule with "kit carts" lines in its preset.
+#
+# Names and ids only (rule 1): every model is checked against the user's own install at
+# build time (the id given here, a kept IDE file, a collision entry, bounds). A cart
+# works by itself once our script registers the stock food vendor script for the three
+# models (data/services/stock-brains.txt): the script makes the vendor and sells food.
+#
+# kit model foodcart <name> id=<id> weight=<n>
+#   weight: the model's share of the carts (here the stock world's own mix: 14 hot-dog,
+#   8 noodle and 7 ice cream carts).
+
+# --- models ----------------------------------------------------------------------------
+# The vendor stands 1 m behind the cart (model -x) and the buyer 1 m in front (+x); the
+# cart's long side runs along the model's y. The rule turns the front to the walk or the
+# street, keeps the vendor's spot clear too, and never stands a cart on a walk.
+kit model foodcart chillidogcart   id=1340 weight=14
+kit model foodcart noodlecart_prop id=1342 weight=8
+kit model foodcart icescart_prop   id=1341 weight=7
+
+# --- rule ------------------------------------------------------------------------------
+# Parks (leisure=park, garden, village green, recreation ground) of at least park_m2
+# square metres: one cart per park_per_m2 (at least one, at most park_max), beside a
+# path inside the park (set back from the path's edge by "back" metres, its front to the
+# path), else just inside the park's edge (inset metres) with its front to the street.
+# Downtown: a street with at least min_fronts fronting buildings of the listed classes
+# gets a cart in front of one of them, where the ground between the wall and the
+# sidewalk leaves room (a square or a setback; wall_gap metres off the wall for the
+# vendor). Carts keep "spacing" metres apart (the stock script runs within 70 m of a
+# cart, so two never run at once) and at most "max" stand in a map. Seeded by feature id:
+# a rebuild puts every cart in the same place.
+kit carts park_m2=4000 park_per_m2=60000 park_max=2 inset=3 back=1.0 classes=commercial,retail,civic min_fronts=6 wall_gap=1.6 spacing=140 max=20

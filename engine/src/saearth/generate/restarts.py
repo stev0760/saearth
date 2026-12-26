@@ -187,6 +187,12 @@ class RestartPlan:
         return [s.point for s in sites]
 
 
+def _wanted(pick: Pick) -> str | None:
+    """The building a pick names (none for a pick moved by hand)."""
+    cand = pick.candidate
+    return cand.building if cand is not None and pick.origin != "moved" else None
+
+
 def _unit(heading_deg: float) -> tuple[float, float]:
     h = math.radians(heading_deg)
     return -math.sin(h), math.cos(h)
@@ -261,6 +267,8 @@ class DoorFinder:
         self.by_id = {b.id: i for i, b in enumerate(buildings)}
         self.grid = buildings_index(buildings)
         own = road_fronts(buildings, roads) if roads is not None else {}
+        self.street_fronts: Mapping[str, Front] = own
+        """The buildings' own street fronts (``road_fronts``), before the decided ones."""
         self.fronts = dict(own)
         self.given: set[str] = set()
         """Buildings whose front the build decided."""
@@ -291,13 +299,17 @@ class DoorFinder:
         """(building, roof note, why not): the built footprint a pick's door goes on
         (None: a free-standing place); ``why not`` is set when the pick stands under a
         roof on posts with no walled building beside it."""
-        cand = pick.candidate
+        return self._site_at(pick.id, _wanted(pick), pick.x, pick.y)
+
+    def _site_at(
+        self, pid: str, wanted: str | None, x: float, y: float
+    ) -> tuple[Building | None, str | None, str | None]:
+        """``_site`` for the place ``pid`` at (x, y) whose building is ``wanted``."""
         b: Building | None = None
-        wanted = cand.building if cand is not None and pick.origin != "moved" else None
         if wanted is not None and wanted in self.by_id:
             b = self.buildings[self.by_id[wanted]]
         else:
-            hit = building_at(pick.x, pick.y, self.buildings, self.grid, _ATTACH_M)
+            hit = building_at(x, y, self.buildings, self.grid, _ATTACH_M)
             if hit is not None:
                 b = self.buildings[hit[0]]
         if b is not None and _roof_only(b):
@@ -308,12 +320,12 @@ class DoorFinder:
                 return (
                     None,
                     None,
-                    f"{pick.id}: its building {b.id} is a roof on posts and no walled "
+                    f"{pid}: its building {b.id} is a roof on posts and no walled "
                     f"building stands within {ROOF_SITE_M:.0f} m, left out",
                 )
             return (
                 walled,
-                f"{pick.id}: its building {b.id} is a roof on posts, door on {walled.id}",
+                f"{pid}: its building {b.id} is a roof on posts, door on {walled.id}",
                 None,
             )
         return b, None, None
@@ -323,21 +335,21 @@ class DoorFinder:
         own: each pick in it takes its own unit's door."""
         return b.entrance is None and b.id in self.given and rule_class(b) in RETAIL_PARK_CLASSES
 
-    def _bay(self, pick: Pick, bid: str, bays: Sequence[UnitDoor]) -> int:
-        """The drawn door bay of a pick: the nearest to its own point that no other
-        pick has taken; the nearest of all when every bay is taken. A pick keeps its
-        bay for the finder's life. Ties by bay order."""
-        have = self._bay_of.get(pick.id)
+    def _bay(self, pid: str, x: float, y: float, bid: str, bays: Sequence[UnitDoor]) -> int:
+        """The drawn door bay of the pick ``pid`` at (x, y): the nearest to its own
+        point that no other pick has taken; the nearest of all when every bay is taken.
+        A pick keeps its bay for the finder's life. Ties by bay order."""
+        have = self._bay_of.get(pid)
         if have is not None and have[0] == bid:
             return have[1]
         order = sorted(
             range(len(bays)),
-            key=lambda i: (math.hypot(bays[i].x - pick.x, bays[i].y - pick.y), i),
+            key=lambda i: (math.hypot(bays[i].x - x, bays[i].y - y), i),
         )
         claims = self._claims.setdefault(bid, {})
         i = next((j for j in order if j not in claims), order[0])
-        claims.setdefault(i, pick.id)
-        self._bay_of[pick.id] = (bid, i)
+        claims.setdefault(i, pid)
+        self._bay_of[pid] = (bid, i)
         return i
 
     def claim(self, picks: Sequence[Pick]) -> None:
@@ -347,7 +359,7 @@ class DoorFinder:
         for p in picks:
             b, _, _ = self._site(p)
             if b is not None and self._multi_unit(b) and self.unit_doors.get(b.id):
-                self._bay(p, b.id, self.unit_doors[b.id])
+                self._bay(p.id, p.x, p.y, b.id, self.unit_doors[b.id])
 
     def unit_door(self, pick: Pick) -> UnitDoor | None:
         """The drawn door bay a pick's door stands at, or None (not in a row of shop
@@ -356,17 +368,17 @@ class DoorFinder:
         if b is None or not self._multi_unit(b) or not self.unit_doors.get(b.id):
             return None
         bays = self.unit_doors[b.id]
-        return bays[self._bay(pick, b.id, bays)]
+        return bays[self._bay(pick.id, pick.x, pick.y, b.id, bays)]
 
-    def _unit_door(self, pick: Pick, b: Building, front: Front) -> Door | None:
-        """A pick's door in a row of shop units (module docstring), or None when the
-        building has no wall facing its front."""
+    def _unit_door(self, pid: str, x: float, y: float, b: Building, front: Front) -> Door | None:
+        """The door of the pick ``pid`` at (x, y) in a row of shop units (module
+        docstring), or None when the building has no wall facing its front."""
         bays = self.unit_doors.get(b.id)
         if bays:
-            u = bays[self._bay(pick, b.id, bays)]
+            u = bays[self._bay(pid, x, y, b.id, bays)]
             px, py, nx, ny = u.x, u.y, u.nx, u.ny
         else:
-            hit = front_wall_point(b, front.direction, pick.x, pick.y)
+            hit = front_wall_point(b, front.direction, x, y)
             if hit is None:
                 return None
             px, py, nx, ny = hit
@@ -384,9 +396,15 @@ class DoorFinder:
 
     def find(self, pick: Pick) -> tuple[FoundDoor | None, str | None]:
         """(door, note); the door is None when no street is near enough."""
-        cand = pick.candidate
-        wanted = cand.building if cand is not None and pick.origin != "moved" else None
-        b, roof_note, why_not = self._site(pick)
+        return self.find_at(pick.id, _wanted(pick), pick.x, pick.y)
+
+    def find_at(
+        self, pid: str, wanted: str | None, x: float, y: float
+    ) -> tuple[FoundDoor | None, str | None]:
+        """``find`` for a place that is not a pick (the service scan's candidates):
+        ``pid`` names it in the notes, ``wanted`` is its building (None: the building
+        at (x, y), if any) and (x, y) its own point."""
+        b, roof_note, why_not = self._site_at(pid, wanted, x, y)
         if why_not is not None:
             return None, why_not
         door: Door | None = None
@@ -398,27 +416,25 @@ class DoorFinder:
                 front = _wide_front(b, self.streets)
                 how = "wide"
             if front is not None:
-                unit = self._unit_door(pick, b, front) if self._multi_unit(b) else None
+                unit = self._unit_door(pid, x, y, b, front) if self._multi_unit(b) else None
                 door = unit if unit is not None else door_for_building(b, front, self.streets)
                 if b.entrance is not None or unit is not None or b.id in self.off_street:
                     door = self._straight_out(door, b.id in self.off_street)
             else:
                 b = None
         if door is None:
-            door = door_for_point(pick.x, pick.y, self.streets)
+            door = door_for_point(x, y, self.streets)
             how = "place"
         if door is None:
-            near = self.streets.nearest(pick.x, pick.y, WIDE_REACH_M)
+            near = self.streets.nearest(x, y, WIDE_REACH_M)
             if near is None:
-                return None, f"{pick.id}: no street within {WIDE_REACH_M:.0f} m, left out"
+                return None, f"{pid}: no street within {WIDE_REACH_M:.0f} m, left out"
             edge, px, py, dist = near
-            heading = 0.0 if dist < 1e-6 else math.degrees(math.atan2(-(px - pick.x), py - pick.y))
-            door = Door(
-                pick.x, pick.y, round(heading % 360.0, 1), edge.id, edge.name, edge.highway, dist
-            )
+            heading = 0.0 if dist < 1e-6 else math.degrees(math.atan2(-(px - x), py - y))
+            door = Door(x, y, round(heading % 360.0, 1), edge.id, edge.name, edge.highway, dist)
         note = roof_note
         if wanted is not None and wanted not in self.by_id:
-            note = f"{pick.id}: building {wanted} is not in the build, used {how}"
+            note = f"{pid}: building {wanted} is not in the build, used {how}"
         return FoundDoor(door, b.id if b is not None else None, how, note), note
 
     def _walled_near(self, roof: Building) -> Building | None:

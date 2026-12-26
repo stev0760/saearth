@@ -386,3 +386,52 @@ def test_garage_bonus_puts_houses_with_their_own_garage_first() -> None:
     assert plain.service("home").garage_bonus == 0.0
     flat_scores = find_candidates([], blds, street(), plain, EXTENT).candidates["home"]
     assert flat_scores[0].score == flat_scores[1].score
+
+
+def test_the_scan_finds_doors_on_the_last_builds_fronts(tmp_path: Any) -> None:
+    """With the fronts and entrances a build stored, a candidate's door is the one the
+    build's door finder gives its pick (a building whose drawn front faces its car
+    park, away from the street, has its door there) and says so; without them the door
+    is the street-front estimate, and says that (docs/spikes/102)."""
+    from saearth.build.glue.services import read_door_fronts, write_door_fronts
+    from saearth.generate.building_class import Front
+    from saearth.generate.poi_candidates import DOOR_FROM_BUILD, DOOR_FROM_STREET
+    from saearth.generate.poi_selection import Pick
+    from saearth.generate.restarts import DoorFinder
+
+    plaza = make("b:plaza", -20.0, 10.0, 20.0, 15.0, "commercial")
+    lot = Front((0.0, 1.0), 0.5, "parking", "parking", 0)
+    places = [place("osm:node/5", -10.0, 18.0, {"shop": "weapons"})]
+    before = find_candidates(places, [plaza], street(), RULES, EXTENT)
+    (old,) = before.candidates["guns"]
+    assert old.door is not None and old.door.heading_deg == 180.0
+    assert old.door_from == DOOR_FROM_STREET
+
+    # The build's file: written and read back the same.
+    path = tmp_path / "doorfronts.json"
+    write_door_fronts(path, {"b:plaza": lot, "b:gone": lot}, [plaza])
+    stored = read_door_fronts(path)
+    assert stored is not None
+    fronts, entrances, _ = stored
+    assert fronts == {"b:plaza": lot, "b:gone": lot} and entrances == {}
+    after = find_candidates(
+        places, [plaza], street(), RULES, EXTENT, fronts=fronts, entrances=entrances
+    )
+    (new,) = after.candidates["guns"]
+    assert new.door is not None and new.door.heading_deg == 0.0 and new.door.y > 25.0
+    assert new.door_from == DOOR_FROM_BUILD
+    assert candidate_from_json(json.loads(json.dumps(new.to_json()))) == new
+    # The build's finder puts the pick made from it at the same door.
+    pick = Pick(
+        new.id, "guns", "default", new.door.x, new.door.y, None, "real", None, 1.0, new, None
+    )
+    found, _ = DoorFinder([plaza], street(), fronts).find(pick)
+    assert found is not None and found.door == new.door
+
+    # A building's entrance from the build wins, as in the build.
+    at_side = find_candidates(
+        places, [plaza], street(), RULES, EXTENT, fronts=fronts, entrances={"b:plaza": (0.0, 17.0)}
+    )
+    door = at_side.candidates["guns"][0].door
+    assert door is not None and door.heading_deg == 270.0
+    assert read_door_fronts(tmp_path / "missing.json") is None

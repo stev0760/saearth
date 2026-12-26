@@ -25,14 +25,21 @@ Steps, each deterministic (places and buildings visited in ID order):
    Overture is merged into an OpenStreetMap one of the same service within the merge
    radius (``MERGE_M``; ``MERGE_AREA_M`` for sites such as airfields) when their names
    share a word or one has no name.
-4. Score: the rule's score plus or minus the adjustments in ``_score``, every one
+4. Door: where the build would put the candidate's door. With the fronts and entrances
+   a build stored (``fronts=``, ``entrances=``: the facades' fronts with the sign
+   fronts), the build's own door finder (``restarts.DoorFinder``) gives it, so the door
+   and the score agree with the build (``DOOR_FROM_BUILD``). Without them it is an
+   estimate from the street fronts alone (``poi_doors``, ``DOOR_FROM_STREET``), which
+   the build may move to another wall (a shopping centre's car park side).
+   ``Candidate.door_from`` says which.
+5. Score: the rule's score plus or minus the adjustments in ``_score``, every one
    recorded as a reason (fixed text; names stay in their own fields). An airfield
    site (``entry=area``, a place tagged as an aerodrome or airstrip, or an Overture
    airport) is put on its paving when the map data has it (``airfield_spot``): the
    largest paved apron of the site, else the longest runway (paved first), instead
    of the site's single point. The site is the aerodrome's outline when it is mapped
    as an area, else everything within ``AIRFIELD_REACH_M`` of the point.
-5. Each service's list is ordered real first, then by score, then by a hash of the seed
+6. Each service's list is ordered real first, then by score, then by a hash of the seed
    and the candidate ID (so ties, for example among houses, spread differently per
    seed but never by chance), and cut at ``CANDIDATE_CAP``; candidates with a hand
    choice are kept past the cut.
@@ -119,6 +126,12 @@ _WORD = re.compile(r"[a-z0-9]+")
 
 MatchKind = Literal["real", "substitute"]
 
+DOOR_FROM_BUILD = "the last build's fronts"
+"""``Candidate.door_from``: the door is where the last build found it (its fronts)."""
+DOOR_FROM_STREET = "street fronts, an estimate"
+"""``Candidate.door_from``: the door is on the street side; no build's fronts were at
+hand, and the build may put it on another wall."""
+
 
 @dataclass(frozen=True)
 class LocalPlace:
@@ -174,6 +187,8 @@ class Candidate:
     datasets: tuple[str, ...]
     rule: str
     """The conditions of the winning rule, as written in the mapping file."""
+    door_from: str = DOOR_FROM_STREET
+    """How the door was found: ``DOOR_FROM_BUILD`` or ``DOOR_FROM_STREET``."""
 
     @property
     def anchor(self) -> str:
@@ -205,6 +220,7 @@ class Candidate:
             "sources": list(self.sources),
             "datasets": list(self.datasets),
             "rule": self.rule,
+            "door_from": self.door_from,
         }
 
 
@@ -237,6 +253,7 @@ def candidate_from_json(doc: Mapping[str, Any]) -> Candidate:
         sources=tuple(str(s) for s in doc.get("sources", ())),
         datasets=tuple(str(s) for s in doc.get("datasets", ())),
         rule=str(doc.get("rule", "")),
+        door_from=str(doc.get("door_from", DOOR_FROM_STREET)),
     )
 
 
@@ -435,18 +452,46 @@ def find_candidates(
     cap: int = CANDIDATE_CAP,
     keep: frozenset[str] = frozenset(),
     airfields: AirfieldSurface | None = None,
+    fronts: Mapping[str, Front] | None = None,
+    entrances: Mapping[str, tuple[float, float]] | None = None,
 ) -> CandidateScan:
     """Ranked candidates per service (see the module docstring). Candidates whose ID
     is in ``keep`` (those the user chose, moved or rejected) stay past the cap, after the
     others, so a hand choice is never lost to the cut. ``airfields`` (the map's runways,
-    taxiways and aprons) puts airfield sites on their paving."""
+    taxiways and aprons) puts airfield sites on their paving. ``fronts`` and
+    ``entrances``: the fronts a build found its doors on and its buildings' entrance
+    points, by building ID (IDs of buildings the scan does not have are ignored); with
+    them the doors are found as that build found them (module docstring, step 4)."""
     lo, hi = extent
     blds = sorted(buildings, key=lambda b: b.id)
     by_osm = {b.osm_ref: i for i, b in enumerate(blds) if b.osm_ref}
     by_id = {b.id: i for i, b in enumerate(blds)}
     grid = buildings_index(blds)
-    fronts = road_fronts(blds, roads)
+    finder = None
+    door_from = DOOR_FROM_STREET
+    if fronts is not None:
+        # Imported here: the finder's module reads this one's candidates.
+        from saearth.generate.restarts import DoorFinder
+
+        found_on = [
+            dataclasses.replace(b, entrance=entrances[b.id])
+            if entrances and b.id in entrances
+            else b
+            for b in blds
+        ]
+        finder = DoorFinder(found_on, roads, fronts)
+        door_from = DOOR_FROM_BUILD
+        street_fronts: Mapping[str, Front] = finder.street_fronts
+    else:
+        street_fronts = road_fronts(blds, roads)
     streets = StreetIndex(roads)
+
+    def build_door(key: str, building: str | None, x: float, y: float) -> Door | None:
+        """The door the build's finder gives a candidate (``fronts`` given)."""
+        assert finder is not None
+        found, _ = finder.find_at(key, building, x, y)
+        return None if found is None else found.door
+
     classes = [rule_class(b) for b in blds]
     own_garage: dict[str, bool] = {}
 
@@ -536,7 +581,17 @@ def find_candidates(
     covered: set[tuple[str, int]] = set()
     for (sid, _anchor), g in sorted(merged.items()):
         b = blds[g.building] if g.building is not None else None
-        front = fronts.get(b.id) if b is not None else None
+        front = street_fronts.get(b.id) if b is not None else None
+        members = sorted(g.places, key=lambda q: q.record.id)
+        osm = [q for q in members if q.record.source == "osm"]
+        best_pool = osm or members
+        primary = min(
+            best_pool,
+            key=lambda q: (
+                _rank(_best_rule(place_rules[sid], q, None, None) or g.rule),
+                q.record.id,
+            ),
+        )
         site = None
         if airfields is not None and _is_airfield(g):
             site = airfield_spot((q.record.id for q in g.places), g.x, g.y, airfields)
@@ -545,6 +600,12 @@ def find_candidates(
             # The site's paving, not its centre point or a building standing on it.
             b, front = None, None
             door = door_for_point(site[0], site[1], streets)
+        elif finder is not None:
+            # Where the pick's own point is: its building's middle, else the place.
+            if b is not None:
+                door = build_door(sid, b.id, float(b.centroid[0]), float(b.centroid[1]))
+            else:
+                door = build_door(sid, None, primary.x, primary.y)
         elif b is not None and front is not None:
             door = door_for_building(b, front, streets)
         else:
@@ -556,16 +617,6 @@ def find_candidates(
             reasons.append(why)
         if site is not None:
             reasons.append(site[2])
-        members = sorted(g.places, key=lambda q: q.record.id)
-        osm = [q for q in members if q.record.source == "osm"]
-        best_pool = osm or members
-        primary = min(
-            best_pool,
-            key=lambda q: (
-                _rank(_best_rule(place_rules[sid], q, None, None) or g.rule),
-                q.record.id,
-            ),
-        )
         if site is not None:
             x, y = site[0], site[1]
         elif b is None:
@@ -595,12 +646,13 @@ def find_candidates(
                 sources=tuple(q.record.id for q in members),
                 datasets=tuple(datasets),
                 rule=g.rule.text(),
+                door_from=door_from,
             )
         )
 
     # 2 (buildings): building-only rules on buildings with a street front.
     for i, b in enumerate(blds):
-        front = fronts.get(b.id)
+        front = street_fronts.get(b.id)
         if front is None:
             continue
         cx, cy = b.centroid
@@ -618,7 +670,10 @@ def find_candidates(
             if best is None:
                 continue
             g = _Group(s, best, [], i, float(cx), float(cy))
-            door = door_for_building(b, front, streets)
+            if finder is not None:
+                door = build_door(f"{s.id}/{b.id}", b.id, float(cx), float(cy))
+            else:
+                door = door_for_building(b, front, streets)
             score, reasons = _score(g, b, front, door)
             reasons.insert(1, f"building of class {classes[i]}, {b.area_m2:.0f} m2")
             bonus, why = garage_bonus(s, b)
@@ -643,6 +698,7 @@ def find_candidates(
                     sources=(b.id,),
                     datasets=tuple(b.datasets),
                     rule=best.text(),
+                    door_from=door_from,
                 )
             )
 

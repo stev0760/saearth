@@ -109,8 +109,10 @@ def check_building_model(
     a new build: whether it fits (inside the building's outline within 1 m, out of
     every road), where its door marks land, and how it will stand on the ground the
     build made. Returns fits and problem (why the build would keep the generated
-    building), floor (the game height its height 0 gets) and floor_from, ground_low
-    and ground_high along the outline, into_ground_m (how far the ground stands over
+    building), floor (the height its height 0 gets) and floor_from, ground_low
+    and ground_high along the outline (all three in the heights of the ground
+    export_ground_model writes, as in the build log and list_building_models; see
+    heights), into_ground_m (how far the ground stands over
     the floor at the outline: that much of the ground floor is hidden), walls_continued_m
     (how far the build must continue walls below the model to reach the ground: model
     lower storeys instead when this is large), doors, and advice in plain words. The
@@ -213,6 +215,7 @@ def check_building_model(
         ],
         "triangles": model.triangle_count,
         "advice": advice,
+        "heights": f"floor, ground_low and ground_high are in {customglue.HEIGHTS}",
     }
 
 
@@ -231,10 +234,12 @@ def export_ground_model(
     mesh per surface kind (ground_...), and the generated buildings as they stand
     (buildings_generated, for reference: not ground), in the map's metres (x east, y north
     from the map centre, as get_map_shapes gives them). Heights are the game's own (the
-    map's heights less the build's datum); return value "floor_note" says how a model's
-    floor relates to them. Use it to make a building model that meets the real ground before
-    set_building_model: the build never moves ground for a model. The box is at most 1000 m
-    a side. The map must be built; nothing in the map is changed."""
+    map's heights less the build's datum): the floors check_building_model,
+    list_building_models and the build log give are in these heights; return value
+    "floor_note" says how a model's floor relates to them. Use it to make a building
+    model that meets the real ground before set_building_model: the build never moves
+    ground for a model. The box is at most 1000 m a side. The map must be built; nothing
+    in the map is changed."""
     from saearth.generate.surfaces import SA_SURFACES
     from saearth.writers.glb import GlbPart, glb_bytes
 
@@ -278,7 +283,9 @@ def export_ground_model(
         "surfaces": counts,
         "floor_note": (
             "A model's height 0 is set on this ground at its first door mark (an empty "
-            "named door...), else on the highest ground along the building's outline."
+            "named door...), else on the highest ground along the building's outline. "
+            "The floors check_building_model, list_building_models and the build log "
+            "give are in this file's heights."
         ),
     }
 
@@ -288,7 +295,8 @@ def list_building_models(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     """The buildings of a map that have the user's own model (set_building_model), and
     what the last build did with each: drawn or not, the problem in plain words when
     the build kept the generated building, and for a drawn model how it stands
-    (floor_from, into_ground_m, walls_continued_m, doors, own_door_marks). state is
+    (floor, in the heights of the ground export_ground_model writes; floor_from,
+    into_ground_m, walls_continued_m, doors, own_door_marks). state is
     "not built yet" for a model set or changed after the last build. Changes nothing."""
     import json
 

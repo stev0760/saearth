@@ -2649,7 +2649,9 @@ def _placements(  # type: ignore[no-untyped-def]
     from saearth.build.glue import customglue as _customglue
 
     _customglue.write_sites(out / _customglue.SITES_FILE, roofed, road_graph)
-    _customglue.write_report(out / _customglue.REPORT_FILE, custom_plan)
+    _customglue.write_report(out / _customglue.REPORT_FILE, custom_plan, datum)
+    if custom_plan is not None and custom_plan.placed:
+        log.note(_customglue.floor_note(custom_plan, datum))
     radar_note = "no radar (stock tiles)"
     if opts.radar:
         radar_note = write_radar(

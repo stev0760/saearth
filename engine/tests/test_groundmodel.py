@@ -553,3 +553,32 @@ def test_list_building_models(ctx: EngineContext, library: Library, tmp_path: Pa
         ("gers:0123aaa1", "drawn"),
         ("gers:0123ccc3", "not built yet"),
     ]
+
+
+def test_the_build_and_the_check_give_a_floor_in_the_same_heights(
+    ctx: EngineContext, library: Library, tmp_path: Path
+) -> None:
+    """The build finds a model's floor on its ground in the map's heights; the check
+    finds it on the built ground in the game's (the map's less the datum). The build's
+    report and log give it as the check does, in the heights of the exported ground."""
+    from test_custom_models import _plain_building, _slope_world, _sloped
+
+    heights, origin = _sloped(0.4)  # the map's heights: 48 - 0.4 x
+    datum = -2.0  # the built ground (the plane map): 50 - 0.4 x
+    out, floors, note = customglue.ground(
+        heights, cm.CustomPlan((_slope_world(),), ()), [_plain_building()], None, 1.0, origin
+    )
+    report = tmp_path / customglue.REPORT_FILE
+    customglue.write_report(report, out, datum)
+    (row,) = json.loads(report.read_text(encoding="utf-8"))
+    assert row["floor"] == pytest.approx(floors["gers:abc"] - datum, abs=0.01)
+    assert customglue.FLOOR_MAP not in row
+    line = customglue.floor_note(out, datum)
+    assert f"gers:abc {row['floor']:.2f} m" in line and "export_ground_model" in line
+
+    map_id, entry = _plane_map(library, "Plane same", 0.4)
+    _write_sites(entry, [_building("gers:abc")])
+    checked = _check(ctx, map_id, "gers:abc", _box_file(tmp_path))
+    assert checked["floor"] == pytest.approx(row["floor"], abs=0.02)
+    assert "export_ground_model" in checked["heights"]
+    del note

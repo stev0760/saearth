@@ -1419,18 +1419,11 @@ def load_exteriors(plan, install, cat):
 
 
 def _same_business(a, b):
-    """Whether two names are one business under two spellings: equal letters and
-    digits, one inside the other, or nearly equal (two sources often differ by a
-    letter)."""
-    import difflib
+    """Whether two names are one business under two spellings
+    (``saearth.generate.signs.same_business``, which the name boards use too)."""
+    from saearth.generate.signs import same_business
 
-    x = "".join(ch for ch in str(a).casefold() if ch.isalnum())
-    y = "".join(ch for ch in str(b).casefold() if ch.isalnum())
-    if not x or not y:
-        return False
-    if x == y or (min(len(x), len(y)) >= 4 and (x in y or y in x)):
-        return True
-    return difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() >= 0.85
+    return same_business(a, b)
 
 
 def other_businesses(plan, places, roofed, preset_name=None):

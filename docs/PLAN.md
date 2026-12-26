@@ -32,8 +32,9 @@ game): the review (`spikes/113`), then, on the owner's word "just build ... thin
 that were already planned and documented", steps 2, 6 and the first half of step 3 of
 the order of work below (shop variety, machines, food carts, the economy block moved),
 the open items of 2026-12-12 that needed no decision, and the defects the review left
-(`spikes/114`). Questions 1 and 3 below are still his: a default was taken for 1 (the
-spread is by distance, one word to change) and nothing was built for 3. In work that
+(`spikes/114`). Question 1 below is answered (owner, that evening, on the spread by distance:
+"reasonable"), as are four defaults of the review (`spikes/113`); question 3 is still
+his and nothing was built for it. In work that
 day: gyms (step 5) and the script walker reading every stock script (needed before any
 mod garage). Next is the Lock Haven playthrough, which now has more to look at; the
 lists are at the end of both spike notes.
@@ -133,7 +134,8 @@ worktrees and history bundles. Car parks and the save upgrader stay: deferred "a
 speed work", which has shipped, though his wish for light work argues against them now.
 
 Things to do
-1. (blocks step 2) Shop variants over one map: by district, by distance, or a rotation?
+1. (answered 2026-12-26: by distance, "reasonable") Shop variants over one map: by
+   district, by distance, or a rotation?
 2. (shapes steps 3, 6) 24/7s sell nothing in stock: machines only, or counter buying too?
 3. (blocks steps 3 and 4) May the tool write a patched copy of the mod-shop script,
    derived from the user's own game file, into the work copy (as a loose file for

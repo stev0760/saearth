@@ -86,7 +86,12 @@ recipe (not a build input: `test_the_setup_is_not_a_build_input`), the panels re
 each other, and the Library's story box changes only missions and gangs. A map that
 never had a setup chosen shows none; Story is not applied to it.
 
-## Defaults taken that are the owner's to rule on
+## Defaults taken, and the owner's rulings
+
+Ruled by the owner on 2026-12-26, the same evening: item 1 "I would've asked for the
+same"; item 2 (he was asked it as "stored beside the recipe, so it does not travel with
+a shared recipe") "indeed"; item 3 "thats fine"; item 4 (left as it is) "sounds good".
+Item 5 was not put to him and stays open.
 
 1. Objective cash at the pass, not along the way with a deduction on failure.
 2. The setup beside the recipe, so it does not travel with a shared recipe.

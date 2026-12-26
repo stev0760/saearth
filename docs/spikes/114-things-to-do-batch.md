@@ -47,7 +47,11 @@ through the readers; nothing from the game is in the repo.
   build and the check; `export_ground_model` takes a building id with a margin.
 - **Pool guard.** Thinned files keep LF on every platform.
 
-## Defaults taken that are the owner's to rule on
+## Defaults taken, and the owner's rulings
+
+Ruled by the owner on 2026-12-26, the same evening: item 1, the spread by distance,
+"reasonable" (plan question 1 is answered). Items 2 to 5 were not put to him and stay
+open.
 
 1. The spread is `distance` (plan question 1): the pick nearest the map's center gets
    the base room, the farthest the next. `district` and `rotation` are built; the choice

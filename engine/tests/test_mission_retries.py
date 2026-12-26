@@ -163,5 +163,10 @@ def test_money_view_counts_what_the_script_pays(ctx: EngineContext, library: Lib
     path.write_bytes(
         json.dumps({"format": WORK_FORMAT, "board": {"at": [1, 2]}, "jobs": [job]}).encode()
     )
+    story = {k: v for k, v in copy.deepcopy(PAYING).items() if k not in ("id", "number")}
+    call(ctx, "add_mission", map_id=entry.map_id, document=story)
     info = call(ctx, "get_economy", map_id=entry.map_id)
     assert [j["pay"] for j in info["work"]["jobs"]] == [950]
+    # The first third's cash includes the objectives, paid at the same passes.
+    assert info["story"]["pays"] == 500 and info["story"]["objective_pay"] == 450
+    assert info["story"]["first_third_pays"] == 950

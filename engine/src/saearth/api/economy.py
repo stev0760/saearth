@@ -80,7 +80,8 @@ def get_economy(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     pays = [int((docs[k].get("reward") or {}).get("money", 0)) for k in order]
     # Paid with each mission's reward when it is passed, so once per mission.
     extras = sum(objective_pay(d) for d in docs.values())
-    third = pays[: -(-len(pays) // 3)] if pays else []
+    cash = [p + objective_pay(docs[k]) for p, k in zip(pays, order, strict=True)]
+    third = cash[: -(-len(cash) // 3)] if cash else []
     houses = [{"price": p, **economy.house_income(p).__dict__} for p in prices]
     work = load_work(entry) or {}
     jobs = work.get("jobs", [])

@@ -288,6 +288,30 @@ def test_missions_round_trip_through_the_override_log(ctx: EngineContext, librar
     assert len(call(ctx, "list_missions", map_id=map_id)["missions"]) == 2
 
 
+def test_edit_mission_changes_the_reward_part_by_part(
+    ctx: EngineContext, library: Library
+) -> None:
+    """Every front door edits through the engine function: money alone keeps the
+    respect (it opens recruiting); a part given as null is taken off."""
+    from saearth.api import story
+
+    map_id = make_map(library)
+    document = {**copy.deepcopy(DOC), "reward": {"money": 500, "respect": 12}}
+    mid = call(ctx, "add_mission", map_id=map_id, document=document)["mission"]["id"]
+
+    def reward() -> Any:
+        return story.map_missions(library.open_map(map_id))[mid]["reward"]
+
+    call(ctx, "edit_mission", map_id=map_id, mission_id=mid, changes={"reward": {"money": 900}})
+    assert reward() == {"money": 900, "respect": 12}
+    # The app sends the whole reward: the same result.
+    call(ctx, "edit_mission", map_id=map_id, mission_id=mid,
+         changes={"reward": {"money": 700, "respect": 12}})  # fmt: skip
+    assert reward() == {"money": 700, "respect": 12}
+    call(ctx, "edit_mission", map_id=map_id, mission_id=mid, changes={"reward": {"respect": None}})
+    assert reward() == {"money": 700}
+
+
 def _write_story_layer(library: Library, map_id: str) -> None:
     from saearth.api import storyplaces
 

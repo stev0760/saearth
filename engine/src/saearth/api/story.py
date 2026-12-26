@@ -209,13 +209,21 @@ def edit_mission(
     ctx: EngineContext, map_id: str, mission_id: str, changes: dict[str, Any]
 ) -> dict[str, Any]:
     """Change fields of a mission (top-level fields of the document; the id and number
-    stay). The changed document must still be valid. Recorded in the override log."""
+    stay). A reward is changed part by part: {"reward": {"money": 900}} keeps the
+    respect; a part given as null is taken off ({"reward": {"respect": null}}). The
+    changed document must still be valid. Recorded in the override log."""
     entry = ctx.library.open_map(map_id)
     docs = map_missions(entry)
     if mission_id not in docs:
         raise EngineError(NOT_FOUND, f"this map has no mission {mission_id}")
     if {"id", "number"} & set(changes):
         raise EngineError(INVALID_INPUT, "the id and the number of a mission do not change")
+    changes = dict(changes)
+    if isinstance(changes.get("reward"), dict):
+        # The log replays a field whole, so it keeps the merged reward.
+        before = docs[mission_id].get("reward")
+        merged = {**(before if isinstance(before, dict) else {}), **changes["reward"]}
+        changes["reward"] = {k: v for k, v in merged.items() if v is not None}
     doc = {**docs[mission_id], **changes}
     problems = _problems(entry, doc, docs)
     if problems:

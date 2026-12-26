@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import struct
 from collections.abc import Sequence
 from dataclasses import replace
@@ -459,3 +460,49 @@ def test_review_guards_and_inputs(
 
 def _edits(entry: Any) -> bytes:
     return entry.edits_path.read_bytes() if entry.edits_path.is_file() else b""
+
+
+def _damaged(kind: str) -> bytes:
+    data = bytearray(_source_slot())
+    zones = [p.start() for p in re.finditer(b"BLOCK", data)][10]
+    if kind == "flipped":
+        data[326 + h.G_SAVE_GATE] ^= 1  # checksum left as it was
+        return bytes(data)
+    if kind == "truncated":
+        return bytes(data[:-1])
+    if kind == "foreign":
+        struct.pack_into("<i", data, 326 + h.G_SAVE_GATE, 0)  # no map save marker
+    elif kind == "flag":
+        struct.pack_into("<i", data, 326 + m.passed_global(64), 2)
+    elif kind == "zones":
+        count = struct.unpack_from("<H", data, zones + 9)[0]
+        struct.pack_into("<H", data, zones + 9, count + 1)
+    elif kind == "scripts":
+        struct.pack_into("<i", data, 322, 43812)  # another script's globals
+    struct.pack_into("<i", data, c.SIZE - 4, sum(data[:-4]))
+    return bytes(data)
+
+
+@pytest.mark.parametrize("kind", ["flipped", "truncated", "foreign", "flag", "zones", "scripts"])
+def test_damaged_or_foreign_slot_refused(
+    kind: str, ctx: EngineContext, library: Library, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, target, _ = _two_layouts()
+    with pytest.raises(ValueError):
+        c.read_slot(_damaged(kind), source)
+    entry = library.create_map(Recipe.from_dict({"name": "Test", "center": [41, -77]}))
+    old, new = "00000000000000aa", "00000000000000bb"
+    monkeypatch.setattr(api, "_copy", lambda ctx: tmp_path)
+    monkeypatch.setattr(rebuildplan, "save_id", lambda folder: new)
+    save = tmp_path / "saearth-saves" / entry.map_id / old / "GTASAsf1.b"
+    save.parent.mkdir(parents=True)
+    save.write_bytes(_damaged(kind))
+    (entry.path / "save-index").mkdir()
+    (entry.path / "save-index" / f"{old}.json").write_text(json.dumps(source))
+    (entry.path / "save-index" / f"{new}.json").write_text(json.dumps(target))
+    with pytest.raises(EngineError, match="Cannot preview"):
+        api.preview_progress(ctx, entry.map_id, f"{old}/GTASAsf1.b")
+    with pytest.raises(EngineError):
+        api.set_progress_transfer(ctx, entry.map_id, f"{old}/GTASAsf1.b", "x")
+    assert not (entry.model_dir / c.SEED).exists()
+    assert save.read_bytes() == _damaged(kind)

@@ -180,6 +180,23 @@ def test_chase_flees_along_the_roads_and_passes_on_a_wreck_or_the_driver() -> No
     assert ops.index(0x0202) < wander  # waits for the player first
 
 
+def test_vehicle_destroyed_fails_on_a_wreck_of_the_chased_or_defended_car() -> None:
+    def car_checks(d: dict[str, Any]) -> int:
+        return sum(1 for i in _walked(d) if i.opcode & 0x7FFF == 0x0119)
+
+    drive = {"type": "deliver", "at": [70, 80], "in_vehicle": True, "text": "Bring it."}
+    guard = {**DEFEND, "protect": {"vehicle": {"model": 400, "heading": 0}}}
+    for objectives in ([CHASE, drive], [guard, drive]):
+        off = car_checks(doc(time_limit_s=0, fail=[], objectives=objectives))
+        on = car_checks(doc(time_limit_s=0, fail=["vehicle_destroyed"], objectives=objectives))
+        assert on > off, objectives
+    # The car of a destroy objective is the target: its wreck never fails the mission.
+    wreck = DOC["objectives"][1]
+    assert car_checks(doc(time_limit_s=0, fail=[], objectives=[wreck, drive])) == car_checks(
+        doc(time_limit_s=0, fail=["vehicle_destroyed"], objectives=[wreck, drive])
+    )
+
+
 def test_takeover_runs_the_stock_war_on_the_zone_at_the_point() -> None:
     seen: list[tuple[float, float]] = []
 

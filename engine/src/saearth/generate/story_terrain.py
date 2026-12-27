@@ -20,9 +20,13 @@ farmland), on a grid of ``cell_m`` metres, the finder lists by rule:
   ordered line, and shore points a street or a track reaches, each with a launch point
   afloat beside it; the sea beside a coast map (``TerrainInputs.water`` with the sea's
   body, kind ``sea``) counts along a band of its coast (``sea_band_m``);
-- ``fields``: farmland and meadows big and flat enough to drive across;
 - ``descent``: a way a bike rides from the high ground down into town, tracks and
-  paths first and then streets, with its drop, as ordered points.
+  paths first and then streets, with its drop, as ordered points;
+- ``fields``: farmland and meadows big and flat enough to drive across;
+- ``crop``: a crop field of the build's farm layout with spots for hay stacks to burn
+  and the points the owner's men come from (``saearth.generate.story_fields``);
+- ``field_course``: a loop a car can race round inside one field of the build's farm
+  layout, clear of its edge and of everything in it (``story_fields``).
 
 Every number is in ``data/story/terrain.json``: a feature is listed only when it meets
 all of its kind's numbers. Deterministic: inputs sorted by id, choices by position, no
@@ -60,12 +64,23 @@ __all__ = [
     "summary",
 ]
 
-FINDER_VERSION = 4
+FINDER_VERSION = 5
 """Bumped when the rules change: a kept layer of another version is found again. 2: the
 clearing rule tightened (a ring of trees round it, a listed wood, a walkable way in from a
 street or a track). 3: the descent kind. 4: the sea beside a coast map counts as water
-(along a band of its coast)."""
-KINDS = ("woods", "clearing", "high_ground", "steep", "offroad", "water", "fields", "descent")
+(along a band of its coast). 5: the crop and field_course kinds."""
+KINDS = (
+    "woods",
+    "clearing",
+    "high_ground",
+    "steep",
+    "offroad",
+    "water",
+    "fields",
+    "descent",
+    "crop",
+    "field_course",
+)
 
 F64 = NDArray[np.float64]
 B = NDArray[np.bool_]
@@ -126,6 +141,10 @@ class TerrainInputs:
     """Building outer rings."""
     water: Any = None
     """The mapped water (``water.WaterBuild``), or None."""
+    farm: Any = None
+    """What the build puts on its fields (``story_fields.FarmGround``: the farm layout by
+    the map's biome, hedges, barriers, posts, ditches), or None: then no ``crop`` and no
+    ``field_course``."""
 
 
 @dataclass
@@ -1593,7 +1612,16 @@ def find_features(inputs: TerrainInputs, cfg: Mapping[str, Any] | None = None) -
         "water": _water(inputs, s, kinds["water"]),
         "fields": _fields(inputs, s, kinds["fields"]),
         "descent": _descent(inputs, s, kinds["descent"], high),
+        "crop": [],
+        "field_course": [],
     }
+    if inputs.farm is not None:
+        from saearth.generate import story_fields
+
+        if "crop" in kinds:
+            features["crop"] = story_fields.find_crops(inputs, s, kinds["crop"])
+        if "field_course" in kinds:
+            features["field_course"] = story_fields.find_courses(inputs, s, kinds["field_course"])
     return {
         "format": 1,
         "kind": "story_terrain",

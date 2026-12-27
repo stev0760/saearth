@@ -89,7 +89,15 @@
         "drop_count": 3,
         "boat_leave_s": 30,
         "boat_wanted": 0,
-        "boat_ambush": 0
+        "boat_ambush": 0,
+        "burn_stacks": 3,
+        "burn_spare": 6,
+        "burn_guards": 2,
+        "burn_waves": 1,
+        "burn_weapon": "pistol",
+        "burn_accuracy": 20,
+        "burn_wanted": 1,
+        "rally_min_m": 1200
       },
       {
         "time_factor": 0.95,
@@ -125,7 +133,15 @@
         "drop_count": 3,
         "boat_leave_s": 25,
         "boat_wanted": 0,
-        "boat_ambush": 0
+        "boat_ambush": 0,
+        "burn_stacks": 4,
+        "burn_spare": 5,
+        "burn_guards": 3,
+        "burn_waves": 1,
+        "burn_weapon": "shotgun",
+        "burn_accuracy": 25,
+        "burn_wanted": 1,
+        "rally_min_m": 1400
       },
       {
         "time_factor": 0.9,
@@ -161,7 +177,15 @@
         "drop_count": 4,
         "boat_leave_s": 20,
         "boat_wanted": 2,
-        "boat_ambush": 0
+        "boat_ambush": 0,
+        "burn_stacks": 4,
+        "burn_spare": 5,
+        "burn_guards": 4,
+        "burn_waves": 2,
+        "burn_weapon": "shotgun",
+        "burn_accuracy": 30,
+        "burn_wanted": 2,
+        "rally_min_m": 1600
       },
       {
         "time_factor": 0.85,
@@ -197,7 +221,15 @@
         "drop_count": 4,
         "boat_leave_s": 15,
         "boat_wanted": 2,
-        "boat_ambush": 0
+        "boat_ambush": 0,
+        "burn_stacks": 5,
+        "burn_spare": 4,
+        "burn_guards": 5,
+        "burn_waves": 2,
+        "burn_weapon": "rifle",
+        "burn_accuracy": 35,
+        "burn_wanted": 2,
+        "rally_min_m": 1800
       },
       {
         "time_factor": 0.8,
@@ -233,7 +265,15 @@
         "drop_count": 5,
         "boat_leave_s": 12,
         "boat_wanted": 3,
-        "boat_ambush": 3
+        "boat_ambush": 3,
+        "burn_stacks": 5,
+        "burn_spare": 4,
+        "burn_guards": 6,
+        "burn_waves": 2,
+        "burn_weapon": "rifle",
+        "burn_accuracy": 40,
+        "burn_wanted": 2,
+        "rally_min_m": 2000
       },
       {
         "time_factor": 0.75,
@@ -269,7 +309,15 @@
         "drop_count": 5,
         "boat_leave_s": 10,
         "boat_wanted": 3,
-        "boat_ambush": 4
+        "boat_ambush": 4,
+        "burn_stacks": 6,
+        "burn_spare": 3,
+        "burn_guards": 7,
+        "burn_waves": 2,
+        "burn_weapon": "rifle",
+        "burn_accuracy": 45,
+        "burn_wanted": 3,
+        "rally_min_m": 2200
       }
     ]
   },
@@ -1042,6 +1090,109 @@
         "time_out": [
           "The buyer got tired of waiting.",
           "Too late. The buyer left."
+        ]
+      }
+    },
+    {
+      "id": "field_burn",
+      "template": "field_burn",
+      "terrain": {
+        "crop": 1
+      },
+      "needs": [
+        "a crop field of the build's farm layout with room for six hay stacks well inside it, a street a person walks in from and roads the owner's men come by, within 4.5 km of the contact (story terrain: crop)"
+      ],
+      "titles": [
+        "Hay Fever",
+        "Slash And Burn",
+        "Bad Harvest",
+        "Scorched Earth",
+        "Dry Season"
+      ],
+      "lines": {
+        "go_to": [
+          "Drive out to the hay field.",
+          "Get out to the field. The hay is stacked in the middle."
+        ],
+        "burn": [
+          "Burn every marked hay stack. Use the Molotovs.",
+          "Set fire to the marked stacks. Throw the Molotovs."
+        ],
+        "arrive": [
+          "The farmer's men saw the smoke. Here they come.",
+          "Somebody's coming from the farm. They're armed."
+        ],
+        "out": [
+          "You're out of Molotovs. The rest of the hay is still standing.",
+          "Out of Molotovs, and the hay is still there."
+        ],
+        "count": [
+          "STACKS BURNED"
+        ],
+        "lose": [
+          "Somebody called the sheriff. Lose the heat.",
+          "The smoke brought the cops. Lose them."
+        ]
+      }
+    },
+    {
+      "id": "field_rally",
+      "template": "field_rally",
+      "terrain": {
+        "field_course": 1
+      },
+      "needs": [
+        "a loop a car can race round inside one field of the build's farm layout, 600 m or more, clear of the field's edge and of everything in it, within 4.5 km of the contact (story terrain: field_course)"
+      ],
+      "titles": [
+        "Field Day",
+        "Crop Circles",
+        "Back Forty",
+        "County Fair",
+        "Harvest Run"
+      ],
+      "lines": {
+        "get_truck": [
+          "Get in the Sandking in the field.",
+          "The truck is parked in the field. Get in."
+        ],
+        "get_buggy": [
+          "Get in the buggy in the field.",
+          "The buggy is parked out in the field. Get in."
+        ],
+        "laps_2": [
+          "Two laps of the field. Hit every checkpoint before the clock runs out.",
+          "Two laps round the field. Beat the clock."
+        ],
+        "laps_3": [
+          "Three laps of the field. Hit every checkpoint before the clock runs out.",
+          "Three laps round the field. Beat the clock."
+        ],
+        "laps_4": [
+          "Four laps of the field. Hit every checkpoint before the clock runs out.",
+          "Four laps round the field. Beat the clock."
+        ],
+        "warn_truck": [
+          "Get back in the truck."
+        ],
+        "warn_buggy": [
+          "Get back in the buggy."
+        ],
+        "left_truck": [
+          "You left the truck behind."
+        ],
+        "left_buggy": [
+          "You left the buggy behind."
+        ],
+        "wrecked_truck": [
+          "The truck is wrecked."
+        ],
+        "wrecked_buggy": [
+          "The buggy is wrecked."
+        ],
+        "time_out": [
+          "Too slow. The clock ran out.",
+          "Out of time. The field won."
         ]
       }
     }

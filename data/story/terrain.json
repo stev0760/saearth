@@ -39,9 +39,15 @@
       "max_features": 24,
       "ring_m": 37.5,
       "ring_wooded_share": 0.75,
-      "access_roads": ["street", "track"],
+      "access_roads": [
+        "street",
+        "track"
+      ],
       "access_max_slope_deg": 24,
-      "around_m": [40, 150],
+      "around_m": [
+        40,
+        150
+      ],
       "around_clear_m": 40,
       "around_spacing_m": 25,
       "around_points": 12
@@ -64,8 +70,25 @@
     },
     "offroad": {
       "about": "An off-road course: a chain of tracks, bridleways, paths and unpaved roads that starts where a street meets it, at least min_length_m long (cut at max_length_m), mostly away from buildings, with its climb. Paths in town (most points near buildings) do not count.",
-      "highways": ["track", "path", "bridleway"],
-      "unpaved_surfaces": ["unpaved", "dirt", "ground", "gravel", "fine_gravel", "compacted", "grass", "mud", "sand", "earth", "pebblestone", "rock"],
+      "highways": [
+        "track",
+        "path",
+        "bridleway"
+      ],
+      "unpaved_surfaces": [
+        "unpaved",
+        "dirt",
+        "ground",
+        "gravel",
+        "fine_gravel",
+        "compacted",
+        "grass",
+        "mud",
+        "sand",
+        "earth",
+        "pebblestone",
+        "rock"
+      ],
       "min_length_m": 1400,
       "max_length_m": 4200,
       "point_step_m": 25,
@@ -121,6 +144,53 @@
       "max_grade": 0.5,
       "point_step_m": 25,
       "max_features": 6
+    },
+    "crop": {
+      "about": "A crop field of the build's own farm layout (mapped and land-cover fields, by the map's biome) with room for hay stacks to burn: spots stack_spacing_m apart within spread_m of the first, each edge_clear_m in from every field edge, mapped barrier, power line, railway and ditch (the build puts fences, hedges and tree lines on field edges), building_clear_m from buildings and clear_m from roads, paths, water, trees, posts, woods and mapped areas that hold things, on ground no steeper than max_slope_deg; a street point within access_reach_m from which a person walks straight to the first spot without crossing a hedge, a barrier, a ditch, water or a building (a rail fence may be climbed), the stacks in walking order, each walk clear; and road or track points men_from_m from the stacks' middle, men_from_access_m from the street point, with a clear run in. A field with fewer than min_stacks spots or min_men_points such points is not listed.",
+      "cell_m": 5,
+      "pad_m": 60,
+      "edge_reach_m": 80,
+      "min_area_m2": 40000,
+      "edge_clear_m": 25,
+      "building_clear_m": 45,
+      "clear_m": 15,
+      "max_slope_deg": 8,
+      "access_reach_m": 200,
+      "spread_m": 240,
+      "stack_spacing_m": 35,
+      "min_stacks": 6,
+      "max_stacks": 8,
+      "men_from_m": [
+        110,
+        300
+      ],
+      "men_from_access_m": 80,
+      "men_spacing_m": 60,
+      "min_men_points": 2,
+      "max_men_points": 4,
+      "max_features": 12
+    },
+    "field_course": {
+      "about": "A loop a car can race round inside one field of the build's farm layout (crop, pasture or meadow; not an orchard): every leg keeps lane_edge_m from every field edge, hedge, mapped barrier, power line, railway and ditch, building_clear_m from buildings and lane_clear_m from roads, paths, water, trees, posts, woods and mapped areas that hold things, on ground no steeper than max_slope_deg; the loop is made of rays from the deepest point of that clear ground (rays of them, at least min_ray_m long, at most max_ray_m), shortened until every leg is clear, with no turn sharper than max_turn_deg; listed when it is min_loop_m or longer with min_points corners at least min_leg_m apart and no grade over max_grade, and a street point within access_reach_m from which a person walks straight to the start without crossing a hedge, a barrier, a ditch, water or a building. A course never leaves its field: every field outline counts as a fence.",
+      "cell_m": 5,
+      "pad_m": 40,
+      "edge_reach_m": 60,
+      "min_area_m2": 60000,
+      "lane_edge_m": 18,
+      "building_clear_m": 30,
+      "lane_clear_m": 10,
+      "max_slope_deg": 10,
+      "min_half_width_m": 30,
+      "rays": 10,
+      "min_ray_m": 45,
+      "max_ray_m": 450,
+      "max_turn_deg": 130,
+      "min_points": 5,
+      "min_leg_m": 40,
+      "min_loop_m": 600,
+      "max_grade": 0.18,
+      "access_reach_m": 220,
+      "max_features": 8
     }
   },
   "variety": {

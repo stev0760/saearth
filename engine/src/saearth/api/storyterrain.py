@@ -22,6 +22,7 @@ from saearth.api.registry import (
 )
 from saearth.api.services import _write_atomic
 from saearth.edits import EditLog
+from saearth.generate import story_fields as st_fields
 from saearth.generate import story_terrain as st
 from saearth.library import Library, MapEntry
 
@@ -122,8 +123,90 @@ def terrain_inputs(library: Library, entry: MapEntry) -> tuple[st.TerrainInputs,
         graph=base.roads,
         buildings=tuple(b.outer for b in base.buildings),
         water=water,
+        farm=farm_ground(library, entry, base, frame, extent, edits, notes),
     )
     return inputs, notes
+
+
+FARM_HOLD_AREAS = ("wood", "scrub", "cemetery", "park", "sport", "parking")
+"""Mapped areas that hold things a car hits or a fire should not reach: a field course or
+a hay stack keeps clear of them."""
+
+
+def farm_ground(  # type: ignore[no-untyped-def]
+    library: Library, entry: MapEntry, base, frame, extent, edits, notes: list[str]
+) -> st_fields.FarmGround | None:
+    """What the build puts on the map's fields, read from the cache the way the build
+    reads it (``saearth.build.glue.farmglue``: the biome, the farm layout, its hedges and
+    tree lines; the kit's mapped barriers, power lines and posts; railways and ditches),
+    or None when the map's build has no farmland (switched off, or a biome without
+    field rules)."""
+    from saearth.build import cached
+    from saearth.build.glue import farmglue
+    from saearth.build.runner import options_for
+    from saearth.generate import kit as gkit
+
+    opts = options_for(entry)
+    biome, _ = farmglue.choose_biome(  # type: ignore[no-untyped-call]
+        entry.recipe, opts, library=library.root, frame=frame, extent=extent
+    )
+    if not opts.farmland or not biome.farmland:
+        notes.append(f"no farmland in the build (biome {biome.name}): no crop fields or courses")
+        return None
+    layout, layer, feats, _ = farmglue.plan_layout(
+        biome,
+        library.root,
+        frame,
+        extent,
+        base.roads,
+        base.water,
+        land_cover=opts.land_cover,
+    )
+    edges = farmglue.edges(layout, feats, layer, edits)  # type: ignore[no-untyped-call]
+    barriers: list[tuple[str, np.ndarray]] = []
+    posts: list[tuple[float, float]] = []
+    try:
+        kit = gkit.build_kit_features(
+            cached.kit_data(library.cache_dir, frame, extent).raw, frame, extent
+        )
+    except Exception as exc:  # not downloaded: the props' points and mapped areas only
+        notes.append(f"no kit data ({exc}): mapped barriers and power lines unknown")
+    else:
+        barriers = [(ln.kind, np.asarray(ln.points, dtype=np.float64)) for ln in kit.lines]
+        posts = [(p.x, p.y) for p in kit.points]
+    rails: list[np.ndarray] = []
+    try:
+        raw = cached.rail_lines(library.cache_dir, frame, extent).raw
+    except Exception as exc:  # not downloaded
+        notes.append(f"no railway and ditch data ({exc})")
+    else:
+        for way in raw.ways:
+            pts = [frame.to_local(*raw.nodes[r]) for r in way.node_refs if r in raw.nodes]
+            if len(pts) >= 2:
+                rails.append(np.asarray(pts, dtype=np.float64))
+    features = base.features
+    posts += [(p.x, p.y) for p in features.points]
+    water_lines = tuple(
+        (np.asarray(ln.points, dtype=np.float64), float(ln.width_m or 3.0) / 2.0)
+        for ln in getattr(base.water, "lines", ())
+        if len(ln.points) >= 2
+    )
+    return st_fields.FarmGround(
+        biome=biome.name,
+        fields=tuple((f.id, f.use, tuple(f.rings)) for f in layout.fields),
+        hedges=tuple(sd.points for sd in edges.sides if sd.kind == "hedge") if edges else (),
+        trees=(
+            np.asarray([[x, y] for _, _, x, y in edges.trees], dtype=np.float64)
+            if edges is not None and edges.trees
+            else None
+        ),
+        barriers=tuple(barriers),
+        posts=np.asarray(posts, dtype=np.float64) if posts else None,
+        rows=tuple(np.asarray(r.points, dtype=np.float64) for r in features.rows),
+        rails=tuple(rails),
+        water_lines=water_lines,
+        areas=tuple(tuple(a.rings) for a in features.areas_of(*FARM_HOLD_AREAS)),
+    )
 
 
 def _release() -> str:

@@ -77,7 +77,7 @@ user's own install (their `main.scm` header, `peds.ide` and the kept map files).
     shop <MARKER>[,<MARKER>...] stream=<SCRIPT>,... start=<SCRIPT>[(<int>,...)],...
          [anims=<BLOCK>,...] [models=<NAME>,...] [set=<global>:<int>,...]
          [area=<n>] [load=0]
-    garage <service>[/<variant>] <type> [sprite=<n>] [ipl=<n>] [label="..."]
+    garage <service>[/<variant>] <type> [sprite=<n>] [ipl=<n>] [label="..."] [sign=<look>]
            [stock=<GARAGE> models=<MODEL>,... door=<MODEL> [swap=<MODEL>:<MODEL>,...]]
     order <service> <variant>,...
     global <offset> <int> [note="..."]
@@ -113,6 +113,14 @@ user's own install (their `main.scm` header, `peds.ide` and the kept map files).
   forecourt. `ipl` is the type written into the map's garage line when it differs; the
   script changes it at a new game, as the stock start-up does
   (`saearth.scm.modshops`).
+  `sign` names the stock sign of the service and kind: a look of
+  `data/textures/stock-looks.txt` (its `metres` x `height` is the sign's size), whose
+  picture the build reads from the user's install. Every garage of the line shows it on
+  the front edge of its roof over the door, however the garage is made, unless its
+  stock set's own models draw that picture already; a bay also shows its business's
+  name on the wall over its door (`saearth.generate.garage_signs`). A line without
+  `sign` has no stock sign (the stock game has none for Loco Low Co). A sign or board
+  that does not fit is left out and the build log says why.
 - `order`: the kinds a service's picks take by default, in pick order
   (`shop_doors.assign_garage_kinds`). A pick with a kind chosen by hand
   (`choose_service_spot` or `add_service_spot` with `variant`) keeps it and takes its

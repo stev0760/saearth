@@ -954,6 +954,14 @@ def load_spray_set(install, library, rule, stops=()):
         if missing:
             return None, None, f"stock models {missing} are not in the catalogue"
         stock = stock.renamed(rule.swap)
+    # What the drawn models paint (a set that draws its kind's sign takes no second one).
+    drawn = []
+    for sm in stock.models:
+        rec = cat.get(sm.name.lower()) or {}
+        for t in (rec.get("dff") or {}).get("textures") or ():
+            if str(t).lower() not in drawn:
+                drawn.append(str(t).lower())
+    stock = dataclasses.replace(stock, textures=tuple(drawn))
     note = (
         f"stock garage {rule.stock}{'/' + rule.variant if rule.variant else ''}: "
         f"{len(placements)} models, box {stock.door_width:.1f} m wide, footprint "

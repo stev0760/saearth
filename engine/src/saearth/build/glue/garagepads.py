@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from saearth.generate.garage_signs import GarageSign
 from saearth.generate.garagepads import (
     DRIVE_TEXTURE,
     DRIVE_TILE_M,
@@ -22,7 +23,6 @@ from saearth.generate.garagepads import (
     GarageDoor,
     GaragePad,
     GarageShell,
-    bay_sign_for,
     night_colours,
     pad_picture,
     pad_size,
@@ -175,11 +175,14 @@ def write(  # type: ignore[no-untyped-def]
     shells: Sequence[GarageShell] = (),
     doors: bool = True,
     driveways: Sequence[Driveway] = (),
+    signs: Sequence[GarageSign] = (),
 ) -> tuple[list[tuple[str, str]], str]:
     """Write the pad, drive-in garage and driveway files. Returns (gta.dat lines as
     (kind, path under the map folder), note); the kind ``IDE_EARLY`` is the door
-    models' IDE, which must be listed before the first IPL line (``DOOR_IDE``)."""
-    if not pads and not shells and not driveways:
+    models' IDE, which must be listed before the first IPL line (``DOOR_IDE``).
+    ``signs``: signs of garages that are no shell (the stock sets'), written as the
+    shells' own signs are: drawn only, their pictures in the garage texture file."""
+    if not pads and not shells and not driveways and not signs:
         return [], "garage pads: none (no safe-house garage)"
     from saearth.build.glue.roadsignglue import _pool
     from saearth.catalog.looks import gather_textures, load_look_table
@@ -190,10 +193,10 @@ def write(  # type: ignore[no-untyped-def]
     from saearth.writers.txd import Texture, write_txd
 
     table = load_look_table()
-    # The signs of the service bays: the game's own picture of each kind of service.
-    boards = sorted(
-        {b for sh in shells if sh.sign is not None for b in [bay_sign_for(sh.footprint)] if b}
-    )
+    # The garages' signs: the game's own picture of each service and kind (a stock
+    # look), and each business's name board (drawn by the build).
+    every = [b for sh in shells for b in sh.signs] + list(signs)
+    boards = sorted({(b.look, b.texture) for b in every if b.look is not None})
     stock, problems = gather_textures(
         Path(install), table, {TARMAC_LOOK, WALL_LOOK} | {look for look, _ in boards}
     )
@@ -222,10 +225,15 @@ def write(  # type: ignore[no-untyped-def]
     signed: set[str] = set()
     for look, name in boards:
         if look not in stock:
-            continue  # named in the problems; the bay then stands without its sign
+            continue  # named in the problems; the garage then stands without its sign
         pic = decode_rgba(stock[look], 0)
         textures.append(Texture(name, pic.shape[1], pic.shape[0], pic.tobytes()))
         signed.add(name)
+    for b in every:
+        if b.picture is not None and b.texture not in signed:
+            pic = b.picture
+            textures.append(Texture(b.texture, pic.shape[1], pic.shape[0], pic.tobytes()))
+            signed.add(b.texture)
     write_txd(textures, models / f"{TXD}.txd")
     pool = _pool(Path(install), out, maps, stock_lines)
     # The door models: defined by the map under its own ids (the stock exterior
@@ -303,22 +311,24 @@ def write(  # type: ignore[no-untyped-def]
             insts.append(
                 IplInst(door_ids[door.model], door.model, 0, x, y, round(z + door.origin_up, 3), *q)
             )
-        if sh.sign is not None and sh.sign.material.texture in signed:
-            # The bay's sign: drawn only (bounds for the collision file).
-            mid = pool.take(1)[0]
-            write_dff(
-                sh.sign,
-                models / f"{sh.sign_name}.dff",
-                model_name=sh.sign_name,
-                ambient=0.0,
-                diffuse=0.0,
-                night_colors=night_colours(sh.sign),
-            )
-            col.models.append(
-                build_col_model(None, model_name=sh.sign_name, cover=sh.sign.positions)
-            )
-            ide.append(f"{mid}, {sh.sign_name}, {TXD}, {DRAW_M:g}, 0")
-            insts.append(IplInst(mid, sh.sign_name, 0, *sh.origin, 0.0, 0.0, 0.0, 1.0))
+    written: list[GarageSign] = []
+    for b in every:
+        if b.texture not in signed:
+            continue  # its stock picture is not in the install (named in the problems)
+        # A sign or name board: drawn only (bounds for the collision file).
+        mid = pool.take(1)[0]
+        write_dff(
+            b.mesh,
+            models / f"{b.name}.dff",
+            model_name=b.name,
+            ambient=0.0,
+            diffuse=0.0,
+            night_colors=night_colours(b.mesh),
+        )
+        col.models.append(build_col_model(None, model_name=b.name, cover=b.mesh.positions))
+        ide.append(f"{mid}, {b.name}, {TXD}, {DRAW_M:g}, 0")
+        insts.append(IplInst(mid, b.name, 0, *b.origin, 0.0, 0.0, 0.0, 1.0))
+        written.append(b)
     ide.append("end")
     (maps / IDE_FILE).write_text("\n".join(ide) + "\n", encoding="ascii", newline="\n")
     (maps / COL_FILE).write_bytes(col.to_bytes())
@@ -342,7 +352,10 @@ def write(  # type: ignore[no-untyped-def]
         )
         + f"; driveways: {len(driveways)}"
         + "; service bays with the stock sign: "
-        + f"{sum(sh.sign is not None and sh.sign.material.texture in signed for sh in shells)}"
+        + f"{sum(any(b.what == 'brand' and b in written for b in sh.signs) for sh in shells)}"
+        + f"; garage signs written: {sum(b.what == 'brand' for b in written)} stock signs, "
+        + f"{sum(b.what == 'name' for b in written)} name boards"
+        + (f" (stock pictures not found: {problems})" if len(written) < len(every) else "")
     )
     lines = [("COLFILE", COL_FILE), ("IDE", IDE_FILE), ("IPL", IPL_FILE)]
     if used:

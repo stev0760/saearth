@@ -142,6 +142,10 @@ class GarageRule:
     models, then each listed one is drawn as the other (``swap=``)."""
     label: str = ""
     """The kind's name in plain words (``label=``)."""
+    sign: str | None = None
+    """The stock sign of the service and kind: a look of
+    ``data/textures/stock-looks.txt`` (``sign=``), shown on every garage of the line
+    however it is made (``saearth.generate.garage_signs``); None: the line has none."""
 
     @property
     def placed_models(self) -> tuple[str, ...]:
@@ -384,6 +388,9 @@ def parse_door_table(text: str, source: str = "<text>") -> DoorTable:
                     )
                 swap.append((old, new))
             ipl = kv.pop("ipl", None)
+            sign = kv.pop("sign", None)
+            if sign is not None and not re.match(r"^[a-z][a-z0-9_]*$", sign):
+                raise DoorTableError(f"{where}: sign= takes a stock look name, got {sign!r}")
             garages.append(
                 GarageRule(
                     service,
@@ -396,6 +403,7 @@ def parse_door_table(text: str, source: str = "<text>") -> DoorTable:
                     None if ipl is None else _int(ipl, where),
                     tuple(swap),
                     kv.pop("label", ""),
+                    sign,
                 )
             )
         elif word == "order":

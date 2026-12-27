@@ -3248,11 +3248,18 @@ def _finish(  # type: ignore[no-untyped-def]
     pad_early: list[GtaDatLine] = []
     garage_shells: tuple = ()
     garage_drives: tuple = ()
+    # Every drive-in garage shows the stock sign of its service and kind and its
+    # business's name, however it is made (saearth.generate.garage_signs).
+    from saearth.build.glue import garagesigns
+
+    sign_picks = services.picks(map_entry)[0] if (garage_pre or bay_garages or spray_placed) else ()
+    garage_set_signs, garage_sign_notes = (
+        garagesigns.set_signs(spray_placed, datum) if spray_placed else ([], [])
+    )
     if garage_pre or bay_garages:
         from saearth.generate.garagepads import (
             BAY_TINT,
             bay_shell,
-            bay_sign_for,
             plan_driveways,
             plan_shells,
         )
@@ -3279,9 +3286,15 @@ def _finish(  # type: ignore[no-untyped-def]
             str(f.footprint) for f in (garage_pre or {}).values() if f.kind == "bay"
         }
         # A bay says what it is: its service's own door, the game's own sign of the
-        # service over it, and its own colours (owner, 2026-11-29: "not even enclosed
-        # with a door, not clear what it is").
-        bay_signs = {fid: board[1] for fid in sorted(bay_ids) if (board := bay_sign_for(fid))}
+        # service and kind over it, its business's name and its own colours (owner,
+        # 2026-11-29: "not even enclosed with a door, not clear what it is").
+        bay_signs = garagesigns.bay_signs(bay_ids, sign_picks)
+        bay_names: dict = {}
+        if not opts.no_signs:
+            bay_names, name_notes = garagesigns.bay_names(
+                bay_ids, sign_picks, opts.building_preset, map_edits or ()
+            )
+            garage_sign_notes += name_notes
         tints.update({fid: BAY_TINT for fid in bay_ids})
         # The doors, measured on the user's own files: a house garage takes the stock
         # safe house garage door, a bay its service's door; the front wall is built
@@ -3311,12 +3324,17 @@ def _finish(  # type: ignore[no-untyped-def]
             signs=bay_signs,
             door=house_door,
             doors=bay_doors,
+            names=bay_names,
         )
         garage_drives = plan_driveways(
             [(str(f.footprint), f.driveway) for f in (garage_pre or {}).values() if f.driveway],
             shell_ground,
         )
-    if garage_pads or garage_shells:
+    if garage_shells or garage_set_signs or garage_sign_notes:
+        log.note(
+            garagesigns.summary(garage_shells, garage_set_signs, sign_picks, garage_sign_notes)
+        )
+    if garage_pads or garage_shells or garage_set_signs:
         # After the tiles' ids, before the road signs' (their pool skips ours).
         from saearth.build.glue import garagepads as padglue
 
@@ -3330,6 +3348,7 @@ def _finish(  # type: ignore[no-untyped-def]
             shells=garage_shells,
             doors=opts.garage_doors,
             driveways=garage_drives,
+            signs=garage_set_signs,
         )
         log.note(pad_note)
         pad_dat = [

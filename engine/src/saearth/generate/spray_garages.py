@@ -138,6 +138,12 @@ class StockGarageSet:
     """Where a car stops inside the box, in the set frame (z above the box floor):
     the stock stop point of the stock garage, when the stock script has one in its box
     (the mod garages, ``saearth.scm.modshops``)."""
+    top: float | None = None
+    """The highest point of the models' collision boxes above the box floor (where a
+    sign on the set's roof stands, ``garage_signs.set_front``); None when unknown."""
+    textures: tuple[str, ...] = ()
+    """The textures the set's models draw (lower case, from the user's own files): a
+    set that draws its kind's sign itself takes no second one."""
 
     @classmethod
     def from_placements(
@@ -189,6 +195,7 @@ class StockGarageSet:
         models = []
         xmin = ymin = math.inf
         xmax = ymax = -math.inf
+        top = -math.inf
         for name, x, y, z, heading in placements:
             lx, ly = local(np.array([x, y]))
             lh = (heading - frame_deg) % 360.0
@@ -196,6 +203,7 @@ class StockGarageSet:
             bb = bboxes.get(name) or bboxes.get(name.lower())
             if bb is None:
                 continue
+            top = max(top, z - z1 + float(bb[5]))
             c, s_ = math.cos(math.radians(lh)), math.sin(math.radians(lh))
             for bx in (bb[0], bb[3]):
                 for by in (bb[1], bb[4]):
@@ -219,6 +227,7 @@ class StockGarageSet:
             (round(xmin, 3), round(xmax, 3), round(ymin, 3), round(ymax, 3)),
             round(width, 3),
             stop,
+            round(top, 4) if math.isfinite(top) else None,
         )
 
     def renamed(self, swap: Sequence[tuple[str, str]]) -> StockGarageSet:

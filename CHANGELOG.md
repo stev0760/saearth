@@ -32,15 +32,18 @@ new save folder.
   on a short rapid: a sloped water quad, as long as the fall at 1 in 8 (8 to 24 m),
   whose ends meet the two level planes, with the ground under it carved below it. The
   game reads a water quad's corner heights for its water level as well as for drawing.
-  Nothing is put afloat on a rapid. With the rapids Durango's river fits the game's
+  Nothing is put afloat on a rapid. The step that smooths the water's edge no longer
+  raises the bed of a narrow river into a dry row across it (Durango: the river in 4
+  pieces of water in place of 17; one short dry row is left). With the rapids Durango's river fits the game's
   water limits in its short reaches again (24 reaches of about 1 m and 23 rapids, in
   place of 15 reaches of up to 2 m); Lock Haven's Bald Eagle Creek gets 2 rapids. A
   step between two different water bodies (a reservoir behind a dam) is unchanged. Not
   yet tested in game.
 - Fixed: one bank of a river on steep ground stood as a bare cut 8 to 14 m tall, one
-  terrain cell wide (Durango). Land within 25 m of a river or canal is now graded back
-  to a slope of at most 1 in 2 from the water, except under and beside roads and
-  buildings and near other water; ground rising further stays as it is. A terrain cell
+  terrain cell wide (Durango). Land within 25 m of a river's or canal's bed is now
+  graded back to a slope of at most 1 in 2 from the water, except under and beside roads
+  and buildings and near other water; ground rising further stays as it is (the highest
+  bank point beside the water on Durango 16 m before, 9 m now). A terrain cell
   with two corners under water and the others more than 3 m up the bank is drawn as
   bank, or rock where steep, instead of river bed. Not yet tested in game.
 - Fixed: the concrete retaining faces of a road along the top of a rock cut showed as

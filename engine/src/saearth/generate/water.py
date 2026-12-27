@@ -127,14 +127,19 @@ RAMP_MAX_M = 24.0
 """Own choice: a rapid's length along its axis is the fall over ``RAMP_GRADE``, within
 these (a 4 m step, ``STEP_MAX_M``, falls 1 in 6)."""
 BANK_GRADE = 0.5
-"""Own choice: on a river or canal that is not narrow, land within ``BANK_WIDTH_M`` of
-the water stands at most this much above the water per metre out (1 in 2, 27 degrees;
-earth banks stand at 1 in 1.5 to 1 in 3). The carve lowers it to that slope where it
-stood higher, so the bank is graded back instead of left as a cut one terrain cell wide
-(docs/spikes/116). Never under roads, buildings or other water."""
+"""Own choice: on a river or canal that is not narrow, a land node within
+``BANK_WIDTH_M`` of one of its bed nodes stands at most this much above that node's
+water per metre between them (1 in 2, 27 degrees; earth banks stand at 1 in 1.5 to 1
+in 3), so the terrain from the bed up the bank, a straight line on the 12.5 m grid,
+rises no steeper. The carve lowers it to that where it stood higher: the bank is graded
+back instead of left as a cut one terrain cell wide (docs/spikes/116). Measured from the
+bed nodes, not the outline, so a bank node just outside the outline is not brought
+down to the water, which made the shore flat and the fringe fill then dried the
+channel. Never under roads, buildings or other water."""
 BANK_WIDTH_M = 25.0
-"""Own choice: how far out the bank is graded (two terrain cells). Ground rising
-further than that is left as it is: a steep rest is drawn as rock (``surfaces``)."""
+"""Own choice: how far from a bed node the bank is graded (two terrain cells). Ground
+rising further than that is left as it is: a steep rest is drawn as rock
+(``surfaces``)."""
 
 # Bed depth and the width of the ramp from the bank to full depth, per kind (own
 # choices: boats in SA draw about a metre; banks at 1:10 under water).
@@ -1376,6 +1381,9 @@ class WaterCarve:
     """Land nodes raised into the bank lip."""
     bank_nodes: int = 0
     """Land nodes lowered to grade a river's bank back (``BANK_GRADE``)."""
+    bank_region: NDArray[np.int32] | None = None
+    """Per node: the region whose bank it was lowered for, -1 elsewhere (a region the
+    stock limits leave out gets its bank back, ``cover_water``)."""
     slipways: tuple[SlipwayRamp, ...] = ()
     """Mapped slipways graded down into the water (their profiles in ``grade``)."""
     slipway_notes: tuple[str, ...] = ()
@@ -1482,55 +1490,57 @@ def _nearest_edge(ex: F64, ey: F64, ez: F64, x: F64, y: F64, reach: float) -> tu
 def _grade_banks(
     h: F64,
     spec: GridSpec,
-    levels: WaterLevels,
-    label: NDArray[np.int32],
-    ramp_lab: NDArray[np.int32],
     eligible: B,
     inside: B,
     keep: B,
-) -> tuple[F64, int]:
+    region: NDArray[np.int32],
+    level: F64,
+) -> tuple[F64, NDArray[np.int32]]:
     """Land beside rivers graded back (``BANK_GRADE``, ``BANK_WIDTH_M``): each land node
-    within ``BANK_WIDTH_M`` of the outline of an ``eligible`` region (per region) is
-    lowered to at most the water there plus ``LIP_M`` plus ``BANK_GRADE`` times its
-    distance from the outline, never raised. Nodes inside water and ``keep`` nodes
-    (roads, buildings, other water's banks) stay. Returns the heights and how many
-    nodes were lowered."""
-    lat = levels.build.lattice
-    water = label >= 0
-    river = (label >= 0) & eligible[np.maximum(label, 0)]
-    pad = np.pad(water, 1, constant_values=False)
-    shore = river & ~(pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:])
-    rr, cc = np.nonzero(shore)
+    within ``BANK_WIDTH_M`` of a bed node of an ``eligible`` region (``region``, the
+    node's region inside water, -1 on land; ``level``, the water over it) is lowered to
+    at most that water plus ``LIP_M`` plus ``BANK_GRADE`` times its distance from that
+    node, never raised: the terrain between a bed node and a bank node, a straight line
+    on the 12.5 m grid, then rises no steeper than ``BANK_GRADE`` from the water. Nodes
+    inside water and ``keep`` nodes (roads, buildings, other water's banks) stay.
+    Returns the heights and, per node, the region it was lowered for (-1 where it was
+    not)."""
+    served = np.full(h.shape, -1, dtype=np.int32)
+    bed = (region >= 0) & eligible[np.maximum(region, 0)] & ~keep
+    land = region < 0
+    pad = np.pad(land, 1, constant_values=False)
+    beside = pad[:-2, 1:-1] | pad[2:, 1:-1] | pad[1:-1, :-2] | pad[1:-1, 2:]
+    beside |= pad[:-2, :-2] | pad[:-2, 2:] | pad[2:, :-2] | pad[2:, 2:]
+    edge_nodes = bed & beside
+    rr, cc = np.nonzero(edge_nodes)
     if rr.size == 0:
-        return h, 0
-    ex, ey = lat.x(cc), lat.y(rr)
-    lvl = np.array([r.level_m for r in levels.regions])
-    ez = lvl[label[rr, cc]]
-    on_ramp = ramp_lab[rr, cc] >= 0
-    for i in np.unique(ramp_lab[rr, cc][on_ramp]):
-        sel = on_ramp & (ramp_lab[rr, cc] == i)
-        ez[sel] = levels.ramps[int(i)].z_at(ex[sel], ey[sel])
-    xs = spec.x0 + np.arange(spec.cols) * spec.spacing
-    ys = spec.y0 + np.arange(spec.rows) * spec.spacing
-    gx, gy = np.meshgrid(xs, ys)
-    cand = ~inside & ~keep
-    cand &= (gx >= lat.lo) & (gx <= lat.hi) & (gy >= lat.lo) & (gy <= lat.hi)
+        return h, served
+    ex = np.asarray(spec.x0 + cc * spec.spacing, dtype=np.float64)
+    ey = np.asarray(spec.y0 + rr * spec.spacing, dtype=np.float64)
+    ez = level[rr, cc]
+    ek = region[rr, cc]
+    reach = BANK_WIDTH_M + 1e-6
+    ring = math.ceil(BANK_WIDTH_M / spec.spacing)
+    near = edge_nodes.copy()
+    for _ in range(ring):
+        p = np.pad(near, 1, constant_values=False)
+        near = near | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
+        near |= p[:-2, :-2] | p[:-2, 2:] | p[2:, :-2] | p[2:, 2:]
+    cand = land & ~inside & ~keep & near
     ids = np.flatnonzero(cand.ravel())
-    px, py = gx.ravel()[ids], gy.ravel()[ids]
-    # The outline cell's centre stands half a cell inside the water.
-    near = dilate(river, math.ceil((BANK_WIDTH_M + lat.m) / lat.m))
-    nc = np.clip(np.floor((px - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
-    nr = np.clip(np.floor((py - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
-    close = near[nr, nc]
-    ids, px, py = ids[close], px[close], py[close]
-    dist, z = _nearest_edge(ex, ey, ez, px, py, BANK_WIDTH_M + lat.m / 2)
+    row, col = np.divmod(ids, spec.cols)
+    px = np.asarray(spec.x0 + col * spec.spacing, dtype=np.float64)
+    py = np.asarray(spec.y0 + row * spec.spacing, dtype=np.float64)
+    dist, nearest = _nearest_edge(ex, ey, np.arange(ex.size, dtype=np.float64), px, py, reach)
     hit = np.isfinite(dist)
-    cap = z[hit] + LIP_M + BANK_GRADE * np.maximum(dist[hit] - lat.m / 2, 0.0)
+    edge = nearest[hit].astype(np.int64)
+    cap = ez[edge] + LIP_M + BANK_GRADE * dist[hit]
     flat = h.ravel().copy()
     sel = ids[hit]
     lower = flat[sel] > cap + 1e-9
     flat[sel[lower]] = cap[lower]
-    return flat.reshape(h.shape), int(lower.sum())
+    served.ravel()[sel[lower]] = ek[edge[lower]]
+    return flat.reshape(h.shape), served
 
 
 def _bank_distance(
@@ -2136,6 +2146,7 @@ def carve_water(
         dtype=bool,
     )
     banks_graded = 0
+    bank_region = np.full(h0.shape, -1, dtype=np.int32)
     if eligible.any():
         keep_nodes = road_nodes.copy()
         if levels.build.dry is not None:
@@ -2144,9 +2155,16 @@ def carve_water(
         other_water = (label >= 0) & ~eligible[np.maximum(label, 0)]
         if other_water.any():
             keep_nodes |= dilate(other_water, math.ceil(2 * spec.spacing / lat.m))[rr, cc]
-        carved, banks_graded = _grade_banks(
-            carved, spec, levels, label, ramp_lab, eligible, inside, keep_nodes
+        carved, bank_region = _grade_banks(
+            carved,
+            spec,
+            eligible,
+            inside,
+            keep_nodes,
+            np.where(inside, region, -1).astype(np.int32),
+            np.where(inside, level, -np.inf),
         )
+        banks_graded = int((bank_region >= 0).sum())
     depth = np.zeros(h0.shape)
     dflat = depth.ravel()
     dflat[ids] = np.maximum(level.ravel()[ids] - new_vals, 0.0)
@@ -2219,6 +2237,7 @@ def carve_water(
         protected_nodes=int(protected.sum()),
         lip_nodes=int(raise_me.sum()),
         bank_nodes=banks_graded,
+        bank_region=bank_region,
         slipways=tuple(ramps),
         slipway_notes=tuple(ramp_notes),
         creek_regions=creeks,
@@ -3119,8 +3138,29 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
     done: list[tuple[float, list[int], list[WaterRect], tuple[int, int, int, int], int]] = []
     filled = 0
     ramp_lab = _ramp_lookup(levels) if levels.ramps else None
-    # The fringe fill never raises ground at a rapid: a raised node there is a dry bar
-    # across the river.
+    # The fringe fill never raises ground at a rapid, nor a bed node of a river too
+    # narrow for its bed to reach full depth (under twice its ``BED_RAMP_M``) whose four
+    # grid neighbours are all its river's water (no shore fringe): a raised node there
+    # is a dry bar across the river.
+    body_of = {b.id: i for i, b in enumerate(levels.build.bodies)}
+    reg_body = np.array([body_of.get(r.body_id, -1) for r in levels.regions] + [-1])
+    reg_river = np.array(
+        [
+            r.kind in ("river", "canal")
+            and r.patch.mask.size > 0
+            and _mean_width(r.patch.mask, lat) < 2 * BED_RAMP_M[r.kind]
+            for r in levels.regions
+        ]
+        + [False]
+    )
+    nb = reg_body[np.where(carve.node_region >= 0, carve.node_region, -1)]
+    bed_nodes = reg_river[np.where(carve.node_region >= 0, carve.node_region, -1)] & (nb >= 0)
+    bed_nodes[0, :] = bed_nodes[-1, :] = False
+    bed_nodes[:, 0] = bed_nodes[:, -1] = False
+    inner = bed_nodes[1:-1, 1:-1]
+    same = nb[1:-1, 1:-1]
+    for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        inner &= nb[1 + dr : nb.shape[0] - 1 + dr, 1 + dc : nb.shape[1] - 1 + dc] == same
     joint_nodes = np.zeros(h.shape, dtype=bool)
     if ramp_lab is not None:
         near_band = dilate(ramp_lab >= 0, math.ceil(spec.spacing / lat.m) + 1)
@@ -3178,7 +3218,7 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
             nodes = np.unique(idx[w > 1e-9])
             flat = h.ravel()
             ok = (flat[nodes] >= level - SHALLOW_M) & ~carve.road_nodes.ravel()[nodes]
-            ok &= ~joint_nodes.ravel()[nodes]
+            ok &= ~joint_nodes.ravel()[nodes] & ~bed_nodes.ravel()[nodes]
             nodes = nodes[ok & (flat[nodes] < level + LIP_M)]
             if nodes.size == 0:
                 rects, counts, lx, ly = _cover_group(
@@ -3269,6 +3309,9 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
             continue
         _key, ks, rects, _, _ = item
         restore = np.isin(carve.node_region, ks)
+        if carve.bank_region is not None:
+            # Its graded bank too: no water beside it any more.
+            restore |= np.isin(carve.bank_region, ks)
         h[restore] = np.maximum(h[restore], before[restore])
         for k in ks:
             reg = levels.regions[k]

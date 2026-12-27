@@ -154,35 +154,29 @@ def test_the_fill_raises_no_ground_at_a_rapid() -> None:
 
 
 def test_the_bank_is_graded_back_within_its_width() -> None:
-    levels, carve, _cover, graded = _scene()
+    _levels, carve, _cover, graded = _scene()
     h = np.asarray(carve.grade.heights, dtype=np.float64)
     before = np.asarray(graded.heights, dtype=np.float64)
     gx, gy = np.meshgrid(AXIS, AXIS)
-    top_level = max(r.level_m for r in levels.regions if r.kind == "river")
-    land = (carve.node_region < 0) & (np.abs(gx) < 330.0)
-    near = land & (np.abs(gy) <= HALF + gwater.BANK_WIDTH_M - 1.0)
-    assert near.any()
-    # Within the width: no higher than the water plus the lip plus 1 in 2 out from the
-    # outline (its cells' centres lie a metre inside it).
-    reach_level = np.interp(
-        gx, [-400.0, 400.0], [_surface(np.array(-400.0)), _surface(np.array(400.0))]
-    )
-    cap = (
-        np.minimum(reach_level + 1.0, top_level)
-        + gwater.LIP_M
-        + gwater.BANK_GRADE * (np.abs(gy) - HALF + 2.0)
-    )
-    assert (h[near] <= cap[near] + 1e-6).all()
-    assert (h[near] < before[near] - 1.0).any()  # it was a 1 in 1 cut
-    # Never raised, and the ground beyond the width is as it was.
-    assert (h[land] <= before[land] + gwater.LIP_M + 1e-6).all()
-    far = land & (np.abs(gy) > HALF + gwater.BANK_WIDTH_M + 2.0)
-    assert np.array_equal(h[far], before[far])
-    # The bank's slope over the graded width stays under 1 in 2 plus the grid's rounding.
-    col = np.argmin(np.abs(AXIS - 100.0))
-    rows = np.nonzero(land[:, col] & (AXIS > HALF) & (AXIS <= HALF + gwater.BANK_WIDTH_M))[0]
-    rise = np.diff(h[rows, col]) / SPACING
-    assert (rise <= gwater.BANK_GRADE + 1e-6).all()
+    bed = carve.node_region >= 0
+    land = ~bed & (np.abs(gx) < 330.0)
+    # Every land node within the width of a bed node stands no higher than that node's
+    # water plus the lip plus 1 in 2 of the distance between them.
+    bx, by = gx[bed], gy[bed]
+    bz = np.asarray(carve.levels_at_nodes)[bed]
+    graded_some = False
+    for r, c in zip(*np.nonzero(land), strict=True):
+        d = np.hypot(bx - gx[r, c], by - gy[r, c])
+        close = d <= gwater.BANK_WIDTH_M + 1e-6
+        if not close.any():
+            # Beyond the width the ground is as it was.
+            assert h[r, c] == before[r, c]
+            continue
+        cap = (bz[close] + gwater.LIP_M + gwater.BANK_GRADE * d[close]).min()
+        assert h[r, c] <= cap + 1e-4  # heights are float32
+        assert h[r, c] <= before[r, c] + gwater.LIP_M + 1e-4  # never raised (bar the lip)
+        graded_some |= bool(h[r, c] < before[r, c] - 1.0)
+    assert graded_some  # it was a 1 in 1 cut
     assert carve.bank_nodes > 0
 
 
@@ -243,3 +237,18 @@ def test_a_cell_rising_high_up_the_bank_is_bank_or_rock_not_river_bed() -> None:
     tall[:, 2] = 14.0
     assert classify_surfaces(tall, 12.5, GroundLayers(bed=bed)).classes[0, 1] == Surface.ROCK
     assert classify_surfaces(tall, 12.5, GroundLayers(bed=bed)).classes[0, 0] == Surface.RIVER_BED
+
+
+def test_a_reach_left_out_gets_its_bank_back(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # Room for few corners: some reaches are left out, and the ground graded back for
+    # their banks is put back as it was, since no water lies beside it.
+    levels, carve, _cover, graded = _scene()
+    monkeypatch.setattr(gwater, "MAX_CORNERS", 24)
+    cover = gwater.cover_water(carve)
+    dropped = {name for name, _ in cover.dropped_regions}
+    gone = [k for k, r in enumerate(levels.regions) if f"{r.body_id}#{r.reach}" in dropped]
+    assert gone and carve.bank_region is not None
+    served = np.isin(carve.bank_region, gone)
+    assert served.any()
+    h = np.asarray(cover.grade.heights)
+    assert (h[served] >= np.asarray(graded.heights)[served] - 1e-4).all()

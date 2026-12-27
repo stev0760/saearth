@@ -3680,6 +3680,18 @@ def _finish(  # type: ignore[no-untyped-def]
     mission_points = clearglue.MissionPoints(
         solids, mission_size, clearglue.Trunks.of_stands(stands)
     )
+    # Boats of missions float on the water this build draws, and their checkpoints stand
+    # on its surface (story terrain kind water, docs/research/terrain-missions.md).
+    mission_water = (
+        clearglue.MissionWater.of_build(
+            gwater.BuiltWater(water.rects, real, SPACING, core_origin),
+            datum,
+            mission_size,
+            solids,
+        )
+        if water is not None
+        else clearglue.NO_MISSION_WATER
+    )
 
     # The new-game start: outside the starter house, else beside a road near the centre,
     # never inside a footprint, water or a keep-out (docs/spikes/54, fault 4).
@@ -3781,6 +3793,7 @@ def _finish(  # type: ignore[no-untyped-def]
             half=coords.CORE_HALF_M - 50.0,
             story=sidejobs.story_context(map_entry, zone_plan, start, map_edits or (), shop_doors),
             points=mission_points,
+            water=mission_water,
         )
         for line in job_notes:
             log.note(line)

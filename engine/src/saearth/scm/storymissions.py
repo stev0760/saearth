@@ -92,6 +92,23 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
                  or kills one (or at once with "notice_m" 0), the whole crew hunts him
                  on foot. Pass when every one is dead
 
+On the water (story terrain kind ``water``, docs/research/terrain-missions.md):
+
+    get_vehicle  with a boat (``BOATS``) the boat is put afloat at the build: on water
+                 the build draws, at its level, clear of drawn solids, with room to turn
+                 (``boatwater.floats``), and anchored until the player takes it (the
+                 stock ANCHOR_BOAT). "board_from": [x, y] (optional, boats only): the
+                 bank point the player comes from; the boat goes to the floating spot
+                 nearest it on the line towards "at", so the swim out is short. A boat
+                 whose point does not float leaves the mission out of the build, with
+                 the reason in its notes. "keep_until": k (optional, with leave_s): the
+                 player must stay with the vehicle only up to objective k (he steps
+                 ashore after it)
+    course       "on_water": true (with "in_vehicle"): the checkpoints stand on the
+                 water's surface, drawn at the course's radius; the build checks that a
+                 boat can run the straight lines between them (boat-deep all the way,
+                 one water level) and leaves the mission out when it cannot
+
 Mission props (``"props"``, up to 8): ``{"prop": <name of PROPS>, "at": [x, y],
 "heading": deg, "objective": k}``: a stock object (a crate, a woodpile, a fire) put on
 the ground when objective k (default 1) starts, frozen in place, and taken away when
@@ -228,6 +245,8 @@ ICONS: dict[str, int] = {
     "finale": 38,  # Grove Street S
     "manhunt": 19,  # red flag (a hostile crew), as the ambush
     "dirt_race": 53,  # checkered flag, as the race
+    "boat_race": 9,  # boat (radar_boatyard)
+    "boat_run": 9,  # boat (radar_boatyard)
 }
 """The start blip's stock radar icon by template (decided by the owner, docs/PLAN.md
 "Icons for missions and contacts"); a takeover shows the gang man in the colour of the
@@ -273,6 +292,8 @@ TEMPLATES = (
     "errand",
     "manhunt",
     "dirt_race",
+    "boat_race",
+    "boat_run",
 )
 PROPS: dict[str, tuple[int, float]] = {
     "crate": (960, 0.38),
@@ -295,6 +316,13 @@ VEHICLE_NEAR_M = 150.0
 """A parked vehicle is made once the player is this near (collision is loaded)."""
 HUNT_NEAR_M = 120.0
 """A hunt's crew is made once the player is this far outside its area."""
+BOATS = frozenset({430, 446, 452, 453, 454, 472, 473, 484, 493, 595})
+"""Stock boats (vehicles.ide class ``boat``, read in the user's own file: predator,
+squalo, speeder, reefer, tropic, coastguard, dinghy, marquis, jetmax, launch). A
+mission vehicle of one of these is put afloat."""
+BOAT_LIFT_M = 0.5
+"""A mission boat is made this far over the drawn water level (stock boats are made at
+the level or 1 m over it: CREATE_CAR at z 0.0 and 1.0 in San Fierro's bay)."""
 _ID = re.compile(r"mission:[a-z0-9_]{1,40}")
 _REF = re.compile(r"(story|contact|mission):[A-Za-z0-9_:.\-]{1,80}")
 _B36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -375,6 +403,7 @@ OP_SET_CHAR_ACCURACY = 0x02E2
 OP_TASK_STAND_STILL = 0x05BA
 OP_HAS_CHAR_BEEN_DAMAGED_BY_CHAR = 0x051A
 OP_REQUEST_COLLISION = 0x04E4
+OP_ANCHOR_BOAT = 0x0323
 MAX_RESPECT = 100
 """The most respect one mission may give: points of total respect out of 1,000
 (``missions.MISSION_RESPECT_TOTAL``); stock missions award 3 to 60 of their 1,339."""
@@ -673,6 +702,24 @@ def validate_mission(
             _number(ob.get("leave_s", 0), 0, 120, f"{w} leave_s", problems)
             for t_key in ("warn_text", "left_text", "wrecked_text"):
                 _text(ob.get(t_key), f"{w} {t_key}", problems, required=False)
+            if isinstance(v, Mapping) and "board_from" in v:
+                if v.get("model") not in BOATS:
+                    problems.append(f"{w} vehicle board_from: only a boat is boarded from a bank.")
+                else:
+                    _point(v.get("board_from"), f"{w} vehicle board_from", half, problems)
+            if "keep_until" in ob:
+                if not ob.get("leave_s"):
+                    problems.append(f"{w} keep_until: needs leave_s above 0.")
+                _number(ob["keep_until"], k + 1, len(objectives), f"{w} keep_until", problems)
+        if kind in ("chase", "defend"):
+            pr = ob.get("protect")
+            v = (
+                ob.get("vehicle")
+                if kind == "chase"
+                else (pr.get("vehicle") if isinstance(pr, Mapping) else None)
+            )
+            if isinstance(v, Mapping) and v.get("model") in BOATS:
+                problems.append(f"{w}: a boat cannot be chased or defended (only a car).")
         if kind == "course":
             pts = ob.get("points")
             if not isinstance(pts, list) or not 2 <= len(pts) <= 40:
@@ -681,6 +728,12 @@ def validate_mission(
                 for j, q in enumerate(pts, start=1):
                     _point(q, f"{w} point {j}", half, problems)
             _number(ob.get("radius", 8), 3, 30, f"{w} radius", problems)
+            if ob.get("on_water") not in (None, True, False):
+                problems.append(f"{w} on_water: true or false.")
+            elif ob.get("on_water") and not ob.get("in_vehicle"):
+                problems.append(
+                    f"{w} on_water: a course on the water is run in a boat (in_vehicle)."
+                )
             secs = ob.get("seconds", 0)
             if secs:
                 _number(secs, 10, 1800, f"{w} seconds", problems)
@@ -797,6 +850,11 @@ def reach_points(doc: Mapping[str, Any]) -> list[tuple[str, tuple[float, float]]
 
 PERSON = "person"
 VEHICLE = "vehicle"
+BOAT = "boat"
+"""A boat the script makes: put afloat by the build (``compile_mission``'s ``water``),
+never moved as a car is."""
+ON_WATER = "on_water"
+"""A checkpoint on the water: at the water's surface, checked by the build."""
 
 
 @dataclass(frozen=True)
@@ -839,12 +897,15 @@ def placed_points(doc: Mapping[str, Any]) -> list[PlacedPoint]:
         if isinstance(v, Mapping) and "at" in v:
             heading = float(v.get("heading", 0.0) or 0.0)
             path = ("objectives", k, "vehicle", "at")
-            add(f"{w} vehicle at", path, v["at"], kind=VEHICLE, heading=heading)
+            what = BOAT if v.get("model") in BOATS else VEHICLE
+            add(f"{w} vehicle at", path, v["at"], kind=what, heading=heading)
         for key in ("provokers_at", "enemies_at", "targets_at"):
             for j, q in enumerate(ob.get(key) or ()):
                 add(f"{w} {key} {j + 1}", ("objectives", k, key, j), q)
+        on_water = ob.get("type") == "course" and bool(ob.get("on_water"))
         for j, q in enumerate(ob.get("points") or ()):
-            add(f"{w} point {j + 1}", ("objectives", k, "points", j), q)
+            where = ("objectives", k, "points", j)
+            add(f"{w} point {j + 1}", where, q, kind=ON_WATER if on_water else PERSON)
     for j, pr in enumerate(doc.get("props") or ()):
         add(f"prop {j + 1} at", ("props", j, "at"), pr["at"])
     return out
@@ -1098,6 +1159,66 @@ def zone_finder(zones: Sequence[Any]) -> ZoneFinder:
     return ZoneFinder(zones)
 
 
+def _afloat(doc: Mapping[str, Any], water: Any) -> tuple[Mapping[str, Any], list[str], list[str]]:
+    """(the document with its boats afloat and its checkpoints on the water at the
+    heights ``water`` gives (``compile_mission``), notes, problems): the problems leave
+    the mission out (a boat that does not float, a course no boat can run). A document
+    with nothing on the water comes back as it is."""
+    boats: list[int] = []
+    courses: list[int] = []
+    for k, ob in enumerate(doc["objectives"]):
+        v = ob.get("vehicle")
+        if isinstance(v, Mapping) and v.get("model") in BOATS and len(v["at"]) < 3:
+            boats.append(k)
+        on_water = ob.get("type") == "course" and ob.get("on_water")
+        if on_water and any(len(q) < 3 for q in ob["points"]):
+            courses.append(k)
+    if not boats and not courses:
+        return doc, [], []
+    if water is None:
+        return doc, ["boats and checkpoints on the water stand at the ground's height in a "
+                     "dry run; the build puts them on the water"], []  # fmt: skip
+    out: dict[str, Any] = copy.deepcopy(dict(doc))
+    problems: list[str] = []
+    notes: list[str] = []
+    for k in boats:
+        v = out["objectives"][k]["vehicle"]
+        x, y = float(v["at"][0]), float(v["at"][1])
+        # The first checkpoint of the course it is taken on, if one follows.
+        toward = next((out["objectives"][j]["points"][0] for j in courses if j > k), None)
+        got = water.place_boat(
+            int(v["model"]), x, y, float(v.get("heading", 0.0) or 0.0), v.get("board_from"),
+            toward,
+        )  # fmt: skip
+        if isinstance(got, str):
+            problems.append(f"objective {k + 1}: {got}.")
+            continue
+        if math.hypot(got[0] - x, got[1] - y) > 0.5:
+            notes.append(
+                f"objective {k + 1}: the boat moved {math.hypot(got[0] - x, got[1] - y):.0f} m "
+                f"to ({got[0]:.0f}, {got[1]:.0f}) to float"
+            )
+        v["at"] = [float(got[0]), float(got[1]), float(got[2])]
+    for k in courses:
+        ob = out["objectives"][k]
+        # The boat the course starts from: the last one put afloat before it.
+        start = next(
+            (out["objectives"][j]["vehicle"]["at"] for j in sorted(boats, reverse=True) if j < k),
+            None,
+        )
+        got_pts = water.course(ob["points"], start)
+        if isinstance(got_pts, str):
+            problems.append(f"objective {k + 1}: {got_pts}.")
+            continue
+        if len(got_pts) != len(ob["points"]):
+            notes.append(
+                f"objective {k + 1}: {len(got_pts) - len(ob['points'])} checkpoint(s) put in "
+                "to keep the course off the shallows"
+            )
+        ob["points"] = [[float(c) for c in p] for p in got_pts]
+    return out, notes, problems
+
+
 def compile_mission(
     doc: Mapping[str, Any],
     *,
@@ -1112,6 +1233,7 @@ def compile_mission(
     shop_at: Callable[[str, Any, float, float], tuple[float, float, float] | None] | None = None,
     intro: str | None = None,
     repeatable: bool = False,
+    water: Any = None,
     **refs: Any,
 ) -> Compiled:
     """The mission block for a document (stock shape: ``missions.mission_shell``), our
@@ -1127,10 +1249,18 @@ def compile_mission(
     (None: no such door, then the mission is left out with that problem); without it
     the errand's own point is used. ``intro`` is a help line shown once when the
     mission's start first appears (a new contact). Without ``zone_at`` (a dry run) a
-    takeover's zone label is a placeholder; the build always passes it."""
+    takeover's zone label is a placeholder; the build always passes it. ``water``
+    (``clearglue.MissionWater``) puts the mission's boats afloat and its checkpoints on
+    the water's surface; a boat that does not float or a course a boat cannot run leaves
+    the mission out with the reason. Without it (a dry run) they stand at ``ground``."""
     from saearth.scm.minimal import Assembler, Global, Label, Local
 
     problems = validate_mission(doc, half=half, check_refs=check_refs, **refs)
+    afloat_notes: list[str] = []
+    if not problems:
+        doc, afloat_notes, afloat_problems = _afloat(doc, water)
+        if afloat_problems:
+            return Compiled(None, {}, tuple(afloat_problems))
     objectives = doc.get("objectives") if isinstance(doc, Mapping) else None
     if not problems and isinstance(objectives, list):
         for k, ob in enumerate(objectives, start=1):
@@ -1254,6 +1384,8 @@ def compile_mission(
     kept_cars: list[tuple[Any, Any, str, str, int]] = []
     """(car, the time the player got off it or 0, warn line, fail label, ms allowed off
     it) of every vehicle the player must stay with (``get_vehicle`` with leave_s)."""
+    kept_until: dict[int, int] = {}
+    """Index in ``kept_cars`` -> the last objective it is kept through (keep_until)."""
     fail_lines: list[tuple[str, str]] = []
     """(label, text key) of every fail with its own line."""
     guarded_blips: list[tuple[Any, Any]] = []
@@ -1387,6 +1519,8 @@ def compile_mission(
         for g in guards:
             m._if(asm, [g], "failed")
         for i, (car, out, warn, fail, leave_ms) in enumerate(kept_cars):
+            if k > kept_until.get(i, MAX_OBJECTIVES + 1):
+                continue  # kept only up to its keep_until objective
             t = f"{ticks[0]}_{i}"
             m._if(asm, [(NOT | OP_IS_CAR_DEAD, (car,))], f"{fail}_wreck")
             m._if(asm, [(OP_IS_CHAR_IN_CAR, (actor, car))], f"o{k}_off{t}")
@@ -1720,6 +1854,10 @@ def compile_mission(
         load([model], f"o{k}_ld")
         asm.op(OP_CREATE_CAR, model, x, y, z, car)
         asm.op(OP_SET_CAR_HEADING, car, float(v.get("heading", 0.0)))
+        if model in BOATS:
+            # Held where it was put until the player drives it, as the stock missions
+            # moor theirs (the game frees it when he takes the wheel).
+            asm.op(OP_ANCHOR_BOAT, car, 1)
         unload([model])
         made_cars.append(car)
         asm.op(OP_ADD_BLIP_FOR_CAR, car, hb)
@@ -1737,6 +1875,9 @@ def compile_mission(
             left = extra(k, 2, ob.get("left_text"))
             fail_lines.append((f"{fail}_left", left or ""))
             kept_cars.append((car, out, warn, fail, leave * 1000))
+            until = int(ob.get("keep_until", 0) or 0)
+            if until:
+                kept_until[len(kept_cars) - 1] = until
 
     def key_of(k: int) -> str:
         return text_key(number, k)
@@ -1746,6 +1887,8 @@ def compile_mission(
         flag on the last) and a blip at each; pass at the last."""
         pts = [_xyz(q, ground) for q in ob["points"]]
         r = float(ob.get("radius", 8))
+        # On the water the checkpoint is drawn as big as it counts, sized for a boat.
+        drawn = r if ob.get("on_water") else COURSE_CP_RADIUS
         cp, live = new_local(), new_local()
         live_cps.append((cp, live))
         op = OP_LOCATE_CHAR_IN_CAR_3D if ob.get("in_vehicle") else OP_LOCATE_CHAR_ANY_MEANS_3D
@@ -1768,7 +1911,7 @@ def compile_mission(
                 nx,
                 ny,
                 nz,
-                COURSE_CP_RADIUS,
+                drawn,
                 cp,
             )
             asm.op(OP_SET_LVAR_INT, live, 1)
@@ -1949,6 +2092,8 @@ def compile_mission(
             load([model], f"o{k}_load")
             asm.op(OP_CREATE_CAR, model, x, y, z, car)
             asm.op(OP_SET_CAR_HEADING, car, float(v.get("heading", 0.0)))
+            if model in BOATS:
+                asm.op(OP_ANCHOR_BOAT, car, 1)  # moored where it was put
             unload([model])
             hb = new_local()
             asm.op(OP_ADD_BLIP_FOR_CAR, car, hb)
@@ -2105,6 +2250,7 @@ def compile_mission(
     notes = (
         f"{doc['id']}: {len(doc['objectives'])} objectives, {len(block)} bytes",
         *(f"{doc['id']}: {n}" for n in notes_extra),
+        *(f"{doc['id']}: {n}" for n in afloat_notes),
         *(f"{doc['id']}: takeover of zone {lbl}" for lbl in labels.values()),
     )
     return Compiled(entry, text, (), notes)

@@ -25,7 +25,7 @@
   },
   "personas": {
     "cop": {
-      "prefers": ["heat", "sabotage", "chase", "ambush", "manhunt"],
+      "prefers": ["heat", "sabotage", "chase", "ambush", "manhunt", "boat_run"],
       "first": [
         [
           "{contact}: Carl Johnson. I pulled your file. Thick file.",
@@ -51,6 +51,13 @@
         ]
       ],
       "mission": {
+        "boat_run": [
+          [
+            "{first}: There's a box that has to leave town quiet. Not by road. I have a boat lined up.",
+            "CJ: Whose box?",
+            "{first}: Evidence. Nobody's going to miss it before the hearing."
+          ]
+        ],
         "manhunt": [
           [
             "{first}: Some guys skipped bail and set up camp in the woods. I can't send a car in there.",
@@ -232,7 +239,7 @@
       ]
     },
     "blue_collar": {
-      "prefers": ["race", "sabotage", "chase", "defend", "dirt_race"],
+      "prefers": ["race", "sabotage", "chase", "defend", "dirt_race", "boat_race"],
       "first": [
         [
           "{contact}: You're the Grove Street guy. People said you'd turn up.",
@@ -258,6 +265,13 @@
         ]
       ],
       "mission": {
+        "boat_race": [
+          [
+            "{first}: I rebuilt the motor on a boat. Before the owner gets it back, somebody runs it hard.",
+            "CJ: And if it quits on me out there?",
+            "{first}: Then I hope you can swim."
+          ]
+        ],
         "dirt_race": [
           [
             "{first}: I fixed one up for a customer. Before it goes back, somebody rides it hard.",
@@ -427,7 +441,7 @@
       ]
     },
     "jock": {
-      "prefers": ["takeover", "defend", "race", "ambush", "manhunt", "dirt_race"],
+      "prefers": ["takeover", "defend", "race", "ambush", "manhunt", "dirt_race", "boat_race"],
       "first": [
         [
           "{contact}: You're CJ. You look like you skipped a lot of meals.",
@@ -453,6 +467,13 @@
         ]
       ],
       "mission": {
+        "boat_race": [
+          [
+            "{first}: Cross-training. Run the course on the water. The clock doesn't care what you ride.",
+            "CJ: I ain't ever driven a boat.",
+            "{first}: Then today you learn."
+          ]
+        ],
         "manhunt": [
           [
             "{first}: A crew camping in the woods jumped one of my kids on a hike. Deal with them.",
@@ -564,7 +585,7 @@
       ]
     },
     "gambler": {
-      "prefers": ["chase", "tour", "race", "heat", "dirt_race"],
+      "prefers": ["chase", "tour", "race", "heat", "dirt_race", "boat_race"],
       "first": [
         [
           "{contact}: I had ten to one on you showing up in {city}.",
@@ -590,6 +611,13 @@
         ]
       ],
       "mission": {
+        "boat_race": [
+          [
+            "{first}: A guy says nobody runs his course on the water in time. I gave him odds.",
+            "CJ: What odds?",
+            "{first}: The kind where you'd better be fast."
+          ]
+        ],
         "dirt_race": [
           [
             "{first}: I've got money on a time for the trail. Ride it and beat that time.",
@@ -763,7 +791,7 @@
       ]
     },
     "smuggler": {
-      "prefers": ["delivery", "heat", "race", "defend"],
+      "prefers": ["delivery", "heat", "race", "defend", "boat_run"],
       "first": [
         [
           "{contact}: You're Carl. Nobody saw you come into {city}. I asked around.",
@@ -789,6 +817,17 @@
         ]
       ],
       "mission": {
+        "boat_run": [
+          [
+            "{first}: Package at the landing, boat tied up, buyer up the water. That's how I used to do it.",
+            "CJ: Why'd you stop?",
+            "{first}: I didn't. I just stopped doing it myself."
+          ],
+          [
+            "{first}: The roads get watched. The water doesn't. Not yet.",
+            "CJ: So I'm the one who finds out."
+          ]
+        ],
         "delivery": [
           [
             "{first}: Cargo just came in at {place}. It needs to be at {place2}.",
@@ -851,6 +890,30 @@
         ]
       ],
       "mission": {
+        "boat_race": [
+          [
+            "{first}: A guy bet me nobody can run the water in his boat in time. Prove him wrong.",
+            "CJ: I ain't ever driven a boat.",
+            "{first}: It's like a car, but you can't stop."
+          ],
+          [
+            "{first}: I'm selling a boat. The buyer wants to know how fast it goes before he pays.",
+            "CJ: So you want me to find out.",
+            "{first}: Don't sink it. He hasn't paid."
+          ]
+        ],
+        "boat_run": [
+          [
+            "{first}: A package is coming in at the landing. It can't go by road.",
+            "CJ: Why not?",
+            "{first}: Roads have cops on them."
+          ],
+          [
+            "{first}: Pick up a package by the water and take it along by boat. Somebody's waiting for it.",
+            "CJ: Who?",
+            "{first}: The guy paying both of us."
+          ]
+        ],
         "manhunt": [
           [
             "{first}: Some guys robbed a friend of mine. They're hiding out in the woods.",

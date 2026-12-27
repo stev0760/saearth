@@ -390,6 +390,10 @@ class MissionPoints:
         moved: dict[tuple[str | int, ...], list[float]] = {}
         notes: list[str] = []
         for p in sm.placed_points(doc):
+            if p.kind in (sm.BOAT, sm.ON_WATER):
+                # Afloat: put on the drawn water when the mission is compiled
+                # (``MissionWater``), never moved onto the bank as a car would be.
+                continue
             vehicle = p.kind == sm.VEHICLE
             kind = cl.VEHICLE if vehicle else cl.MISSION
             box = self._box(doc, p) if vehicle else None
@@ -474,6 +478,130 @@ class MissionPoints:
         self.changed += notes
         self.spots.append(cl.Spot(cl.MISSION, what, x, y, what=what))
         return x, y, notes
+
+
+BOAT_SIZE = (4.0, 1.5)
+"""(half length, half width) of a boat whose size cannot be read from the user's files:
+about a speedboat's (own choice; the stock speeder is about 8 by 3 m)."""
+
+
+class MissionWater:
+    """The water a build draws, for the points of a mission that stand on it
+    (``storymissions.compile_mission``'s ``water``): a boat put afloat and checkpoints on
+    the surface. ``depth`` and ``level`` are ``water.BuiltWater``'s (real metres;
+    ``datum`` turns them into game metres), ``size_of`` a vehicle model's size,
+    ``index`` the drawn solids a boat keeps clear of (a pier deck over the water)."""
+
+    def __init__(
+        self,
+        depth: Callable[[Any, Any], Any],
+        level: Callable[[Any, Any], Any],
+        datum: float,
+        size_of: Callable[[int], Any] | None = None,
+        index: cl.SolidIndex | None = None,
+    ) -> None:
+        self.depth = depth
+        self.level = level
+        self.datum = float(datum)
+        self.size_of = size_of
+        self.index = index
+
+    @classmethod
+    def of_build(
+        cls,
+        built: Any,
+        datum: float,
+        size_of: Callable[[int], Any] | None = None,
+        index: cl.SolidIndex | None = None,
+    ) -> MissionWater:
+        """From the build's ``water.BuiltWater``."""
+        return cls(built.depth, built.level, datum, size_of, index)
+
+    def _z(self, x: float, y: float) -> float:
+        return float(self.level(np.array([x]), np.array([y]))[0]) - self.datum
+
+    def place_boat(
+        self,
+        model: int,
+        x: float,
+        y: float,
+        heading: float,
+        board_from: Sequence[float] | None = None,
+        toward: Sequence[float] | None = None,
+    ) -> tuple[float, float, float] | str:
+        """(x, y, z) where the boat floats (``boatwater.boat_spot``; z the drawn level
+        plus ``storymissions.BOAT_LIFT_M``, game metres), or why it cannot, in plain
+        words. ``heading`` in game degrees (0 north). ``toward`` (the first checkpoint
+        of a course it is taken on): the boat then waits where it can run straight out
+        to the deepest water near it, not in a pocket behind a bar."""
+        from saearth.generate import boatwater
+        from saearth.scm.storymissions import BOAT_LIFT_M
+
+        size = self.size_of(int(model)) if self.size_of is not None else None
+        hl, hw = (
+            (float(size.half_length), float(size.half_width)) if size is not None else BOAT_SIZE
+        )
+        ccw = float(heading) + 90.0
+        index = self.index
+        margin = cl.margin_for(cl.VEHICLE)
+        kinds = cl.SOLIDS_FOR[cl.VEHICLE]
+
+        def ok(px: float, py: float) -> bool:
+            if index is not None:
+                bx, by = cl.box_points(px, py, ccw, hl, hw)
+                if index.first_hit(bx, by, margin, kinds) is not None:
+                    return False
+            if toward is None:
+                return True
+            # Not in a pocket behind a bar: a straight run out to the deepest water
+            # near it.
+            dx, dy, _ = boatwater._deepest(self.depth, px, py, boatwater.COURSE_REACH_M)
+            return boatwater.channel_problem(self.depth, self.level, [(px, py), (dx, dy)]) is None
+
+        start = (float(board_from[0]), float(board_from[1])) if board_from else None
+        got = boatwater.boat_spot(
+            self.depth, float(x), float(y), ccw, hl, hw, board_from=start, ok=ok
+        )
+        if got is None:
+            return (
+                f"the boat at ({x:.0f}, {y:.0f}) does not float there: no spot within "
+                f"{boatwater.BOARD_REACH_M:.0f} m is on drawn water "
+                f"{boatwater.BOAT_MIN_DEPTH_M:g} m deep with room to turn and clear of "
+                "drawn solids"
+            )
+        return got[0], got[1], round(self._z(*got) + BOAT_LIFT_M, 2)
+
+    def course(
+        self, points: Sequence[Sequence[float]], start: Sequence[float] | None = None
+    ) -> list[tuple[float, float, float]] | str:
+        """The checkpoints fitted to the drawn water (``boatwater.settle_course``: moved
+        off shallows, one put in where a straight run between two would cross them) at
+        the water's surface (game metres), or why a boat cannot run them, in plain
+        words. ``start``: where the boat waits, the run to the first checkpoint is
+        checked too."""
+        from saearth.generate import boatwater
+
+        pts = [(float(p[0]), float(p[1])) for p in points]
+        first = (float(start[0]), float(start[1])) if start is not None else None
+        fitted, problem = boatwater.settle_course(self.depth, self.level, pts, start=first)
+        if problem is not None:
+            return f"the course on the water cannot be run by boat: {problem}"
+        return [(x, y, round(self._z(x, y), 2)) for x, y in fitted]
+
+
+class _NoWater:
+    """A build that draws no water (``--no-water``): a mission on the water is left out."""
+
+    WHY = "this build draws no water (water switched off), so it has no place for a boat"
+
+    def place_boat(self, *args: Any, **kw: Any) -> str:
+        return self.WHY
+
+    def course(self, *args: Any, **kw: Any) -> str:
+        return self.WHY
+
+
+NO_MISSION_WATER = _NoWater()
 
 
 # --- the audit of the finished map ------------------------------------------------------

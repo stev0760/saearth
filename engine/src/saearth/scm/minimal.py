@@ -247,11 +247,33 @@ def _encode_arg(arg: Arg, labels: dict[str, int] | None) -> bytes:
     raise TypeError(f"unsupported argument: {arg!r}")
 
 
+@dataclass(frozen=True)
+class CarriedCode:
+    """Script code carried whole into the main part (a stock streamed script run as an
+    ordinary thread, ``saearth.scm.modshops``): its jumps are written in the streamed
+    form, minus the offset from the code's start, and become absolute main-part
+    offsets where the code is laid out (a thread started by START_NEW_SCRIPT has no
+    base for negative targets)."""
+
+    data: bytes
+    jumps: tuple[int, ...]
+    """Positions of the int32 jump values in ``data``."""
+
+    def at(self, start: int) -> bytes:
+        out = bytearray(self.data)
+        for vpos in self.jumps:
+            value = struct.unpack_from("<i", out, vpos)[0]
+            if value >= 0:
+                raise ValueError(f"carried code: the jump value at {vpos} is not script-local")
+            struct.pack_into("<i", out, vpos, start - value)
+        return bytes(out)
+
+
 class Assembler:
     """Collects opcodes and labels, then lays them out at a base offset."""
 
     def __init__(self) -> None:
-        self._items: list[tuple[int, tuple[Arg, ...]] | str] = []
+        self._items: list[tuple[int, tuple[Arg, ...]] | str | CarriedCode] = []
 
     def op(self, opcode: int, *args: Arg) -> None:
         self._items.append((opcode, args))
@@ -259,12 +281,19 @@ class Assembler:
     def label(self, name: str) -> None:
         self._items.append(name)
 
+    def carry(self, code: CarriedCode) -> None:
+        """Lay ``code`` out here, its jumps made absolute (main part only)."""
+        self._items.append(code)
+
     def _layout(self, base: int, labels: dict[str, int] | None) -> tuple[bytes, dict[str, int]]:
         out = bytearray()
         found: dict[str, int] = {}
         for item in self._items:
             if isinstance(item, str):
                 found[item] = base + len(out)
+                continue
+            if isinstance(item, CarriedCode):
+                out += item.at(base + len(out))
                 continue
             opcode, args = item
             out += struct.pack("<H", opcode)
@@ -295,6 +324,8 @@ class Assembler:
                 raise ValueError(f"label {name} is both in the mission and outside it")
             targets[name] = at
         for item in self._items:
+            if isinstance(item, CarriedCode):
+                raise ValueError("carried code belongs in the main part, not a mission block")
             if isinstance(item, str):
                 continue
             for arg in item[1]:
@@ -960,6 +991,8 @@ def main_code(
     if economy is not None and economy.needs_thread:
         asm.op(OP_START_NEW_SCRIPT, Label("ec_start"), End())
     if mod_shops is not None:
+        # Our start condition for the mod-shop copy carried after it (never the stock
+        # streamed CARMOD1, saearth.scm.modshops).
         asm.op(OP_START_NEW_SCRIPT, Label("mg_start"), End())
     if carried is not None:
         asm.op(OP_START_NEW_SCRIPT, Label("ci_start"), End())
@@ -1054,11 +1087,7 @@ def build_minimal_scm(
             raise ValueError("object brains need the stock tables (script and model numbers)")
         brains.validate(len(stock.streamed), len(stock.model_names))
     if mod_shops is not None:
-        if stock is None:
-            raise ValueError("mod garages need the stock tables (the script's number)")
         mod_shops.validate()
-        if mod_shops.script_number >= len(stock.streamed):
-            raise ValueError(f"script {mod_shops.script_number} is not in the streamed table")
         if missions is None:
             # The missions' check below covers it otherwise.
             _layout.check(list(_layout.BASE_RESERVATIONS) + mod_shops.reservations())

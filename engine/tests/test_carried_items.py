@@ -13,7 +13,7 @@ import pytest
 
 from saearth.build.glue import carried as glue
 from saearth.scm import carried as sc
-from saearth.scm import layout, lift, missions, modshops, reader, walk
+from saearth.scm import layout, lift, missions, reader, walk
 from saearth.scm.minimal import StockTables, build_minimal_scm
 from saearth.scm.stock import _segments, parse_missions
 
@@ -99,13 +99,13 @@ def test_no_item_no_change() -> None:
 
 
 def test_the_script_keeps_to_its_reservations() -> None:
-    mods = modshops.ModShopScript((modshops.ScriptGarage("saes000", 38, 1),), 1)
+    # Mod garages are left out here: their carried stock copy names the mod-shop
+    # script's own globals, which test_scm_modshops checks.
     ms = missions.MissionScript((missions.MissionEntry(id="job.x", number=5, block=b"\x4e\x00"),))
-    data = build_minimal_scm(START, stock=STOCK, carried=BOTH, mod_shops=mods, missions=ms)
+    data = build_minimal_scm(START, stock=STOCK, carried=BOTH, missions=ms)
     ours = [
         *layout.BASE_RESERVATIONS,
         *ms.reservations(),
-        *mods.reservations(),
         *BOTH.reservations(),
     ]
     layout.check(ours)

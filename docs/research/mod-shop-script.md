@@ -2,8 +2,9 @@
 
 Date: 2026-12-26. The reading below was done read only. The same day the owner answered
 plan question 3 ("yes do the mod garage patch"), and the patch was built: see "What was
-built". It is built and unit-tested; no map with it was built here, and the game was not
-started. **Nothing here was tested in game.**
+built". The first delivery (a loose `carmod1.scm`) was then tested in game and failed;
+see "What the in-game test showed". The copy is now carried inside our main.scm: built
+and unit-tested, **not yet tested in game**.
 
 This note is the reading side of the mod garages (gap register TD-1 to TD-3, plan steps
 3 and 4), and the record of what the build now does with it.
@@ -265,44 +266,120 @@ lines and the default order). Tests: `engine/tests/test_scm_modshops.py`,
    Without the fix the car would still stand inside the box, only turned.
 7. **Our main.scm** (`ModShopScript`): at a new game CHANGE_GARAGE_TYPE where the IPL
    carries another type (the lines carry 1, as the stock map's do) and ACTIVATE_GARAGE
-   for each; the thread checks IS_GARAGE_OPEN over our garage names (the stock
-   condition of main@60190), counts instances into our own global 29000 (stock: 2852),
-   streams and starts the user's CARMOD1 by its table number, else marks it no longer
-   needed. 9328 is never written; nothing of ours is in 40328..41948 (tested by walking
-   the written script). Garage names are the build's (`saes###` stock sets, `saeb###`
-   bays, `saeg###` boxes), 7 characters; the garage writer refuses two garages of one
-   name.
-8. **Delivery.** `data/script/carmod1.scm` in the map's ModLoader folder, beside
-   main.scm (ModLoader's `std.stream` loads loose streamed scripts in place of the
-   archive's entry). Written only when the map has a mod garage; removed otherwise.
+   for each; the thread `SAEMODS` checks IS_GARAGE_OPEN over our garage names (the
+   stock condition of main@60190) and, when global 29000 is 0, sets it to 1 and starts
+   the carried copy with START_NEW_SCRIPT (item 8). 9328 is never written; nothing of
+   ours outside the copy names 9328 or 40328..41948, and the copy only reads 9328 (an IF
+   test), tested by walking the written script. Garage names are the build's (`saes###`
+   stock sets, `saeb###` bays, `saeg###` boxes), 7 characters; the garage writer refuses
+   two garages of one name.
+8. **Delivery: carried in main.scm** (`modshops.carry`, `minimal.CarriedCode`; replaces
+   the loose file, which the in-game test showed is never used). The patched copy is
+   laid out after our own threads in the main part and run as an ordinary thread:
+   - *Jumps.* A streamed script's jumps are negative (minus the offset from its start);
+     the game adds the base it set when it started the streamed script
+     (gta-reversed `StreamedScripts.cpp` line 91, `SetBaseIp`). START_NEW_SCRIPT sets
+     no base: `CTheScripts::StartNewScript` (`TheScripts.cpp` line 1034) calls `Init`,
+     which sets `m_BaseIP = nullptr` (`RunningScript.cpp` line 157), and
+     `CRunningScript::UpdatePC` (`RunningScript.cpp` line 875) turns a negative target
+     into `m_BaseIP + |target|`. So the copy could not keep its own targets; every one
+     of its 490 jumps (all int32, all its own) is rewritten to the absolute offset where
+     its instruction lands (gta-reversed read as documentation only).
+     [read]
+   - *Its ends.* CARMOD1 ends itself with TERMINATE_THIS_SCRIPT at @14255 (through the
+     cleanup subroutine) and @24475 (its last instruction). No stock command tells
+     whether a main-part thread runs, and GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT
+     counts only streamed copies, so a SET_VAR_INT 29000 0 (7 bytes) goes in front of
+     each terminate, and a jump to the terminate lands on it. The copy is 24,491 bytes.
+     All 42 patched values lie before @14255, so their measured offsets hold; the build
+     moves every walked position through the inserts anyway (`Carried.moved`).
+   - *Nothing else differs.* The copy has no START_NEW_SCRIPT, no switch, no
+     SKIP_CUTSCENE, no jump into the main part and no command naming a streamed script
+     (STREAM_SCRIPT, HAS_STREAMED_SCRIPT_LOADED, MARK_..._NO_LONGER_NEEDED,
+     START_NEW_STREAMED_SCRIPT, GET_NUMBER_OF_INSTANCES_...; `carry` refuses a script
+     with any of these). It uses one local, 32 (timer A), which every non-mission thread
+     has. Its own SCRIPT_NAME (`CARMOD`) stays. Its globals are absolute either way.
+   - *Saving.* A streamed script is never saved (`CTheScripts::Save`, `TheScripts.cpp`
+     line 1354, skips external scripts); a main-part thread is, with its locals, and so
+     is 29000. A copy idling when the game is saved runs again after a load with the
+     flag still 1: consistent. [read, not tested]
+   - *Size* [computed, no map built]. The main part holds at most 200,000 bytes
+     (globals, tables and code). The mod-shop part of our main.scm (three garages, one
+     heading fix) was 397 bytes with the loose file and is 24,868 now: 24,471 more.
+     Lock Haven's val2 build (with mod garages) had a main part of 114,520 bytes, so
+     138,991 now, 61,009 to spare. The largest main part in the dev library (122,713,
+     built before mod garages) would reach about 147,600: about 52,400 to spare.
+   - The stock CARMOD1 is never started: nothing in our main.scm streams or starts any
+     streamed script by number for the mod shops, so the trap of val2 (a car stopped on
+     a stock point that lies on the map pulled into the stock shop) is gone.
+   A build removes a `data/script/carmod1.scm` an earlier build left.
 9. **The report.** `modshops.json` in the build folder (kept in the library's build
-   folder too) and one build-log line per site: kind, site number, garage name, pick,
+   folder too; format 2: `delivery` and `how_to_tell` describe the carried copy,
+   `carried_size` its size) and one build-log line per site: kind, site number, garage name, pick,
    building id, how it was made (stock building, bay, box), stop point, heading, the
    heading the copy holds, whether our thread sets it, the unused sites. A garage made
    as a forecourt box (`saeg###`) is built as a bay with a shed door, like a bay onto
    the business (`saeb###`).
+10. **Trigger height (answered, not changed).** LOCATE_STOPPED_CHAR_IN_CAR_3D tests
+    the vehicle's position (gta-reversed `CharacterCommands.cpp`: `LocateChar3D` line
+    614 tests `GetCharCoordinates`, line 429, which is the vehicle's position for a ped
+    in a car) inside a box of the radii around the trigger point: z radius 2 m for the
+    ordinary sites, 4 for the lowrider, 1 for the racer. [read] The stock stop points
+    sit over the base of their `grge` boxes [files]: bodLAwN +0.02, modlast (lowrider)
+    +0.06, mdsSFSe +0.13, mds1SFS (racer) +0.13, vEcmod -0.02 m. So the stock racer
+    site leaves a street racer the same margin the Sultan had on ours (0.92 m against
+    1.0); our stock sets keep the stock stop point (+0.13), bays and boxes put it 0.15 m
+    over the ground. That the box base is the floor is [inferred]. A rule from the
+    radius (raise each check by half its z radius) would centre the window on the car,
+    but the check also draws its marker at that z (`LocateChar3D` highlights the box,
+    whose middle z is the point's; the marker is a 3D cylinder,
+    `Shadows.cpp` `RenderIndicatorShadow`) [read]: the marker would float 0.5 m
+    (racer), 1 m (ordinary) or 2 m (lowrider) above the floor, unlike the stock shops. Not done: on a level floor
+    every stock car of the kind fits, as in the stock game. The risk is a sloped bay or
+    box with a racer stopped away from its middle; if the next test shows a miss, the
+    choice is the owner's (raise only the racer check, or level the bay).
 
-### The first test in game: how to tell which copy ran
+### What the in-game test showed (val2, 2026-12-26) [seen in game]
 
-1. Drive a car of the garage's kind to it (ordinary car: TransFender; lowrider such
-   as the Savanna: Loco Low Co; street racer such as the Sultan: Wheel Arch Angels).
-   The door opening shows the garage type and activation work.
-2. Global 29000 reads 1 or more once the door is open: our start condition started
-   the script.
-3. With the script running and the player in a car, its idle checks draw a marker
-   sphere on every site's stop point each frame (@1584, an OR of the three ordinary
-   sites, then the lowrider and racer checks, all with the sphere flag): the patched
-   copy shows a sphere inside our garage before the car stops; the stock copy draws
-   its spheres at the stock San Andreas points, none on our map. That settles which
-   copy the game ran. Stopping on it starts the shop; global 40328 goes to 1 or more.
+Recorded in the validation notes of that run (untracked, `local/val2`). With the loose
+`carmod1.scm` build of Lock Haven:
+
+- The doors opened for cars of the right kind; the garage types and activation work.
+  Our `SAEMODS` thread started the script: global 29000 went to 1 and a `carmod` thread
+  appeared.
+- ModLoader logged the loose file as handled by `gta3.std.scm` (its main-script
+  handler), in `data/script` and again in a `script.img` folder; the game ran the
+  stock CARMOD1 from `script.img`. With a car held still on the stock Idlewood
+  TransFender point (which lies on the map's ground there), 40328 went to 3, the stock
+  exit point was stored in 41712..41720 and the stock shop menu showed. At our three
+  triggers, car at rest inside the box, 40328 stayed 0.
+- So the loose-file route is dead, and the stock copy, once started, could pull a car
+  into the stock shop at any stock point lying on a map.
+- The Wheel Arch Angels test car (a Sultan) stood 0.92 m above the trigger point; the
+  racer check allows 1.0 m (item 10).
+
+### The next test in game: what it must show
+
+1. A car of the garage's kind opens the door (as before).
+2. Global 29000 reads 1 and a thread named `carmod` runs (it keeps the stock name).
+3. With the player in a car near the garage, the shop's marker stands at our trigger
+   point (the idle checks draw it each frame; in the exe it is a 3D cylinder marker,
+   `CShadows::RenderIndicatorShadow`). Stopping on it starts the shop: 40328 goes to 1
+   or more, the screen fades into the interior. That shows the carried copy ran.
 4. Leave the shop: the car stands at the stop point facing into the garage; at a
    second or third TransFender (`heading_set_by_our_thread` true) it faces that
-   garage's own way.
+   garage's own way. Once the copy has ended, 29000 is 0 again, and the next opening
+   starts a fresh one.
+5. On Lock Haven, a car stopped on the stock Idlewood point (1042.0, -1019.9) starts
+   nothing: the stock script is not running.
+6. Saving with the copy idle and loading: the shop still works (item 8, saving).
 
 ## Still unknown
 
-- Whether the game loads the loose `carmod1.scm` through ModLoader. Not tested; the
-  plugin patching the 42 floats in memory is the fallback, not built.
+- Whether the carried copy runs as the stock one does (the next test above). The
+  runtime plugin patching the 42 floats in memory stays the fallback, not built.
+- Whether anything else in the copy depends on running as a streamed script. Nothing
+  found in its commands (read above); only the game can show it.
 - Whether a `grge` line with type 36..38 works without CHANGE_GARAGE_TYPE. Not tested;
   the build writes type 1 and changes it, as the stock game does (`ipl=` in the garage
   lines flips it for a test).

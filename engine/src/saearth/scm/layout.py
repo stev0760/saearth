@@ -36,7 +36,7 @@ base number):
     24000..27204   missions: state block and job slots (``missions``, versioned by
                    ``missions.LAYOUT_VERSION``)
     28000..28552   economy: income pickups, the job board (``economy.G_BLOCK``)
-    29000..29008   mod garages: the stock mod-shop script's instance count and the
+    29000..29008   mod garages: 1 while the carried mod-shop copy runs, and the
                    player's area (``modshops.G_INSTANCES``)
     29008..29012   the parachute and camera scripts' instance count
                    (``carried.G_INSTANCES``)

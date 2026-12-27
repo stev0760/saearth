@@ -1,8 +1,8 @@
-"""The mod garages: a copy of the stock mod-shop script with the map's garages in it, and
-what our own main.scm does so the game runs it.
+"""The mod garages: a copy of the stock mod-shop script with the map's garages in it,
+carried in our own main.scm and run there as an ordinary thread.
 
 How the stock mod shops work (read from the user's own main.scm and script.img through
-``saearth.scm.reader``; ``docs/research/mod-shop-script.md``; not tested in game):
+``saearth.scm.reader``; ``docs/research/mod-shop-script.md``):
 
 - The stock streamed script CARMOD1 serves every mod shop. It holds the stock world
   points itself: per site, the point where a stopped car starts the shop (checked by
@@ -21,9 +21,34 @@ How the stock mod shops work (read from the user's own main.scm and script.img t
 - The stock main starts it at main@60190: when any of its mod garages is open
   (IS_GARAGE_OPEN; the exe opens a tuning garage's door only for a car of its kind), and
   no instance runs, it streams and starts script 66; else it marks it no longer needed.
-  ``ModShopScript.emit_thread`` does the same over our garage names, with the instance
-  count in our own global (``G_INSTANCES``). The stock start-up (mission 0) changes the
-  garage types with CHANGE_GARAGE_TYPE; ``startup_ops`` does that and activates them.
+  The stock start-up (mission 0) changes the garage types with CHANGE_GARAGE_TYPE;
+  ``startup_ops`` does that and activates them.
+
+How the copy reaches the game (``carry``): a patched ``carmod1.scm`` handed to ModLoader
+as a loose file was not used in game (2026-12-26: ModLoader gives it to its main-script
+handler and the game ran the stock CARMOD1 from script.img). So nothing is streamed: the
+patched code is carried inside our main.scm and started with START_NEW_SCRIPT, as the
+stock start-up starts its own main-part threads. Three things change on the way in:
+
+- Jumps. A streamed script addresses its own code with negative targets (minus the
+  offset from its start); the game adds the base it set when it started the streamed
+  script. A thread started with START_NEW_SCRIPT has no such base (gta-reversed
+  ``CTheScripts::StartNewScript`` leaves it null, ``CRunningScript::UpdatePC`` adds it
+  to a negative target), so every jump is rewritten to the absolute offset where the
+  code lands (``minimal.CarriedCode``). The walk finds every one; CARMOD1 has no jump
+  into the main part.
+- The instance guard. GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT counts only streamed
+  copies, and no stock command tells whether a main-part thread runs. So our thread
+  sets ``G_INSTANCES`` to 1 when it starts the copy, and the copy clears it right
+  before each of its TERMINATE_THIS_SCRIPT (one SET_VAR_INT put in front of each; a
+  jump to the terminate lands on it). Everything after an inserted instruction moves;
+  the walked positions are carried along (``Carried.moved``).
+- Saving. A streamed script is never saved; a main-part thread is (with its locals and
+  our flag), so a copy idling when the game is saved is running again after a load,
+  with the flag still 1. Consistent; noted in the research note.
+
+The stock CARMOD1 is never started on our maps: nothing in our main.scm streams or
+starts script 66.
 - CARMOD1 waits while global 9328 is not 0 (``layout.MOD_SHOP_GATE``) and keeps its own
   state in 40328..41948 (``layout.MOD_SHOP_STATE``): nothing here writes either.
 
@@ -57,6 +82,7 @@ if TYPE_CHECKING:
 __all__ = [
     "G_AREA",
     "G_INSTANCES",
+    "INSTANCE_CLEAR_SIZE",
     "SCRIPT_NAME",
     "SITES_BY_TYPE",
     "STOCK_SHAPE",
@@ -64,6 +90,7 @@ __all__ = [
     "TYPE_TRANSFENDER",
     "TYPE_WHEEL_ARCH",
     "UNUSED_POINT",
+    "Carried",
     "HeadingFix",
     "ModShopError",
     "ModShopScript",
@@ -72,6 +99,7 @@ __all__ = [
     "ScriptGarage",
     "Site",
     "SiteSlot",
+    "carry",
     "check_shape",
     "installed_script",
     "patch",
@@ -100,8 +128,9 @@ OP_SET_CAR_HEADING = 0x0175
 
 # Our main.scm side.
 G_INSTANCES = 29000
-"""Our scratch global: the number of running CARMOD1 instances (the stock main keeps it
-in 2852). Read by the in-game test: 1 while a mod shop runs."""
+"""Our global: 1 while the carried copy runs (set by our thread when it starts it,
+cleared by the copy right before it ends itself; the stock main keeps a count of
+streamed instances in 2852). Read by the in-game test."""
 G_AREA = 29004
 """Our scratch global: the player's area (interior), read each frame by the heading fix
 (the shop watcher keeps its own in 5000)."""
@@ -110,7 +139,10 @@ THREAD = "SAEMODS"
 
 OP_WAIT = 0x0001
 OP_GOTO = 0x0002
+OP_SET_VAR_INT = 0x0004
 OP_SET_LVAR_INT = 0x0006
+OP_TERMINATE_THIS_SCRIPT = 0x004E
+OP_START_NEW_SCRIPT = 0x004F
 OP_IS_INT_VAR_EQUAL_TO_NUMBER = 0x0038
 OP_IS_INT_LVAR_EQUAL_TO_NUMBER = 0x0039
 OP_GOTO_IF_FALSE = 0x004D
@@ -125,12 +157,15 @@ OP_SET_CAMERA_BEHIND_PLAYER = 0x0373
 OP_SCRIPT_NAME = 0x03A4
 OP_IS_GARAGE_OPEN = 0x03B0
 OP_STORE_CAR_CHAR_IS_IN_NO_SAVE = 0x03C0
-OP_STREAM_SCRIPT = 0x08A9
-OP_HAS_STREAMED_SCRIPT_LOADED = 0x08AB
-OP_MARK_STREAMED_SCRIPT_AS_NO_LONGER_NEEDED = 0x090F
-OP_START_NEW_STREAMED_SCRIPT = 0x0913
-OP_GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT = 0x0926
 OP_GET_CHAR_AREA_VISIBLE = 0x09E8
+STREAMED_ONLY = frozenset({0x08A9, 0x08AB, 0x090F, 0x0913, 0x0926})
+"""STREAM_SCRIPT, HAS_STREAMED_SCRIPT_LOADED, MARK_STREAMED_SCRIPT_AS_NO_LONGER_NEEDED,
+START_NEW_STREAMED_SCRIPT, GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT: commands that
+name a streamed script; the carried copy must name none, and our thread uses none."""
+INSTANCE_CLEAR_SIZE = 7
+"""Bytes of the SET_VAR_INT G_INSTANCES 0 put before each TERMINATE_THIS_SCRIPT."""
+LABEL_START = "mg_carmod"
+LABEL_END = "mg_carmod_end"
 PLAYER_CHAR = 8
 
 FIX_REACH_M = 2.0
@@ -388,6 +423,67 @@ def stock_stops(data: bytes, shape: ModShopShape = STOCK_SHAPE) -> list[tuple[fl
     return [at[slot.checks[0]].triples[0].value for _, slots in shape.slots for slot in slots]
 
 
+@dataclass(frozen=True)
+class Carried:
+    """The patched script made ready for our main part (``carry``)."""
+
+    code: bytes
+    """The code, jumps still in the streamed form (minus the offset from its start)."""
+    jumps: tuple[int, ...]
+    """Positions of the jump values in ``code`` (all of them)."""
+    inserts: tuple[int, ...]
+    """Positions in the original script before which the flag clear went in."""
+
+    def moved(self, pos: int) -> int:
+        """Where position ``pos`` of the original script lies in ``code`` (an inserted
+        clear counts as lying before the instruction it guards)."""
+        return pos + INSTANCE_CLEAR_SIZE * sum(1 for q in self.inserts if q < pos)
+
+
+def _clear_flag(flag: int) -> bytes:
+    return struct.pack("<HBHBb", OP_SET_VAR_INT, 0x02, flag, 0x04, 0)
+
+
+def carry(data: bytes, flag: int = G_INSTANCES, *, name: str = SCRIPT_NAME) -> Carried:
+    """The streamed script ``data`` made ready to run as a main-part thread: a clear of
+    global ``flag`` before each TERMINATE_THIS_SCRIPT, every jump retargeted to the
+    moved instructions (a jump to a terminate lands on its clear). ModShopError when the
+    script does not walk, jumps outside itself, or names a streamed script."""
+    try:
+        code = _w.walk(data)
+        outer = _w.check_targets(code, 0)
+    except _w.WalkError as exc:
+        raise ModShopError(f"walk check: {exc}") from exc
+    if outer:
+        raise ModShopError(
+            f"{name} jumps into the main part ({len(outer)} jumps); it cannot be carried"
+        )
+    named = sorted({f"{i.opcode:04X}" for i in code if i.opcode in STREAMED_ONLY})
+    if named:
+        raise ModShopError(f"{name} names a streamed script ({', '.join(named)})")
+    inserts = tuple(i.pos for i in code if i.opcode == OP_TERMINATE_THIS_SCRIPT)
+    if not inserts:
+        raise ModShopError(f"{name} never ends itself; nothing would clear the instance flag")
+    probe = Carried(b"", (), inserts)
+    out = bytearray()
+    jumps: list[int] = []
+    for ins in code:
+        if ins.opcode == OP_TERMINATE_THIS_SCRIPT:
+            out += _clear_flag(flag)
+        at = len(out)
+        assert at == probe.moved(ins.pos) + (
+            INSTANCE_CLEAR_SIZE if ins.opcode == OP_TERMINATE_THIS_SCRIPT else 0
+        )
+        raw = bytearray(data[ins.pos : ins.end])
+        for vpos, target in ins.targets():
+            rel = vpos - ins.pos
+            struct.pack_into("<i", raw, rel, -probe.moved(-target))
+            jumps.append(at + rel)
+        out += raw
+    assert len(out) == len(data) + INSTANCE_CLEAR_SIZE * len(inserts)
+    return Carried(bytes(out), tuple(jumps), inserts)
+
+
 # ---- our main.scm --------------------------------------------------------------------
 
 
@@ -413,12 +509,13 @@ class HeadingFix:
 @dataclass(frozen=True)
 class ModShopScript:
     garages: tuple[ScriptGarage, ...]
-    script_number: int
-    """CARMOD1's number in the streamed-script table (stock 66)."""
+    carried: Carried
+    """The patched mod-shop script, carried in our main part (``carry``)."""
     fixes: tuple[HeadingFix, ...] = ()
 
-    def reservations(self) -> list[Reservation]:
-        return [Reservation(G_INSTANCES, G_BLOCK_END, "mod garages: instance count, area")]
+    @staticmethod
+    def reservations() -> list[Reservation]:
+        return [Reservation(G_INSTANCES, G_BLOCK_END, "mod garages: running flag, area")]
 
     def validate(self) -> None:
         if not self.garages:
@@ -431,8 +528,8 @@ class ModShopScript:
                 raise ValueError(f"garage name {g.name!r} must be 1..7 ASCII characters")
             if g.garage_type not in SITES_BY_TYPE:
                 raise ValueError(f"garage {g.name}: type {g.garage_type} is no mod-shop type")
-        if not 0 <= self.script_number < 82:
-            raise ValueError(f"streamed script number {self.script_number} is not 0..81")
+        if not self.carried.code or not self.carried.inserts:
+            raise ValueError("the carried mod-shop script is empty or never ends itself")
         for f in self.fixes:
             if not all(math.isfinite(v) for v in (f.x, f.y, f.z, f.heading)):
                 raise ValueError(f"heading fix {f} is not finite")
@@ -447,8 +544,19 @@ class ModShopScript:
 
     def emit_thread(self, asm: Assembler) -> None:
         """The thread (label ``mg_start``): every frame the stock start condition of
-        main@60190 over our garages, then the heading fix. Locals: 0 armed (the player
-        was in an interior since the last check), 1 the car."""
+        main@60190 over our garages, starting the carried copy (``LABEL_START``) when
+        none runs, then the heading fix; after it the carried copy itself. Locals: 0
+        armed (the player was in an interior since the last check), 1 the car."""
+        from saearth.scm.minimal import CarriedCode
+
+        self._emit_watch(asm)
+        # Every path of the thread above ends in a GOTO, and the copy ends with its own
+        # TERMINATE_THIS_SCRIPT, so nothing runs into or out of it.
+        asm.label(LABEL_START)
+        asm.carry(CarriedCode(self.carried.code, self.carried.jumps))
+        asm.label(LABEL_END)
+
+    def _emit_watch(self, asm: Assembler) -> None:
         from saearth.scm.minimal import End, Global, Label, Local
 
         def if_(conds: list[tuple[int, tuple[Arg, ...]]], false: str, any_of: bool = False) -> None:
@@ -458,7 +566,6 @@ class ModShopScript:
                 asm.op(op, *args)
             asm.op(OP_GOTO_IF_FALSE, Label(false))
 
-        n = self.script_number
         armed, car = Local(0), Local(1)
         asm.label("mg_start")
         asm.op(OP_SCRIPT_NAME, THREAD)
@@ -473,14 +580,11 @@ class ModShopScript:
             if_([(OP_IS_GARAGE_OPEN, (nm,)) for nm in chunk], nxt, any_of=True)
             asm.op(OP_GOTO, Label("mg_open"))
             asm.label(nxt)
-        asm.op(OP_MARK_STREAMED_SCRIPT_AS_NO_LONGER_NEEDED, n)
         asm.op(OP_GOTO, Label("mg_fix"))
         asm.label("mg_open")
-        asm.op(OP_GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT, n, Global(G_INSTANCES))
         if_([(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (Global(G_INSTANCES), 0))], "mg_fix")
-        asm.op(OP_STREAM_SCRIPT, n)
-        if_([(OP_HAS_STREAMED_SCRIPT_LOADED, (n,))], "mg_fix")
-        asm.op(OP_START_NEW_STREAMED_SCRIPT, n, End())
+        asm.op(OP_SET_VAR_INT, Global(G_INSTANCES), 1)
+        asm.op(OP_START_NEW_SCRIPT, Label(LABEL_START), End())
         asm.label("mg_fix")
         if not self.fixes:
             asm.op(OP_GOTO, Label("mg_loop"))

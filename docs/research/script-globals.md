@@ -51,7 +51,7 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
 | 9648, 21380..21400 | gym state: "a gym mission runs", the last workout's date and the day's total (`layout.GYM_SHARED`) | yes (gym brains and the lifted gym missions) |
 | 24000..27204 | missions: state block, job slots, own missions (`missions.LAYOUT_VERSION` 4) | no |
 | **28000..28552** | **economy: income pickups, the job board** (`economy.G_BLOCK`) | no |
-| 29000..29008 | mod garages: CARMOD1 instance count (stock keeps it in 2852), the player's area for the heading fix (`modshops.G_INSTANCES`, 2026-12-26) | no |
+| 29000..29008 | mod garages: 1 while the carried CARMOD1 copy runs (set by our thread, cleared by the copy before it ends; stock keeps a streamed count in 2852), the player's area for the heading fix (`modshops.G_INSTANCES`, 2026-12-26) | no |
 | 29008..29012 | the parachute and camera scripts' instance count (`carried.G_INSTANCES`, 2026-12-26) | no |
 | 6000, 6004, 6012..6028 | the parachute tuning, set at a new game from the user's own start-up (`carried.TUNING`, 2026-12-26) | yes (PLAYER_PARACHUTE) |
 | 60, 6044, 6048, 7608 | held back, never ours: words that switch part of CAMERA or PLAYER_PARACHUTE off (`layout.ITEM_SCRIPT_SWITCHES`) | read by those scripts |

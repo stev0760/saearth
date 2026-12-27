@@ -196,7 +196,8 @@ def test_the_ipl_carries_the_stock_type_and_names_are_unique(tmp_path: Path) -> 
 
 def test_the_build_report_lists_every_site(sa_install: Path, tmp_path: Path) -> None:
     """The user's own script, patched for four garages (two TransFenders facing apart):
-    the copy beside main.scm, the report's rows, the heading fix for the second."""
+    the copy carried for main.scm (no file beside it), the report's rows, the heading
+    fix for the second."""
     garages = [
         _plan("saes000", TF, "mod_garage/a", 0.0),
         _plan("saes001", LL, "mod_garage/b", 50.0),
@@ -212,14 +213,17 @@ def test_the_build_report_lists_every_site(sa_install: Path, tmp_path: Path) -> 
     stock = SimpleNamespace(
         streamed=tuple((f"S{k}", 1) if k != 66 else ("CARMOD1", 1) for k in range(79))
     )
+    # A loose copy an earlier build left goes.
+    (tmp_path / modglue.LEGACY_SCRIPT_FILE).write_bytes(b"old")
     script, notes, report = modglue.mod_shop_parts(
         sa_install, garages, order, tmp_path, stock, load_door_table()
     )
     assert script is not None and report is not None
-    data = (tmp_path / modglue.SCRIPT_FILE).read_bytes()
-    assert len(data) == modshops.STOCK_SHAPE.size
+    assert not (tmp_path / modglue.LEGACY_SCRIPT_FILE).exists()
+    assert len(script.carried.code) == modshops.STOCK_SHAPE.size + 14
+    assert report["carried_size"] == len(script.carried.code)
+    assert report["script"] == "data/script/main.scm" and report["script_number"] == 66
     assert [g.name for g in script.garages] == ["saes000", "saes001", "saeb000", "saeg000"]
-    assert script.script_number == 66
     (fix,) = script.fixes
     assert (fix.x, fix.heading) == (100.0, 90.0)
     rows = report["sites"]
@@ -243,5 +247,5 @@ def test_the_build_report_lists_every_site(sa_install: Path, tmp_path: Path) -> 
     # A map without mod garages: the copy and the report go.
     none, _, gone = modglue.mod_shop_parts(sa_install, [], [], tmp_path, stock, load_door_table())
     modglue.write_report(tmp_path, gone)
-    assert none is None and not (tmp_path / modglue.SCRIPT_FILE).exists()
+    assert none is None and not (tmp_path / modglue.LEGACY_SCRIPT_FILE).exists()
     assert not (tmp_path / modglue.REPORT_FILE).exists()

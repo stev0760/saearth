@@ -53,7 +53,7 @@
       "mission": {
         "boat_run": [
           [
-            "{first}: There's a box that has to leave town quiet. Not by road. I have a boat lined up.",
+            "{first}: A box has to leave town quiet. Not by road. I have a boat lined up.",
             "CJ: Whose box?",
             "{first}: Evidence. Nobody's going to miss it before the hearing."
           ]
@@ -469,7 +469,7 @@
       "mission": {
         "boat_race": [
           [
-            "{first}: Cross-training. Run the course on the water. The clock doesn't care what you ride.",
+            "{first}: Cross-training today. Run the water course on the clock.",
             "CJ: I ain't ever driven a boat.",
             "{first}: Then today you learn."
           ]
@@ -819,7 +819,7 @@
       "mission": {
         "boat_run": [
           [
-            "{first}: Package at the landing, boat tied up, buyer up the water. That's how I used to do it.",
+            "{first}: Package at the landing, boat waiting, buyer up the water. Like I used to do it.",
             "CJ: Why'd you stop?",
             "{first}: I didn't. I just stopped doing it myself."
           ],
@@ -909,8 +909,8 @@
             "{first}: Roads have cops on them."
           ],
           [
-            "{first}: Pick up a package by the water and take it along by boat. Somebody's waiting for it.",
-            "CJ: Who?",
+            "{first}: Pick up a package by the water and take it along by boat.",
+            "CJ: Who's it for?",
             "{first}: The guy paying both of us."
           ]
         ],

@@ -26,6 +26,27 @@ new save folder.
   map with no mapped wood was left out with the small woodlots, so a town river had
   bare banks. Every map with such strips gets a few more trees (Durango about 1,700,
   Lock Haven about 900). Not yet tested in game.
+- Fixed: where two reaches of a river met at different water levels, a strip of dry
+  ground crossed the river, so a river falling through a map read as a chain of ponds
+  (Durango: at nearly every step). The water now runs from one level down to the next
+  on a short rapid: a sloped water quad, as long as the fall at 1 in 8 (8 to 24 m),
+  whose ends meet the two level planes, with the ground under it carved below it. The
+  game reads a water quad's corner heights for its water level as well as for drawing.
+  Nothing is put afloat on a rapid. With the rapids Durango's river fits the game's
+  water limits in its short reaches again (24 reaches of about 1 m and 23 rapids, in
+  place of 15 reaches of up to 2 m); Lock Haven's Bald Eagle Creek gets 2 rapids. A
+  step between two different water bodies (a reservoir behind a dam) is unchanged. Not
+  yet tested in game.
+- Fixed: one bank of a river on steep ground stood as a bare cut 8 to 14 m tall, one
+  terrain cell wide (Durango). Land within 25 m of a river or canal is now graded back
+  to a slope of at most 1 in 2 from the water, except under and beside roads and
+  buildings and near other water; ground rising further stays as it is. A terrain cell
+  with two corners under water and the others more than 3 m up the bank is drawn as
+  bank, or rock where steep, instead of river bed. Not yet tested in game.
+- Fixed: the concrete retaining faces of a road along the top of a rock cut showed as
+  pale gray triangles on the rock (Lock Haven, above the river). A retaining face
+  standing on rock is drawn with the rock's texture; bridge deck sides stay concrete.
+  Not yet tested in game.
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   In the game the machines compare only the day of the month, so after a limit reached
   on day 20 they refused CJ on days 1 to 20 of every later month, and after a limit

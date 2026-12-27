@@ -185,8 +185,10 @@ Proposed general rule (for the owner to confirm; no place named in code):
    The ground under the strip is raised, which the carve does not do today: this is a
    new step after the carve, like the flood banks (`build/glue/streetglue.grade_banks`).
 4. **The fall.** A sloped face from the upper level to the lower along the spillway,
-   textured as moving water with collision as ground. Stock water planes are flat and
-   axis-aligned, so the fall cannot be a water plane. A particle effect for foam is
+   textured as moving water with collision as ground. Water planes are axis-aligned;
+   a quad's corners may stand at different heights (the exe interpolates them for the
+   water level and for drawing; the rapids between the reaches of one river use this,
+   docs/spikes/116), but a fall this steep is still better drawn as a face. A particle effect for foam is
    optional and later (`docs/research/stock-model-effects.md`).
 5. **Boats kept off.** The raised crest is the barrier for the player's boat on both
    sides: a hull cannot cross ground above the water. Ambient boats stop short by

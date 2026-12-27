@@ -58,6 +58,8 @@ class _WaterRects:
         for i in self.grid.get((math.floor(x / 100.0), math.floor(y / 100.0)), ()):
             r = self.rects[i]
             if r.x0 <= x <= r.x1 and r.y0 <= y <= r.y1:
+                if getattr(r, "sloped", False):  # a rapid: its surface falls along it
+                    return float(r.z_at(x, y)) - self.datum
                 return r.level_m - self.datum
         return math.nan
 

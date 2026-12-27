@@ -764,6 +764,22 @@ def _terrain(
             f"{len(water.creeks)} creek reaches drawn as ground, {len(water.channels)} "
             f"channel reaches ({len(water.channels_as_creeks)} of them left out for the "
             f"stock limits and drawn as creek beds); {mapextras.slipway_note(water)}"
+            f"; rapids between reaches: {len(water.ramps)} drawn"
+            + (
+                f", {len(water.ramps_left_out)} not ("
+                + "; ".join(f"{n}: {why}" for n, why in water.ramps_left_out[:4])
+                + ")"
+                if water.ramps_left_out
+                else ""
+            )
+            + (
+                f", {len(levels.ramp_notes)} joints without one ("
+                + "; ".join(levels.ramp_notes[:4])
+                + ")"
+                if levels.ramp_notes
+                else ""
+            )
+            + f"; {carve.bank_nodes} bank nodes graded back"
             + (f"; {fit.note()}" if fit.steps else "")
         )
     # Piers over the water (docs/spikes/81): their decks, and the buildings on them.

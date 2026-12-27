@@ -13,7 +13,9 @@ maps a class to a game id. Nothing here touches SA files.
 
 Priority, highest first (``classify_surfaces``):
 
-1. ``RIVER_BED``: at least two corners of the cell under water.
+1. ``RIVER_BED``: at least two corners of the cell under water, and none more than
+   ``BED_BANK_RISE_M`` above the highest of those (such a cell is a bank: ``BANK``, or
+   ``ROCK`` when steep).
 2. ``UNDER_ROAD``: the cell touches a vehicle road's footprint (half width plus a
    margin). The terrain is sunk only a few centimetres under the road surface, so
    grass on these faces would show through the tarmac. No scatter.
@@ -148,6 +150,10 @@ SA_SURFACES: Mapping[Surface, SaSurface] = {
 """The one table from surface class to SA surface id."""
 
 ROCK_SLOPE_DEG = 40.0
+BED_BANK_RISE_M = 3.0
+"""Own choice: a cell with at least two corners under water whose highest corner stands
+more than this above its highest wet corner is bank (or rock), not river bed. A shore
+cell, a wet corner on the bed and a dry one on the bank lip, rises 1 to 2 m."""
 WOOD_WEIGHT = 0.6
 WOOD_EDGE_WEIGHT = 0.25
 ROAD_MARGIN_M = 1.5
@@ -258,6 +264,12 @@ def _corner_mean(values: NDArray[np.floating]) -> F64:
     return out
 
 
+def _corner_max(values: NDArray[np.floating]) -> F64:
+    v = np.asarray(values, dtype=np.float64)
+    out: F64 = np.maximum(np.maximum(v[:-1, :-1], v[:-1, 1:]), np.maximum(v[1:, :-1], v[1:, 1:]))
+    return out
+
+
 def _dilate(mask: B, cells: int) -> B:
     out = mask.copy()
     for _ in range(cells):
@@ -305,14 +317,23 @@ def classify_surfaces(
         forest = _corner_mean(layers.forest)
         put(forest >= WOOD_EDGE_WEIGHT, Surface.WOOD_EDGE)
         put(forest >= WOOD_WEIGHT, Surface.WOOD)
-    put(_slope_deg(h, spacing) >= ROCK_SLOPE_DEG, Surface.ROCK)
+    steep = _slope_deg(h, spacing) >= ROCK_SLOPE_DEG
+    put(steep, Surface.ROCK)
     bed = np.zeros(shape, dtype=bool)
     if layers.bed is not None:
         if layers.bed.shape != h.shape:
             raise ValueError(f"bed mask has shape {layers.bed.shape}, expected {h.shape}")
         corners = _corner_mean(layers.bed.astype(np.float64))
         bed = corners >= 0.5
+        # A cell with two corners under water and the others high on the bank is a
+        # bank, not river bed: drawn as river-bed stone it read as a bare cut up the
+        # bank (docs/spikes/116). Steep, it is rock.
+        wet_top = _corner_max(np.where(layers.bed, h, -np.inf))
+        high = bed & (_corner_max(h) - wet_top > BED_BANK_RISE_M)
+        bed &= ~high
         put(_dilate(bed, 1) & ~bed, Surface.BANK)
+        put(high & ~steep, Surface.BANK)
+        put(high & steep, Surface.ROCK)
     put(cell_mask(layers.creek), Surface.CREEK_BED)
     put(cell_mask(layers.paved), Surface.PAVED)
     put(cell_mask(layers.road), Surface.UNDER_ROAD)

@@ -13,8 +13,9 @@ which enforces it):
    (``valley_width``). Bodies under
    ``MIN_BODY_AREA_M2`` are dropped and listed.
 2. ``estimate_levels(bodies, heights, ...)``: one flat water level per body, or for a
-   river a few flat reaches stepping down along it (see ``estimate_levels``). Use the
-   heights from the elevation data before any road grading.
+   river a few flat reaches stepping down along it, joined by short rapids
+   (``ReachRamp``, see ``estimate_levels``). Use the heights from the elevation data
+   before any road grading.
 3. Roads: ``grade_terrain(..., road_clearance_m=...)`` from ``saearth.generate.roads``.
 4. ``carve_water(road_grade, graph, levels)``: lowers the graded grid inside the water to
    a bed. Takes the road ``GradeResult``, so roads are graded first; ground in the core
@@ -31,7 +32,9 @@ Output is plain data (``WaterRect``); ``WaterRect.corners(datum)`` gives the fou
 in the stock water.dat order for ``saearth.writers.water``.
 
 Game constraints (stock data/water.dat measured read only, and the research notes):
-planes are axis-aligned flat quads with corners on even metres, at most 301 quads and
+planes are axis-aligned quads with corners on even metres (flat, except a rapid's,
+whose corners stand at two heights: the exe interpolates a quad's corner heights both
+for drawing and for the water level, docs/spikes/116), at most 301 quads and
 1021 vertices (the stock file has exactly 1021 distinct corners), a per-500 m-block plane
 list of 701 entries, and planes touching the +/-3000 border get their outer corners
 forced to Z = 0, so rectangles stay ``BORDER_M`` inside the border.
@@ -110,8 +113,28 @@ for a river) is what the water may not stand more than ``LIP_RANGE_M`` above
 (``estimate_levels``). The low percentile, not the minimum, so a ditch mouth or a
 culvert in the bank does not lower a whole reach."""
 SILL_M = 0.3
-"""At a reach step the upper reach's last row of bed nodes is kept this far under its
-level, so the step between two water planes reads as a weir, not a gap."""
+"""At a step between two water planes with no rapid between them (two bodies, or a
+joint ``estimate_levels`` could not give a rapid) the upper plane's last row of bed
+nodes is kept this far under its level, so the step reads as a weir."""
+RAMP_GRADE = 0.125
+"""Own choice: where two reaches of one river meet, the water falls from one level to
+the next on a rapid (``ReachRamp``) at this grade (1 in 8), so the two planes touch and
+no dry ground crosses the channel (docs/spikes/116). Before, the upper plane ended on a
+sill row of the 12.5 m grid and the lower one began a cell further on: a dry bar
+across the river at every step."""
+RAMP_MIN_M = 8.0
+RAMP_MAX_M = 24.0
+"""Own choice: a rapid's length along its axis is the fall over ``RAMP_GRADE``, within
+these (a 4 m step, ``STEP_MAX_M``, falls 1 in 6)."""
+BANK_GRADE = 0.5
+"""Own choice: on a river or canal that is not narrow, land within ``BANK_WIDTH_M`` of
+the water stands at most this much above the water per metre out (1 in 2, 27 degrees;
+earth banks stand at 1 in 1.5 to 1 in 3). The carve lowers it to that slope where it
+stood higher, so the bank is graded back instead of left as a cut one terrain cell wide
+(docs/spikes/116). Never under roads, buildings or other water."""
+BANK_WIDTH_M = 25.0
+"""Own choice: how far out the bank is graded (two terrain cells). Ground rising
+further than that is left as it is: a steep rest is drawn as rock (``surfaces``)."""
 
 # Bed depth and the width of the ramp from the bank to full depth, per kind (own
 # choices: boats in SA draw about a metre; banks at 1:10 under water).
@@ -421,6 +444,9 @@ class WaterBuild:
     bodies: tuple[WaterBody, ...]
     lines: tuple[WaterLine, ...]
     dropped: tuple[tuple[str, str], ...]
+    dry: Patch | None = None
+    """Lattice cells inside mapped building outlines (``dry_rings``): the bank grading
+    of ``carve_water`` leaves the ground under and beside them as it is."""
 
 
 def _area_kind(tags: Mapping[str, str]) -> str | None:
@@ -682,7 +708,13 @@ def build_water_bodies(
             dropped.append((body.id, f"{body.area_m2:.0f} m2 is below {min_area_m2:.0f} m2"))
             continue
         bodies.append(body)
-    return WaterBuild(lat, tuple(bodies), tuple(lines), tuple(sorted(dropped)))
+    return WaterBuild(
+        lat,
+        tuple(bodies),
+        tuple(lines),
+        tuple(sorted(dropped)),
+        dry=_crop(dry) if dry is not None and dry.any() else None,
+    )
 
 
 # --------------------------------------------------------------------------------------
@@ -707,12 +739,48 @@ class WaterRegion:
 
 
 @dataclass(frozen=True, eq=False)
+class ReachRamp:
+    """A rapid where two reaches of one river meet (``estimate_levels``): a band of the
+    lower reach's cells, ``lo_m`` to ``hi_m`` along x (``axis`` 0) or y (1), whose
+    surface falls linearly from the upper level to the lower one. Its edges are lattice
+    lines, so its rectangles are quads with two corners at each level and meet the two
+    level planes edge to edge (``cover_water``)."""
+
+    body_id: str
+    upper: int
+    """Reach number of the upper reach."""
+    lower: int
+    """Reach number of the lower reach (the band's cells are in it)."""
+    axis: int
+    lo_m: float
+    hi_m: float
+    z_lo_m: float
+    """Surface at ``lo_m`` (real metres)."""
+    z_hi_m: float
+    patch: Patch
+
+    @property
+    def name(self) -> str:
+        return f"{self.body_id}#{self.upper}>{self.lower}"
+
+    def z_at(self, x: F64, y: F64) -> F64:
+        c = np.asarray(x if self.axis == 0 else y, dtype=np.float64)
+        t = np.clip((c - self.lo_m) / (self.hi_m - self.lo_m), 0.0, 1.0)
+        out: F64 = self.z_lo_m + (self.z_hi_m - self.z_lo_m) * t
+        return out
+
+
+@dataclass(frozen=True, eq=False)
 class WaterLevels:
     build: WaterBuild
     regions: tuple[WaterRegion, ...]
     profiles: Mapping[str, tuple[F64, F64, F64]] = field(default_factory=dict)
     """Body ID -> (bin chainage, bin level, level profile) for rivers: the profile is
     the running minimum downstream of the bin levels capped by their edge ground."""
+    ramps: tuple[ReachRamp, ...] = ()
+    """The rapids between reaches of one river (``RAMP_GRADE``)."""
+    ramp_notes: tuple[str, ...] = ()
+    """Reach joints left without a rapid, each with the reason."""
 
 
 def _grid_nodes_in(patch: Patch, lat: Lattice, spec: GridSpec) -> tuple[F64, F64, B]:
@@ -880,6 +948,86 @@ def _edge_cap(z: F64) -> float:
     return float(np.percentile(z, EDGE_PERCENTILE)) + LIP_RANGE_M
 
 
+def _stem_point(stem: F64, s: float) -> F64:
+    """The point at arc length ``s`` along the stem (clamped to its ends)."""
+    seg = np.hypot(*np.diff(stem, axis=0).T)
+    cum = np.concatenate([[0.0], np.cumsum(seg)])
+    s = min(max(s, 0.0), float(cum[-1]))
+    k = int(np.clip(np.searchsorted(cum, s, side="right") - 1, 0, seg.size - 1))
+    t = (s - cum[k]) / max(float(seg[k]), 1e-9)
+    out: F64 = stem[k] + t * (stem[k + 1] - stem[k])
+    return out
+
+
+RAMP_TANGENT_M = 15.0
+"""The flow direction at a joint is taken over this much stem on either side."""
+
+
+def _joint_ramp(
+    body: WaterBody,
+    stem: F64,
+    s_cut: float,
+    downstream: bool,
+    piece: NDArray[np.int32],
+    up: int,
+    dn: int,
+    lv_up: float,
+    lv_dn: float,
+    taken: B,
+    lat: Lattice,
+) -> tuple[NDArray[np.int32], B, int, float, float, bool] | str:
+    """The rapid at one reach joint (``RAMP_GRADE``), or why there is none.
+
+    The flow at the joint (the stem over ``RAMP_TANGENT_M`` either side of the cut, in
+    the downstream direction) picks the lattice axis it is closer to. Near the joint
+    (the two reaches' cells within ``1.5`` mean widths plus the rapid's length of the
+    stem point at the cut, ``taken`` cells of earlier rapids left alone) the cells are
+    split on that axis instead of by chainage: upstream of the band to the upper reach,
+    the band and beyond it to the lower one. ``piece`` (body patch shape, the piece of
+    each cell) is not changed; the new one is returned with the band, the axis, the
+    band's coordinates and whether the upstream side is the low coordinate side. No
+    rapid when the split would leave the two reaches touching outside the band (a bend
+    at the joint) or either reach without cells near it."""
+    a = _stem_point(stem, s_cut - RAMP_TANGENT_M)
+    b = _stem_point(stem, s_cut + RAMP_TANGENT_M)
+    t = (b - a) if downstream else (a - b)
+    if float(np.hypot(*t)) < 1e-6:
+        return "no flow direction at the joint"
+    axis = 0 if abs(float(t[0])) >= abs(float(t[1])) else 1
+    up_low = float(t[axis]) > 0  # the flow runs towards higher coordinates
+    fall = max(lv_up - lv_dn, 0.0)
+    length = min(max(fall / RAMP_GRADE, RAMP_MIN_M), RAMP_MAX_M)
+    length = lat.m * math.ceil(length / lat.m - 1e-9)
+    centre = _stem_point(stem, s_cut)
+    lo = lat.lo + lat.m * round((float(centre[axis]) - length / 2 - lat.lo) / lat.m)
+    hi = lo + length
+    h, w = piece.shape
+    cy, cx = np.meshgrid(
+        lat.y(np.arange(h) + body.patch.r0), lat.x(np.arange(w) + body.patch.c0), indexing="ij"
+    )
+    pair = ((piece == up) | (piece == dn)) & ~taken
+    width = _mean_width(pair, lat)
+    reach = 1.5 * width + length
+    near = pair & (np.hypot(cx - centre[0], cy - centre[1]) <= reach)
+    coord = cx if axis == 0 else cy
+    band = near & (coord >= lo) & (coord < hi)
+    if not band.any():
+        return "no water in the band"
+    upstream = (coord < lo) if up_low else (coord >= hi)
+    out = piece.copy()
+    out[near] = dn
+    out[near & upstream] = up
+    is_up = out == up
+    rest = (out == dn) & ~band
+    pad_up = np.pad(is_up, 1)
+    touching = rest & (pad_up[:-2, 1:-1] | pad_up[2:, 1:-1] | pad_up[1:-1, :-2] | pad_up[1:-1, 2:])
+    if touching.any():
+        return "the reaches meet outside the rapid (a bend at the joint)"
+    if not is_up.any() or not rest.any():
+        return "a reach has no water beside the rapid"
+    return out, band, axis, float(lo), float(hi), up_low
+
+
 def estimate_levels(
     build: WaterBuild,
     heights: NDArray[np.floating],
@@ -913,12 +1061,23 @@ def estimate_levels(
     stands above the data at any of its bins. Where the data rises again downstream
     (a culvert embankment, a wooded bank read as canopy) the water stays at the lower
     level and the carve leaves the higher ground dry.
+
+    Where two reaches of a river that is not narrow meet, the water falls from one level
+    to the next on a rapid (``_joint_ramp``, ``RAMP_GRADE``): near the joint the cells
+    are split on a lattice line across the flow instead of by chainage, with a band of
+    the lower reach's cells between whose surface falls linearly along that axis. The
+    carve cuts the ground under it and the cover draws it with sloped quads that meet
+    both level planes edge to edge, so no dry ground crosses the channel. A joint where
+    that split would leave the two reaches touching (a bend) keeps the chainage split
+    and the sill (``WaterLevels.ramp_notes``).
     """
     h = np.asarray(heights, dtype=np.float64)
     spec = GridSpec(float(spacing), float(origin[0]), float(origin[1]), h.shape[0], h.shape[1])
     lat = build.lattice
     regions: list[WaterRegion] = []
     profiles: dict[str, tuple[F64, F64, F64]] = {}
+    ramps: list[ReachRamp] = []
+    ramp_notes: list[str] = []
     wet = np.zeros((lat.n, lat.n), dtype=bool)
     for body in build.bodies:
         ph, pw = body.patch.mask.shape
@@ -1048,8 +1207,54 @@ def estimate_levels(
         cs = _chainage(stem, lat.x(cc + body.patch.c0), lat.y(rr + body.patch.r0))
         bounds = [-math.inf, *sorted(cuts), math.inf]
         levels_by_bound = reach_levels if downstream else reach_levels[::-1]
+        piece = np.full(body.patch.mask.shape, -1, dtype=np.int32)
         for k in range(len(bounds) - 1):
             sel = (cs >= bounds[k]) & (cs < bounds[k + 1])
+            piece[rr[sel], cc[sel]] = k
+        # Rapids where the reaches meet (``RAMP_GRADE``): each joint's cells are split
+        # on a lattice line across the flow, with a band between that falls from one
+        # level to the next. A narrow river's steps are its channel's (``channelbank``).
+        if not narrow:
+            band_any = np.zeros(body.patch.mask.shape, dtype=bool)
+            for k in range(1, len(bounds) - 1):
+                up, dn = (k - 1, k) if downstream else (k, k - 1)
+                lv_up, lv_dn = float(levels_by_bound[up]), float(levels_by_bound[dn])
+                made = _joint_ramp(
+                    body,
+                    stem,
+                    float(bounds[k]),
+                    downstream,
+                    piece,
+                    up,
+                    dn,
+                    lv_up,
+                    lv_dn,
+                    band_any,
+                    lat,
+                )
+                up_no = up if downstream else len(bounds) - 2 - up
+                dn_no = dn if downstream else len(bounds) - 2 - dn
+                if isinstance(made, str):
+                    ramp_notes.append(f"{body.id}#{up_no}>{dn_no}: {made}")
+                    continue
+                piece, band, axis, lo, hi, up_low = made
+                band_any |= band
+                z_lo, z_hi = (lv_up, lv_dn) if up_low else (lv_dn, lv_up)
+                ramps.append(
+                    ReachRamp(
+                        body.id,
+                        up_no,
+                        dn_no,
+                        axis,
+                        lo,
+                        hi,
+                        z_lo,
+                        z_hi,
+                        _crop(Patch(body.patch.r0, body.patch.c0, band).full(lat.n)),
+                    )
+                )
+        for k in range(len(bounds) - 1):
+            sel = piece[rr, cc] == k
             if not sel.any():
                 continue
             mask = np.zeros_like(body.patch.mask)
@@ -1072,7 +1277,14 @@ def estimate_levels(
             )
     regions = _snap_to_sea(regions, lat)
     regions.sort(key=lambda r: (r.body_id, r.reach))
-    return WaterLevels(build, tuple(regions), profiles)
+    # A reach snapped to the sea takes its rapid's end with it.
+    level_of = {(r.body_id, r.reach): r.level_m for r in regions}
+    for i, m in enumerate(ramps):
+        up_low = m.z_lo_m >= m.z_hi_m
+        lv_up, lv_dn = level_of[(m.body_id, m.upper)], level_of[(m.body_id, m.lower)]
+        ramps[i] = replace(m, z_lo_m=lv_up if up_low else lv_dn, z_hi_m=lv_dn if up_low else lv_up)
+    ramps.sort(key=lambda m: (m.body_id, m.upper))
+    return WaterLevels(build, tuple(regions), profiles, tuple(ramps), tuple(ramp_notes))
 
 
 def _snap_to_sea(regions: list[WaterRegion], lat: Lattice) -> list[WaterRegion]:
@@ -1162,6 +1374,8 @@ class WaterCarve:
     """Water level at each grid node inside water (-inf on land)."""
     lip_nodes: int = 0
     """Land nodes raised into the bank lip."""
+    bank_nodes: int = 0
+    """Land nodes lowered to grade a river's bank back (``BANK_GRADE``)."""
     slipways: tuple[SlipwayRamp, ...] = ()
     """Mapped slipways graded down into the water (their profiles in ``grade``)."""
     slipway_notes: tuple[str, ...] = ()
@@ -1203,6 +1417,120 @@ def _region_lookup(levels: WaterLevels) -> tuple[NDArray[np.int32], F64]:
         view = label[p.r0 : p.r0 + h, p.c0 : p.c0 + w]
         view[p.mask] = k
     return label, lvl
+
+
+def _ramp_lookup(levels: WaterLevels) -> NDArray[np.int32]:
+    """Per lattice cell: the index of the rapid (``WaterLevels.ramps``) whose band holds
+    it, -1 elsewhere."""
+    n = levels.build.lattice.n
+    out = np.full((n, n), -1, dtype=np.int32)
+    for i, m in enumerate(levels.ramps):
+        p = m.patch
+        h, w = p.mask.shape
+        out[p.r0 : p.r0 + h, p.c0 : p.c0 + w][p.mask] = i
+    return out
+
+
+def _ramp_pairs(levels: WaterLevels) -> set[tuple[int, int]]:
+    """(upper, lower) region indices joined by a rapid."""
+    index = {(r.body_id, r.reach): k for k, r in enumerate(levels.regions)}
+    out: set[tuple[int, int]] = set()
+    for m in levels.ramps:
+        a, b = index.get((m.body_id, m.upper)), index.get((m.body_id, m.lower))
+        if a is not None and b is not None:
+            out.add((a, b))
+    return out
+
+
+def _nearest_edge(ex: F64, ey: F64, ez: F64, x: F64, y: F64, reach: float) -> tuple[F64, F64]:
+    """Per point: the distance to the nearest of the points (ex, ey) within ``reach``
+    (``inf`` beyond) and that point's ``ez``. Ties go to the first in input order."""
+    dist = np.full(x.size, np.inf)
+    val = np.full(x.size, np.nan)
+    if ex.size == 0 or x.size == 0:
+        return dist, val
+    kb = (np.floor(ex / reach).astype(np.int64), np.floor(ey / reach).astype(np.int64))
+    order = np.lexsort((np.arange(ex.size), kb[1], kb[0]))
+    sx, sy, sz = ex[order], ey[order], ez[order]
+    keys = kb[0][order] * 1_000_003 + kb[1][order]
+    kx, ky = np.floor(x / reach).astype(np.int64), np.floor(y / reach).astype(np.int64)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            want = (kx + dx) * 1_000_003 + (ky + dy)
+            lo = np.searchsorted(keys, want, side="left")
+            hi = np.searchsorted(keys, want, side="right")
+            counts = hi - lo
+            if not counts.any():
+                continue
+            owner = np.repeat(np.arange(x.size), counts)
+            starts = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
+            j = lo[owner] + np.arange(int(counts.sum())) - np.repeat(starts, counts)
+            d = np.hypot(x[owner] - sx[j], y[owner] - sy[j])
+            # The nearest per owner, ties to the lowest sorted index (stable).
+            pick = np.lexsort((j, d, owner))
+            first = np.ones(pick.size, dtype=bool)
+            first[1:] = owner[pick][1:] != owner[pick][:-1]
+            best = pick[first]
+            o = owner[best]
+            better = d[best] < dist[o]
+            dist[o[better]] = d[best][better]
+            val[o[better]] = sz[j[best]][better]
+    dist[dist > reach] = np.inf
+    return dist, val
+
+
+def _grade_banks(
+    h: F64,
+    spec: GridSpec,
+    levels: WaterLevels,
+    label: NDArray[np.int32],
+    ramp_lab: NDArray[np.int32],
+    eligible: B,
+    inside: B,
+    keep: B,
+) -> tuple[F64, int]:
+    """Land beside rivers graded back (``BANK_GRADE``, ``BANK_WIDTH_M``): each land node
+    within ``BANK_WIDTH_M`` of the outline of an ``eligible`` region (per region) is
+    lowered to at most the water there plus ``LIP_M`` plus ``BANK_GRADE`` times its
+    distance from the outline, never raised. Nodes inside water and ``keep`` nodes
+    (roads, buildings, other water's banks) stay. Returns the heights and how many
+    nodes were lowered."""
+    lat = levels.build.lattice
+    water = label >= 0
+    river = (label >= 0) & eligible[np.maximum(label, 0)]
+    pad = np.pad(water, 1, constant_values=False)
+    shore = river & ~(pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:])
+    rr, cc = np.nonzero(shore)
+    if rr.size == 0:
+        return h, 0
+    ex, ey = lat.x(cc), lat.y(rr)
+    lvl = np.array([r.level_m for r in levels.regions])
+    ez = lvl[label[rr, cc]]
+    on_ramp = ramp_lab[rr, cc] >= 0
+    for i in np.unique(ramp_lab[rr, cc][on_ramp]):
+        sel = on_ramp & (ramp_lab[rr, cc] == i)
+        ez[sel] = levels.ramps[int(i)].z_at(ex[sel], ey[sel])
+    xs = spec.x0 + np.arange(spec.cols) * spec.spacing
+    ys = spec.y0 + np.arange(spec.rows) * spec.spacing
+    gx, gy = np.meshgrid(xs, ys)
+    cand = ~inside & ~keep
+    cand &= (gx >= lat.lo) & (gx <= lat.hi) & (gy >= lat.lo) & (gy <= lat.hi)
+    ids = np.flatnonzero(cand.ravel())
+    px, py = gx.ravel()[ids], gy.ravel()[ids]
+    # The outline cell's centre stands half a cell inside the water.
+    near = dilate(river, math.ceil((BANK_WIDTH_M + lat.m) / lat.m))
+    nc = np.clip(np.floor((px - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
+    nr = np.clip(np.floor((py - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
+    close = near[nr, nc]
+    ids, px, py = ids[close], px[close], py[close]
+    dist, z = _nearest_edge(ex, ey, ez, px, py, BANK_WIDTH_M + lat.m / 2)
+    hit = np.isfinite(dist)
+    cap = z[hit] + LIP_M + BANK_GRADE * np.maximum(dist[hit] - lat.m / 2, 0.0)
+    flat = h.ravel().copy()
+    sel = ids[hit]
+    lower = flat[sel] > cap + 1e-9
+    flat[sel[lower]] = cap[lower]
+    return flat.reshape(h.shape), int(lower.sum())
 
 
 def _bank_distance(
@@ -1658,6 +1986,14 @@ def carve_water(
         level = np.where(inside, lvl[np.maximum(region, 0)], np.nan)
     else:
         level = np.full(region.shape, np.nan)
+    # On a rapid the water stands at the rapid's surface over the node.
+    ramp_lab = _ramp_lookup(levels)
+    node_ramp = np.where(inside, ramp_lab[rr, cc], -1)
+    for i, m in enumerate(levels.ramps):
+        on = node_ramp == i
+        if on.any():
+            level[on] = m.z_at(gx[on], gy[on])
+    ramp_pairs = _ramp_pairs(levels)
     kinds = [r.kind for r in levels.regions]
     areas = {b.id: b.area_m2 for b in levels.build.bodies}
     depth_full = np.zeros(len(levels.regions))
@@ -1678,7 +2014,31 @@ def carve_water(
     )
     t = np.clip(dist / ramp_full[reg], 0.0, 1.0)
     depth_target = depth_full[reg] * t * t * (3 - 2 * t)
-    bed = level.ravel()[ids] - depth_target
+    # At a rapid the ground between two nodes is a straight line under a surface that
+    # falls: nodes on the rapid and a grid cell either side of it are carved from the
+    # surface one grid cell downstream of them, so no stretch of the triangles between
+    # stands above the falling water (near the banks the bed has almost no depth).
+    bed_level = level.copy()
+    index_of = {(r.body_id, r.reach): k for k, r in enumerate(levels.regions)}
+    reach_cells = math.ceil(spec.spacing / lat.m) + 1
+    for m in levels.ramps:
+        pair = [index_of.get((m.body_id, m.upper)), index_of.get((m.body_id, m.lower))]
+        p = m.patch
+        ph, pw = p.mask.shape
+        local = dilate(np.pad(p.mask, reach_cells), reach_cells)
+        lr = rr - (p.r0 - reach_cells)
+        lc = cc - (p.c0 - reach_cells)
+        ok = (lr >= 0) & (lr < ph + 2 * reach_cells) & (lc >= 0) & (lc < pw + 2 * reach_cells)
+        near = np.zeros(rr.shape, dtype=bool)
+        near[ok] = local[lr[ok], lc[ok]]
+        near &= inside & np.isin(region, [k for k in pair if k is not None])
+        if not near.any():
+            continue
+        down = spec.spacing if m.z_hi_m < m.z_lo_m else -spec.spacing
+        bx = gx[near] + (down if m.axis == 0 else 0.0)
+        by = gy[near] + (down if m.axis == 1 else 0.0)
+        bed_level[near] = np.minimum(bed_level[near], m.z_at(bx, by))
+    bed = bed_level.ravel()[ids] - depth_target
 
     # Sills at steps: nodes next to a region with a lower level keep the sill, so the
     # step between two water planes reads as a weir (a dam), not an open gap.
@@ -1688,6 +2048,12 @@ def carve_water(
         qr = np.clip(np.floor((py + dy - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
         other = label[qr, qc]
         step = (other >= 0) & (other != reg) & (lvl[np.maximum(other, 0)] < lvl[reg] - 1e-6)
+        if ramp_pairs:
+            # Two reaches joined by a rapid have no sill: the rapid carries the step.
+            n_reg = len(levels.regions)
+            keys = np.array(sorted(a * n_reg + b for a, b in ramp_pairs), dtype=np.int64)
+            joined = np.isin(reg.astype(np.int64) * n_reg + np.maximum(other, 0), keys)
+            step &= ~joined & (node_ramp.ravel()[ids] < 0)
         bed = np.where(step, np.maximum(bed, level.ravel()[ids] - SILL_M), bed)
     keep = ~protected.ravel()[ids]
     # Narrow channels are cut as bands below, not ramped from their banks.
@@ -1759,6 +2125,28 @@ def carve_water(
         & (carved >= lip - LIP_RANGE_M)
     )
     carved = np.where(raise_me, raise_to, carved)
+    # Banks graded back (``BANK_GRADE``): rivers and canals drawn as water on the grid,
+    # not channels (their banks are their own surface) nor creeks. Roads, buildings
+    # and the banks of other water stay as they are.
+    eligible = np.array(
+        [
+            r.kind in ("river", "canal") and not narrow[k] and k not in creeks
+            for k, r in enumerate(levels.regions)
+        ],
+        dtype=bool,
+    )
+    banks_graded = 0
+    if eligible.any():
+        keep_nodes = road_nodes.copy()
+        if levels.build.dry is not None:
+            dry_cells = dilate(levels.build.dry.full(lat.n), math.ceil(spec.spacing / lat.m))
+            keep_nodes |= dry_cells[rr, cc]
+        other_water = (label >= 0) & ~eligible[np.maximum(label, 0)]
+        if other_water.any():
+            keep_nodes |= dilate(other_water, math.ceil(2 * spec.spacing / lat.m))[rr, cc]
+        carved, banks_graded = _grade_banks(
+            carved, spec, levels, label, ramp_lab, eligible, inside, keep_nodes
+        )
     depth = np.zeros(h0.shape)
     dflat = depth.ravel()
     dflat[ids] = np.maximum(level.ravel()[ids] - new_vals, 0.0)
@@ -1830,6 +2218,7 @@ def carve_water(
         levels_at_nodes=np.where(inside, level, -np.inf),
         protected_nodes=int(protected.sum()),
         lip_nodes=int(raise_me.sum()),
+        bank_nodes=banks_graded,
         slipways=tuple(ramps),
         slipway_notes=tuple(ramp_notes),
         creek_regions=creeks,
@@ -1855,16 +2244,53 @@ class WaterRect:
     level_m: float
     body_id: str
     reach: int
+    axis: int = -1
+    """-1 for a level plane. A rapid between two reaches (``ReachRamp``) slopes along
+    x (0) or y (1): its surface is ``edge_levels[0]`` at its low edge on that axis and
+    ``edge_levels[1]`` at its high edge, and ``level_m`` is the higher of the two."""
+    edge_levels: tuple[float, float] = (0.0, 0.0)
+
+    @property
+    def sloped(self) -> bool:
+        return self.axis >= 0
+
+    def z_at(self, x: F64 | float, y: F64 | float) -> F64:
+        """The surface height at points inside the rectangle (real metres)."""
+        px = np.asarray(x, dtype=np.float64)
+        if not self.sloped:
+            return np.full(px.shape, self.level_m)
+        c = px if self.axis == 0 else np.asarray(y, dtype=np.float64)
+        lo, hi = (self.x0, self.x1) if self.axis == 0 else (self.y0, self.y1)
+        t = np.clip((c - lo) / max(hi - lo, 1e-9), 0.0, 1.0)
+        out: F64 = self.edge_levels[0] + (self.edge_levels[1] - self.edge_levels[0]) * t
+        return out
 
     def corners(self, datum: float = 0.0) -> tuple[tuple[float, float, float], ...]:
         """(x, y, z) in the stock water.dat order: (min x, min y), (max x, min y),
-        (min x, max y), (max x, max y), with z = level - datum."""
+        (min x, max y), (max x, max y), with z = level - datum (a rapid's corners at
+        its two edge levels: the exe interpolates a quad's corner heights for the water
+        level as well as for drawing, docs/spikes/05-water.md)."""
         z = self.level_m - datum
+        if not self.sloped:
+            return (
+                (self.x0, self.y0, z),
+                (self.x1, self.y0, z),
+                (self.x0, self.y1, z),
+                (self.x1, self.y1, z),
+            )
+        lo, hi = self.edge_levels[0] - datum, self.edge_levels[1] - datum
+        if self.axis == 0:
+            return (
+                (self.x0, self.y0, lo),
+                (self.x1, self.y0, hi),
+                (self.x0, self.y1, lo),
+                (self.x1, self.y1, hi),
+            )
         return (
-            (self.x0, self.y0, z),
-            (self.x1, self.y0, z),
-            (self.x0, self.y1, z),
-            (self.x1, self.y1, z),
+            (self.x0, self.y0, lo),
+            (self.x1, self.y0, lo),
+            (self.x0, self.y1, hi),
+            (self.x1, self.y1, hi),
         )
 
 
@@ -1931,6 +2357,10 @@ class WaterCover:
     whose water was left out)."""
     slipway_notes: tuple[str, ...] = ()
     """``WaterCarve.slipway_notes`` and a note for each slipway made a road again."""
+    ramps: tuple[str, ...] = ()
+    """The rapids drawn (``ReachRamp.name``)."""
+    ramps_left_out: tuple[tuple[str, str], ...] = ()
+    """The rapids not drawn, each with the reason."""
 
 
 def _cell_min_terrain(
@@ -2249,6 +2679,7 @@ def _group_masks(
     r1: int,
     c1: int,
     blockwise: bool,
+    ramp_lab: NDArray[np.int32] | None = None,
 ) -> tuple[B, B, B, B, B]:
     """What ``_cover_group`` uses that does not depend on the heights, over its window:
     the group's own cells, the reach of its rectangles, other levels' cells, the shore
@@ -2259,6 +2690,12 @@ def _group_masks(
     rows, cols = r1 - r0, c1 - c0
     block_label = label[r0:r1, c0:c1]
     mine = np.isin(block_label, ks)
+    if ramp_lab is not None:
+        # A rapid's band is its own water (``_cover_ramp``): to a level plane it is
+        # water of another level.
+        band = ramp_lab[r0:r1, c0:c1] >= 0
+        mine &= ~band
+        block_label = np.where(band, len(carve.levels.regions), block_label)
     if blockwise:
         # The sea's rectangles may spread anywhere in the 500 m blocks it touches where
         # the near terrain hides them: a broken coast (Lunenburg: 1,034 rings of islands
@@ -2297,6 +2734,7 @@ def _cover_group(
     reject_small: bool,
     blockwise: bool = False,
     memo: dict[str, Any] | None = None,
+    ramp_lab: NDArray[np.int32] | None = None,
 ) -> tuple[list[WaterRect], tuple[int, int, int, int], F64, F64]:
     """Greedy cover of one level group. Returns the rectangles, counters (water cells,
     covered, spill, flooded) and the centres of water cells left uncovered.
@@ -2329,7 +2767,7 @@ def _cover_group(
         mine, reach, others, shore, wet = memo["masks"]
     else:
         mine, reach, others, shore, wet = _group_masks(
-            carve, label, ks, lat, r0, c0, r1, c1, blockwise
+            carve, label, ks, lat, r0, c0, r1, c1, blockwise, ramp_lab
         )
         if memo is not None:
             memo["window"] = window
@@ -2401,6 +2839,97 @@ def _cover_group(
         lat.x(lc + c0),
         lat.y(lr + r0),
     )
+
+
+def _cover_ramp(
+    h: F64,
+    spec: GridSpec,
+    lod_h: F64,
+    lod_spec: GridSpec,
+    carve: WaterCarve,
+    label: NDArray[np.int32],
+    ramp_lab: NDArray[np.int32],
+    road_dry: B,
+    index: int,
+    border: int,
+) -> tuple[list[WaterRect], int, int]:
+    """The quads of one rapid (``ReachRamp``): each spans the band's whole length on its
+    axis, so its two corners at each end stand at the two reaches' levels and meet
+    their planes edge to edge, and runs across the flow over the lines (one lattice
+    cell wide, the band's length long) that hold the rapid's own cells or ground at
+    least ``HIDE_MARGIN_M`` above the surface on the full and stand-in terrain; never
+    other water or a road less than ``ROAD_DRY_M`` above it. Returns the quads, the
+    rapid's cells with water to draw, and how many of them no quad covers."""
+    levels = carve.levels
+    lat = levels.build.lattice
+    m = levels.ramps[index]
+    p = m.patch
+    h_cells, w_cells = p.mask.shape
+    lo = round((m.lo_m - lat.lo) / lat.m)
+    hi = round((m.hi_m - lat.lo) / lat.m)
+    if m.axis == 0:
+        r0, r1, c0, c1 = p.r0, p.r0 + h_cells, lo, hi
+    else:
+        r0, r1, c0, c1 = lo, hi, p.c0, p.c0 + w_cells
+    r0, c0 = max(r0, border), max(c0, border)
+    r1, c1 = min(r1, lat.n - border), min(c1, lat.n - border)
+    if r1 <= r0 or c1 <= c0:
+        return [], 0, 0
+    rows, cols = r1 - r0, c1 - c0
+    band = ramp_lab[r0:r1, c0:c1] == index
+    others = (label[r0:r1, c0:c1] >= 0) & ~band
+    gx, gy = np.meshgrid(lat.x(np.arange(c0, c1)), lat.y(np.arange(r0, r1)))
+    z = m.z_at(gx, gy)
+    # The surface over a cell is highest at its upstream edge.
+    z_top = z + abs(m.z_hi_m - m.z_lo_m) / (m.hi_m - m.lo_m) * lat.m / 2
+    tmin = _cell_min_terrain(h, spec, lat, r0, c0, rows, cols)
+    lmin = _cell_min_terrain(lod_h, lod_spec, lat, r0, c0, rows, cols)
+    road_wet = road_dry[r0:r1, c0:c1] & ~(carve.road_level[r0:r1, c0:c1] >= z_top + ROAD_DRY_M)
+    todo = band & (tmin < z) & ~road_wet
+    hidden = (tmin >= z_top + HIDE_MARGIN_M) & (lmin >= z_top + HIDE_MARGIN_M)
+    free = ((band | hidden) & ~others & ~road_wet) | todo
+    # Lines across the flow: a row of the band (axis x) or a column (axis y).
+    line_free = free.all(axis=1) if m.axis == 0 else free.all(axis=0)
+    line_todo = todo.any(axis=1) if m.axis == 0 else todo.any(axis=0)
+    rects: list[WaterRect] = []
+    covered = np.zeros(line_free.size, dtype=bool)
+    k = 0
+    n = line_free.size
+    while k < n:
+        if not line_free[k]:
+            k += 1
+            continue
+        j = k
+        while j < n and line_free[j]:
+            j += 1
+        hits = np.nonzero(line_todo[k:j])[0]
+        if hits.size:
+            a, b = k + int(hits[0]), k + int(hits[-1]) + 1
+            covered[a:b] = True
+            box = (c0, c1, r0 + a, r0 + b) if m.axis == 0 else (c0 + a, c0 + b, r0, r1)
+            x0, x1 = lat.lo + box[0] * lat.m, lat.lo + box[1] * lat.m
+            y0, y1 = lat.lo + box[2] * lat.m, lat.lo + box[3] * lat.m
+            lo_m, hi_m = (x0, x1) if m.axis == 0 else (y0, y1)
+            ends = (
+                float(m.z_at(np.array([lo_m]), np.array([lo_m]))[0]),
+                float(m.z_at(np.array([hi_m]), np.array([hi_m]))[0]),
+            )
+            rects.append(
+                WaterRect(
+                    float(x0),
+                    float(y0),
+                    float(x1),
+                    float(y1),
+                    max(ends),
+                    m.body_id,
+                    m.lower,
+                    axis=m.axis,
+                    edge_levels=ends,
+                )
+            )
+        k = j
+    left = todo & ~(covered[:, None] if m.axis == 0 else covered[None, :])
+    return rects, int(todo.sum()), int(left.sum())
 
 
 def _blocks_of(q: WaterRect) -> list[tuple[int, int]]:
@@ -2487,7 +3016,7 @@ def _choose_groups(
         score.append(area * (1.0 + TOWN_BONUS * town))
 
     def corners_of(rects: Sequence[WaterRect]) -> set[tuple[float, float, float]]:
-        return {(x, y, round(r.level_m, 5)) for r in rects for (x, y, _) in r.corners()}
+        return {(x, y, round(z, 5)) for r in rects for (x, y, z) in r.corners()}
 
     def entries_of(rects: Sequence[WaterRect]) -> int:
         n = 0
@@ -2589,6 +3118,27 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
     )
     done: list[tuple[float, list[int], list[WaterRect], tuple[int, int, int, int], int]] = []
     filled = 0
+    ramp_lab = _ramp_lookup(levels) if levels.ramps else None
+    # The fringe fill never raises ground at a rapid: a raised node there is a dry bar
+    # across the river.
+    joint_nodes = np.zeros(h.shape, dtype=bool)
+    if ramp_lab is not None:
+        near_band = dilate(ramp_lab >= 0, math.ceil(spec.spacing / lat.m) + 1)
+        nx = np.clip(
+            np.floor((spec.x0 + np.arange(spec.cols) * spec.spacing - lat.lo) / lat.m).astype(
+                np.int64
+            ),
+            0,
+            lat.n - 1,
+        )
+        ny = np.clip(
+            np.floor((spec.y0 + np.arange(spec.rows) * spec.spacing - lat.lo) / lat.m).astype(
+                np.int64
+            ),
+            0,
+            lat.n - 1,
+        )
+        joint_nodes = near_band[np.ix_(ny, nx)]
     for key, ks in by_size:
         level = levels.regions[ks[0]].level_m
         memo: dict[str, Any] = {}  # the group's masks, made once for all its passes
@@ -2608,7 +3158,19 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
             is_sea = any(levels.regions[k].kind == "sea" for k in ks)
             edge = 0 if is_sea else border
             rects, counts, lx, ly = _cover_group(
-                h, spec, lod_h, lod_spec, carve, label, road_dry, ks, edge, not last, is_sea, memo
+                h,
+                spec,
+                lod_h,
+                lod_spec,
+                carve,
+                label,
+                road_dry,
+                ks,
+                edge,
+                not last,
+                is_sea,
+                memo,
+                ramp_lab=ramp_lab,
             )
             if last or lx.size == 0:
                 break
@@ -2616,15 +3178,59 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
             nodes = np.unique(idx[w > 1e-9])
             flat = h.ravel()
             ok = (flat[nodes] >= level - SHALLOW_M) & ~carve.road_nodes.ravel()[nodes]
+            ok &= ~joint_nodes.ravel()[nodes]
             nodes = nodes[ok & (flat[nodes] < level + LIP_M)]
             if nodes.size == 0:
                 rects, counts, lx, ly = _cover_group(
-                    h, spec, lod_h, lod_spec, carve, label, road_dry, ks, edge, False, is_sea, memo
+                    h,
+                    spec,
+                    lod_h,
+                    lod_spec,
+                    carve,
+                    label,
+                    road_dry,
+                    ks,
+                    edge,
+                    False,
+                    is_sea,
+                    memo,
+                    ramp_lab=ramp_lab,
                 )
                 break
             flat[nodes] = level + LIP_M
             filled += int(nodes.size)
         done.append((key, ks, merge_rects(rects), counts, int(lx.size)))
+
+    # Rapids: each goes with its lower reach's level group, so the budget keeps or drops
+    # them together; one whose upper reach is dropped is dropped after (below).
+    ramp_of: dict[int, int] = {}
+    ramp_cells: dict[int, tuple[int, int]] = {}
+    region_index = {(r.body_id, r.reach): k for k, r in enumerate(levels.regions)}
+    if ramp_lab is not None:
+        lod_h = h[::LOD_STRIDE, ::LOD_STRIDE]
+        lod_spec = GridSpec(
+            spec.spacing * LOD_STRIDE, spec.x0, spec.y0, lod_h.shape[0], lod_h.shape[1]
+        )
+        item_of = {k: i for i, item in enumerate(done) for k in item[1]}
+        for i, ramp in enumerate(levels.ramps):
+            lower = region_index.get((ramp.body_id, ramp.lower))
+            if lower is None or lower not in item_of:
+                continue
+            rects, wanted, missed = _cover_ramp(
+                h, spec, lod_h, lod_spec, carve, label, ramp_lab, road_dry, i, border
+            )
+            ramp_cells[i] = (wanted, missed)
+            j = item_of[lower]
+            key, ks, item_rects, counts, uncovered = done[j]
+            for q in rects:
+                ramp_of[id(q)] = i
+            done[j] = (
+                key,
+                ks,
+                [*item_rects, *rects],
+                (counts[0] + wanted, counts[1] + wanted - missed, counts[2], counts[3]),
+                uncovered + missed,
+            )
 
     # Budget: the stock limits (quads, distinct corners, block entries), water people
     # will see first (docs/spikes/46, see ``_choose_groups``).
@@ -2632,6 +3238,32 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
     before = np.asarray(carve.before, dtype=np.float64)
     keep_idx, why_not = _choose_groups(done, levels, road_dry, max_quads)
     kept = [done[i] for i in sorted(keep_idx)]
+    kept_regions = {k for item in kept for k in item[1]}
+    ramps_drawn: list[str] = []
+    ramps_out: list[tuple[str, str]] = []
+    for i, ramp in enumerate(levels.ramps):
+        upper = region_index.get((ramp.body_id, ramp.upper))
+        lower = region_index.get((ramp.body_id, ramp.lower))
+        if lower not in kept_regions:
+            ramps_out.append((ramp.name, "its lower reach is left out"))
+        elif upper not in kept_regions:
+            ramps_out.append((ramp.name, "its upper reach is left out"))
+        elif i not in ramp_cells or ramp_cells[i][0] == 0:
+            ramps_out.append((ramp.name, "no water to draw on it"))
+        elif not any(ramp_of.get(id(q)) == i for item in kept for q in item[2]):
+            ramps_out.append((ramp.name, "no quad fits between its banks"))
+        else:
+            ramps_drawn.append(ramp.name)
+    dead = {
+        i
+        for i, ramp in enumerate(levels.ramps)
+        if region_index.get((ramp.body_id, ramp.upper)) not in kept_regions
+    }
+    if dead:
+        kept = [
+            (key, ks, [q for q in rects if ramp_of.get(id(q), -1) not in dead], counts, unc)
+            for key, ks, rects, counts, unc in kept
+        ]
     for i, item in enumerate(done):
         if i in keep_idx:
             continue
@@ -2679,7 +3311,7 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
     spill = sum(d[3][2] for d in done)
     flooded = sum(d[3][3] for d in done)
     uncovered = sum(d[4] for d in done)
-    corners = {(x, y, round(r.level_m, 5)) for r in rects_all for (x, y, _) in r.corners()}
+    corners = {(x, y, round(z, 5)) for r in rects_all for (x, y, z) in r.corners()}
     blocks: set[tuple[int, int]] = set()
     entries = 0
     for q in rects_all:
@@ -2749,6 +3381,8 @@ def cover_water(carve: WaterCarve, *, max_quads: int = MAX_QUADS) -> WaterCover:
         bed_cells=bed_cells,
         slipways=slipways,
         slipway_notes=(*carve.slipway_notes, *unramp_notes),
+        ramps=tuple(ramps_drawn),
+        ramps_left_out=tuple(ramps_out),
     )
 
 
@@ -2827,6 +3461,7 @@ def check_cover(carve: WaterCarve, cover: WaterCover, *, step: float = 1.0) -> C
     lod_h = h[::LOD_STRIDE, ::LOD_STRIDE]
     lod_spec = GridSpec(spec.spacing * LOD_STRIDE, spec.x0, spec.y0, lod_h.shape[0], lod_h.shape[1])
     label, _lvl = _region_lookup(levels)
+    ramp_lab = _ramp_lookup(levels) if levels.ramps else None
     road = carve.road_dry.full(lat.n)
     dropped = {name for name, _ in cover.dropped_regions}
     count = np.zeros((lat.n * 2, lat.n * 2), dtype=np.int16) if step == 1.0 else None
@@ -2840,13 +3475,22 @@ def check_cover(carve: WaterCarve, cover: WaterCover, *, step: float = 1.0) -> C
         total += x.size
         cc = np.clip(np.floor((x - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
         rr = np.clip(np.floor((y - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
-        ks = [k for k, g in enumerate(levels.regions) if abs(g.level_m - r.level_m) < 1e-6]
+        if r.sloped:
+            ks = [
+                k
+                for k, g in enumerate(levels.regions)
+                if g.body_id == r.body_id
+                and min(abs(g.level_m - lv) for lv in r.edge_levels) < 1e-6
+            ]
+        else:
+            ks = [k for k, g in enumerate(levels.regions) if abs(g.level_m - r.level_m) < 1e-6]
         near_water = _carried_by(spec, np.isin(carve.node_region.ravel(), ks), x, y)
         dry = (label[rr, cc] < 0) & ~near_water
         z = sample_triangles(h, spec, x, y)
         zl = sample_triangles(lod_h, lod_spec, x, y)
-        flooded += int((dry & (z < r.level_m)).sum())
-        flooded_lod += int((dry & (zl < r.level_m)).sum())
+        top = r.z_at(x, y)
+        flooded += int((dry & (z < top)).sum())
+        flooded_lod += int((dry & (zl < top)).sum())
         if count is not None:
             ci = np.floor((x - lat.lo) / step).astype(np.int64)
             ri = np.floor((y - lat.lo) / step).astype(np.int64)
@@ -2862,7 +3506,13 @@ def check_cover(carve: WaterCarve, cover: WaterCover, *, step: float = 1.0) -> C
         x = lat.x(cc + p.c0)
         y = lat.y(rr + p.r0)
         border_ok = (np.abs(x) < lat.hi - BORDER_M) & (np.abs(y) < lat.hi - BORDER_M)
-        wet = sample_triangles(h, spec, x, y) < region.level_m
+        surface = np.full(x.size, region.level_m)
+        if ramp_lab is not None:
+            on = ramp_lab[rr + p.r0, cc + p.c0]
+            for i in np.unique(on[on >= 0]):
+                sel = on == i
+                surface[sel] = levels.ramps[int(i)].z_at(x[sel], y[sel])
+        wet = sample_triangles(h, spec, x, y) < surface
         roads = road[rr + p.r0, cc + p.c0] & ~(
             carve.road_level[rr + p.r0, cc + p.c0] >= region.level_m + ROAD_DRY_M
         )
@@ -3013,16 +3663,27 @@ class BuiltWater:
         for r in self.rects:
             hit = (px >= r.x0) & (px <= r.x1) & (py >= r.y0) & (py <= r.y1)
             if hit.any():
-                out[hit] = np.fmax(out[hit], r.level_m)
+                out[hit] = np.fmax(out[hit], r.z_at(px[hit], py[hit]))
+        return out
+
+    def on_rapid(self, x: F64, y: F64) -> B:
+        """Points on a rapid between two reaches (a sloped quad, ``ReachRamp``)."""
+        px = np.asarray(x, dtype=np.float64)
+        py = np.asarray(y, dtype=np.float64)
+        out = np.zeros(px.shape, dtype=bool)
+        for r in self.rects:
+            if r.sloped:
+                out |= (px >= r.x0) & (px <= r.x1) & (py >= r.y0) & (py <= r.y1)
         return out
 
     def depth(self, x: F64, y: F64) -> F64:
         """Water depth at each point: the drawn level less the terrain mesh. Zero or
         less where the ground stands at or above the level; ``-inf`` where no water is
-        drawn."""
+        drawn. Zero on a rapid (``on_rapid``): nothing is put afloat on falling water."""
         px = np.asarray(x, dtype=np.float64)
         py = np.asarray(y, dtype=np.float64)
         lv = self.level(px, py)
         ground = sample_triangles(self.heights, self.spec, px.ravel(), py.ravel()).reshape(px.shape)
         out: F64 = np.where(np.isfinite(lv), lv - ground, -np.inf)
+        out = np.where(self.on_rapid(px, py) & np.isfinite(out), np.minimum(out, 0.0), out)
         return out

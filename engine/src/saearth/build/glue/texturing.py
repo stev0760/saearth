@@ -338,9 +338,10 @@ def area_mesh(tex: Texturing, part, shift, look: str, *, own_colours: bool = Fal
     )
 
 
-def road_mesh(tex: Texturing, part, shift, airfield: bool = False) -> TriMesh:
+def road_mesh(tex: Texturing, part, shift, airfield: bool = False, deck: bool = False) -> TriMesh:
     """A road (or airfield) tile part with its looks as materials; neutral colours.
-    Verge faces take the look, tint and shade of the ground cell under them."""
+    Verge faces take the look, tint and shade of the ground cell under them, and so do
+    the retaining faces of a road on the ground (not a ``deck``) on a rock cell."""
     fields = part.trimesh_fields(shift)
     faces = part.face_looks()
     n = len(fields["positions"])
@@ -369,6 +370,40 @@ def road_mesh(tex: Texturing, part, shift, airfield: bool = False) -> TriMesh:
                     v = int(tris[k, j])
                     colors[v] = tuple(int(c) for c in look.colors[k, j])
                     uvs[v] = (float(look.uvs[k, j, 0]), float(look.uvs[k, j, 1]))
+    rock_look = (tex.ground_look or gl.GROUND_LOOK).get(gsurfaces.Surface.ROCK, "rock")
+    if (
+        not airfield
+        and not deck
+        and tex.spacing > 0
+        and rl.SKIRT_LOOK in tex.road_look_names
+        and rock_look in tex.looks.names
+    ):
+        # A retaining face of a road on the ground that stands on a rock cut is drawn
+        # as that rock: in concrete its triangles stood out of the cut as pale shapes
+        # (docs/spikes/116). Deck sides and faces on other ground stay concrete.
+        skirt = tex.road_look_names.index(rl.SKIRT_LOOK)
+        sel = np.flatnonzero(faces == skirt)
+        if sel.size:
+            tris = part.triangles[sel]
+            pos = part.positions[tris]
+            look = gl.draped_look(
+                pos, tex.spacing, tex.origin, tex.cell_looks, tex.node_rgb, tex.shade, tex.looks
+            )
+            rock = tex.looks.index(rock_look)
+            period = float(tex.looks.periods[rock])
+            colors = list(colors)
+            uvs = list(uvs)
+            for k, face in enumerate(sel.tolist()):
+                if int(look.face_looks[k]) != rock:
+                    continue
+                verge_names[face] = tex.ground_names[rock_look]
+                # A wall: u along it, v up it (world metres over the look's repeat).
+                d = pos[k, :, :2].max(axis=0) - pos[k, :, :2].min(axis=0)
+                ax = 0 if d[0] >= d[1] else 1
+                for j in range(3):
+                    v = int(tris[k, j])
+                    colors[v] = tuple(int(c) for c in look.colors[k, j])
+                    uvs[v] = (float(pos[k, j, ax]) / period, float(pos[k, j, 2]) / period)
     names = []
     for i, f in enumerate(faces):
         f = int(f)

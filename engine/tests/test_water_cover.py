@@ -153,13 +153,13 @@ def test_fit_water_is_the_plain_three_steps_when_every_river_fits() -> None:
 
 
 def test_a_gap_in_a_river_is_closed_with_longer_reaches(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    # With room for only 60 distinct corners the plain cover leaves the third of four
-    # reaches out: dry ground between two pools. The fit grows the river's step until
-    # no reach between two drawn ones is left out.
+    # With room for only 80 distinct corners the plain cover leaves the third of four
+    # reaches out (and the rapids on either side of it): dry ground between two pools.
+    # The fit grows the river's step until no reach between two drawn ones is left out.
     from saearth.generate import water as gwater
 
     build, h, g, graded = _falling_river()
-    monkeypatch.setattr(gwater, "MAX_CORNERS", 60)
+    monkeypatch.setattr(gwater, "MAX_CORNERS", 80)
     levels = estimate_levels(build, h, SPACING, ORIGIN)
     plain = cover_water(carve_water(graded, g, levels))
     assert [name for name, _ in plain.dropped_regions] == ["water:osm:way/1#2"]

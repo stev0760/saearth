@@ -72,9 +72,23 @@ def surface_ground(heights, spacing, origin, ride=None, lift_m=None):
 
 
 def _rects(water, offset=0.0):
+    """The drawn water as level rectangles; a rapid (a sloped quad) as 2 m strips across
+    its fall, each at the surface over its middle."""
     if water is None:
         return []
-    return [(r.x0, r.y0, r.x1, r.y1, r.level_m - offset) for r in water.rects]
+    out = []
+    for r in water.rects:
+        if not getattr(r, "sloped", False):
+            out.append((r.x0, r.y0, r.x1, r.y1, r.level_m - offset))
+            continue
+        lo, hi = (r.x0, r.x1) if r.axis == 0 else (r.y0, r.y1)
+        n = max(round((hi - lo) / 2.0), 1)
+        for k in range(n):
+            a, b = lo + (hi - lo) * k / n, lo + (hi - lo) * (k + 1) / n
+            mid = (a + b) / 2
+            z = float(r.z_at(mid, mid)) - offset
+            out.append((a, r.y0, b, r.y1, z) if r.axis == 0 else (r.x0, a, r.x1, b, z))
+    return out
 
 
 # --------------------------------------------------------------------------------------

@@ -198,6 +198,14 @@ def plan(  # type: ignore[no-untyped-def]
         # kept however few a tile has (``RIVERSIDE_M``).
         riverside = riverside_test(water_bodies)
         by_river = riverside(stands.x, stands.y) & ~mapped
+        # How many the river rule keeps that the tile minimum alone would leave out.
+        _, alone = thin_unmapped(
+            stands,
+            mapped,
+            None,
+            min_tile_trees=LAND_COVER_TILE_MIN,
+            collide_reach_m=None,
+        )
         stands, st = thin_unmapped(
             stands,
             mapped | by_river,
@@ -208,8 +216,9 @@ def plan(  # type: ignore[no-untyped-def]
         thin_note = (
             f"; land-cover woods: {st['unmapped_trees'] + int(by_river.sum())} trees, "
             f"{st['dropped_trees']} left out in {st['dropped_tiles']} tiles with no mapped "
-            f"wood and under {LAND_COVER_TILE_MIN} of them ({int(by_river.sum())} within "
-            f"{RIVERSIDE_M:g} m of a river kept); trunk collision as the mapped woods"
+            f"wood and under {LAND_COVER_TILE_MIN} of them ("
+            f"{alone['dropped_trees'] - st['dropped_trees']} more kept in tiles with trees "
+            f"within {RIVERSIDE_M:g} m of a river); trunk collision as the mapped woods"
         )
     if edge_plan is not None and style.edge is not None and len(stands):
         from saearth.generate import thicket as gthicket

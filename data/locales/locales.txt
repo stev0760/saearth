@@ -34,6 +34,13 @@ locale us      countries=US      preset=ne-us-small-town arid=sw-us-desert-town
 # the stucco and Spanish-revival town of the same palette and Los Santos's; the desert
 # and the dry east of Oregon and Washington (the arid biome) keep the desert town.
 locale us-west regions=US-CA,US-OR,US-WA preset=us-west-coast-town arid=sw-us-desert-town mediterranean=us-california-town
+# The US Mountain West (BL-15, first test town Durango, Colorado; docs/spikes/116):
+# Colorado, Utah, Idaho, Montana and Wyoming. Brick and false-front main streets,
+# wood-frame houses under steep metal and shingle roofs, conifer woods by vegetation
+# belt. The same preset in every biome: the high mining towns (boreal) and the dry
+# valley towns (arid, Moab to Cody) are not adobe towns; the arid biome keeps its own
+# ground. US markings (yellow center lines).
+locale us-mountain regions=US-CO,US-UT,US-ID,US-MT,US-WY preset=us-mountain-town
 # Western and central Europe (BL-7, first test town Cochem): Germany, France, the
 # Benelux, the Alps, Poland, Czechia, Slovakia, Hungary, Slovenia.
 locale central-europe countries=DE,FR,BE,NL,LU,AT,CH,LI,MC,PL,CZ,SK,HU,SI preset=eu-central-town markings=white

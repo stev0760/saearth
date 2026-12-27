@@ -80,6 +80,37 @@ def test_built_needs_the_line_and_the_evidence(
     assert any("does not exist" in p for p in _problems(text, tables))
 
 
+def test_unseen_needs_the_line_and_no_evidence(
+    tables: tuple[str, dict[str, str], LocaleTable, BiomeTable],
+) -> None:
+    """``unseen``: the build has the line, nobody has seen it in game yet."""
+    assert not _problems(tables[0], tables)
+    row = 'locale-row us-mountain status=unseen name="US Mountain West" test=Durango'
+    assert row in tables[0]
+    # Japan unseen: the build has no locale line for it.
+    text = tables[0].replace("locale-row japan status=planned", "locale-row japan status=unseen")
+    assert any(
+        "japan: unseen, but the locale table has no line" in p for p in _problems(text, tables)
+    )
+    # Evidence makes it built, not unseen.
+    text = tables[0].replace(
+        "us-mountain status=unseen", "us-mountain status=unseen seen=docs/spikes/18-facades.md"
+    )
+    assert any(
+        "us-mountain: seen= on a row that is not built" in p for p in _problems(text, tables)
+    )
+    # Called planned while the build has the line.
+    text = tables[0].replace("us-mountain status=unseen", "us-mountain status=planned")
+    assert any(
+        "us-mountain: the locale table has the line, but the row says planned" in p
+        for p in _problems(text, tables)
+    )
+    # The summary counts it apart from the rows seen in game.
+    cov = cv.parse_coverage(tables[0])
+    assert cv.counts(cov, *tables[1:])["rows_unseen"] == 1
+    assert "1 built but not seen in game yet" in cv.summary(cov, *tables[1:])
+
+
 def test_a_built_locale_marked_planned_fails(
     tables: tuple[str, dict[str, str], LocaleTable, BiomeTable],
 ) -> None:

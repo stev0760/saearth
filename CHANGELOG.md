@@ -15,6 +15,12 @@ new save folder.
   the limit was reached. On that day they still refuse, as in the stock game. This
   departs from the stock game on purpose: the stock game has the same flaw. Not yet
   tested in game.
+- Towns in Colorado, Utah, Idaho, Montana and Wyoming get a Mountain West look of their
+  own: wood-frame houses under steep metal and shingle roofs, brick and false-front main
+  streets, board and log barns, and woods that change with height, from piñon, juniper
+  and oak brush through ponderosa pine to fir, spruce and aspen. The height bands fall
+  further north, so a Montana town gets them lower than a Colorado one. Not yet tested
+  in game.
 
 ## 0.10.0 (2026-12-26)
 

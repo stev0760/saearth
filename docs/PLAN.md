@@ -1592,6 +1592,18 @@ Tasks (defined in `docs/research/biomes-and-locales.md`, "Task list"); state:
       lot of grass and lawn though." Fixed the same day: a preset can set its region's
       ground looks over the biome's (`ground lawn ...`), and this one sets dry grass in
       built-up land; California keeps its lawns. Seen in game on Nafplio.
+      US Mountain West (2026-12-27, `docs/spikes/116`; not built or seen in game yet):
+      the preset `us-mountain-town` (siding houses under steep metal and shingle roofs,
+      brick and false-front main streets, board and log barns, conifer woods by
+      vegetation belt) and the locale `us-mountain` for US-CO, US-UT, US-ID, US-MT,
+      US-WY, the same preset in every biome (the row's towns are temperate, boreal and
+      arid). New general rule: `forest zones latitude= lapse=`, vegetation belts that
+      fall with latitude (100 m a degree here). New tracker status `unseen` (the line is
+      in the build, not seen in game), a default taken for the owner to confirm. Open:
+      the in-game look on Durango; the arid biome's hot-desert ground in the cold
+      northern steppe (Moab to Cody: cacti and Joshua trees, proposal in the spike).
+      The preset's rest row types big untyped rural buildings as houses and metal shops,
+      where the engine's size rows made 423 of them main-street blocks on Durango.
 - [x] BL-19 road-marking colors per locale (2026-12-02, from the locale list in the
       research): a locale line names its style, `markings=us|white` (`roadlook.MARKINGS`):
       `us` (yellow centre lines, the Americas; the default, so every other map is

@@ -42,7 +42,10 @@
       "speeder": 18.0,
       "jetmax": 21.0
     },
-    "walk_speed_mps": 2.0,
+    "foot_speed_mps": 4.5,
+    "foot_about": "Own choice: the pace a clock allows CJ on foot (a jog; he sprints faster, but not for long, and not through trees or up a bank). Every timed walk uses it: the dead drops in the woods, the boat run's walks to and from the water.",
+    "slow_mount_extra_s": 5,
+    "leave_about": "A mission that gives the player a vehicle to keep fails when he is off it longer than the difficulty row's leave_s (25 s down to 10 s), with slow_mount_extra_s more where getting back on is slow: a boat (swim back and climb in) and a bike on a steep trail (it throws the rider).",
     "respect": {
       "about": "Respect a mission gives, in points of the game's total respect (0 to 1000). The player can recruit gang members only from 10 total respect, and nothing else in a new game gives any, so the first required gang mission in play order (the first made from one of gang_templates; a story without one: its first required mission that is not an errand) gives first_gang_mission points. 12, not 10, to stand clear of the game's own rounding at the threshold.",
       "first_gang_mission": 12,
@@ -87,7 +90,7 @@
         "raid_then_weapon": "pistol",
         "raid_arm": "pistol",
         "drop_count": 3,
-        "boat_leave_s": 30,
+        "leave_s": 25,
         "boat_wanted": 0,
         "boat_ambush": 0,
         "burn_stacks": 3,
@@ -131,7 +134,7 @@
         "raid_then_weapon": "pistol",
         "raid_arm": "pistol",
         "drop_count": 3,
-        "boat_leave_s": 25,
+        "leave_s": 22,
         "boat_wanted": 0,
         "boat_ambush": 0,
         "burn_stacks": 4,
@@ -175,7 +178,7 @@
         "raid_then_weapon": "pistol",
         "raid_arm": "pistol",
         "drop_count": 4,
-        "boat_leave_s": 20,
+        "leave_s": 19,
         "boat_wanted": 2,
         "boat_ambush": 0,
         "burn_stacks": 4,
@@ -219,7 +222,7 @@
         "raid_then_weapon": "shotgun",
         "raid_arm": "rifle",
         "drop_count": 4,
-        "boat_leave_s": 15,
+        "leave_s": 16,
         "boat_wanted": 2,
         "boat_ambush": 0,
         "burn_stacks": 5,
@@ -263,7 +266,7 @@
         "raid_then_weapon": "uzi",
         "raid_arm": "rifle",
         "drop_count": 5,
-        "boat_leave_s": 12,
+        "leave_s": 13,
         "boat_wanted": 3,
         "boat_ambush": 3,
         "burn_stacks": 5,
@@ -307,7 +310,7 @@
         "raid_then_weapon": "ak47",
         "raid_arm": "rifle",
         "drop_count": 5,
-        "boat_leave_s": 10,
+        "leave_s": 10,
         "boat_wanted": 3,
         "boat_ambush": 4,
         "burn_stacks": 6,
@@ -345,7 +348,7 @@
         "briefings": [
           [
             "{first}: You look like you ain't eaten since Los Santos.",
-            "CJ: {place}, in {city}. Alright."
+            "CJ: Alright. I'll find {place}."
           ],
           [
             "{first}: Go eat at {place} before you fall over.",
@@ -760,7 +763,7 @@
           "Find their camp in the woods and take them all out."
         ],
         "leave": [
-          "That's all of them. Walk back out to the road.",
+          "That's all of them. Get back to the road.",
           "Done. Get back to the road."
         ]
       }
@@ -792,7 +795,7 @@
         ],
         "course": [
           "Ride the trail. Hit every checkpoint before the clock runs out.",
-          "Follow the checkpoints down the trail. Don't stop."
+          "Follow the checkpoints along the trail. Don't stop."
         ],
         "warn_bike": [
           "Get back on the bike."
@@ -837,7 +840,7 @@
       "lines": {
         "go_to": [
           "Drive to the edge of the woods.",
-          "Get to the road by the woods. The package is in the trees."
+          "Drive to the road by the woods and leave the car there."
         ],
         "collect": [
           "Walk in and pick up the package.",
@@ -882,8 +885,8 @@
           "Take the bag from their stash."
         ],
         "escape": [
-          "More of them are coming back through the trees. Get to the road.",
-          "Their friends heard the shooting. Get out to the road."
+          "More of them are coming back through the trees. Get back to the road.",
+          "Their friends heard the shooting. Get back to the road."
         ],
         "deliver": [
           "Take the stash to {first}.",
@@ -1085,7 +1088,7 @@
         ],
         "wrecked": [
           "The boat is wrecked. So is the package.",
-          "The boat went down with the package."
+          "The boat is wrecked, and the package with it."
         ],
         "time_out": [
           "The buyer got tired of waiting.",
@@ -1130,8 +1133,8 @@
           "STACKS BURNED"
         ],
         "lose": [
-          "Somebody called the sheriff. Lose the heat.",
-          "The smoke brought the cops. Lose them."
+          "Somebody saw the smoke and called the cops. Lose them.",
+          "The cops are coming for the smoke. Lose them."
         ]
       }
     },
@@ -1192,7 +1195,7 @@
         ],
         "time_out": [
           "Too slow. The clock ran out.",
-          "Out of time. The field won."
+          "Out of time."
         ]
       }
     }

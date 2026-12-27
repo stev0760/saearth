@@ -194,11 +194,18 @@
     }
   },
   "variety": {
-    "about": "A map with terrain gets missions that use it: share of the story's planned missions that are not errands (contacts times per_contact) become terrain missions, at least min and at most max, no template more than per_template times. They take the places of missions that repeat a template the story has already used, then of other missions; never in the first from_share of the story (it opens with everyday work, as the base game does), never the finale or a gang mission (rules.respect.gang_templates), never where a gang mission of the same contact would be pushed out, and a terrain mission that still pushes a gang mission or the finale out is given up, so the takeovers, the way to the finale and the mission that opens recruiting stay. A terrain mission goes to a contact whose persona prefers its template where one can have it.",
+    "about": "A map with terrain gets missions that use it. How many: share of the story's planned missions that are not errands (contacts times per_contact), rounded, at least min and at most max: 1 in a short story, 2 in a medium one, 5 in a long one, so four in five missions stay in town. Which: the families of templates (woods, off-road and high ground, water, farmland) the map has take turns, each family the map has gets one mission before any gets a second, at most per_family from one family and per_template of one template; the order of the families and the template a family gives turn with the story number, so another story number gives other missions; where a family's template cannot be made for its contact, the family's other templates are tried there. Where: they take the places of missions that repeat a template the story has already used, then of other missions; never in the first from_share of the story (it opens with everyday work, as the base game does), never the finale or a gang mission (rules.respect.gang_templates), never where a gang mission of the same contact would be pushed out, and a terrain mission that still pushes a gang mission or the finale out is given up, so the takeovers, the way to the finale and the mission that opens recruiting stay. A terrain mission goes to a contact whose persona prefers its template where one can have it, one a contact where it can be.",
     "share": 0.2,
     "from_share": 0.25,
     "min": 1,
-    "max": 4,
-    "per_template": 2
+    "max": 5,
+    "per_template": 2,
+    "per_family": 2,
+    "families": {
+      "woods": ["manhunt", "hunted", "camp_raid", "dead_drops"],
+      "high_ground": ["dirt_race", "downhill"],
+      "water": ["boat_race", "boat_run"],
+      "farmland": ["field_burn", "field_rally"]
+    }
   }
 }

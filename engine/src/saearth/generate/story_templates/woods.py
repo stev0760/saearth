@@ -5,7 +5,9 @@ the trees, goes in and hunts them on foot (a search area on the radar, each man 
 when CJ is close, the whole crew turning on him once one of them notices), then walks
 back out to the road. Their camp (a fire, a woodpile, crates) is at the middle of the
 area. Numbers by the difficulty row: how many, their weapon and aim, how close CJ gets
-before they notice him.
+before they notice him. The contact hands CJ a gun after the briefing (``arm``: the
+camp raid's, a pistol early and the country rifle later), unless he carries one of that
+kind: every mission that sends him against an armed crew in the woods does.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from saearth.generate.story_templates import kit, register
+from saearth.generate.story_templates.woodland import ARM_AMMO
 
 AREA_MIN_M = 60.0
 AREA_MAX_M = 350.0
@@ -100,8 +103,10 @@ def manhunt(
         )
     walk = kit.dist(edge, camp)
     metres = kit.dist((home.x, home.y), edge) + 2.0 * walk
+    weapon = str(ctx.rule("raid_arm"))
     return {
         "reward": {"money": kit.money(metres, step, 400)},
+        "arm": {"weapon": weapon, "ammo": ARM_AMMO[weapon]},
         "objectives": [
             {
                 "type": "go_to",

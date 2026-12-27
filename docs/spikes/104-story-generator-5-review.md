@@ -116,7 +116,7 @@ written into the game's text at build time. A mission edited by hand on a map ke
 its edit when the story is made again, so it does not take new lines from the files.
 
 **One map's missions.** In the app's Story panel, or through the assistant
-(`list_story`, `edit_mission`): a mission's `title`, `briefing` (up to 4 lines),
+(`list_story`, `edit_mission`): a mission's `title`, `briefing` (up to 4 lines; 5 from story generator 8),
 `outro` and each objective's `text` are fields of its document. The edit goes into the
 map's override log and shows at the next build.
 

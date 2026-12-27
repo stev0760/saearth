@@ -71,6 +71,13 @@ The same line plays on every map and at any point in a save.
   `{city}`, `{home}`. A line never puts "a" or "the" in front of `{place}`.
 - A briefing is two or three lines. Each spoken line starts with its speaker
   (`{contact}:` on first sight, `{first}:` after, `CJ:`).
+- A contact's first mission plays the introduction and then the job's own lines, five
+  at most: a later contact's introduction gives up its third line when both do not
+  fit, the story's opening keeps its three and takes only the job's first line. So a
+  job's lines never assume an earlier job with this contact ("again", "last time"),
+  begin with `{first}:`, and an introduction's second line reads right with the job
+  straight after it.
+- No line comes twice in one story: two contacts of one persona each say their own.
 - A police contact's first briefing names the Ballas and a preacher's names `{city}`:
   a test relies on both.
 - `engine/tests/test_story_structure.py` checks the limits; run

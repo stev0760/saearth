@@ -64,7 +64,7 @@
           [
             "{first}: Some guys skipped bail and set up camp in the woods. I can't send a car in there.",
             "CJ: How many of them?",
-            "{first}: Enough that I called you instead of the sheriff."
+            "{first}: Enough that I'm lending you my spare. Take it."
           ]
         ],
         "heat": [
@@ -105,7 +105,7 @@
           [
             "{first}: There's a camp in the woods I can't raid without a warrant. You don't need one.",
             "CJ: Lucky me.",
-            "{first}: Bring me what they're sitting on. It goes in evidence. Eventually."
+            "{first}: Bring me what they're sitting on. Take this, it's clean."
           ]
         ],
         "boat_run": [
@@ -117,9 +117,9 @@
         ],
         "field_burn": [
           [
-            "{first}: There's hay by {district} with something under it. I can't get a warrant.",
-            "CJ: So burn the whole thing.",
-            "{first}: I didn't say that. Go."
+            "{first}: There's hay out by {district} with something under it. I want it gone.",
+            "CJ: No questions?",
+            "{first}: Not from you, not from me. Use the bottles."
           ]
         ]
       },
@@ -353,8 +353,8 @@
         "camp_raid": [
           [
             "{first}: Somebody's been stealing from the site, and I know where they sleep. In the woods.",
-            "CJ: You want your stuff back.",
-            "{first}: I want their stuff. Call it interest."
+            "CJ: They armed?",
+            "{first}: So are you. Take this, and bring me their stuff. Call it interest."
           ]
         ],
         "downhill": [
@@ -373,17 +373,17 @@
         ],
         "field_rally": [
           [
-            "{first}: New engine in a customer's ride. Take it round a field by {district}.",
-            "CJ: And if it falls apart?",
-            "{first}: Then you walk back, and he pays me twice."
+            "{first}: New engine in a customer's ride. Take it round a field out by {district}.",
+            "CJ: He know about this?",
+            "{first}: He knows it'll come back broken in."
           ]
         ]
       },
       "outros": [
         "{first}: Good. Here's your cut.",
-        "CJ: Told you I can drive.",
+        "CJ: Told you I'd get it done.",
         "{first}: That'll cost somebody. Not us.",
-        "{first}: Best driver in {city}. It's a short list."
+        "{first}: Best help I've had in {city}. It's a short list."
       ]
     },
     "dj": {
@@ -409,8 +409,8 @@
       "contact": [
         [
           "{contact}: {prev} sent you. Did you check if you were followed?",
-          "CJ: By who?",
-          "{first}: Exactly. Drive out of {city} some time. See how far the road goes."
+          "CJ: Nobody followed me. Nobody out here knows me.",
+          "{first}: Good. Drive out of {city} some time. See how far the road goes."
         ],
         [
           "{contact}: {prev} says you're reliable. I need reliable.",
@@ -459,7 +459,7 @@
         "{first}: The phones are lit up. Nobody believes it was real.",
         "CJ: Somebody needs to take that man's radio away.",
         "{first}: Good. That's one less thing they can cover up.",
-        "{first}: I'll play something for you tonight. Don't tell me what you like."
+        "{first}: I'll play something for you on the air. Don't tell me what you like."
       ]
     },
     "hospitality": {
@@ -555,8 +555,8 @@
       "contact": [
         [
           "{contact}: {prev} says you got stamina.",
-          "CJ: Why's everybody in here shouting?",
-          "{first}: They're motivated. You will be too."
+          "CJ: Stamina's fine. What's the work?",
+          "{first}: We'll find out. Listen."
         ],
         [
           "{contact}: {prev} sent me a real one. Finally.",
@@ -575,7 +575,7 @@
           [
             "{first}: A crew camping in the woods jumped one of my kids on a hike. Deal with them.",
             "CJ: I came out here to get paid, not to walk around in the woods.",
-            "{first}: Today it's both. Stay low in the trees."
+            "{first}: Today it's both. Take this, and stay low in the trees."
           ]
         ],
         "dirt_race": [
@@ -600,7 +600,7 @@
         ],
         "race": [
           [
-            "{first}: {place2}, on the clock. No stopping.",
+            "{first}: To {place2}, on the clock. No stopping.",
             "CJ: In a car.",
             "{first}: I don't care how. I care about the time."
           ]
@@ -620,7 +620,7 @@
         ],
         "field_rally": [
           [
-            "{first}: Laps today. Round a field by {district}, on four wheels.",
+            "{first}: Laps today. Round a field out by {district}, on four wheels.",
             "CJ: That ain't exercise.",
             "{first}: The way you drive, it is."
           ]
@@ -629,7 +629,7 @@
       "outros": [
         "{first}: Good work. Drink some water.",
         "CJ: I get my exercise just staying alive in {city}.",
-        "{first}: Better time than last week. Keep it up.",
+        "{first}: Better than I expected. Keep it up.",
         "{first}: Here's your money. Eat something."
       ]
     },
@@ -648,7 +648,7 @@
           "{first}: Ballas are scaring off my customers. Fix that and we'll talk."
         ],
         [
-          "{contact}: Come in, Carl. No line tonight. No line any night, lately.",
+          "{contact}: Come in, Carl. No line out front. There hasn't been one in a while.",
           "CJ: Place is empty.",
           "{first}: Ballas. You're Grove Street. Clean up {city} and we both eat."
         ]
@@ -697,13 +697,13 @@
           [
             "{first}: My supplier dumped the bags in the woods when the cops came by. Go get them.",
             "CJ: What's in them?",
-            "{first}: Tonight's business. Hurry."
+            "{first}: My business. Hurry."
           ]
         ]
       },
       "outros": [
         "{first}: Good. You don't wait in line at {home}. Ever.",
-        "CJ: Keep the line. Just pay me.",
+        "CJ: Skip the free drinks. Just pay me.",
         "{first}: People are already talking. That's good for business.",
         "{first}: That went better than I thought. Here."
       ]
@@ -801,7 +801,7 @@
         ],
         "field_rally": [
           [
-            "{first}: I got money on a truck going round a field by {district}. Make it fast.",
+            "{first}: I got money on a truck going round a field out by {district}. Make it fast.",
             "CJ: How fast?",
             "{first}: Faster than the other guy's money."
           ]
@@ -937,7 +937,8 @@
         "manhunt": [
           [
             "{first}: Somebody's camping in the woods and shooting at my dogs. I want them gone.",
-            "CJ: I ain't a hunter. But I need the money."
+            "CJ: I ain't a hunter.",
+            "{first}: Ain't hard. Here's a gun. Point it at them, not the dogs."
           ]
         ],
         "defend": [
@@ -970,7 +971,7 @@
           [
             "{first}: There's a camp on the back of my land. They've had a fire going all week.",
             "CJ: Campers. So?",
-            "{first}: Campers don't carry rifles. Run them off and bring me what they're hiding."
+            "{first}: Campers don't carry rifles. Take my gun and bring me what they're hiding."
           ]
         ],
         "downhill": [
@@ -996,7 +997,7 @@
         ]
       },
       "outros": [
-        "{first}: You shoot better than you'd farm. Here.",
+        "{first}: You'd make a sorry farmer. Good thing. Here.",
         "CJ: Folks out here don't play.",
         "{first}: That'll keep them quiet till Sunday.",
         "{first}: Good day's work. Here's your pay."
@@ -1033,8 +1034,8 @@
         ],
         [
           "{contact}: Carl. {prev} said you'd be on time.",
-          "CJ: You got a way back to Los Santos?",
-          "{first}: No. I got money."
+          "CJ: I'm only here till I find a way back to Los Santos.",
+          "{first}: Then you'll need money. I got some."
         ]
       ],
       "mission": {
@@ -1076,7 +1077,7 @@
           [
             "{first}: The drop went bad. The driver threw everything out of the car in the woods.",
             "CJ: Everything.",
-            "{first}: Every bag. Pick them up before the cops' dogs do."
+            "{first}: Every bag. Pick them up before the cops find them."
           ]
         ],
         "downhill": [
@@ -1136,23 +1137,43 @@
           [
             "{first}: Some guys robbed a friend of mine. They're hiding out in the woods.",
             "CJ: How am I supposed to find anybody in there?",
-            "{first}: Look for the smoke. They're not that smart."
+            "{first}: Look for the smoke. And take this. They're armed."
           ],
           [
-            "{first}: A crew owes me and they think the trees will hide them. Go find them.",
-            "CJ: You know how big the woods are?",
-            "{first}: Then start early."
+            "{first}: A crew owes me, and they think the trees will hide them. Go find them.",
+            "CJ: Woods are your problem, not mine.",
+            "{first}: They're yours now. Take this, you'll need it."
+          ],
+          [
+            "{first}: A guy who shot at me is camped out in the woods with his friends.",
+            "CJ: How many friends?",
+            "{first}: Count them yourself. Here, take a gun."
+          ],
+          [
+            "{first}: The guys who ripped me off are hiding in the trees.",
+            "CJ: Guys like that always light a fire.",
+            "{first}: Then look for one. Take this with you."
           ]
         ],
         "dirt_race": [
           [
             "{first}: There's a ride waiting at the trail. I bet a guy you can take it end to end in time.",
             "CJ: How much did you bet?",
-            "{first}: Enough that you should hurry."
+            "{first}: Don't worry about it. Ride."
           ],
           [
             "{first}: I need somebody to try out a dirt trail. The last guy is still in the hospital.",
             "CJ: And I'm the next guy. How much?"
+          ],
+          [
+            "{first}: There's a trail out past the road. I want to know how fast it rides.",
+            "CJ: What for?",
+            "{first}: Cops don't follow anybody down it. Ride it on the clock."
+          ],
+          [
+            "{first}: A guy bought a bike off me and says it's slow. Prove him wrong.",
+            "CJ: On the trail?",
+            "{first}: On the trail, on the clock. Don't bend it."
           ]
         ],
         "delivery": [
@@ -1162,7 +1183,7 @@
           ],
           [
             "{first}: Get the parcel from {place} and take it to {place2}.",
-            "CJ: Delivery again. It better pay."
+            "CJ: Sounds easy. It better pay."
           ]
         ],
         "heat": [
@@ -1235,7 +1256,7 @@
             "CJ: Always somebody else's mess."
           ],
           [
-            "{first}: {place} is about to get hit. I need you there.",
+            "{first}: Somebody's about to hit {place}. I need you there.",
             "CJ: I got ammo. I'll go."
           ]
         ],
@@ -1287,18 +1308,38 @@
             "{first}: I bought something off some people from out of town. They left it in the woods.",
             "CJ: Nobody honest leaves things in the woods.",
             "{first}: That's why I'm sending you. Here, take a gun."
+          ],
+          [
+            "{first}: My money's waiting out in the woods. A guy I trust put it there.",
+            "CJ: You trust him?",
+            "{first}: Mostly. Take this pistol anyway."
+          ],
+          [
+            "{first}: There's a package for me in the trees past the road. Go collect it.",
+            "CJ: Why can't they bring it here?",
+            "{first}: They don't like being seen. Here, carry this."
           ]
         ],
         "camp_raid": [
           [
             "{first}: Some crew is camping in the woods. They keep their stash out there.",
-            "CJ: And you want it.",
-            "{first}: I want it more than they do. Bring it to me."
+            "CJ: Guarding it?",
+            "{first}: Day and night. Take this, and bring the stash to me."
           ],
           [
-            "{first}: There's a camp in the woods. Guys standing round a fire, guarding a pile of crates.",
-            "CJ: How many guys?",
-            "{first}: Count them when you get there. Take this, and bring me what they're guarding."
+            "{first}: There's a camp in the woods. Men round a fire, guarding a pile of crates.",
+            "CJ: How many men?",
+            "{first}: Count them when you get there. Take this, and bring me what's in the crates."
+          ],
+          [
+            "{first}: A crew took my money and moved into the woods with it.",
+            "CJ: Moved in? Like, camping?",
+            "{first}: Fire, chairs, the works. Take this gun and bring my money back."
+          ],
+          [
+            "{first}: Some guys set up camp in the trees and started selling out of it.",
+            "CJ: Who buys anything in the woods?",
+            "{first}: Not my business. Their stash is. Take this and go get it."
           ]
         ],
         "dead_drops": [
@@ -1311,13 +1352,23 @@
             "{first}: Some bags of mine are lying in the woods. It's a long story.",
             "CJ: Give me the short one.",
             "{first}: The cops have dogs. You have a head start. Go."
+          ],
+          [
+            "{first}: My guy hid some bags in the trees and forgot which trees.",
+            "CJ: That's a lot of trees.",
+            "{first}: So you'd better start. Somebody else is looking too."
+          ],
+          [
+            "{first}: There are bags of mine all over the woods. A deal went wrong.",
+            "CJ: Wrong how?",
+            "{first}: Wrong enough that you need to hurry. Go."
           ]
         ],
         "downhill": [
           [
             "{first}: There's a trail off the top of the hill that comes out in town.",
-            "CJ: I seen it from the road. It's mostly rocks.",
-            "{first}: Then ride the parts that aren't. I want to know how fast it goes."
+            "CJ: I seen where it comes out. It's steep.",
+            "{first}: Steep is fast. I want to know how fast."
           ],
           [
             "{first}: Get down off that hill and into town, quick as you can. Don't ask why.",
@@ -1344,6 +1395,16 @@
             "{first}: I'm selling a boat. The buyer wants to know how fast it goes before he pays.",
             "CJ: So you want me to find out.",
             "{first}: Don't sink it. He hasn't paid."
+          ],
+          [
+            "{first}: There's a course on the water. Nobody's run it clean this year.",
+            "CJ: Who's timing it?",
+            "{first}: I am. Don't make me wait."
+          ],
+          [
+            "{first}: I need a boat run fast from one landing to the next. On the clock.",
+            "CJ: What's on the boat?",
+            "{first}: Nothing. That's why it's fast."
           ]
         ],
         "boat_run": [
@@ -1356,37 +1417,57 @@
             "{first}: Pick up a package by the water and take it along by boat.",
             "CJ: Who's it for?",
             "{first}: The guy paying both of us."
+          ],
+          [
+            "{first}: A package needs to go up the water without the roads seeing it.",
+            "CJ: The water got eyes too.",
+            "{first}: Fewer. The boat's tied up at the landing."
+          ],
+          [
+            "{first}: Grab the box at the landing and take it along by boat. Somebody's waiting.",
+            "CJ: Somebody friendly?",
+            "{first}: Somebody paying. That's friendly enough."
           ]
         ],
         "field_burn": [
           [
-            "{first}: A man by {district} owes me for a truck. He'll pay when his hay is gone.",
+            "{first}: A man out by {district} owes me for a truck. He'll pay when his hay is gone.",
             "CJ: You want me to burn a man's hay over a truck?",
             "{first}: It was a nice truck."
           ],
           [
-            "{first}: The man with the hay field by {district} sold my cousin out. Burn it.",
+            "{first}: The man with the hay field out by {district} sold my cousin out. Burn it.",
             "CJ: Hay. I came all the way from Grove Street to burn hay."
           ],
           [
-            "{first}: A farmer by {district} keeps running his mouth about me. Burn his hay.",
+            "{first}: A farmer out by {district} keeps running his mouth about me. Burn his hay.",
             "CJ: So I'm burning hay over gossip.",
             "{first}: Over respect. The Molotovs are in the bag."
+          ],
+          [
+            "{first}: Somebody out by {district} sells hay cheaper than my brother does.",
+            "CJ: That's a crime now?",
+            "{first}: It is today. Burn his stacks, every one of them."
           ]
         ],
         "field_rally": [
           [
-            "{first}: I bet a guy you can lap a field by {district} before the clock runs out.",
-            "CJ: You keep betting on me like I'm a horse.",
-            "{first}: Horses don't drive."
+            "{first}: I bet a guy you can lap a field out by {district} before the clock runs out.",
+            "CJ: What do I get if I win?",
+            "{first}: Half of what he owes me."
           ],
           [
-            "{first}: Farm boys race round a field by {district} every weekend. Show them how.",
+            "{first}: Farm boys race round a field out by {district} every weekend. Show them how.",
             "CJ: I came out here for money, not ribbons."
           ],
           [
-            "{first}: A guy says nobody laps his field by {district} faster. Beat his time.",
+            "{first}: A guy says nobody laps his field out by {district} faster. Beat his time.",
             "CJ: Why can't people out here race on a road?"
+          ],
+          [
+            "{first}: There's a truck parked in a field out by {district}. Take it round on the clock.",
+            "CJ: Whose truck?",
+            "{first}: Mine, for today. Go."
           ]
         ]
       },
@@ -1763,7 +1844,7 @@
         "Collect the fee at {place}. No receipt."
       ],
       "race_finish": [
-        "Finish at {place2} before five."
+        "Finish at {place2} before the clock runs out."
       ]
     }
   }

@@ -64,9 +64,6 @@ peds.ide): the crew that camps in the woods. Not a gang's ped type, so a kill pr
 no gang war."""
 HUNTED_ARM = ("pistol", 85)
 ARM_AMMO = {"pistol": 68, "shotgun": 24, "rifle": 30}
-RUN_MPS = 4.5
-"""Own choice: the pace a dead-drops time limit allows on foot in the trees (CJ sprints
-faster, but not for long and not through undergrowth)."""
 
 
 def _sub(a: Pt, b: Pt) -> Pt:
@@ -530,13 +527,13 @@ def dead_drops(
         here = nxt
     legs = [road, *route, road]
     on_foot = sum(kit.dist(a, b) for a, b in itertools.pairwise(legs))
-    # The time rule with the walk at a running pace: the drive by road at the drive
-    # speed, then the walk, times the row's factor, plus its margin; and, as the race,
-    # time to find a car (the clock starts at the contact).
+    # The time rule with the walk at the foot pace (``rules.foot_speed_mps``): the drive
+    # by road at the drive speed, then the walk, times the row's factor, plus its margin;
+    # and, as the race, time to find a car (the clock starts at the contact).
     row = ctx.row or kit.rows()[0]
     rules = kit.rules()
     road_m = kit.dist(_home(home), road) * float(rules["road_factor"])
-    raw = road_m / float(rules["drive_speed_mps"]) + on_foot / RUN_MPS
+    raw = road_m / float(rules["drive_speed_mps"]) + on_foot / float(rules["foot_speed_mps"])
     margin = float(row["margin_s"]) + float(rules["car_margin_s"])
     limit = int(math.ceil((raw * float(row["time_factor"]) + margin) / 10.0) * 10)
     fills = {**blanks}

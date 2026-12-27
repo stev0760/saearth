@@ -225,27 +225,107 @@ def test_terrain_templates_need_their_terrain() -> None:
     assert not gs.offered(inputs(terrain=only_woods), t["dirt_race"])
 
 
-def test_variety_rule_keeps_the_gang_missions_and_recruiting(
-    terrain_story: gs.StoryResult,
-) -> None:
-    chain = terrain_story.chain
+WOODS_FAMILY = ("manhunt", "hunted", "camp_raid", "dead_drops")
+"""The woods family of ``variety.families``; the synthetic map's wood offers them all."""
+
+
+def test_every_terrain_template_is_in_one_family() -> None:
+    families = st.rules()["variety"]["families"]
+    named = [t for ts in families.values() for t in ts]
+    terrain = sorted(str(t["id"]) for t in gs.templates()["templates"] if gs.is_terrain(t))
+    assert sorted(named) == terrain  # each once, none missing, none unknown
+    assert tuple(families["woods"]) == WOODS_FAMILY
+
+
+FOUR = {
+    "woods": ["manhunt", "hunted", "camp_raid", "dead_drops"],
+    "high_ground": ["dirt_race", "downhill"],
+    "water": ["boat_race", "boat_run"],
+    "farmland": ["field_burn", "field_rally"],
+}
+
+
+@pytest.mark.parametrize("number", range(6))
+def test_variety_plan_gives_every_family_a_turn_first(number: int) -> None:
+    rule = st.rules()["variety"]
+    fam_of = {t: f for f, ts in FOUR.items() for t in ts}
+    plan = gs.terrain_plan(FOUR, 5, "some-map", number)
+    firsts = [tried[0] for tried in plan]
+    assert len(plan) == 5
+    # Each of the four families once before any family gets a second.
+    assert {fam_of[t] for t in firsts[:4]} == set(FOUR)
+    per_family: dict[str, int] = {}
+    for t in firsts:
+        per_family[fam_of[t]] = per_family.get(fam_of[t], 0) + 1
+    assert max(per_family.values()) <= int(rule["per_family"])
+    assert all(firsts.count(t) <= int(rule["per_template"]) for t in firsts)
+    assert len(set(firsts)) == len(firsts)  # no repeat while a family has a template left
+    # A slot falls back on its own family's other templates first.
+    for tried in plan:
+        own = [t for t in tried if fam_of[t] == fam_of[tried[0]]]
+        assert tried[: len(own)] == tuple(own) and set(own) == set(FOUR[fam_of[tried[0]]])
+    # A medium story: two families, the others' templates as fall-backs.
+    two = gs.terrain_plan(FOUR, 2, "some-map", number)
+    chosen = {fam_of[t[0]] for t in two}
+    assert len(chosen) == 2
+    assert all(set(t) >= set(FOUR[f]) for t in two for f in FOUR if f not in chosen)
+
+
+def test_variety_plan_turns_with_the_story_number() -> None:
+    plans = [tuple(t[0] for t in gs.terrain_plan(FOUR, 5, "some-map", n)) for n in range(6)]
+    assert len(set(plans)) == 6
+    # The woods template a story asks for first goes round all four in four numbers.
+    woods_first = [next(t for t in p if t in FOUR["woods"]) for p in plans[:4]]
+    assert sorted(woods_first) == sorted(FOUR["woods"])
+    # A family alone repeats only to fill the share, at most per_template times.
+    alone = gs.terrain_plan({"high_ground": ["dirt_race"]}, 5, "some-map", 0)
+    assert [t[0] for t in alone] == ["dirt_race", "dirt_race"]
+
+
+def test_variety_rule_counts_by_story_size() -> None:
+    rule = st.rules()["variety"]
+    got = {}
+    for size in gs.SIZES:
+        shape = gs.templates()["sizes"][size]
+        planned = int(shape["contacts"]) * int(shape["per_contact"])
+        share = round(float(rule["share"]) * planned)
+        got[size] = max(int(rule["min"]), min(int(rule["max"]), share))
+    # A long story can show four families; four in five missions stay in town.
+    assert got == {"short": 1, "medium": 2, "long": 5}
+
+
+@pytest.mark.parametrize("number", range(4))
+def test_variety_rule_keeps_the_gang_missions_and_recruiting(number: int) -> None:
+    """On the synthetic map (a wood and a track), every story number: the two families
+    both come, the woods template turns with the number, nothing terrain in the opening
+    share, the gang missions, the finale and recruiting on the required route stay."""
+    story = gs.generate_story(inputs(terrain=terrain_doc(), number=number), "long")
+    chain = story.chain
     used = [c["template"] for c in chain]
     rule = st.rules()["variety"]
-    terrain = [u for u in used if u in ("manhunt", "dirt_race")]
+    terrain = [u for u in used if u in (*WOODS_FAMILY, "dirt_race")]
     assert int(rule["min"]) <= len(terrain) <= int(rule["max"])
-    assert {"manhunt", "dirt_race"} <= set(terrain)
+    assert "dirt_race" in terrain and set(terrain) & set(WOODS_FAMILY)
     regular = [c for c in chain if c["template"] != "errand"]
     first_terrain = min(k for k, c in enumerate(regular) if c["template"] in terrain)
     assert first_terrain >= math.ceil(float(rule["from_share"]) * len(regular))
-    plain = gs.generate_story(inputs(), "long")
+    plain = gs.generate_story(inputs(number=number), "long")
     gang = set(gs.templates()["rules"]["respect"]["gang_templates"])
     assert gang & {c["template"] for c in plain.chain} <= set(used)
     assert used[-1] == "finale"
     order = [c["id"] for c in chain]
-    gives = [m for m in order if terrain_story.missions[m]["reward"].get("respect")]
-    assert len(gives) == 1 and terrain_story.missions[gives[0]]["template"] in gang
-    _, required = gs.required_route(terrain_story.missions, order)
+    gives = [m for m in order if story.missions[m]["reward"].get("respect")]
+    assert len(gives) == 1 and story.missions[gives[0]]["template"] in gang
+    _, required = gs.required_route(story.missions, order)
     assert gives[0] in required
+
+
+def test_variety_rule_gives_another_woods_mission_for_another_number() -> None:
+    woods = set()
+    for number in range(4):
+        story = gs.generate_story(inputs(terrain=terrain_doc(), number=number), "long")
+        woods |= {c["template"] for c in story.chain} & set(WOODS_FAMILY)
+    assert len(woods) >= 2
 
 
 def test_terrain_missions_compile_and_read_right(terrain_story: gs.StoryResult) -> None:
@@ -260,18 +340,35 @@ def test_terrain_missions_compile_and_read_right(terrain_story: gs.StoryResult) 
         assert walk.check_targets(walk.walk(compiled.entry.block), 0) == []
         for line in [*compiled.text.values()]:
             assert len(line) <= 100 and "{" not in line and "#" not in line
-        if doc["template"] in ("manhunt", "dirt_race"):
-            seen.add(doc["template"])
+        if doc["template"] in (*WOODS_FAMILY, "dirt_race"):
+            seen.add("woods" if doc["template"] in WOODS_FAMILY else doc["template"])
             assert doc.get("briefing"), doc["id"]
-    assert seen == {"manhunt", "dirt_race"}
+    assert seen == {"woods", "dirt_race"}
+
+
+def _one(what: str, row: int = 2) -> tuple[dict[str, Any], dict[str, int]]:
+    """One mission of a template for the synthetic map's first contact, made as the
+    generator makes it, with the numbers to compile it."""
+    ctx, _, with_spot = gs._setup(inputs(terrain=terrain_doc()))
+    contact, home = with_spot[0]
+    ctx.row_idx, ctx.row = row, gs._rows()[row]
+    got = gs._build(ctx, what, home, gs._blanks(ctx, contact, home, None), f"t|{what}", 3)
+    assert not isinstance(got, str), got
+    built, template, title, _ = got
+    doc = {
+        "id": f"mission:{what}", "number": 70, "title": title, "template": template,
+        "contact": None, "start": {"at": [home.x, home.y]}, "time_limit_s": 0,
+        "reward": {"money": 0}, "fail": [], **built,
+    }  # fmt: skip
+    return doc, {doc["id"]: 70}
 
 
 def _ops(block: bytes) -> list[int]:
     return [i.opcode for i in walk.walk(block)]
 
 
-def test_manhunt_document_and_script(terrain_story: gs.StoryResult) -> None:
-    doc = next(d for d in terrain_story.missions.values() if d["template"] == "manhunt")
+def test_manhunt_document_and_script() -> None:
+    doc, numbers = _one("manhunt")
     kinds = [ob["type"] for ob in doc["objectives"]]
     assert kinds == ["go_to", "hunt", "deliver"]
     hunt = doc["objectives"][1]
@@ -282,7 +379,6 @@ def test_manhunt_document_and_script(terrain_story: gs.StoryResult) -> None:
         assert math.hypot(x - cx, y - cy) <= hunt["area"]["radius"]
     assert doc["objectives"][0]["at"] == doc["objectives"][2]["at"]  # in and out by the road
     assert {p["prop"] for p in doc["props"]} >= {"fire", "crate"}
-    numbers = {k: int(d["number"]) for k, d in terrain_story.missions.items()}
     compiled = sm.compile_mission(doc, ground=lambda x, y: 5.0, numbers=numbers)
     assert compiled.entry is not None
     ops = _ops(compiled.entry.block)
@@ -293,15 +389,14 @@ def test_manhunt_document_and_script(terrain_story: gs.StoryResult) -> None:
     assert ops.count(sm.OP_DELETE_OBJECT) == len(doc["props"]) - 1
 
 
-def test_dirt_race_document_and_script(terrain_story: gs.StoryResult) -> None:
-    doc = next(d for d in terrain_story.missions.values() if d["template"] == "dirt_race")
+def test_dirt_race_document_and_script() -> None:
+    doc, numbers = _one("dirt_race")
     get, course = doc["objectives"]
     assert get["type"] == "get_vehicle" and get["vehicle"]["model"] in (468, 471)
     assert get["leave_s"] >= 10 and get["warn_text"] and get["left_text"] and get["wrecked_text"]
     assert course["type"] == "course" and course["in_vehicle"] and course["seconds"] >= 60
     assert 4 <= len(course["points"]) <= 16 and doc.get("time_out_text")
     assert not doc["time_limit_s"]
-    numbers = {k: int(d["number"]) for k, d in terrain_story.missions.items()}
     compiled = sm.compile_mission(doc, ground=lambda x, y: 5.0, numbers=numbers)
     assert compiled.entry is not None
     ops = _ops(compiled.entry.block)
@@ -398,17 +493,31 @@ def test_trunks_come_from_the_stands_that_collide() -> None:
 def test_every_template_has_a_builder() -> None:
     have = gs.builders()
     assert {t["id"] for t in gs.templates()["templates"]} <= set(have)
+    # The family modules are named, not listed by pkgutil (the frozen release): the
+    # list must hold every builder module of the package's source.
+    import pkgutil
+
+    from saearth.generate import story_templates
+
+    found = sorted(
+        m.name
+        for m in pkgutil.iter_modules(story_templates.__path__)
+        if m.name != "kit" and not m.name.startswith("_")
+    )
+    assert story_templates.families() == found
     ghost = {"id": "no_such_builder", "terrain": {"woods": 1}}
     assert not gs.offered(inputs(terrain=terrain_doc()), ghost)
 
 
 def test_remake_keeps_a_terrain_mission_whole(terrain_story: gs.StoryResult) -> None:
     order = [c["id"] for c in terrain_story.chain]
-    mid = next(k for k, d in terrain_story.missions.items() if d["template"] == "manhunt")
+    mid, doc = next(
+        (k, d) for k, d in terrain_story.missions.items() if d["template"] in WOODS_FAMILY
+    )
     got = gs.remake_mission(
         inputs(terrain=terrain_doc()), terrain_story.missions, order, mid, "place", 1, "long"
     )
-    assert isinstance(got, dict) and got["template"] == "manhunt" and got["props"]
+    assert isinstance(got, dict) and got["template"] == doc["template"] and got["props"]
 
 
 def test_list_story_terrain(ctx: EngineContext, library: Library) -> None:

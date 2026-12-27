@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import itertools
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -394,3 +395,77 @@ def test_gameplay_presets(
         saved = call(ctx, "set_build_switches", map_id=entry.map_id, side_jobs=",".join(jobs))
         assert saved["side_jobs"] == ",".join(jobs)
         assert call(ctx, "get_economy", map_id=entry.map_id)["side_jobs"] == sorted(jobs)
+
+
+def test_finale_zone_points_stay_inside_the_map() -> None:
+    """A Ballas zone box that reaches past the playable map (half 2950 m here, the grid's
+    streets run to 3000) still gives the finale its takeover, from street points inside
+    the map: a point outside would have the whole finale refused."""
+    edge = tuple(
+        gs.Zone(id=f"zone:e{k}/a", district=f"zone:e{k}", name=f"Edge {k}", kind="residential",
+                box=(x, 2400.0, x + 600.0, 3000.0), gang="ballas", strength=25)
+        for k, x in enumerate(range(-3000, 3000, 600))
+    )  # fmt: skip
+    ctx, _, with_spot = gs._setup(inputs(zones=edge))
+    for _, home in with_spot:
+        got = gs._pick_takeover_zone(ctx, home, 6000.0, "k", ballas_only=True)
+        assert not isinstance(got, str)
+        _, at, group = got
+        assert all(max(abs(p.x), abs(p.y)) <= ctx.inputs.half for p in [at, *group])
+    for number in range(3):
+        story = gs.generate_story(inputs(zones=edge, number=number), "long")
+        assert story.chain[-1]["template"] == "finale", story.notes
+
+
+def test_a_story_without_its_finale_says_why() -> None:
+    """With no Ballas zone, no target and no yard the finale cannot be made: the story
+    ends with another mission and a note says why."""
+    no_ballas = tuple(replace(z, gang="vagos") for z in zones())
+    lone = [
+        place("a", "bar", "The Rusty Anchor", 100, 100, ("contact", "mission_start")),
+        place("b", "diner", "Elm Flats Diner", 300, 100, ("contact", "mission_start")),
+    ]
+    contacts = [{**c, "place": p["id"]} for c, p in zip(CONTACTS, lone, strict=False)]
+    story = gs.generate_story(
+        inputs(zones=no_ballas, places=tuple(lone), contacts=tuple(contacts)), "short"
+    )
+    assert all(c["template"] != "finale" for c in story.chain)
+    assert any(n.startswith("no finale:") for n in story.notes), story.notes
+
+
+def test_a_contacts_first_mission_keeps_its_own_setup() -> None:
+    """A contact's first mission opens with the introduction and then the job's own
+    lines (a manhunt still says it is a manhunt, the hunted still hands over the
+    pistol), within the game's briefing length; the story's opening keeps its three
+    lines (the premise) and the job's first."""
+    blanks = {
+        "contact": ("Ada Quill", "your contact"), "first": ("Ada", "Contact"),
+        "prev": ("Bo Tamsin", "a friend"), "city": ("Testville", "this town"),
+        "place": ("The Rusty Anchor", "the bar"), "place2": ("Gull Storage", "the yard"),
+        "district": ("Quarter 11", "this side of town"), "home": ("The Rusty Anchor", "the bar"),
+    }  # fmt: skip
+    roles = {r for r in gs.personas()["roles"] if r != "work"}
+    ids = [str(t["id"]) for t in gs.templates()["templates"]]
+    for role in sorted(roles):
+        for what in ids:
+            for k in range(4):
+                key = f"brief|{role}|{what}|{k}"
+                job = gs._briefing("mission", role, what, blanks, key)
+                for kind in ("contact", "first"):
+                    got = gs._opening_briefing(kind, role, what, blanks, blanks, key)
+                    intro = gs._briefing(kind, role, what, blanks, key)
+                    assert len(got) <= sm.MAX_BRIEFING, (role, what, got)
+                    assert got[0] == intro[0]
+                    if kind == "contact":
+                        assert got[-len(job) :] == job, (role, what, got)
+                    else:
+                        assert got[: len(intro)] == intro and job[0] in got
+    # In a story: every contact's first mission carries its job's own first line.
+    story = gs.generate_story(inputs(), "long")
+    seen: set[str] = set()
+    for c in story.chain:
+        doc = story.missions[c["id"]]
+        if c["contact"] in seen or c["template"] == "errand":
+            continue
+        seen.add(c["contact"])
+        assert len(doc["briefing"]) > 3, doc["briefing"]

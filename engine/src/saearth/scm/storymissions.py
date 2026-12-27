@@ -21,7 +21,7 @@ instructions (rule 10): it is only ever checked and printed in game.
                  "respect": 0..100},         total respect given when it is passed
       "fail": ["vehicle_destroyed", "time_out"],   besides wasted and busted (always)
       "objectives": [ ... 1..16, in order ... ],
-      "briefing": ["..."]                    optional, 0..4 lines the contact says first
+      "briefing": ["..."]                    optional, 0..5 lines the contact says first
     }
 
 Objectives (fixed vocabulary; ``text`` is the line printed when the objective starts):
@@ -327,7 +327,11 @@ missions and contacts"): sprite numbers from gta-reversed ``RadarBlipFileNames``
 looked at in the user's own hud.txd (docs/spikes/73). The other letter icons are pairs
 (BS, CJ, CV, MC, OG, TT), a C with a badge (16), a red S (36, the school) and no single
 white T in the sprite table."""
-MAX_BRIEFING = 4
+MAX_BRIEFING = 5
+"""Lines in a briefing: a contact's first mission opens with the introduction and then
+the job's own setup (``saearth.generate.story``), 5 lines of 3.5 s while the player
+already has control. The text keys leave room for 9 (``BRIEFING_LINE`` 41..49, the
+outro at 50); 5 keeps the wait for the first objective under 20 s."""
 BRIEFING_MS = 3500
 """How long each briefing line stays up before the next."""
 ZONE_LABEL = re.compile(r"[A-Z0-9_]{1,7}")
@@ -530,7 +534,7 @@ OP_GET_AREA_VISIBLE = 0x077E
 OP_STORE_SCORE = 0x010B
 OP_IS_INT_LVAR_GREATER_THAN_INT_LVAR = 0x001D
 BRIEFING_LINE = 40
-"""Text lines of a mission: 0 the title, 1..16 the objectives, 41..44 the briefing,
+"""Text lines of a mission: 0 the title, 1..16 the objectives, 41..45 the briefing,
 50 the completion quip (outro), 60 the new-contact help."""
 OUTRO_LINE = 50
 INTRO_LINE = 60

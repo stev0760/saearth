@@ -115,7 +115,9 @@ def test_boat_race_document(water_story: gs.StoryResult) -> None:
     assert get["vehicle"]["board_from"][1] == RIVER_Y + 60.0
     assert get["leave_s"] >= 10 and get["warn_text"] and get["left_text"] and get["wrecked_text"]
     assert course["on_water"] and course["in_vehicle"] and course["seconds"] >= 60
-    assert course["radius"] == 10 and 3 <= len(course["points"]) <= 16
+    # About 250 m apart: up to 16 on a one-way course, a few more out to a turn and back
+    # (the story the variety rule makes here races 3.6 km out and back).
+    assert course["radius"] == 10 and 3 <= len(course["points"]) <= 24
     # Every checkpoint on the river, the straight lines between them clear of the banks.
     for _x, y in course["points"]:
         assert abs(y - RIVER_Y) <= 25.0

@@ -109,7 +109,7 @@ def downhill(
     fills = {
         **blanks,
         "district": kit.district(ctx, top[0], top[1]),
-        "place2": kit.district(ctx, down[-1][0], down[-1][1]),
+        "place2": kit.district(ctx, down[-1][0], down[-1][1], "town"),
     }
     length = sum(kit.dist(a, b) for a, b in itertools.pairwise(down))
     rules = kit.rules()
@@ -119,7 +119,8 @@ def downhill(
     # The clock runs from the top (the first checkpoint down): the drive there and the
     # ride up are not in it.
     limit = kit.time(length / float(rules["road_factor"]), SPEED_MPS[model], row)
-    leave = max(12, 30 - 3 * int(ctx.row_idx))
+    # The row's time off the bike, and more: a bike on a steep trail throws its rider.
+    leave = int(ctx.rule("leave_s")) + int(rules["slow_mount_extra_s"])
     lines = t["lines"]
 
     def line(slot: str) -> str:

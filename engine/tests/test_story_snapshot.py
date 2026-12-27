@@ -1,7 +1,11 @@
-"""The story of a map with no terrain features is the story generator 6 made: the
-templates moved into ``saearth.generate.story_templates`` and the terrain gate must not
-change one byte of it (hashes taken before the move, on the synthetic map of
-``test_story_generator``; notes are left out, they name every template not used)."""
+"""The story of a map with no terrain features, on the synthetic map of
+``test_story_generator`` (notes are left out, they name every template not used): the
+terrain gate and the variety rule must not change one byte of it. Generator 7 kept the
+hashes generator 6 made; these are generator 8's, taken after its deliberate changes to
+every story (a contact's first mission keeps its own briefing, no briefing or closing
+line twice, the finale's takeover inside the playable map, long names giving way before
+the speaker's). A change here is a change to every map's story: bump
+``story.GENERATOR_VERSION`` with it."""
 
 from __future__ import annotations
 
@@ -14,15 +18,15 @@ from saearth.generate import story as gs
 from test_story_generator import inputs
 
 BEFORE = {
-    ("short", 0): "f465f0d607ed7cc4c880a6fc908a8c3b2e6c1f3b5b73b159d30477c2ecca068d",
-    ("short", 1): "76e688946081bc7af219458b5fdfecaabc61cc6e8170bef384d279e7ddb9b351",
-    ("short", 2): "522bc58faf471b134b1146a8f89459e8a65815103d3dbbc759bad84ef5ad3b69",
-    ("medium", 0): "2302c0f9eae3aeb18c3f6db96d7fe014328edef5f1026950d64bbae442ce33ab",
-    ("medium", 1): "99093ae396591d189293ece575faed5ac3a7a85d6d4f3487aa914f8b3542fad2",
-    ("medium", 2): "2359e037e876d3a943752661e171e96188a3956aa29c26af9963cce52a415369",
-    ("long", 0): "f648295d0ed1a29eba2d43855dd48040b34b973f823fd9bdd2df36de927b756c",
-    ("long", 1): "91fca5b18818e6ed2514cc03736bd940e4a72481a6106fc34c3521188080d066",
-    ("long", 2): "973a56e2a53e04ee3da11e85a211ab82a1ad223c0201ba4822f4f678aa591976",
+    ("short", 0): "c5fd6b1248b0e6242850cb17eea159ca41969bc9062563cbb858d17e28130b72",
+    ("short", 1): "90e7d9019bcdd12f80044447ee877f02e8583d841458a136d18d340f1216549a",
+    ("short", 2): "e547febef7ae0c47d7d4192b8ed652fffc32d5e002eb0cf1d757ef2169d0a906",
+    ("medium", 0): "3fe3142437d06a305eba997888edb012d7fde9870a4d16acd4f60d6f76d58d75",
+    ("medium", 1): "5da1cf172d0797fe142e5e7a2fe6b5087e4e35fe7d6d7f89b6b1fd1f8eac8158",
+    ("medium", 2): "8019c48ff9078345cf55a170c837d5adac992e49131433cf04b6cde854e3e70c",
+    ("long", 0): "b15bfc41b257183f15d0032b842e10c898512d2c99c67f8579ed878439052950",
+    ("long", 1): "82b880ff157efa99cd128f36a9e14f6671ad3b9ff49f64f039d7058b6fd14519",
+    ("long", 2): "aa6babaf0779b5c5b56464671c18bea8c561501b6e360f6f8d8e179e85c3b92f",
 }
 
 

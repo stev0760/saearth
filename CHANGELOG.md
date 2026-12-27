@@ -8,44 +8,6 @@ built: a map built by an older version shows as out of date and can be built aga
 Generator 42: maps built by 0.10.0 show as out of date, and a map built again starts a
 new save folder.
 
-- New missions in the woods, on maps whose woods have room for them. Hunted: a pickup
-  deep in the woods is a setup, and CJ runs back to the road while armed men come out
-  of the trees behind him, with more from the sides on harder missions. Camp Raid: a
-  rival crew's camp in a clearing, the men standing round the fire and lookouts facing
-  the way in; CJ takes them out, takes their stash back to the contact, and on harder
-  missions gets out past more of them coming back through the trees. Dead Drops: bags
-  thrown into the woods, each shown on the radar in turn, against the clock. For the
-  two fights the contact hands CJ a gun, unless he already carries one of that kind.
-  A clearing now needs trees right round it and a walk in from a road, so a camp is
-  never put at a field edge. Not yet tested in game.
-- New mission: a downhill run from the high ground into town. Where a car gets near the
-  top, a mountain bike waits up there; where none does, a dirt bike waits at the foot
-  of the trail and CJ rides it up first. The clock starts at the top, the checkpoints
-  follow the map's own tracks and paths down and then its streets to a finish in town,
-  and the run is lost if the bike is wrecked or left behind. Only maps with a real
-  drop get it (150 m or more over 1.2 to 4.5 km, mostly off the streets); a town under
-  low hills does not. The story terrain is found again for every map (finder 2) to add
-  these ways down. Not yet tested in game.
-- New missions on the water, on maps with a river, lake or coast a boat can use: a boat
-  race (a boat waits at a landing; timed checkpoints on the water to another landing,
-  or out to a turn and back) and a boat run (pick up a package at a landing, take it by
-  boat to a landing further along and walk it up to the buyer; early on the buyer will
-  not wait long, later the police come for the pickup and a crew waits at the far
-  landing). The boat is a dinghy on narrow water and a speedboat on wide water. The
-  build puts the boat on the water it draws, with room to turn and close to the bank,
-  and keeps the checkpoints off the shallows; a mission whose boat would not float or
-  whose course no boat can run is left out, with the reason in the build log. The sea
-  beside a coast map now counts as water for these missions, along its coast. Not yet
-  tested in game.
-- New missions on farmland: burn a rival's hay (stacks of bales in a crop field, set
-  alight with the Molotovs you are handed while the farm's men come running, then lose
-  the cops; out of Molotovs with hay still standing fails it), and a rally of timed laps
-  round the inside of a field in a Sandking (a buggy in the desert), lost if the truck
-  is wrecked or left behind. They come only on maps whose fields have the room: the
-  stacks stand well inside a crop field and a lap keeps clear of every field edge,
-  hedge, fence, ditch, power line, road, building and tree. Stacks are put out and
-  cleared away when the mission ends, passed or failed. The story terrain scan lists the
-  new places (`crop`, `field_course`). Not yet tested in game.
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   The game lets him train again only on a "later" day or month. After a limit reached on
   31 December, or on the last day of a month that does not change, no date ever counts
@@ -59,24 +21,79 @@ new save folder.
   and oak brush through ponderosa pine to fir, spruce and aspen. The height bands fall
   further north, so a Montana town gets them lower than a Colorado one. Not yet tested
   in game.
-Story generator 7. A story made again on a map with woods or a track network now
-includes missions set there; a map without them gets the same story as before. The map
-generator number is left for the release to bump.
 
-- New: story terrain. The engine finds what a map's own ground offers a mission (woods
-  with camps, clearings, high ground, steep slopes, off-road courses, navigable water
-  with launch points, fields) and keeps it with the map (`saearth story terrain-scan`,
+Story generator 8: a story made again changes on every map, also on a map without
+woods, water or fields (the briefings and the finale below). The missions that use the
+map's own ground are new in this version, and none of them has been played in game yet.
+
+- Story terrain. The engine finds what a map's own ground offers a mission and keeps it
+  with the map: woods with camps and clearings, high ground and the ways down from it,
+  steep slopes, off-road courses on the map's tracks, rivers, lakes and the coast a boat
+  can use, and fields with room for hay stacks or a lap. `saearth story terrain-scan`,
   `saearth story terrain`, and the assistant's `scan_story_terrain` and
-  `list_story_terrain`). The thresholds are in `data/story/terrain.json`.
-- New missions: a manhunt in the woods (find a crew around their camp and take them
-  out, then walk back to the road) and a dirt race on the map's tracks (a dirt bike or
-  a quad, timed checkpoints, the race is lost if the bike is wrecked or left behind).
-  A story gives about a fifth of its missions to them on maps that have the ground for
-  them, never in its first quarter, and never in place of a gang mission or the finale.
+  `list_story_terrain`; the thresholds are in `data/story/terrain.json`.
+- Missions in the woods (not yet tested in game):
+  - Manhunt: a crew hides around a camp in the woods; CJ finds them and takes them out,
+    then walks back to the road.
+  - Hunted: a pickup deep in the woods is a setup, and CJ runs back to the road while
+    armed men come out of the trees behind him, with more from the sides on harder
+    missions.
+  - Camp Raid: a rival crew's camp in a clearing, the men round the fire and lookouts
+    facing the way in; CJ takes them out and brings their stash to the contact, and on
+    harder missions gets out past more of them coming back through the trees.
+  - Dead Drops: bags thrown into the woods, each shown on the radar in turn, against the
+    clock.
+  - For the three fights the contact hands CJ a gun, unless he already carries one of
+    that kind. A clearing needs trees right round it and a walk in from a road, so a
+    camp is never put at a field edge.
+- Missions off-road and on the high ground (not yet tested in game):
+  - Dirt Race: a dirt bike or a quad on the map's tracks, timed checkpoints.
+  - Downhill: from the high ground into town. Where a car gets near the top, a mountain
+    bike waits up there; where none does, a dirt bike waits at the foot of the trail
+    and CJ rides it up first. The clock starts at the top; the checkpoints follow the
+    map's tracks and paths down, then its streets to a finish in town. Only maps with a
+    real drop get it (150 m or more over 1.2 to 4.5 km, mostly off the streets).
+- Missions on the water, on maps with a river, lake or coast a boat can use (not yet
+  tested in game):
+  - Boat Race: a boat waits at a landing; timed checkpoints on the water to another
+    landing, or out to a turn and back.
+  - Boat Run: pick up a package at a landing, take it by boat to a landing further
+    along and walk it up to the buyer. Early on the buyer will not wait long; later the
+    police come for the pickup and a crew waits at the far landing.
+  - The boat is a dinghy on narrow water and a speedboat on wide water. The build puts
+    it on the water it draws, close to the bank with room to turn, and keeps the
+    checkpoints off the shallows; a mission whose boat would not float or whose course
+    no boat can run is left out, with the reason in the build log. The sea beside a
+    coast map counts as water along its coast.
+- Missions on farmland, on maps whose fields have the room (not yet tested in game):
+  - Field Burn: stacks of hay bales in a crop field, set alight with the Molotovs the
+    contact hands over while the farm's men come running, then lose the cops. Out of
+    Molotovs with hay still standing fails it. The stacks are cleared away when the
+    mission ends, passed or failed.
+  - Field Rally: timed laps round the inside of a field in a Sandking (a buggy in the
+    desert). A lap keeps clear of every field edge, hedge, fence, ditch, power line,
+    road, building and tree.
+- How many and which: about a fifth of a story's missions use the map's ground (1 in a
+  short story, 2 in a medium one, 5 in a long one), never in its first quarter and never
+  in place of a gang mission or the finale. Each kind of ground the map has (woods,
+  off-road and high ground, water, farmland) gets one mission before any gets a second,
+  and "make a different story" picks other ones. In every vehicle mission the run is
+  lost if the vehicle is wrecked, or left behind for longer than the mission allows
+  (a little longer for a boat or a bike on a steep trail).
+- A contact's first mission now opens with the introduction and then the job's own
+  lines, so it says what the job is; before, the job's lines were left out. A
+  briefing can be up to five lines. No briefing or closing line comes twice in one
+  story. Lines that assumed the time of day were rewritten.
+- Fixed: on some maps a story ended without its Ballas finale (seen on a 6 km map
+  whose Ballas zones reach its edge: the finale's takeover was put just outside the
+  playable map and the whole finale was dropped). A story that cannot have its finale
+  now says why. Checked by generating stories, not in game.
 - Missions can now park a vehicle for the player, run checkpoint courses off the road,
-  hide a crew in an area that hunts the player once found, put down camp props and a
-  fire that are cleared away after, and show their own line when they fail.
-- Mission points in the woods keep clear of tree trunks.
+  hide a crew that hunts the player once found, send armed men after him on foot, put
+  down camp props and fires that are cleared away after, hand him a weapon, and show
+  their own line when they fail. Mission points in the woods keep clear of tree trunks.
+- Template families are named in the engine, so a packaged release finds every mission
+  template.
 
 ## 0.10.0 (2026-12-26)
 

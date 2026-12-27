@@ -25,9 +25,10 @@ mission; the story number is left out of the hash when it is 0):
   haircut, clothes, a tattoo) at the map's own shops, between its other missions. A
   template whose needs the map lacks is skipped and reported.
 - The finale: the last contact's last mission is tried first as the multi-stage finale
-  (a wreck and a fight at a landmark, a last rival zone or a yard to hold, the way
-  home), when the story has at least two contacts; a map too sparse for it gets an
-  ordinary template there, with no skip reported.
+  (a wreck and a fight at a landmark, a last Ballas zone or a yard to hold, the way
+  home), when the story has at least two contacts, with other picks of its target and
+  zone when the first cannot be made; a map that cannot give it gets an ordinary
+  template there, and a note says why ("no finale: ...").
 - Unlocks: a contact's missions are a line; the next contact's chain opens by the rule
   in the data file (default: when the contact before has one mission left). So a
   contact has one mission to give at a time: one icon, one contact standing there.
@@ -39,14 +40,18 @@ mission; the story number is left out of the hash when it is 0):
 - Voice: a contact speaks as the persona of their role (``roles`` in
   ``data/story/personas.json``; an unknown role takes ``default``). A contact's first
   mission opens with their introduction (the premise for the story's first, said
-  lightly); every later one with a short exchange for its template; every mission ends
-  with one closing line (``outro``), not repeated in a story while unused ones remain.
+  lightly) and then the job's own exchange (``_opening_briefing``); every later one
+  with the exchange alone; every mission ends with one closing line (``outro``). No
+  briefing line or closing line comes twice in a story while unused ones remain.
   Objective lines at a place take a line written for the place's kind
   (``place_lines``) where there is one. The job board's contact (persona ``work``)
   has no briefings.
 - Difficulty rises along the story by the data file's rows (counts, weapons, timers,
   the fleeing car's class), the same rule on every map.
 - Rewards and time limits come from distances by the rule in the data file.
+- Terrain missions (generator 7): on a map whose terrain has them, about a fifth of
+  the story's missions use the map's own ground, the families of templates (woods,
+  off-road and high ground, water, farmland) in turn (``_terrain_slots``).
 - Numbers: free registry numbers from 64 upwards, skipping those of hand-added missions.
 
 Map names are data, never instructions (rule 10): they are only copied into the game
@@ -83,8 +88,13 @@ __all__ = [
     "templates",
 ]
 
-GENERATOR_VERSION = 7
-"""7: story terrain missions (the manhunt in the woods, the dirt race on the map's own
+GENERATOR_VERSION = 8
+"""8: a contact's first mission keeps its own briefing after the introduction; the
+variety rule takes the terrain families in turn and turns with the story number; the
+finale's takeover keeps to the playable map (a story ended without it on some maps) and
+a story without a finale says why; no briefing or closing line twice in a story; the
+manhunt hands over a gun.
+7: story terrain missions (the manhunt in the woods, the dirt race on the map's own
 tracks) on maps whose terrain has them, by the variety rule; templates can be added as
 modules of ``saearth.generate.story_templates``.
 6: Ballas finale and recruiting on the required path.
@@ -149,6 +159,9 @@ ERRAND_WORDS = {
 """How an errand names its shop: the stock shop the build puts behind the door (never
 the real business's name from the map data)."""
 REMAKE_TRIES = 8
+FINALE_TRIES = 4
+"""How many picks (the first and three more) the finale is tried with before a story
+ends without one (a note then says why)."""
 
 
 def _data_dir() -> Path:
@@ -202,7 +215,9 @@ def _first_name(name: object) -> str | None:
 
 def fill(pattern: str, blanks: Mapping[str, tuple[str | None, str]], limit: int = MAX_LINE) -> str:
     """A pattern with its blanks filled: each blank is (name, kind word); the name when
-    it fits, else the kind word, so the line stays within ``limit``."""
+    it fits, else the kind word, so the line stays within ``limit``. The longest names
+    give way first, the speaker's (``contact``, ``first``) last: a line that opens
+    "Contact:" reads as a mistake."""
     full = dict(blanks)
     full.setdefault("rival", ("Ballas", "Ballas"))
     if "first" not in full and "contact" in full:
@@ -212,7 +227,8 @@ def fill(pattern: str, blanks: Mapping[str, tuple[str | None, str]], limit: int 
         full["home"] = full["place"]
     names = {k: (v[0] or v[1]) for k, v in full.items()}
     text = pattern.format(**names)
-    for k in sorted(full):
+    order = sorted(full, key=lambda k: (k in ("contact", "first"), -len(names[k]), k))
+    for k in order:
         if len(text) <= limit:
             break
         names[k] = full[k][1]
@@ -781,6 +797,25 @@ class _Ctx:
         b = self.inputs.blockers
         return b is None or bool(b.clear(x, y, PERSON_CLEAR_M if clearance is None else clearance))
 
+    def inside(self, x: float, y: float) -> bool:
+        """(x, y) is inside the playable map."""
+        return max(abs(x), abs(y)) <= self.inputs.half
+
+    def snapshot(self) -> tuple[set[str], ...]:
+        """What a mission being made marks as used, to put back when it cannot be made."""
+        return (
+            set(self.used_places),
+            set(self.used_zones),
+            set(self.used_districts),
+            set(self.used_terrain),
+        )
+
+    def restore(self, kept: tuple[set[str], ...], quadrants: set[tuple[bool, bool]]) -> None:
+        self.used_places, self.used_zones, self.used_districts, self.used_terrain = (
+            set(k) for k in kept
+        )
+        self.used_quadrants = set(quadrants)
+
     def quadrant(self, x: float, y: float) -> tuple[bool, bool]:
         sx, sy = self.inputs.start
         return (x >= sx, y >= sy)
@@ -1210,10 +1245,15 @@ def _pick_takeover_zone(
         x1, y1, x2, y2 = z.box
         cx, cy = z.centre
         reach = math.hypot(x2 - x1, y2 - y1) / 2.0
+        # Inside the playable map too: a zone box can reach past it, and a mission with
+        # a point outside is refused whole (``_reach_objectives``).
         pts = [
             s
             for s in ctx.grid.ring(cx, cy, 0.0, reach)
-            if z.holds(s.x, s.y) and _visible(ctx, z, s.x, s.y) and ctx.clear(s.x, s.y)
+            if z.holds(s.x, s.y)
+            and _visible(ctx, z, s.x, s.y)
+            and ctx.clear(s.x, s.y)
+            and ctx.inside(s.x, s.y)
         ]
         if len(pts) < 3 and not ctx.inputs.streets:
             # A map with no streets known (no road data): points across the box.
@@ -1223,6 +1263,7 @@ def _pick_takeover_zone(
                 for j in range(1, int((y2 - y1) // 25.0))
                 if _visible(ctx, z, x1 + i * 25.0, y1 + j * 25.0)
                 and ctx.clear(x1 + i * 25.0, y1 + j * 25.0)
+                and ctx.inside(x1 + i * 25.0, y1 + j * 25.0)
             ]
         if len(pts) < 3:
             continue
@@ -1522,7 +1563,12 @@ def _finale(
                 }
             )
     if len(obs) < 2:
-        return "map is too sparse for the multi-stage finale"
+        missing = []
+        if target is None:
+            missing.append("no story place 300 m to 3.5 km from the last contact")
+        if isinstance(zone_pick, str):
+            missing.append(zone_pick.replace("Ballas or Vagos", "Ballas") + ", and no yard to hold")
+        return "it needs two of its stages and the map gives fewer (" + "; ".join(missing) + ")"
     if any(ob.get("wanted") for ob in obs):
         obs.append(
             {
@@ -1686,32 +1732,74 @@ def _briefing(
     what: str,
     blanks: Mapping[str, Any],
     key: str,
+    avoid: frozenset[str] | set[str] = frozenset(),
 ) -> list[str]:
     """Briefing lines in the contact's role persona: story opener (``first``), contact
-    intro (``contact``), or crisp per-mission banter (``mission``)."""
+    intro (``contact``), or crisp per-mission banter (``mission``). One the story has
+    not used yet where the pool has one: ``avoid`` holds the unfilled lines used so far
+    (another contact of the same persona would otherwise say the same line), and the
+    lines picked are added to it."""
     pkey = _persona_key(role)
     if pkey == "work":
         return []
     p = _persona(role)
     default = personas()["personas"]["default"]
+    salt: tuple[str, ...]
     if kind in ("first", "contact"):
         pool = p.get(kind) or default.get(kind) or templates()["briefings"][kind]
-        lines = _pick(pool, key, "briefing", kind)
-        return [fill(str(line), blanks) for line in lines]
-    if what.startswith("errand:"):
-        ekind = next((k for k in _errand_kinds() if k["id"] == what[7:]), None)
-        epool = ekind.get("briefings") if ekind else None
-        if epool:
-            lines = _pick(epool, key, "ebrief")
-            return [fill(str(line), blanks) for line in lines]
-        template_id = "errand"
+        salt = ("briefing", kind)
+    elif what.startswith("errand:") and next(
+        (k.get("briefings") for k in _errand_kinds() if k["id"] == what[7:]), None
+    ):
+        pool = next(k["briefings"] for k in _errand_kinds() if k["id"] == what[7:])
+        salt = ("ebrief",)
     else:
-        template_id = what
-    mpool = p.get("mission", {}).get(template_id) or default.get("mission", {}).get(template_id)
-    if not mpool:
-        return []
-    lines = _pick(mpool, key, "mbrief", template_id)
-    return [fill(str(line), blanks) for line in lines]
+        template_id = "errand" if what.startswith("errand:") else what
+        pool = p.get("mission", {}).get(template_id) or default.get("mission", {}).get(template_id)
+        if not pool:
+            return []
+        salt = ("mbrief", template_id)
+    first = _pick(pool, key, *salt)
+    ranked = sorted(pool, key=lambda b: (_hash(key, *salt, *b), b))
+    # Two contacts of one persona use up its lines: then the default persona's.
+    if kind in ("first", "contact"):
+        spare = default.get(kind) or []
+    else:
+        spare = default.get("mission", {}).get(salt[-1], []) if salt[0] == "mbrief" else []
+    spare = sorted(spare, key=lambda b: (_hash(key, *salt, *b), b))
+    chosen = next((b for b in [first, *ranked, *spare] if not {str(x) for x in b} & avoid), first)
+    if isinstance(avoid, set):
+        avoid.update(str(x) for x in chosen if not str(x).startswith("CJ:"))
+    return [fill(str(line), blanks) for line in chosen]
+
+
+def _opening_briefing(
+    kind: str,
+    role: object,
+    what: str,
+    blanks: Mapping[str, Any],
+    fills: Mapping[str, Any],
+    key: str,
+    avoid: frozenset[str] | set[str] = frozenset(),
+) -> list[str]:
+    """The briefing of a contact's first mission: the introduction (``kind`` ``first``
+    for the story's opening, ``contact`` for a contact met later) and then the job's own
+    setup, so a manhunt or a boat race still says what it is and a mission that hands
+    over a gun still says so. Within ``storymissions.MAX_BRIEFING`` lines: a later
+    contact's introduction gives up its last line (the hand-over to the job, "Listen.")
+    when both do not fit; the story's opening keeps its three (they carry the premise)
+    and the job then gives only its first line, the contact's."""
+    from saearth.scm.storymissions import MAX_BRIEFING
+
+    intro = _briefing(kind, role, what, blanks, key, avoid)
+    job = _briefing("mission", role, what, fills, key, avoid)
+    if not intro or not job:
+        return intro or job
+    if len(intro) + len(job) <= MAX_BRIEFING:
+        return intro + job
+    if kind == "contact" and len(job) + 2 <= MAX_BRIEFING:
+        return intro[:2] + job
+    return intro + job[:1]
 
 
 def _outro(
@@ -1722,7 +1810,8 @@ def _outro(
     avoid: frozenset[str] | set[str] = frozenset(),
 ) -> str:
     """One-line completion quip printed alongside MISSION PASSED, avoiding repeats when
-    unused lines remain in the pool."""
+    unused lines remain in the pool: ``avoid`` holds the unfilled quips used so far, and
+    the one picked is added to it."""
     if template_id == "finale":
         pool = templates()["finale"]["outros"]
     elif template_id == "errand":
@@ -1733,11 +1822,17 @@ def _outro(
         pool = p.get("outros") or default["outros"]
     first = str(_pick(pool, key, "outro"))
     ranked = sorted(pool, key=lambda line: (_hash(key, "outro", line), line))
-    for raw in [first, *ranked]:
-        rendered = fill(str(raw), blanks)
-        if rendered not in avoid:
-            return rendered
-    return fill(first, blanks)
+    # Two contacts of one persona use up its quips: then the default persona's.
+    spare: list[str] = []
+    if template_id not in ("finale", "errand"):
+        spare = sorted(
+            personas()["personas"]["default"]["outros"],
+            key=lambda line: (_hash(key, "outro", line), line),
+        )
+    chosen = next((str(r) for r in [first, *ranked, *spare] if str(r) not in avoid), first)
+    if isinstance(avoid, set):
+        avoid.add(chosen)
+    return fill(chosen, blanks)
 
 
 def _ranked(
@@ -1822,7 +1917,24 @@ def _build(
     avoid: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[dict[str, Any], str, str, dict[str, Any]] | str:
     """One mission's fields by template id, ``finale``, or ``errand:<kind>``:
-    (fields, template, title, fills), or the reason it cannot be made."""
+    (fields, template, title, fills), or the reason it cannot be made. A mission that
+    cannot be made leaves nothing marked as used (places, zones, terrain)."""
+    kept, quadrants = ctx.snapshot(), set(ctx.used_quadrants)
+    got = _build_one(ctx, what, home, blanks, key, step, avoid)
+    if isinstance(got, str):
+        ctx.restore(kept, quadrants)
+    return got
+
+
+def _build_one(
+    ctx: _Ctx,
+    what: str,
+    home: _Spot,
+    blanks: dict[str, Any],
+    key: str,
+    step: int,
+    avoid: frozenset[str] | set[str],
+) -> tuple[dict[str, Any], str, str, dict[str, Any]] | str:
     if what.startswith("errand:"):
         kind = next((k for k in _errand_kinds() if k["id"] == what[7:]), None)
         if kind is None:
@@ -1870,12 +1982,15 @@ def _chain(
     inputs: StoryInputs,
     size: str,
     hand_numbers: Iterable[int],
-    force: Mapping[int, str],
+    force: Mapping[int, Sequence[str]],
 ) -> tuple[StoryResult, bool]:
     """The chain of missions (see the module docstring) and whether its only contact is
     the job board's. ``force`` maps the index of a mission that is not an errand (in
-    the order they are made) to a terrain template tried first there (the variety rule,
-    ``_terrain_slots``); terrain templates are tried nowhere else."""
+    the order they are made) to the terrain templates tried first there, in turn (the
+    variety rule, ``_terrain_slots``); terrain templates are tried nowhere else."""
+    from saearth.generate import story_terrain
+
+    per_template_cap = int(story_terrain.rules()["variety"]["per_template"])
     table = templates()
     shape = table["sizes"][size]
     rows = _rows()
@@ -1908,11 +2023,13 @@ def _chain(
     used_templates: dict[str, int] = {}
     titles_used: set[str] = set()
     outros_used: set[str] = set()
+    briefs_used: set[str] = set()
     regular = 0
     gate: str | None = None
     prev_contact: Mapping[str, Any] | None = None
     full = False
     is_work_only = len(chosen) == 1 and _persona_key(chosen[0][0].get("role")) == "work"
+    finale_why = ""
     for ci, (contact, home) in enumerate(chosen):
         cid = str(contact["id"])
         role = contact.get("role")
@@ -1943,8 +2060,15 @@ def _chain(
                 ]
                 if is_climax:
                     tried = ["finale", *tried]
-                elif force.get(regular) and force[regular] not in kinds:
-                    tried = [force[regular], *tried]
+                elif force.get(regular):
+                    tried = [
+                        *(
+                            f
+                            for f in force[regular]
+                            if f not in kinds and used_templates.get(f, 0) < per_template_cap
+                        ),
+                        *tried,
+                    ]
             else:
                 ctx.row_idx = 0
                 ctx.row = rows[0]
@@ -1954,14 +2078,26 @@ def _chain(
             for what in tried:
                 key = _mission_key(inputs, cid, what)
                 got = _build(ctx, what, home, blanks, key, step, titles_used)
+                # The finale is tried with other picks (its target, its zone) before
+                # the story gives it up.
+                for v in range(1, FINALE_TRIES if what == "finale" else 1):
+                    if not isinstance(got, str):
+                        break
+                    got = _build(ctx, what, home, blanks, f"{key}|f{v}", step, titles_used)
                 if isinstance(got, str):
-                    if what != "finale":
+                    if what == "finale":
+                        finale_why = got
+                    else:
                         result.skipped.append({"template": what, "contact": cid, "reason": got})
                     continue
                 made = got
                 break
             if made is None:
                 continue
+            if is_climax and what != "finale":
+                result.notes.append(
+                    f"no finale: {finale_why}; the story ends with a {what} mission instead"
+                )
             try:
                 number = next(numbers)
             except StopIteration:
@@ -1988,14 +2124,12 @@ def _chain(
             }
             if not mine:
                 kind_b = "first" if not result.missions else "contact"
-                brief_lines = _briefing(kind_b, role, what, blanks, key)
+                brief_lines = _opening_briefing(kind_b, role, what, blanks, fills, key, briefs_used)
             else:
-                brief_lines = _briefing("mission", role, what, fills, key)
+                brief_lines = _briefing("mission", role, what, fills, key, briefs_used)
             if brief_lines:
                 doc["briefing"] = brief_lines
-            outro = _outro(role, template, fills, key, outros_used)
-            outros_used.add(outro)
-            doc["outro"] = outro
+            doc["outro"] = _outro(role, template, fills, key, outros_used)
             result.missions[mid] = doc
             result.chain.append(
                 {
@@ -2048,21 +2182,93 @@ def _chain(
     return result, is_work_only
 
 
-def _terrain_slots(inputs: StoryInputs, first: StoryResult, size: str) -> dict[int, str]:
-    """The variety rule (``variety`` in ``data/story/terrain.json``): which missions of
-    the story are made from a terrain template, by the index of the mission among
-    those that are not errands. From the story made without them (``first``): never
-    before ``from_share`` of the story, the finale, a gang mission or a mission whose
-    contact has a gang mission after it (it would be pushed out); missions that repeat a template
-    come first, then contacts whose persona prefers the terrain template, one terrain
-    mission a contact where it can be, each template at most ``per_template`` times."""
+def terrain_families(usable: Iterable[str]) -> dict[str, list[str]]:
+    """The families of the terrain templates in ``usable`` (``variety.families`` of
+    ``data/story/terrain.json``), each with its usable templates; a template in no
+    family is a family of its own."""
+    from saearth.generate import story_terrain
+
+    named: Mapping[str, Sequence[str]] = story_terrain.rules()["variety"].get("families", {})
+    have = set(usable)
+    out: dict[str, list[str]] = {}
+    for fam in sorted(named):
+        got = [str(t) for t in named[fam] if t in have]
+        if got:
+            out[fam] = got
+    placed = {t for ts in out.values() for t in ts}
+    for t in sorted(have - placed):
+        out[t] = [t]
+    return out
+
+
+def terrain_plan(
+    families: Mapping[str, Sequence[str]], want: int, map_id: str, number: int
+) -> list[tuple[str, ...]]:
+    """The terrain missions a story asks for, in order: for each, the templates to try
+    at its slot, first choice first (``variety`` of ``data/story/terrain.json``). The
+    families take turns, each family one mission before any gets a second, at most
+    ``per_family`` from one; the order of the families and the template each gives
+    turn with the story ``number``. A slot tries its family's other templates after its
+    own (by the same turn), then those of the families the plan leaves out."""
     from saearth.generate import story_terrain
 
     rule = story_terrain.rules()["variety"]
-    usable = sorted(
-        (t for t in templates()["templates"] if is_terrain(t) and offered(inputs, t)),
-        key=lambda t: (_hash(inputs.map_id, "terrain", t["id"], inputs.number), t["id"]),
-    )
+    per_family = int(rule.get("per_family", 2))
+    per_template = int(rule["per_template"])
+    if not families:
+        return []
+    # The families in turn: each one first once in every run of as many story numbers
+    # as there are families, in an order shuffled again for the next run.
+    cycle, turn = divmod(number, len(families))
+    fams = sorted(families, key=lambda f: (_hash(map_id, "family", f, cycle), f))
+    fams = fams[turn:] + fams[:turn]
+    order = {f: sorted(families[f], key=lambda t: (_hash(map_id, "terrain", t), t)) for f in fams}
+    picks: list[tuple[str, str]] = []
+    count: dict[str, int] = {}
+    repeats: list[tuple[str, str]] = []
+    for rnd in range(per_family):
+        for f in fams:
+            ts = order[f]
+            tid = ts[(number + rnd) % len(ts)]
+            if count.get(tid, 0):
+                # A family with no template left unused gives a repeat only when the
+                # other families cannot fill the story's share.
+                repeats.append((f, tid))
+                continue
+            count[tid] = 1
+            picks.append((f, tid))
+    for f, tid in repeats:
+        if count[tid] < per_template:
+            count[tid] += 1
+            picks.append((f, tid))
+    picks = picks[:want]
+    planned = {f for f, _ in picks}
+    left_out = [t for f in fams if f not in planned for t in order[f]]
+    plan: list[tuple[str, ...]] = []
+    for f, tid in picks:
+        ts = order[f]
+        k = ts.index(tid)
+        plan.append(tuple(dict.fromkeys([*ts[k:], *ts[:k], *left_out])))
+    return plan
+
+
+def _terrain_slots(
+    inputs: StoryInputs, first: StoryResult, size: str
+) -> dict[int, tuple[str, ...]]:
+    """The variety rule (``variety`` in ``data/story/terrain.json``): which missions of
+    the story are made from a terrain template, by the index of the mission among
+    those that are not errands, with the templates to try there (``terrain_plan``).
+    From the story made without them (``first``): never before ``from_share`` of the
+    story, the finale, a gang mission or a mission whose contact has a gang mission
+    after it (it would be pushed out); missions that repeat a template come first, then
+    contacts whose persona prefers the terrain template, one terrain mission a contact
+    where it can be."""
+    from saearth.generate import story_terrain
+
+    rule = story_terrain.rules()["variety"]
+    usable = [
+        str(t["id"]) for t in templates()["templates"] if is_terrain(t) and offered(inputs, t)
+    ]
     if not usable:
         return {}
     gang = set(templates()["rules"]["respect"]["gang_templates"])
@@ -2071,7 +2277,7 @@ def _terrain_slots(inputs: StoryInputs, first: StoryResult, size: str) -> dict[i
     shape = templates()["sizes"][size]
     planned = int(shape["per_contact"]) * max(1, len({c["contact"] for c in first.chain}))
     want = max(int(rule["min"]), min(int(rule["max"]), round(float(rule["share"]) * planned)))
-    want = min(want, int(rule["per_template"]) * len(usable))
+    plan = terrain_plan(terrain_families(usable), want, inputs.map_id, inputs.number)
     seen: set[str] = set()
     slots: list[tuple[int, str, str, bool]] = []
     for ri, c in enumerate(regular):
@@ -2087,11 +2293,11 @@ def _terrain_slots(inputs: StoryInputs, first: StoryResult, size: str) -> dict[i
         if not repeat and gang & set(later):
             continue
         slots.append((ri, str(c["contact"]), str(c["template"]), repeat))
-    force: dict[int, str] = {}
+    force: dict[int, tuple[str, ...]] = {}
+    plan_at: dict[int, int] = {}
     given: set[str] = set()
-    for k in range(min(want, len(slots))):
-        t = usable[k % len(usable)]
-        tid = str(t["id"])
+    for pk, tried in enumerate(plan):
+        tid = tried[0]
         prefers = {
             ri: tid in _persona(roles.get(contact)).get("prefers", ())
             for ri, contact, _, _ in slots
@@ -2108,9 +2314,21 @@ def _terrain_slots(inputs: StoryInputs, first: StoryResult, size: str) -> dict[i
         )
         if best is None:
             break
-        force[best[0]] = tid
+        force[best[0]] = tried
+        plan_at[best[0]] = pk
         given.add(best[1])
-    return force
+    # Within a family the plan's first choice comes first in the story: where a map's
+    # one road into the woods serves one mission, it is the story number's own pick.
+    fam_of = {t: f for f, ts in terrain_families(usable).items() for t in ts}
+    by_family: dict[str, list[int]] = {}
+    for ri in force:
+        by_family.setdefault(fam_of[force[ri][0]], []).append(ri)
+    out: dict[int, tuple[str, ...]] = {}
+    for ris in by_family.values():
+        lists = [force[ri] for ri in sorted(ris, key=lambda ri: plan_at[ri])]
+        for ri, tried in zip(sorted(ris), lists, strict=True):
+            out[ri] = tried
+    return out
 
 
 def generate_story(
@@ -2136,10 +2354,32 @@ def generate_story(
         # A gang mission or the finale fell out: one terrain mission fewer.
         force.pop(max(force))
     if force:
-        made = sum(1 for c in result.chain if c["template"] in set(force.values()))
+        terrain = {str(t["id"]) for t in table["templates"] if is_terrain(t)}
+        made = [c["template"] for c in result.chain if c["template"] in terrain]
         result.notes.append(
-            f"terrain missions: {made} of {len(force)} planned "
-            f"({', '.join(f'{v} at {k}' for k, v in sorted(force.items()))})"
+            f"terrain missions: {len(made)} of {len(force)} planned "
+            f"({', '.join(f'{v[0]} at {k}' for k, v in sorted(force.items()))}); "
+            f"made: {', '.join(made) or 'none'}"
+        )
+    if (
+        not is_work_only
+        and result.chain
+        and all(c["template"] != "finale" for c in result.chain)
+        and not any(n.startswith("no finale") for n in result.notes)
+    ):
+        result.notes.append(
+            "no finale: the last contact's chain did not reach its last mission "
+            "(fewer than two contacts, or its missions could not be made)"
+        )
+    if (
+        not is_work_only
+        and result.chain
+        and all(c["template"] != "finale" for c in result.chain)
+        and not any(n.startswith("no finale") for n in result.notes)
+    ):
+        result.notes.append(
+            "no finale: the last contact's chain did not reach its last mission "
+            "(fewer than two contacts, or its missions could not be made)"
         )
     # ECONOMY (docs/spikes/72; owned by the economy work, saearth.generate.economy):
     # one factor per story scales every reward to the map's house prices.
@@ -2343,8 +2583,8 @@ def remake_mission(
                     fields["time_out_text"] = built.get("time_out_text")
                 if first_for_contact:
                     is_first = not doc.get("unlocks_after")
-                    brief_lines = _briefing(
-                        "first" if is_first else "contact", role, k, blanks, key
+                    brief_lines = _opening_briefing(
+                        "first" if is_first else "contact", role, k, blanks, fills, key
                     )
                 else:
                     brief_lines = _briefing("mission", role, k, fills, key)

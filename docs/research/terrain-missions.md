@@ -84,20 +84,32 @@ stack and 17 m from a leg.
 A template's entry in `data/story/templates.json` names what it needs:
 `"terrain": {"woods": 1}` (kind: how many features). The generator offers it only on
 a map whose layer has that many (`story.offered`); on a map without them it is not
-tried at all, so the stories of maps without terrain are byte for byte what generator 6
-made (`tests/test_story_snapshot.py`; the compiled blocks of the old templates were
-checked identical too).
+tried at all (`tests/test_story_snapshot.py` holds the stories of a map without terrain;
+generator 7 left them byte for byte as generator 6 made them, generator 8 changed them
+on purpose: a contact's first briefing, no line twice, the finale's zone).
 
 Terrain templates are not ranked with the others. The variety rule (`variety` in
-`data/story/terrain.json`) makes a story once without them, then gives 20 % of the
-story's planned missions (at least 1, at most 4, each template at most twice) to them:
-never in the first quarter of the story, never the finale, a gang mission, or a slot
-whose contact has a gang mission after it (that one would be pushed out); repeats of a
-template first, then a contact whose persona `prefers` the terrain template, one a
-contact where it can be. The story is made again with those slots forced; a slot that
-still pushes a gang mission or the finale out is given up. Recruiting, the required
+`data/story/terrain.json`, story generator 8) makes a story once without them, then
+gives a fifth of the story's planned missions to them (rounded, at least 1, at most 5:
+1 in a short story, 2 in a medium one, 5 in a long one of 24, so four in five stay in
+town). The templates come in four families (`variety.families`: woods; off-road and
+high ground; water; farmland). The families the map has take turns: each gets one
+mission before any gets a second, at most `per_family` (2) from one family and
+`per_template` (2) of one template, and a family whose templates are all used gives a
+repeat only when the others cannot fill the share. The order of the families, and the
+template each family gives, turn with the story number (`story.terrain_plan`), so
+"make a different story" brings other missions: on a map with all four families, the
+woods mission of story numbers 0 to 3 is each of the four woods templates once. A slot
+that cannot make its template (the contact is too far from the woods, the one road in
+is used) tries its family's other templates, then those of families the story left out,
+before it falls back to a town mission. Where: never in the first quarter of the story,
+never the finale, a gang mission, or a slot whose contact has a gang mission after it
+(that one would be pushed out); repeats of a template first, then a contact whose
+persona `prefers` the template, one a contact where it can be; within a family the first
+choice goes to the earlier slot. The story is made again with those slots forced; a slot
+that still pushes a gang mission or the finale out is given up. Recruiting, the required
 route and the finale are worked out after, as before (`test_story_terrain.py` checks
-them).
+them, and the plan itself on four families and story numbers 0 to 5).
 
 Personas that prefer them: `manhunt` the cop, the farmer (country) and the trainer or
 scout (jock); `dirt_race` the mechanic or foreman (blue collar), the bookie (gambler)
@@ -115,7 +127,9 @@ Four places, none shared with another template's lines:
 2. `data/story/personas.json`: its briefings under `mission.<id>` of the `default`
    persona, and of the personas that should give it (add the id to their `prefers`).
 3. A builder in a module of `engine/src/saearth/generate/story_templates/` (a new module
-   for a new family; every module there is imported in name order):
+   for a new family goes into `FAMILIES` in the package's `__init__`, which imports
+   them; a test checks the list against the package's modules), and the template's id
+   into a family of `variety.families` in `data/story/terrain.json`:
 
 ```python
 from saearth.generate.story_templates import kit, register
@@ -297,7 +311,10 @@ REQUEST_COLLISION 73).
   by the difficulty row; pistol, pistol, shotgun, rifle, rifle, AK-47; aim 25 to 50;
   they notice the player 20 to 45 m away) at one of the wood's camps 120 to 700 m in,
   with its fire, woodpile and crates; then walk back out to the same street point. No
-  time limit. Reward by the distance rule with an extra 400.
+  time limit. The contact hands CJ the camp raid's gun after the briefing (generator 8:
+  a pistol on rows 0 to 2, the country rifle on rows 3 to 5, unless he carries one of
+  that kind), as every mission against an armed crew in the woods does. Reward by the
+  distance rule with an extra 400.
 - **`dirt_race`** (offroad): a Sanchez, or a quad on a course no steeper than 0.2 and
   mostly in the open, 50 m in from the street; checkpoints about 220 m apart (at most
   16) to the course's end; the course clock is the race rule at 13 m/s times the
@@ -344,9 +361,10 @@ REQUEST_COLLISION 73).
   (spread, the nearest first from the road, then each next the nearest), each a pickup
   with its own blip in turn: the stock way, and a bag in undergrowth found against a
   clock by a search area alone would be luck. Then back to the road. The mission's
-  clock is the time rule with the walk at 4.5 m/s: the drive by road at the drive
-  speed plus the walk, times the row's factor, plus its margin and the race's time to
-  find a car (`car_margin_s`, the clock starts at the contact). Fail: out of time, with
+  clock is the time rule with the walk at `rules.foot_speed_mps` (4.5 m/s, the one
+  pace every timed walk uses): the drive by road at the drive speed plus the walk, times
+  the row's factor, plus its margin and the race's time to find a car (`car_margin_s`,
+  the clock starts at the contact). Fail: out of time, with
   its own line.
 
 A woods mission (the manhunt too) marks the place in the trees and the road it is
@@ -359,7 +377,9 @@ hold several camps; where only one road serves them, one woods mission is all th
 Personas that give them: `hunted` the smuggler, the gambler and the suit; `camp_raid`
 the farmer (country), the foreman (blue collar) and the cop; `dead_drops` the smuggler,
 the nightlife contact and the bartender. Each has its own briefing; the others use the
-default persona's two.
+default persona's four (every terrain template has four or more, generator 8). Where a
+persona's own line is used already (two contacts of one persona), a default one comes:
+no line comes twice in a story.
 
 What they made on the cached maps (builders called for the first two contacts that get
 one, rows 0, 2 and 5, and long and medium stories with story numbers 0 to 5; map metres,
@@ -376,9 +396,8 @@ three on every row for the contacts tried. Cochem: none; none of the 13 camps of
 two woods has a street whose straight walk in the finder accepts (it crosses water, a
 building or ground over 24 deg; which of them was not looked at), and its clearings'
 tracks are under 45 m away. In those stories no road into the woods comes twice
-(after the woods keys above); a woods mission is sometimes a contact's first, and then
-it opens with the contact's introduction, not its own briefing (shared generator
-behaviour, the manhunt too).
+(after the woods keys above). A woods mission that is a contact's first opens with the
+contact's introduction and then its own briefing (generator 8, every template).
 ## The water templates (finder 2, docs of 2026-12-27)
 
 Both in `story_templates/water.py`. Water counts only when 20 m or more of it is clear
@@ -395,8 +414,8 @@ long runs split. A second water mission prefers another water, then landings no 
 used.
 
 - **`boat_race`** (offered with `water: 1`): get in the boat at a landing (`get_vehicle`,
-  `board_from` the street point; leave it 30 s at row 0 down to 10 s at row 5 and the
-  race is lost; wrecked is lost), then a timed course on the water to another landing
+  `board_from` the street point; leave it longer than the row's `leave_s` plus 5 s, 30 s
+  at row 0 down to 15 s at row 5, and the race is lost; wrecked is lost), then a timed course on the water to another landing
   1.2 to 3.6 km along the water, or out to a turn and back to the start when there is
   none. Passes at the last checkpoint, at a landing a road reaches; the player keeps the
   boat. Reward by the distance rule plus 350.
@@ -404,12 +423,13 @@ used.
   in the boat moored off it, a course on the water (not timed) to a landing 0.8 to 4 km
   along, walk the package up to that landing's street point (`deliver`, `keep_until` the
   course). Rows 0 and 1: the whole mission has a time limit (the drive to the landing at
-  the drive rule, the walks at `rules.walk_speed_mps`, the water at the boat's speed,
+  the drive rule plus the time to find a car, `car_margin_s`, as every clock that starts
+  at the contact; the walks at `rules.foot_speed_mps`; the water at the boat's speed;
   times the row's factor; out of time: "The buyer got tired of waiting."). Rows 2 and
   3: the pickup brings 2 stars and "Lose the cops on the water" comes before the course;
   rows 4 and 5: 3 stars, and a crew of 3 or 4 (the row's weapon) waits 12 m up the bank
   from the far landing (`ambush`). Reward by the distance rule plus 450, plus 150 a man.
-  Difficulty keys: `boat_leave_s`, `boat_wanted`, `boat_ambush` in every row.
+  Difficulty keys: `leave_s` (shared), `boat_wanted`, `boat_ambush` in every row.
 
 What it generated (story number 0 of each map, long story; dry runs and, for Lock
 Haven, compiled against the val2 build's stored water and ground, terrain stage cut):
@@ -478,9 +498,11 @@ on crop rows and pasture agree; whether a Sandking on a field's cell-tested lane
 outline 18 m away by a 5 m raster, 14 m or more on the ground) ever meets something the
 finder did not know of (stand trees in the forest stage's tile models are kept off by the
 woods mask only; a field deleted by hand or farmland switched off after the scan leaves
-the kept layer stale until the scan runs again). Whether pkgutil finds the template modules in the frozen
-release (PyInstaller collects every `saearth` submodule; its importer supports
-`iter_modules`, inferred).
+the kept layer stale until the scan runs again). The template modules in the frozen release:
+PyInstaller collects every `saearth` submodule (`tools/package.py`,
+`--collect-submodules saearth`), and the package imports its family modules from a
+named list (`story_templates.FAMILIES`), not with `pkgutil.iter_modules`, so it does not
+rest on the freezer's runtime hook for that (not run from a frozen build).
 
 The water missions, none of it played: whether a boat made 0.5 m over the drawn level
 settles and stays anchored; whether CJ can swim out and board it (the build keeps the
@@ -570,8 +592,9 @@ contact.
   the motor bikes of the dirt race; a pedal bike cannot climb 150 to 300 m at grades to
   0.5 in a fair time, so a top only a path reaches gets the dirt bike for both ways.
 - Fails, each with its own line: the bike wrecked (any time), off the bike longer than
-  30 s (row 0) down to 15 s (row 5), more forgiving than the dirt race because bikes
-  throw the rider on steep ground; the clock out on the way down. Wasted and busted as
+  the row's `leave_s` plus `slow_mount_extra_s` (30 s at row 0 down to 15 s at row 5),
+  more forgiving than the dirt race because bikes throw the rider on steep ground; the
+  clock out on the way down. Wasted and busted as
   every mission.
 - Scales with the row: the clock (length at 8.5 m/s on the mountain bike, 12 on the
   dirt bike, times the row's factor plus its margin, by `kit.time`; the bicycle's

@@ -8,9 +8,9 @@ To add a template:
    ``{kind: how many}`` of ``saearth.generate.story_terrain.KINDS``, when it needs the
    map's terrain), and its briefings under ``mission`` in ``data/story/personas.json``
    (at least the ``default`` persona's);
-2. its builder: a function in a module of this package (a new module for a new
-   family: every module here but ``kit`` is imported, in name order), registered with
-   ``@register("<id>")``;
+2. its builder: a function in a module of this package, registered with
+   ``@register("<id>")``; a new module for a new family goes into ``FAMILIES`` (a test
+   checks the list against the package's modules);
 3. its icon in ``saearth.scm.storymissions.ICONS`` and its id in ``TEMPLATES``.
 
 A builder is called as ``builder(ctx, t, home, blanks, key, step)`` and returns the
@@ -24,11 +24,17 @@ on ``key`` (no randomness, rule 8).
 from __future__ import annotations
 
 import importlib
-import pkgutil
 from collections.abc import Callable
 from typing import Any
 
-__all__ = ["Builder", "families", "register", "registered"]
+__all__ = ["FAMILIES", "Builder", "families", "register", "registered"]
+
+FAMILIES = ("farmland", "highground", "offroad", "water", "woodland", "woods")
+"""The modules of this package that hold builders, in name order. Named here, not
+found with ``pkgutil.iter_modules``: the release is frozen with PyInstaller, which
+collects every ``saearth`` module (``tools/package.py``, ``--collect-submodules``) but
+whose importer lists a package's modules only through a runtime hook; an explicit list
+does not depend on it (``tests/test_story_terrain.py`` checks it against the source)."""
 
 Builder = Callable[..., Any]
 
@@ -59,8 +65,4 @@ def registered() -> dict[str, Builder]:
 
 def families() -> list[str]:
     """The modules of this package that hold builders, in name order."""
-    return sorted(
-        m.name
-        for m in pkgutil.iter_modules(__path__)
-        if m.name != "kit" and not m.name.startswith("_")
-    )
+    return sorted(FAMILIES)

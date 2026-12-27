@@ -11,7 +11,8 @@ under stable names, so a family module does not reach into the generator's inter
     time(metres, speed, row)     seconds for a leg by the time rule
     dist(a, b)               metres between two points
     others(ctx, home, lo, hi)    story places lo to hi metres from home, best first
-    district(ctx, x, y)      the (name, kind word) blank of the district at a point
+    district(ctx, x, y, fallback)  the (name, kind words) blank of the district at a
+                             point, with the words a line reads where there is no name
     rules()                  the ``rules`` of ``data/story/templates.json``
     rows()                   the difficulty rows
     terrain_rules()          ``data/story/terrain.json``
@@ -62,10 +63,12 @@ rules = _s._rules
 rows = _s._rows
 
 
-def district(ctx: Any, x: float, y: float) -> tuple[str | None, str]:
-    """The blank for the district at a point."""
-    found: tuple[str | None, str] = ctx.district(x, y)
-    return found
+def district(ctx: Any, x: float, y: float, fallback: str = "") -> tuple[str | None, str]:
+    """The blank for the district at a point; ``fallback`` is the kind words a line
+    gets where the map names no district there ("this side of town" when not given):
+    give one that reads right in the template's own lines."""
+    name, word = ctx.district(x, y)
+    return name, fallback or word
 
 
 def terrain_rules() -> dict[str, Any]:

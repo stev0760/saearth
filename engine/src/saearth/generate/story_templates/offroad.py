@@ -101,7 +101,7 @@ def dirt_race(
     # The time runs from the start of the race (the first checkpoint's line), so the
     # drive to the bike is not in it; the course is ridden at a dirt speed.
     limit = kit.time(length / float(rules["road_factor"]), DIRT_SPEED_MPS, row)
-    leave = max(10, 25 - 3 * int(ctx.row_idx))
+    leave = int(ctx.rule("leave_s"))
     lines = t["lines"]
     return {
         "reward": {"money": kit.money(length + to_start, step, 350)},

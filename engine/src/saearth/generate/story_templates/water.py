@@ -311,7 +311,7 @@ def boat_race(
     row = ctx.row or kit.rows()[0]
     # The clock runs from the first checkpoint's line: the course at the boat's speed.
     limit = kit.time(length / float(rules["road_factor"]), _speed(model), row)
-    leave = int(ctx.rule("boat_leave_s"))
+    leave = int(ctx.rule("leave_s")) + int(kit.rules()["slow_mount_extra_s"])
     to_start = kit.dist((home.x, home.y), start)
     course_line = "course_back" if b is None else "course"
     return {
@@ -350,7 +350,7 @@ def boat_run(
     }
     wanted = int(ctx.rule("boat_wanted"))
     crew = int(ctx.rule("boat_ambush"))
-    leave = int(ctx.rule("boat_leave_s"))
+    leave = int(ctx.rule("leave_s")) + int(kit.rules()["slow_mount_extra_s"])
     lines = t["lines"]
     collect: dict[str, Any] = {
         "type": "collect",
@@ -411,13 +411,14 @@ def boat_run(
         "_blanks": fills,
     }
     if not wanted:
-        # The buyer will not wait: the drive to the landing, the walks to and from the
-        # water at a walk, the water at the boat's speed.
+        # The buyer will not wait: the drive to the landing (and, as every clock that
+        # starts at the contact, time to find a car), the walks to and from the water
+        # on foot, the water at the boat's speed.
         row = ctx.row or kit.rows()[0]
         rules = kit.rules()
-        drive = kit.time(to_start, None, row)
+        drive = kit.time(to_start, None, row) + float(rules["car_margin_s"])
         boat_s = length / _speed(model)
-        walk_s = 2.0 * walk / float(rules["walk_speed_mps"])
+        walk_s = walk / float(rules["foot_speed_mps"])
         total = int(math.ceil((drive + (boat_s + walk_s) * float(row["time_factor"])) / 10.0) * 10)
         out["time_limit_s"] = total
         out["fail"] = ["time_out"]

@@ -111,7 +111,7 @@ def field_burn(
     # The second wave from another road point where there is one.
     first_at = _ring(men[: max(1, len(men) // 2)] if second else men, first)
     second_at = _ring(men[len(men) // 2 :] or men, second) if second else []
-    fills = {**blanks, "district": kit.district(ctx, street[0], street[1])}
+    fills = {**blanks, "district": kit.district(ctx, street[0], street[1], "the edge of town")}
     lines = t["lines"]
 
     def line(slot: str) -> str:
@@ -173,7 +173,7 @@ def field_rally(
     buggy = str(course.get("biome", "")) in BUGGY_BIOMES
     what = "buggy" if buggy else "truck"
     start = loop[0]
-    fills = {**blanks, "district": kit.district(ctx, start[0], start[1])}
+    fills = {**blanks, "district": kit.district(ctx, start[0], start[1], "the edge of town")}
     lines = t["lines"]
 
     def line(slot: str) -> str:
@@ -200,7 +200,7 @@ def field_rally(
                     "at": [round(start[0], 1), round(start[1], 1)],
                     "heading": float(course["heading"]),
                 },
-                "leave_s": max(10, 25 - 3 * int(ctx.row_idx)),
+                "leave_s": int(ctx.rule("leave_s")),
                 "text": line(f"get_{what}"),
                 "warn_text": line(f"warn_{what}"),
                 "left_text": line(f"left_{what}"),

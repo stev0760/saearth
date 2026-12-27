@@ -126,8 +126,11 @@
       "outros": [
         "{first}: Good. This never happened, and I was at lunch.",
         "CJ: Cops here are the same as cops back home.",
-        "{first}: Take the money and go. I'll call when I need you.",
+        "{first}: Take the money and go. We never talked.",
         "{first}: Nobody saw anything. I checked."
+      ],
+      "outros_more": [
+        "{first}: Take the money and go. I'll call when I need you."
       ]
     },
     "preacher": {
@@ -275,8 +278,11 @@
       "outros": [
         "{first}: Have one on the house. The cheap one.",
         "CJ: I could use that drink now.",
-        "{first}: You're alright. Come by {home} when you want more.",
+        "{first}: You're alright. Your money's good at {home}.",
         "{first}: That's the tab settled. People will hear about it."
+      ],
+      "outros_more": [
+        "{first}: You're alright. Come by {home} when you want more."
       ]
     },
     "blue_collar": {
@@ -525,8 +531,11 @@
       "outros": [
         "{first}: Thanks. First decent tip I got all week.",
         "CJ: Nobody saw me. I think.",
-        "{first}: Beats minimum wage. See you next shift.",
+        "{first}: Beats minimum wage. Don't spend it all at once.",
         "{first}: That's done. I'm going to go sit down."
+      ],
+      "outros_more": [
+        "{first}: Beats minimum wage. See you next shift."
       ]
     },
     "jock": {
@@ -629,8 +638,11 @@
       "outros": [
         "{first}: Good work. Drink some water.",
         "CJ: I get my exercise just staying alive in {city}.",
-        "{first}: Better than I expected. Keep it up.",
+        "{first}: Better than I expected. You earned this.",
         "{first}: Here's your money. Eat something."
+      ],
+      "outros_more": [
+        "{first}: Better than I expected. Keep it up."
       ]
     },
     "nightlife": {
@@ -810,8 +822,11 @@
       "outros": [
         "{first}: I picked right. Here's yours.",
         "CJ: You bet against me, didn't you.",
-        "{first}: Easy money. Come back when you feel lucky.",
+        "{first}: Easy money. Count it somewhere private.",
         "{first}: Paid in full. Somebody's having a bad weekend."
+      ],
+      "outros_more": [
+        "{first}: Easy money. Come back when you feel lucky."
       ]
     },
     "suit": {
@@ -1101,9 +1116,12 @@
       },
       "outros": [
         "{first}: Good run. Nobody saw a thing.",
-        "CJ: Next time, find me a ride home.",
+        "CJ: Just once I want a job that stays dry.",
         "{first}: Cargo's clear. Here's your end.",
         "{first}: Fast. I'll remember that."
+      ],
+      "outros_more": [
+        "CJ: Next time, find me a ride home."
       ]
     },
     "default": {
@@ -1474,8 +1492,11 @@
       "outros": [
         "{first}: Good work, Carl. People in {city} are noticing.",
         "CJ: Where's my money?",
-        "{first}: Done and paid. I'll call you.",
+        "{first}: Done and paid. We're square.",
         "CJ: Maybe {city} ain't so bad."
+      ],
+      "outros_more": [
+        "{first}: Done and paid. I'll call you."
       ]
     },
     "work": {

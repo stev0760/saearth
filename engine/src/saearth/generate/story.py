@@ -88,8 +88,15 @@ __all__ = [
     "templates",
 ]
 
-GENERATOR_VERSION = 9
-"""9: vehicle course clocks by the course rule (``_course_time``: a first-time rider's
+GENERATOR_VERSION = 10
+"""10: a mission the build would leave out (a dry compile) is replaced, not kept; a
+mission's last point keeps off every contact's start marker; a contact's last mission
+never asks the player back for more; a terrain template repeats only when the map offers
+no other, and one family never twice in a row in a contact's chain; the boat run's crew
+stands up from the landing (aim and weapon by the row) and the contact hands over a gun;
+course clocks from the validated good speeds, walks by the course rule on foot;
+checkpoints a hairpin or a loop cannot skip; field burn catch radius 6 m.
+9: vehicle course clocks by the course rule (``_course_time``: a first-time rider's
 speed on the first row to a good run's on the last, never a higher average than the
 vehicle holds on that ground); the dirt race takes courses drawn as dirt first; the
 manhunt's lines point at the marker; no bonus promised that the race does not pay.
@@ -555,6 +562,77 @@ def _reach_objectives(ctx: _Ctx, built: dict[str, Any]) -> dict[str, Any] | str:
     return built
 
 
+MARKER_RADIUS_M = 1.5
+"""The start marker's trigger (``scm.missions.MissionPlace.radius``)."""
+END_MARGIN_M = 3.0
+"""Own choice: a mission's last point stands at least the start marker's radius, its own
+radius and this far from every contact's start marker of the story, so the player who
+finishes there is not on a marker the moment the mission passes (validation C1: the
+camp raid's delivery on its contact's marker started his next mission over the pass
+screen)."""
+END_POINT_TYPES = frozenset({"go_to", "deliver", "collect"})
+"""The last objectives whose point is where the player stands when the mission ends."""
+
+
+def _end_point(built: Mapping[str, Any]) -> tuple[dict[str, Any], str, float] | None:
+    """(the objective, the field, its radius) where the mission ends on land: the last
+    objective's point, or a land course's last checkpoint; None when it ends elsewhere."""
+    obs = built.get("objectives") or ()
+    if not obs:
+        return None
+    last = obs[-1]
+    if last.get("type") in END_POINT_TYPES and "at" in last:
+        return last, "at", float(last.get("radius", 4))
+    if last.get("type") == "course" and last.get("points") and not last.get("on_water"):
+        return last, "points", float(last.get("radius", 6))
+    return None
+
+
+def _clear_of_markers(ctx: _Ctx, built: dict[str, Any]) -> dict[str, Any]:
+    """The mission's last point moved off every contact's start marker
+    (``END_MARGIN_M``): to the nearest street point far enough from all of them, else
+    the nearest clear point on rings round the marker; left where it is when there is
+    none (never a reason to drop a mission)."""
+    found = _end_point(built)
+    if found is None or not ctx.markers:
+        return built
+    ob, field_name, radius = found
+    at = ob["at"] if field_name == "at" else ob["points"][-1]
+    px, py = float(at[0]), float(at[1])
+    need = MARKER_RADIUS_M + radius + END_MARGIN_M
+
+    def far(x: float, y: float) -> bool:
+        return all(_dist((x, y), m) >= need for m in ctx.markers)
+
+    if far(px, py):
+        return built
+    near = min(ctx.markers, key=lambda m: (_dist((px, py), m), m))
+    options = [
+        (s.x, s.y)
+        for s in ctx.grid.ring(near[0], near[1], need, need + 40.0)
+        if far(s.x, s.y) and ctx.clear(s.x, s.y) and ctx.inside(s.x, s.y)
+    ]
+    if not options:
+        for r in (need + 0.1, need + 5.0, need + 10.0):
+            for k in range(16):
+                a = 2.0 * math.pi * k / 16
+                x = round(near[0] + r * math.cos(a), 1)
+                y = round(near[1] + r * math.sin(a), 1)
+                if far(x, y) and ctx.clear(x, y) and ctx.inside(x, y):
+                    options.append((x, y))
+            if options:
+                break
+    if not options:
+        return built
+    got = min(options, key=lambda q: (_dist(q, (px, py)), q))
+    new = [round(got[0], 1), round(got[1], 1)]
+    if field_name == "at":
+        ob["at"] = new
+    else:
+        ob["points"][-1] = new
+    return built
+
+
 def _dist(a: tuple[float, float], b: tuple[float, float]) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
@@ -609,12 +687,18 @@ def _course_time(
     scale: float = 1.0,
 ) -> int:
     """Seconds on a vehicle course's clock: the metres ridden at ``_course_speed`` plus
-    the row's margin (the data file's without a row), rounded up to 10 s. The required
-    average is never above the good speed, whatever the row."""
+    the row's margin (the data file's without a row), rounded up to 5 s. The margin is
+    the row's whole ``margin_s`` on a course a good run takes ``course_margin_full_s``
+    or longer over, and that share of it on a shorter one, so a short course is not
+    mostly margin (validation B4: 80 s for a 1,205 m boat race a good run takes in 48 s).
+    The required average is never above the good speed, whatever the row."""
     r = _rules()
     margin = float(row["margin_s"]) if row else float(r["margin_s"])
+    good = float(r["course_speed_mps"][vehicle][ground][1]) * min(1.0, max(0.0, scale))
+    full = float(r["course_margin_full_s"])
+    margin *= min(1.0, metres / max(good, 1e-6) / full)
     t = metres / _course_speed(vehicle, ground, row, scale) + margin
-    return int(math.ceil(t / 10.0) * 10)
+    return int(math.ceil(t / 5.0 - 1e-9) * 5)
 
 
 def _rows() -> list[Mapping[str, Any]]:
@@ -810,6 +894,9 @@ class _Ctx:
     used_terrain: set[str] = field(default_factory=set)
     """Terrain features (``story_terrain`` ids) a mission has used: the next takes
     another where there is one."""
+    markers: tuple[tuple[float, float], ...] = ()
+    """The start markers of the story's contacts: no mission ends on one
+    (``_clear_of_markers``)."""
 
     def terrain(self, kind: str) -> list[Mapping[str, Any]]:
         """The map's terrain features of a kind (``story_terrain.KINDS``), by id."""
@@ -1833,37 +1920,62 @@ def _opening_briefing(
     return intro + job[:1]
 
 
+def _outro_pools(role: object, template_id: str) -> tuple[list[str], list[str], list[str]]:
+    """(quips that close a job, quips that ask the player back for more, spare quips
+    of the default persona) for a template and a contact's role."""
+    default = personas()["personas"]["default"]
+    if template_id == "finale":
+        return list(templates()["finale"]["outros"]), [], []
+    if template_id == "errand":
+        e = templates()["errands"]
+        return list(e.get("outros") or default["outros"]), list(e.get("outros_more") or []), []
+    p = _persona(role)
+    pool = list(p.get("outros") or default["outros"])
+    own = p.get("outros_more") or ([] if p.get("outros") else default.get("outros_more", []))
+    more = list(own)
+    spare = list(default["outros"]) + list(default.get("outros_more", []))
+    return pool, more, spare
+
+
+def _outros_more(role: object, template_id: str) -> set[str]:
+    """Every quip that asks the player back for more work, for this role and template
+    (the default persona's too: a contact can fall back on them)."""
+    _, more, _ = _outro_pools(role, template_id)
+    default = personas()["personas"]["default"]
+    return (
+        set(more)
+        | set(default.get("outros_more", []))
+        | set(templates()["errands"].get("outros_more") or [])
+    )
+
+
 def _outro(
     role: object,
     template_id: str,
     blanks: Mapping[str, Any],
     key: str,
     avoid: frozenset[str] | set[str] = frozenset(),
-) -> str:
-    """One-line completion quip printed alongside MISSION PASSED, avoiding repeats when
-    unused lines remain in the pool: ``avoid`` holds the unfilled quips used so far, and
-    the one picked is added to it."""
-    if template_id == "finale":
-        pool = templates()["finale"]["outros"]
-    elif template_id == "errand":
-        pool = templates()["errands"].get("outros") or personas()["personas"]["default"]["outros"]
+    last: bool = False,
+) -> tuple[str, str]:
+    """(the line, the line unfilled): a one-line completion quip printed alongside
+    MISSION PASSED, avoiding repeats when unused lines remain in the pool: ``avoid``
+    holds the unfilled quips used so far, and the one picked is added to it. ``last``:
+    the contact's last mission, which never asks the player back for more
+    (``outros_more`` of the persona)."""
+    pool, more, spare = _outro_pools(role, template_id)
+    if not last:
+        pool = pool + more
     else:
-        p = _persona(role)
-        default = personas()["personas"]["default"]
-        pool = p.get("outros") or default["outros"]
+        no_more = _outros_more(role, template_id)
+        spare = [s for s in spare if s not in no_more]
     first = str(_pick(pool, key, "outro"))
     ranked = sorted(pool, key=lambda line: (_hash(key, "outro", line), line))
     # Two contacts of one persona use up its quips: then the default persona's.
-    spare: list[str] = []
-    if template_id not in ("finale", "errand"):
-        spare = sorted(
-            personas()["personas"]["default"]["outros"],
-            key=lambda line: (_hash(key, "outro", line), line),
-        )
+    spare = sorted(spare, key=lambda line: (_hash(key, "outro", line), line))
     chosen = next((str(r) for r in [first, *ranked, *spare] if str(r) not in avoid), first)
     if isinstance(avoid, set):
         avoid.add(chosen)
-    return fill(chosen, blanks)
+    return fill(chosen, blanks), chosen
 
 
 def _ranked(
@@ -1983,6 +2095,8 @@ def _build_one(
         titles, template = t["titles"], str(t["template"])
     if not isinstance(built, str):
         built = _reach_objectives(ctx, built)
+    if not isinstance(built, str):
+        built = _clear_of_markers(ctx, built)
     if isinstance(built, str):
         return built
     fills = dict(built.pop("_blanks", blanks))
@@ -1991,6 +2105,53 @@ def _build_one(
     first = str(_pick(titles, key, "title"))
     fresh = [t for t in [first, *ranked] if fill(str(t), fills) not in avoid]
     return built, template, fill(str(fresh[0] if fresh else first), fills), fills
+
+
+def _dry_problems(
+    ctx: _Ctx,
+    made: tuple[dict[str, Any], str, str, dict[str, Any]],
+    contact: str,
+    home: _Spot,
+) -> list[str]:
+    """Why the build would leave this mission out, from what can be known before a
+    build: the mission document checked and compiled as a dry run
+    (``storymissions.compile_mission`` without the build's water, doors or zones; a
+    boat's water is the terrain finder's to plan, ``boatwater.PlannedWater``). Empty
+    when it compiles."""
+    from saearth.scm import storymissions as sm
+
+    built, template, title, _ = made
+    doc: dict[str, Any] = {
+        "id": "mission:g_dry_run",
+        "number": 64,
+        "title": title,
+        "template": template,
+        # The job board's own contact is no contact of the map (its jobs carry none).
+        "contact": contact if contact.startswith("contact:") else None,
+        "start": {"at": [home.x, home.y], "place": home.id, "heading": home.heading},
+        "unlocks_after": [],
+        "time_limit_s": 0,
+        "reward": {"money": 0},
+        "fail": [],
+        **built,
+    }
+    return list(sm.compile_mission(doc, half=ctx.inputs.half).problems)
+
+
+def _terrain_ok(
+    template_id: str,
+    used: Mapping[str, int],
+    offered_terrain: Iterable[str],
+    cap: int,
+) -> bool:
+    """Whether a terrain template may be made again in this story: a template the story
+    has not used yet always; one it has used only when every terrain template the map
+    offers has been used already (the map offers nothing else), and then at most
+    ``cap`` times (``variety.per_template``)."""
+    n = used.get(template_id, 0)
+    if not n:
+        return True
+    return n < cap and all(used.get(t, 0) for t in offered_terrain)
 
 
 def _available_errands(ctx: _Ctx) -> list[str]:
@@ -2032,6 +2193,7 @@ def _chain(
         result.notes.append("no contact with a usable place: scan the story places first")
         return result, False
     ctx.used_places |= {s.id for _, s in chosen}  # contacts' own places last
+    ctx.markers = tuple((s.x, s.y) for _, s in chosen)
     numbers = iter(_free_numbers(hand_numbers))
     order = list(table["templates"])
     per_contact = int(shape["per_contact"])
@@ -2052,8 +2214,13 @@ def _chain(
             )
     errands = errands[: int(shape.get("errands", 0))]
     used_templates: dict[str, int] = {}
+    offered_terrain = frozenset(
+        str(t["id"]) for t in table["templates"] if is_terrain(t) and offered(inputs, t)
+    )
+    fam_of = {t: f for f, ts in terrain_families(offered_terrain).items() for t in ts}
     titles_used: set[str] = set()
     outros_used: set[str] = set()
+    outro_raw: dict[str, tuple[str, Mapping[str, Any]]] = {}
     briefs_used: set[str] = set()
     regular = 0
     gate: str | None = None
@@ -2070,6 +2237,7 @@ def _chain(
         slots = _slots(per_contact, errands) if ci == 0 else ["R"] * per_contact
         last_contact = ci == len(chosen) - 1
         mine: list[str] = []
+        mine_templates: list[str] = []
         kinds: set[str] = set()
         for si, slot in enumerate(slots):
             step = len(result.missions)
@@ -2092,11 +2260,16 @@ def _chain(
                 if is_climax:
                     tried = ["finale", *tried]
                 elif force.get(regular):
+                    prev_family = fam_of.get(mine_templates[-1]) if mine_templates else None
                     tried = [
                         *(
                             f
                             for f in force[regular]
-                            if f not in kinds and used_templates.get(f, 0) < per_template_cap
+                            if f not in kinds
+                            and _terrain_ok(f, used_templates, offered_terrain, per_template_cap)
+                            # Two missions of one terrain family never follow each other
+                            # in a contact's chain.
+                            and fam_of.get(f) != prev_family
                         ),
                         *tried,
                     ]
@@ -2108,6 +2281,7 @@ def _chain(
             what = ""
             for what in tried:
                 key = _mission_key(inputs, cid, what)
+                kept_used, kept_quadrants = ctx.snapshot(), set(ctx.used_quadrants)
                 got = _build(ctx, what, home, blanks, key, step, titles_used)
                 # The finale is tried with other picks (its target, its zone) before
                 # the story gives it up.
@@ -2115,6 +2289,13 @@ def _chain(
                     if not isinstance(got, str):
                         break
                     got = _build(ctx, what, home, blanks, f"{key}|f{v}", step, titles_used)
+                if not isinstance(got, str):
+                    # A mission the build would leave out is not kept: the slot goes to
+                    # the next template (the build's own checks, as a dry run).
+                    problems = _dry_problems(ctx, got, cid, home)
+                    if problems:
+                        ctx.restore(kept_used, kept_quadrants)
+                        got = "the mission would not compile: " + " ".join(problems)
                 if isinstance(got, str):
                     if what == "finale":
                         finale_why = got
@@ -2160,7 +2341,8 @@ def _chain(
                 brief_lines = _briefing("mission", role, what, fills, key, briefs_used)
             if brief_lines:
                 doc["briefing"] = brief_lines
-            doc["outro"] = _outro(role, template, fills, key, outros_used)
+            doc["outro"], raw = _outro(role, template, fills, key, outros_used)
+            outro_raw[mid] = (raw, fills)
             result.missions[mid] = doc
             result.chain.append(
                 {
@@ -2180,7 +2362,24 @@ def _chain(
                 kinds.add(what)
                 regular += 1
             mine.append(mid)
+            mine_templates.append(what)
         if mine:
+            # The contact's last mission closes his chain: no "come back for more".
+            last_doc = result.missions[mine[-1]]
+            raw, last_fills = outro_raw[mine[-1]]
+            if last_doc.get("template") != "finale" and raw in _outros_more(
+                role, str(last_doc["template"])
+            ):
+                outros_used.discard(raw)
+                last_doc["outro"], raw = _outro(
+                    role,
+                    str(last_doc["template"]),
+                    last_fills,
+                    _mission_key(inputs, cid, mine_templates[-1]),
+                    outros_used,
+                    last=True,
+                )
+                outro_raw[mine[-1]] = (raw, last_fills)
             if opens == "after_first":
                 gate = mine[0]
             elif opens == "after_last" or len(mine) < 2:
@@ -2542,6 +2741,16 @@ def remake_mission(
     ctx.used_places |= {
         str((d.get("start") or {}).get("place")) for d in docs.values() if d.get("start")
     }
+    ctx.markers = tuple(
+        sorted(
+            {(float(s.x), float(s.y)) for _, s in with_spot}
+            | {
+                (float(d["start"]["at"][0]), float(d["start"]["at"][1]))
+                for d in docs.values()
+                if (d.get("start") or {}).get("at")
+            }
+        )
+    )
     cur_contact = str(doc.get("contact") or "")
     regular = [k for k in order if docs[k].get("template") != "errand"]
     shape = templates()["sizes"].get(size, templates()["sizes"]["medium"])
@@ -2604,13 +2813,23 @@ def remake_mission(
         for k in kinds:
             for v in range(REMAKE_TRIES):
                 key = _mission_key(inputs, cid, k) + f"|v{variant + v}"
+                kept_used, kept_quadrants = ctx.snapshot(), set(ctx.used_quadrants)
                 got = _build(ctx, k, home, blanks, key, step, titles)
                 if isinstance(got, str):
                     reasons.append(got)
                     break
+                problems = _dry_problems(ctx, got, cid, home)
+                if problems:
+                    ctx.restore(kept_used, kept_quadrants)
+                    reasons.append("the mission would not compile: " + " ".join(problems))
+                    continue
                 built, template, title, fills = got
                 if what == "place" and built.get("objectives") == doc.get("objectives"):
                     continue
+                is_last = not any(
+                    mission_id in (d.get("unlocks_after") or ()) and str(d.get("contact")) == cid
+                    for d in docs.values()
+                )
                 fields: dict[str, Any] = {
                     "template": template,
                     "title": title,
@@ -2619,7 +2838,7 @@ def remake_mission(
                     "objectives": built["objectives"],
                     "time_limit_s": int(built.get("time_limit_s", 0)),
                     "fail": list(built.get("fail", [])),
-                    "outro": _outro(role, template, fills, key),
+                    "outro": _outro(role, template, fills, key, last=is_last)[0],
                 }
                 # A terrain mission's props and its own time-out line come with it; a
                 # remake into a mission without them takes them off.

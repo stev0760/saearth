@@ -527,15 +527,17 @@ def dead_drops(
         here = nxt
     legs = [road, *route, road]
     on_foot = sum(kit.dist(a, b) for a, b in itertools.pairwise(legs))
-    # The time rule with the walk at the foot pace (``rules.foot_speed_mps``): the drive
-    # by road at the drive speed, then the walk, times the row's factor, plus its margin;
-    # and, as the race, time to find a car (the clock starts at the contact).
+    # The drive by road at the drive speed times the row's factor (the time rule), the
+    # walk in the woods by the course rule on foot (never above CJ's good pace,
+    # ``rules.course_speed_mps.on_foot``), the row's margin and, as the race, time to
+    # find a car (the clock starts at the contact).
     row = ctx.row or kit.rows()[0]
     rules = kit.rules()
     road_m = kit.dist(_home(home), road) * float(rules["road_factor"])
-    raw = road_m / float(rules["drive_speed_mps"]) + on_foot / float(rules["foot_speed_mps"])
+    drive = road_m / float(rules["drive_speed_mps"]) * float(row["time_factor"])
+    walk = on_foot / kit.course_speed("on_foot", "woods", row)
     margin = float(row["margin_s"]) + float(rules["car_margin_s"])
-    limit = int(math.ceil((raw * float(row["time_factor"]) + margin) / 10.0) * 10)
+    limit = int(math.ceil((drive + walk + margin) / 10.0) * 10)
     fills = {**blanks}
     objectives: list[dict[str, Any]] = [
         {

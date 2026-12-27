@@ -37,16 +37,18 @@
     "near_m": 1500,
     "far_m": 3000,
     "course_speed_mps": {
-      "about": "Own choice, not timed in game: the average speed a course clock allows, by vehicle and ground, as [first, good]: first is a first-time player who rides sensibly (slows for bends, trees and climbs, falls off once), good is a good run that holds the vehicle near what the ground lets it hold. A course clock is its length over a speed between the two plus the difficulty row's margin_s, rounded up to 10 s: the row's course_pace picks the speed (0: first, 1: good), so no row ever asks a higher average than good. The tops in handling.cfg (fMaxVelocity, the user's file) are far above: DIRTBIKE 190, QUADBIKE 160, MTB 140, BFINJECT and SANDKING 170, DINGHY, SPEEDER and CUPBOAT 190 (km/h-like units). Grounds: trail (an off-road course mostly in trees or steeper than trail_grade), track (an open, gentle course), descent (a way down from the high ground, trail and streets, timed from the top), field (round a field; tight loops slower, see field_corners), water (rivers bend, banks are close). Used by the dirt race, the downhill, the boat race and boat run, and the field rally (saearth.generate.story_templates).",
-      "dirt_bike": {"trail": [8.0, 12.0], "track": [10.0, 14.0], "descent": [9.0, 13.0]},
+      "about": "The average speed a course clock allows, by vehicle and ground, as [first, good]: first is a first-time player who rides sensibly (slows for bends, trees and climbs, falls off once), good is a good run that holds the vehicle near what the ground lets it hold. A course clock is its length over a speed between the two plus the difficulty row's margin_s (all of it on a course a good run takes course_margin_full_s or longer over, that share of it on a shorter one), rounded up to 5 s: the row's course_pace picks the speed (0: first, 1: good), so no row ever asks a higher average than good. The tops in handling.cfg (fMaxVelocity, the user's file) are far above: DIRTBIKE 190, QUADBIKE 160, MTB 140, BFINJECT and SANDKING 170, DINGHY, SPEEDER and CUPBOAT 190 (km/h-like units). Grounds: trail (an off-road course mostly in trees or steeper than trail_grade), track (an open, gentle course), descent (a way down from the high ground, trail and streets, timed from the top), field (round a field; tight loops slower, see field_corners), water (rivers bend, banks are close). Used by the dirt race, the downhill, the boat race and boat run, and the field rally (saearth.generate.story_templates); on_foot by the timed walks (the dead drops in the woods, the boat run's walks to and from the water). Good speeds set from in-game validation runs (driven by a test harness that forces the speed and meets no walkers, so an upper bound on a good human run): dirt_bike descent 12 (a forced ride at 13 to 15 m/s on straights and 6 m/s in turns averaged 12.3 m/s over ten checkpoints, no walkers in the way); sandking field 16 (a steady 16 m/s round a 20-corner loop held without a crash; the truck tops 30 m/s on the straights); speeder water 24 (29 to 33 m/s on a straight under full throttle, about 25 m/s with the turns). Not measured, scaled with the speeder: dinghy, jetmax; not measured: quad, mountain_bike, bf_injection (as the sandking), on_foot (a jog to a sprint; CJ cannot sprint for long).",
+      "dirt_bike": {"trail": [8.0, 12.0], "track": [10.0, 14.0], "descent": [8.0, 12.0]},
       "quad": {"trail": [7.0, 10.0], "track": [9.0, 12.5]},
       "mountain_bike": {"descent": [6.5, 9.0]},
-      "sandking": {"field": [9.0, 13.0]},
-      "bf_injection": {"field": [9.0, 13.0]},
-      "dinghy": {"water": [8.0, 11.0]},
-      "speeder": {"water": [13.0, 18.0]},
-      "jetmax": {"water": [15.0, 21.0]}
+      "sandking": {"field": [10.0, 16.0]},
+      "bf_injection": {"field": [10.0, 16.0]},
+      "dinghy": {"water": [10.0, 14.5]},
+      "speeder": {"water": [16.0, 24.0]},
+      "jetmax": {"water": [18.0, 26.0]},
+      "on_foot": {"woods": [4.0, 6.0], "open": [4.5, 6.0]}
     },
+    "course_margin_full_s": 120,
     "course_ground": {
       "about": "An off-road course is trail ground when more than trail_wooded_share of it runs in trees or its steepest stretch is steeper than trail_grade; else track ground.",
       "trail_wooded_share": 0.5,
@@ -59,8 +61,6 @@
       "full_mps": 16.0,
       "min_share": 0.6875
     },
-    "foot_speed_mps": 4.5,
-    "foot_about": "Own choice: the pace a clock allows CJ on foot (a jog; he sprints faster, but not for long, and not through trees or up a bank). Every timed walk uses it: the dead drops in the woods, the boat run's walks to and from the water.",
     "slow_mount_extra_s": 5,
     "leave_about": "A mission that gives the player a vehicle to keep fails when he is off it longer than the difficulty row's leave_s (25 s down to 10 s), with slow_mount_extra_s more where getting back on is slow: a boat (swim back and climb in) and a bike on a steep trail (it throws the rider).",
     "respect": {
@@ -73,7 +73,7 @@
     }
   },
   "difficulty": {
-    "about": "Difficulty rises along the story by rule, the same on every map: the n-th mission that is not an errand, out of the size's planned count (contacts times per_contact), takes row n * rows / planned. course_pace: where a vehicle course's clock speed lies between the first-time and the good speed of rules.course_speed_mps (0 and 1); time_factor tightens the other clocks only.",
+    "about": "Difficulty rises along the story by rule, the same on every map: the n-th mission that is not an errand, out of the size's planned count (contacts times per_contact), takes row n * rows / planned. course_pace: where a vehicle course's clock speed lies between the first-time and the good speed of rules.course_speed_mps (0 and 1); time_factor tightens the other clocks only. boat_ambush: the crew waiting up from the boat run's far landing (0: none), standing there with boat_crew_weapon and aim boat_crew_accuracy until the player comes boat_crew_notice_m from one or hurts one; the contact hands over the row's raid_arm gun first (own choice: a crew the player sees before it sees him, and a gun to answer it with).",
     "rows": [
       {
         "time_factor": 1.0,
@@ -111,6 +111,9 @@
         "leave_s": 25,
         "boat_wanted": 0,
         "boat_ambush": 0,
+        "boat_crew_weapon": "pistol",
+        "boat_crew_accuracy": 20,
+        "boat_crew_notice_m": 20,
         "burn_stacks": 3,
         "burn_spare": 6,
         "burn_guards": 2,
@@ -156,6 +159,9 @@
         "leave_s": 22,
         "boat_wanted": 0,
         "boat_ambush": 0,
+        "boat_crew_weapon": "pistol",
+        "boat_crew_accuracy": 20,
+        "boat_crew_notice_m": 20,
         "burn_stacks": 4,
         "burn_spare": 5,
         "burn_guards": 3,
@@ -201,6 +207,9 @@
         "leave_s": 19,
         "boat_wanted": 2,
         "boat_ambush": 0,
+        "boat_crew_weapon": "pistol",
+        "boat_crew_accuracy": 20,
+        "boat_crew_notice_m": 20,
         "burn_stacks": 4,
         "burn_spare": 5,
         "burn_guards": 4,
@@ -246,6 +255,9 @@
         "leave_s": 16,
         "boat_wanted": 2,
         "boat_ambush": 0,
+        "boat_crew_weapon": "pistol",
+        "boat_crew_accuracy": 20,
+        "boat_crew_notice_m": 25,
         "burn_stacks": 5,
         "burn_spare": 4,
         "burn_guards": 5,
@@ -291,6 +303,9 @@
         "leave_s": 13,
         "boat_wanted": 3,
         "boat_ambush": 3,
+        "boat_crew_weapon": "pistol",
+        "boat_crew_accuracy": 25,
+        "boat_crew_notice_m": 25,
         "burn_stacks": 5,
         "burn_spare": 4,
         "burn_guards": 6,
@@ -336,6 +351,9 @@
         "leave_s": 10,
         "boat_wanted": 3,
         "boat_ambush": 4,
+        "boat_crew_weapon": "uzi",
+        "boat_crew_accuracy": 30,
+        "boat_crew_notice_m": 30,
         "burn_stacks": 6,
         "burn_spare": 3,
         "burn_guards": 7,
@@ -447,10 +465,14 @@
       }
     ],
     "outros": [
-      "CJ: Better. What's next?",
-      "{first}: Good. Now come back, there's real work.",
+      "CJ: Errands. I came a long way for errands.",
+      "{first}: Good. That's all I needed.",
       "CJ: Not bad for {city}.",
       "CJ: Done. Back to work."
+    ],
+    "outros_more": [
+      "CJ: Better. What's next?",
+      "{first}: Good. Now come back, there's real work."
     ]
   },
   "briefings": {
@@ -1021,7 +1043,7 @@
         "water": 1
       },
       "needs": [
-        "boatable water 20 m clear of its banks and 1 km long, with a landing a street or track reaches within 4.5 km of the contact and room for a 1.2 km course (story terrain: water); the build must draw the water deep enough for the boat and its course"
+        "boatable water 20 m clear of its banks and 1 km long, with a landing a street or track reaches within 4.5 km of the contact and room for a 1.2 km course (story terrain: water: only water the build will draw deep enough for a boat to float and turn, on one level, as the finder plans it by the build's own water rules)"
       ],
       "titles": [
         "Open Throttle",
@@ -1065,7 +1087,7 @@
         "water": 1
       },
       "needs": [
-        "boatable water 20 m clear of its banks and 1 km long, with two landings a street or track reaches 0.8 to 4 km apart on the water, one within 4.5 km of the contact (story terrain: water); the build must draw the water deep enough for the boat and its course"
+        "boatable water 20 m clear of its banks and 1 km long, with two landings a street or track reaches 0.8 to 4 km apart on the water, one within 4.5 km of the contact (story terrain: water: only water the build will draw deep enough for a boat to float and turn, on one level, as the finder plans it by the build's own water rules)"
       ],
       "titles": [
         "By Water",
@@ -1096,8 +1118,8 @@
           "Follow the checkpoints to the landing for the drop."
         ],
         "ambush": [
-          "Somebody's waiting at the landing. Deal with them.",
-          "It's a setup. Kill the crew at the landing."
+          "Somebody's waiting up from the landing. Use the gun.",
+          "It's a setup. Take out the crew by the road."
         ],
         "deliver": [
           "Take the package up to the drop by the road.",

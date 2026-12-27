@@ -3682,8 +3682,14 @@ def _finish(  # type: ignore[no-untyped-def]
 
     # Mission points keep clear of the colliding tree trunks too (a crew in the woods,
     # a bike at a track's start: story terrain missions, docs/research/terrain-missions.md).
+    # ... and clear of the map's pickups: a safe house's for-sale sign, the weapons and
+    # collectibles (validation F4: a contact's marker on a for-sale sign).
+    pickup_points = [
+        (float(h.sale[0]), float(h.sale[1]))
+        for h in (house_plan.houses if house_plan is not None else ())
+    ] + [(q.x, q.y) for q in (pickup_world.placed if pickup_world is not None else ())]
     mission_points = clearglue.MissionPoints(
-        solids, mission_size, clearglue.Trunks.of_stands(stands)
+        solids, mission_size, clearglue.Trunks.of_stands(stands), pickup_points
     )
     # Boats of missions float on the water this build draws, and their checkpoints stand
     # on its surface (story terrain kind water, docs/research/terrain-missions.md).

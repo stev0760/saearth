@@ -582,6 +582,66 @@ together (the pass and fail prints stay 5 s after the flag goes back to 0), and 
 that is up when a mission starts goes at once and comes again later
 (`missions.MissionScript.emit_opening`).
 
+## Fixes after the night3 validation (2026-12-27, finder 7, story generator 10)
+
+What the in-game validation of the water, farmland, woods and high-ground missions showed
+(`local/night/val3/notes.md`; it ran generator 8 code, before the course rule above), and
+the rules added. Unit-tested and replayed offline on copies of the Lock Haven and Durango
+libraries (short and long stories, numbers 0 to 2); none of it re-run in game.
+
+- **Boat water the build will draw (W1).** Durango's boat run and boat race were made on
+  the Animas and left out by the build ("water 0.0 m deep"). Reproduced offline: the
+  river steps down the valley in some twenty reaches of 20,000 to 31,000 m2 each (30 to
+  45 m wide), so any course crosses weirs, and a reach that narrow leaves little water a
+  metre deep once the bed ramps down from both banks. The finder now plans the build's water with the build's
+  own rules (`boatwater.PlannedWater`: `water.estimate_levels`, the carve's bed ramp,
+  narrow channels and creeks never boat water): a water feature is one level only, its
+  cells at least `BOAT_MIN_DEPTH_M` deep, each launch point passes `boatwater.floats`
+  for a speedboat-sized hull. Durango now has no water feature; Lock Haven keeps the pool
+  and the river reach the validated boats used (three narrower stretches drop out). What the
+  plan cannot know (roads over the bank, the stock limits merging reaches, beaches cut
+  for swimmers) the build still checks.
+- **Replaced, not left out.** A mission whose dry compile (`storymissions.compile_mission`
+  without the build's water, doors or zones) has problems is not kept: the slot tries the
+  next template (`story._dry_problems`).
+- **The boat run's crew (B2).** A `hunt` at the far landing in place of the `ambush`
+  that spawned four shotguns 33 m from an unarmed CJ: the crew stands 20 m beyond the road
+  point facing the water, 6 m apart, shows on the radar at 70 m and turns on CJ at the
+  row's `boat_crew_notice_m` (25, 30) or when hurt; row 4 three pistols at aim 25, row 5
+  four Uzis at aim 30; the contact hands over the row's `raid_arm` (the rifle). The stock
+  missions were not read for numbers; this is own choice.
+- **Clocks (H2, R2, B4, dead drops).** Every vehicle course already used the course rule;
+  the speeds now follow what was measured: dirt bike descent 8 to 12 (a forced ride
+  averaged 12.3), Sandking and buggy field 10 to 16 (a steady 16 held round 20 corners),
+  speeder 16 to 24 (29 to 33 m/s on a straight, about 25 with the turns); dinghy 10 to
+  14.5 and Jetmax 18 to 26 scaled with it, unmeasured (the Jetmax kept under half its
+  handling.cfg top). Walks use `on_foot` (woods 4 to 6, open 4.5 to 6) by the row's pace
+  instead of the jog times `time_factor`. A short course gets only part of the row's
+  margin: all of it where a good run takes `course_margin_full_s` (120 s) or longer, that
+  share on a shorter course; clocks round up to 5 s. The 1,205 m race: 95, 80 and 60 s at
+  rows 0, 2 and 5 (was 140, 120, 90 under generator 9), a good run about 48 s. The dead
+  drops' clock is mostly the drive from the contact (the time rule and 60 s to find a
+  car), not timed in game, and is not tightened (Lock Haven's: 480 s before, 490 s now).
+- **Checkpoints and the end of the descent (H4).** `kit.trail_checkpoints` (dirt race,
+  downhill) puts in the trail point farthest off the line wherever two checkpoints in a
+  row are more than 1.6 times as far apart along the trail as in a straight line and
+  more than 60 m farther. The downhill's timed run ends 150 m past the point where less
+  than 15 m of fall is left, when more than 500 m would follow, or at the last street
+  point within those 150 m (`kinds.descent` of `terrain.json`; Lock Haven: 3,455 m down to
+  2,530 m). Done in the template, not the
+  finder: cut in the finder, Lock Haven's way down retraced its way up for more than a
+  third of what was left and was no longer listed.
+- **Markers (F4, C1).** A mission's last point keeps the start marker's radius, its own
+  and 3 m from every contact's marker of the story (`story._clear_of_markers`); in the
+  build, a start marker and every point the player walks onto keep 5 m from every pickup
+  and for-sale sign (`clearglue.MissionPoints`, `PICKUP_CLEAR_M`).
+- **Text and variety.** Persona lines that ask the player back (`outros_more`) are never
+  a contact's last mission's line. A terrain template is made again only when every
+  terrain template the map offers has been made; one contact never gives two missions
+  of one terrain family in a row.
+- **Field burn (F3).** `catch_m` 6. The burning stack's look (F2) is the `burn`
+  primitive's (script fires in `storymissions`), not the template's.
+
 ## What was not verified without the game
 
 Nothing here was run in game. For the woods family (hunted, camp raid, dead drops)

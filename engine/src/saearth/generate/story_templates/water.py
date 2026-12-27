@@ -9,7 +9,8 @@ long or wrecking it fails the race.
 moored there and takes it by water to another landing, then walks it up to the road
 where the buyer waits. Early in the story the buyer will not wait long (a time limit);
 later the pickup brings the police (lose them on the water), and late in the story a
-crew waits at the far landing.
+crew waits up from the far landing (standing, facing the water, until the player comes
+near one or hurts one), and the contact hands over a gun first.
 
 Both put the boat afloat at the build (``storymissions`` ``get_vehicle`` with a boat:
 on water the build draws, with room to turn) and their checkpoints on the water's
@@ -27,6 +28,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from saearth.generate.story_templates import kit, register
+from saearth.generate.story_templates.woodland import ARM_AMMO
 
 DINGHY = 473
 SPEEDER = 452
@@ -66,9 +68,17 @@ LINE_REACH = (80.0, 1.25)
 80 m and 1.25 times the water's width of the stretch's middle line; farther out it is
 in a side arm or behind an island, and the course would double back to reach the
 line."""
-AMBUSH_BACK_M = 12.0
-"""The crew at the far landing stands this far up from the road point, away from the
-water."""
+CREW_BACK_M = 20.0
+"""Own choice: the crew at the far landing stands this far beyond the road point, away
+from the water, so the player stepping ashore is at least this far from them (plus the
+walk up from the launch point) and sees them first."""
+CREW_APART_M = 6.0
+"""Own choice: the crew stands in a line across, this far apart (not one cluster a
+single burst finds)."""
+CREW_AREA_M = 30
+CREW_REVEAL_M = 70
+"""The crew's area (the ``hunt`` objective's least radius) and how near the player
+comes before each man shows on the radar."""
 
 
 def _heading(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -370,27 +380,31 @@ def boat_run(
     objectives.append(_course(checkpoints, kit.fill(kit.line(t, "course", key), fills)))
     boat["keep_until"] = len(objectives)  # he steps ashore at the far landing
     if crew:
-        # Waiting up the bank from the far landing, on the road side.
+        # Waiting up from the far landing, beyond the road point, facing the water: a
+        # crew he sees (and, armed, can answer) before it sees him (``hunt``: standing
+        # until he comes ``notice_m`` from one or hurts one).
         ux, uy = b_at[0] - b_launch[0], b_at[1] - b_launch[1]
         n = math.hypot(ux, uy) or 1.0
         ux, uy = ux / n, uy / n
+        cx, cy = b_at[0] + ux * CREW_BACK_M, b_at[1] + uy * CREW_BACK_M
         spots = []
         for j in range(crew):
-            side = (j - (crew - 1) / 2.0) * 4.0
-            px = b_at[0] + ux * AMBUSH_BACK_M - uy * side
-            py = b_at[1] + uy * AMBUSH_BACK_M + ux * side
-            spots.append([round(px, 1), round(py, 1)])
+            side = (j - (crew - 1) / 2.0) * CREW_APART_M
+            spots.append([round(cx - uy * side, 1), round(cy + ux * side, 1)])
         objectives.append(
             {
-                "type": "ambush",
-                "at": [round(b_at[0], 1), round(b_at[1], 1)],
-                "radius": 45,
+                "type": "hunt",
+                "area": {"at": [round(cx, 1), round(cy, 1)], "radius": CREW_AREA_M},
+                "targets_at": spots,
                 "enemies": {
                     "model": kit.pick(ctx.thugs, key, "crew"),
-                    "count": crew,
-                    "weapon": str(ctx.rule("weapon")),
+                    "weapon": str(ctx.rule("boat_crew_weapon")),
                 },
-                "enemies_at": spots,
+                "accuracy": int(ctx.rule("boat_crew_accuracy")),
+                "reveal_m": CREW_REVEAL_M,
+                "notice_m": int(ctx.rule("boat_crew_notice_m")),
+                "face_at": [round(b_launch[0], 1), round(b_launch[1], 1)],
+                "marker": "point",
                 "text": kit.fill(kit.line(t, "ambush", key), fills),
             }
         )
@@ -409,6 +423,11 @@ def boat_run(
         "objectives": objectives,
         "_blanks": fills,
     }
+    if crew:
+        # The contact hands over the row's gun for the crew (as every mission against
+        # an armed crew does), unless the player carries one of that kind.
+        weapon = str(ctx.rule("raid_arm"))
+        out["arm"] = {"weapon": weapon, "ammo": ARM_AMMO[weapon]}
     if not wanted:
         # The buyer will not wait: the drive to the landing (and, as every clock that
         # starts at the contact, time to find a car), the walks to and from the water
@@ -416,10 +435,10 @@ def boat_run(
         row = ctx.row or kit.rows()[0]
         rules = kit.rules()
         drive = kit.time(to_start, None, row) + float(rules["car_margin_s"])
-        # The water by the course rule (never above the boat's good speed), the walks
-        # at the foot pace tightened by the row as every walk is.
+        # The water and the walks by the course rule (never above the boat's good
+        # speed, nor CJ's good pace on foot).
         boat_s = length / _speed(model, row)
-        walk_s = walk / float(rules["foot_speed_mps"]) * float(row["time_factor"])
+        walk_s = walk / kit.course_speed("on_foot", "open", row)
         total = int(math.ceil((drive + boat_s + walk_s) / 10.0) * 10)
         out["time_limit_s"] = total
         out["fail"] = ["time_out"]

@@ -159,12 +159,22 @@ def test_boat_run_scales_with_the_row() -> None:
         got[row_idx] = builder(ctx, t, home, blanks, "k", 3)
     kinds = {r: [ob["type"] for ob in d["objectives"]] for r, d in got.items()}
     assert "lose_wanted" not in kinds[0] and got[0]["time_limit_s"] > 0
-    assert "lose_wanted" in kinds[2] and "ambush" not in kinds[2]
-    assert "lose_wanted" in kinds[5] and "ambush" in kinds[5]
-    crew = next(ob for ob in got[5]["objectives"] if ob["type"] == "ambush")
-    # Up the bank from the far landing, away from the water.
-    for _, y in crew["enemies_at"]:
+    assert "lose_wanted" in kinds[2] and "hunt" not in kinds[2] and "arm" not in got[2]
+    assert "lose_wanted" in kinds[5] and "hunt" in kinds[5]
+    crew = next(ob for ob in got[5]["objectives"] if ob["type"] == "hunt")
+    deliver = got[5]["objectives"][-1]
+    row = gs._rows()[5]
+    # Up from the far landing beyond the road point, away from the water, standing
+    # (aim and notice by the row) until the player comes near one: he sees them first.
+    assert len(crew["targets_at"]) == row["boat_ambush"]
+    for x, y in crew["targets_at"]:
         assert y > RIVER_Y + 60.0
+        assert math.hypot(x - deliver["at"][0], y - deliver["at"][1]) >= 15.0
+    assert crew["accuracy"] == row["boat_crew_accuracy"]
+    assert crew["notice_m"] == row["boat_crew_notice_m"] < crew["reveal_m"]
+    assert crew["enemies"]["weapon"] == row["boat_crew_weapon"]
+    # The contact hands over a gun for the crew (validation B2: none was given).
+    assert got[5]["arm"]["weapon"] == row["raid_arm"]
     assert got[5]["reward"]["money"] > got[0]["reward"]["money"]
 
 

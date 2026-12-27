@@ -4,8 +4,9 @@ terrain gate and the variety rule must not change one byte of it. Generator 7 ke
 hashes generator 6 made; these are generator 8's, taken after its deliberate changes to
 every story (a contact's first mission keeps its own briefing, no briefing or closing
 line twice, the finale's takeover inside the playable map, long names giving way before
-the speaker's). A change here is a change to every map's story: bump
-``story.GENERATOR_VERSION`` with it."""
+the speaker's), retaken for generator 10's (a mission's last point off every contact's
+start marker, a contact's last mission never asking the player back). A change here is
+a change to every map's story: bump ``story.GENERATOR_VERSION`` with it."""
 
 from __future__ import annotations
 
@@ -18,15 +19,15 @@ from saearth.generate import story as gs
 from test_story_generator import inputs
 
 BEFORE = {
-    ("short", 0): "c5fd6b1248b0e6242850cb17eea159ca41969bc9062563cbb858d17e28130b72",
-    ("short", 1): "90e7d9019bcdd12f80044447ee877f02e8583d841458a136d18d340f1216549a",
-    ("short", 2): "e547febef7ae0c47d7d4192b8ed652fffc32d5e002eb0cf1d757ef2169d0a906",
-    ("medium", 0): "3fe3142437d06a305eba997888edb012d7fde9870a4d16acd4f60d6f76d58d75",
-    ("medium", 1): "5da1cf172d0797fe142e5e7a2fe6b5087e4e35fe7d6d7f89b6b1fd1f8eac8158",
-    ("medium", 2): "8019c48ff9078345cf55a170c837d5adac992e49131433cf04b6cde854e3e70c",
-    ("long", 0): "b15bfc41b257183f15d0032b842e10c898512d2c99c67f8579ed878439052950",
-    ("long", 1): "82b880ff157efa99cd128f36a9e14f6671ad3b9ff49f64f039d7058b6fd14519",
-    ("long", 2): "aa6babaf0779b5c5b56464671c18bea8c561501b6e360f6f8d8e179e85c3b92f",
+    ("short", 0): "d8d645567b50f0588f92c2a2e84beca91a837cb2e1ca6df123d097eeff98724c",
+    ("short", 1): "d598cc4145c733533ecca66311907151f50ee60098d8ba3437f84f032a2a7539",
+    ("short", 2): "5785c678b389e8597072d85e409bbd815aa74e0e9a193a9c89340dbd8c18a30f",
+    ("medium", 0): "5b1a4c0ee01072c94825f453eea73f5eb48d41e570a508230f2e46c9ce26758a",
+    ("medium", 1): "0abaca6f573de1f2d5e1880fe82a93399ccb86592efd8685c5863531ee65615c",
+    ("medium", 2): "a94172da853fd5030bec1e24dcccd371088515831227e806fd7033b91c6ec14d",
+    ("long", 0): "0584a0b104c21a37f1114acf2a9a431603d4dab4c2f23dd7bd671068340373ae",
+    ("long", 1): "f18ad6504a051db0ed74c546e96689c42adb3cf6199eef3b7fea6a67a8d704f7",
+    ("long", 2): "7f0a9c6f7e983c994cb9a6980f76d205c25daa3fac5e6371e5d9e0e97d38d091",
 }
 
 

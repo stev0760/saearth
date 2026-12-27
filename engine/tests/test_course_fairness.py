@@ -125,13 +125,18 @@ def test_no_row_asks_more_than_a_good_run(vehicle: str, ground: str) -> None:
     first, good = SPEEDS[vehicle][ground]
     assert 0 < first < good
     rows = gs._rows()
+    full = float(gs._rules()["course_margin_full_s"])
     for metres in (800.0, 1650.0, 4000.0):
+        # The row's margin, all of it on a course a good run takes ``full`` s or longer
+        # over, that share of it on a shorter one (a short course is not mostly margin).
+        share = min(1.0, metres / good / full)
         for k, row in enumerate(rows):
             t = kit.course_time(metres, vehicle, ground, row)
+            margin = float(row["margin_s"]) * share
             assert metres / t <= good + 1e-9
-            assert t - metres / good >= float(row["margin_s"]) - 1e-6
+            assert t - metres / good >= margin - 1e-6
             if k == 0:
-                assert t - metres / first >= float(row["margin_s"]) - 1e-6
+                assert t - metres / first >= margin - 1e-6
         # Harder rows never give more time.
         times = [kit.course_time(metres, vehicle, ground, r) for r in rows]
         assert times == sorted(times, reverse=True)

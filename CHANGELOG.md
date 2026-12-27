@@ -81,6 +81,38 @@ Story generator 8: a story made again changes on every map, also on a map withou
 woods, water or fields (the briefings and the finale below). The missions that use the
 map's own ground are new in this version, and none of them has been played in game yet.
 
+- Story generator 10 and story terrain 7 (make the story again to get these; the
+  terrain is found again by itself). Not yet tested in game.
+  - A boat mission is offered only on water the build will draw deep enough for a boat,
+    worked out before the build by the build's own water rules. Before, a map with a
+    shallow or steep river (Durango) got a boat run and a boat race that the build then
+    left out ("water 0.0 m deep"), so the story was two missions short; that water now
+    gives no boat mission and the slot goes to another template. Any mission the build
+    would leave out for a reason that can be known before the build is now replaced at
+    generation instead of left out after it.
+  - The boat run's crew at the far landing now stands up beyond the road, facing the
+    water, until CJ comes near one or hurts one, and the contact hands CJ a gun first
+    (a rifle late in the story). Fewer and less accurate men on the easier of the two
+    rows that have a crew. Before, four shotguns killed an unarmed CJ in about a second.
+  - Course clocks use speeds measured in game: the downhill on a dirt bike gets more
+    time (its hardest row asked more than a good run), the field rally and the boat
+    race get less (a speedboat does about 25 m/s with the turns, not 18). The hardest
+    row never asks more than a good run. A short course no longer gets the row's whole
+    margin on top (a 1,205 m boat race: 60 s at the hardest row, not 80 s, against a
+    good run of about 48 s); clocks round up to 5 s. Timed walks (the dead drops, the
+    boat run's walks to and from the water) follow the same rule on foot; the dead
+    drops' clock, mostly the drive there, is about as long as before.
+  - Checkpoints of the dirt race and the downhill leave no hairpin or loop to cut: where
+    the straight line between two checkpoints is much shorter than the trail, one is put
+    in between. The downhill's clock stops where the descent ends instead of after a
+    long flat ride.
+  - A mission no longer ends on a contact's start marker, so the next mission does not
+    start over the pass screen; and a contact's start marker and the points the player
+    walks onto keep 5 m from every pickup, so a for-sale sign no longer sits on a
+    contact's marker. A contact's last mission no longer ends with "come back for more".
+    A story repeats a terrain mission only when the map offers no other one, and one
+    contact never gives two missions of the same terrain family in a row. A hay stack in
+    the field burn catches from a Molotov that bursts up to 6 m from it (4 m before).
 - Story generator 9 (make the story again to get these): race clocks off the road are
   fair by one rule. A first-time player who rides sensibly finishes the easiest ones with
   time to spare, and on the hardest a good run still passes; no race asks a faster

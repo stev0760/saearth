@@ -434,6 +434,8 @@ OP_CLEAR_HELP = 0x03E6
 OP_TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME = 0x0459
 OP_SET_CHAR_COLLISION = 0x0619
 OP_DELETE_MENU = 0x08DA
+OP_GET_CURRENT_DATE = 0x0835
+OP_IS_INT_VAR_GREATER_THAN_INT_VAR = 0x001C
 NOT = 0x8000
 """Added to a condition's opcode to negate it."""
 
@@ -651,11 +653,26 @@ def _emit_gym_guard(asm: Assembler, machines: Sequence[_brains.GymMachine]) -> N
       counters, the shared stage flags and, when a machine was in use, its menu, the
       help box, the player's control, collision and camera.
 
+    - Every tick while the player plays, it releases a workout cap that the stock date
+      check would not pass on a later day (a departure from stock, on purpose). Each
+      machine lets CJ train only when "today's day > the cap day or today's month > the
+      cap month" (21380 > 21388 or 21384 > 21392, ``brains.GYM_DATE``), so a cap
+      reached on 31 December, or on a day of a month that does not change, is never
+      passed again. When a cap day is stored (not -1), today differs from the cap date
+      and that check fails, it puts the cap date back to -1, its new-game value; the
+      check then passes at the next use. On the cap day itself, and on any date the
+      stock check already accepts, nothing is written. Today's date goes into our own
+      scratch (``layout.GYM_GUARD_DATE``), never into the machines' 21380 and 21384;
+      the day's total 21396 is left to the machines, which set it back to 0.0 when a
+      capped session ends.
+
     Locals: 0 is 1 while the player is dead or busted, 1 the area at the last tick, 2
     the area now. No GOSUB, so a death cannot rewind the thread's stack."""
     down, last, now = Local(0), Local(1), Local(2)
     flags = sorted({f for m in machines for f in m.flags})
     in_use = [g for g in _brains.GYM_IN_USE if g in flags]
+    day, month = (Global(g) for g in _layout.GYM_GUARD_DATE)
+    cap_day, cap_month = (Global(g) for g in _brains.GYM_DATE[2:])
     asm.label("gg_start")
     asm.op(OP_SCRIPT_NAME, GYM_GUARD_THREAD)
     asm.op(OP_SET_LVAR_INT, down, 0)
@@ -663,6 +680,29 @@ def _emit_gym_guard(asm: Assembler, machines: Sequence[_brains.GymMachine]) -> N
     asm.label("gg_loop")
     asm.op(OP_WAIT, GYM_GUARD_TICK_MS)
     _if(asm, [(OP_IS_PLAYER_PLAYING, (Global(PLAYER_CHAR),))], "gg_down")
+    # The workout cap: released when stored, not today's, and never passed again.
+    asm.op(OP_GET_CURRENT_DATE, day, month)
+    _if(
+        asm,
+        [
+            (NOT | OP_IS_INT_VAR_EQUAL_TO_NUMBER, (cap_day, -1)),
+            (NOT | OP_IS_INT_VAR_GREATER_THAN_INT_VAR, (day, cap_day)),
+            (NOT | OP_IS_INT_VAR_GREATER_THAN_INT_VAR, (month, cap_month)),
+        ],
+        "gg_dated",
+    )
+    _if(
+        asm,
+        [
+            (NOT | OP_IS_INT_VAR_EQUAL_TO_INT_VAR, (day, cap_day)),
+            (NOT | OP_IS_INT_VAR_EQUAL_TO_INT_VAR, (month, cap_month)),
+        ],
+        "gg_dated",
+        any_of=True,
+    )
+    asm.op(OP_SET_VAR_INT, cap_day, -1)
+    asm.op(OP_SET_VAR_INT, cap_month, -1)
+    asm.label("gg_dated")
     asm.op(OP_GET_CHAR_AREA_VISIBLE, Global(PLAYER_ACTOR), now)
     _if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (down, 1))], "gg_area")
     asm.op(OP_SET_LVAR_INT, down, 0)

@@ -59,7 +59,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from saearth.scm.layout import GYM_SHARED, Reservation
+from saearth.scm.layout import GYM_GUARD_DATE, GYM_GUARD_DATE_OWNER, GYM_SHARED, Reservation
 from saearth.scm.shops import G_LANGUAGE
 
 __all__ = [
@@ -78,10 +78,14 @@ __all__ = [
 OP_ALLOCATE_STREAMED_SCRIPT_TO_OBJECT = 0x0929
 
 GYM_DATE = (21380, 21384, 21388, 21392)
-"""The gym machines' dates: today's day and month (written by GET_CURRENT_DATE just
-before the daily check) and the day and month the daily workout cap was reached. The
-stock new-game start-up (the INITIAL mission, block 1 @274876..274897) sets all four to
--1; ours does the same."""
+"""The gym machines' dates, read from the user's script.img (each machine the same way,
+e.g. GYMBIKE): today's day and month (21380, 21384), written by GET_CURRENT_DATE just
+before the daily check (@1187), and the day and month the daily workout cap was reached
+(21388, 21392), written by GET_CURRENT_DATE once the day's total passes 200.0 (@6150,
+@6167). The check (@1195) lets CJ train when "21380 > 21388 or 21384 > 21392". The stock
+new-game start-up (the INITIAL mission, block 1 @274876..274897) sets all four to -1;
+ours does the same. The guard thread puts the cap date back to -1 when the check would
+never pass again (``minimal._emit_gym_guard``)."""
 GYM_DAY_TOTAL = 21396
 """The day's workout total (a float), 0.0 at a new game as in stock INITIAL (@274904)."""
 
@@ -231,7 +235,8 @@ class BrainTable:
         """The globals of every registered stock script, merged (the low gym scratch
         offsets, the gym state the lifted gym missions share, ``layout.GYM_SHARED``, and
         the language, ``shops.G_LANGUAGE``, are in the base reservations already, so they
-        are left out here)."""
+        are left out here), and, when a gym machine is registered, the guard thread's
+        own date scratch (``layout.GYM_GUARD_DATE``)."""
         spans: list[tuple[int, int]] = []
         for name in self.scripts():
             spans += list(STOCK_BRAIN_GLOBALS.get(name, ()))
@@ -243,6 +248,9 @@ class BrainTable:
             out.append(
                 Reservation(start, end, "stock object brains (vending, carts, gym)", shared=True)
             )
+        if self.gym_machines():
+            day, month = GYM_GUARD_DATE
+            out.append(Reservation(day, month + 4, GYM_GUARD_DATE_OWNER))
         return out
 
     def startup_ops(self) -> Iterator[tuple[int, tuple[int | float, ...]]]:

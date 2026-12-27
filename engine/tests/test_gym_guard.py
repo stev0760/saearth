@@ -201,6 +201,149 @@ def test_a_new_game_starts_the_gym_dates_as_stock_does() -> None:
     assert writes == {**{g: -1 for g in sb.GYM_DATE}, sb.GYM_DAY_TOTAL: 0.0}
 
 
+# --- the workout cap release ---------------------------------------------------------
+
+DAY, MONTH, CAP_DAY, CAP_MONTH = sb.GYM_DATE
+TODAY = layout.GYM_GUARD_DATE
+IS_INT_VAR_EQUAL_TO_NUMBER = 0x0038
+IS_INT_VAR_GREATER_THAN_INT_VAR = 0x001C
+IS_INT_VAR_EQUAL_TO_INT_VAR = 0x003A
+
+
+def _release_rule(guard: Sequence[walk.Instruction]) -> list[walk.Instruction]:
+    """The guard's date rule: from its GET_CURRENT_DATE up to (not including) the
+    instruction its jumps land on."""
+    k = next(k for k, i in enumerate(guard) if i.opcode == GET_CURRENT_DATE)
+    end = next(j for j in range(k, len(guard)) if guard[j].opcode == GET_CHAR_AREA_VISIBLE)
+    targets = {
+        int(i.operands[0].value)  # type: ignore[arg-type]
+        for i in guard[k:end]
+        if i.opcode == GOTO_IF_FALSE
+    }
+    assert targets == {guard[end].pos}, "the rule's tests all skip to the area logic"
+    return list(guard[k:end])
+
+
+def _run(
+    rule: Sequence[walk.Instruction], today: tuple[int, int], cap: tuple[int, int]
+) -> dict[int, int]:
+    """Run the rule on a small model of the global space: GET_CURRENT_DATE returns
+    ``today``, the cap date is ``cap``; the machines' own "today" globals hold a marker
+    so a write to them shows."""
+    g: dict[int, int] = {DAY: 99, MONTH: 99, CAP_DAY: cap[0], CAP_MONTH: cap[1]}
+    at = {ins.pos: k for k, ins in enumerate(rule)}
+
+    def val(o: walk.Operand) -> int:
+        assert o.tag != LOCAL, "the rule uses no locals"
+        return g[int(o.value)] if o.tag == GLOBAL else int(o.value)  # type: ignore[arg-type]
+
+    def test(ins: walk.Instruction) -> bool:
+        a, b = (val(o) for o in ins.operands)
+        result = {
+            IS_INT_VAR_EQUAL_TO_NUMBER: a == b,
+            IS_INT_VAR_GREATER_THAN_INT_VAR: a > b,
+            IS_INT_VAR_EQUAL_TO_INT_VAR: a == b,
+        }[ins.opcode]
+        return result != ins.negated
+
+    k, flag = 0, True
+    while k < len(rule):
+        ins = rule[k]
+        if ins.opcode == GET_CURRENT_DATE:
+            g[int(ins.operands[0].value)], g[int(ins.operands[1].value)] = today  # type: ignore[arg-type]
+        elif ins.opcode == IF:
+            n = int(ins.operands[0].value)  # type: ignore[arg-type]
+            any_of, count = (True, n - 19) if n >= 21 else (False, n + 1)
+            results = [test(c) for c in rule[k + 1 : k + 1 + count]]
+            flag = any(results) if any_of else all(results)
+            k += count
+        elif ins.opcode == GOTO_IF_FALSE:
+            if not flag:
+                target = int(ins.operands[0].value)  # type: ignore[arg-type]
+                if target not in at:
+                    break  # the end of the rule
+                k = at[target]
+                continue
+        elif ins.opcode == SET_VAR_INT:
+            g[int(ins.operands[0].value)] = int(ins.operands[1].value)  # type: ignore[arg-type]
+        else:
+            raise AssertionError(f"unexpected command {ins.opcode:04X} in the rule")
+        k += 1
+    return g
+
+
+def _stock_passes(today: tuple[int, int], cap: tuple[int, int]) -> bool:
+    """The machines' own check (21380 > 21388 or 21384 > 21392)."""
+    return today[0] > cap[0] or today[1] > cap[1]
+
+
+CASES = [
+    # (today, cap date, released)
+    ((1, 1), (31, 12), True),  # capped on 31 December, then New Year's Day
+    ((1, 5), (31, 5), True),  # capped on a month's last day, the month unchanged
+    ((1, -1), (31, -1), True),  # the same with the month the harness logged (-1)
+    ((5, -1), (20, -1), True),  # a day after the month wrapped, month logged as -1
+    ((31, 12), (31, 12), False),  # the cap day itself: still refused
+    ((20, -1), (20, -1), False),  # the cap day itself, month logged as -1
+    ((16, 3), (15, 3), False),  # a later day in the same month: stock passes
+    ((10, 4), (15, 3), False),  # a later month: stock passes
+    ((1, 1), (-1, -1), False),  # no cap stored
+    ((31, 12), (-1, -1), False),  # no cap stored
+]
+
+
+def test_the_guard_releases_a_cap_the_stock_check_never_passes() -> None:
+    guard = _guard(_main(build_minimal_scm(START, stock=STOCK, brains=ALL_GYM)))
+    rule = _release_rule(guard)
+    # Ahead of the area logic, right after the "player playing" test, every tick.
+    k = next(k for k, i in enumerate(guard) if i.opcode == GET_CURRENT_DATE)
+    assert guard[k - 1].opcode == GOTO_IF_FALSE and guard[k - 2].opcode == IS_PLAYER_PLAYING
+    # Today's date goes into our own scratch, never into the machines' 21380 and 21384.
+    assert [o.value for o in rule[0].operands] == list(TODAY)
+    for _, off, _ in walk.global_refs(rule):
+        assert off not in (DAY, MONTH, sb.GYM_DAY_TOTAL)
+    for today, cap, released in CASES:
+        g = _run(rule, today, cap)
+        assert g[DAY] == 99 and g[MONTH] == 99
+        if released:
+            assert not _stock_passes(today, cap), (today, cap)
+            assert (g[CAP_DAY], g[CAP_MONTH]) == (-1, -1), (today, cap)
+            # The stock check passes at the next use (any real date, or the logged -1).
+            assert _stock_passes(today, (g[CAP_DAY], g[CAP_MONTH]))
+        else:
+            assert (g[CAP_DAY], g[CAP_MONTH]) == cap, (today, cap)
+
+
+def test_the_release_matches_the_rule_on_every_date() -> None:
+    """Over every day and month (and the month logged as -1): released exactly when a
+    cap is stored, today is not the cap date and the stock check fails."""
+    rule = _release_rule(_guard(_main(build_minimal_scm(START, stock=STOCK, brains=ALL_GYM))))
+    days, months = (1, 15, 30, 31), (-1, 1, 6, 12)
+    for cap in [(-1, -1), *((d, m) for d in days for m in months)]:
+        for today in ((d, m) for d in days for m in months):
+            g = _run(rule, today, cap)
+            wanted = cap[0] != -1 and today != cap and not _stock_passes(today, cap)
+            assert ((g[CAP_DAY], g[CAP_MONTH]) == (-1, -1) and cap != (-1, -1)) == wanted, (
+                today,
+                cap,
+            )
+            if not wanted:
+                assert (g[CAP_DAY], g[CAP_MONTH]) == cap
+
+
+def test_the_date_scratch_is_reserved_only_with_gym_machines() -> None:
+    owned = [r for r in ALL_GYM.reservations() if r.owner == layout.GYM_GUARD_DATE_OWNER]
+    assert [(r.start, r.end, r.shared) for r in owned] == [(TODAY[0], TODAY[1] + 4, False)]
+    layout.check([*layout.BASE_RESERVATIONS, *ALL_GYM.reservations()])
+    assert not layout.stock_conflicts(owned)
+    vending = _table({"vendmach"})
+    assert not [r for r in vending.reservations() if r.owner == layout.GYM_GUARD_DATE_OWNER]
+    code = _main(build_minimal_scm(START, stock=STOCK, brains=vending))
+    refs = {off for _, off, _ in walk.global_refs(code)}
+    assert not refs & set(TODAY)
+    assert not any(i.opcode == GET_CURRENT_DATE for i in code)
+
+
 # --- stock facts, read from the user's own files -------------------------------------
 
 
@@ -316,3 +459,54 @@ def test_stock_main_never_resets_the_machines(sa_install: Path) -> None:
                 assert ins.instruction.operands[0].value not in names
     initial = _code(script.missions[1])
     assert _date_writes(initial) == {**{g: -1 for g in sb.GYM_DATE}, sb.GYM_DAY_TOTAL: 0.0}
+
+
+def test_the_stock_workout_cap_as_the_guard_assumes(sa_install: Path) -> None:
+    """Each machine: GET_CURRENT_DATE writes today's day and month into 21380 and 21384
+    just before the daily check "21380 > 21388 or 21384 > 21392"; once the day's total
+    passes 200.0 it writes the cap date into 21388 and 21392; nothing else writes the
+    four dates; the total goes back to 0.0 only behind its own "> 200.0" test."""
+    _verify(sa_install)
+    gate_at = {"GYMBIKE": 1187, "GYMBENCH": 882, "GYMTREAD": 795, "GYMDUMB": 1032}
+    cap_at = {"GYMBIKE": 6167, "GYMBENCH": 5919, "GYMTREAD": 5264, "GYMDUMB": 6040}
+    reset_at = {"GYMBIKE": 5301, "GYMBENCH": 6939, "GYMTREAD": 5368, "GYMDUMB": 7036}
+
+    def ops(ins: walk.Instruction) -> list[object]:
+        return [o.value for o in ins.operands]
+
+    for m in sb.GYM_MACHINES:
+        code = _code(reader.read_installed_streamed(sa_install, m.script))
+        dated = [k for k, i in enumerate(code) if i.opcode == GET_CURRENT_DATE]
+        assert [code[k].pos for k in dated] == [gate_at[m.script], cap_at[m.script]], m.script
+        gate, cap = dated
+        assert ops(code[gate]) == [DAY, MONTH]
+        assert code[gate + 1].opcode == IF and ops(code[gate + 1]) == [21]
+        for c, pair in zip(
+            code[gate + 2 : gate + 4], ((DAY, CAP_DAY), (MONTH, CAP_MONTH)), strict=True
+        ):
+            assert c.opcode == IS_INT_VAR_GREATER_THAN_INT_VAR and not c.negated
+            assert ops(c) == list(pair) and all(o.tag == GLOBAL for o in c.operands)
+        assert code[gate + 4].opcode == GOTO_IF_FALSE
+        assert ops(code[cap]) == [CAP_DAY, CAP_MONTH]
+        test = code[cap - 2]
+        assert code[cap - 3].opcode == IF and ops(code[cap - 3]) == [0]
+        assert test.opcode == IS_FLOAT_VAR_GREATER_THAN_NUMBER and not test.negated
+        assert ops(test) == [sb.GYM_DAY_TOTAL, 200.0]
+        # The four dates appear only in the two date reads and the check.
+        named = {
+            k
+            for k, i in enumerate(code)
+            if any(o.tag == GLOBAL and o.value in sb.GYM_DATE for o in i.operands)
+        }
+        assert named == {gate, gate + 2, gate + 3, cap}, m.script
+        # The total back to 0.0: once, behind "21396 > 200.0".
+        resets = [
+            k
+            for k, i in enumerate(code)
+            if i.opcode == SET_VAR_FLOAT and ops(i)[0] == sb.GYM_DAY_TOTAL
+        ]
+        assert [code[k].pos for k in resets] == [reset_at[m.script]], m.script
+        (r,) = resets
+        assert code[r - 2].opcode == IS_FLOAT_VAR_GREATER_THAN_NUMBER
+        assert ops(code[r - 2]) == [sb.GYM_DAY_TOTAL, 200.0]
+        assert ops(code[r]) == [sb.GYM_DAY_TOTAL, 0.0]

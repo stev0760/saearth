@@ -53,6 +53,7 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
 | **28000..28552** | **economy: income pickups, the job board** (`economy.G_BLOCK`) | no |
 | 29000..29008 | mod garages: 1 while the carried CARMOD1 copy runs (set by our thread, cleared by the copy before it ends; stock keeps a streamed count in 2852), the player's area for the heading fix (`modshops.G_INSTANCES`, 2026-12-26) | no |
 | 29008..29012 | the parachute and camera scripts' instance count (`carried.G_INSTANCES`, 2026-12-26) | no |
+| 29012..29020 | the gym guard's copy of today's day and month, on maps with gym machines (`layout.GYM_GUARD_DATE`, 2026-12-27) | no |
 | 6000, 6004, 6012..6028 | the parachute tuning, set at a new game from the user's own start-up (`carried.TUNING`, 2026-12-26) | yes (PLAYER_PARACHUTE) |
 | 60, 6044, 6048, 7608 | held back, never ours: words that switch part of CAMERA or PLAYER_PARACHUTE off (`layout.ITEM_SCRIPT_SWITCHES`) | read by those scripts |
 | 42000..43184 | safe houses, save points, save gate | no |
@@ -234,9 +235,43 @@ machines registered.
   writes the zero-extended bytes at 0xB70154 (day of the month) and 0xB70155 (month) to
   its two outputs. gta-reversed `CClock` names those bytes and starts them at day 1,
   month 1.
-- **The harness's -1 is unexplained.** The command cannot return -1. Yet the harness read
-  21384 = -1 after every workout, and nothing in our main.scm, stock main.scm or any stock
-  streamed script writes 21384 except 0835. The reading stays unexplained.
+- **What each machine does with the dates [read, 2026-12-27].** Walked from the user's
+  script.img through `saearth.scm.reader`; `engine/tests/test_gym_guard.py`
+  (`test_the_stock_workout_cap_as_the_guard_assumes`) pins it. Every machine has the same
+  shape:
+  - **The daily check** (GYMBIKE @1187..@1215, GYMBENCH @882..@910, GYMTREAD
+    @795..@823, GYMDUMB @1032..@1060). It runs at the use prompt, when no mission runs
+    or a gym lesson does (1636 = 0 or 9648 = 1). `0835 21380 21384` puts today's day and
+    month into 21380 and 21384. Then `IF 21` (either of two) `001C 21380 21388`,
+    `001C 21384 21392`: CJ may train when "today's day > cap day or today's month > cap
+    month". If not, the machine refuses.
+  - **The cap** (GYMBIKE @6150..@6167, GYMBENCH @5902..@5919, GYMTREAD @5247..@5264,
+    GYMDUMB @6023..@6040). After each rep's stat gain, when 21396 > 200.0,
+    `0835 21388 21392` stores today as the cap day and month, and `GYM1_1B` is shown.
+  - **The day's total.** The machine itself sets 21396 back to 0.0, only behind its own
+    "21396 > 200.0" test on the stop path (GYMBIKE @5301, GYMBENCH @6939, GYMTREAD
+    @5368, GYMDUMB @7036). So after a capped session ends the total is 0.0 again; only
+    the cap date keeps the machines shut.
+  - Nothing else in the four scripts names 21380..21392.
+  - The stock main loop's beach-gym check (main@61708) and the lessons (GYMLS @2751974,
+    GYMSF @2758050, GYMLV @2763583) use the same comparison, to set 21396 to 0.0.
+- **The harness's -1: narrowed, not explained.**
+  - The 1.0 US exe's case for 0835 (0x470B03) is `movzx edx, byte [0xB70154]`,
+    `movzx eax, byte [0xB70155]`, stored to the two outputs (read again 2026-12-27). So
+    read statically, the month output cannot be -1.
+  - Yet run val3-gymdiag5 (`local/shots/val3-gymdiag5/saearth-runtime.log`) set
+    21380..21392 to 0, and after one workout read 21380 = 1 and 21384 = -1. Only 0835
+    writes 21380.
+  - Every stock streamed script, stock main and its mission blocks, and a minimal
+    main.scm of ours with gym machines and a gym room were walked, array spans included.
+    Nothing writes 21384 but 0835 and the new-game -1. The plugin writes script space
+    only for `setglobal` and the save gate.
+  - So the -1 comes from the 0835 that ran in game. The static read and the game do not
+    agree. The likeliest cause is that the running game does not use the code at
+    0x470B03. That is not checked.
+  - **What it means.** If the month output really is -1, the month never changes, and
+    the stock check rests on the day alone. A cap on day d then shuts the machines on
+    days 1..d of every later month, not only after a cap on a month's last day.
 - **New-game values.** Stock INITIAL (mission 1 @274876..274904) sets 21380..21392 to -1
   and 21396 to 0.0. Our start-up now does the same when the map has a gym machine or a
   gym room. Before, they started at 0. That made no difference to the check while the day
@@ -247,8 +282,30 @@ machines registered.
     locked for good. Stock has the same flaw.
   - **A month that never changes.** If the month really stayed constant, as the harness
     logged, a capped workout on a month's last day would lock them for good too.
-  - Not changed: changing the rule is the owner's call. The cap needs more than 200 in
-    21396, about 50 stamina points of work in one day.
+  - The cap needs more than 200 in 21396, about 50 stamina points of work in one day.
+- **Fixed in our script, a departure from stock on purpose (owner: "fix that",
+  2026-12-27) [tested on the compiled script, not in game].**
+  - The `SAEMACH` guard (`minimal._emit_gym_guard`) runs the rule every 100 ms tick
+    while the player plays, right after its "player playing" test.
+  - It reads today into its own scratch 29012 and 29016 (`layout.GYM_GUARD_DATE`).
+  - If 21388 is not -1, today is not the cap date, and today is not later by the stock
+    rule, it sets 21388 and 21392 back to -1, their new-game value. The stock check then
+    passes at the next use.
+  - On the cap day itself, and on any date the stock check already accepts, it writes
+    nothing.
+  - It never writes 21380, 21384 or 21396.
+  - Commands, in order:
+    - `0835 29012 29016`
+    - `00D6 2` with `8038 21388 -1`, `801C 29012 21388`, `801C 29016 21392`, then
+      `004D` to the area logic
+    - `00D6 21` with `803A 29012 21388`, `803A 29016 21392`, then `004D` to the area
+      logic
+    - `0004 21388 -1`, `0004 21392 -1`
+  - The rule works the same whether the month output is a real month or the -1 the
+    harness logged.
+  - `engine/tests/test_gym_guard.py` runs it on a small interpreter for these cases:
+    31 December then 1 January; a month's last day then day 1; the same day; a later
+    day; a later month; no cap stored; and every day and month pair.
 
 ## The language, and the rest of the stock main loop
 

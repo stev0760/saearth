@@ -40,6 +40,8 @@ base number):
                    player's area (``modshops.G_INSTANCES``)
     29008..29012   the parachute and camera scripts' instance count
                    (``carried.G_INSTANCES``)
+    29012..29020   the gym guard's copy of today's day and month, on maps with gym
+                   machines (``GYM_GUARD_DATE``, reserved by ``brains.BrainTable``)
     6000..6008, 6012..6028
                    the parachute tuning, set at a new game as the stock start-up sets
                    it (``carried.TUNING``, stock offsets, shared)
@@ -120,6 +122,8 @@ from saearth.scm import shops as _shops
 __all__ = [
     "BASE_RESERVATIONS",
     "GLOBAL_SPACE",
+    "GYM_GUARD_DATE",
+    "GYM_GUARD_DATE_OWNER",
     "GYM_SHARED",
     "GYM_SHARED_OWNER",
     "HELD_BACK",
@@ -341,6 +345,14 @@ lifted fighting-style missions (GYMLS, GYMSF, GYMLV) both use, so both stay at t
 9648 is "a gym mission runs" (the brains work during a mission only while it is 1), and
 21380..21400 the date of the last workout and the day's workout total. Read from the
 user's script.img and main.scm; held in the base reservations under one owner."""
+
+GYM_GUARD_DATE: tuple[int, int] = (29012, 29016)
+"""Our own scratch for today's day and month, which the gym guard thread reads with
+GET_CURRENT_DATE to release a workout cap the stock date check would never pass again
+(``minimal._emit_gym_guard``). Ours alone: the stock "today" globals 21380 and 21384 are
+left to the machine scripts. No stock streamed script uses 21412..33072. Reserved by
+``brains.BrainTable.reservations`` on maps that register a gym machine."""
+GYM_GUARD_DATE_OWNER = "gym guard: today's day and month (scratch)"
 
 FOOD_RESET_OWNER = "shops: the fast-food meal count (JUNKFUD's, cleared as stock main does)"
 LANGUAGE_OWNER = "the game's current language (written by our main as stock main does)"

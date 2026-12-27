@@ -5,6 +5,14 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
+- Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
+  The game lets him train again only on a "later" day or month. After a limit reached on
+  31 December, or on the last day of a month that does not change, no date ever counts
+  as later. The map's script now opens the machines again on any day other than the one
+  the limit was reached. On that day they still refuse, as in the stock game. This
+  departs from the stock game on purpose: the stock game has the same flaw. Not yet
+  tested in game.
+
 ## 0.10.0 (2026-12-26)
 
 Generator 41, story generator 6: maps built by 0.9.1 show as out of date, and a map

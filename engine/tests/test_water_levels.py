@@ -100,7 +100,7 @@ def test_the_stem_is_the_longest_chain_even_when_a_side_arm_does_not_touch_it() 
     # An unnamed river area with its named centreline and, apart from it, a short
     # unnamed arm whose end point sorts first. The stem must be the centreline: with the
     # arm as the stem every cell lay beyond its two ends and the whole river took one
-    # level over its whole fall (Durango, the Animas: one level over 20 m of fall).
+    # level over its whole fall (Durango: one level over about 35 m of fall).
     import numpy as np
 
     from saearth.generate import water as gwater

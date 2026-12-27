@@ -250,7 +250,7 @@ RIVERSIDE_M = 30.0
 """Own choice: land-cover trees within this of a river or canal (its mapped outline,
 creeks drawn as ground included) are its bank's trees and are kept in a tile with no
 mapped wood however few they are (``LAND_COVER_TILE_MIN`` would leave a town's
-riverside strip bare: Durango, the Animas, 0 trees on both banks through town where the
+riverside strip bare: on Durango, 0 trees on both banks of its river through town where the
 land cover has a gallery 10 to 50 m wide). About the width of a riparian strip in the
 10 m land cover. A tile that keeps such trees keeps its other land-cover trees too, as
 a tile with a mapped wood does: it has its forest model already."""

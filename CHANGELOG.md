@@ -10,20 +10,22 @@ new save folder.
 
 - Fixed: a river whose mapped area has no name could take a short side arm inside it as
   its course and stand at one water level over its whole length. Through a mountain
-  valley that cut the river into a trench up to 18 m deep with bare walls (Durango, the
-  Animas: one level over about 35 m of fall). The river's course is now the longest
-  chain of its centrelines, so the water steps down the valley in short flat reaches
+  valley that cut the river into a trench up to 18 m deep with bare walls (on Durango:
+  one level over about 35 m of fall). The river's course is now the longest
+  chain of its centerlines, so the water steps down the valley in short flat reaches
   close to the ground beside it. Of the eleven test maps only Durango changes. Not yet
   tested in game.
 - A river that falls through a map in more reaches than the game's water limits can
-  draw is no longer drawn with dry gaps where reaches were left out. Its reaches are
-  made longer, a half metre more fall each try, until the whole river fits (Durango:
-  15 reaches of up to 2 m in place of 24 of 1 m, three of which were left out). Maps
-  whose rivers fit are unchanged. Not yet tested in game.
-- Trees from the land cover along a river or canal are kept even where a stretch of
-  town has only a few of them. Before, a riverside strip in a part of the map with no
-  mapped wood was left out with the small woodlots, so a town river had bare banks.
-  Not yet tested in game.
+  draw no longer has dry gaps where reaches in its middle were left out. Its reaches
+  are made longer, a half meter more fall each try, until no gap is left (Durango: 15
+  reaches of up to 2 m in place of 24 of 1 m, three of which were left out). A reach
+  left out at either end of a river still only shortens it, and maps with no such gap
+  are unchanged. Not yet tested in game.
+- Trees from the land cover within 30 m of a river or canal are kept even where a
+  stretch of town has only a few of them. Before, a riverside strip in a part of the
+  map with no mapped wood was left out with the small woodlots, so a town river had
+  bare banks. Every map with such strips gets a few more trees (Durango about 1,700,
+  Lock Haven about 900). Not yet tested in game.
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   The game lets him train again only on a "later" day or month. After a limit reached on
   31 December, or on the last day of a month that does not change, no date ever counts

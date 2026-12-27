@@ -118,15 +118,22 @@ def test_block_and_corner_counts() -> None:
 
 
 def _falling_river() -> tuple[Any, Any, Any, Any]:
-    """A river 60 m wide falling about 5 m along x, banks rising 1:20."""
-    from test_water_scene import RawBuilder, box
+    """A river falling about 5 m along x in four reaches, 60 m wide with a 24 m wide
+    middle stretch (the reach there holds the least water for its corners), banks
+    rising 1:20."""
+    from test_water_scene import RawBuilder
 
     b = RawBuilder()
-    b.way(1, b.ring(box(-390.0, -30.0, 390.0, 30.0)), natural="water", water="river", name="Falls")
+    outline = [
+        (-390.0, -30.0), (-60.0, -30.0), (-60.0, -12.0), (60.0, -12.0), (60.0, -30.0),
+        (390.0, -30.0), (390.0, 30.0), (60.0, 30.0), (60.0, 12.0), (-60.0, 12.0),
+        (-60.0, 30.0), (-390.0, 30.0),
+    ]  # fmt: skip
+    b.way(1, b.ring(outline), natural="water", water="river", name="Falls")
     build = build_water_bodies(b.build(), FRAME, EXTENT)
     axis = np.arange(EXTENT[0], EXTENT[1] + SPACING / 2, SPACING)
     gx, gy = np.meshgrid(axis, axis)
-    h = (120.0 - (gx + 400.0) / 150.0 + 0.05 * np.maximum(np.abs(gy) - 30.0, 0.0)).astype(
+    h = (120.0 - (gx + 400.0) * 0.0067 + 0.05 * np.maximum(np.abs(gy) - 30.0, 0.0)).astype(
         np.float32
     )
     g = RoadGraph((), ())
@@ -140,25 +147,44 @@ def test_fit_water_is_the_plain_three_steps_when_every_river_fits() -> None:
     fit = fit_water(build, h, SPACING, ORIGIN, graded, g)
     plain = cover_water(carve_water(graded, g, estimate_levels(build, h, SPACING, ORIGIN)))
     assert fit.steps == {} and fit.gaps == ()
-    assert len(fit.levels.regions) == 3
+    assert len(fit.levels.regions) == 4
     assert fit.cover.rects == plain.rects
     assert np.array_equal(fit.cover.grade.heights, plain.grade.heights)
 
 
-def test_a_river_the_limits_cannot_draw_whole_gets_longer_reaches(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    # With room for only 20 distinct corners the plain cover leaves two of the three
-    # reaches out (dry gaps in the river); the fit grows the river's step until it is
-    # drawn whole in fewer reaches.
+def test_a_gap_in_a_river_is_closed_with_longer_reaches(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # With room for only 60 distinct corners the plain cover leaves the third of four
+    # reaches out: dry ground between two pools. The fit grows the river's step until
+    # no reach between two drawn ones is left out.
     from saearth.generate import water as gwater
 
     build, h, g, graded = _falling_river()
-    monkeypatch.setattr(gwater, "MAX_CORNERS", 20)
-    plain = cover_water(carve_water(graded, g, estimate_levels(build, h, SPACING, ORIGIN)))
-    assert len(plain.dropped_regions) == 2
+    monkeypatch.setattr(gwater, "MAX_CORNERS", 60)
+    levels = estimate_levels(build, h, SPACING, ORIGIN)
+    plain = cover_water(carve_water(graded, g, levels))
+    assert [name for name, _ in plain.dropped_regions] == ["water:osm:way/1#2"]
+    assert gwater._gapped_rivers(levels, plain) == ["water:osm:way/1"]
     fit = gwater.fit_water(build, h, SPACING, ORIGIN, graded, g)
-    assert fit.cover.dropped_regions == ()
     assert fit.gaps == ()
+    assert gwater._gapped_rivers(fit.levels, fit.cover) == []
     (body,) = fit.steps
     assert fit.steps[body] > gwater.REACH_STEP_M
-    assert len(fit.levels.regions) < 3
+    assert len(fit.levels.regions) < 4
     assert "reach steps grown" in fit.note()
+
+
+def test_a_reach_left_out_at_a_river_end_is_no_gap(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # Left out at the ends only (the first two reaches here), the river is shorter, not
+    # broken: longer reaches would coarsen the whole river and the fit leaves it.
+    from saearth.generate import water as gwater
+
+    build, h, g, graded = _falling_river()
+    monkeypatch.setattr(gwater, "MAX_CORNERS", 24)
+    levels = estimate_levels(build, h, SPACING, ORIGIN)
+    plain = cover_water(carve_water(graded, g, levels))
+    kept = {r.reach for r in levels.regions} - {
+        int(name.rsplit("#", 1)[1]) for name, _ in plain.dropped_regions
+    }
+    assert len(kept) == 1
+    assert gwater._gapped_rivers(levels, plain) == []
+    assert gwater.fit_water(build, h, SPACING, ORIGIN, graded, g).steps == {}

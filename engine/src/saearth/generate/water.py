@@ -796,7 +796,7 @@ def _stem(body: WaterBody, lines: Sequence[WaterLine], lat: Lattice) -> F64 | No
     # own centreline do not touch. Each connected group gets its longest path and the
     # longest of those is the stem (a search from one fixed end point would keep
     # whichever group holds that point: at Durango a 182 m arm, which put the whole
-    # Animas on one level over 20 m of fall).
+    # river on one level over about 35 m of fall).
     path: list[tuple[WaterLine, bool]] = []
     best_len = 0.0
     seen: set[tuple[int, int]] = set()
@@ -2890,8 +2890,8 @@ reaches at this step keeps the gaps (noted)."""
 
 @dataclass(frozen=True, eq=False)
 class WaterFit:
-    """``estimate_levels``, ``carve_water`` and ``cover_water`` run until every river
-    that is not narrow is drawn whole (``fit_water``)."""
+    """``estimate_levels``, ``carve_water`` and ``cover_water`` run until no river that
+    is not narrow has a gap (``fit_water``)."""
 
     levels: WaterLevels
     carve: WaterCarve
@@ -2899,22 +2899,25 @@ class WaterFit:
     steps: Mapping[str, float]
     """Body ID -> the reach step it was given in place of ``REACH_STEP_M``."""
     gaps: tuple[str, ...] = ()
-    """Bodies still missing a reach at ``STEP_MAX_M``."""
+    """Bodies still with a gap at ``STEP_MAX_M``."""
 
     def note(self) -> str:
         if not self.steps:
             return "every river drawn whole at its reach step"
         grown = ", ".join(f"{b} {s:g} m" for b, s in sorted(self.steps.items()))
-        text = f"reach steps grown so the stock limits draw every reach: {grown}"
+        text = f"reach steps grown so no river has a gap where a reach was left out: {grown}"
         if self.gaps:
-            text += f"; still a reach short at {STEP_MAX_M:g} m: {', '.join(self.gaps)}"
+            text += f"; still a gap at {STEP_MAX_M:g} m: {', '.join(self.gaps)}"
         return text
 
 
 def _gapped_rivers(levels: WaterLevels, cover: WaterCover) -> list[str]:
-    """River and canal bodies that are not narrow and lost a reach to the stock limits.
-    A narrow body's reach left out is a creek bed by design (``CREEK_WIDTH_M``, spike
-    110); a wide river with a reach left out has a dry gap in it."""
+    """River and canal bodies that are not narrow and have a gap: a reach the stock
+    limits left out between two reaches that are drawn. A narrow body's reach left out
+    is a creek bed by design (``CREEK_WIDTH_M``, spike 110), and a reach left out at
+    either end of a river only shortens it (longer reaches would not draw a costly
+    head reach either: they would coarsen the whole river for nothing); a gap in a
+    river's middle is dry ground between two pools."""
     lat = levels.build.lattice
     wide = {
         b.id
@@ -2922,12 +2925,16 @@ def _gapped_rivers(levels: WaterLevels, cover: WaterCover) -> list[str]:
         if b.kind in ("river", "canal") and _mean_width(b.patch.mask, lat) >= CHANNEL_WIDTH_M
     }
     dropped = {name for name, _ in cover.dropped_regions}
+    kept: dict[str, list[int]] = {}
+    lost: dict[str, list[int]] = {}
+    for r in levels.regions:
+        if r.body_id in wide:
+            side = lost if f"{r.body_id}#{r.reach}" in dropped else kept
+            side.setdefault(r.body_id, []).append(r.reach)
     return sorted(
-        {
-            r.body_id
-            for r in levels.regions
-            if r.body_id in wide and f"{r.body_id}#{r.reach}" in dropped
-        }
+        b
+        for b, reaches in lost.items()
+        if b in kept and any(min(kept[b]) < k < max(kept[b]) for k in reaches)
     )
 
 
@@ -2941,18 +2948,18 @@ def fit_water(
     *,
     slipways: Collection[str] = (),
 ) -> WaterFit:
-    """Levels, carve and cover, with every river that is not narrow drawn whole.
+    """Levels, carve and cover, with no gap in a river that is not narrow.
 
     A river falling through a map steps down in reaches of ``REACH_STEP_M``, and every
     reach is a water plane of its own whose rectangles share no corner with the next
     one. On a long mountain river the reaches alone can need as many corners as the
-    stock file holds (Durango: the Animas in 24 reaches needs about 1,020 of the 1,021),
+    stock file holds (Durango: its river in 24 reaches needs about 1,020 of the 1,021),
     and the cover then leaves reaches out, which leaves dry gaps in the river. Here the
-    step of each river that loses a reach grows by ``STEP_GROW_M`` and the three steps
-    run again, until no such river loses a reach or its step reaches ``STEP_MAX_M``.
+    step of each river with a gap (``_gapped_rivers``) grows by ``STEP_GROW_M`` and the
+    three steps run again, until no river has a gap or its step reaches ``STEP_MAX_M``.
     Fewer, longer reaches stand a little lower under their upstream end, which is a
-    better look than a river with holes in it. A map whose rivers all fit runs once and
-    is unchanged."""
+    better look than a river with holes in it. A map with no such gap runs once and is
+    unchanged."""
     steps: dict[str, float] = {}
     while True:
         levels = estimate_levels(build, heights, spacing, origin, body_steps=steps)

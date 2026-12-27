@@ -24,6 +24,14 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate.garage_signs import (
+    GarageFront,
+    GarageSign,
+    NamePicture,
+    SignLook,
+    brand_sign,
+    name_board,
+)
 from saearth.generate.safe_houses import HouseGarage, HousePlan
 from saearth.writers.mesh import Material, TriMesh
 
@@ -284,12 +292,13 @@ class GarageShell:
     open side, a little inside it, on the floor, and the direction out of the garage.
     The writer turns and lifts the door model it places (a door model's own axes and
     origin are its own)."""
-    sign: TriMesh | None = None
-    """A service bay's sign over its opening (same origin as ``mesh``), drawn only:
-    no collision."""
-    sign_name: str = ""
+    signs: tuple[GarageSign, ...] = ()
+    """A service bay's stock sign over its opening and its business's name board
+    (``garage_signs``), drawn only: no collision."""
     door_model: GarageDoor | None = None
     """The door model that stands at ``door``; the front wall is built round it."""
+    notes: tuple[str, ...] = ()
+    """Why a sign or board the bay should carry is left out."""
 
 
 def door_fits(shell: Sequence[tuple[float, float]], door: GarageDoor) -> bool:
@@ -447,17 +456,20 @@ def plan_shells(
     ground: Callable[[float, float], float],
     tints: Mapping[str, tuple[tuple[int, int, int], tuple[int, int, int]]] | None = None,
     doorless: frozenset[str] = frozenset(),
-    signs: Mapping[str, str] | None = None,
+    signs: Mapping[str, SignLook] | None = None,
     door: GarageDoor | None = None,
     doors: Mapping[str, GarageDoor] | None = None,
+    names: Mapping[str, NamePicture] | None = None,
 ) -> tuple[GarageShell, ...]:
     """One drive-in garage per (footprint id, shell rectangle), in footprint-id order;
     ``tints``: footprint id -> (wall, roof) colours of the house it is built onto;
     ``door``: the door model of a garage, ``doors``: footprint id -> another one (a
     service bay takes its service's own door); a garage whose open side is too narrow
     for its door, or that is in ``doorless``, stays open at the front;
-    ``signs``: footprint id -> the texture of the sign over its opening (a service
-    bay: without one nothing says what the bay is)."""
+    ``signs``: footprint id -> the stock sign of its service and kind, on the roof's
+    front edge over the opening; ``names``: footprint id -> its business's name board,
+    on the wall over the door (``garage_signs``: a service bay says what it is and
+    whose it is)."""
     out: list[GarageShell] = []
     for fid, shell in sorted(supports, key=lambda t: t[0]):
         model = None if fid in doorless else (doors or {}).get(fid, door)
@@ -465,8 +477,20 @@ def plan_shells(
             model = None
         mesh, origin, spot = shell_mesh(shell, ground, (tints or {}).get(fid), model)
         name = (SHELL_PREFIX + _short(fid))[:23]
-        texture = (signs or {}).get(fid)
-        roof_top = shell_levels(shell, ground, model)[2] + SHELL_ROOF_M
+        look = (signs or {}).get(fid)
+        board = (names or {}).get(fid)
+        boards: list[GarageSign] = []
+        notes: list[str] = []
+        if look is not None or board is not None:
+            front = shell_front(fid, shell, ground, model)
+            for got, why in (
+                brand_sign(front, look, origin) if look is not None else (None, None),
+                name_board(front, board, origin) if board is not None else (None, None),
+            ):
+                if got is not None:
+                    boards.append(got)
+                if why is not None:
+                    notes.append(why)
         out.append(
             GarageShell(
                 name,
@@ -474,12 +498,38 @@ def plan_shells(
                 origin,
                 mesh,
                 None if model is None else spot,
-                None if texture is None else bay_sign_mesh(shell, ground, texture, roof_top),
-                "" if texture is None else (SIGN_PREFIX + _short(fid))[:23],
+                tuple(boards),
                 model,
+                tuple(notes),
             )
         )
     return tuple(out)
+
+
+def shell_front(
+    fid: str,
+    shell: Sequence[tuple[float, float]],
+    ground: Callable[[float, float], float],
+    door: GarageDoor | None = None,
+) -> GarageFront:
+    """The street side of a garage built round ``shell`` (``shell_mesh``): the middle
+    of its open side, the way out of it, the open side's length, the top of the roof
+    and, with a door, the top of the opening in the front wall (without one there is
+    no wall over the opening)."""
+    (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
+    _, slab, under = shell_levels(shell, ground, door)
+    cx = (lx + rx + brx + blx) / 4.0
+    cy = (ly + ry + bry + bly) / 4.0
+    mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0
+    n = max(math.hypot(mx - cx, my - cy), 1e-9)
+    return GarageFront(
+        fid,
+        (mx, my),
+        ((mx - cx) / n, (my - cy) / n),
+        math.hypot(rx - lx, ry - ly),
+        under + SHELL_ROOF_M,
+        None if door is None else slab + door.height - DOOR_LAP_M,
+    )
 
 
 def _shade(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -565,84 +615,9 @@ def bay_shell(g: Any) -> tuple[tuple[float, float], ...]:
 
 
 # --------------------------------------------------------------------------------------
-# A service bay says what it is: the game's own sign over the door, and its own colours
+# A service bay says what it is: its own colours (its signs: ``garage_signs``)
 # --------------------------------------------------------------------------------------
 
-SIGN_PREFIX = "saegn_"
-SIGN_WIDTH_M = 3.6
-SIGN_ASPECT = 2.0
-"""The sign: this wide where the opening allows (0.2 m kept from each end), and half as
-high: the stock Pay 'n' Spray sign picture is 256 x 128 (measured, PC 1.0 US)."""
-SIGN_OUT_M = 0.06
-"""The sign stands this far in front of the roof's edge (no shimmer against it)."""
-SIGN_BACK_RGB = (58, 58, 60)
-"""The back of the sign: the picture darkened to this (vertex colour), a plain dark
-board whatever the picture is."""
 BAY_TINT = ((232, 230, 222), (72, 76, 84))
 """Own choice: a service bay's (wall, roof) colours, pale walls under a dark roof, so
 it does not read as a bare concrete pen."""
-BAY_SIGNS = {"pay_n_spray": ("sign_pay_n_spray", "sae_gs_spray")}
-"""Garage service -> (the stock look of its sign in ``data/textures/stock-looks.txt``,
-the name the build gives that texture). The picture is the game's own, read from the
-user's install at build time."""
-
-
-def bay_sign_for(footprint: str) -> tuple[str, str] | None:
-    """(stock look, texture name) of the sign of the bay with this footprint id
-    (``bay:<pick id>`` or ``built-bay:<pick id>``, a pick id being
-    ``<service>/<candidate>``), or None when its service has no sign."""
-    _, _, pick = footprint.partition(":")
-    return BAY_SIGNS.get(pick.split("/", 1)[0])
-
-
-def bay_sign_mesh(
-    shell: Sequence[tuple[float, float]],
-    ground: Callable[[float, float], float],
-    texture: str,
-    roof_top: float | None = None,
-) -> TriMesh:
-    """The sign over a bay's opening: a board standing on the front edge of the roof,
-    centred on the opening, the picture on the side seen from the street (left to right
-    as read from there), dark on the back; relative to the origin ``shell_mesh`` gives
-    the same shell. ``roof_top``: the top of the garage's roof (it follows the door);
-    without it, the roof of a garage with no door."""
-    (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
-    floor, _, under = shell_levels(shell, ground)
-    z0 = (under + SHELL_ROOF_M if roof_top is None else roof_top) - floor
-    cx = (lx + rx + brx + blx) / 4.0
-    cy = (ly + ry + bry + bly) / 4.0
-    mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0
-    n = max(math.hypot(mx - cx, my - cy), 1e-9)
-    ox, oy = (mx - cx) / n, (my - cy) / n  # out of the open side
-    # Seen from the street, looking in (along -o): the reader's right-hand side.
-    right = (-oy, ox)
-    width = max(min(SIGN_WIDTH_M, math.hypot(rx - lx, ry - ly) - 0.4), 0.5)
-    z1 = z0 + width / SIGN_ASPECT
-    ax, ay = mx - right[0] * width / 2.0, my - right[1] * width / 2.0  # the reader's left
-    bx, by = mx + right[0] * width / 2.0, my + right[1] * width / 2.0
-
-    def at(x: float, y: float, z: float, out: float) -> tuple[float, float, float]:
-        return (round(x + ox * out - cx, 4), round(y + oy * out - cy, 4), round(z, 4))
-
-    positions = [
-        # Front: bottom left, bottom right, top right, top left (anticlockwise from the
-        # street). Texture rows run from the top, so V is 0 at the top edge.
-        at(ax, ay, z0, SIGN_OUT_M),
-        at(bx, by, z0, SIGN_OUT_M),
-        at(bx, by, z1, SIGN_OUT_M),
-        at(ax, ay, z1, SIGN_OUT_M),
-        # Back, on the roof's edge.
-        at(bx, by, z0, 0.0),
-        at(ax, ay, z0, 0.0),
-        at(ax, ay, z1, 0.0),
-        at(bx, by, z1, 0.0),
-    ]
-    uvs = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)] * 2
-    tris = [(0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7)]
-    return TriMesh(
-        positions=positions,
-        triangles=tris,
-        uvs=uvs,
-        colors=[(255, 255, 255, 255)] * 4 + [(*SIGN_BACK_RGB, 255)] * 4,
-        material=Material(texture=texture),
-    )

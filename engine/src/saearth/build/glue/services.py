@@ -954,12 +954,57 @@ def load_spray_set(install, library, rule, stops=()):
         if missing:
             return None, None, f"stock models {missing} are not in the catalogue"
         stock = stock.renamed(rule.swap)
+    # What the drawn models paint (a set that draws its kind's sign takes no second one).
+    drawn = []
+    for sm in stock.models:
+        rec = cat.get(sm.name.lower()) or {}
+        for t in (rec.get("dff") or {}).get("textures") or ():
+            if str(t).lower() not in drawn:
+                drawn.append(str(t).lower())
+    stock = dataclasses.replace(
+        stock, textures=tuple(drawn), roof_front=_roof_front(install, cat, stock, rule)
+    )
     note = (
         f"stock garage {rule.stock}{'/' + rule.variant if rule.variant else ''}: "
         f"{len(placements)} models, box {stock.door_width:.1f} m wide, footprint "
         f"{stock.footprint}" + (f", stop point {stock.stop}" if stock.stop else "")
     )
     return stock, cat, note
+
+
+def _roof_front(install, cat, stock, rule):  # type: ignore[no-untyped-def]
+    """The front edge of a set's roof over its door (``spray_garages.roof_front_edge``),
+    measured on its drawn models' triangles in the user's own archive; None when they
+    cannot be read."""
+    import numpy as np
+
+    from saearth.build.glue.bizfronts import _stock_mesh
+    from saearth.catalog.sources import ImgArchive
+    from saearth.generate.spray_garages import roof_front_edge
+
+    door = (rule.placed_door or "").lower()
+    points = []
+    with ImgArchive(Path(install) / "models" / "gta3.img") as img:
+        for sm in stock.models:
+            if sm.name.lower() == door:
+                continue
+            got = _stock_mesh(img, cat, sm.name)
+            if got is None:
+                return None
+            pos = np.asarray(got[0], dtype=np.float64)
+            c, s = math.cos(math.radians(sm.heading_deg)), math.sin(math.radians(sm.heading_deg))
+            points.append(
+                np.column_stack(
+                    [
+                        sm.x + pos[:, 0] * c - pos[:, 1] * s,
+                        sm.y + pos[:, 0] * s + pos[:, 1] * c,
+                        sm.z + pos[:, 2],
+                    ]
+                )
+            )
+    if not points:
+        return None
+    return roof_front_edge(np.vstack(points), stock.door_width / 2.0)
 
 
 def load_garage_sets(install, library):  # type: ignore[no-untyped-def]

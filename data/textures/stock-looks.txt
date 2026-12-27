@@ -271,10 +271,20 @@ sign_tattoo        texture=tattoosignvgn_256   txd=vgnbballsign2   metres=2.0 he
 sign_suburban      texture=ws_suburbansign     txd=hashblock1_sfs  metres=4.0 height=1.0
 sign_didier_sachs  texture=diderSachs01        txd=airportgnd_sfse metres=4.0 height=2.0
 
-# --- signs of garage service bays (saearth.generate.garagepads; docs/spikes/77) ---
-# The stock Pay 'n' Spray sign (on the stock spray garages sw_SHED02, laesprayshop):
-# the board over the door of a spray bay the tool builds. 256 x 128.
+# --- signs of drive-in garages (saearth.generate.garage_signs; docs/spikes/77) ---
+# The stock sign of each garage service and kind (data/services/stock-doors.txt sign=):
+# the board over the door of every garage of that kind whose own models do not draw
+# it. metres x height: the sign's size where the front is wide enough.
+# The stock Pay 'n' Spray sign (on the stock spray garages sw_SHED02, laesprayshop).
+# 256 x 128. The stock game has a second one, spraysig1_LAw2 (beafron2_law2, 256 x 128,
+# on the Santa Maria Beach block venice03_laW2); not used.
 sign_pay_n_spray  texture=laspryshpsig1         txd=ce_payspray       metres=3.6 height=1.8
+# The stock TransFender sign (on the stock TransFender fronts carshow4_SFSe,
+# garage01_LAwN and shop07_lvs; also in garag3_lawn and shop06_lvs). 512 x 128.
+sign_transfender  texture=ws_Transfender_dirty  txd=carshow_sfse      metres=4.8 height=1.2
+# The stock Wheel Arch Angels sign (on the stock Wheel Arch Angels block subshops3_SFS).
+# 512 x 128.
+sign_wheel_arch   texture=ws_archangels_dirty   txd=subshops_sfs      metres=4.8 height=1.2
 
 # --- road signs (saearth.generate.roadsigns; docs/spikes/35-road-signs-and-names.md) ---
 # Chosen 2026-11-27 from the user's gta3.img: a stop octagon (alpha outside), the round

@@ -35,6 +35,22 @@ built: a map built by an older version shows as out of date and can be built aga
   into the shop instead. The game ignored the copied mod-shop script left beside the
   map's script and ran the stock one. The copy now runs inside the map's own script, and
   the stock one is never started. Not yet tested in game.
+  own mod-shop script with the map's garages in it into the map folder; choose a pick's
+  kind with `variant` (transfender, loco_low, wheel_arch), and `check_build` names a pick
+  beyond what the script serves. Each build lists the garages in `modshops.json`. Not
+  yet tested in game.
+- Every drive-in garage shows what it is and whose it is, however it is made (the stock
+  building, a bay on the side of the business, a bay on its forecourt): the game's own
+  sign of its kind over the door (Pay 'n' Spray, TransFender, Wheel Arch Angels, read
+  from your install), and the business's name: on the wall over a bay's door, and on
+  the walls of a stock building that stands where the map has no building for the
+  business (before, such a Pay 'n' Spray showed no name), drawn as the name boards are
+  and following hand edits of the business's board. A stock building that already
+  shows its sign (the Pay 'n' Spray shed) gets no second one. The
+  stock game has no Loco Low Co sign, so those garages show the business's name only.
+  The build log lists each garage's sign and board, and says why one was left out (too
+  little front or wall). Which sign goes with which kind is a `sign=` on the garage
+  lines of `data/services/stock-doors.txt`. Not yet tested in game.
 - Fixed: after CJ overate in a Burger Shot, Cluckin' Bell or Well Stacked Pizza and threw
   up, the food shops would never serve him again, even after a save and load. As in the
   stock game, the meal count now clears three minutes of play after the first meal of a

@@ -9,12 +9,13 @@ Generator 42: maps built by 0.10.0 show as out of date, and a map built again st
 new save folder.
 
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
-  The game lets him train again only on a "later" day or month. After a limit reached on
-  31 December, or on the last day of a month that does not change, no date ever counts
-  as later. The map's script now opens the machines again on any day other than the one
-  the limit was reached. On that day they still refuse, as in the stock game. This
-  departs from the stock game on purpose: the stock game has the same flaw. Not yet
-  tested in game.
+  In the game the machines compare only the day of the month, so after a limit reached
+  on day 20 they refused CJ on days 1 to 20 of every later month, and after a limit
+  reached on day 31 they refused him for good. The map's script now opens the machines
+  again as soon as the day changes. On the day the limit was reached they still refuse,
+  as in the stock game (the script cannot tell months apart, so a limit still stored on
+  the same day number of a later month would refuse for that one day). This departs from
+  the stock game on purpose: the stock game has the same flaw. Not yet tested in game.
 - Towns in Colorado, Utah, Idaho, Montana and Wyoming get a Mountain West look of their
   own: wood-frame houses under steep metal and shingle roofs, brick and false-front main
   streets, board and log barns, and woods that change with height, from piñon, juniper

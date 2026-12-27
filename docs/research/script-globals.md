@@ -276,36 +276,46 @@ machines registered.
   and 21396 to 0.0. Our start-up now does the same when the map has a gym machine or a
   gym room. Before, they started at 0. That made no difference to the check while the day
   is at least 1.
-- **Can the machines lock for good? Yes, in two cases [read, not reached in game]:**
-  - **The stock year wrap.** The check is "day > stored day or month > stored month".
-    After a capped workout on 31 December, no later date passes, so the machines stay
-    locked for good. Stock has the same flaw.
-  - **A month that never changes.** If the month really stayed constant, as the harness
-    logged, a capped workout on a month's last day would lock them for good too.
+- **Can the machines lock for good? Yes [seen in game, 2026-12-27 night2].**
+  - **What the machines store.** In game every machine-written date has month -1: on
+    engaging the GYM1 bike the machine wrote 21380 = 1, 21384 = -1 while our guard's own
+    `0835` into 29012/29016 read 1/1 at the same moment; a workout to the cap wrote
+    21388 = 1, 21392 = -1 (`local/night/val/notes.md` item 1, runs night2-gym5..7). Why
+    the machines' month is -1 while ours is real is still not known (see above).
+  - **So only the day decides.** The machines' check "21380 > 21388 or 21384 > 21392"
+    compares -1 with -1 for the month. A cap on day d refuses CJ on every day up to d of
+    every later month, and a cap on day 31 refuses him for good. Seen: cap 31/-1, the
+    GYM1 bike refused on game day 1 ("You have worked out enough for today"); with the
+    cap cleared by hand it engaged at once.
+  - **The stock year wrap** (a cap on 31 December with a real month) would lock them as
+    well; with the month at -1 it is the same case as any day 31.
   - The cap needs more than 200 in 21396, about 50 stamina points of work in one day.
 - **Fixed in our script, a departure from stock on purpose (owner: "fix that",
-  2026-12-27) [tested on the compiled script, not in game].**
+  2026-12-27) [tested on the compiled script; the first version, which compared months,
+  failed in game and was replaced; the new rule is not yet tested in game].**
   - The `SAEMACH` guard (`minimal._emit_gym_guard`) runs the rule every 100 ms tick
     while the player plays, right after its "player playing" test.
   - It reads today into its own scratch 29012 and 29016 (`layout.GYM_GUARD_DATE`).
-  - If 21388 is not -1, today is not the cap date, and today is not later by the stock
-    rule, it sets 21388 and 21392 back to -1, their new-game value. The stock check then
-    passes at the next use.
-  - On the cap day itself, and on any date the stock check already accepts, it writes
-    nothing.
+  - If 21388 is not -1 and today's day (29012, read by the guard) is not 21388, it sets
+    21388 and 21392 back to -1, their new-game value. The machines' check then passes at
+    the next use (any day is greater than -1).
+  - The month is not used at all: it cannot be trusted either way (the guard reads a
+    real month, the machines store -1). The first version of the rule released only
+    when "today's month > the cap month" failed; with the guard's month 1 against the
+    machines' -1 that test always passed, so a machine-written cap was never released
+    (seen in game, night2-gym7).
+  - On the cap day itself it writes nothing and CJ is refused, as in stock. The same
+    day number a month later is refused too, for that one day (the guard cannot tell
+    the months apart); the next day releases it.
   - It never writes 21380, 21384 or 21396.
   - Commands, in order:
     - `0835 29012 29016`
-    - `00D6 2` with `8038 21388 -1`, `801C 29012 21388`, `801C 29016 21392`, then
-      `004D` to the area logic
-    - `00D6 21` with `803A 29012 21388`, `803A 29016 21392`, then `004D` to the area
-      logic
+    - `00D6 1` with `8038 21388 -1`, `803A 29012 21388`, then `004D` to the area logic
     - `0004 21388 -1`, `0004 21392 -1`
-  - The rule works the same whether the month output is a real month or the -1 the
-    harness logged.
-  - `engine/tests/test_gym_guard.py` runs it on a small interpreter for these cases:
-    31 December then 1 January; a month's last day then day 1; the same day; a later
-    day; a later month; no cap stored; and every day and month pair.
+  - `engine/tests/test_gym_guard.py` runs it on a small interpreter: caps as the
+    machines write them (month -1) and set by hand (a real month), the cap day, the same
+    day a month later, no cap stored, and every cap day 1..31 against every day of three
+    months, checking that the machines accept CJ on every day but the cap day.
 
 ## The language, and the rest of the stock main loop
 

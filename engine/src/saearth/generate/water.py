@@ -888,6 +888,7 @@ def estimate_levels(
     *,
     percentile: float = LEVEL_PERCENTILE,
     step_m: float = REACH_STEP_M,
+    body_steps: Mapping[str, float] | None = None,
 ) -> WaterLevels:
     """Water levels from the elevation data (which records the water surface).
 
@@ -901,6 +902,9 @@ def estimate_levels(
     (the running minimum, below; downstream is the direction the profile falls), and a new
     reach starts wherever the profile has fallen more than ``step_m`` below the first
     bin of the current reach. Each reach is flat at the lowest level it spans.
+    ``body_steps`` gives a river or canal body that is not narrow a step of its own in
+    place of ``step_m`` (``fit_water``: fewer reaches where the stock limits cannot draw
+    them all).
 
     No water stands above the ground (docs/spikes/54): a bin's value is capped at
     ``LIP_RANGE_M`` over the ground just outside the body there (``EDGE_PERCENTILE`` of
@@ -974,6 +978,7 @@ def estimate_levels(
         # the terrain grid), the water's own lattice cells along it stand in, so the
         # profile follows the fall there too (docs/spikes/46).
         narrow = _mean_width(body.patch.mask, lat) < CHANNEL_WIDTH_M
+        body_step = (body_steps or {}).get(body.id, step_m)
         lr, lc = np.nonzero(body.patch.mask)
         lx, ly = lat.x(lc + body.patch.c0), lat.y(lr + body.patch.r0)
         ls = _chainage(stem, lx, ly)
@@ -1027,7 +1032,7 @@ def estimate_levels(
             # A bin lowered by the ground at its edge starts a reach of its own, so the
             # water upstream keeps its own level instead of sinking to the low bank.
             capped_here = capped[k] < bl[k] - SILL_M and ref - iso[k] > SILL_M
-            if capped_here or ref - iso[k] > (NARROW_STEP_M if narrow else step_m):
+            if capped_here or ref - iso[k] > (NARROW_STEP_M if narrow else body_step):
                 cuts.append((bc[prev] + bc[k]) / 2)
                 reach_levels.append(low)
                 ref = iso[k]
@@ -2869,6 +2874,96 @@ def check_cover(carve: WaterCarve, cover: WaterCover, *, step: float = 1.0) -> C
     overlap = int((count > 1).sum()) if count is not None else 0
     a = step * step
     return CoverCheck(total, flooded * a, flooded_lod * a, float(missed), overlap * a)
+
+
+# --------------------------------------------------------------------------------------
+# Levels the stock limits can draw
+# --------------------------------------------------------------------------------------
+
+STEP_GROW_M = 0.5
+"""How much a river's reach step grows each time the stock limits leave out one of its
+reaches (``fit_water``)."""
+STEP_MAX_M = 4.0
+"""Own choice: the largest reach step ``fit_water`` gives a river. A river still losing
+reaches at this step keeps the gaps (noted)."""
+
+
+@dataclass(frozen=True, eq=False)
+class WaterFit:
+    """``estimate_levels``, ``carve_water`` and ``cover_water`` run until every river
+    that is not narrow is drawn whole (``fit_water``)."""
+
+    levels: WaterLevels
+    carve: WaterCarve
+    cover: WaterCover
+    steps: Mapping[str, float]
+    """Body ID -> the reach step it was given in place of ``REACH_STEP_M``."""
+    gaps: tuple[str, ...] = ()
+    """Bodies still missing a reach at ``STEP_MAX_M``."""
+
+    def note(self) -> str:
+        if not self.steps:
+            return "every river drawn whole at its reach step"
+        grown = ", ".join(f"{b} {s:g} m" for b, s in sorted(self.steps.items()))
+        text = f"reach steps grown so the stock limits draw every reach: {grown}"
+        if self.gaps:
+            text += f"; still a reach short at {STEP_MAX_M:g} m: {', '.join(self.gaps)}"
+        return text
+
+
+def _gapped_rivers(levels: WaterLevels, cover: WaterCover) -> list[str]:
+    """River and canal bodies that are not narrow and lost a reach to the stock limits.
+    A narrow body's reach left out is a creek bed by design (``CREEK_WIDTH_M``, spike
+    110); a wide river with a reach left out has a dry gap in it."""
+    lat = levels.build.lattice
+    wide = {
+        b.id
+        for b in levels.build.bodies
+        if b.kind in ("river", "canal") and _mean_width(b.patch.mask, lat) >= CHANNEL_WIDTH_M
+    }
+    dropped = {name for name, _ in cover.dropped_regions}
+    return sorted(
+        {
+            r.body_id
+            for r in levels.regions
+            if r.body_id in wide and f"{r.body_id}#{r.reach}" in dropped
+        }
+    )
+
+
+def fit_water(
+    build: WaterBuild,
+    heights: NDArray[np.floating],
+    spacing: float,
+    origin: tuple[float, float],
+    road_grade: GradeResult,
+    graph: RoadGraph,
+    *,
+    slipways: Collection[str] = (),
+) -> WaterFit:
+    """Levels, carve and cover, with every river that is not narrow drawn whole.
+
+    A river falling through a map steps down in reaches of ``REACH_STEP_M``, and every
+    reach is a water plane of its own whose rectangles share no corner with the next
+    one. On a long mountain river the reaches alone can need as many corners as the
+    stock file holds (Durango: the Animas in 24 reaches needs about 1,020 of the 1,021),
+    and the cover then leaves reaches out, which leaves dry gaps in the river. Here the
+    step of each river that loses a reach grows by ``STEP_GROW_M`` and the three steps
+    run again, until no such river loses a reach or its step reaches ``STEP_MAX_M``.
+    Fewer, longer reaches stand a little lower under their upstream end, which is a
+    better look than a river with holes in it. A map whose rivers all fit runs once and
+    is unchanged."""
+    steps: dict[str, float] = {}
+    while True:
+        levels = estimate_levels(build, heights, spacing, origin, body_steps=steps)
+        carve = carve_water(road_grade, graph, levels, slipways=slipways)
+        cover = cover_water(carve)
+        gapped = _gapped_rivers(levels, cover)
+        grow = [b for b in gapped if steps.get(b, REACH_STEP_M) < STEP_MAX_M - 1e-9]
+        if not grow:
+            return WaterFit(levels, carve, cover, dict(sorted(steps.items())), tuple(gapped))
+        for b in grow:
+            steps[b] = min(STEP_MAX_M, steps.get(b, REACH_STEP_M) + STEP_GROW_M)
 
 
 # --------------------------------------------------------------------------------------

@@ -7,9 +7,12 @@ long-range crowns. Throwaway spike code like the rest of ``tools/spikes``.
 
 from __future__ import annotations
 
+import math
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -191,17 +194,22 @@ def plan(  # type: ignore[no-untyped-def]
             ],
             dtype=bool,
         )
+        # The trees along a river are its bank's own (a cottonwood or willow gallery):
+        # kept however few a tile has (``RIVERSIDE_M``).
+        riverside = riverside_test(water_bodies)
+        by_river = riverside(stands.x, stands.y) & ~mapped
         stands, st = thin_unmapped(
             stands,
-            mapped,
+            mapped | by_river,
             keep.road_distance,
             min_tile_trees=LAND_COVER_TILE_MIN,
             collide_reach_m=None,
         )
         thin_note = (
-            f"; land-cover woods: {st['unmapped_trees']} trees, {st['dropped_trees']} left out "
-            f"in {st['dropped_tiles']} tiles with no mapped wood and under "
-            f"{LAND_COVER_TILE_MIN} of them; trunk collision as the mapped woods"
+            f"; land-cover woods: {st['unmapped_trees'] + int(by_river.sum())} trees, "
+            f"{st['dropped_trees']} left out in {st['dropped_tiles']} tiles with no mapped "
+            f"wood and under {LAND_COVER_TILE_MIN} of them ({int(by_river.sum())} within "
+            f"{RIVERSIDE_M:g} m of a river kept); trunk collision as the mapped woods"
         )
     if edge_plan is not None and style.edge is not None and len(stands):
         from saearth.generate import thicket as gthicket
@@ -238,6 +246,46 @@ LAND_COVER_TILE_MIN = 150
 """Own choice: a 250 m tile with no mapped wood takes land-cover trees only if there are
 at least this many (about half a hectare at 6 m): fewer would cost a forest model and a
 stand-in for a few trees (docs/spikes/59)."""
+RIVERSIDE_M = 30.0
+"""Own choice: land-cover trees within this of a river or canal (its mapped outline,
+creeks drawn as ground included) are its bank's trees and are kept in a tile with no
+mapped wood however few they are (``LAND_COVER_TILE_MIN`` would leave a town's
+riverside strip bare: Durango, the Animas, 0 trees on both banks through town where the
+land cover has a gallery 10 to 50 m wide). About the width of a riparian strip in the
+10 m land cover. A tile that keeps such trees keeps its other land-cover trees too, as
+a tile with a mapped wood does: it has its forest model already."""
+
+
+def riverside_test(water_bodies: Any) -> Callable[[Any, Any], np.ndarray]:
+    """A function of points (x, y arrays, local metres): True within ``RIVERSIDE_M``
+    of a river or canal body's outline (inside it too)."""
+    from saearth.generate import water as gwater
+
+    if water_bodies is None:
+        return lambda x, y: np.zeros(np.shape(x), dtype=bool)
+    lat = water_bodies.lattice
+    near = np.zeros((lat.n, lat.n), dtype=bool)
+    for body in water_bodies.bodies:
+        if body.kind not in ("river", "canal"):
+            continue
+        p = body.patch
+        h, w = p.mask.shape
+        near[p.r0 : p.r0 + h, p.c0 : p.c0 + w] |= p.mask
+    if not near.any():
+        return lambda x, y: np.zeros(np.shape(x), dtype=bool)
+    near = gwater.dilate(near, math.ceil(RIVERSIDE_M / lat.m))
+
+    def test(x: Any, y: Any) -> np.ndarray:
+        cc = np.floor((np.asarray(x, dtype=np.float64) - lat.lo) / lat.m).astype(np.int64)
+        rr = np.floor((np.asarray(y, dtype=np.float64) - lat.lo) / lat.m).astype(np.int64)
+        ok = (cc >= 0) & (cc < lat.n) & (rr >= 0) & (rr < lat.n)
+        out = np.zeros(cc.shape, dtype=bool)
+        out[ok] = near[rr[ok], cc[ok]]
+        return out
+
+    return test
+
+
 LAND_COVER_MIN_M2 = 300.0
 """Smallest unmapped wood the land cover adds: three 10 m cells. A lone cell is most
 often one garden tree or a mixed pixel at a field edge."""

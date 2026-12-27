@@ -728,7 +728,6 @@ def _terrain(
             sea=sea_rings,
         )
         water_bodies = bodies
-        levels = gwater.estimate_levels(bodies, original, SPACING, origin_xy)
         if graded is None:
             graded = grade_terrain(real, SPACING, origin_xy, RoadGraph((), ()))
         # The mapped slipways and piers (the parking fetch's features).
@@ -741,14 +740,19 @@ def _terrain(
         except Exception as exc:  # the sites data is not downloaded: no slipways, no piers
             log.note(f"slipways and piers: no site data ({type(exc).__name__})")
         # Slipways run into the water (docs/spikes/102): graded down, not protected.
-        carve = gwater.carve_water(
+        # Levels, carve and cover; a river the stock limits cannot draw whole gets
+        # fewer, longer reaches (``water.fit_water``).
+        fit = gwater.fit_water(
+            bodies,
+            original,
+            SPACING,
+            origin_xy,
             graded,
             road_graph or RoadGraph((), ()),
-            levels,
             slipways=mapextras.slipway_ids(water_sites),
         )
+        levels, carve, water = fit.levels, fit.carve, fit.cover
         water_carve = carve
-        water = gwater.cover_water(carve)
         graded = water.grade
         real = graded.heights
         water_note = (
@@ -760,6 +764,7 @@ def _terrain(
             f"{len(water.creeks)} creek reaches drawn as ground, {len(water.channels)} "
             f"channel reaches ({len(water.channels_as_creeks)} of them left out for the "
             f"stock limits and drawn as creek beds); {mapextras.slipway_note(water)}"
+            + (f"; {fit.note()}" if fit.steps else "")
         )
     # Piers over the water (docs/spikes/81): their decks, and the buildings on them.
     pier_plan = None

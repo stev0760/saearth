@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 
@@ -114,3 +115,50 @@ def test_block_and_corner_counts() -> None:
         by = math.ceil((r.y1 + 3000) / 500) - int((r.y0 + 3000) // 500)
         blocks += bx * by
     assert blocks == cover.block_entries
+
+
+def _falling_river() -> tuple[Any, Any, Any, Any]:
+    """A river 60 m wide falling about 5 m along x, banks rising 1:20."""
+    from test_water_scene import RawBuilder, box
+
+    b = RawBuilder()
+    b.way(1, b.ring(box(-390.0, -30.0, 390.0, 30.0)), natural="water", water="river", name="Falls")
+    build = build_water_bodies(b.build(), FRAME, EXTENT)
+    axis = np.arange(EXTENT[0], EXTENT[1] + SPACING / 2, SPACING)
+    gx, gy = np.meshgrid(axis, axis)
+    h = (120.0 - (gx + 400.0) / 150.0 + 0.05 * np.maximum(np.abs(gy) - 30.0, 0.0)).astype(
+        np.float32
+    )
+    g = RoadGraph((), ())
+    return build, h, g, grade_terrain(h, SPACING, ORIGIN, g, road_clearance_m=0.05)
+
+
+def test_fit_water_is_the_plain_three_steps_when_every_river_fits() -> None:
+    from saearth.generate.water import fit_water
+
+    build, h, g, graded = _falling_river()
+    fit = fit_water(build, h, SPACING, ORIGIN, graded, g)
+    plain = cover_water(carve_water(graded, g, estimate_levels(build, h, SPACING, ORIGIN)))
+    assert fit.steps == {} and fit.gaps == ()
+    assert len(fit.levels.regions) == 3
+    assert fit.cover.rects == plain.rects
+    assert np.array_equal(fit.cover.grade.heights, plain.grade.heights)
+
+
+def test_a_river_the_limits_cannot_draw_whole_gets_longer_reaches(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # With room for only 20 distinct corners the plain cover leaves two of the three
+    # reaches out (dry gaps in the river); the fit grows the river's step until it is
+    # drawn whole in fewer reaches.
+    from saearth.generate import water as gwater
+
+    build, h, g, graded = _falling_river()
+    monkeypatch.setattr(gwater, "MAX_CORNERS", 20)
+    plain = cover_water(carve_water(graded, g, estimate_levels(build, h, SPACING, ORIGIN)))
+    assert len(plain.dropped_regions) == 2
+    fit = gwater.fit_water(build, h, SPACING, ORIGIN, graded, g)
+    assert fit.cover.dropped_regions == ()
+    assert fit.gaps == ()
+    (body,) = fit.steps
+    assert fit.steps[body] > gwater.REACH_STEP_M
+    assert len(fit.levels.regions) < 3
+    assert "reach steps grown" in fit.note()

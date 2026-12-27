@@ -78,6 +78,7 @@ TILE_FIELDS: dict[str, tuple[str, ...]] = {
     "road_meshes": ("tiles", "decks"),
     "air_meshes": ("tiles",),
     "lots": ("tiles",),
+    "bay_lines": ("tiles",),
     "bed_meshes": ("ballast", "track", "old_ballast", "old_track"),
     "structures": ("tiles", "collision"),
     "street_structures": ("tiles", "collision"),
@@ -886,6 +887,10 @@ def _tile_parts(
             visual.append(texturing.channel_mesh(tex, chan_part, origin))
     if visual is not None and lots is not None and index in lots.tiles:
         visual.append(texturing.area_mesh(tex, lots.tiles[index], origin, "paved"))
+    bay_lines = layers.get("bay_lines")
+    if visual is not None and bay_lines is not None and index in bay_lines.tiles:
+        # Drawn only, over the paving: the graded ground under them is the collision.
+        visual.append(texturing.area_mesh(tex, bay_lines.tiles[index], origin, "bay_line"))
     if visual is not None and bed_meshes is not None:
         # Drawn only: the graded ground under the bed is the collision.
         for bed_tiles, bed_look in (

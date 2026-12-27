@@ -612,6 +612,10 @@ class ParkingPlan:
     """(source id, x, y, accepted) for sites that had generators accepted by the
     keep-out and spacing tests but lost them all to the budget; x, y is the mean of
     the accepted spots."""
+    bays: tuple[tuple[str, str, float, float, float], ...] = ()
+    """Every car park bay that passed the footprint and slope tests, filled or not:
+    (lot ID, rule, x, y, heading), sorted; the bay lines are drawn from them
+    (``baylines``)."""
 
     def counts(self, by: str = "rule") -> dict[str, int]:
         out: dict[str, int] = {}
@@ -826,6 +830,9 @@ class _Ctx:
     """Bays refused as not level, by the first test that failed."""
     bare_lots: frozenset[str] = frozenset()
     """Car parks that get no cars: left on the raw hillside (``carparks.TOO_STEEP``)."""
+    bays: list[tuple[str, str, float, float, float]] = field(default_factory=list)
+    """Every lot bay that passed the footprint and slope tests: (lot ID, rule, x, y,
+    heading), filled or not (``ParkingPlan.bays``)."""
 
     @property
     def random_car(self) -> SizedVehicle:
@@ -1271,6 +1278,9 @@ def _lots(
                 ctx.count(f"{rule}:slope")
                 ctx.slope_faults[why] = ctx.slope_faults.get(why, 0) + 1
         free = [c for c, why in zip(free, faults, strict=True) if not why]
+        ctx.bays += [
+            (area.id, rule, round(c.x, 3), round(c.y, 3), round(c.heading % 360.0, 3)) for c in free
+        ]
         used = [c for c in free if _h(c.id, "fill") < rules.lot_fill]
         ctx.count(f"{rule}:empty bay", len(free) - len(used))
         used.sort(key=lambda c: (_h(c.id, "rank"), c.id))
@@ -2270,4 +2280,5 @@ def decide_parking(
         peak_within=_peak(gens, budget.radius_m),
         notes=tuple(notes),
         emptied=emptied,
+        bays=tuple(sorted(ctx.bays)),
     )

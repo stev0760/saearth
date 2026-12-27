@@ -101,6 +101,7 @@ from saearth.edits import Edit
 from saearth.fetch.country import SOURCE as COUNTRY_SOURCE
 from saearth.generate import airfield as gair
 from saearth.generate import analysis, nightlook, pathnodes, plantbudget
+from saearth.generate import baylines as gbaylines
 from saearth.generate import bridges as gbridges
 from saearth.generate import buildings as gbuildings
 from saearth.generate import channelbank as gchannel
@@ -2155,6 +2156,15 @@ def _placements(  # type: ignore[no-untyped-def]
         surface_note += "; " + plant_budget.note()
     tex = None
     tex_note = "no textures (vertex colour only)"
+    bay_lines = None
+    bay_marked: frozenset[str] = frozenset()
+    if opts.textures and prop_features is not None and parking_plan is not None:
+        # Which car parks get bay lines: graded, large, paved (``baylines``).
+        bay_marked = gbaylines.marked_lots(
+            prop_features.areas_of("parking"),
+            car_parks.graded_ids() if car_parks is not None else (),
+            parking_plan.bays,
+        )
     if opts.textures:
         tex = texturing.prepare(
             install,
@@ -2193,7 +2203,9 @@ def _placements(  # type: ignore[no-untyped-def]
                 and water.channel_cut is not None
                 and not water.channel_cut.empty
                 else ()
-            ),
+            )
+            + ((gbaylines.LOOK,) if bay_marked else ()),
+            opaque_looks=(gbaylines.LOOK,),
         )
         tex_note = tex.note
         if facade_plan is not None:
@@ -2216,6 +2228,24 @@ def _placements(  # type: ignore[no-untyped-def]
                 f"; car parks draped: {lots.areas} areas, {lots.triangles} triangles, "
                 f"{len(lots.skipped)} skipped"
             )
+            if bay_marked:
+                # Bay lines on some car parks (docs/spikes/102, item 6), from the bays
+                # the parked cars use.
+                bay_lines = gbaylines.bay_line_meshes(
+                    prop_features.areas_of("parking"),
+                    bay_marked,
+                    parking_plan.bays,
+                    heights,
+                    SPACING,
+                    core_origin,
+                    width_m=gpark.BAY_WIDTH_M,
+                    depth_m=gpark.BAY_DEPTH_M,
+                )
+                tex_note += (
+                    f"; bay lines: {bay_lines.lines} on {bay_lines.lots} car parks "
+                    f"({bay_lines.triangles} triangles, {bay_lines.left_out} lines left "
+                    "out at a lot's edge)"
+                )
     progress.stage("forest")
     stands = stand_kit = None
     stand_note = "no forest stands"
@@ -2394,6 +2424,7 @@ def _placements(  # type: ignore[no-untyped-def]
         "road_meshes": road_meshes,
         "air_meshes": air_meshes,
         "lots": lots,
+        "bay_lines": bay_lines,
         "bed_meshes": bed_meshes,
         "structures": structures,
         "street_structures": scape.structures if scape is not None else None,

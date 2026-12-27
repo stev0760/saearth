@@ -325,6 +325,7 @@ def test_a_lot_too_steep_to_grade_gets_no_cars() -> None:
     )
     assert plan.generators
     assert {g.source for g in plan.generators} == {"osm:way/6"}
+    assert {bay[0] for bay in plan.bays} == {"osm:way/6"}
     assert plan.rejected["lot:too steep to grade"] == 1
 
 

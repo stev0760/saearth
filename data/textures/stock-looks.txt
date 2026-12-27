@@ -30,6 +30,10 @@ river_bed     texture=sw_stones           txd=ce_ground01      metres=8.33
 # river bed's stones tinted dark, as wet stones read (their mean is 116,108,95).
 creek_bed     texture=sw_stones           txd=ce_ground01      metres=8.33   tint=44,42,36
 paved         texture=ws_carpark2         txd=cs_town          metres=10.42
+# Bay lines on some car parks (saearth.generate.baylines, docs/spikes/119): the stock
+# car park line decal (plain white; the country motel's car spaces use it), written
+# without its alpha, the line pieces covering only the line.
+bay_line      texture=dt_carpark_line_texture txd=cw_motel1 metres=1.0
 concrete      texture=ws_airpt_concrete   txd=airportgnd_sfse  metres=15.63
 # farmland (saearth.generate.farmland, data/biomes/biomes.txt): Red County's own field
 # textures (the stock farmland models CE_farmland01..04 draw with ce_ground11), chosen

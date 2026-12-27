@@ -83,12 +83,19 @@ kept.
   (Microsoft). 5,362 are `building=yes`. Only 19 carry a level count, none a height or a
   roof shape, so the rules decide almost every height and roof. Footprint area: 66, 170
   and 384 m2 at the 10th, 50th and 90th percentiles.
-- **Classes the rules give with this preset** (`rule_class`): house 4,218, commercial
-  790, garage 468, apartments 92, retail 81, university 51, shed
-  25, civic 20, industrial 18, canopy 10, school 8, church 4. Of the 790 commercial,
-  423 are untyped footprints of 300 to 1,500 m2 in no land-use area, typed by size
-  (`buildings.UNKNOWN_BY_AREA`), and 308 by land use; only 34 are mapped commercial.
-  See "Found" below.
+- **Classes the rules give with this preset** (`rule_class`, after the rest row
+  below): house 4,569, garage 468, commercial 367, apartments 92, industrial 90, retail
+  81, university 51, shed 25, civic 20, canopy 10, school 8, church 4. 2,865 footprints
+  are typed by the rest row, 1,743 by land use, 355 as outbuildings, 313 by their
+  neighbours; 511 are mapped. Of the 367 commercial, 308 are typed by land use, 34
+  mapped, 25 by neighbours.
+- **The rest row** (`landuse rest`, the opt-in rule of spike 89, also in the post-Soviet
+  and East African presets). The first pass had none: the engine's own size rows
+  (`buildings.UNKNOWN_BY_AREA`) typed 423 untyped footprints of 300 to 1,500 m2 outside
+  any land use as commercial, so they would have got brick or false fronts and a flat
+  roof: 423 of the 790 commercial buildings then. The preset's rest row now makes them
+  houses up to 600 m2 and metal shops above (`30:shed 60:garage 600:house
+  inf:industrial`).
 - **Elevation:** the core runs from 1,955 to 2,526 m (median 2,094 m). Buildings stand
   at 1,992, 2,010 and 2,101 m (5th, 50th, 95th percentile); 300 stand above 2,100 m,
   41 houses above the first belt (2,122 m at Durango's latitude), on the hills east of
@@ -104,12 +111,17 @@ kept.
 - **Mapped land use:** parking 165, residential 139, grass 113, commercial 72, sport 31,
   park 23, wood 14, scrub 7, cemetery 2, industrial 1: little, so most woods are the land
   cover's (no leaf type), which is what the belts act on.
-- **The railway:** 12 pieces, the longest 6.3 km. The Durango and Silverton is tagged
-  `railway=narrow_gauge`, which the fetch keeps (`fetch/lines.py`) and the rail stage
-  counts as a train line (`generate/rail.py`, `TRAIN_RAILWAYS`). Read from the code
-  only: whether the built map lays it was not checked.
+- **The railway:** 12 pieces, the longest 6.3 km. In the cached Overpass answer all 12
+  ways are `railway=narrow_gauge` with `gauge=914` (3 ft), five named "Durango &
+  Silverton Narrow Gauge Railroad". The fetch keeps that tag (`fetch/lines.py`) and the
+  rail stage counts it as a train line (`generate/rail.py`, `TRAIN_RAILWAYS`). Read
+  from the data and the code only: whether the built map lays the track was not
+  checked.
 - **The river:** the Animas River runs north to south through the core, west of
   downtown; Junction Creek and Lightner Creek join it.
+- **Country, region, locale:** `saearth biome-locale durango-co` on the copied library
+  reads the cached Overture division areas: country US, region US-CO, automatic locale
+  `us-mountain` ("from the region US-CO"), next build's preset `us-mountain-town`.
 - **Climate and weather:** Dfb, so the temperate biome and the `continental` weather
   profile (thunderstorms in summer); nothing locale-specific was needed.
 
@@ -132,19 +144,17 @@ kept.
    woods round them should be mostly tall ponderosa with oak brush below (the first
    belt), against the lower mix on the valley floor; the change is a ragged band
    (60 m blend), not a contour line.
-6. **Out of town**: big untyped buildings (300 to 1,500 m2) away from any land-use area
-   get the main-street look; check whether that reads wrong on ranch buildings and big
-   houses (see "Found").
+6. **Out of town**: big untyped buildings away from any land-use area are houses up to
+   600 m2 and metal shops above (the rest row); check that they read as big houses and
+   pole barns, not as main-street blocks.
 7. **Barns**: the stock log barn where a barn's outline fits it.
 
 ## Found (not fixed)
 
-- **The size rule makes big rural buildings into main-street blocks.** 423 of
-  Durango's 790 commercial buildings are untyped footprints of 300 to 1,500 m2 in no
-  land-use area. With this preset they get brick or false fronts and a flat roof. The
-  rule is the engine's (`UNKNOWN_BY_AREA`), the same under every preset; a thinly mapped
-  Western town has many such buildings. Not changed here: it is general and changes
-  every map.
+- **The engine's size rows make big rural buildings into main-street blocks** under
+  every preset without a rest row (`UNKNOWN_BY_AREA`: 300 to 1,500 m2 is commercial).
+  Fixed for this preset with its rest row (above); the north-eastern and other presets
+  keep the engine's rows. Worth the same look on other thinly mapped towns.
 - **The arid biome is a hot-desert ground.** For Moab or Cody the arid biome draws sand
   with the stock cacti (`P_SAND`) and Joshua trees (`P_SAND_ARID` on mapped scrub and
   land-cover shrub), where the northern cold steppe is sagebrush and bunchgrass. A

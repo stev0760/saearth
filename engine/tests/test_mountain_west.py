@@ -12,7 +12,7 @@ from saearth.build.glue import farmglue, forest
 from saearth.build.options import BuildOptions
 from saearth.catalog.looks import load_look_table
 from saearth.generate.biome import load_biomes
-from saearth.generate.building_preset import load_building_preset
+from saearth.generate.building_preset import REST_KIND, load_building_preset
 from saearth.generate.forest_style import ForestStyleError, parse_forest_style
 from saearth.generate.locales import default_locales_file, load_locales, parse_locales
 from saearth.model.weather import koppen_class
@@ -75,6 +75,11 @@ def test_the_preset_names_looks_the_tool_has_and_reads_as_the_mountain_west() ->
     assert preset.classes["commercial"].parapet_m >= 1.0
     # No adobe: that is the desert town's.
     assert not any("adobe" in look for look in preset.looks())
+    # Big untyped buildings outside land use are big houses and metal shops, not
+    # main-street blocks (the engine's size rows make 300 to 1,500 m2 commercial).
+    assert preset.class_by_area(REST_KIND, 45.0) == "garage"
+    assert preset.class_by_area(REST_KIND, 450.0) == "house"
+    assert preset.class_by_area(REST_KIND, 900.0) == "industrial"
     # The stock log barn may stand in for a barn.
     farm = next(s for s in preset.standins if s.cls == "farm")
     assert "CE_logbarn02" in farm.models

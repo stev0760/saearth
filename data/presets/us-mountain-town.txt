@@ -110,6 +110,12 @@ landuse cemetery    60:shed inf:civic
 landuse park        60:shed inf:civic
 landuse sport       60:shed inf:civic
 landuse campus      30:shed inf:university
+# The rest (untyped footprints outside land use with no neighbour vote, or in a park,
+# wood or car park): the engine's own size rows would make every one of 300 to 1,500 m2
+# a main-street block, and a thinly mapped Western town has many of them away from any
+# street of shops: on Durango 423 of its 790 commercial buildings (docs/spikes/116).
+# There they are big houses on their lots and, over 600 m2, metal shops and pole barns.
+landuse rest        30:shed 60:garage 600:house inf:industrial
 # Mapped classes that vote for a land use in the neighbour rule.
 group residential house,residential,apartments,terrace
 group commercial  commercial,retail,civic,bigbox,plaza

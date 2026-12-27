@@ -686,6 +686,14 @@ def _walkable(s: _Shared, a: Sequence[float], b: Sequence[float], max_slope: flo
     return not bool((s.water[r, c] | s.built[r, c] | (g.slope[r, c] > max_slope)).any())
 
 
+def _slope_at(g: _Grid, x: float, y: float) -> float:
+    """The ground's grade at a point (rise over run), from the heights a cell either side."""
+    c = g.cell
+    dx = (g.height(x + c, y) - g.height(x - c, y)) / (2.0 * c)
+    dy = (g.height(x, y + c) - g.height(x, y - c)) / (2.0 * c)
+    return math.hypot(dx, dy)
+
+
 def _camps(
     s: _Shared,
     xs: F64,
@@ -698,12 +706,25 @@ def _camps(
     ``camp_points`` hiding places around it (interior cells ``camp_spacing_m`` apart
     within ``camp_radius_m``), with the nearest street edge of the wood the walk in
     from crosses no water, building or ground steeper than ``max_slope_deg``, and that
-    walk. Camps are ``camp_apart_m`` apart."""
+    walk. Camps are ``camp_apart_m`` apart. The centre (where a mission puts the camp's
+    fire, woodpile and crates) is the most level interior point within
+    ``camp_level_reach_m`` of the chosen one, so the props stand on level ground."""
     radius = float(cfg["camp_radius_m"])
     want = int(cfg["camp_points"])
+    reach = float(cfg["camp_level_reach_m"])
     out: list[dict[str, Any]] = []
     for i in spread(xs, ys, score, float(cfg["camp_apart_m"]), int(cfg["max_camps"])):
         cx, cy = float(xs[i]), float(ys[i])
+        if s.g.h is not None and reach > 0:
+            around = np.flatnonzero(np.hypot(xs - cx, ys - cy) <= reach)
+            cx, cy = min(
+                ((float(xs[j]), float(ys[j])) for j in around),
+                key=lambda q: (
+                    round(_slope_at(s.g, q[0], q[1]), 3),
+                    math.hypot(q[0] - cx, q[1] - cy),
+                    q,
+                ),
+            )
         d = np.hypot(xs - cx, ys - cy)
         near = np.flatnonzero((d <= radius) & (d > 0))
         if near.size < int(cfg["camp_min_points"]):
@@ -1089,9 +1110,13 @@ def _descent(
     trails = trail_edges(graph, ocfg)
 
     def course_kind(e: Any) -> str | None:
-        """``trail`` (``trail_edges``), ``street``, or ``paved``: a walkway that is no
-        trail (a sidewalk, a park's or a campus's walk), ridden at the street's cost and
-        not counted off the streets."""
+        """``trail`` (``trail_edges``), ``street``, ``paved`` (a walkway that is no
+        trail: a park's or a campus's walk, ridden only as a short way between the
+        others, at ``walk_cost`` a metre, more than a street's, and not counted off the
+        streets), or None: never ridden (a sidewalk, a crossing, a traffic island: each
+        runs beside a street, which the run takes instead)."""
+        if (e.subclass or "") in SIDEWALK_KINDS:
+            return None
         kind = _road_class(e, ocfg)
         if kind is None:
             return None
@@ -1099,13 +1124,15 @@ def _descent(
             return "trail"
         return "street" if kind == "street" else "paved"
 
+    cost_of = {"trail": 1.0, "street": float(cfg["street_cost"]), "paved": float(cfg["walk_cost"])}
+
     for e in sorted(graph.edges, key=lambda e: e.id):
         kind = course_kind(e)
         if kind is None:
             continue
         line = tuple((float(px), float(py)) for px, py in e.points)
         length = float(e.length)
-        cost = length * (float(cfg["street_cost"]) if kind != "trail" else 1.0)
+        cost = length * cost_of[kind]
         for a, b, pts in ((e.start, e.end, line), (e.end, e.start, tuple(reversed(line)))):
             adj.setdefault(a, []).append((cost, length, b, pts, kind, bool(e.bridge)))
         if kind == "street":
@@ -1169,6 +1196,8 @@ def _descent(
             if all(kinds_taken[k] >= want for k in kinds_taken):
                 break
             x, y, z = float(rx[i]), float(ry[i]), float(rz[i])
+            if edge_kind[str(redge[i])] is None:
+                continue  # a sidewalk: never ridden
             if any(math.hypot(x - rx[q[0]], y - ry[q[0]]) < 100.0 for q in picked):
                 continue
             j, d = _nearest(cx, cy, x, y)
@@ -1198,7 +1227,7 @@ def _descent(
             to_start = tuple([(x0, y0), *reversed(way[: k + 1])])
             to_end = tuple([(x0, y0), *way[k + 1 :]])
             adj[first] = [
-                (_plen(p_) * (float(cfg["street_cost"]) if kind0 != "trail" else 1.0),
+                (_plen(p_) * cost_of[kind0],
                  _plen(p_), m_, p_, kind0, bool(e.bridge))
                 for m_, p_ in ((e.start, to_start), (e.end, to_end))
             ]  # fmt: skip

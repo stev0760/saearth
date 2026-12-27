@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -445,3 +446,53 @@ def test_a_lone_path_with_walks_added_round_it_stops_being_trail() -> None:
     cfg["trail"]["max_other_m"] = -1.0
     assert "lone" not in st.trail_edges(g, cfg)
     assert math.isfinite(float(cfg["trail"]["radius_m"]))
+
+
+def test_a_way_down_takes_the_street_not_the_sidewalk_beside_it() -> None:
+    """A sidewalk joined at both ends of a town street, the way the finder's old count
+    took for trail: the way down now runs on the street."""
+    import test_story_highground as hg
+
+    graph = hg.hill_graph(True)
+    side = RoadEdge(
+        id="sw", start="tc", end="tx",
+        points=((-300.0, -600.0), (-300.0, -605.0), (-600.0, -605.0), (-600.0, -600.0)),
+        highway="footway", mode="pedestrian", subclass="sidewalk", **BASE,
+    )  # fmt: skip
+    inputs = replace(hg.hill_inputs(), graph=RoadGraph(graph.nodes, (*graph.edges, side)))
+    (d,) = st.find_features(inputs)["features"]["descent"]
+    beside = [p for p in d["points"] if -590 < p[0] < -310 and abs(p[1] + 600) < 20]
+    assert beside, "the way down passes along that street"
+    assert all(abs(p[1] + 600) < 1.0 for p in beside)
+
+
+def test_a_camp_centre_is_the_most_level_point_near_it() -> None:
+    """On a slope with a level terrace 25 m from the best hiding spot, the camp's centre
+    (where its fire and props go) moves onto the terrace; without the reach it stays."""
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    import test_story_terrain as tt
+
+    cell = 12.5
+    h = tt.heights()
+    axis = -tt.HALF + np.arange(h.shape[0]) * cell
+    gx, gy = np.meshgrid(axis, axis)
+    z = 100.0 + 0.3 * gx
+    tx, ty = -800.0, -800.0  # the terrace, on grid points
+    flat = np.hypot(gx - tx, gy - ty) <= 1.5 * cell
+    z[flat] = 100.0 + 0.3 * tx
+    inputs = tt.terrain_inputs(heights=z)
+    s = SimpleNamespace(g=st._grid(inputs, cell))
+    # The best-scored spot two cells west of the terrace, hiding places all round.
+    pts = [(tx - 2 * cell, ty), (tx, ty)]
+    pts += [(tx + 40.0 * math.cos(a), ty + 40.0 * math.sin(a)) for a in np.linspace(0, 6, 8)]
+    xs = np.array([p[0] for p in pts])
+    ys = np.array([p[1] for p in pts])
+    score = np.array([10.0, 1.0] + [0.5] * 8)
+    cfg = dict(st.rules()["kinds"]["woods"])
+    (camp,) = st._camps(s, xs, ys, score, [], {**cfg, "max_camps": 1})  # type: ignore[arg-type]
+    assert camp["at"] == [tx, ty]
+    (stay,) = st._camps(s, xs, ys, score, [], {**cfg, "max_camps": 1, "camp_level_reach_m": 0})  # type: ignore[arg-type]
+    assert stay["at"] == [tx - 2 * cell, ty]

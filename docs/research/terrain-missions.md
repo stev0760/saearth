@@ -510,17 +510,18 @@ race and the water part of the boat run, field rally) now follows one rule,
 - An off-road course is trail ground when more than half of it is in trees or its
   steepest stretch is steeper than 0.2 (`rules.course_ground`), else track ground.
 
-Lock Haven's terrain missions from the first contact (the val2 library copy, rows 0, 2
-and 5), before and after:
+Lock Haven's vehicle courses from the first contact (a copy of the val2 library, rows 0,
+2 and 5; the metres the clock times, the clock, the average it asks). "Before" is the old
+rule on the same metres. Computed, not ridden.
 
-| Mission | Course | Before (s) | After (s) |
+| Mission | Metres timed | Before (s; m/s) | After (s; m/s) |
 | --- | --- | --- | --- |
-| dirt race, Sanchez, wooded trail (the night2 course) | about 1,650 m | 170, 150, 120 | no longer a course (trail rule); the same length now gets 250, 210, 160 |
-| dirt race, quad, open track (`offroad:-1065_-1238`) | 1,067 m | 160, 140, 110 | 210, 180, 150 |
-| downhill, dirt bike from the bottom (`descent:2880_-1573`) | 3,437 m before, 3,364 m after | 390, 350, 280 | 490, 420, 340 |
-| boat race, speeder | 2,138 m | 170, 150, 120 | 220, 190, 150 |
-| boat run, speeder (clock on rows 0 and 1 only) | 2,138 m water | 420 (row 0) | 470 (row 0) |
-| field rally, Sandking | 2 laps of 804 m (3 at row 5) | 180, 160, 180 | 290, 250, 280 |
+| dirt race, Sanchez, wooded trail (the night2 course, no longer a course) | about 1,650 | 170, 150, 120; 9.7, 11.0, 13.8 | would be 250, 210, 160; 6.6, 7.9, 10.3 |
+| dirt race, quad, open track (`offroad:-1065_-1238`) | 1,528 | 160, 140, 110; 9.5, 10.9, 13.9 | 210, 180, 150; 7.3, 8.5, 10.2 |
+| downhill, dirt bike ridden up first (`descent:2880_-1573`) | 4,085 | 390, 340, 280; 10.5, 12.0, 14.6 | 500, 420, 340; 8.2, 9.7, 12.0 |
+| boat race, speeder | 2,280 | 170, 150, 120; 13.4, 15.2, 19.0 | 220, 190, 150; 10.4, 12.0, 15.2 |
+| field rally, Sandking, corner share 0.82 (2 laps; 3 at row 5) | 1,822; 2,733 | 180, 160, 180; 10.1, 11.4, 15.2 | 290, 250, 280; 6.3, 7.3, 9.8 |
+| boat run, speeder (a clock on rows 0 and 1 only: drive, walks and water) | 2,138 on the water | 420 (row 0) | 470 (row 0) |
 
 ### The clock's label
 
@@ -547,9 +548,14 @@ not catch it; what told it from a trail was the tags and the walkways round it (
 
 An off-road course is made of trail only and carries `dirt_share`; the dirt race takes
 courses with at least half drawn as dirt first, and the finder ranks them so. A way down
-rides other walkways at the street's cost and counts only trail as off the streets (35 %
-or more). On Lock Haven the campus course is gone, the track course stays, and the way
-down from the east summit keeps 1,534 m of trail over 4,046 m.
+never rides a sidewalk, crossing or traffic island (each runs beside a street, which it
+takes instead), rides a park's or a campus's walk only as a short way between the others
+(4 a metre against a street's 2.5), and counts only trail as off the streets (a third or
+more, 0.5 before: the old count took sidewalks for trail). On Lock Haven the campus course
+is gone, the track course stays, and the way down from the east summit keeps 1,534 m of
+trail over 4,085 m (38 %; this value was checked against it, the third is the general
+argument). A camp's centre, where its fire and props go, is the most level interior point
+within 25 m of the one first chosen (`kinds.woods.camp_level_reach_m`).
 
 ### No walkers or traffic on a vehicle course
 
@@ -648,12 +654,15 @@ jump is not (below).
 From each `high_ground` summit: the road points (streets, tracks, paths) within 1.5 km
 of it and at most 150 m under it, the highest first, 100 m apart; for each, a node of
 its own splitting its way, and a shortest-cost search over every way a bike rides
-(trail costs its length, a street metre or a walkway that is no trail 2.5; motorways,
-trunks, steps and tunnels never; trail as for the off-road course, below, "Trail")
+(trail costs its length, a street metre 2.5, a walkway that is no trail 4, so one is
+ridden only as a short way between the others; sidewalks, crossings, traffic islands,
+motorways, trunks, steps and tunnels never; trail as for the off-road course, below,
+"Trail")
 to a street node in town (6 % of the ground within 100 m built on).
 The ends with the most drop are tried in turn; a way is listed when it drops 150 m or
-more over 1.2 to 4.5 km, at least 35 % of it on trail (0.5 until finder 6, when
-sidewalks and park walks counted as off the streets), never winning back more
+more over 1.2 to 4.5 km, at least a third of it on trail (the trail is the hill, the
+rest the ride across town to its street; 0.5 until finder 6, when sidewalks and park
+walks counted as off the streets), never winning back more
 than 15 m above its lowest point so far nor climbing a fifth of the drop in all, no
 25 m stretch steeper than 0.5, every point inside the core, and no trail point in water
 a cell in from its banks unless on a bridge (a street over water is taken as a bridge

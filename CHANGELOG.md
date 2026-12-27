@@ -47,8 +47,9 @@ map's own ground are new in this version, and none of them has been played in ga
   time to spare, and on the hardest a good run still passes; no race asks a faster
   average than the vehicle can hold on that ground. The speeds per vehicle and ground
   are in `data/story/templates.json`. A dirt race keeps to real tracks and trails drawn
-  as dirt, never a park's or a campus's paved walks or a sidewalk, and a downhill counts
-  only those as off the road. The manhunt's lines say to search round the marker, and
+  as dirt, never a park's or a campus's paved walks or a sidewalk; a downhill counts only
+  those as off the road and never rides a sidewalk. A camp in the woods sits on the most
+  level ground near where it was found. The manhunt's lines say to search round the marker, and
   the dirt race no longer promises a bonus it does not pay. Not yet tested in game.
 - Story terrain. The engine finds what a map's own ground offers a mission and keeps it
   with the map: woods with camps and clearings, high ground and the ways down from it,

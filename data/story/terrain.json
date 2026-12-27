@@ -5,7 +5,7 @@
   "edge_margin_m": 120,
   "kinds": {
     "woods": {
-      "about": "A wood large enough to get lost in: mapped woods and, where the map's land cover is downloaded, unmapped tree cover away from buildings. Interior points are deep in the trees, far from streets and buildings, on ground a person stands on; edge points are where a street or a track meets the trees; camps are places where a crew can hide: a centre and camp_min_points to camp_points hiding places camp_spacing_m apart within camp_radius_m of it. A wood with no camp is not listed.",
+      "about": "A wood large enough to get lost in: mapped woods and, where the map's land cover is downloaded, unmapped tree cover away from buildings. Interior points are deep in the trees, far from streets and buildings, on ground a person stands on; edge points are where a street or a track meets the trees; camps are places where a crew can hide: a centre and camp_min_points to camp_points hiding places camp_spacing_m apart within camp_radius_m of it. The camp's centre, where a mission puts its fire and props, is the most level interior point within camp_level_reach_m of the one first chosen (finder 6). A wood with no camp is not listed.",
       "min_area_m2": 250000,
       "interior_from_edge_m": 45,
       "street_clear_m": 120,
@@ -21,6 +21,7 @@
       "camp_apart_m": 350,
       "max_camps": 8,
       "camp_radius_m": 160,
+    "camp_level_reach_m": 25,
       "camp_spacing_m": 28,
       "camp_points": 8,
       "camp_min_points": 6
@@ -127,7 +128,7 @@
       "max_features": 16
     },
     "descent": {
-      "about": "A way down from the high ground into town for a bike: from a node of the road graph within start_reach_m of a summit and at most start_below_m under it, which a car gets within access_m of (no more than access_climb_m up or down, a walk no steeper than access_slope_deg) or, where no car gets that near, joined to the ways a car reaches by a way up of at most climb_max_m no steeper than climb_max_grade (the mission rides it up first; the way down then costs retrace_cost times as much on that way and is listed only when at most max_retrace_share of it runs within 15 m of it), along tracks and paths first (a street metre costs street_cost trail metres) to a street in town (town_share of the ground within town_radius_m built on). Listed only when it drops min_drop_m or more over min_length_m to max_length_m, with min_offroad_share of it off the streets (on trail: offroad.trail; 0.5 until finder 6, when sidewalks and park walks still counted as off the streets), never winning back more than max_climb_m above its lowest point so far nor climbing max_climb_share of the drop in all, no stretch steeper than max_grade, no trail through water but on a bridge (tunnels and covered passages are never taken). A 90 m hill gives no descent: the drop is what makes the ride.",
+      "about": "A way down from the high ground into town for a bike: from a node of the road graph within start_reach_m of a summit and at most start_below_m under it, which a car gets within access_m of (no more than access_climb_m up or down, a walk no steeper than access_slope_deg) or, where no car gets that near, joined to the ways a car reaches by a way up of at most climb_max_m no steeper than climb_max_grade (the mission rides it up first; the way down then costs retrace_cost times as much on that way and is listed only when at most max_retrace_share of it runs within 15 m of it), along trail first (offroad.trail; a street metre costs street_cost trail metres, a walkway that is no trail walk_cost, so one is ridden only as a short way between the others; sidewalks, crossings and traffic islands never) to a street in town (town_share of the ground within town_radius_m built on). Listed only when it drops min_drop_m or more over min_length_m to max_length_m, with min_offroad_share of it off the streets (on trail: offroad.trail; a third: the trail is the hill, the rest the ride across town to its street; 0.5 until finder 6, when sidewalks and park walks still counted as off the streets), never winning back more than max_climb_m above its lowest point so far nor climbing max_climb_share of the drop in all, no stretch steeper than max_grade, no trail through water but on a bridge (tunnels and covered passages are never taken). A 90 m hill gives no descent: the drop is what makes the ride.",
       "start_reach_m": 1500,
       "start_below_m": 150,
       "starts_per_summit": 3,
@@ -139,13 +140,14 @@
       "retrace_cost": 5,
       "max_retrace_share": 0.34,
       "street_cost": 2.5,
+    "walk_cost": 4,
       "town_radius_m": 100,
       "town_share": 0.06,
       "ends_tried": 40,
       "min_drop_m": 150,
       "min_length_m": 1200,
       "max_length_m": 4500,
-      "min_offroad_share": 0.35,
+      "min_offroad_share": 0.33,
       "max_climb_m": 15,
       "max_climb_share": 0.2,
       "max_grade": 0.5,

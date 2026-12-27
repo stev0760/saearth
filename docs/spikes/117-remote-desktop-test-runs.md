@@ -84,9 +84,9 @@ A player's game (no autostart file) runs none of this.
 
 `night-desk-4` (`durango-boot.shots.txt`): `RESULT: shots done`; states 0, 3, 5, 7, 8, 9;
 `audio muted`; the picture `boot.png` shows CJ on the street in Durango with the HUD,
-59 fps in the scripts line. Pictures are half the back buffer, as always: **540x264** at
-1080x528. The runner killed the game after `shots done`, as it always does, and put the
-settings file back.
+59 fps in the scripts line. Pictures were half the back buffer then: **540x264** at
+1080x528 (since the disconnected-session work, full size under 1280 wide). The runner
+killed the game after `shots done`, as it always does, and put the settings file back.
 
 The shot list's third line, `over_n 0 -400 ground+120 0 300 ground 1500`, gives no
 picture: the same happened in the run on the 1920x1080 desktop (`night-durango0`), so it
@@ -104,10 +104,91 @@ window's title and a message box's text, which is how this was read). In the exe
 psInitialize shows that box when `CheckDirectSound` (0x745840) fails and returns FALSE,
 and the game quits once it is closed; past that check `CAudioEngine::Initialise` would
 fail too and `CGame::InitialiseEssentialsAfterRW` would quit the game (gta-reversed).
-So a disconnected session cannot run a test without an audio device (a machine
-setting, out of reach here) or a silent stand-in for the game's audio engine (a large
-change, not tried). Nothing was changed for it; the next test needs the session
-connected, at any size of 640x480 or more.
+That is the first of three walls in a disconnected session; the section below takes
+all three down.
+
+## A disconnected session: three walls, all in test mode
+
+**Status: fixed in the plugin's test mode, tested in game** in the disconnected session
+(no audio device, no monitor on the GPU, a 640x480 desktop), on Durango and Lock Haven.
+
+### 1. No audio device
+
+The exe creates DirectSound twice, both through imports (addresses read from the 1.0 US
+exe, names from gta-reversed):
+
+- `CheckDirectSound` (0x745840) calls `DirectSoundCreate8`, dsound.dll ordinal 11, a
+  delay-loaded import: `call 0x81803B` at 0x74585A, the thunk `jmp [0x8E3ECC]`, the
+  slot holding the delay-load stub 0x818020 until the first call. On failure psInitialize
+  shows "cannot find Audio card installed" and quits.
+- `CAEAudioHardware::Initialise` (0x4D9930) calls `EAXDirectSoundCreate8` from eax.dll
+  (`call [0x85801C]` at 0x4D99F0, eax.dll export ordinal 6). On failure
+  `CAudioEngine::Initialise` and `CGame::InitialiseEssentialsAfterRW` fail and the game
+  quits.
+
+The fix (`plugin/src/nullsound.cpp`): in test mode the two slots point at the plugin's
+own functions, after checking the call sites, the thunk and the slot values. Each calls
+the real function first and returns its device whenever there is one, so on a machine
+with sound nothing changes. Only when the real call fails does it return a silent
+DirectSound device written for this: buffers keep their data; a playing buffer's play
+cursor moves with real time at the buffer's frequency, wrapping when looped and stopping
+at the end when not; status, volume, pan, frequency and the 3D settings read back what
+was set; the listener on the primary buffer is a no-op; effects (`SetFX`, the bass EQ)
+and EAX property sets are reported missing, and no hardware 3D buffers are offered (the
+game then takes its software path, 48 channels). Skipping the audio engine instead was
+rejected on reading the code: almost every game system calls into it, and its channels
+and stream thread call the device directly.
+
+### 2. No Direct3D adapter
+
+With sound past, the game still quit at once at state 0. A log line at process exit
+showed `GnumSubSystems` (0xC920F0) = 0: RenderWare found no subsystem, so
+`psSelectDevice` returned at its first test (je at 0x7461B6). DXVK's d3d9 makes one
+adapter per display attached to the GPU by default; in a disconnected session the only
+display belongs to the remote display driver (Windows still counts one monitor), so
+DXVK reported none. DXVK reads extra settings from the `DXVK_CONFIG` environment
+variable when Direct3D is created (a delay-loaded import, long after the plugin loads):
+in test mode the plugin sets `d3d9.enumerateByDisplays = False` for the game's process,
+one adapter per GPU. On a machine with one GPU and one monitor that is the same single
+adapter as before. Tried first with the setting only when Windows counts no monitor:
+it counts one here, so the setting is now always on in test mode.
+
+### 3. The remembered video mode, again
+
+Next: "the remembered mode 46 is not among the display's 37 modes". This confirms the
+read past the list's end inferred above (here the list had 37 entries). The fix for the
+small desktop only applied when no 800x600 mode exists; this desktop has one. Now, in
+test mode, the call to `GetVideoModeList` at 0x74629C goes through the plugin, which
+asks the game for its mode count (`RwEngineGetNumVideoModes`, 0x7F2CC0, the function
+the stock search calls) and, if the remembered index is not below it, sets it to 0. The
+stock code reads 0 as "none remembered" (`test ecx,ecx` at 0x7462B1) and chooses as on
+a first start. The game came up at 640x480, the desktop's size.
+
+Pictures are now saved full size when the screen is under 1280 wide (they were always
+half size): 640x480 here, 1080x528 on the phone-sized desktop.
+
+### Runs (all muted by having no device, through `run_unattended.py`)
+
+| Run | Map | What | Result |
+|---|---|---|---|
+| `night-desk-7`, `-8` | Durango | sound stand-in, slot check | the delay-load stub is 0x818020, not 0x818041 (that one belongs to the DirectDraw import); the check refused, nothing written |
+| `night-desk-9` to `-12` | Durango | sound stand-in on | past the audio box; quit at state 0 with no subsystem |
+| `night-desk-13` | Durango | DXVK setting only with no monitor | Windows counts one monitor; not applied; same quit |
+| `night-desk-14` | Durango | DXVK setting always | `shots done`, state 9, picture |
+| `night-nosound-2` | Durango | `nosound-durango.shots.txt` | state 9; boot picture; 46 s as a passenger in a car driven along the roads to the target (about 40 km/h, ARRIVED); a Landstalker of our own pushed 5 s; walked into the safe house: `area=11`, hud zone "Safe House", picture of the bedroom; `shots done`, no FAULT |
+| `night-nosound-lh1` | Lock Haven (rebuilt, new story) | `nosound-lockhaven.shots.txt` | the same: state 9, 75 s in the car (595 m short of the target when the time was up), own car, safe house `area=11`; `shots done`, no FAULT |
+
+Both runs logged `0 real device(s), 2 silent stand-in device(s)` (the check and the
+game's own device). The runner kills the game after `shots done`, as always.
+
+What runs with the silent device but cannot be checked in this mode: anything heard.
+Engine, radio, speech, cutscene and mission audio play their course in silence. Read
+from the code, not tested: mission audio loads through the game's MP3 bank loader (files
+on disk), so `LOAD_MISSION_AUDIO` and `HAS_MISSION_AUDIO_LOADED` do not depend on the
+device; a loaded line "finishes" when its buffer's play cursor reaches the end, which the
+stand-in reproduces in real time. Not run: a scripted mission with dialogue, a cutscene,
+user tracks (no device: the user track player is not used here). The bass EQ is never on
+with this device.
 
 ## Not covered
 
@@ -123,5 +204,5 @@ connected, at any size of 640x480 or more.
   `IsWideScreenRatio`); 1080x528 is 0.49, so on this desktop the list is empty. Opening
   the Display Setup page (a `menukeys` test) would then walk or read an empty list and
   likely hang or crash. No shot list of tonight's uses `menukeys`; not tried.
-- The test copy's `gta_sa.set` still remembers mode 46. On a 1920x1080 desktop it is
-  valid again and the patch is not applied.
+- The test copy's `gta_sa.set` still remembers mode 46. On a desktop whose list is long
+  enough it is used as before; the check only drops an index past the list's end.

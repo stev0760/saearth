@@ -63,6 +63,11 @@ A C++ ASI plugin loaded into the game. It will later read a map's runtime JSON
   and nothing changes unless all are the stock ones, re-checked at game init (the test
   command `lanes <name>` logs the state);
 - runs the unattended test mode when the marker file `saearth-autostart` is present.
+  In that mode it also lets a run start on a small or disconnected remote desktop
+  (start-up movies skipped, a remembered video mode the display lacks dropped, the
+  desktop's own mode when there is no 800x600, one DXVK adapter per GPU, and a silent
+  stand-in DirectSound device, `src/nullsound.cpp`, when the system has none;
+  `docs/spikes/117-remote-desktop-test-runs.md`).
 
 Windows only: the game is a 32-bit Windows program, so the plugin is built with MSVC
 for x86. On Linux the build task reports that it was skipped.

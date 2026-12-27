@@ -106,6 +106,12 @@ std::string Install(const std::string& iniPath);
 std::string Recheck();
 }  // namespace saearth_clouds
 
+// Test mode with no audio device: a silent DirectSound (nullsound.cpp).
+namespace saearth_nullsound {
+std::string Install();
+std::string Report();
+}  // namespace saearth_nullsound
+
 // The map edge guard (mapedge.cpp, docs/spikes/34).
 namespace saearth_edge {
 std::string Load(const std::string& iniPath, const std::string& gameFolder);
@@ -450,7 +456,8 @@ std::string GameFolder() {
     return path;
 }
 
-// Save the Direct3D back buffer as a half-size 24-bit BMP. The exe's own screenshot
+// Save the Direct3D back buffer as a half-size 24-bit BMP (full size when the screen is
+// under 1280 wide, as on a small or disconnected remote desktop). The exe's own screenshot
 // function returns black under translation layers such as DXVK, so read the render
 // target into system memory ourselves.
 bool SaveBackBuffer(const std::string& path) {
@@ -472,18 +479,19 @@ bool SaveBackBuffer(const std::string& path) {
                                                       D3DPOOL_SYSTEMMEM, &copy, nullptr)) &&
         SUCCEEDED(device->GetFrontBufferData(0, copy)) && SUCCEEDED(copy->GetDesc(&desc)) &&
         SUCCEEDED(copy->LockRect(&locked, nullptr, D3DLOCK_READONLY))) {
-        const int width = static_cast<int>(desc.Width / 2);
-        const int height = static_cast<int>(desc.Height / 2);
+        const int scale = desc.Width < 1280 ? 1 : 2;
+        const int width = static_cast<int>(desc.Width) / scale;
+        const int height = static_cast<int>(desc.Height) / scale;
         const int stride = (width * 3 + 3) & ~3;
         std::vector<unsigned char> pixels(static_cast<std::size_t>(stride) * height);
         const bool tenBit = desc.Format == D3DFMT_A2R10G10B10;
         const bool tenBitBgr = desc.Format == D3DFMT_A2B10G10R10;
         for (int y = 0; y < height; ++y) {
             const DWORD* row = reinterpret_cast<const DWORD*>(
-                static_cast<const unsigned char*>(locked.pBits) + locked.Pitch * (y * 2));
+                static_cast<const unsigned char*>(locked.pBits) + locked.Pitch * (y * scale));
             unsigned char* out = &pixels[static_cast<std::size_t>(stride) * (height - 1 - y)];
             for (int x = 0; x < width; ++x) {
-                const DWORD value = row[x * 2];
+                const DWORD value = row[x * scale];
                 unsigned char r, g, b;
                 if (tenBit) {
                     r = static_cast<unsigned char>((value >> 22) & 0xFF);
@@ -5790,6 +5798,80 @@ std::string FitTestRunToSmallDesktop() {
     return line;
 }
 
+// Test mode: the remembered video mode only when the display still has it. psSelectDevice
+// reads the menu's mode list at the index remembered in gta_sa.set (0xBA6820) right
+// after GetVideoModeList (the call at 0x74629C), with no test against the list's length.
+// A display with fewer modes than when the index was saved (a remote session that
+// shrank or disconnected) makes that a read past the list's end, and when the word
+// found there is not zero the game sets a mode that does not exist and quits at once
+// (spike 117). In test mode the call goes through CheckedVideoModeList, which asks the
+// game for its mode count (RwEngineGetNumVideoModes, 0x7F2CC0) and, if the remembered
+// index is not below it, sets the index to 0, which the stock code (test ecx,ecx at
+// 0x7462B1) treats as "none remembered": it searches for 800x600x32 as on a first start.
+std::atomic<int> gDroppedVideoMode{-1};
+
+char** __cdecl CheckedVideoModeList() {
+    char** list = reinterpret_cast<char** (__cdecl*)()>(0x745AF0)();
+    int& remembered = *reinterpret_cast<int*>(0xBA6820);
+    const int count = reinterpret_cast<int(__cdecl*)()>(0x7F2CC0)();
+    if (remembered < 0 || remembered >= count) {
+        gDroppedVideoMode = remembered;
+        char line[160];
+        std::snprintf(line, sizeof(line),
+                      "video (test mode): the remembered mode %d is not among the display's %d "
+                      "modes; choosing as on a first start",
+                      remembered, count);
+        Log(line);
+        remembered = 0;
+    }
+    return list;
+}
+
+std::string GuardRememberedVideoMode() {
+    // 0x74629C: call 0x745AF0 (GetVideoModeList); mov ecx,[0xBA6820]; cmp [eax+ecx*4],0.
+    static const unsigned char kCall[] = {0xE8, 0x4F, 0xF8, 0xFF, 0xFF, 0x8B, 0x0D, 0x20,
+                                          0x68, 0xBA, 0x00, 0x83, 0x3C, 0x88, 0x00};
+    if (std::memcmp(reinterpret_cast<const void*>(0x74629C), kCall, sizeof(kCall)) != 0) {
+        return "video (test mode): psSelectDevice's mode-list call is not the 1.0 US one; the "
+               "remembered mode is used unchecked";
+    }
+    const unsigned char* target = reinterpret_cast<const unsigned char*>(&CheckedVideoModeList);
+    const int rel = static_cast<int>(reinterpret_cast<intptr_t>(target) - (0x74629C + 5));
+    if (!WriteCode(0x74629D, &rel, sizeof(rel))) {
+        return "video (test mode): VirtualProtect failed; the remembered mode is used unchecked";
+    }
+    return "video (test mode): the remembered mode is checked against the display's modes";
+}
+
+// Test mode: one Direct3D adapter per GPU. DXVK's d3d9 makes one adapter per display
+// attached to the GPU by default. In a disconnected remote desktop session the only
+// display belongs to the remote display driver, not to the GPU, so DXVK reported no
+// adapter at all, the game found no RenderWare subsystem (GnumSubSystems, 0xC920F0,
+// stayed 0) and psSelectDevice returned at once (spike 117; Windows still counts one
+// monitor there, so that count is no guide). DXVK reads extra settings from the
+// DXVK_CONFIG environment variable when the game creates Direct3D (a delay-loaded
+// import, long after this plugin loads), so in test mode the plugin sets
+// d3d9.enumerateByDisplays = False for this process: one adapter per GPU, which on a
+// machine with one GPU and one monitor is the same single adapter as before. Without
+// DXVK nobody reads the variable.
+std::string OneAdapterPerGpu() {
+    std::string config = "d3d9.enumerateByDisplays = False";
+    char existing[512] = {};
+    const DWORD length = GetEnvironmentVariableA("DXVK_CONFIG", existing, sizeof(existing));
+    if (length > 0 && length < sizeof(existing)) {
+        config = std::string(existing) + "; " + config;
+    }
+    if (!SetEnvironmentVariableA("DXVK_CONFIG", config.c_str())) {
+        return "display (test mode): DXVK_CONFIG could not be set; adapters per display";
+    }
+    char line[200];
+    std::snprintf(line, sizeof(line),
+                  "display (test mode): %d monitor(s); DXVK makes one adapter per GPU "
+                  "(DXVK_CONFIG d3d9.enumerateByDisplays = False)",
+                  GetSystemMetrics(SM_CMONITORS));
+    return line;
+}
+
 // Test mode: no logo or intro movie. The exe's flag at 0xC920CC (gta-reversed's
 // "Windowed"; 1.0 US) is read only by the start-up states: LOGO plays Logo.mpg only
 // while it is 0 (0x748AF2) and the PLAYING_LOGO/PLAYING_INTRO state leaves at once
@@ -5814,8 +5896,11 @@ public:
         AddVectoredExceptionHandler(1, OnException);
         RaiseLimits();
         if (AutostartRequested()) {
+            Log(OneAdapterPerGpu().c_str());
+            Log(GuardRememberedVideoMode().c_str());
             Log(FitTestRunToSmallDesktop().c_str());
             Log(SkipStartMovies().c_str());
+            Log(saearth_nullsound::Install().c_str());
         }
         std::thread(WatchGameState).detach();
         LoadMapSettings();
@@ -5854,6 +5939,12 @@ public:
         };
         plugin::Events::initGameEvent += [] {
             Log("game initialised");
+            {
+                const std::string sound = saearth_nullsound::Report();
+                if (!sound.empty()) {
+                    Log(sound.c_str());
+                }
+            }
             {
                 char calls[96];
                 std::snprintf(calls, sizeof(calls),

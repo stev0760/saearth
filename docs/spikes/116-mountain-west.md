@@ -170,6 +170,147 @@ kept.
   (`CE_loghut1`, `CE_loghut02`) are only 10.6 by 5 m and fit few footprints.
 - **People and cars per locale** (BL-20) are still the owner's open question; untouched.
 
+## The Animas on its slope, round two: rapids and graded banks (2026-12-27)
+
+What was seen in game on the first river fix (night4 validation, `riv1` and `riv2`
+runs): the water met its banks, but (N2) a dry bar crossed the river wherever one level
+met the next, at (850, 2026), (740, 1310), (-300, 104) and (-530, -284), so the river
+read as a chain of ponds; one bank was still an 8 to 14 m bare cut at (-576, -474),
+(780, 1455) and (923, 2594); and (N4, Lock Haven) pale gray triangles stood on a rock
+cut above the river at about (300..420, 790).
+
+Causes, found offline on the val2 library's stored stages (the water stage replayed
+with the build's own inputs; nothing here was run in game):
+
+- **Dry bar at a step.** The upper reach's last row of grid nodes was kept 0.3 m under
+  its level (`SILL_M`) and the lower reach began a 12.5 m cell further on; the two
+  planes may not cross into each other's cells. The cover's fringe fill then raised
+  that sill row to the level plus 0.1 m (the strip of upper water before it was too thin
+  for a quad), so a row of dry ground crossed the channel, with the cell-long slope down
+  to the lower bed dry as well: 5 to 20 m of ground between the two planes. The same
+  fill also raised rows of shallow bed in narrow reaches away from any step.
+- **Bank cut.** The carve lowers every node inside the mapped outline to the water and
+  leaves the first node outside as it was, so the bank is one terrain cell wide; at
+  (-576, -474) the high bank top is a road (left as it is, by rule), at (780, 1455) the
+  railway bed. The "bare dirt" was the river-bed look on cells with two corners under
+  water and two at the bank top.
+- **Gray triangles (N4).** Not the water: the retaining faces (concrete, the deck-side
+  look) of the road along the top of the bluff, dropped from its verge foot down the
+  rock cut, show through the steep terrain triangles.
+
+The rules now:
+
+- **Rapids** (`water.ReachRamp`, `_joint_ramp`, `_cover_ramp`). Where two reaches of
+  one river that is not narrow meet, the cells near the joint are split on a lattice
+  line across the flow (the axis closer to the stem's direction there) instead of by
+  chainage, with a band between, as long as the fall at 1 in 8 (`RAMP_GRADE`, 8 to 24
+  m, even metres), whose surface falls linearly from the upper level to the lower one.
+  Its quads span the band's whole length, so their two corners at each end stand at the
+  two levels and meet the level planes edge to edge. The carve cuts nodes on the band
+  and a grid cell either side of it from the surface one cell downstream (the ground
+  between two nodes is a straight line under a falling surface), there is no sill, and
+  the fringe fill raises no node within 16 m of a band. A rapid goes with its lower
+  reach in the stock-limit budget and is dropped with its upper reach. Boats are not
+  put on it (`BuiltWater.depth` is 0 there). A joint where the split would leave the
+  reaches touching (a bend) keeps the chainage split and the sill, with a note; steps
+  between two water bodies (a reservoir behind a dam, the weir plan in
+  `docs/research/water-life.md`) are unchanged.
+- **Fill off the bed of a narrow river.** The fringe fill also never raises a bed node
+  of a river narrower than twice its bed ramp (80 m) whose four grid neighbours are all
+  that river's water.
+- **The exe and sloped quads.** `data/water.dat` stores a height per corner, and the
+  stock file has one quad whose corners stand at 0 and -5 m. The 1.0 exe's quad level
+  query (`0x6E5BB0`, called from `GetWaterLevelNoWaves` at `0x6E8580`, decompiled for
+  reading only, not kept in the repo) interpolates the corner heights over the quad's
+  two triangles. That the renderer draws a tilted quad as tilted is inferred: its
+  rectangle functions take the per-corner parameters (`CRenPar`, interpolated by a
+  `lerp`, gta-reversed read as documentation) and the stock sloped quad exists. Corners
+  are shared when x, y and z all match, so a rapid's corners at a level plane's edge can
+  be shared.
+- **Graded banks** (`BANK_GRADE` 1 in 2, `BANK_WIDTH_M` 25 m, `_grade_banks`). A land
+  node within 25 m of a bed node of a river or canal drawn on the grid is lowered to at
+  most that node's water plus 0.1 m plus half the distance between them, never raised;
+  not under roads (the carve's protected nodes), not under or within a cell of a mapped
+  building (`WaterBuild.dry`), not within two cells of other water. Ground rising
+  further stays. A reach the stock limits leave out gets its graded bank back. A first
+  version measured from the outline and brought bank nodes just outside it down to the
+  water: the shore went flat and the fill dried a 28 m stretch of a narrow reach at
+  (641, 850); measured from the bed nodes it does not.
+- **Bank look** (`surfaces.BED_BANK_RISE_M` 3 m). A cell with two corners under water
+  whose highest corner stands more than 3 m over its highest wet corner is bank, or
+  rock when 40 degrees or steeper, not river bed.
+- **Retaining faces on rock** (`texturing.road_mesh`): a road's retaining face whose
+  ground cell is drawn as rock takes the rock look, with its texture running up the
+  wall; bridge deck sides stay concrete. On the val2 Lock Haven build 41 of the 46
+  retaining faces in the box (300..420, 770..830) stand on rock cells (estimated from
+  the stored ground classes and slope); the other 5 stay concrete. 153 of 1,696 on the
+  whole map, 24 of 1,388 on Durango.
+
+Offline numbers (the water stage replayed from the stored stages of
+`local/val2/library` with the same inputs; the replay of the old code reproduces the
+stored build exactly). "No wet path": no 4-connected path of drawn water from 30 m
+upstream of a joint to 30 m downstream. "Line dry": share of channel cells (6 m or more
+inside the outline) within 4 m of the joint with no water drawn. "Pieces": separate
+pieces of drawn water of 200 m2 or more along the river. "Dry runs": stretches of the
+stem with no water drawn within 10 m either side. "Bank rise": height above the water
+of land nodes within one grid cell of a bed node, those the grading may touch (not at
+roads, buildings or other water).
+
+| | Durango before | after | Lock Haven before | after |
+|---|---|---|---|---|
+| river reaches (step) | 15 (grown to 2 m) | 24 (1 m) | 3 | 3 |
+| joints / rapids drawn | 14 / - | 23 / 23 | 2 / - | 2 / 2 |
+| joints with no wet path | 10 | 1 (*) | 2 | 0 |
+| line dry, mean / max | 0.41 / 0.66 | 0.03 / 0.19 | 0.39 / 0.47 | 0.05 / 0.10 |
+| pieces of the main river | 17 | 4 | 6 (Bald Eagle Creek) | 1 |
+| dry runs on the stem (longest) | 7 (44 m) | 2 (8 m) | - | - |
+| channel cells with no water | 5,992 of 59,042 | 3,939 | 8,545 of 147,643 | 6,921 |
+| bank rise max / p90 / p50 (m) | 15.9 / 10.2 / 6.1 | 8.9 / 7.1 / 5.4 | 18.4 / 9.8 / 4.7 | 8.9 / 6.4 / 4.5 |
+| cells of 30 / 40 deg or more within 25 m | 532 / 120 | 306 / 79 | 383 / 87 | 129 / 37 |
+| bank nodes graded back | - | 413 | - | 501 |
+| river-bed cells drawn as bank / rock | - | 746 / 48 | - | 1,093 / 68 |
+| quads (301) / corners (1,021) / block entries (701) | 273 / 1,019 / 322 | 273 / 993 / 333 | 265 / 986 / 402 | 270 / 999 / 407 |
+| regions left out for the limits | 14 | 13 | 2 | 2 |
+| drawn water (m2) | 341,928 | 364,000 | 1,563,960 | 1,573,260 |
+| water left uncovered (m2) | 0 | 200 | 0 | 56 |
+
+(*) Not at the rapid: an 8 m dry row across a narrow reach (two grid nodes wide, both
+on its shore, so the fill rule above does not reach them) at (-171, -1336), 20 m
+upstream of the rapid at (-159, -1360). It was water before: the reaches moved when the
+river went back to 1 m steps. The other dry run on the stem is at (706, -2915) near the
+map's south edge. The uncovered water is the bank rows of rapids whose bank is not high
+enough to hide a quad that spans the rapid.
+
+Tried and dropped (offline): keeping the fill off every bed node of a river under 80 m
+(Durango's river was then whole, but its step grew to 2 m, and Lock Haven left out six
+regions with about 100,000 m2 of water, among them Bald Eagle Creek's head reach); a bed ramp
+no wider than half the river (deeper narrow rivers: Durango's step grew to 4 m and Lock
+Haven dropped water).
+
+What to look at in game (not done; map metres):
+
+- Durango rapids: (749, 1312) and (893, 1728) (the old bars at (740, 1310) and (850,
+  2026) moved with the reach split), (-358, -29) near the old bar at (-300, 104), and
+  (-523, -277) on the old bar at (-530, -284). Expect water on both sides touching and a
+  short sloped strip of water between, no ground across. Swim and drive a boat up and
+  down one: does the boat climb it, does the swimmer stay on the surface, do the waves
+  look right on the slope? Also (641, 850): water across (dry in the first version).
+- Durango dry row: (-171, -1336), a known 8 m dry row (above).
+- Durango banks: (-336, 1) and (923, 2594) (the banks graded to about 1 in 2 over the
+  first terrain cell); (780, 1455) (the west bank is the railway's, unchanged after the
+  rail regrade); (-576, -474) (the west bank stays a cut under the road on its top,
+  drawn as rock or bank now, not river bed).
+- Lock Haven: the rapids at (-950, -1845) and (-2454, -1383) on Bald Eagle Creek; the
+  rock cut above the river at (300..420, 790) (no pale triangles; the retaining faces in
+  rock); the West Branch riverside trees at (2000, -610) and (-627, 1147) as before.
+
+Tests: `engine/tests/test_water_rapids.py` (a river down a slope along an axis and
+along a diagonal: rapids at every joint, water drawn across the channel through every
+rapid and along the whole stem, no node raised near a rapid, the bank no steeper than 1
+in 2 from the bed within its width and untouched beyond, ground under a building kept,
+a reach left out gets its bank back, nothing afloat on a rapid, a rapid through the
+water file and back, the bank look); `engine/tests/test_retaining_look.py`.
+
 ## Tests
 
 `engine/tests/test_mountain_west.py`: the five states take the preset in every biome,

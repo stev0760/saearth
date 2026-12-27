@@ -338,7 +338,14 @@ def visible_water(cover: WaterCover, grade: GradeResult) -> Callable[[float, flo
         if cut is not None:
             # A channel's ground is its banks' (``channelbank``, docs/spikes/110).
             g = float(cut.visible(np.array([x]), np.array([y]), np.array([g]))[0][0])
-        return bool((g < lv[hit] - VISIBLE_MARGIN_M).any())
+        # A rapid's surface falls along it (``water.WaterRect.z_at``).
+        tops = np.array(
+            [
+                float(rects[i].z_at(x, y)) if getattr(rects[i], "sloped", False) else lv[i]
+                for i in np.flatnonzero(hit)
+            ]
+        )
+        return bool((g < tops - VISIBLE_MARGIN_M).any())
 
     return test
 

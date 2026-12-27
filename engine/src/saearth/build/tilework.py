@@ -849,6 +849,7 @@ def _tile_parts(
                     road_part,
                     (origin[0], origin[1], origin[2] + datum),
                     airfield=road_part is air_part,
+                    deck=road_meshes is not None and road_part is road_meshes.decks.get(index),
                 )
             )
         # Road surface (with skirts) and bridge decks join the tile's own model and

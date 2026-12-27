@@ -29,7 +29,7 @@ that street crosses no water, building or ground steeper than the woods' slope l
 | `high_ground` | summit, height, prominence, wooded or not, nearest street with the drop to it, nearest track or path | the map's relief 90 m or more; highest within 300 m, 70 m over the lowest within 900 m, slope 22 deg or less, 700 m apart, at most 8 |
 | `steep` | the steepest point, area, max slope, top and bottom height | 30 deg or steeper over 2 ha; at most 12 |
 | `offroad` | ordered `points` (x y z every 25 m) from where a street meets the tracks, length, climb, descent, max grade, wooded share, whether it ends at a street | tracks, bridleways, paths and unpaved roads; 1.4 km or more (cut at 4.2 km); a quarter or less of its points within 40 m of a building; no grade over 0.45; no water; at most 6 that share little track |
-| `water` | body id and kind, area, length and width, `course` (the ordered middle line every 50 m), `shore` (street or track points, each with a `launch` point afloat) | mapped water that stays 8 m from every bank over 4 ha and 600 m of length; a road (not a bridge) within 60 m of navigable water; at most 6 |
+| `water` | body id and kind, area, length and width, `course` (the ordered middle line every 50 m), `shore` (street or track points, each with a `launch` point afloat) | mapped water that stays 8 m from every bank over 4 ha and 600 m of length; a road (not a bridge, not itself on the water) within 60 m of navigable water; the sea beside a coast map only within 300 m of its coast (finder 2); at most 6 |
 | `fields` | centre, area, span, mean slope, the nearest street or track | mapped farmland and meadows of 4 ha or more, mean slope 8 deg or less, a road within 150 m; at most 16 |
 
 What the finder returned on the cached maps (scan of 2026-12-27, story terrain finder 1):
@@ -44,8 +44,16 @@ What the finder returned on the cached maps (scan of 2026-12-27, story terrain f
 | York | 1 | 9 | 5 | 0 | 1 | 0 | 0 | 202 |
 | Nafplio | 1 | 7 | 7 | 6 | 1 | 1 | 3 | 293 |
 
-The sea is not `water` (it comes from another source and is not in the water bodies):
-Astoria's estuary and Nafplio's bay count only their mapped inland water. Clearings hit
+Finder 2 (water missions, below) adds the sea beside a coast map: the map's cached
+Overture ocean (the build's own source, `cached.sea_data`) joins the water bodies as one
+body of kind `sea`, as in a build. Open sea is not a course: only the sea within
+`sea_band_m` (300 m) of its coast counts, so the middle line runs along the shore, past
+landings, not across the bay; the box's edge is no bank (the sea goes on past it). A road
+point that lies on the water itself (a causeway, a pier mapped as a road) is no landing.
+Scan of 2026-12-27, finder 2: Astoria 2 (the Columbia's estuary along the town's shore,
+9.9 km of line, and the river south of town), Nafplio 1 (the bay along the town, 8.2 km;
+its small mapped lake falls inside the sea's outline and joins it), Lock Haven and
+Cochem as before (5, 2). Astoria's scan went from 21 s to 65 s with the sea. Clearings hit
 their cap of 24 on most maps: the rule is loose and should be tightened before a
 template leans on it.
 
@@ -71,7 +79,8 @@ them).
 
 Personas that prefer them: `manhunt` the cop, the farmer (country) and the trainer or
 scout (jock); `dirt_race` the mechanic or foreman (blue collar), the bookie (gambler)
-and the jock.
+and the jock; `boat_race` the blue collar, the jock and the gambler; `boat_run` the pilot
+or boat hand (smuggler) and the cop.
 
 ## Adding a template
 
@@ -151,6 +160,37 @@ REQUEST_COLLISION 73).
   cleanup only if made (DELETE_OBJECT, REMOVE_SCRIPT_FIRE). The table of stock objects
   is `storymissions.PROPS` (the stock game has no tent). Cannot: be picked up, burned or
   used as a target, or be any stock object not in the table.
+- **A boat put afloat** (`get_vehicle` or `destroy` with a stock boat, `storymissions.
+  BOATS`): `compile_mission(water=...)` (the build passes `clearglue.MissionWater`,
+  made from `water.BuiltWater` over the final ground, the datum and the drawn solids)
+  places the boat with `boatwater.boat_spot`: `boatwater.floats` (1 m under the hull and
+  its turning circle) and clear of drawn solids (a pier deck over the water); with the
+  vehicle's `board_from` (the bank point the player comes from) the spot nearest that
+  point on the line out to `at`, else `at` or the nearest floating spot within 40 m; and,
+  when a course follows, where a straight run out to the deepest water within 30 m is
+  boat-deep (not a pocket behind a bar). It is made at the drawn level plus 0.5 m (stock
+  missions make boats at the level or 1 m over it), turned to its heading and anchored
+  (ANCHOR_BOAT 1, as the stock missions moor theirs; the game frees it when the player
+  takes the wheel, gta-reversed `CBoat::ProcessControl`). Settling never moves it (it is
+  `PlacedPoint` kind `boat`). A boat that does not float, or any boat in a build that
+  draws no water, leaves the mission out with the reason in the build log; the chain
+  passes the mission's wait on as for any mission left out. A dry run (no `water`)
+  compiles it at the ground's height and says so. `chase` and `defend` refuse a boat (the
+  game's wandering driver keeps to road nodes).
+- **`keep_until`** on `get_vehicle` (with `leave_s`): the stay-with-it check runs only up
+  to that objective, so a player who steps ashore after the water leg does not fail.
+- **Checkpoints on the water** (`course` with `on_water`, needs `in_vehicle`): drawn at
+  the course's radius (10 m in the templates) at the water's surface (the drawn level in
+  game metres). The build fits them (`boatwater.settle_course`): a checkpoint shallower
+  than 2 m moves to the deepest water within 30 m; where the straight run between two
+  (or from the boat) crosses water under 1 m, checkpoints are put in at the turns of a
+  shortest way round on a 4 m grid within 80 m, then 250 m, of the run (deeper water
+  cheaper); two closer than 30 m merge where the water allows; then every 5 m of every
+  run must be 1 m deep under one level (a step is a weir or a dam), at most 40
+  checkpoints, else the mission is left out. Why it was needed: the finder's middle line
+  is a shortest path through the mapped water, so it hugs the inside of bends, and the
+  build's bed ramps from 0 at the bank to full depth over 30 to 40 m; on Lock Haven every
+  generated course crossed water under 1 m somewhere before the fitting, none after.
 - **Fail lines**: a vehicle left or wrecked and `time_out_text` print their own line
   before the stock "MISSION FAILED!".
 - **Settling**: every new point (the vehicle, checkpoints, the men's spots, props) is in
@@ -175,6 +215,55 @@ REQUEST_COLLISION 73).
   (`forest clear road=2.5 path=1.5` in every preset), so a wooded course has a lane;
   not seen in game.
 
+## The water templates (finder 2, docs of 2026-12-27)
+
+Both in `story_templates/water.py`. Water counts only when 20 m or more of it is clear
+of the banks and 1 km or more long (a creek a boat scrapes along gives no mission), and
+a landing only when its launch point is within 80 m or 1.25 times the width of the
+middle line (farther, it is in a side arm or behind an island and the course doubles
+back). The boat by the finder's width (navigable, banks 8 m off): under 60 m the dinghy
+(473, small and forgiving between close banks), else the speeder (452); a race on water
+150 m wide over a course of 2.5 km or more gets the jetmax (493). Time by
+`rules.boat_speed_mps` (own choice, not measured: dinghy 11, speeder 18, jetmax 21 m/s)
+over the course's length times the row's time factor plus its margin. Checkpoints about
+250 m apart, each straight run kept within 40 % of the half width of the middle line,
+long runs split. A second water mission prefers another water, then landings no mission
+used.
+
+- **`boat_race`** (offered with `water: 1`): get in the boat at a landing (`get_vehicle`,
+  `board_from` the street point; leave it 30 s at row 0 down to 10 s at row 5 and the
+  race is lost; wrecked is lost), then a timed course on the water to another landing
+  1.2 to 3.6 km along the water, or out to a turn and back to the start when there is
+  none. Passes at the last checkpoint, at a landing a road reaches; the player keeps the
+  boat. Reward by the distance rule plus 350.
+- **`boat_run`**: pick up a package on foot at a landing's street point (`collect`), get
+  in the boat moored off it, a course on the water (not timed) to a landing 0.8 to 4 km
+  along, walk the package up to that landing's street point (`deliver`, `keep_until` the
+  course). Rows 0 and 1: the whole mission has a time limit (the drive to the landing at
+  the drive rule, the walks at `rules.walk_speed_mps`, the water at the boat's speed,
+  times the row's factor; out of time: "The buyer got tired of waiting."). Rows 2 and
+  3: the pickup brings 2 stars and "Lose the cops on the water" comes before the course;
+  rows 4 and 5: 3 stars, and a crew of 3 or 4 (the row's weapon) waits 12 m up the bank
+  from the far landing (`ambush`). Reward by the distance rule plus 450, plus 150 a man.
+  Difficulty keys: `boat_leave_s`, `boat_wanted`, `boat_ambush` in every row.
+
+What it generated (story number 0 of each map, long story; dry runs and, for Lock
+Haven, compiled against the val2 build's stored water and ground, terrain stage cut):
+
+- Lock Haven: the race "Choppy Water" (#18 of 27): a speeder off the north bank of the
+  West Branch pool, boarded from the street at (28, 899), 8 checkpoints up the pool to
+  the landing at (-1390, 1786), 1.7 km, 110 s, $3,900; the run "Cargo Run" (#24):
+  package at (1231, -679), a dinghy on Bald Eagle Creek, 10 checkpoints (12 after the
+  fitting) to the landing below (2762, -646), 1.5 km, 3 stars and a crew of 4, $6,200.
+  Stories 0 to 7: all 16 water missions compile against the built water (boats moved 6
+  to 18 m to float; 0 to 5 checkpoints put in).
+- Cochem (Moselle): the run (#19) by speeder, 1.3 km, 2 stars; the race (#25) by
+  speeder, 2.5 km, 130 s. Astoria: the run (#23) along the estuary shore, speeder,
+  1.7 km, 3 stars and a crew of 3; the race (#24) on the river south of town, speeder,
+  1.9 km, 110 s. Nafplio (the bay): the race (#15), 1.2 km, 100 s; the run (#21) from
+  another landing, 2.4 km, 3 stars and a crew of 3. No build of these three to check
+  them against.
+
 ## What was not verified without the game
 
 Nothing here was run in game. Read and tested in code only: the compiled blocks walk
@@ -189,6 +278,18 @@ trees spreads to nothing; whether pkgutil finds the template modules in the froz
 release (PyInstaller collects every `saearth` submodule; its importer supports
 `iter_modules`, inferred).
 
+The water missions, none of it played: whether a boat made 0.5 m over the drawn level
+settles and stays anchored; whether CJ can swim out and board it (the build keeps the
+swim short, 6 to 18 m past the finder's launch point on Lock Haven, but the walk down
+from the street is up to 80 m and the bank may be steep or a levee); whether a
+checkpoint at the water's surface draws and triggers right for a boat (stock races use
+ground checkpoints; LOCATE_CHAR_IN_CAR_3D with a 6 m height); whether the boat speeds
+make fair times; whether the police chase on the water (helicopters, boats) at 2 and 3
+stars; whether a crew made on the bank reaches the player; whether bridge piers or low
+bridges stand in a course (the check knows depth and level, not what stands over or in
+the water besides pier decks); whether the stored terrain cut's ground is the final
+ground under the water (the check used it; later stages might change the ground).
+
 ## Further ideas (not built), and what each still needs
 
 | idea | terrain | missing primitive |
@@ -198,6 +299,8 @@ release (PyInstaller collects every `saearth` submodule; its importer supports
 | Dead drops in the woods against the clock | woods interior | none: `collect` at interior points with a mission time limit; needs only the template |
 | Downhill run from high ground into town | high_ground, roads | none for a bike (`get_vehicle` + `course`); a route from the summit down tracks to a street is a finder addition |
 | Base jump from a high point onto a marked spot | high_ground | giving the parachute (a weapon give of the stock parachute) and a landing check on foot within a radius after a fall |
-| Boat run, boat race on navigable water | water | a boat put afloat: `get_vehicle` settles as a car on land; the launch point must pass `boatwater.floats` against the built water in the build, and a boat must not be moved onto the bank by settling |
+| Boat race against a rival boat; shore gunmen firing at a passing boat | water | a boat driven by the script (TASK_CAR_DRIVE_TO_COORD on a boat, as stock mission 64, or BOAT_GOTO_COORDS, one stock use), and peds that stay put and shoot (TASK_STAY_IN_SAME_PLACE, 517 stock uses): neither built, neither seen in game |
+| Sink a rival's boat moored at a landing | water | none new: `destroy` with a boat is put afloat and anchored; needs a template, and in game whether a moored boat burns from gunfire in fair time |
+| Getaway swapping the car for a boat | water, roads | none new (`go_to` in a car with `wanted`, `get_vehicle` boat, `lose_wanted`); needs a template |
 | Burning a rival's field | fields | fire as a target (start fires across a field, pass when they burn out or a count is met); props' fire cannot be the objective |
 | Off-road rally over open ground | fields, high_ground | a course over open ground (the finder lists only track courses; "open ground a dirt bike can cross" was not built) |

@@ -61,6 +61,11 @@ big (a land checkpoint is 6 m; a boat turns wide)."""
 CHORD_SHARE = 0.4
 """The straight line between two checkpoints stays within this share of the stretch's
 navigable width of its middle line, so it keeps clear of the banks."""
+LINE_REACH = (80.0, 1.25)
+"""Own choice: a landing is used only when its launch point is within the larger of
+80 m and 1.25 times the water's width of the stretch's middle line; farther out it is
+in a side arm or behind an island, and the course would double back to reach the
+line."""
 AMBUSH_BACK_M = 12.0
 """The crew at the far landing stands this far up from the road point, away from the
 water."""
@@ -118,7 +123,18 @@ def _checkpoints(path: list[tuple[float, float]], tolerance: float) -> list[tupl
         before = picked[-3] if len(picked) >= 3 else 0
         if kit.dist(path[before], path[-1]) <= every * 1.2 and straight(before, len(path) - 1):
             del picked[-2]
-    return [path[j] for j in picked]
+    # A straight run longer than the spacing (out from a landing to the middle line)
+    # gets checkpoints along it too.
+    out: list[tuple[float, float]] = []
+    prev = path[0]
+    for j in picked:
+        p = path[j]
+        n = math.ceil(kit.dist(prev, p) / every)
+        for q in range(1, n):
+            out.append((prev[0] + (p[0] - prev[0]) * q / n, prev[1] + (p[1] - prev[1]) * q / n))
+        out.append(p)
+        prev = p
+    return out
 
 
 def _path(course: list[tuple[float, float]], i: int, j: int) -> list[tuple[float, float]]:
@@ -158,13 +174,21 @@ def _legs(
     ctx: Any, home: Any, span: tuple[float, float], out_and_back: bool
 ) -> list[tuple[Any, ...]]:
     """Every (start landing, end landing or None for out and back, path) of the map's
-    boatable water, best first: fresh water, a second landing, a near start, the leg
-    nearest 2 km, then by position."""
+    boatable water, best first: fresh water, landings no mission has used yet, a second
+    landing, a near start, the leg nearest 2 km, then by position."""
     found: list[tuple[Any, ...]] = []
     for w, course in _waters(ctx):
         used = w["id"] in ctx.used_terrain
         tol = max(4.0, CHORD_SHARE * float(w["width_m"]) / 2.0)
-        shore = sorted(w["shore"], key=lambda s: (s["at"][0], s["at"][1]))
+        reach = max(LINE_REACH[0], LINE_REACH[1] * float(w["width_m"]))
+        shore = sorted(
+            (
+                s
+                for s in w["shore"]
+                if kit.dist(_xy(s["launch"]), course[_nearest(course, _xy(s["launch"]))]) <= reach
+            ),
+            key=lambda s: (s["at"][0], s["at"][1]),
+        )
         for a in shore:
             a_at, a_l = _xy(a["at"]), _xy(a["launch"])
             home_d = kit.dist((home.x, home.y), a_at)
@@ -178,8 +202,10 @@ def _legs(
                 path = [a_l, *_path(course, ia, ib)[1:-1], _xy(b["launch"])]
                 leg = _length(path)
                 if span[0] <= leg <= span[1]:
-                    found.append((used, 0, round(home_d / 500.0), round(abs(leg - 2000.0) / 250.0),
-                                  str(w["id"]), a_at, w, a, b, path, tol))  # fmt: skip
+                    seen = _landing(a) in ctx.used_terrain or _landing(b) in ctx.used_terrain
+                    found.append((used, seen, 0, round(home_d / 500.0),
+                                  round(abs(leg - 2000.0) / 250.0), str(w["id"]), a_at,
+                                  w, a, b, path, tol))  # fmt: skip
             if not out_and_back:
                 continue
             # Out to a turn and back: the longer way along the stretch from the landing.
@@ -196,10 +222,24 @@ def _legs(
                     cut.append(p)
                 path = cut + cut[-2::-1]
                 score = round(abs(_length(path) - 2000.0) / 250.0)
-                found.append((used, 1, round(home_d / 500.0), score,
+                seen = _landing(a) in ctx.used_terrain
+                found.append((used, seen, 1, round(home_d / 500.0), score,
                               str(w["id"]), a_at, w, a, None, path, tol))  # fmt: skip
-    found.sort(key=lambda f: f[:6])
+    found.sort(key=lambda f: f[:7])
     return found
+
+
+def _landing(shore: Mapping[str, Any]) -> str:
+    """The key a landing is kept under in ``ctx.used_terrain``: the next water mission
+    starts or ends at another one where the water has one."""
+    return f"landing:{round(float(shore['at'][0]))}_{round(float(shore['at'][1]))}"
+
+
+def _take(ctx: Any, w: Mapping[str, Any], *landings: Mapping[str, Any] | None) -> None:
+    ctx.used_terrain.add(str(w["id"]))
+    for s in landings:
+        if s is not None:
+            ctx.used_terrain.add(_landing(s))
 
 
 def _boat_objective(
@@ -256,7 +296,7 @@ def boat_race(
         )
     fresh = [f for f in legs if not f[0]] or legs
     *_, w, a, b, path, tol = kit.pick(fresh[:3], key, "leg")
-    ctx.used_terrain.add(str(w["id"]))
+    _take(ctx, w, a, b)
     checkpoints = _checkpoints(path, tol)
     length = _length(path)
     model = _boat(float(w["width_m"]), length, race=True)
@@ -297,7 +337,7 @@ def boat_run(
         )
     fresh = [f for f in legs if not f[0]] or legs
     *_, w, a, b, path, tol = kit.pick(fresh[:3], key, "leg")
-    ctx.used_terrain.add(str(w["id"]))
+    _take(ctx, w, a, b)
     checkpoints = _checkpoints(path, tol)
     length = _length(path)
     model = _boat(float(w["width_m"]), length, race=False)

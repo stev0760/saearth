@@ -165,6 +165,34 @@ COURSE_STEP_M = 3.0
 """How far, and in what steps, a checkpoint on the water may move to deeper water."""
 MAX_COURSE_POINTS = 40
 """The most checkpoints a course has (``storymissions``)."""
+MIN_GAP_M = 30.0
+"""Own choice: two checkpoints of a course on the water stand at least this far apart
+where the water allows (two a boat crosses in the same second read as one)."""
+
+
+def _thin(
+    depth: DepthFn,
+    pts: list[tuple[float, float]],
+    start: tuple[float, float] | None,
+    min_depth: float,
+) -> list[tuple[float, float]]:
+    """Checkpoints closer than ``MIN_GAP_M`` to the next merged: the earlier one goes
+    when the run past it stays deep enough (the last one always stays)."""
+    out = list(pts)
+    i = 0
+    while i < len(out) - 1:
+        if np.hypot(out[i + 1][0] - out[i][0], out[i + 1][1] - out[i][1]) >= MIN_GAP_M:
+            i += 1
+            continue
+        prev = out[i - 1] if i > 0 else start
+        if prev is None or _first_shallow(depth, prev, out[i + 1], min_depth) is None:
+            del out[i]
+            continue
+        if i + 2 < len(out) and _first_shallow(depth, out[i], out[i + 2], min_depth) is None:
+            del out[i + 1]
+            continue
+        i += 1
+    return out
 
 
 def _deepest(depth: DepthFn, x: float, y: float, reach: float) -> tuple[float, float, float]:
@@ -315,6 +343,7 @@ def settle_course(
             out.extend(way or [])
         out.append(p)
         prev = p
+    out = _thin(depth, out, lead[0] if lead else None, min_depth)
     if len(out) > MAX_COURSE_POINTS:
         return out[:MAX_COURSE_POINTS], (
             f"the way round the shallows needs {len(out)} checkpoints (at most {MAX_COURSE_POINTS})"

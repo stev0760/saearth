@@ -7,6 +7,7 @@ test_story_generator with and without water. Invented data only."""
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 from typing import Any, cast
 
@@ -318,3 +319,52 @@ def test_boats_are_not_chased_or_settled_as_cars() -> None:
     land = copy.deepcopy(doc)
     land["objectives"][1]["in_vehicle"] = False
     assert any("on_water" in p for p in sm.validate_mission(land, check_refs=False))
+
+
+# ---- the sea in the finder -------------------------------------------------------------
+
+
+def test_the_sea_counts_along_its_coast() -> None:
+    from saearth.generate.water import Lattice, Patch, WaterBody, WaterBuild
+    from test_story_terrain import HALF, terrain_inputs
+
+    lat = Lattice(-HALF, HALF)
+    # The sea fills the south of the box from its edge up to y = -900 (the coast).
+    rows = int((-900 + HALF) / 2)
+    mask = np.ones((rows, lat.n), dtype=bool)
+    sea = WaterBody("sea:ocean", "sea", None, (), Patch(0, 0, mask), ())
+    found = st.find_features(terrain_inputs(water=WaterBuild(lat, (sea,), (), ())))
+    waters = [w for w in found["features"]["water"] if w["water_kind"] == "sea"]
+    assert len(waters) == 1
+    band = st.rules()["kinds"]["water"]["sea_band_m"]
+    w = waters[0]
+    # Along the coast, not out across the open water or along the box's edge.
+    assert w["length_m"] >= 1500
+    for _, y in w["course"]:
+        assert -900 - band - 10 <= y <= -900
+    assert w["shore"] and all(s["launch"][1] <= -900 for s in w["shore"])
+    # The track that runs on into the sea is no landing where it is under water.
+    assert all(s["at"][1] > -900 for s in w["shore"])
+
+
+def test_a_course_bends_round_an_island_and_drops_doubled_checkpoints() -> None:
+    spacing = 10.0
+    n = 101
+    axis = -500.0 + np.arange(n) * spacing
+    gx, gy = np.meshgrid(axis, axis)
+    heights = np.full(gx.shape, LEVEL - 4.0)
+    heights[(np.abs(gx) <= 60) & (gy >= -100) & (gy <= 500)] = LEVEL + 2.0  # an island
+    built = BuiltWater(
+        [WaterRect(-500.0, -500.0, 500.0, 500.0, LEVEL, "lake", 0)],
+        heights, spacing, (-500.0, -500.0),
+    )  # fmt: skip
+    pts, problem = boatwater.settle_course(
+        built.depth, built.level, [(-300.0, 0.0), (300.0, 0.0), (305.0, 5.0), (400.0, 0.0)]
+    )
+    assert problem is None
+    # Round the island's south end, not across it; the checkpoint 7 m from the next
+    # is merged into it.
+    assert any(y < -100 for _, y in pts)
+    gaps = [math.dist(a, b) for a, b in itertools.pairwise(pts)]
+    assert min(gaps) >= boatwater.MIN_GAP_M and pts[-1] == (400.0, 0.0)
+    assert boatwater.channel_problem(built.depth, built.level, pts) is None

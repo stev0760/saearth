@@ -185,3 +185,41 @@ New in round four:
 
 Still not shown in any round: a wreck fail, the gamepad press for boarding, manhunt
 without walkers, the Durango downhill pass, and anything heard.
+
+## Round five ("night6", 15 runs, commit adcb071): the last merged fixes, seen
+
+No crash, no FAULT line. Both maps rebuilt in full (terrain finder 8, story
+generator 11).
+
+| item | verdict | detail |
+|---|---|---|
+| mountain river: water through every level step | PASS (seen) | no dry bar at the four steps looked at; a swimmer rides the sloped strip; a dinghy stayed afloat up and down it at a forced speed |
+| mountain river: banks | PASS (seen) | about 1 in 1.5 to 1 in 2.2; the cut under a road is drawn as rock |
+| mountain river: one river to the eye | PASS, one exception | the known dry row in a very narrow stretch reads as a ford, 10 to 20 m |
+| wide river: rapids, rock cut, riverside trees, boats afloat | PASS (seen) | no pale triangles; a thin concrete strip remains on the verge below the road |
+| downhill drawn as dirt | PASS (seen) | brown track from the top to the streets; passed |
+| lone woods paths as dirt, campus paths paved | PASS (seen) | a campus path through woods stays paved, as the rule intends |
+| downhill clock with the bend allowance | PASS by 31.5 s (seen) | 3,333 m, 31 bends, 375 s |
+| dirt race clock on a long course | FAIL by about 17 s at 11 m/s (seen) | 4,025 m, 10 bends, 360 s; the shorter course on the other map passed by only 2 s |
+| contact marker with standing room | PASS (seen) | moved 2 m onto open ground, reached from two sides |
+| course finish on open ground | PASS (seen) | |
+| new-contact help box after a contact's last mission | NOT SHOWN | a box came 6 to 8 s after the pass and never over it, but always one of the opening boxes; the new-contact text never appeared in 18 to 42 s |
+| burning stacks | PASS (seen) | smoke clear from 55 m, still burning at 60 s, nothing left after pass or fail; frame rate unchanged at the limiter's cap with two stacks alight |
+| camps away from paths, no civilians | PASS (seen) | camp raid, hunted and manhunt; the manhunt was played to a pass |
+| vending machine with the keyboard | PASS (seen) | |
+| walkers during the drive back | PASS (seen) | |
+| an early mission start to pass | PASS (seen) | |
+| haircut errand | FAIL | four of eight long stories on one map compile 26 of 27 missions |
+
+Open after round five:
+
+- The player is killed at once in the race boat at about 22 m/s on open water, at a
+  different spot each time, only inside the mission; the same lines outside the mission
+  were survived. Cause not found; it needs a drive by hand.
+- The haircut errand is left out when the build's entrance rule replaces the barber the
+  story generator chose; the generator does not apply that rule.
+- The dirt race clock on a long course with few sharp bends.
+- The new-contact help box queues behind the opening boxes.
+- A one-star wanted level picked up in the woods on the manhunt stays after the pass.
+- Text: one early mission calls its item a bag, then a box of parts, then a bag; one
+  outro asks for money right after the pay.

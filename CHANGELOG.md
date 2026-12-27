@@ -85,6 +85,15 @@ built: a map built by an older version shows as out of date and can be built aga
   files. Maps with a camera pickup also start the stock camera script: with gang members
   following him, CJ can line them up for a photo or hand one of them the camera. Not yet
   tested in game.
+- A drive-in garage's business name board is no longer hidden by the garage's own door.
+  When the door is open it sits level, sticking out over the apron just below the top
+  of the opening, so a board on the wall right over the opening showed only as a strip.
+  The board now goes where the door never covers it at any point of its travel, as seen
+  from the street: above what the door covers, else beside the opening. A Pay 'n'
+  Spray or mod-garage bay that has no room for it is built up to 1 m taller (0.65 m with
+  the usual bay door; roof, front wall and stock sign go up together; the door and the
+  opening stay where they were).
+  Boards on stock garage buildings follow the same rule. Not yet tested in game.
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).

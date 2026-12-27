@@ -368,6 +368,13 @@ def test_glue_writes_drive_in_garages_and_their_doors(
             into = (cx - x, cy - y)
             n = math.hypot(*into)
             assert own_x[0] * into[0] / n + own_x[1] * into[1] / n == pytest.approx(1.0)
+            # The door's travel that keeps the name board clear of it
+            # (``shell_sweep``) is measured on the door as written here.
+            from saearth.generate.garagepads import shell_sweep
+
+            sweep = shell_sweep(SHELL, flat, HOUSE_DOOR)
+            assert sweep is not None and sweep.into == pytest.approx(own_x, abs=1e-6)
+            assert sweep.origin == pytest.approx((d.x, d.y, d.z), abs=1e-3)
         assert "drive-in garages: 1" in note
         assert ("1 stock doors (burbdoor2)" in note) == doors
     assert (models / f"{shells[0].name}.dff").exists()
@@ -383,6 +390,9 @@ def test_glue_writes_drive_in_garages_and_their_doors(
         "col": {"bbox": [-0.05, -2.41, -1.3, 0.05, 2.41, 1.3], "entry": "countn2.col"},
     }
     assert padglue.door_from_record(rec) == HOUSE_DOOR
+    # Its collision box is kept whole: where the door goes as it opens.
+    door = padglue.door_from_record(rec)
+    assert door is not None and door.box == (-0.05, -2.41, -1.3, 0.05, 2.41, 1.3)
     assert padglue.door_from_record({**rec, "flags": 0}) is None  # the game would not move it
     turned = {**rec, "col": {"bbox": [-2.0, 0.0, -1.5, 2.0, 0.0, 1.5], "entry": "c.col"}}
     assert padglue.door_from_record(turned) is None

@@ -60,8 +60,9 @@ from the direction out of the garage (docs/spikes/77)."""
 
 
 def door_from_record(rec) -> GarageDoor | None:  # type: ignore[no-untyped-def]
-    """A catalogue record as a door: its collision box gives its size and how far its
-    origin is above its bottom edge. None when the model is no garage door, has no
+    """A catalogue record as a door: its collision box gives its size, how far its
+    origin is above its bottom edge, and (kept whole) where the door goes as it opens
+    (``garage_signs.DoorSweep``). None when the model is no garage door, has no
     collision box, or is not a slab across its own Y axis."""
     rec = rec or {}
     col = rec.get("col") or {}
@@ -85,6 +86,7 @@ def door_from_record(rec) -> GarageDoor | None:  # type: ignore[no-untyped-def]
         str(col["entry"]),
         float(rec.get("draw_distance") or 100.0),
         flags,
+        (x0, y0, z0, x1, y1, z1),
     )
 
 

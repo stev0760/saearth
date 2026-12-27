@@ -626,6 +626,7 @@ def drawn_models(
     from saearth.catalog.query import model_dimensions
     from saearth.catalog.sources import ImgArchive
     from saearth.generate import standin_pad
+    from saearth.generate.garage_signs import EYE_M, face_clear_of_door, model_door_sweep
     from saearth.generate.model_walls import merge_parts, placed_face, wall_faces
 
     out = {str(b): None for b in gone}
@@ -675,7 +676,20 @@ def drawn_models(
                 faces_of[st] = ()
                 if parts:
                     pos, tri, of = merge_parts(parts)
-                    faces_of[st] = wall_faces(pos, tri, moving=(of == moving))
+                    faces = wall_faces(pos, tri, moving=(of == moving))
+                    if moving is not None:
+                        # No board where the set's own door covers the wall at any
+                        # point of its travel (the open door is a canopy over the
+                        # apron): measured on its collision box, else its drawn one.
+                        sm = st.models[moving]
+                        rec = spray_cat.get(sm.name.lower()) if spray_cat is not None else None
+                        box = ((rec or {}).get("col") or {}).get("bbox")
+                        if box is None:
+                            p = np.asarray(mesh(spray_cat, sm.name)[0], dtype=np.float64)
+                            box = [*p.min(axis=0), *p.max(axis=0)]
+                        sweep = model_door_sweep(sm.x, sm.y, sm.z, sm.heading_deg, box)
+                        faces = [face_clear_of_door(f, sweep, EYE_M) for f in faces]
+                    faces_of[st] = tuple(faces)
             return faces_of[st]
 
         for g in sprays:

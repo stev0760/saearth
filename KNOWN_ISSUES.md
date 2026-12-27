@@ -25,9 +25,10 @@ Please do not attach game files or a built map. They contain material from the g
 
 ## In the game
 
-- **The boat race can kill you for no visible reason.** In two test runs the player
-  died at once in the race boat at speed on open water, at a different spot each time.
-  The cause is not known.
+- **A boat race course can pass too close to a bridge pier.** On one test map the
+  course runs 0.3 m from a pier standing in the river. A boat that hits it at race speed
+  rolls, catches fire and explodes a few seconds later, which kills the player. Steer
+  wide of bridge piers.
 - **A long story can come out one mission short.** A haircut errand is left out of the
   build on some maps when the barber the story picked is replaced by another.
 - **The dirt race clock can be too tight on a long course.** On one test map it ran out

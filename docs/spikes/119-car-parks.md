@@ -198,6 +198,49 @@ Durango:
   flush inside the lot and keeps its own grade where it leaves.
 - (-540, 193): a small lot left on the raw hill: no cars.
 
+## Seen in game (2026-12-27, release 0.11.0)
+
+Run by a validator agent on full builds of two test maps from the tag `v0.11.0`
+(generator 42), in the smoke game copy, muted: 14 runs (13 on the 0.11.0 builds, one on
+the previous build of the mountain map as a frame-rate baseline). Every run ended
+normally; no crash and no fault line in any log. Its notes and pictures are in untracked
+`local/night/val7/` and `local/shots/night7-*`. Everything in this section was tested in
+game unless it says otherwise.
+
+The published package was also tested without opening a window: the zip's checksum
+matches the release, the layout matches `docs/release.md`, it reports 0.11.0 and
+generator 42, the CLI and the MCP server (106 tools) run from the package alone, the
+new data files and the native module are inside, and no game file of any kind is.
+
+| What | Result |
+|---|---|
+| Lots level and paved | Yes on six of seven lots looked at (0.6 to 4 %). One lot is about 6 % in part with a 0.5 to 1 m hollow, against the 5 % cap. |
+| Parked cars level and still after 20 s | Yes: 64 cars on two maps, none moved or tipped. One settled 0.3 m at spawn. |
+| Bay lines | Drawn, crisp, no flicker at noon, cars in bays. In one large lot lines cross where two row patterns meet, and one car stands askew across its lines. |
+| Steep lots left alone | No cars on them. |
+| Aisles and entrances | Flush inside the lots. The three entrance kinks listed above are real: one is a 3.1 m drop in 6.5 m (a car pitched 34 degrees with two wheels in the air), one a 0.6 m crest, one a 0.7 m dip. |
+| New defect: aisle on a bank | An aisle lying on the bottom edge of a street's 40 % bank rolls a car 19 to 23 degrees for about 30 m, and the paving curls up the bank. |
+| Traffic | No pile-up. No traffic car was seen on an aisle at all, so aisle use is not shown. |
+| Doors next to lots | Four doors looked at sit at lot level, no step or gap. The floating doors counted offline are listed nowhere, so they were not checked. |
+| Parked count against the build | Matches at the two lots compared (14 and 4). |
+| Frame rate | Old against new build over two lots: 822/836 to 808/821 fps and 301/272 to 293/263 fps; draws and triangles unchanged; inside the run-to-run spread. |
+
+Regression sweep on the same builds, all passed: new game; a contact mission to the
+pass (+1200); the boat race start and its first three checkpoints; a shop interior;
+Pay 'n' Spray (wanted level 2 to 0, $100); a mod garage (shut for the wrong car, open
+for a lowrider, shop runs); a vending machine by keyboard; and, for the first time, a
+save at the starter house loaded in a fresh launch with money, place and clock intact
+(through the game's own slot code; the pause-menu load page was not used). Not shown:
+the gym instructor's prompt (instructor and marker present, no prompt while the stock
+"Respect" box was on screen).
+
+Boat race death, cause found: the course leg on the river test map passes 0.3 m from a
+highway-bridge pier standing in the water. At race speed the boat hits it, rolls 60 to
+80 degrees, catches fire and explodes 4.5 to 6 s later, which is the "instant death on
+open water" of the earlier rounds; their logs show the same pier hit before each death.
+The harness forces speed and cannot steer, so whether a player by hand hits the pier is
+not shown. The fix belongs in the course check: keep boat legs clear of bridge piers.
+
 ## Not done, said plainly
 
 - Nothing seen in game: the lines against the paving at 3 cm (z-fighting), the white

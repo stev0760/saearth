@@ -451,9 +451,11 @@ wait behind it unless he says otherwise. Evidence and coordinates: `spikes/118`
 
 Missions and story:
 
-1. Race boat death: the player is killed at once in the race boat at about 22 m/s on
-   open water, at a different spot in each of two runs, only inside the mission. Cause
-   not found. Needs a drive by hand first.
+1. Race boat death: cause found in game (2026-12-27, `spikes/119`, "Seen in game").
+   The course leg passes 0.3 m from a bridge pier in the river; the boat hits it at
+   race speed, burns and explodes 4.5 to 6 s later, some way downstream. Fix: the
+   course check keeps boat legs clear of bridge piers (and of any solid in the water).
+   The harness cannot steer, so a player by hand may miss the pier.
 2. Haircut errand left out: when the build's entrance rule replaces the barber the
    story chose, the mission is dropped (four of eight long stories on one test map
    compile 26 of 27). The story generator must use the build's rule.
@@ -477,9 +479,14 @@ World:
 11. Campus paths through woods stay paved, by the rule; the owner may want them dirt.
 12. The follow camera dips under the water on a rapid.
 
-Car parks (built, not seen in game):
+Car parks (seen in game on 0.11.0, 2026-12-27; results in `spikes/119`):
 
-13. See them in game: five spots a map are listed in `spikes/119`.
+13. Seen in game: lots level and paved, parked cars still, bay lines drawn, steep lots
+    empty, no frame-rate cost. Left from that look: an aisle on the bottom edge of a
+    street's bank rolls a car about 20 degrees for 30 m; one lot is 6 % with a hollow
+    against the 5 % cap; bay lines cross where two row patterns meet in a large lot;
+    no traffic car was seen using an aisle; the gym instructor's prompt did not appear
+    while the stock "Respect" box was on screen.
 14. Road findings went up: aisles carry the lot's cross-fall, and an aisle meeting a
     street at a different height makes a kink of 30 to 45 %.
 15. Some doors beside large non-store buildings still stand more than 0.5 m up.

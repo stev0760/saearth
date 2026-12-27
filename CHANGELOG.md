@@ -49,6 +49,27 @@ new save folder.
 - Races in a vehicle off the road (the dirt race, the downhill, the boat race, the field
   rally) and the boat run's time on the water: walkers and traffic stop appearing while
   the race runs and come back after it, however it ends. Not yet tested in game.
+- Fixed: a mission that ended on its contact's own marker started his next mission at
+  once, over "MISSION PASSED!", so the last line was lost and the wanted stars carried
+  over. A bust or death respawn on a contact's marker restarted the mission the same
+  way. After any mission ends and after a respawn, a start marker now waits until the
+  player has stepped off it and the pass or fail screen has gone, and a marker only
+  starts a mission when the player could start one (as stock contact points do). Not
+  yet tested in game.
+- Boat missions: a player swimming beside the mission boat is told once how to get
+  aboard, and pressing the enter vehicle key there puts him at the wheel. Before, Enter
+  did nothing from the water and only the game's climb-out (Jump facing the hull)
+  worked, which nothing told the player. The same works when he falls off the boat
+  during the race or the run. Not yet tested in game.
+- Lap races show the number of laps under the lap counter ("TOTAL LAPS"), on its own
+  line apart from the clock. Not yet tested in game.
+- Crew missions in the woods (the camp raid, the hunted and the manhunt): no walkers
+  appear from the moment the player is sent into the woods until he heads back to the
+  contact or the mission ends, however it ends. Traffic stays. Not yet tested in game.
+- Dead drops show how many bags are left on screen. Not yet tested in game.
+- Fixed: the field burn left fires unable to spread for the rest of the session. The
+  game's own limit is put back when the mission ends, however it ends. Not yet tested
+  in game.
 - Towns in Colorado, Utah, Idaho, Montana and Wyoming get a Mountain West look of their
   own: wood-frame houses under steep metal and shingle roofs, brick and false-front main
   streets, board and log barns, and woods that change with height, from piñon, juniper

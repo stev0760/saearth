@@ -284,7 +284,9 @@ REQUEST_COLLISION 73).
   "reinforce_at": 0..8, "wanted", "arrive_text", "out_text", "count_text"}`: a stack of
   five stock hay bales (`DYN_H_BALE2`, generic `dynamic2.ide`, kept by the slim base,
   the kit's farm bale) at each target (CREATE_OBJECT, SET_OBJECT_HEADING,
-  FREEZE_OBJECT_POSITION) with a coordinate blip; SET_MAX_FIRE_GENERATIONS 1; the weapon
+  FREEZE_OBJECT_POSITION) with a coordinate blip; SET_MAX_FIRE_GENERATIONS 1 (set back
+  to the game's own 999,999 in the cleanup: `CFireManager::Init`, read in the 1.0 exe at
+  0x538EF8, run at every new game and load); the weapon
   given (GIVE_WEAPON_TO_CHAR, molotov type 18 model 344, flamethrower 37 / 361). A stack
   catches when a fire that is not the script's burns within `catch_m` of it
   (GET_NUMBER_OF_FIRES_IN_RANGE: 2D, non-script fires only, gta-reversed

@@ -85,7 +85,14 @@ Please do not attach game files or a built map. They contain material from the g
 - **The ground rises towards big buildings.** The elevation data includes the roofs of
   large buildings, so the ground under and just around a supercenter or a warehouse is
   a few metres higher than the parking lot. Stores stand at the lot's level with their
-  doors on the ground in front of them, but the lot can slope up to their walls.
+  doors on the ground in front of them, and a graded car park now runs level up to a
+  wall standing within 6 m of it; elsewhere (the sides and back of the building, a walk
+  wider than 6 m in front) the ground can still rise to the walls.
+- **Car parks on a steep hill stay as they were.** A car park too steep for one even
+  surface is split into terraces with banks between them; one too steep even for that
+  is left on the raw hillside, with no parked cars. Where a car park meets a street on
+  a slope, the step between them is spread over one 12.5 m square of ground, which can
+  leave a steep strip at the lot's edge. Not yet seen in game.
 - **Some trees may still not be solid.** Trees added from satellite land cover used to
   have no collision away from roads. The code now gives them collision everywhere, but
   that has not been checked by driving into them in game, and the effect on frame rate

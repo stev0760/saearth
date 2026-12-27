@@ -258,12 +258,28 @@ def test_the_stock_machines_hang_as_the_guard_assumes(sa_install: Path) -> None:
 
 def test_the_guard_matches_the_stock_machines(sa_install: Path) -> None:
     """Each machine's name, counters, menu and end-of-use flags are what its script
-    has; every prompt waits for 7320 (the treadmill's also for 7324); the dates are
-    written by GET_CURRENT_DATE only."""
+    has; the use prompts of the bench and the dumbbells wait for 7320, the treadmill's
+    for 7320, 7324 and 7360, and the bike's on no global; the two dates are written by
+    GET_CURRENT_DATE."""
     _verify(sa_install)
+    gates = {
+        "GYMBIKE": set(),
+        "GYMBENCH": {sb.GYM_IN_USE[0]},
+        "GYMTREAD": {*sb.GYM_IN_USE, 7360},
+        "GYMDUMB": {sb.GYM_IN_USE[0]},
+    }
     for m in sb.GYM_MACHINES:
         code = _code(reader.read_installed_streamed(sa_install, m.script))
         assert code[0].opcode == SCRIPT_NAME and code[0].operands[0].value == m.thread
+        # The prompt gate: from the loop's "player playing" test to the first help text.
+        top = next(k for k, i in enumerate(code) if i.opcode == IS_PLAYER_PLAYING)
+        prompt = next(k for k in range(top, len(code)) if code[k].opcode == 0x0512)
+        tested = {
+            int(i.operands[0].value)  # type: ignore[arg-type]
+            for i in code[top + 1 : prompt]
+            if i.opcode == 0x0038  # IS_INT_VAR_EQUAL_TO_NUMBER: a state flag
+        }
+        assert tested == gates[m.script], m.script
         shown = {
             int(i.operands[0].value)  # type: ignore[arg-type]
             for i in code

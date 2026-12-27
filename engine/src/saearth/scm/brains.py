@@ -86,9 +86,10 @@ GYM_DAY_TOTAL = 21396
 """The day's workout total (a float), 0.0 at a new game as in stock INITIAL (@274904)."""
 
 GYM_IN_USE = (7320, 7324)
-"""The shared "a machine is in use" stage (7320, all four machines) and the treadmill's
-own flag (7324). Every machine's use prompt waits for 7320 to be 0, the treadmill's also
-for 7324 (read from the user's script.img)."""
+"""The shared "a machine is in use" stage (7320, which all four machines set) and the
+treadmill's own flag (7324). The bench's and the dumbbells' use prompts wait for 7320 to
+be 0, the treadmill's for 7320 and 7324 (and its own 7360); the bike's prompt tests only
+its own locals (read from the user's script.img)."""
 
 
 @dataclass(frozen=True)

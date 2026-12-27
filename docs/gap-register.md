@@ -10,6 +10,12 @@ mod garage patch") were built and unit-tested (`research/mod-shop-script.md`, "W
 built"). The same day's in-game test (val2) showed the doors and types working and the
 loose-file delivery failing; the copy is now carried in main.scm, not yet run in game:
 they read "partly" until seen.
+In the evening the third in-game run (`spikes/115`) saw the carried copy work at all
+three kinds (door, marker, shop, a part bought, out again), and saw the shop rooms, the
+vending machine, the food cart, both gym instructors, the bike and the bench: TD-1,
+TD-2, TD-5, TD-7 to TD-9, TD-12 and TD-13 are seen in game. They stay "partly" where
+something named in the row or in the spike's "Not tested in game" list is still open
+(save and load with the copy running; the third gym room; a lesson fought to the end).
 
 Date: 2026-12-15 (version 0.9.0, generator 39 released; generator 40 merged, not
 released).

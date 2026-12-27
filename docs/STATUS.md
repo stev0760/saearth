@@ -13,6 +13,18 @@ the open items of 2026-12-12 were built (`spikes/114`). All of it is unit-tested
 no map was built and nothing was run in game or in the app. Several defaults were taken
 while the owner was away and are listed in both notes for him to rule on.
 
+**Evening of 2026-12-26, branch `story-review`, not pushed.** After the owner's "yes do
+the mod garage patch" and "validation testing is approved", mod garages of all three
+kinds were built, and the day's work was built on Lock Haven three times and run muted
+in the test game copy (36 runs, none faulted). Seen in game: the shop rooms, machines,
+food carts, mission cash, the job board, mod garages of all three kinds with a part
+bought, garage signs, gym instructors, the bike and the bench, the parachute, and the
+fixes for eight defects the runs or the owner found (buried mission points, sunk
+packages, two shops on one door, eating locked for good, the parachute, stuck gym
+machines, the language global, the mod-shop script's delivery). What was run and seen,
+what is fixed but not yet seen, and what was not tested (save and load first of all):
+`spikes/115`.
+
 **Start here (2026-12-15).** Released: 0.9.1 (generator 40), tagged the same day as
 0.9.0 to replace it. 0.9.0 was withdrawn on the owner's word: a build started from its
 app never finished on Windows, because the build's worker processes did not start

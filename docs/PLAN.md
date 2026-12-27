@@ -114,6 +114,11 @@ soon as question 3 is answered.
    house income and the job board still work. If question 3 is "no", gyms come here.
 4. **Mod garages, all kinds.** Up to 3 ordinary, 1 lowrider, 1 street racer. TD-1. In
    game: a car of each kind; a wrong car refused.
+   Steps 2 to 5 and the carts of step 6 were built on 2026-12-26 and seen in game the
+   same day on Lock Haven (`spikes/115`): the shop variants, a vending machine, a cart,
+   the three mod-garage kinds with a part bought and a wrong car refused, both gym
+   instructors, the bike and the bench. Still open from these steps: save and load at
+   a mod garage, the third gym room, a fighting style used outside.
 5. **Gyms.** The GYM thread and three fighting-style missions; all three rooms. TD-4,
    TD-6. In game: train at each, use the style outside.
 6. **Street food and 24/7s.** Food carts placed by rule (one registration); 24/7s as

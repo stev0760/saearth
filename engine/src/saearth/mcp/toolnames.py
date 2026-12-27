@@ -58,6 +58,8 @@ TOOL_NAMES = (
     "remove_kit_item",
     "scan_story_places",
     "list_story_places",
+    "scan_story_terrain",
+    "list_story_terrain",
     "list_contacts",
     "edit_contact",
     "list_missions",

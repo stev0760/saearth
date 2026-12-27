@@ -6,6 +6,13 @@ progress transfer are ready for offline review. Start with the
 [Claude handoff](story-continuity.md#claude-handoff) for the owner's decisions,
 review priorities and checks that still need a live playthrough.
 
+**Night of 2026-12-27, agent branch on `story-review`, not pushed.** Story generator 7:
+story terrain features (woods, clearings, high ground, steep slopes, off-road courses,
+navigable water, fields) found from a map's cached data, two terrain templates (a
+manhunt in the woods, a dirt race on the map's tracks), the mission primitives they use
+and a package for more templates (`research/terrain-missions.md`). Unit-tested and
+generated on the cached maps only: no map was built, nothing was run in game.
+
 **Later on 2026-12-26, branch `story-review`, not pushed.** The handoff's four questions
 were reviewed and fixed (`spikes/113`); shop variety, working vending machines, gym
 machines and food carts, the economy block moved off the mod-shop script's globals, and

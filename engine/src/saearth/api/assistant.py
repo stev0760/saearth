@@ -26,7 +26,7 @@ _GROUPS = (
     ("Shops, services and safe houses", ("services", "houses")),
     ("Pickups, collectibles and stunt jumps", ("pickups",)),
     ("Buildings, roads, signs and props", ("mapedits", "polish", "groundmodel")),
-    ("Story, contacts and missions", ("story", "storygen", "storyplaces")),
+    ("Story, contacts and missions", ("story", "storygen", "storyplaces", "storyterrain")),
     ("Gang districts", ("gangs",)),
     ("Money: rewards, income and paid work", ("economy",)),
     ("Weather", ("weather",)),

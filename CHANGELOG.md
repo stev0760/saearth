@@ -21,6 +21,24 @@ new save folder.
   and oak brush through ponderosa pine to fir, spruce and aspen. The height bands fall
   further north, so a Montana town gets them lower than a Colorado one. Not yet tested
   in game.
+Story generator 7. A story made again on a map with woods or a track network now
+includes missions set there; a map without them gets the same story as before. The map
+generator number is left for the release to bump.
+
+- New: story terrain. The engine finds what a map's own ground offers a mission (woods
+  with camps, clearings, high ground, steep slopes, off-road courses, navigable water
+  with launch points, fields) and keeps it with the map (`saearth story terrain-scan`,
+  `saearth story terrain`, and the assistant's `scan_story_terrain` and
+  `list_story_terrain`). The thresholds are in `data/story/terrain.json`.
+- New missions: a manhunt in the woods (find a crew around their camp and take them
+  out, then walk back to the road) and a dirt race on the map's tracks (a dirt bike or
+  a quad, timed checkpoints, the race is lost if the bike is wrecked or left behind).
+  A story gives about a fifth of its missions to them on maps that have the ground for
+  them, never in its first quarter, and never in place of a gang mission or the finale.
+- Missions can now park a vehicle for the player, run checkpoint courses off the road,
+  hide a crew in an area that hunts the player once found, put down camp props and a
+  fire that are cleared away after, and show their own line when they fail.
+- Mission points in the woods keep clear of tree trunks.
 
 ## 0.10.0 (2026-12-26)
 

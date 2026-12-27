@@ -83,8 +83,11 @@ __all__ = [
     "templates",
 ]
 
-GENERATOR_VERSION = 6
-"""6: Ballas finale and recruiting on the required path.
+GENERATOR_VERSION = 7
+"""7: story terrain missions (the manhunt in the woods, the dirt race on the map's own
+tracks) on maps whose terrain has them, by the variety rule; templates can be added as
+modules of ``saearth.generate.story_templates``.
+6: Ballas finale and recruiting on the required path.
 5: overhauled GTA writing, role-based contact personas, place-kind comedy hooks,
 exploration-first targeting, landmark-to-landmark races, sabotage/ambush/tour/finale
 templates, per-mission briefings and completion quips.
@@ -300,6 +303,9 @@ class StoryInputs:
     """The map's own name ("Lock Haven" for "Lock Haven, PA"), or None."""
     number: int = 0
     """The story number: the same number always gives the same story."""
+    terrain: Mapping[str, Any] | None = None
+    """The map's story terrain features (``saearth.generate.story_terrain``, the kept
+    layer), or None: then no template with terrain needs is offered."""
 
 
 @dataclass
@@ -493,7 +499,12 @@ def _reach_objectives(ctx: _Ctx, built: dict[str, Any]) -> dict[str, Any] | str:
                 if isinstance(got, str):
                     return got
                 ob["vehicle"]["at"] = got
-            for field_name, label in (("provokers_at", "gang member"), ("enemies_at", "enemy")):
+            for field_name, label in (
+                ("provokers_at", "gang member"),
+                ("enemies_at", "enemy"),
+                ("targets_at", "man in hiding"),
+                ("points", "checkpoint"),
+            ):
                 if ob.get(field_name):
                     pts = []
                     for q in ob[field_name]:
@@ -502,6 +513,11 @@ def _reach_objectives(ctx: _Ctx, built: dict[str, Any]) -> dict[str, Any] | str:
                             return got
                         pts.append(got)
                     ob[field_name] = pts
+        for pr in built.get("props", ()):
+            got = fix(pr["at"], PERSON_CLEAR_M, "prop")
+            if isinstance(got, str):
+                return got
+            pr["at"] = got
     half = ctx.inputs.half
     for ob in built.get("objectives", ()):
         pts = [ob["at"]] if "at" in ob else []
@@ -509,6 +525,10 @@ def _reach_objectives(ctx: _Ctx, built: dict[str, Any]) -> dict[str, Any] | str:
             pts.append(ob["vehicle"]["at"])
         pts += list(ob.get("provokers_at") or ())
         pts += list(ob.get("enemies_at") or ())
+        pts += list(ob.get("targets_at") or ())
+        pts += list(ob.get("points") or ())
+        if isinstance(ob.get("area"), dict):
+            pts.append(ob["area"]["at"])
         for q in pts:
             if max(abs(float(q[0])), abs(float(q[1]))) > half:
                 return f"a {ob['type']} point at ({q[0]:g}, {q[1]:g}) is outside the playable map"
@@ -740,6 +760,15 @@ class _Ctx:
     """The difficulty row of the mission being made (``difficulty_row``)."""
     row_idx: int = 0
     """0-based index of ``row`` in ``difficulty.rows``."""
+    used_terrain: set[str] = field(default_factory=set)
+    """Terrain features (``story_terrain`` ids) a mission has used: the next takes
+    another where there is one."""
+
+    def terrain(self, kind: str) -> list[Mapping[str, Any]]:
+        """The map's terrain features of a kind (``story_terrain.KINDS``), by id."""
+        doc = self.inputs.terrain or {}
+        found: list[Mapping[str, Any]] = list(doc.get("features", {}).get(kind, ()))
+        return sorted(found, key=lambda f: str(f["id"]))
 
     def rule(self, name: str) -> Any:
         """A number of the difficulty row (the first row's without one)."""
@@ -1518,7 +1547,7 @@ def _finale(
     }
 
 
-_BUILDERS = {
+_CORE_BUILDERS = {
     "delivery": _delivery,
     "heat": _heat,
     "sabotage": _sabotage,
@@ -1530,6 +1559,33 @@ _BUILDERS = {
     "race": _race,
     "dealing": _dealing,
 }
+"""The builders of the first ten templates; templates added later live in
+``saearth.generate.story_templates`` (one module per family) and register there."""
+
+
+def builders() -> dict[str, Any]:
+    """Every template's builder by template id: the core ones and those registered in
+    ``saearth.generate.story_templates``."""
+    from saearth.generate import story_templates
+
+    return {**_CORE_BUILDERS, **story_templates.registered()}
+
+
+def offered(inputs: StoryInputs, t: Mapping[str, Any]) -> bool:
+    """Whether a template is offered on this map: one with terrain needs only where the
+    map's terrain features meet them (``story_terrain.satisfies``)."""
+    if str(t["id"]) not in builders():
+        return False  # a template whose builder module is missing is never tried
+    needs = t.get("terrain")
+    if not needs:
+        return True
+    from saearth.generate import story_terrain
+
+    return story_terrain.satisfies(inputs.terrain, needs)
+
+
+def is_terrain(t: Mapping[str, Any]) -> bool:
+    return bool(t.get("terrain"))
 
 
 # ---- errands ---------------------------------------------------------------------------
@@ -1699,7 +1755,7 @@ def _ranked(
         return _hash(inputs.map_id, contact, t["id"])
 
     return sorted(
-        templates()["templates"],
+        (t for t in templates()["templates"] if not is_terrain(t)),
         key=lambda t: (
             not (opening and t.get("opener")),
             used.get(t["id"], 0),
@@ -1780,7 +1836,7 @@ def _build(
         t = next((t for t in templates()["templates"] if t["id"] == what), None)
         if t is None:
             return f"no template {what}"
-        built = _BUILDERS[what](ctx, t, home, blanks, key, step)
+        built = builders()[what](ctx, t, home, blanks, key, step)
         titles, template = t["titles"], str(t["template"])
     if not isinstance(built, str):
         built = _reach_objectives(ctx, built)
@@ -1810,12 +1866,16 @@ def _slots(per_contact: int, errands: Sequence[str]) -> list[str]:
     return out + ["errand:" + e for e in left]
 
 
-def generate_story(
-    inputs: StoryInputs, size: str = "medium", hand_numbers: Iterable[int] = ()
-) -> StoryResult:
-    """The generated chain for a map (see the module docstring)."""
-    if size not in SIZES:
-        raise ValueError(f"size: one of {', '.join(SIZES)}")
+def _chain(
+    inputs: StoryInputs,
+    size: str,
+    hand_numbers: Iterable[int],
+    force: Mapping[int, str],
+) -> tuple[StoryResult, bool]:
+    """The chain of missions (see the module docstring) and whether its only contact is
+    the job board's. ``force`` maps the index of a mission that is not an errand (in
+    the order they are made) to a terrain template tried first there (the variety rule,
+    ``_terrain_slots``); terrain templates are tried nowhere else."""
     table = templates()
     shape = table["sizes"][size]
     rows = _rows()
@@ -1824,7 +1884,7 @@ def generate_story(
     chosen = _spread(with_spot, inputs.start, int(shape["contacts"]), first)
     if not chosen:
         result.notes.append("no contact with a usable place: scan the story places first")
-        return result
+        return result, False
     ctx.used_places |= {s.id for _, s in chosen}  # contacts' own places last
     numbers = iter(_free_numbers(hand_numbers))
     order = list(table["templates"])
@@ -1883,6 +1943,8 @@ def generate_story(
                 ]
                 if is_climax:
                     tried = ["finale", *tried]
+                elif force.get(regular) and force[regular] not in kinds:
+                    tried = [force[regular], *tried]
             else:
                 ctx.row_idx = 0
                 ctx.row = rows[0]
@@ -1974,9 +2036,111 @@ def generate_story(
         seen.add(mark)
         skipped.append(s)
     result.skipped = skipped
-    names = {t["id"] for t in order}
-    for name in sorted(names - set(used_templates)):
-        result.notes.append(f"template {name}: not used on this map")
+    for t in sorted(order, key=lambda t: str(t["id"])):
+        name = str(t["id"])
+        if name in used_templates:
+            continue
+        if not offered(inputs, t):
+            need = ", ".join(f"{n} {k}" for k, n in sorted(dict(t["terrain"]).items()))
+            result.notes.append(f"template {name}: not offered (the map lacks {need})")
+        else:
+            result.notes.append(f"template {name}: not used on this map")
+    return result, is_work_only
+
+
+def _terrain_slots(inputs: StoryInputs, first: StoryResult, size: str) -> dict[int, str]:
+    """The variety rule (``variety`` in ``data/story/terrain.json``): which missions of
+    the story are made from a terrain template, by the index of the mission among
+    those that are not errands. From the story made without them (``first``): never
+    before ``from_share`` of the story, the finale, a gang mission or a mission whose
+    contact has a gang mission after it (it would be pushed out); missions that repeat a template
+    come first, then contacts whose persona prefers the terrain template, one terrain
+    mission a contact where it can be, each template at most ``per_template`` times."""
+    from saearth.generate import story_terrain
+
+    rule = story_terrain.rules()["variety"]
+    usable = sorted(
+        (t for t in templates()["templates"] if is_terrain(t) and offered(inputs, t)),
+        key=lambda t: (_hash(inputs.map_id, "terrain", t["id"], inputs.number), t["id"]),
+    )
+    if not usable:
+        return {}
+    gang = set(templates()["rules"]["respect"]["gang_templates"])
+    roles = {str(c["id"]): c.get("role") for c in inputs.contacts}
+    regular = [c for c in first.chain if c["template"] != "errand"]
+    shape = templates()["sizes"][size]
+    planned = int(shape["per_contact"]) * max(1, len({c["contact"] for c in first.chain}))
+    want = max(int(rule["min"]), min(int(rule["max"]), round(float(rule["share"]) * planned)))
+    want = min(want, int(rule["per_template"]) * len(usable))
+    seen: set[str] = set()
+    slots: list[tuple[int, str, str, bool]] = []
+    for ri, c in enumerate(regular):
+        repeat = c["template"] in seen
+        seen.add(str(c["template"]))
+        if ri < max(1, math.ceil(float(rule["from_share"]) * len(regular))):
+            continue
+        if c["template"] == "finale" or c["template"] in gang:
+            continue
+        # A terrain mission pushes the contact's later missions one place on, and the
+        # last falls off: never where a gang mission would be the one to go.
+        later = [d["template"] for d in regular[ri:] if d["contact"] == c["contact"]]
+        if not repeat and gang & set(later):
+            continue
+        slots.append((ri, str(c["contact"]), str(c["template"]), repeat))
+    force: dict[int, str] = {}
+    given: set[str] = set()
+    for k in range(min(want, len(slots))):
+        t = usable[k % len(usable)]
+        tid = str(t["id"])
+        prefers = {
+            ri: tid in _persona(roles.get(contact)).get("prefers", ())
+            for ri, contact, _, _ in slots
+        }
+        best = min(
+            (s for s in slots if s[0] not in force),
+            key=lambda s: (
+                s[1] in given,
+                not s[3],
+                not prefers[s[0]],
+                _hash(inputs.map_id, tid, s[0], inputs.number),
+            ),
+            default=None,
+        )
+        if best is None:
+            break
+        force[best[0]] = tid
+        given.add(best[1])
+    return force
+
+
+def generate_story(
+    inputs: StoryInputs, size: str = "medium", hand_numbers: Iterable[int] = ()
+) -> StoryResult:
+    """The generated chain for a map (see the module docstring). A map with terrain
+    features gets terrain missions by the variety rule (``_terrain_slots``): the story
+    is made once without them, the slots are chosen from it, and it is made again with
+    a terrain template tried first at each slot."""
+    if size not in SIZES:
+        raise ValueError(f"size: one of {', '.join(SIZES)}")
+    hand = tuple(hand_numbers)
+    table = templates()
+    result, is_work_only = _chain(inputs, size, hand, {})
+    force = _terrain_slots(inputs, result, size) if not is_work_only else {}
+    gang = set(table["rules"]["respect"]["gang_templates"])
+    keep = {c["template"] for c in result.chain} & (gang | {"finale"})
+    while force:
+        second, second_work = _chain(inputs, size, hand, force)
+        if keep <= {c["template"] for c in second.chain}:
+            result, is_work_only = second, second_work
+            break
+        # A gang mission or the finale fell out: one terrain mission fewer.
+        force.pop(max(force))
+    if force:
+        made = sum(1 for c in result.chain if c["template"] in set(force.values()))
+        result.notes.append(
+            f"terrain missions: {made} of {len(force)} planned "
+            f"({', '.join(f'{v} at {k}' for k, v in sorted(force.items()))})"
+        )
     # ECONOMY (docs/spikes/72; owned by the economy work, saearth.generate.economy):
     # one factor per story scales every reward to the map's house prices.
     from saearth.generate import economy
@@ -2085,7 +2249,7 @@ def remake_mission(
     if doc is None:
         return f"this map has no mission {mission_id}"
     current = _current_kind(doc)
-    if current not in _BUILDERS and current != "finale" and not current.startswith("errand:"):
+    if current not in builders() and current != "finale" and not current.startswith("errand:"):
         return f"a {current} mission is not one the generator makes: change it by hand"
     ctx, _, with_spot = _setup(inputs)
     by_id = {str(c["id"]): (c, s) for c, s in with_spot}
@@ -2123,7 +2287,7 @@ def remake_mission(
             for k, d in docs.items()
             if k != mission_id and str(d.get("contact") or "") == cur_contact
         }
-        options = [str(t["id"]) for t in templates()["templates"]]
+        options = [str(t["id"]) for t in templates()["templates"] if offered(inputs, t)]
         options += [f"errand:{e}" for e in _available_errands(ctx)]
         kinds = sorted(
             (k for k in options if k != current and k not in has),
@@ -2171,6 +2335,12 @@ def remake_mission(
                     "fail": list(built.get("fail", [])),
                     "outro": _outro(role, template, fills, key),
                 }
+                # A terrain mission's props and its own time-out line come with it; a
+                # remake into a mission without them takes them off.
+                if built.get("props") or doc.get("props"):
+                    fields["props"] = list(built.get("props", []))
+                if built.get("time_out_text") or doc.get("time_out_text"):
+                    fields["time_out_text"] = built.get("time_out_text")
                 if first_for_contact:
                     is_first = not doc.get("unlocks_after")
                     brief_lines = _briefing(

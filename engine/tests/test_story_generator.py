@@ -114,7 +114,10 @@ def long_story() -> gs.StoryResult:
 
 def test_every_template_is_used_and_compiles(long_story: gs.StoryResult) -> None:
     used = {c["template"] for c in long_story.chain}
-    assert {t["id"] for t in gs.templates()["templates"]} <= used
+    # Templates with terrain needs are offered only on maps with that terrain
+    # (test_story_terrain); this map has none.
+    assert {t["id"] for t in gs.templates()["templates"] if not gs.is_terrain(t)} <= used
+    assert not used & {t["id"] for t in gs.templates()["templates"] if gs.is_terrain(t)}
     assert "finale" in used
     numbers = {k: int(d["number"]) for k, d in long_story.missions.items()}
     for doc in long_story.missions.values():

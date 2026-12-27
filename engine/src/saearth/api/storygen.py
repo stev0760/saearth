@@ -219,6 +219,9 @@ def _inputs(
     except (EngineError, OSError, ValueError) as exc:
         shops = ()
         notes.append(f"no shops for errands ({exc})")
+    from saearth.api.storyterrain import load_terrain
+
+    terrain = load_terrain(ctx.library, entry, notes)
     inputs = gs.StoryInputs(
         map_id=entry.map_id,
         places=places,
@@ -234,6 +237,7 @@ def _inputs(
         shops=shops,
         city=entry.recipe.name,
         number=number,
+        terrain=terrain,
     )
     return inputs, edits, boxes, how, source
 

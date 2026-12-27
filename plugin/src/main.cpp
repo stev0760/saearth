@@ -261,12 +261,51 @@ int gMenuLoadSlot = -1;
 // then autostart does not start a game.
 bool gMenuKeysStartup = false;
 
+BOOL CALLBACK FindGameWindow(HWND window, LPARAM found) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    if (process == GetCurrentProcessId() && IsWindowVisible(window) &&
+        GetWindow(window, GW_OWNER) == nullptr) {
+        *reinterpret_cast<HWND*>(found) = window;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// Test mode: a start that stops before the game says what the game was doing (frames
+// counted, the window's state, the foreground), once every 20 s.
+void LogStall(int state, unsigned seconds) {
+    HWND window = nullptr;
+    EnumWindows(FindGameWindow, reinterpret_cast<LPARAM>(&window));
+    WINDOWPLACEMENT placement = {};
+    placement.length = sizeof(placement);
+    RECT client = {};
+    if (window != nullptr) {
+        GetWindowPlacement(window, &placement);
+        GetClientRect(window, &client);
+    }
+    char line[256];
+    std::snprintf(line, sizeof(line),
+                  "stall: game state %d for %u s; frame counter %u; window %s show %u client "
+                  "%ldx%ld iconic %d; foreground %s; menu active %d",
+                  state, seconds, CTimer::m_FrameCounter, window ? "found" : "not found",
+                  placement.showCmd, client.right, client.bottom,
+                  window ? (IsIconic(window) ? 1 : 0) : -1,
+                  GetForegroundWindow() == nullptr  ? "none"
+                  : GetForegroundWindow() == window ? "the game"
+                                                    : "another window",
+                  FrontEndMenuManager.m_bMenuActive ? 1 : 0);
+    Log(line);
+}
+
 void WatchGameState() {
     const bool autostart = AutostartRequested();
     Log(autostart ? "autostart requested" : "autostart off");
     Log(SetProcessMuted(autostart) ? (autostart ? "audio muted" : "audio on")
                                    : "could not set the audio mute state");
     int last = -1;
+    DWORD since = GetTickCount();
+    DWORD stallLogged = since;
     for (;;) {
         const int state = gGameState;
         if (state != last) {
@@ -274,6 +313,12 @@ void WatchGameState() {
             std::snprintf(line, sizeof(line), "game state %d", state);
             Log(line);
             last = state;
+            since = GetTickCount();
+            stallLogged = since;
+        }
+        if (autostart && state != 9 && GetTickCount() - stallLogged >= 20000) {
+            stallLogged = GetTickCount();
+            LogStall(state, (stallLogged - since) / 1000);
         }
         if (autostart) {
             gForegroundApp = 1;
@@ -5652,12 +5697,117 @@ std::string KeepCarsStickingOutOfGarages(const std::string& iniPath) {
            "cars fully inside are stored as before";
 }
 
+// Test mode on a small desktop (docs/dev-setup.md, "Unattended runs on a small
+// desktop"). psSelectDevice (0x746190, 1.0 US; gta-reversed as documentation) first
+// takes the video mode remembered in gta_sa.set (m_nDisplayVideoMode, 0xBA6820) if the
+// menu's mode list (GetVideoModeList, 0x745AF0) has an entry at that index; the list
+// only holds modes of at least 640x480 with a 4:3 or wide ratio and is as long as the
+// display's mode count, so an index remembered from a larger desktop is read past its
+// end. Otherwise it searches the modes for 800x600x32 exclusive (the loop at 0x746362,
+// with 800, 600 and 32 as immediates in ebp, ebx, esi) and, with none, shows "Cannot
+// find 800x600x32 video mode" and the game quits. A remote desktop of 1080x528 offers
+// one mode only, so no test could start. In test mode, and only when the display
+// offers no 800x600x32 mode, the plugin makes the remembered-mode test always go to
+// the search (je 0x746362 at 0x7462AB becomes jmp) and makes the search look for the
+// desktop's current mode instead of 800x600, so the game runs full screen at the
+// desktop's own size and the display mode does not change. Bytes are checked first;
+// anything else there: nothing written. A player's game (no saearth-autostart) and a
+// test on a desktop with an 800x600 mode are untouched.
+std::string FitTestRunToSmallDesktop() {
+    DEVMODEA current = {};
+    current.dmSize = sizeof(current);
+    if (!EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &current)) {
+        return "video (test mode): could not read the desktop mode; stock mode choice";
+    }
+    bool has800x600 = false;
+    DEVMODEA mode = {};
+    mode.dmSize = sizeof(mode);
+    for (DWORD i = 0; EnumDisplaySettingsA(nullptr, i, &mode); ++i) {
+        if (mode.dmPelsWidth == 800 && mode.dmPelsHeight == 600 && mode.dmBitsPerPel == 32) {
+            has800x600 = true;
+            break;
+        }
+    }
+    char line[256];
+    if (has800x600) {
+        std::snprintf(line, sizeof(line),
+                      "video (test mode): desktop %lux%lux%lu, an 800x600x32 mode is offered; "
+                      "stock mode choice",
+                      current.dmPelsWidth, current.dmPelsHeight, current.dmBitsPerPel);
+        return line;
+    }
+    if (current.dmBitsPerPel != 32 || current.dmPelsWidth < 640 || current.dmPelsHeight < 480) {
+        std::snprintf(line, sizeof(line),
+                      "video (test mode): desktop %lux%lux%lu offers no 800x600x32 mode and is "
+                      "below 640x480x32 (the smallest mode the game lists); the game will not "
+                      "start",
+                      current.dmPelsWidth, current.dmPelsHeight, current.dmBitsPerPel);
+        return line;
+    }
+    // 0x7462A1: mov ecx,[0xBA6820]; cmp [eax+ecx*4],0; je 0x746362; test ecx,ecx;
+    // je 0x746362.
+    static const unsigned char kRemembered[] = {0x8B, 0x0D, 0x20, 0x68, 0xBA, 0x00, 0x83, 0x3C,
+                                                0x88, 0x00, 0x0F, 0x84, 0xB1, 0x00, 0x00, 0x00,
+                                                0x85, 0xC9, 0x0F, 0x84, 0xA9, 0x00, 0x00, 0x00};
+    // 0x746362: mov ebp,800; mov ebx,600; mov esi,32; call 0x7F2CC0
+    // (RwEngineGetNumVideoModes); mov ecx,[0x8D6220] (the selected mode).
+    static const unsigned char kSearch[] = {0xBD, 0x20, 0x03, 0x00, 0x00, 0xBB, 0x58, 0x02, 0x00,
+                                            0x00, 0xBE, 0x20, 0x00, 0x00, 0x00, 0xE8, 0x4A, 0xC9,
+                                            0x0A, 0x00, 0x8B, 0x0D, 0x20, 0x62, 0x8D, 0x00};
+    // 0x74639B: the width, height, depth and exclusive tests of each mode.
+    static const unsigned char kTests[] = {0x39, 0x6C, 0x24, 0x14, 0x75, 0x17, 0x39, 0x5C,
+                                           0x24, 0x18, 0x75, 0x11, 0x39, 0x74, 0x24, 0x1C,
+                                           0x75, 0x0B, 0xF6, 0x44, 0x24, 0x20, 0x01};
+    if (std::memcmp(reinterpret_cast<const void*>(0x7462A1), kRemembered, sizeof(kRemembered)) !=
+            0 ||
+        std::memcmp(reinterpret_cast<const void*>(0x746362), kSearch, sizeof(kSearch)) != 0 ||
+        std::memcmp(reinterpret_cast<const void*>(0x74639B), kTests, sizeof(kTests)) != 0) {
+        return "video (test mode): psSelectDevice (0x746190) is not the 1.0 US one; left as it "
+               "is (the game needs an 800x600x32 mode)";
+    }
+    // jmp 0x746362 (0x7462AB + 5 + 0xB2) and a nop, over the 6-byte je.
+    static const unsigned char kJump[] = {0xE9, 0xB2, 0x00, 0x00, 0x00, 0x90};
+    const DWORD width = current.dmPelsWidth;
+    const DWORD height = current.dmPelsHeight;
+    if (!WriteCode(0x7462AB, kJump, sizeof(kJump)) ||
+        !WriteCode(0x746363, &width, sizeof(width)) ||
+        !WriteCode(0x746368, &height, sizeof(height))) {
+        return "video (test mode): VirtualProtect failed; stock mode choice";
+    }
+    std::snprintf(line, sizeof(line),
+                  "video (test mode): desktop %lux%lu offers no 800x600x32 mode; the game "
+                  "takes the desktop's own mode, %lux%lux32 full screen (pictures that size)",
+                  width, height, width, height);
+    return line;
+}
+
+// Test mode: no logo or intro movie. The exe's flag at 0xC920CC (gta-reversed's
+// "Windowed"; 1.0 US) is read only by the start-up states: LOGO plays Logo.mpg only
+// while it is 0 (0x748AF2) and the PLAYING_LOGO/PLAYING_INTRO state leaves at once
+// while it is 1 (0x748B1C); the exe itself sets it when it loses focus at start-up full
+// screen (0x748178). With the remote desktop's display not drawn (the client in the
+// background) the movies never end, and a test waited at game state 4 for good.
+std::string SkipStartMovies() {
+    static const unsigned char kLogo[] = {0x39, 0x1D, 0xCC, 0x20, 0xC9, 0x00, 0x75, 0x0E};
+    static const unsigned char kPlaying[] = {0x39, 0x1D, 0xCC, 0x20, 0xC9, 0x00, 0x0F, 0x85};
+    if (std::memcmp(reinterpret_cast<const void*>(0x748AF2), kLogo, sizeof(kLogo)) != 0 ||
+        std::memcmp(reinterpret_cast<const void*>(0x748B1C), kPlaying, sizeof(kPlaying)) != 0) {
+        return "movies (test mode): the start-up states are not the 1.0 US ones; movies play";
+    }
+    *reinterpret_cast<int*>(0xC920CC) = 1;
+    return "movies (test mode): logo and intro skipped";
+}
+
 class Runtime {
 public:
     Runtime() {
         Log((std::string("plugin loaded, version ") + kVersion).c_str(), true);
         AddVectoredExceptionHandler(1, OnException);
         RaiseLimits();
+        if (AutostartRequested()) {
+            Log(FitTestRunToSmallDesktop().c_str());
+            Log(SkipStartMovies().c_str());
+        }
         std::thread(WatchGameState).detach();
         LoadMapSettings();
         if (gMap.present) {

@@ -102,6 +102,16 @@ See `plugin/README.md`. Build and install it into the work copy with
   command lines (teleport, hold and log, kill, arrest, spawn a vehicle, set a stat or
   the wanted level, report, wait), listed in `plugin/README.md`;
   `run_unattended.py` copies the log next to the pictures in `local/shots/<label>/`;
+- in test mode only, three things that let a run start on a remote desktop (spike 117):
+  the logo and intro movies are skipped (they never end while the remote desktop
+  client is in the background); when the desktop offers no 800x600x32 mode (a phone
+  connected to the session gives 1080x528, and the stock game then quits at once,
+  exit code 0), the game takes the desktop's own mode, full screen, so the display
+  mode does not change and pictures come out at half that size (540x264 at 1080x528);
+  and a start that stops before the game logs a `stall:` line every 20 s (game state,
+  frames, window, foreground). A desktop under 640x480 cannot run a test (the game
+  lists no smaller mode); the log says so. With no `saearth-autostart` file none of
+  this happens;
 - play-testing aids for a person at the machine: with `saearth-places.txt` next to
   the exe (written by `realterrain.py`, put there by `workcopy spike`), **F7** and
   **F6** teleport to the next and previous place with the area loaded first, and

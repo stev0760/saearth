@@ -101,9 +101,17 @@ Also learned: the stock bench and bike menus close when Enter is held for more t
 frames. With the frame limiter off a player should tap Enter, not hold it. This is stock
 behavior, not ours.
 
-## Found in the last run, fixed afterwards, not yet seen in game
+## After the last run
 
-See "After the last run" below.
+- **The mod-shop copy seemed not to end after a visit** (its running flag read 1 at
+  every sample, also far from the garage). Read from the script afterwards: it does end
+  once the visit is over and the car has left the garage, and our thread starts a fresh
+  copy in the same frame because the door is still open, as the stock main script does.
+  It also ends on death or arrest. Nothing in its idle loop ends it. No failure path
+  was found, the flag and the thread cannot disagree in a save (now tested on the
+  compiled script), and the records were corrected
+  (`docs/research/mod-shop-script.md`, "When it ends"). Not tested in game: save and
+  load.
 
 ## Found, not fixed
 

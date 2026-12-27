@@ -1,7 +1,10 @@
 """Car park grading on synthetic terrain: the fitted surface, its slope cap, terraces,
-lots left alone, the grid, road beds and kept nodes, building roofs and walls."""
+lots left alone, the grid, road beds and kept nodes, building roofs and walls, aisles
+pinned and laid flush."""
 
 from __future__ import annotations
+
+import dataclasses
 
 import numpy as np
 import pytest
@@ -9,7 +12,12 @@ import pytest
 from saearth.generate import carparks as gc
 from saearth.generate._propfeatures import PropArea, points_inside
 from saearth.generate._roadgrade import BATTER_MAX_M, SLOPE_RUN, GridSpec, sample_triangles
-from saearth.generate.roads import grade_terrain
+from saearth.generate.roads import (
+    build_road_meshes,
+    grade_terrain,
+    settle_ground_under_roads,
+    surface_clearance,
+)
 from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
 from test_props_rules import edge
 
@@ -210,8 +218,8 @@ def test_a_streets_bed_and_kept_nodes_are_not_moved() -> None:
     samples = gc._edge_samples(g, graded)
     bed = gc.street_beds(SPEC, samples)
     rows = np.flatnonzero(bed.any(axis=1))
-    # Every corner of a cell the carriageway and shoulder touch: two rows each side.
-    assert (ORIGIN[1] + rows * SPACING).tolist() == [-12.5, 0.0, 12.5]
+    # The nodes under the carriageway and its shoulder only.
+    assert (ORIGIN[1] + rows * SPACING).tolist() == [0.0]
     keep = np.zeros(h.shape, dtype=bool)
     keep[46, 40] = True  # a node inside the lot
     result = gc.grade_car_parks(
@@ -224,7 +232,9 @@ def test_a_streets_bed_and_kept_nodes_are_not_moved() -> None:
     assert result.kept_nodes > 0
     after = result.apply(graded)
     assert np.array_equal(after.heights, result.heights)
-    assert after.profiles is graded.profiles
+    # The street has no part in the lot: no profile is pinned, nothing lies flush.
+    assert not result.profiles and result.flush is None and after.flush is None
+    assert np.array_equal(after.profiles["street"].z, graded.profiles["street"].z)
 
 
 def test_nodes_near_lines_covers_the_cells_a_strip_touches() -> None:
@@ -269,3 +279,130 @@ def test_overlapping_lots_give_a_node_to_the_lot_it_is_deeper_inside() -> None:
     z = sample_triangles(result.heights, SPEC, x, y)
     assert z[0] == pytest.approx(float(sa.height(x[:1], y[:1])[0]), abs=1e-3)
     assert z[1] == pytest.approx(float(sb.height(x[1:], y[1:])[0]), abs=1e-3)
+
+
+def aisle(eid: str, a: str, b: str, pts: list[tuple[float, float]]) -> RoadEdge:
+    return dataclasses.replace(edge(eid, a, b, pts, "service", 6.0), subclass="parking_aisle")
+
+
+def _lot_with_aisle() -> tuple[np.ndarray, RoadGraph, np.ndarray]:
+    """A lot north of a street on a slope across the aisle, with an aisle through it
+    that joins the street by a short service road."""
+    ring = rect(-70, 30, 70, 110)
+    street = edge("street", "a", "b", [(-200, 0), (0, 0)], "residential", 8.0)
+    street2 = edge("street2", "b", "c", [(0, 0), (200, 0)], "residential", 8.0)
+    access = dataclasses.replace(
+        edge("access", "b", "d", [(0, 0), (0, 70)], "service", 6.0), subclass=None
+    )
+    west = aisle("west", "d", "e", [(0, 70), (-60, 70)])
+    east = aisle("east", "d", "f", [(0, 70), (60, 70)])
+    h = grid(lambda x, y: 100.0 + 0.04 * y + 0.8 * np.sin(x / 11.0) * np.cos(y / 8.0))
+    return ring, graph_of(street, street2, access, west, east), h
+
+
+def test_aisles_are_pinned_to_the_lot_and_ease_in_from_the_street() -> None:
+    ring, g, h = _lot_with_aisle()
+    graded = grade_terrain(h, SPACING, ORIGIN, g)
+    result = gc.grade_car_parks(
+        graded.heights, SPACING, ORIGIN, [lot("osm:way/1", ring)], g, grade=graded
+    )
+    assert set(result.profiles) == {"access", "east", "west"}
+    assert result.flush is not None
+    assert set(result.flush.weights) == {"access", "east", "west"}
+    # The junction of the three roads inside the lot is a junction of flush roads; the
+    # one with the street is not.
+    assert set(result.flush.junctions) == {"d", "e", "f"}
+    after = result.apply(graded)
+    (surf,) = result.surfaces
+    for eid in ("east", "west"):
+        p = after.profiles[eid]
+        assert np.abs(p.z - surf.height(p.xy[:, 0], p.xy[:, 1])).max() < 0.02
+    # The access road keeps the street's height at the street and is on the lot's
+    # ground once it is inside the lot.
+    acc, old = after.profiles["access"], graded.profiles["access"]
+    assert acc.z[0] == pytest.approx(old.z[0])
+    assert after.node_heights["b"] == pytest.approx(graded.node_heights["b"])
+    deep = acc.xy[:, 1] >= 30.0 + gc.PIN_EASE_M
+    ground = sample_triangles(after.heights, SPEC, acc.xy[:, 0], acc.xy[:, 1])
+    assert np.abs(acc.z - ground)[deep].max() < 0.02
+    assert after.node_heights["d"] == pytest.approx(float(acc.z[-1]))
+    assert result.pinned_m > 150
+    # The street's own profile is untouched.
+    assert np.array_equal(after.profiles["street"].z, graded.profiles["street"].z)
+    assert "laid flush in the lots" in result.note()
+
+
+def test_aisles_lie_flush_in_the_lot_with_no_verge_and_no_sunk_ground() -> None:
+    ring, g, h = _lot_with_aisle()
+    graded = grade_terrain(h, SPACING, ORIGIN, g)
+    result = gc.grade_car_parks(
+        graded.heights, SPACING, ORIGIN, [lot("osm:way/1", ring)], g, grade=graded
+    )
+    after = settle_ground_under_roads(g, result.apply(graded))
+    (surf,) = result.surfaces
+    # Settling did not dent the lot under its aisles (the surface slopes 4 % across
+    # them, 12 cm over their width).
+    x, y = inside_points(rect(-66, 50, 66, 106))
+    assert np.abs(sample_triangles(after.heights, SPEC, x, y) - surf.height(x, y)).max() < 0.02
+    meshes = build_road_meshes(g, after, drape=True)
+    lift = after.lift_m
+    assert lift is not None
+    seen = 0
+    for tile in meshes.tiles.values():
+        pos = tile.positions
+        on_aisle = (np.abs(pos[:, 0]) <= 55) & (np.abs(pos[:, 1] - 70) <= 3.01)
+        on_aisle &= (pos[:, 0] < -8) | (pos[:, 0] > 8)
+        if on_aisle.any():
+            # Every aisle vertex lies on the lot's surface, across the whole width.
+            gap = pos[on_aisle, 2] - lift - surf.height(pos[on_aisle, 0], pos[on_aisle, 1])
+            assert np.abs(gap).max() < 0.02
+            seen += int(on_aisle.sum())
+    assert seen > 50
+    # Without the lot the same aisles are level across, on verges or sunk ground.
+    plain = settle_ground_under_roads(g, graded)
+    plain_meshes = build_road_meshes(g, plain, drape=True)
+    assert plain_meshes.verge_triangles > meshes.verge_triangles
+    # Nothing is buried deeper than without the lot (the verges' feet are buried by
+    # design, ``_roaddrape.VERGE_BURY_M``).
+    assert surface_clearance(after, meshes).min() >= surface_clearance(plain, plain_meshes).min()
+
+
+def test_traffic_path_heights_follow_the_lot_on_flush_aisles() -> None:
+    from saearth.generate._roaddrape import centre_heights
+
+    ring, g, h = _lot_with_aisle()
+    graded = grade_terrain(h, SPACING, ORIGIN, g)
+    result = gc.grade_car_parks(
+        graded.heights, SPACING, ORIGIN, [lot("osm:way/1", ring)], g, grade=graded
+    )
+    after = settle_ground_under_roads(g, result.apply(graded))
+    (surf,) = result.surfaces
+    zs = centre_heights(after, ["east", "west"], np.zeros((0, 3)), level=True)
+    for eid, z in zs.items():
+        p = after.profiles[eid]
+        assert np.abs(z - surf.height(p.xy[:, 0], p.xy[:, 1])).max() < 0.02
+
+
+def test_a_street_or_driveway_through_a_lot_is_not_flush() -> None:
+    ring = rect(-70, 30, 70, 110)
+    street = edge("street", "a", "b", [(-200, 70), (200, 70)], "residential", 8.0)
+    drive = dataclasses.replace(
+        edge("drive", "c", "d", [(-30, 40), (-30, 100)], "service", 4.0), subclass="driveway"
+    )
+    g = graph_of(street, drive)
+    h = bumpy(0.02)
+    graded = grade_terrain(h, SPACING, ORIGIN, g)
+    result = gc.grade_car_parks(
+        graded.heights, SPACING, ORIGIN, [lot("osm:way/1", ring)], g, grade=graded
+    )
+    assert result.flush is None and not result.profiles
+
+
+def test_grading_with_aisles_is_deterministic_and_order_free() -> None:
+    ring, g, h = _lot_with_aisle()
+    graded = grade_terrain(h, SPACING, ORIGIN, g)
+    lots = [lot("osm:way/1", ring), lot("osm:way/2", rect(150, 150, 230, 210))]
+    a = gc.grade_car_parks(graded.heights, SPACING, ORIGIN, lots, g, grade=graded)
+    b = gc.grade_car_parks(graded.heights, SPACING, ORIGIN, lots[::-1], g, grade=graded)
+    assert np.array_equal(a.heights, b.heights)
+    assert all(np.array_equal(a.profiles[k].z, b.profiles[k].z) for k in a.profiles)

@@ -33,13 +33,26 @@ Method (``grade_car_parks``)
    instead of rising onto the roof bump; further under the building the ground blends
    back, out of sight. Beyond that the grid returns to the ground over a
    batter of ``SLOPE_RUN`` times the height difference (2 to 12 m, the road batter).
-4. Priority. A lot never moves a node of a road's bed (every vehicle road, bridges and
-   tunnels included: the corners of every terrain cell its carriageway and shoulder
-   touch, which the road grading keeps flat on the road) nor a node in ``keep`` (the
-   airfield, and every node the water, the rail beds and the flood banks moved after
-   the roads were graded). So a street wins over a lot beside it: in those cells the
-   lot's ground is the street's level bed, which is even ground too. Where two lots
-   overlap, the node goes to the lot whose surface it is deeper inside.
+4. Priority. A lot never moves a node of a road's bed (every node under the
+   carriageway and ``SHOULDER_M`` of a vehicle road, bridges and tunnels included) nor
+   a node in ``keep`` (the airfield, and every node the water, the rail beds and the
+   flood banks moved after the roads were graded). So a street wins over a lot beside
+   it under the street itself; the rest of the cells it crosses take the lot's
+   surface, and the road surface laid later meets the lot with a verge or a sunk
+   strip (``_roaddrape``), as it meets any ground. Where two lots overlap, the node
+   goes to the lot whose surface it is deeper inside.
+5. Aisles. A service road that serves a car park (``service=parking_aisle``,
+   ``drive-through`` and plain ``highway=service``; alleys and driveways are streets)
+   is part of a lot where it runs inside it or within ``JOIN_M`` beside it: there it
+   has no bed of its own, its profile is pinned to the graded ground and the road
+   mesher lays it on the ground with no verge or kerb (``GradeResult.flush``,
+   ``_roaddrape.follow_weight``); the traffic paths keep it, their nodes on the lot's
+   ground. The pin fades out over ``JOIN_M`` outside the lot's edge and over
+   ``PIN_EASE_M`` along the road from a junction with a street, so the road enters on
+   its own profile, and where a road enters the lot its height steers the fit
+   (``ENTRY_WEIGHT``), so the lot meets the roads that lead into it. The profiles are
+   written directly (``pin_profiles``), not through ``grade_terrain``'s ``pins``: those
+   hold one height over a flat length and mark a level crossing, and a lot slopes.
 
 The lot's paved mesh stays draped on the terrain (``paved.paved_area_meshes``), drawn
 only: the terrain under it is the surface the player and cars stand on and collide
@@ -65,6 +78,8 @@ from saearth.generate._roadgrade import (
     BATTER_MIN_M,
     PROFILE_STEP_M,
     SLOPE_RUN,
+    EdgeProfile,
+    FlushRoads,
     GradeResult,
     GridSpec,
     densify,
@@ -78,10 +93,13 @@ __all__ = [
     "Lot",
     "LotSurface",
     "fit_lot",
+    "flush_roads",
     "grade_car_parks",
     "lot_at_ground",
     "lots_of",
     "nodes_near_lines",
+    "pin_profiles",
+    "pin_weights",
     "street_beds",
 ]
 
@@ -123,6 +141,19 @@ WALL_REACH_M = 6.0
 """Own choice: a building wall this close to a lot (a store's front walk) is reached by
 the lot's surface; a street between them is wider than this, so a house across a
 street is not."""
+ENTRY_WEIGHT = 8.0
+"""Own choice: the road profile where a road enters the lot counts like 24 m of
+boundary in the fit."""
+JOIN_M = 6.0
+"""Own choice: a service road within this distance outside a lot (an aisle along its
+edge, the first metres of the road leading in) is still part of it, fading out."""
+PIN_EASE_M = 8.0
+"""Own choice: an aisle goes from its own profile to the lot's ground over this
+distance along it from a junction with a street."""
+FLUSH_CLASS = "service"
+FLUSH_SUBCLASSES: frozenset[str | None] = frozenset({None, "parking_aisle", "drive-through"})
+"""Service roads of these kinds are part of a lot they run through or along; alleys,
+driveways and every other road are streets and win over the lot."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -194,13 +225,31 @@ class CarParkGrade:
     """Nodes between a lot and a building wall (or just under it) set to the lot."""
     max_raise_m: float = 0.0
     max_cut_m: float = 0.0
+    flush: FlushRoads | None = None
+    """The roads lying flush in the lots (``GradeResult.flush``)."""
+    profiles: dict[str, EdgeProfile] = dataclasses.field(default_factory=dict)
+    """Only the road profiles that were pinned to a lot."""
+    node_heights: dict[str, float] = dataclasses.field(default_factory=dict)
+    """Only the road nodes moved with them."""
+    pinned_m: float = 0.0
+    """Length of road pinned to a lot's ground."""
 
     def graded_ids(self) -> frozenset[str]:
         return frozenset(s.id for s in self.surfaces)
 
     def apply(self, grade: GradeResult) -> GradeResult:
-        """``grade`` with these heights."""
-        return dataclasses.replace(grade, heights=self.heights)
+        """``grade`` with these heights, the pinned profiles and the flush roads."""
+        profiles = dict(grade.profiles)
+        profiles.update(self.profiles)
+        nodes = dict(grade.node_heights)
+        nodes.update(self.node_heights)
+        return dataclasses.replace(
+            grade,
+            heights=self.heights,
+            profiles=dict(sorted(profiles.items())),
+            node_heights=dict(sorted(nodes.items())),
+            flush=self.flush,
+        )
 
     def note(self) -> str:
         why: dict[str, int] = {}
@@ -216,7 +265,9 @@ class CarParkGrade:
             f"{100 * steepest:.1f} %), {len(self.skipped)} left as they are ({left}); "
             f"{self.changed_nodes} grid nodes moved by up to +{self.max_raise_m:.2f} / "
             f"-{self.max_cut_m:.2f} m, {self.kept_nodes} left to a road's bed, the water, "
-            f"rail, banks or airfield, {self.wall_nodes} carried to a building wall"
+            f"rail, banks or airfield, {self.wall_nodes} carried to a building wall; "
+            f"{self.pinned_m:.0f} m of aisle on {len(self.profiles)} roads laid flush in "
+            "the lots"
         )
 
 
@@ -277,10 +328,12 @@ def street_beds(
     samples: Sequence[tuple[RoadEdge, F64, F64, F64 | None]],
     flush: dict[str, F64] | None = None,
 ) -> NDArray[np.bool_]:
-    """Grid nodes of a road's bed: every corner of a terrain cell that the carriageway
-    plus ``SHOULDER_M`` of a vehicle road touches (the cells the road grading must keep
-    flat on the road); the samples of ``flush`` (edge ID -> weight per sample) where
-    the weight is above 0 are left out."""
+    """Grid nodes of a road's bed: every node within the carriageway plus
+    ``SHOULDER_M`` of a vehicle road; the samples of ``flush`` (edge ID -> weight per
+    sample) where the weight is above 0 are left out. Only the nodes under the road
+    itself: the rest of a cell the road crosses may take a lot's surface, and the road
+    surface laid later meets it with a verge where the lot lies lower
+    (``_roaddrape``) or sinks it where it lies higher (``settle_ground_under_roads``)."""
     flush = flush or {}
     xs: list[F64] = []
     ys: list[F64] = []
@@ -294,7 +347,171 @@ def street_beds(
             rs.append(np.full(int(sel.sum()), e.width_m / 2 + SHOULDER_M + PROFILE_STEP_M / 2))
     if not xs:
         return np.zeros((spec.rows, spec.cols), dtype=bool)
-    return _cell_corners_near(spec, np.concatenate(xs), np.concatenate(ys), np.concatenate(rs))
+    return _nodes_near(spec, np.concatenate(xs), np.concatenate(ys), np.concatenate(rs))
+
+
+def _nodes_near(spec: GridSpec, x: F64, y: F64, r: F64) -> NDArray[np.bool_]:
+    """The grid nodes within ``r[i]`` of a point ``(x[i], y[i])``."""
+    sp = spec.spacing
+    out = np.zeros((spec.rows, spec.cols), dtype=bool)
+    c = np.rint((x - spec.x0) / sp).astype(np.int64)
+    w = np.rint((y - spec.y0) / sp).astype(np.int64)
+    k = math.ceil(float(r.max()) / sp)
+    for dr in range(-k, k + 1):
+        for dc in range(-k, k + 1):
+            rr, cc = w + dr, c + dc
+            ok = (rr >= 0) & (rr < spec.rows) & (cc >= 0) & (cc < spec.cols)
+            ok &= np.hypot(spec.x0 + cc * sp - x, spec.y0 + rr * sp - y) <= r
+            out[rr[ok], cc[ok]] = True
+    return out
+
+
+def _is_flush_edge(edge: RoadEdge) -> bool:
+    return (
+        edge.for_vehicles
+        and edge.highway == FLUSH_CLASS
+        and edge.subclass in FLUSH_SUBCLASSES
+        and not (edge.bridge or edge.tunnel)
+    )
+
+
+def _lot_boxes(lots: Sequence[Lot]) -> F64:
+    """(n, 4): x0, y0, x1, y1 of each lot."""
+    out = np.zeros((len(lots), 4))
+    for k, lot in enumerate(lots):
+        allp = np.concatenate(lot.rings)
+        out[k] = (allp[:, 0].min(), allp[:, 1].min(), allp[:, 0].max(), allp[:, 1].max())
+    return out
+
+
+def flush_roads(
+    lots: Sequence[Lot], samples: Sequence[tuple[RoadEdge, F64, F64, F64 | None]]
+) -> dict[str, F64]:
+    """Edge ID -> how far each of its samples is part of a lot, 0 to 1, for the service
+    roads that serve car parks: 1 inside a lot, fading to 0 at ``JOIN_M`` outside it.
+    Edges that touch no lot are left out. Each edge is tested only against the lots
+    whose box (grown by ``JOIN_M``) meets its own."""
+    out: dict[str, F64] = {}
+    if not lots:
+        return out
+    boxes = _lot_boxes(lots)
+    for e, xy, _, _ in samples:
+        if not _is_flush_edge(e):
+            continue
+        x, y = xy[:, 0], xy[:, 1]
+        hit = np.flatnonzero(
+            (boxes[:, 0] - JOIN_M <= x.max())
+            & (boxes[:, 2] + JOIN_M >= x.min())
+            & (boxes[:, 1] - JOIN_M <= y.max())
+            & (boxes[:, 3] + JOIN_M >= y.min())
+        )
+        if hit.size == 0:
+            continue
+        part = np.zeros(len(xy))
+        for k in hit:
+            lot = lots[int(k)]
+            lo, hi = boxes[k, :2] - JOIN_M, boxes[k, 2:] + JOIN_M
+            box = np.flatnonzero((x >= lo[0]) & (x <= hi[0]) & (y >= lo[1]) & (y <= hi[1]))
+            if box.size == 0:
+                continue
+            inside = points_inside(lot.rings, x[box], y[box])
+            t = np.clip(distance_to_rings(lot.rings, x[box], y[box]) / JOIN_M, 0.0, 1.0)
+            part[box] = np.maximum(part[box], np.where(inside, 1.0, 1.0 - t * t * (3 - 2 * t)))
+        if (part > 0).any():
+            out[e.id] = part
+    return out
+
+
+def pin_weights(
+    graph: RoadGraph | None,
+    samples: Sequence[tuple[RoadEdge, F64, F64, F64 | None]],
+    flush: dict[str, F64],
+) -> dict[str, F64]:
+    """Edge ID -> the weight, 0 to 1, with which each sample of a road that is part of
+    a lot lies on the lot's ground: ``flush_roads``, eased in over ``PIN_EASE_M`` along
+    the road from any end where a road that is not part of a lot meets it, so every
+    road at a node still has the node's height. Edges left with no weight are dropped."""
+    if graph is None or not flush:
+        return {}
+    street_nodes: set[str] = set()
+    for e in graph.edges:
+        if e.for_vehicles and e.id not in flush:
+            street_nodes.update((e.start, e.end))
+    out: dict[str, F64] = {}
+    for e, _, s, z in samples:
+        if e.id not in flush or z is None:
+            continue
+        ease = np.ones(len(s))
+        if e.start in street_nodes:
+            ease = np.minimum(ease, s / PIN_EASE_M)
+        if e.end in street_nodes:
+            ease = np.minimum(ease, (s[-1] - s) / PIN_EASE_M)
+        t = np.clip(ease, 0.0, 1.0)
+        w = flush[e.id] * t * t * (3 - 2 * t)
+        if (w > 0).any():
+            out[e.id] = w
+    return out
+
+
+def _entries(
+    samples: Sequence[tuple[RoadEdge, F64, F64, F64 | None]], weights: dict[str, F64]
+) -> F64:
+    """(n, 3) x, y and road profile height where a road enters a lot: where a road
+    that is part of a lot becomes an ordinary road again (its pin weight reaches 0,
+    ``pin_weights``). A street through a lot keeps its bed, which the fit samples."""
+    out: list[tuple[float, float, float]] = []
+    for e, xy, _, z in samples:
+        w = weights.get(e.id)
+        if w is None or z is None:
+            continue
+        on = w > 0
+        for i in np.flatnonzero(on[1:] != on[:-1]):
+            k = i if not on[i] else i + 1
+            out.append((float(xy[k, 0]), float(xy[k, 1]), float(z[k])))
+    return np.array(out, dtype=np.float64).reshape(-1, 3)
+
+
+def _entries_of(lot: Lot, entries: F64) -> F64:
+    """The entries that belong to the lot: inside it or within the pin's reach of it."""
+    if entries.shape[0] == 0:
+        return entries
+    reach = JOIN_M + PIN_EASE_M
+    allp = np.concatenate(lot.rings)
+    lo, hi = allp.min(axis=0) - reach, allp.max(axis=0) + reach
+    x, y = entries[:, 0], entries[:, 1]
+    box = np.flatnonzero((x >= lo[0]) & (x <= hi[0]) & (y >= lo[1]) & (y <= hi[1]))
+    if box.size == 0:
+        return entries[:0]
+    near = points_inside(lot.rings, x[box], y[box]) | (
+        distance_to_rings(lot.rings, x[box], y[box]) <= reach
+    )
+    return entries[box[near]]
+
+
+def pin_profiles(
+    samples: Sequence[tuple[RoadEdge, F64, F64, F64 | None]],
+    weights: dict[str, F64],
+    heights: F64,
+    spec: GridSpec,
+) -> tuple[dict[str, EdgeProfile], dict[str, float], float]:
+    """The profiles of the roads that are part of a lot, pinned to the graded ground
+    ``heights`` with ``weights`` (``pin_weights``); the heights of their nodes; and the
+    length pinned."""
+    profiles: dict[str, EdgeProfile] = {}
+    nodes: dict[str, float] = {}
+    pinned = 0.0
+    for e, xy, s, z in samples:
+        w = weights.get(e.id)
+        if w is None or z is None:
+            continue
+        ground = sample_triangles(heights, spec, xy[:, 0], xy[:, 1])
+        new = z + w * (ground - z)
+        profiles[e.id] = EdgeProfile(e.id, xy, s, new, "graded")
+        nodes[e.start] = float(new[0])
+        nodes[e.end] = float(new[-1])
+        seg = np.diff(s)
+        pinned += float(seg[(w[1:] > 0) & (w[:-1] > 0)].sum())
+    return dict(sorted(profiles.items())), dict(sorted(nodes.items())), pinned
 
 
 def nodes_near_lines(
@@ -480,7 +697,7 @@ def fit_lot(
     entries: F64 | Sequence[tuple[float, float, float]] = (),
     buildings: Sequence[F64] = (),
     *,
-    entry_weight: float = 8.0,
+    entry_weight: float = ENTRY_WEIGHT,
 ) -> LotSurface | None:
     """The lot's surface on the ground ``heights`` (module docstring, steps 1 and 2),
     or None when no split into terraces keeps the cut and fill within the cap.
@@ -593,7 +810,10 @@ def grade_car_parks(
         else:
             todo.append(lot)
     samples = _edge_samples(graph, grade) if graph is not None else []
-    fixed = street_beds(spec, samples)
+    flush = flush_roads(todo, samples)
+    weights = pin_weights(graph, samples, flush)
+    entries = _entries(samples, weights)
+    fixed = street_beds(spec, samples, flush)
     if keep is not None:
         fixed |= np.asarray(keep, dtype=bool)
     near_b = _Buildings.of(buildings)
@@ -610,7 +830,14 @@ def grade_car_parks(
         allp = np.concatenate(lot.rings)
         lo, hi = allp.min(axis=0), allp.max(axis=0)
         fit_near = near_b.near(lo, hi, BUILDING_FIT_MARGIN_M)
-        surf = fit_lot(lot, h0, spec, buildings=fit_near)
+        surf = fit_lot(
+            lot,
+            h0,
+            spec,
+            _entries_of(lot, entries),
+            buildings=fit_near,
+            entry_weight=ENTRY_WEIGHT,
+        )
         if surf is None:
             skipped.append((lot.id, "too steep for terraces"))
             continue
@@ -691,6 +918,23 @@ def grade_car_parks(
     wgt = 1.0 - t * t * (3 - 2 * t)
     out[soft_nodes] = h0[soft_nodes] + wgt * (blend_target[soft_nodes] - h0[soft_nodes])
     delta = out - h0
+    profiles, nodes, pinned_m = pin_profiles(samples, weights, out, spec)
+    areas = None
+    if weights and graph is not None:
+        by_id = {e.id: xy for e, xy, _, _ in samples}
+        at_node: dict[str, list[str | None]] = {}
+        for e in sorted(graph.edges, key=lambda q: q.id):
+            if e.for_vehicles:
+                for n in (e.start, e.end):
+                    at_node.setdefault(n, []).append(e.id if e.id in weights else None)
+        areas = FlushRoads(
+            {eid: (by_id[eid], w) for eid, w in sorted(weights.items())},
+            {
+                n: tuple(q for q in ids if q is not None)
+                for n, ids in sorted(at_node.items())
+                if all(q is not None for q in ids)
+            },
+        )
     return CarParkGrade(
         heights=out.astype(np.float32),
         surfaces=tuple(surfaces),
@@ -700,4 +944,8 @@ def grade_car_parks(
         wall_nodes=int(np.count_nonzero(carried & move)),
         max_raise_m=float(max(delta.max(initial=0.0), 0.0)),
         max_cut_m=float(max(-delta.min(initial=0.0), 0.0)),
+        flush=areas,
+        profiles=profiles,
+        node_heights=nodes,
+        pinned_m=pinned_m,
     )

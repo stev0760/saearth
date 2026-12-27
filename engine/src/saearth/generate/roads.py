@@ -1164,12 +1164,29 @@ def settle_ground_under_roads(
     )
     h = np.asarray(grade_result.heights, dtype=np.float64)
     spec = GridSpec(grade_result.spacing, *grade_result.origin, h.shape[0], h.shape[1])
-    if section == "level" and grade_result.crossings and road_tris.size:
+    follows = bool(grade_result.crossings) or grade_result.flush is not None
+    if section == "level" and follows and road_tris.size:
         # At level crossings the road follows the rail bed (``_roaddrape``): the ground
-        # there may stand up to ``DRAPE_RISE_M`` over the profile, as for "follow".
-        w = crossing_weight(
-            road_tris[:, :, 0], road_tris[:, :, 1], np.array(grade_result.crossings)
-        )
+        # there may stand up to ``DRAPE_RISE_M`` over the profile, as for "follow". The
+        # same holds for the aisles lying flush in a graded car park.
+        if grade_result.crossings:
+            w = crossing_weight(
+                road_tris[:, :, 0], road_tris[:, :, 1], np.array(grade_result.crossings)
+            )
+        else:
+            w = np.zeros(road_tris.shape[:2])
+        if grade_result.flush is not None:
+            at = 0
+            for p in road:
+                n = int(p.triangles.shape[0])
+                f = (
+                    grade_result.flush.weight(p.owner, p.positions[:, 0], p.positions[:, 1])
+                    if n
+                    else None
+                )
+                if f is not None:
+                    w[at : at + n] = np.maximum(w[at : at + n], f[p.triangles])
+                at += n
         road_r = road_r * (rise + (DRAPE_RISE_M - rise) * w)
         rise = 1.0
     sunk = settle(h, spec, road_tris, road_r, deck_tris, lift=lift, rise=rise)

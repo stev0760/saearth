@@ -125,6 +125,60 @@ GRADE_SIGMA_M: Mapping[str, float] = {
 ProfileKind = Literal["graded", "bridge", "tunnel"]
 
 
+def nearest_on_line(xy: F64, x: F64, y: F64) -> tuple[F64, F64]:
+    """Distance from each point to the polyline ``xy`` and the fractional vertex index
+    of the nearest point on it."""
+    best = np.full(np.shape(x), np.inf)
+    pos = np.zeros(np.shape(x))
+    for i in range(len(xy) - 1):
+        ax, ay = xy[i]
+        dx, dy = xy[i + 1] - xy[i]
+        dd = dx * dx + dy * dy
+        if dd <= 0:
+            continue
+        t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
+        d = np.hypot(x - (ax + t * dx), y - (ay + t * dy))
+        better = d < best
+        best[better] = d[better]
+        pos[better] = i + t[better]
+    return best, pos
+
+
+@dataclass(frozen=True, eq=False)
+class FlushRoads:
+    """Roads that lie on the ground like the paving around them where they run through
+    graded, paved ground (the aisles of a car park, ``carparks.grade_car_parks``), not
+    level on their own profile with verges."""
+
+    weights: Mapping[str, tuple[F64, F64]]
+    """Edge ID -> (the edge's profile sample points, the weight at each): 1 where the
+    road is part of the paved ground, 0 where it is an ordinary road."""
+    junctions: Mapping[str, tuple[str, ...]]
+    """Node ID -> the flush edges meeting there, for a junction of flush edges only."""
+
+    def weight(self, owner: str, x: F64, y: F64) -> F64 | None:
+        """The weight at points of the surface piece ``owner`` (an edge ID, or
+        ``node:<id>`` for a junction fill), from the nearest sample of its edges; None
+        for a piece that is level everywhere."""
+        if owner.startswith("node:"):
+            edges = self.junctions.get(owner[5:], ())
+        else:
+            edges = (owner,) if owner in self.weights else ()
+        if not edges:
+            return None
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        best = np.full(x.shape, np.inf)
+        out = np.zeros(x.shape)
+        for eid in edges:
+            xy, w = self.weights[eid]
+            d, pos = nearest_on_line(xy, x, y)
+            nearer = d < best
+            best[nearer] = d[nearer]
+            out[nearer] = np.interp(pos[nearer], np.arange(len(w)), w)
+        return out if (out > 0).any() else None
+
+
 @dataclass(frozen=True, eq=False)
 class EdgeProfile:
     """Centreline of one edge sampled every <= 2 m with its road height.
@@ -171,7 +225,9 @@ class GradeResult:
     crossings: tuple[tuple[float, float, float], ...] = ()
     """Level crossings from the pins: (x, y, radius) where the road meets a rail top and
     so cannot stay level across (``_roaddrape``: it follows the graded bed there)."""
-    """Grade separations solved in the profiles (``saearth.generate.gradesep``)."""
+    flush: FlushRoads | None = None
+    """The roads that lie on a graded car park's ground (``carparks.grade_car_parks``):
+    ``_roaddrape`` lays them on the ground there, with no verge."""
 
     @property
     def max_change_m(self) -> float:

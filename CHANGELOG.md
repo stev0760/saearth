@@ -91,8 +91,9 @@ built: a map built by an older version shows as out of date and can be built aga
   of the opening, so a board on the wall right over the opening showed only as a strip.
   The board now goes where the door never covers it at any point of its travel, as seen
   from the street: above what the door covers, else beside the opening. A Pay 'n'
-  Spray or mod-garage bay that has no room for it is built 0.65 m taller (roof, front
-  wall and stock sign go up together; the door and the opening stay where they were).
+  Spray or mod-garage bay that has no room for it is built up to 1 m taller (0.65 m with
+  the usual bay door; roof, front wall and stock sign go up together; the door and the
+  opening stay where they were).
   Boards on stock garage buildings follow the same rule. Not yet tested in game.
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.

@@ -36,6 +36,13 @@
     "money_per_mission_in_chain": 100,
     "near_m": 1500,
     "far_m": 3000,
+    "boat_speed_mps": {
+      "about": "Own choice, not measured in game: the speed the time rule allows a stock boat on the water (rivers bend, banks are close), by boat: the dinghy on small water, the speeder, the jetmax on wide water. A course on the water is timed as its length over this speed times the row's time_factor plus its margin_s (saearth.generate.story_templates.water).",
+      "dinghy": 11.0,
+      "speeder": 18.0,
+      "jetmax": 21.0
+    },
+    "walk_speed_mps": 2.0,
     "respect": {
       "about": "Respect a mission gives, in points of the game's total respect (0 to 1000). The player can recruit gang members only from 10 total respect, and nothing else in a new game gives any, so the first required gang mission in play order (the first made from one of gang_templates; a story without one: its first required mission that is not an errand) gives first_gang_mission points. 12, not 10, to stand clear of the game's own rounding at the threshold.",
       "first_gang_mission": 12,
@@ -79,7 +86,10 @@
         "raid_then": 0,
         "raid_then_weapon": "pistol",
         "raid_arm": "pistol",
-        "drop_count": 3
+        "drop_count": 3,
+        "boat_leave_s": 30,
+        "boat_wanted": 0,
+        "boat_ambush": 0
       },
       {
         "time_factor": 0.95,
@@ -112,7 +122,10 @@
         "raid_then": 0,
         "raid_then_weapon": "pistol",
         "raid_arm": "pistol",
-        "drop_count": 3
+        "drop_count": 3,
+        "boat_leave_s": 25,
+        "boat_wanted": 0,
+        "boat_ambush": 0
       },
       {
         "time_factor": 0.9,
@@ -145,7 +158,10 @@
         "raid_then": 2,
         "raid_then_weapon": "pistol",
         "raid_arm": "pistol",
-        "drop_count": 4
+        "drop_count": 4,
+        "boat_leave_s": 20,
+        "boat_wanted": 2,
+        "boat_ambush": 0
       },
       {
         "time_factor": 0.85,
@@ -178,7 +194,10 @@
         "raid_then": 3,
         "raid_then_weapon": "shotgun",
         "raid_arm": "rifle",
-        "drop_count": 4
+        "drop_count": 4,
+        "boat_leave_s": 15,
+        "boat_wanted": 2,
+        "boat_ambush": 0
       },
       {
         "time_factor": 0.8,
@@ -211,7 +230,10 @@
         "raid_then": 3,
         "raid_then_weapon": "uzi",
         "raid_arm": "rifle",
-        "drop_count": 5
+        "drop_count": 5,
+        "boat_leave_s": 12,
+        "boat_wanted": 3,
+        "boat_ambush": 3
       },
       {
         "time_factor": 0.75,
@@ -244,7 +266,10 @@
         "raid_then": 4,
         "raid_then_weapon": "ak47",
         "raid_arm": "rifle",
-        "drop_count": 5
+        "drop_count": 5,
+        "boat_leave_s": 10,
+        "boat_wanted": 3,
+        "boat_ambush": 4
       }
     ]
   },
@@ -912,6 +937,111 @@
         "time_out": [
           "Too slow. The clock ran out.",
           "Out of time. The run is off."
+        ]
+      }
+    },
+    {
+      "id": "boat_race",
+      "template": "boat_race",
+      "terrain": {
+        "water": 1
+      },
+      "needs": [
+        "boatable water 20 m clear of its banks and 1 km long, with a landing a street or track reaches within 4.5 km of the contact and room for a 1.2 km course (story terrain: water); the build must draw the water deep enough for the boat and its course"
+      ],
+      "titles": [
+        "Open Throttle",
+        "High Water",
+        "Bow Wave",
+        "Choppy Water",
+        "Full Wake"
+      ],
+      "lines": {
+        "get_boat": [
+          "Get in the boat at the landing.",
+          "A boat is waiting at the landing. Get in it."
+        ],
+        "course": [
+          "Follow the checkpoints on the water to the far landing. Beat the clock.",
+          "Run the course on the water before the clock runs out."
+        ],
+        "course_back": [
+          "Run the course out and back to the landing. Beat the clock.",
+          "Out to the turn and back. Hit every checkpoint before the clock runs out."
+        ],
+        "warn": [
+          "Get back in the boat."
+        ],
+        "left": [
+          "You left the boat behind."
+        ],
+        "wrecked": [
+          "The boat is wrecked."
+        ],
+        "time_out": [
+          "Too slow. The clock ran out.",
+          "Out of time."
+        ]
+      }
+    },
+    {
+      "id": "boat_run",
+      "template": "boat_run",
+      "terrain": {
+        "water": 1
+      },
+      "needs": [
+        "boatable water 20 m clear of its banks and 1 km long, with two landings a street or track reaches 0.8 to 4 km apart on the water, one within 4.5 km of the contact (story terrain: water); the build must draw the water deep enough for the boat and its course"
+      ],
+      "titles": [
+        "By Water",
+        "Off The Books",
+        "Shore To Shore",
+        "Quiet Crossing",
+        "Cargo Run"
+      ],
+      "lines": {
+        "collect": [
+          "Pick up the package at the landing.",
+          "The package is waiting by the water. Grab it."
+        ],
+        "get_boat": [
+          "Take the package to the boat off the landing.",
+          "Get in the boat. It's tied up off the landing."
+        ],
+        "get_boat_hot": [
+          "Somebody called the cops. Get to the boat.",
+          "Cops are coming. Get in the boat."
+        ],
+        "lose": [
+          "Lose the cops on the water.",
+          "Shake the cops before you head for the landing."
+        ],
+        "course": [
+          "Take the boat to the far landing. Follow the checkpoints.",
+          "Follow the checkpoints to the landing for the drop."
+        ],
+        "ambush": [
+          "Somebody's waiting at the landing. Deal with them.",
+          "It's a setup. Kill the crew at the landing."
+        ],
+        "deliver": [
+          "Take the package up to the drop by the road.",
+          "Walk the package up to the drop by the road."
+        ],
+        "warn": [
+          "Get back in the boat."
+        ],
+        "left": [
+          "You left the boat behind."
+        ],
+        "wrecked": [
+          "The boat is wrecked. So is the package.",
+          "The boat went down with the package."
+        ],
+        "time_out": [
+          "The buyer got tired of waiting.",
+          "Too late. The buyer left."
         ]
       }
     }

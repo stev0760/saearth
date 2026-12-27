@@ -76,7 +76,7 @@
       "max_features": 6
     },
     "water": {
-      "about": "Navigable water: mapped water that stays nav_clear_m from every bank (room for a boat to turn) over at least min_area_m2, with its length along the middle, the ordered points of that line (a course), and shore points a street or a track reaches with a launch point afloat beside each. A build must still check a launch point against the built water (saearth.generate.boatwater) before it puts a boat there: the carve and the drawn level are known only in a build.",
+      "about": "Navigable water: mapped water that stays nav_clear_m from every bank (room for a boat to turn) over at least min_area_m2, with its length along the middle, the ordered points of that line (a course), and shore points a street or a track reaches with a launch point afloat beside each. A build must still check a launch point against the built water (saearth.generate.boatwater) before it puts a boat there: the carve and the drawn level are known only in a build. The sea beside a coast map (Overture's ocean, when the map has it downloaded) counts only within sea_band_m of its coast: landings and a course along the shore, not a line across the open bay.",
       "nav_clear_m": 8,
       "coarse_m": 8,
       "min_area_m2": 40000,
@@ -86,7 +86,8 @@
       "shore_spacing_m": 250,
       "max_shore_points": 8,
       "course_step_m": 50,
-      "max_features": 6
+      "max_features": 6,
+      "sea_band_m": 300
     },
     "fields": {
       "about": "Farmland and meadows (mapped), big and flat enough to drive across, with a street or a track beside them.",

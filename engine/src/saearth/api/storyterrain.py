@@ -95,6 +95,16 @@ def terrain_inputs(library: Library, entry: MapEntry) -> tuple[st.TerrainInputs,
         tree_cover = landcover.core_layer(found.data, frame, extent, mapped)
     else:
         notes.append("no land cover downloaded: mapped woods only")
+    water = base.water
+    sea = cached.sea_data(library.cache_dir, frame, extent, float(entry.recipe.ring_km))
+    if sea is not None and sea.rings:
+        # The sea beside a coast map is water a boat mission can use (the finder keeps
+        # to a band along its coast): the same bodies with the sea's, as a build makes.
+        from saearth.generate.water import build_water_bodies
+
+        raw = cached.water_data(library.cache_dir, frame, extent).raw
+        water = build_water_bodies(raw, frame, extent, sea=sea.rings)
+        notes.append(f"sea: {len(sea.rings)} rings of the sea beside the map")
     features = base.features
     woods = tuple(tuple(a.rings) for a in features.areas_of("wood"))
     fields = tuple(
@@ -111,7 +121,7 @@ def terrain_inputs(library: Library, entry: MapEntry) -> tuple[st.TerrainInputs,
         tree_cover=tree_cover,
         graph=base.roads,
         buildings=tuple(b.outer for b in base.buildings),
-        water=base.water,
+        water=water,
     )
     return inputs, notes
 

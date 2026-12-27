@@ -18,7 +18,8 @@ farmland), on a grid of ``cell_m`` metres, the finder lists by rule:
   them, as ordered points with its length and climb;
 - ``water``: navigable water (room for a boat), its length along the middle as an
   ordered line, and shore points a street or a track reaches, each with a launch point
-  afloat beside it;
+  afloat beside it; the sea beside a coast map (``TerrainInputs.water`` with the sea's
+  body, kind ``sea``) counts along a band of its coast (``sea_band_m``);
 - ``fields``: farmland and meadows big and flat enough to drive across;
 - ``descent``: a way a bike rides from the high ground down into town, tracks and
   paths first and then streets, with its drop, as ordered points.
@@ -59,10 +60,11 @@ __all__ = [
     "summary",
 ]
 
-FINDER_VERSION = 3
+FINDER_VERSION = 4
 """Bumped when the rules change: a kept layer of another version is found again. 2: the
 clearing rule tightened (a ring of trees round it, a listed wood, a walkable way in from a
-street or a track). 3: the descent kind."""
+street or a track). 3: the descent kind. 4: the sea beside a coast map counts as water
+(along a band of its coast)."""
 KINDS = ("woods", "clearing", "high_ground", "steep", "offroad", "water", "fields", "descent")
 
 F64 = NDArray[np.float64]
@@ -1351,7 +1353,8 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
     out: list[dict[str, Any]] = []
     for body in sorted(water.bodies, key=lambda b: b.id):
         p = body.patch
-        mask = np.pad(p.mask, clear + k)
+        sea = body.kind == "sea"
+        mask = _sea_pad(p, lat.n, clear + k) if sea else np.pad(p.mask, clear + k)
         nav = ~grow(~mask, clear)
         bank = grow(mask, 0)
         h, w = nav.shape
@@ -1359,6 +1362,12 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
         if hh == 0 or ww == 0:
             continue
         blocks = nav[: hh * k, : ww * k].reshape(hh, k, ww, k).all(axis=(1, 3))
+        if sea:
+            # The sea is open water: a boat mission keeps to a band along the coast,
+            # where there are landings and something to see, not across the open bay.
+            wet = mask[: hh * k, : ww * k].reshape(hh, k, ww, k).any(axis=(1, 3))
+            band = float(cfg["sea_band_m"])
+            blocks &= distance(~wet, coarse, band + coarse) <= band
         labels, n = label(blocks)
         counts = np.bincount(labels.ravel(), minlength=n + 1)
         r_off = p.r0 - (clear + k)
@@ -1411,6 +1420,12 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
             reach = float(cfg["shore_reach_m"])
             cand_x, cand_y, cand_c, cand_d, cand_l = [], [], [], [], []
             for i in range(tx.size):
+                # A road over the water (a causeway, a pier mapped as a road) is no
+                # landing.
+                mc = int((float(tx[i]) - lat.lo) // m) - c_off
+                mr = int((float(ty[i]) - lat.lo) // m) - r_off
+                if 0 <= mr < h and 0 <= mc < w and bool(mask[mr, mc]):
+                    continue
                 j, d = _nearest(px, py, float(tx[i]), float(ty[i]))
                 if j >= 0 and d <= reach + float(cfg["launch_from_bank_m"]) + coarse:
                     cand_x.append(float(tx[i]))
@@ -1454,6 +1469,22 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
             )
     out.sort(key=lambda f: (-f["length_m"], f["id"]))
     return sorted(out[: int(cfg["max_features"])], key=lambda f: f["id"])
+
+
+def _sea_pad(patch: Any, n: int, pad: int) -> B:
+    """The sea's patch padded by ``pad`` cells: on a side where it meets the edge of the
+    map's box the sea goes on past it (so that edge is no bank), elsewhere land."""
+    h, w = patch.mask.shape
+    out = np.pad(patch.mask, pad, mode="edge")
+    if patch.r0 > 0:
+        out[:pad, :] = False
+    if patch.r0 + h < n:
+        out[pad + h :, :] = False
+    if patch.c0 > 0:
+        out[:, :pad] = False
+    if patch.c0 + w < n:
+        out[:, pad + w :] = False
+    return out
 
 
 def _long_line(part: B) -> list[tuple[int, int]]:

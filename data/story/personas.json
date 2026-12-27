@@ -31,7 +31,8 @@
         "chase",
         "ambush",
         "manhunt",
-        "camp_raid"
+        "camp_raid",
+        "boat_run"
       ],
       "first": [
         [
@@ -104,6 +105,13 @@
             "{first}: There's a camp in the woods I can't raid without a warrant. You don't need one.",
             "CJ: Lucky me.",
             "{first}: Bring me what they're sitting on. It goes in evidence. Eventually."
+          ]
+        ],
+        "boat_run": [
+          [
+            "{first}: A box has to leave town quiet. Not by road. I have a boat lined up.",
+            "CJ: Whose box?",
+            "{first}: Evidence. Nobody's going to miss it before the hearing."
           ]
         ]
       },
@@ -270,7 +278,8 @@
         "chase",
         "defend",
         "dirt_race",
-        "camp_raid"
+        "camp_raid",
+        "boat_race"
       ],
       "first": [
         [
@@ -344,6 +353,13 @@
             "{first}: I put new brakes on a bike. I want them tried on the steepest thing around.",
             "CJ: You ever think of trying them in the parking lot?",
             "{first}: Parking lot's flat."
+          ]
+        ],
+        "boat_race": [
+          [
+            "{first}: A customer says his boat is slow since I tuned it. I say he can't drive it.",
+            "CJ: So I'm settling an argument.",
+            "{first}: You're settling a bill. Run his course on the clock."
           ]
         ]
       },
@@ -504,7 +520,8 @@
         "race",
         "ambush",
         "manhunt",
-        "dirt_race"
+        "dirt_race",
+        "boat_race"
       ],
       "first": [
         [
@@ -575,6 +592,13 @@
           [
             "{first}: Pick something up for me at {place}. There may be guys waiting.",
             "CJ: You could've led with that."
+          ]
+        ],
+        "boat_race": [
+          [
+            "{first}: Cross-training today. Run the water course on the clock.",
+            "CJ: I ain't ever driven a boat.",
+            "{first}: Then today you learn."
           ]
         ]
       },
@@ -667,7 +691,8 @@
         "race",
         "heat",
         "dirt_race",
-        "hunted"
+        "hunted",
+        "boat_race"
       ],
       "first": [
         [
@@ -740,6 +765,13 @@
             "{first}: The odds on that hill trail are long. I'd like them shorter.",
             "CJ: How do I make odds shorter?",
             "{first}: Ride it once, fast, where people can see."
+          ]
+        ],
+        "boat_race": [
+          [
+            "{first}: Two guys bet on who runs the water course faster. Neither one is driving.",
+            "CJ: So I'm the horse.",
+            "{first}: You're the horse. Horses don't sink."
           ]
         ]
       },
@@ -922,7 +954,8 @@
         "defend",
         "hunted",
         "dead_drops",
-        "downhill"
+        "downhill",
+        "boat_run"
       ],
       "first": [
         [
@@ -995,6 +1028,17 @@
             "{first}: The cops watch the road off that hill. Nobody watches the trail.",
             "CJ: There's a reason nobody uses it.",
             "{first}: I need to know how fast a man gets down it. Before I send cargo that way."
+          ]
+        ],
+        "boat_run": [
+          [
+            "{first}: Package at the landing, boat waiting, buyer up the water. Like I used to do it.",
+            "CJ: Why'd you stop?",
+            "{first}: I didn't. I just stopped doing it myself."
+          ],
+          [
+            "{first}: The roads get watched. The water doesn't. Not yet.",
+            "CJ: So I'm the one who finds out."
           ]
         ]
       },
@@ -1232,6 +1276,30 @@
             "{first}: There's money in it if you get off that hill and into town in one go.",
             "CJ: Where's the money come from?",
             "{first}: Don't worry about where. Worry about the clock."
+          ]
+        ],
+        "boat_race": [
+          [
+            "{first}: A friend of mine runs a course on the water every weekend. Beat his time.",
+            "CJ: What does your friend get out of it?",
+            "{first}: Humility."
+          ],
+          [
+            "{first}: I'm selling a boat. The buyer wants to know how fast it goes before he pays.",
+            "CJ: So you want me to find out.",
+            "{first}: Don't sink it. He hasn't paid."
+          ]
+        ],
+        "boat_run": [
+          [
+            "{first}: A package is coming in at the landing. It can't go by road.",
+            "CJ: Why not?",
+            "{first}: Roads have cops on them."
+          ],
+          [
+            "{first}: Pick up a package by the water and take it along by boat.",
+            "CJ: Who's it for?",
+            "{first}: The guy paying both of us."
           ]
         ]
       },

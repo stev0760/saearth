@@ -94,6 +94,7 @@ def side_job_script(
     half: float = 2950.0,
     story=None,
     points=None,
+    water=None,
 ):
     """(MissionScript or None, notes). ``map_data`` (``job_map_data``) feeds the jobs
     that name stock places (paramedic, taxi). With ``missions`` in ``value`` the map's
@@ -103,7 +104,8 @@ def side_job_script(
     contacts and the start: takeovers get their zone label, contacts stand at their
     markers, and the opening's help boxes are added. ``points``
     (``clearglue.MissionPoints``): the missions' points are kept clear of the drawn
-    solids before they are compiled."""
+    solids before they are compiled. ``water`` (``clearglue.MissionWater``): boats
+    put afloat and checkpoints on the water's surface (``storymissions.compile_mission``)."""
     from saearth.scm.lift import lift_jobs_from_install
     from saearth.scm.missions import MissionScript
 
@@ -116,7 +118,7 @@ def side_job_script(
     entries, notes = lift_jobs_from_install(Path(install), lifted, map_data) if lifted else ([], [])
     opening: tuple[tuple[str, str], ...] = ()
     if "missions" in names:
-        own, own_notes, opening = story_entries(edits, ground, half, story, points)
+        own, own_notes, opening = story_entries(edits, ground, half, story, points, water)
         entries += own
         notes += own_notes
     if not entries:
@@ -459,7 +461,7 @@ def _keep_recruiting(docs, chain, base, compiled_by, compile_one) -> list[str]:
     ]
 
 
-def story_entries(edits, ground, half: float = 2950.0, story=None, points=None):
+def story_entries(edits, ground, half: float = 2950.0, story=None, points=None, water=None):
     """(entries, notes, opening): the map's own mission documents compiled (docs/spikes/56
     D3, 68): the generated story with the override log replayed over it. ``points``
     (``clearglue.MissionPoints``): every point of a mission moves clear of the drawn
@@ -506,7 +508,7 @@ def story_entries(edits, ground, half: float = 2950.0, story=None, points=None):
         return sm.compile_mission(
             doc, ground=ground, half=half, numbers=numbers, zone_at=zone_at,
             war_numbers=wars, contacts=models, contact_icons=icons, shop_at=shop_at,
-            intro=intros.get(str(doc["id"])),
+            intro=intros.get(str(doc["id"])), water=water,
         )  # fmt: skip
 
     compiled_by = {mid: compile_one(docs[mid]) for mid in sorted(docs)}

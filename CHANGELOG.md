@@ -26,6 +26,17 @@ new save folder.
   drop get it (150 m or more over 1.2 to 4.5 km, mostly off the streets); a town under
   low hills does not. The story terrain is found again for every map (finder 2) to add
   these ways down. Not yet tested in game.
+- New missions on the water, on maps with a river, lake or coast a boat can use: a boat
+  race (a boat waits at a landing; timed checkpoints on the water to another landing,
+  or out to a turn and back) and a boat run (pick up a package at a landing, take it by
+  boat to a landing further along and walk it up to the buyer; early on the buyer will
+  not wait long, later the police come for the pickup and a crew waits at the far
+  landing). The boat is a dinghy on narrow water and a speedboat on wide water. The
+  build puts the boat on the water it draws, with room to turn and close to the bank,
+  and keeps the checkpoints off the shallows; a mission whose boat would not float or
+  whose course no boat can run is left out, with the reason in the build log. The sea
+  beside a coast map now counts as water for these missions, along its coast. Not yet
+  tested in game.
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   The game lets him train again only on a "later" day or month. After a limit reached on
   31 December, or on the last day of a month that does not change, no date ever counts

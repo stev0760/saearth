@@ -8,6 +8,13 @@ built: a map built by an older version shows as out of date and can be built aga
 Generator 42: maps built by 0.10.0 show as out of date, and a map built again starts a
 new save folder.
 
+- Fixed: a river whose mapped area has no name could take a short side arm inside it as
+  its course and stand at one water level over its whole length. Through a mountain
+  valley that cut the river into a trench up to 18 m deep with bare walls (Durango, the
+  Animas: one level over about 35 m of fall). The river's course is now the longest
+  chain of its centrelines, so the water steps down the valley in short flat reaches
+  close to the ground beside it. Of the eleven test maps only Durango changes. Not yet
+  tested in game.
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   The game lets him train again only on a "later" day or month. After a limit reached on
   31 December, or on the last day of a month that does not change, no date ever counts

@@ -789,9 +789,34 @@ def _stem(body: WaterBody, lines: Sequence[WaterLine], lat: Lattice) -> F64 | No
         end = max(best, key=lambda k: (best[k][0], k))
         return end, best[end][1]
 
-    start = min(adj)
-    end, _ = farthest(start)
-    _, path = farthest(end)
+    def path_length(path: list[tuple[WaterLine, bool]]) -> float:
+        return sum(float(np.hypot(*np.diff(line.points, axis=0).T).sum()) for line, _ in path)
+
+    # The candidates need not be one chain: a short unnamed side arm and the river's
+    # own centreline do not touch. Each connected group gets its longest path and the
+    # longest of those is the stem (a search from one fixed end point would keep
+    # whichever group holds that point: at Durango a 182 m arm, which put the whole
+    # Animas on one level over 20 m of fall).
+    path: list[tuple[WaterLine, bool]] = []
+    best_len = 0.0
+    seen: set[tuple[int, int]] = set()
+    for start in sorted(adj):
+        if start in seen:
+            continue
+        group = {start}
+        todo = [start]
+        while todo:
+            node = todo.pop()
+            for other, _, _ in adj[node]:
+                if other not in group:
+                    group.add(other)
+                    todo.append(other)
+        seen |= group
+        end, _ = farthest(start)
+        _, here = farthest(end)
+        length = path_length(here)
+        if here and length > best_len + 1e-9:
+            path, best_len = here, length
     if not path:
         return None
     parts = [(line.points if fwd else line.points[::-1]) for line, fwd in path]

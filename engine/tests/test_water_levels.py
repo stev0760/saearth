@@ -94,3 +94,32 @@ def test_a_narrow_buffered_river_steps_down_its_valley() -> None:
     assert len(levels.regions) > 3
     lv = [r.level_m for r in sorted(levels.regions, key=lambda r: r.reach)]
     assert max(lv) - min(lv) > 8.0
+
+
+def test_the_stem_is_the_longest_chain_even_when_a_side_arm_does_not_touch_it() -> None:
+    # An unnamed river area with its named centreline and, apart from it, a short
+    # unnamed arm whose end point sorts first. The stem must be the centreline: with the
+    # arm as the stem every cell lay beyond its two ends and the whole river took one
+    # level over its whole fall (Durango, the Animas: one level over 20 m of fall).
+    import numpy as np
+
+    from saearth.generate import water as gwater
+    from test_water_scene import RawBuilder, box
+
+    b = RawBuilder()
+    b.way(1, b.ring(box(-390.0, -30.0, 390.0, 30.0)), natural="water", water="river")
+    main = [(float(x), 0.0) for x in range(-300, 501, 50)]
+    b.way(2, b.line(main), waterway="river", name="Main River")
+    b.way(3, b.line([(-385.0, -20.0), (-345.0, -20.0)]), waterway="river")
+    build = build_water_bodies(b.build(), FRAME, EXTENT)
+    body = next(x for x in build.bodies if x.kind == "river")
+    stem = gwater._stem(body, build.lines, build.lattice)
+    assert stem is not None
+    assert float(np.hypot(*np.diff(stem, axis=0).T).sum()) > 700.0
+    axis = np.arange(EXTENT[0], EXTENT[1] + SPACING / 2, SPACING)
+    gx, _ = np.meshgrid(axis, axis)
+    h = (120.0 - (gx + 400.0) / 50.0).astype(np.float32)
+    levels = estimate_levels(build, h, SPACING, ORIGIN)
+    lv = [r.level_m for r in levels.regions if r.kind == "river"]
+    assert len(lv) > 3
+    assert max(lv) - min(lv) > 10.0

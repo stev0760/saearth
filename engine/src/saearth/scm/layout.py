@@ -25,6 +25,8 @@ base number):
                    stock gym state, shared by the gym brains and the lifted gym
                    missions (``GYM_SHARED``)
     4996..5048     shops: the watcher's state, mostly at stock offsets (``shops``)
+    616            the game's current language, written by our main thread as stock main
+                   writes it (``shops.G_LANGUAGE``, stock offset, shared)
     2688, 2696, 21140, 40180
                    shops: the fast-food meal count, its run flag and start time and
                    JUNKFUD's "too full" flag; the watcher clears them as the stock main
@@ -113,6 +115,7 @@ __all__ = [
     "GYM_SHARED",
     "GYM_SHARED_OWNER",
     "HELD_BACK",
+    "LANGUAGE_OWNER",
     "MOD_SHOP_GATE",
     "MOD_SHOP_STATE",
     "STOCK_SCRIPTS",
@@ -314,6 +317,7 @@ lifted fighting-style missions (GYMLS, GYMSF, GYMLV) both use, so both stay at t
 user's script.img and main.scm; held in the base reservations under one owner."""
 
 FOOD_RESET_OWNER = "shops: the fast-food meal count (JUNKFUD's, cleared as stock main does)"
+LANGUAGE_OWNER = "the game's current language (written by our main as stock main does)"
 
 BASE_RESERVATIONS: tuple[Reservation, ...] = (
     Reservation(8, 16, "player, player ped (stock offsets)", shared=True),
@@ -324,6 +328,7 @@ BASE_RESERVATIONS: tuple[Reservation, ...] = (
     Reservation(36, 40, GYM_BRAINS, shared=True),
     Reservation(40, 44, "handle: pickup (pickups)"),
     Reservation(44, 48, "player group (stock offset)", shared=True),
+    Reservation(_shops.G_LANGUAGE, _shops.G_LANGUAGE + 4, LANGUAGE_OWNER, shared=True),
     Reservation(1636, 1640, "mission flag (stock offset, declared by our script)", shared=True),
     Reservation(2824, 2832, "shops: loaded shop text (stock offset)", shared=True),
     *(Reservation(a, b, GYM_SHARED_OWNER, shared=True) for a, b in GYM_SHARED),

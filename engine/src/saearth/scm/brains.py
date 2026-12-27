@@ -44,6 +44,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from saearth.scm.layout import GYM_SHARED, Reservation
+from saearth.scm.shops import G_LANGUAGE
 
 __all__ = [
     "GYM_SCRATCH",
@@ -159,13 +160,15 @@ class BrainTable:
 
     def reservations(self) -> list[Reservation]:
         """The globals of every registered stock script, merged (the low gym scratch
-        offsets and the gym state the lifted gym missions share, ``layout.GYM_SHARED``,
-        are in the base reservations already, so they are left out here)."""
+        offsets, the gym state the lifted gym missions share, ``layout.GYM_SHARED``, and
+        the language, ``shops.G_LANGUAGE``, are in the base reservations already, so they
+        are left out here)."""
         spans: list[tuple[int, int]] = []
         for name in self.scripts():
             spans += list(STOCK_BRAIN_GLOBALS.get(name, ()))
         out: list[Reservation] = []
-        for start, end in _subtract(_merge(spans), GYM_SHARED):
+        held = (*GYM_SHARED, (G_LANGUAGE, G_LANGUAGE + 4))
+        for start, end in _subtract(_merge(spans), held):
             if end <= 40:
                 continue
             out.append(

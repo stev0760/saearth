@@ -20,6 +20,10 @@ documented opcodes (docs/spikes/20-shop-doors.md):
   ``G_MEAL_WINDOW`` and the names after it). Without this a player who overate could
   never eat in a food shop again.
 
+Our main thread also keeps the game's current language in its stock global
+(``G_LANGUAGE``), as the stock main loop does, for the menus of the shop, mod-shop and
+gym machine scripts.
+
 The stock streamed scripts share the main script's global variables. The ones they
 read that the starting script is expected to keep (the player, the shop loaded by the
 game, the area, two decision makers, two state flags) are named below; the offsets are
@@ -47,6 +51,7 @@ __all__ = [
     "G_DECISION_STAFF",
     "G_DOOR_NAME",
     "G_FOOD_REFUSED",
+    "G_LANGUAGE",
     "G_LOADED_SHOP",
     "G_MEALS",
     "G_MEAL_WINDOW",
@@ -94,6 +99,15 @@ MEAL_WINDOW_MS = 180_000
 """How long after the first meal of a run the stock main loop clears the count."""
 FOOD_RESET_GLOBALS = (G_MEAL_WINDOW, G_MEALS, G_MEAL_WINDOW_START, G_FOOD_REFUSED)
 """The stock offsets the meal reset reads or writes (shared with JUNKFUD)."""
+G_LANGUAGE = 616
+"""The game's current language (0 English, 1 French, 2 German, 3 Italian, 4 Spanish).
+The stock main loop writes it every frame (``GET_CURRENT_LANGUAGE``, main@60089, read
+from the user's main.scm); the shop scripts (AMMU, TATTOO, BARBER, WARDROBE, CLOTHES,
+JUNKFUD), the mod-shop script (CARMOD1) and the gym machines (GYMBIKE, GYMBENCH,
+GYMTREAD, GYMDUMB) read it to lay out their menus for the language. The shop and
+mod-shop scripts write it themselves only after ``HAS_LANGUAGE_CHANGED`` (a change while
+they run); the gym machines never do. Our main thread writes it as stock main does
+(``saearth.scm.minimal``)."""
 DECISION_MAKER_TEMPLATE = 65543
 """The decision-maker template the stock script copies for both (a game constant)."""
 CUSTOMER_EVENTS_CLEARED = (27, 48)

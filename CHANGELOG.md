@@ -40,6 +40,9 @@ built: a map built by an older version shows as out of date and can be built aga
   keeps no entrance, and the build log says which door was there first. A door left
   inside a garage's drive-in box, or on another door, is listed in the findings. Checked
   on a copy of a built map, not yet tested in game.
+- Fixed: shop, mod garage and gym machine menus always used the English layout, whatever
+  the game's language. The map's script now keeps the language where those stock
+  scripts look for it, as the stock game does. Not yet tested in game.
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).

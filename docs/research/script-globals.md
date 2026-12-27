@@ -40,6 +40,7 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
 | 16..20, 24..32, 36..40 | left free: the stock gym brains write them | yes (GYMBIKE, GYMTREAD) |
 | 20..24, 32..36, 40..44 | handles: car generator, blip, pickup | no |
 | 44..48 | player group (`minimal.PLAYER_GROUP`), where stock keeps it | yes |
+| 616 | the game's current language, written by our main thread as stock main does (`shops.G_LANGUAGE`, 2026-12-26) | yes (shop scripts, CARMOD1, gym machines) |
 | 1560, 2832 | betting: busy flags, request | yes (OTB_SCRIPT, ARCADE, POOL_SCRIPT) |
 | 1636..1640 | mission flag | yes |
 | 2388, 5032 | stock settings the shop table sets | yes (AMMU tier, CLOTHES) |
@@ -124,6 +125,57 @@ Read from the user's own `main.scm` and `script.img` (2026-12-26; not tested in 
     with two of its own locals in place of stock's main-only scratch 21136 and 21132.
 - **Vending machines, food carts, hot dog vans and bar staff** (VENDING_MACHINE,
   FOOD_VENDOR, HOTDOG, BAR_STAFF) never touch these globals and have no meal limit.
+
+## The language, and the rest of the stock main loop
+
+Read from the user's own `main.scm` and `script.img` (2026-12-26; not tested in game).
+`engine/tests/test_language_global.py` checks the language facts against the install.
+
+- **The stock main loop** (main@60051..61784, `WAIT 0` at the top) runs its body only while
+  the player is playing (main@60055). It writes the current language into 616 every frame
+  (main@60089, `GET_CURRENT_LANGUAGE`).
+- **The shop scripts and the mod-shop script** (AMMU, TATTOO, BARBER, WARDROBE, CLOTHES,
+  JUNKFUD, CARMOD1) read 616 to lay out their menus for the five languages. Each writes it
+  itself only after `HAS_LANGUAGE_CHANGED` (a change made while it runs; AMMU@698..757,
+  TATTOO@573..632, BARBER@711..746, WARDROBE@649..732, CLOTHES@881..940, JUNKFUD@632..667,
+  CARMOD1@1466..1537).
+- **The gym machines** (GYMBIKE, GYMBENCH, GYMTREAD, GYMDUMB) read 616 for their menu
+  (German 2 and Spanish 4 get a wider one, e.g. GYMBIKE@1697..1722) and never write it.
+- **Our main.scm** never wrote 616, so it stayed 0 (English) and the menus of a German,
+  French, Italian or Spanish game used the English layout. The main thread now writes it
+  in its own loop (every 250 ms, before its first wait) whenever the map runs a script that
+  reads it: shops, mod garages, or gym machines (`minimal._reads_language`). The lifted gym
+  missions (stock blocks 114..116) do not use 616; the lifted betting block keeps its copy in
+  a slot of its own, which the economy thread fills before each launch.
+
+What else the stock main loop does every frame, and where our main stands (offsets in the
+user's main.scm):
+
+| Stock main | What | Used by a script we run? | Ours |
+|---|---|---|---|
+| main@60071 | `GET_AREA_VISIBLE` into 172 | the lifted gym missions use 172 | not needed: each writes it itself just before it reads it (`GET_CHAR_AREA_VISIBLE`), and the lift moves it into their own state |
+| main@60076 | stat 181 (cities unlocked) into 100 | no | not needed |
+| main@60084 | day of the week into 160 | no (only the date scripts below) | not needed |
+| main@60089 | language into 616 | shops, CARMOD1, gym machines | **done (this change)** |
+| main@60094 | `GET_CITY_PLAYER_IS_IN` into 7464 | no (only the beach gym check below) | not needed |
+| main@60102..60183 | the fast-food meal count reset | JUNKFUD | done (shop watcher) |
+| main@60190..60312 | stream and start CARMOD1 while a mod garage is open (instances in 2852) | CARMOD1 | done in `scm.modshops` (own instance count 29000) |
+| main@60316..60390 | stream and start `PLAYER_PARACHUTE` (script 0) while the player has a parachute (weapon 46) | **not run** | **missing**: our maps place parachute pickups (`data/pickups/stock-pickups.txt`) but never start the script that opens the parachute; owner's call |
+| main@60394..60475 | stream and start `CAMERA` (script 75) while the player has a camera (weapon 43) and no mission runs | **not run** | **missing**: our maps give cameras (`weapon_gift`) and snapshots; what CAMERA does is not read yet; owner's call |
+| main@60479..60941 | the two dates scripts BCESAR2 and BCESAR3 (scripts 2, 3) by day and hour; 1668, 1672, 356 | no | not needed (story content; both jump into the stock main part) |
+| main@60948..61162 | `LOWR_CONT` (script 22) near the Unity Station lowrider meet (780, 776) | no | not needed (stock place; jumps into the stock main part) |
+| main@61169..61464 | the 2832 request: launch mission blocks 3..10 (arcade games, pool, betting) | betting (2832 = 4) | done for betting (economy thread); the other cases are for scripts we do not start |
+| main@61471..61503 | while a mission runs: 2832 back to -1 (and 356) | betting | done: the economy thread sets 2832 to -1 after each request |
+| main@61510..61620 | `CARPARK1` (script 70) in one Las Venturas box | no | not needed (stock place) |
+| main@61624..61777 | in Los Santos near the beach gym (658, -1866): the day's workout total 21396 back to 0.0 once the date moved on (edge flag 628) | gym machines read 21396 | not done: stock does it only at that one outdoor spot; indoor gym machines reset the total themselves once it passes 200 (GYMBIKE@5284..5301), so stock indoor gyms behave as ours. Owner's call whether a map's gyms should start each day fresh |
+
+The new-game start-up just before the loop also sets 10196 to 1 (main@59962, "the Binco
+shop was visited"): WARDROBE lists Binco's clothes only while it is 1 (WARDROBE@9711),
+and CLOTHES sets it on a visit to Binco (CLOTHES@10358). Our start-up does not set it, so
+the wardrobe does not offer the Binco clothes the player starts in until he visits a
+Binco. Not changed: the shop table's stock settings are off unless asked for
+(`--shop-globals`), and this is the owner's call. The other start-up values there
+(2708, 2768..2820, 2836, 2848) are read by no script we run.
 
 ## Known overlaps (not fixed here)
 

@@ -43,6 +43,13 @@ built: a map built by an older version shows as out of date and can be built aga
 - Fixed: shop, mod garage and gym machine menus always used the English layout, whatever
   the game's language. The map's script now keeps the language where those stock
   scripts look for it, as the stock game does. Not yet tested in game.
+- Fixed: a mission pickup could stand under a porch stair or step, out of reach, so the
+  mission could not be finished. Every story mission and job board point now stands on
+  the step, porch or sidewalk drawn there and moves off stairs, walls and garages, the
+  way respawn points do. A point that cannot be moved is named in the build log and the
+  findings. Not yet tested in game.
+- Fixed: a mission's package lay half in the ground and was hard to see. It now sits
+  above the surface like the map's other pickups. Not yet tested in game.
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).

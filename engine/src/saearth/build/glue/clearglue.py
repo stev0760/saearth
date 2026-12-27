@@ -2,13 +2,16 @@
 
 The rules are in ``saearth.generate.clearance``; this file gathers the build's drawn
 solids (footprints, garages, the stock Pay 'n' Spray sets, stairs, walls, pier decks)
-into one index, keeps the parked vehicles and the teleport places clear of them, and
-writes the audit of the finished map (``clearance.json`` and the findings).
+into one index, keeps the parked vehicles, the teleport places and the mission points
+clear of them, gives the surface a mission point stands on (``StandGround``: the drawn
+steps, porch decks and sidewalks too, not only the terrain and the roads), and writes
+the audit of the finished map (``clearance.json`` and the findings).
 """
 
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -210,6 +213,201 @@ def restart_spots(plan: Any) -> list[cl.Spot]:
     return out
 
 
+# --- mission points ---------------------------------------------------------------------
+
+MISSION_REACH_M = 10.0
+"""Own choice: how far a mission point may move to stand clear of drawn solids (it stays
+at the place the mission names: the door, the yard, the lot)."""
+
+
+def walk_blocks(meshes: Iterable[Mapping[int, Any] | None]) -> list[np.ndarray]:
+    """The (n, 3, 3) triangles of drawn collision meshes (tile -> a mesh with
+    ``positions`` in local metres, real heights, and ``triangles``), tiles in order."""
+    out = []
+    for tiles in meshes:
+        for key in sorted(tiles or {}):
+            t = tiles[key]
+            tris = np.asarray(t.triangles, dtype=np.int64)
+            if len(tris):
+                out.append(np.asarray(t.positions, dtype=np.float64)[tris])
+    return out
+
+
+class StandGround:
+    """The height the player stands at on a point (game metres): ``base`` (the terrain,
+    or the road surface where a road is), or the highest drawn top over it lower than
+    ``clearance.STAND_HEADROOM_M`` (a step, a stair tread, a porch deck, a stoop, a
+    sidewalk: there is no room to stand beneath it). ``meshes``: the drawn collision
+    meshes (``walk_blocks``) in real metres; ``datum`` turns real metres into game
+    metres. The drawn surface is gathered at the first call."""
+
+    def __init__(
+        self,
+        base: Callable[[float, float], float],
+        meshes: Iterable[Mapping[int, Any] | None],
+        datum: float,
+    ) -> None:
+        self.base = base
+        self.datum = float(datum)
+        self._meshes: list[Mapping[int, Any] | None] | None = list(meshes)
+        self._sampler: Any = None
+
+    def _surface(self) -> Any:
+        if self._meshes is not None:
+            from saearth.generate.roadride import surface_sampler
+
+            blocks = walk_blocks(self._meshes)
+            self._sampler = surface_sampler(blocks) if blocks else None
+            self._meshes = None
+        return self._sampler
+
+    def drawn_top(self, x: float, y: float, base: float) -> float:
+        """The highest drawn top at the point no higher than the headroom over ``base``
+        (game metres); NaN where there is none."""
+        s = self._surface()
+        if s is None:
+            return math.nan
+        cap = np.array([base + self.datum + cl.STAND_HEADROOM_M])
+        return float(s.top(np.array([x]), np.array([y]), below=cap)[0]) - self.datum
+
+    def __call__(self, x: float, y: float) -> float:
+        g = float(self.base(x, y))
+        top = self.drawn_top(x, y, g)
+        return max(g, top) if math.isfinite(top) else g
+
+
+class MissionPoints:
+    """Keeps the points of mission documents clear of the drawn solids (``settle``),
+    the way restart points are: a point inside or by a solid moves to the nearest
+    clear point within ``MISSION_REACH_M``; one that cannot is left where it is and
+    named in plain words. ``size_of``: a vehicle model's ``VehicleSize`` (None: the
+    size of a random car). Every point settled is kept (``spots``) for the audit of the
+    finished map, and every change (``changed``) for its report."""
+
+    def __init__(self, index: cl.SolidIndex, size_of: Callable[[int], Any] | None = None) -> None:
+        self.index = index
+        self.size_of = size_of
+        self.spots: list[cl.Spot] = []
+        self.changed: list[str] = []
+
+    def _box(self, doc: Mapping[str, Any], p: Any) -> tuple[float, float, float]:
+        from saearth.generate.vehicles import RANDOM_CAR_SIZE
+
+        node: Any = doc
+        for key in p.path[:-1]:
+            node = node[key]
+        model = node.get("model")
+        if model is None:
+            model = ((node.get("protect") or {}).get("vehicle") or {}).get("model")
+        size = None
+        if model is not None and self.size_of is not None:
+            size = self.size_of(int(model))
+        size = size or RANDOM_CAR_SIZE
+        # Game heading (0 north, the nose on +Y) to the spot's (counter-clockwise from +X).
+        return p.heading + 90.0, float(size.half_length), float(size.half_width)
+
+    def settle(
+        self,
+        doc: Mapping[str, Any],
+        zone_at: Callable[[float, float], str | None] | None = None,
+    ) -> tuple[dict[str, Any], list[str]]:
+        """(the document with its points moved clear, notes in plain words). A point
+        given with a height by hand stays as written. A gang member or the start of a
+        takeover moves only within its zone (``zone_at``); the start marker moves only
+        where the contact beside it stands clear too."""
+        from saearth.scm import storymissions as sm
+
+        name = f'"{doc.get("title") or doc.get("id")}"'
+        start = doc["start"]
+        heading = float(start.get("heading", 0.0) or 0.0)
+        with_contact = bool(doc.get("contact"))
+        moved: dict[tuple[str | int, ...], list[float]] = {}
+        notes: list[str] = []
+        for p in sm.placed_points(doc):
+            vehicle = p.kind == sm.VEHICLE
+            kind = cl.VEHICLE if vehicle else cl.MISSION
+            box = self._box(doc, p) if vehicle else None
+            checks: list[Callable[[float, float], bool]] = []
+            if p.path == ("start", "at") and with_contact:
+
+                def contact_clear(px: float, py: float) -> bool:
+                    cx, cy = sm.contact_spot(px, py, heading)
+                    margin = cl.margin_for(cl.MISSION)
+                    return self.index.clear(cx, cy, margin, cl.SOLIDS_FOR[cl.MISSION])
+
+                checks.append(contact_clear)
+            ob = doc["objectives"][int(p.path[1])] if p.path[0] == "objectives" else None
+            if zone_at is not None and ob is not None and ob.get("type") == "take_over_zone":
+                zone = zone_at(p.x, p.y)
+                if zone is not None:
+                    checks.append(lambda px, py, z=zone: zone_at(px, py) == z)
+
+            def ok(px: float, py: float, checks: list[Any] = checks) -> bool:
+                return all(c(px, py) for c in checks)
+
+            x, y = p.x, p.y
+            label = f"{doc.get('id')}: {p.where}"
+            what = f"mission {name}"
+            spot_box = (box[0], box[1], box[2]) if box is not None else (0.0, 0.0, 0.0)
+            if not p.given_z:
+                got = cl.clear_spot(self.index, x, y, kind, reach_m=MISSION_REACH_M, ok=ok, box=box)
+                if got is None:
+                    spot = cl.Spot(kind, label, x, y, *spot_box, what)
+                    clash = cl.check(spot, self.index)
+                    by = (
+                        f"{'inside' if clash.inside else 'by'} a drawn {clash.solid_kind} "
+                        f"({clash.solid_id})"
+                        if clash is not None
+                        else "where the contact beside it is by a drawn solid"
+                    )
+                    line = (
+                        f"mission {name}: {p.where} at ({x:.1f}, {y:.1f}) stands {by}, and "
+                        f"no clear ground within {MISSION_REACH_M:.0f} m; left where it is, "
+                        "the player may not be able to reach it"
+                    )
+                    notes.append(line)
+                    self.changed.append(line)
+                elif (got[0], got[1]) != (x, y):
+                    spot = cl.Spot(kind, label, x, y, *spot_box, what)
+                    clash = cl.check(spot, self.index)
+                    by = (
+                        f"by a drawn {clash.solid_kind} ({clash.solid_id})"
+                        if clash is not None
+                        else "where the contact beside it was by a drawn solid"
+                    )
+                    line = (
+                        f"mission {name}: {p.where} was {by}, moved "
+                        f"{math.hypot(got[0] - x, got[1] - y):.1f} m from ({x:.1f}, {y:.1f}) "
+                        f"to ({got[0]:.1f}, {got[1]:.1f})"
+                    )
+                    notes.append(line)
+                    self.changed.append(line)
+                    moved[p.path] = [got[0], got[1]]
+                    x, y = got
+            self.spots.append(cl.Spot(kind, label, x, y, *spot_box, what))
+        return (sm.with_points(doc, moved) if moved else dict(doc)), notes
+
+    def settle_point(self, x: float, y: float, what: str) -> tuple[float, float, list[str]]:
+        """A single marker the player walks onto (a job board), kept clear like a
+        mission point: (x, y, notes)."""
+        got = cl.clear_spot(self.index, x, y, cl.MISSION, reach_m=MISSION_REACH_M)
+        notes = []
+        if got is None:
+            notes.append(
+                f"{what} at ({x:.1f}, {y:.1f}) stands by a drawn solid, and no clear ground "
+                f"within {MISSION_REACH_M:.0f} m; left where it is"
+            )
+        elif got != (x, y):
+            notes.append(
+                f"{what} was by a drawn solid, moved from ({x:.1f}, {y:.1f}) to "
+                f"({got[0]:.1f}, {got[1]:.1f})"
+            )
+            x, y = got
+        self.changed += notes
+        self.spots.append(cl.Spot(cl.MISSION, what, x, y, what=what))
+        return x, y, notes
+
+
 # --- the audit of the finished map ------------------------------------------------------
 
 
@@ -228,6 +426,9 @@ def write_report(
             "vehicle_clear_m": cl.VEHICLE_CLEAR_M,
             "restart_clear_m": cl.RESTART_CLEAR_M,
             "point_clear_m": cl.POINT_CLEAR_M,
+            "mission_clear_m": cl.MISSION_CLEAR_M,
+            "mission_reach_m": MISSION_REACH_M,
+            "stand_headroom_m": cl.STAND_HEADROOM_M,
             "stair_min_height_m": cl.STAIR_MIN_HEIGHT_M,
             "apron_m": cl.APRON_M,
             "solids_for": {k: sorted(v) for k, v in cl.SOLIDS_FOR.items()},
@@ -271,17 +472,21 @@ def findings(clashes: Sequence[cl.Clash]) -> list[Any]:
         cl.VEHICLE: "A parked vehicle",
         cl.RESTART: "A respawn point",
         cl.PLACE: "A teleport place",
+        cl.MISSION: "A mission point",
     }
     out = []
     for c in clashes:
         how = "inside" if c.inside else "against"
+        label = what.get(c.spot.kind, c.spot.kind)
+        if c.spot.kind == cl.VEHICLE and c.spot.what.startswith("mission "):
+            label = "A car a mission makes"
         out.append(
             make(
                 "spot_in_solid",
                 "medium",
                 (c.spot.x, c.spot.y),
                 (f"{c.spot.kind}:{c.spot.id}", c.solid_id),
-                f"{what.get(c.spot.kind, c.spot.kind)} ({c.spot.id}) stands {how} a "
+                f"{label} ({c.spot.id}) stands {how} a "
                 f"{c.solid_kind} ({c.solid_id}): the player could be stuck there.",
                 (),
                 {"spot": c.spot.kind, "solid": c.solid_kind, "inside": c.inside},

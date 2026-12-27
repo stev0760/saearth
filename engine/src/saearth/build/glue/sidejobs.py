@@ -93,6 +93,7 @@ def side_job_script(
     ground=None,
     half: float = 2950.0,
     story=None,
+    points=None,
 ):
     """(MissionScript or None, notes). ``map_data`` (``job_map_data``) feeds the jobs
     that name stock places (paramedic, taxi). With ``missions`` in ``value`` the map's
@@ -100,7 +101,9 @@ def side_job_script(
     document that does not compile is left out with its problems in the notes.
     ``story`` (``StoryContext``) carries the generated story, the zone plan, the
     contacts and the start: takeovers get their zone label, contacts stand at their
-    markers, and the opening's help boxes are added."""
+    markers, and the opening's help boxes are added. ``points``
+    (``clearglue.MissionPoints``): the missions' points are kept clear of the drawn
+    solids before they are compiled."""
     from saearth.scm.lift import lift_jobs_from_install
     from saearth.scm.missions import MissionScript
 
@@ -113,7 +116,7 @@ def side_job_script(
     entries, notes = lift_jobs_from_install(Path(install), lifted, map_data) if lifted else ([], [])
     opening: tuple[tuple[str, str], ...] = ()
     if "missions" in names:
-        own, own_notes, opening = story_entries(edits, ground, half, story)
+        own, own_notes, opening = story_entries(edits, ground, half, story, points)
         entries += own
         notes += own_notes
     if not entries:
@@ -456,9 +459,11 @@ def _keep_recruiting(docs, chain, base, compiled_by, compile_one) -> list[str]:
     ]
 
 
-def story_entries(edits, ground, half: float = 2950.0, story=None):
+def story_entries(edits, ground, half: float = 2950.0, story=None, points=None):
     """(entries, notes, opening): the map's own mission documents compiled (docs/spikes/56
-    D3, 68): the generated story with the override log replayed over it."""
+    D3, 68): the generated story with the override log replayed over it. ``points``
+    (``clearglue.MissionPoints``): every point of a mission moves clear of the drawn
+    solids first (validation D1: a pickup on a porch stair)."""
     from saearth.scm import storymissions as sm
 
     story = story or StoryContext()
@@ -490,6 +495,12 @@ def story_entries(edits, ground, half: float = 2950.0, story=None):
     zones = story.zone_plan.zones if story.zone_plan is not None else ()
     zone_at = sm.zone_finder(zones)
     models = {c["id"]: int(c["model"]) for c in story.contacts}
+    settle_notes = []
+    if points is not None:
+        for mid in sorted(docs):
+            if not sm.validate_mission(docs[mid], half=half, check_refs=False):
+                docs[mid], moved = points.settle(docs[mid], zone_at)
+                settle_notes += moved
 
     def compile_one(doc):
         return sm.compile_mission(
@@ -523,7 +534,7 @@ def story_entries(edits, ground, half: float = 2950.0, story=None):
         waiting -= available
 
     recruiting = _keep_recruiting(docs, chain, story.base, compiled_by, compile_one)
-    entries, notes, ok = [], [], set()
+    entries, notes, ok = [], [f"missions: {n}" for n in settle_notes], set()
     for mid in sorted(docs):
         compiled = compiled_by[mid]
         if compiled.entry is None:

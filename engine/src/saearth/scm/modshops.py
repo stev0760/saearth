@@ -43,9 +43,18 @@ stock start-up starts its own main-part threads. Three things change on the way 
   before each of its TERMINATE_THIS_SCRIPT (one SET_VAR_INT put in front of each; a
   jump to the terminate lands on it). Everything after an inserted instruction moves;
   the walked positions are carried along (``Carried.moved``).
+- When it ends. Only through its cleanup subroutine, which always terminates: when the
+  player is not playing (dead or arrested), when the player's car leaves the 4 m box
+  around the exit after a visit, or when the car is destroyed in the shop. Not on
+  driving away, leaving the car or the door closing, in the stock game either; a copy
+  started by an opening door idles until then (``tests/test_scm_modshops.py``
+  ``test_when_the_users_script_ends``). Our thread restarts it at once while the door
+  is still open, as the stock main restarts the streamed one.
 - Saving. A streamed script is never saved; a main-part thread is (with its locals and
   our flag), so a copy idling when the game is saved is running again after a load,
-  with the flag still 1. Consistent; noted in the research note.
+  with the flag still 1. Consistent: the flag is set right before START_NEW_SCRIPT and
+  cleared right before a terminate, with no WAIT between, so at every frame boundary
+  (and so in every save) the flag is 1 exactly when a copy runs.
 
 The stock CARMOD1 is never started on our maps: nothing in our main.scm streams or
 starts script 66.
@@ -130,7 +139,8 @@ OP_SET_CAR_HEADING = 0x0175
 G_INSTANCES = 29000
 """Our global: 1 while the carried copy runs (set by our thread when it starts it,
 cleared by the copy right before it ends itself; the stock main keeps a count of
-streamed instances in 2852). Read by the in-game test."""
+streamed instances in 2852). Read by the in-game test. After a visit it reads 1 again
+at once while the door is open: our thread starts a fresh copy."""
 G_AREA = 29004
 """Our scratch global: the player's area (interior), read each frame by the heading fix
 (the shop watcher keeps its own in 5000)."""

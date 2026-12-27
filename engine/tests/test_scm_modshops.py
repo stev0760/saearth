@@ -305,6 +305,22 @@ def check_carried(
         assert not [r for r in refs if r[1] < hi_s and lo_s < r[1] + r[2]], ins.pos
     # Nothing streams a script: the stock CARMOD1 never runs on our maps.
     assert not [i.pos for i in code if i.opcode in modshops.STREAMED_ONLY]
+    # The flag and the thread agree at every frame boundary (so in every save): the flag
+    # is written only by the guard, right before START_NEW_SCRIPT, and by the clears,
+    # right before a terminate; no WAIT can come between.
+    for k, ins in enumerate(code):
+        refs = walk.global_refs([ins])
+        if not [r for r in refs if r[1] <= modshops.G_INSTANCES < r[1] + r[2]]:
+            continue
+        values = [o.value for o in ins.operands]
+        if ins.opcode in (0x0038, 0x0039) and ins.pos < lo:
+            continue  # the guard's test
+        assert ins.opcode == 0x0004, f"{ins.opcode:04X} on the flag at {ins.pos}"
+        follows = code[k + 1].opcode
+        assert (values, follows) in (
+            ([modshops.G_INSTANCES, 1], 0x004F),
+            ([modshops.G_INSTANCES, 0], 0x004E),
+        ), f"the flag set to {values[1]!r} at {ins.pos}, then {follows:04X}"
 
 
 def test_carry_moves_every_jump_and_clears_the_flag_before_each_end() -> None:
@@ -421,6 +437,69 @@ def test_the_stock_shape_is_the_users_script(sa_install: Path) -> None:
         (2645.112, -2045.745, 12.607),
         (-2723.845, 217.804, 3.585),
     ]
+
+
+def _flow(code: list[walk.Instruction], start: int) -> set[int]:
+    """Positions reachable from ``start`` (a GOSUB counts as going on after it)."""
+    at = {i.pos: k for k, i in enumerate(code)}
+    seen: set[int] = set()
+    todo = [start]
+    while todo:
+        pos = todo.pop()
+        if pos in seen:
+            continue
+        seen.add(pos)
+        k = at[pos]
+        ins = code[k]
+        nxt = [code[k + 1].pos] if k + 1 < len(code) else []
+        jumps = [-t for _, t in ins.targets()]
+        if ins.opcode == 0x0002:  # GOTO
+            todo += jumps
+        elif ins.opcode in (0x004E, 0x0051):  # TERMINATE_THIS_SCRIPT, RETURN
+            pass
+        else:
+            todo += jumps + nxt
+    return seen
+
+
+def test_when_the_users_script_ends(sa_install: Path) -> None:
+    """When CARMOD1 ends itself (docs/research/mod-shop-script.md, "When it ends"): only
+    through its cleanup subroutine, which always terminates, and that is called on four
+    conditions, none of which is leaving the area, leaving the car or the door closing.
+    So an idle copy runs until the next visit ends or the player dies or is arrested."""
+    _, data = modshops.installed_script(sa_install)
+    code = walk.walk(data)
+    at = {i.pos: i for i in code}
+    jumped = {-t for i in code for _, t in i.targets()}
+    assert [i.pos for i in code if i.opcode == 0x004E] == [14255, 24475]
+    # The last instruction follows a RETURN and nothing jumps to it: never reached.
+    assert code[-2].opcode == 0x0051 and 24475 not in jumped
+    reach = _flow(code, 0)
+    assert 14255 in reach and 24475 not in reach
+    # The cleanup (@13950) always reaches the terminate; its RETURN never runs.
+    cleanup = _flow(code, 13950)
+    assert 14255 in cleanup and 14257 not in cleanup and 14257 not in jumped
+    assert all(13950 <= p <= 14255 for p in cleanup)
+    # Its callers, and the condition in front of each.
+    calls = sorted(i.pos for i in code if i.opcode == 0x0050 and i.targets()[0][1] == -13950)
+    assert calls == [10071, 10232, 10881, 13936]
+    # @13936: the player is not playing (wasted or busted), tested at the loop's head.
+    assert at[1414].opcode == 0x0256 and at[1419].targets()[0][1] == -13936
+    assert 13936 in jumped and at[13929].opcode == 0x0002  # reached only by that jump
+    # @10071: the visit is over (step 4) and the player's car has left the 4 m box
+    # around the exit; straight on from there to the call.
+    assert at[9966].opcode == 0x0038 and [o.value for o in at[9966].operands] == [40332, 4]
+    exit_check = at[9984]
+    assert exit_check.opcode == 0x0100 and exit_check.negated
+    assert [o.value for o in exit_check.operands[1:4]] == list(modshops.EXIT_GLOBALS)
+    straight = [i for i in code if 10015 < i.pos < 10071]
+    assert not any(i.targets() for i in straight)
+    # @10232 and @10881: the car was destroyed while its parts were on show.
+    assert at[10220].opcode == 0x0119 and at[10869].opcode == 0x0119
+    # The engine never ends it on a death or an arrest by itself.
+    assert at[1391].opcode == 0x0111 and at[1391].operands[0].value == 0
+    # Nothing else ends a thread or checks a garage door.
+    assert not [i.pos for i in code if i.opcode in (0x0459, 0x03B0)]
 
 
 def test_patching_the_users_script_round_trips(sa_install: Path) -> None:

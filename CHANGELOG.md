@@ -39,6 +39,10 @@ built: a map built by an older version shows as out of date and can be built aga
   kind with `variant` (transfender, loco_low, wheel_arch), and `check_build` names a pick
   beyond what the script serves. Each build lists the garages in `modshops.json`. Not
   yet tested in game.
+- `modshops.json` now says when the mod-shop script ends, as read from the script: once
+  a visit is over and the car has driven out of the garage (a fresh copy starts at once
+  while the door is open), or when the player dies or is arrested; not on driving away,
+  as in the stock game. It said the script ended after every visit. No change in game.
 - Every drive-in garage shows what it is and whose it is, however it is made (the stock
   building, a bay on the side of the business, a bay on its forecourt): the game's own
   sign of its kind over the door (Pay 'n' Spray, TransFender, Wheel Arch Angels, read

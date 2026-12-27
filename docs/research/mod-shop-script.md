@@ -158,10 +158,53 @@ MDS1SFS 37, VECMOD 38. `INTRO` (mission 2) deactivates all five; SWEET6 (19), TR
 (47), STEAL1 (67) and DSKOOL (71) activate them, and the main part activates VECMOD at
 main@129116.
 
-The script ends itself (TERMINATE_THIS_SCRIPT @14255, reached through the cleanup
-subroutine at @13950) when the player is not playing (@1419) and at the end of a visit;
-the stock main starts it again the next time a garage opens. [files for the jumps;
-"end of a visit" inferred from the cleanup calls at @10071, @10232, @10881]
+The stock main checks this on every pass of its WAIT 0 loop (main@60051). Nothing in
+the stock main.scm ends CARMOD1 (no TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME 'CARMOD');
+MARK_STREAMED_SCRIPT_AS_NO_LONGER_NEEDED when every door is shut only lets the stream
+go, it does not end a running copy [inferred from the command; the rest files].
+
+## When it ends [files, corrected 2026-12-26]
+
+Corrected after the in-game test of the carried copy: an earlier line here said the
+script ends "at the end of a visit" from the cleanup calls alone, and the report's
+`how_to_tell` said 29000 is 0 after a visit. The walk shows exactly this
+(`test_when_the_users_script_ends` pins it on the user's file):
+
+- Two TERMINATE_THIS_SCRIPT: @14255 and @24475. @24475 follows the RETURN at @24473
+  and nothing jumps to it: never reached.
+- @14255 ends the cleanup subroutine (@13950: delete the menus, clear the help, reset
+  the shop state 40328/40332 and the kind flags, SET_PLAYER_IS_IN_STADIUM 0,
+  SHOW_UPDATE_STATS 1, SET_MINIGAME_IN_PROGRESS 0, the nitro help once). Both branches
+  of its last IF lead to the terminate; its RETURN at @14257 is never reached. So every
+  GOSUB to it ends the script; the GOTO after each call is dead.
+- It is called from exactly four places:
+  - @13936, reached only by the jump at @1419: IS_PLAYER_PLAYING is false (the player
+    is dead or arrested). Tested at the head of the loop every frame.
+  - @10071: the visit is over (step 40332 is 4: back at the exit, the fade done,
+    control back) and NOT LOCATE_CHAR_IN_CAR_3D at @9984: the player's car has left
+    the 4 m box around the exit 41712..41720. Reached only while the player is in a car
+    (@1546). 40328 goes to 0 at @10036 just before.
+  - @10232 and @10881: IS_CAR_DEAD while the car's parts are on show (40328 4 or 5).
+- @1391 SET_DEATHARREST_STATE 0: the engine itself never ends it on a death or an
+  arrest; the script's own IS_PLAYER_PLAYING test does.
+- The idle loop (@1406: not playing? gate 9328? in a car? the stop checks with their
+  markers, SWITCH_ENTRY_EXIT 'CARMOD1'..'CARMOD3' off) has no terminate, no distance
+  test, no timer and no door test (the script names no IS_GARAGE_OPEN).
+
+So a copy, stock or ours, ends when a visit is over and the car has driven out of the
+4 m box, when the car is destroyed in the shop, or when the player dies or is arrested.
+It does **not** end on driving away, on leaving the car or when the door closes: a copy
+started by an opening door that is never visited idles until the player dies or is
+arrested. When a visit ends the car is 4 m from the stop point, well within the 30 m
+at which the exe closes the door, so the stock main sees the door open and no instance
+and starts a new copy at once; our `SAEMODS` does the same with 29000 [inferred from
+the door rule, which is from notes].
+
+What the in-game test saw (val3, 2026-12-26) fits this: after a visit 29000 still read
+1 and `carmod` was listed, also 225 m away; a death ended it. The second visit ran in a
+fresh copy, not the same one: once 40328 has reached 3, the only writes of 0 to it are
+@10036 and @14193, both followed by the terminate, and the second visit started from
+40328 0. A sampled 29000 cannot show the one frame it is 0 [inferred from the script].
 
 ## The garage types and what the exe needs [notes, files for the IPL]
 
@@ -302,7 +345,25 @@ lines and the default order). Tests: `engine/tests/test_scm_modshops.py`,
    - *Saving.* A streamed script is never saved (`CTheScripts::Save`, `TheScripts.cpp`
      line 1354, skips external scripts); a main-part thread is, with its locals, and so
      is 29000. A copy idling when the game is saved runs again after a load with the
-     flag still 1: consistent. [read, not tested]
+     flag still 1: consistent. 29000 is written only by `SAEMODS` (1, right before
+     START_NEW_SCRIPT) and by the copy's clears (0, right before its terminates), with
+     no WAIT between, so at every frame boundary, and so in every save, it is 1 exactly
+     when a copy runs: no load can leave a flag of 1 with no copy (a garage that never
+     starts the shop) or a copy with a flag of 0 (a second copy). The written main.scm
+     is tested for this (`check_carried`). One saveable state is not idle: the player
+     leaves the car at the exit after a visit and walks to a save point (40328 3, 40332
+     4); after a load the copy goes on from there and ends the next time the player is
+     in a car outside the 4 m box. The car handle 41724 is stored afresh every frame the
+     player is in a car before it is used. [read, not tested in game]
+   - *Idle cost.* On foot about eight commands a frame; in a car the five stop checks
+     and a few tests more (each check draws its marker at its point, the unused sites
+     1 km under the map), and SWITCH_ENTRY_EXIT 'CARMOD1'..'CARMOD3' off each frame, as
+     the stock copy does. It holds no model, blip, menu, text or player control while
+     idle (menus and control only from a stop at a site). [read]
+   - *A death or an arrest in the shop* runs the cleanup and ends the copy. The cleanup
+     does not give back player control, the radar, the camera or the car density
+     multiplier (0 from @9116, back to 1 only at @10022); the stock copy is the same,
+     and the respawn is expected to restore them [inferred, not tested].
    - *Size* [computed, no map built]. The main part holds at most 200,000 bytes
      (globals, tables and code). The mod-shop part of our main.scm (three garages, one
      heading fix) was 397 bytes with the loose file and is 24,868 now: 24,471 more.
@@ -368,11 +429,17 @@ Recorded in the validation notes of that run (untracked, `local/val2`). With the
    or more, the screen fades into the interior. That shows the carried copy ran.
 4. Leave the shop: the car stands at the stop point facing into the garage; at a
    second or third TransFender (`heading_set_by_our_thread` true) it faces that
-   garage's own way. Once the copy has ended, 29000 is 0 again, and the next opening
-   starts a fresh one.
+   garage's own way. Driving out of the 4 m box ends the copy (40328 3 to 0); with the
+   door still open `SAEMODS` starts a fresh one at once, so 29000 reads 1 again (see
+   "When it ends"). Seen in val3: 29000 stayed 1, and a death ended the copy.
 5. On Lock Haven, a car stopped on the stock Idlewood point (1042.0, -1019.9) starts
    nothing: the stock script is not running.
-6. Saving with the copy idle and loading: the shop still works (item 8, saving).
+6. Saving with the copy idle and loading: the shop still works (item 8, saving). Also
+   after a visit with the car left at the exit and the player on foot at a save point:
+   after the load, getting into a car away from the garage ends that copy (40328 3 to
+   0, 29000 1 to 0), and the next opening starts the shop again.
+7. After a visit, watching 40328 while driving out: it drops from 3 to 0 as the car
+   leaves the 4 m box (the copy ending), while 29000 reads 1 again (the fresh copy).
 
 ## Still unknown
 

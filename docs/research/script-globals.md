@@ -169,6 +169,13 @@ user's main.scm):
 | main@61510..61620 | `CARPARK1` (script 70) in one Las Venturas box | no | not needed (stock place) |
 | main@61624..61777 | in Los Santos near the beach gym (658, -1866): the day's workout total 21396 back to 0.0 once the date moved on (edge flag 628) | gym machines read 21396 | not done: stock does it only at that one outdoor spot; indoor gym machines reset the total themselves once it passes 200 (GYMBIKE@5284..5301), so stock indoor gyms behave as ours. Owner's call whether a map's gyms should start each day fresh |
 
+The lifted side jobs were checked the same way: every global the stock main loop or its
+start-up writes was looked for in each lifted block (betting 7, the gyms 114..116, taxi
+121, paramedic 122, firefighter 123, vigilante 124). Betting reads 616 (handled: its own
+slot, filled by the economy thread before each launch); the gyms set 21396 and write 172
+themselves before reading it; paramedic, firefighter and vigilante write 100 themselves
+(`GET_INT_STAT` 181) before reading it; taxi uses none. Nothing else is missing for them.
+
 The new-game start-up just before the loop also sets 10196 to 1 (main@59962, "the Binco
 shop was visited"): WARDROBE lists Binco's clothes only while it is 1 (WARDROBE@9711),
 and CLOTHES sets it on a visit to Binco (CLOTHES@10358). Our start-up does not set it, so

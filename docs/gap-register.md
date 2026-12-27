@@ -162,7 +162,7 @@ largest one built. American spelling throughout.
 
 | Id | Gap | Status | Size | Owner decision | In game | Source |
 |---|---|---|---|---|---|---|
-| WG-1 | Car parks and big lots follow the raw hill; cars spawn in slopes. Owner's ruling exists; work on a side branch. World calls commit 20280b0 step 1; tool T9 calls it step 2. | open | L | resume now that the speed work shipped | yes | world TE-1; tool T9 |
+| WG-1 | Car parks and big lots follow the raw hill; cars spawn in slopes. Built 2026-12-27 on the owner's ruling ("graded lots, flush aisles, cars only on level bays, markings on some"): graded lots with terraces, flush aisles, cars only on level bays, none on lots too steep to grade, bay lines on large lots (`spikes/119`). Replayed offline on Lock Haven and Durango, unit-tested; not run in game. | partly | L | resumed by the owner ("Car parks now."); defaults to confirm in `spikes/119` | yes | world TE-1; tool T9 |
 | WG-2 | Ground rises up to 2 m toward big buildings (roof bump in the elevation data). | open | M | filter roofs for every map | yes | world TE-2 |
 | WG-3 | Bare plinths and walk-out foundations on slopes; generator 34 limits the walk-out to one floor. | partly | M | concrete foundations on US maps | yes | world TE-3 |
 | WG-4 | Steep ground in dense cities: mounds, wedges, thousands of findings on the first dense test; not looked at since. | unclear | L | no | yes | world TE-4 |
@@ -466,7 +466,9 @@ record contradicts.
 Stated in the rows, not settled here:
 
 - Built garages: world BU-19 open, story F3 partly (EC-14).
-- The car-park commit 20280b0: world calls it step 1, tool T9 step 2 (WG-1).
+- The car-park commit 20280b0: world calls it step 1, tool T9 step 2 (WG-1). Settled
+  2026-12-27: it was step 1 (cars only on level bays), ported by hand with the rest
+  (`spikes/119`).
 - Which edits keep saves: tool D3 against story F2 and the code (EC-2).
 - Biomes at `tested=no`: world three, tool four, the data file four (WG-92).
 - Mod garages: story J5 reads them as near, the inventory and its verification as

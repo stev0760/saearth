@@ -8,6 +8,35 @@ built: a map built by an older version shows as out of date and can be built aga
 Generator 42: maps built by 0.10.0 show as out of date, and a map built again starts a
 new save folder.
 
+- Car parks are level paved ground. Before, a mapped car park was only painted onto the
+  raw hillside, jagged, with its aisles graded through it as small roads with their own
+  banks, and parked cars spawned on slopes and tumbled. Now each car park is graded to
+  one even surface (at most a 5 % slope) fitted to the ground around it, the fit keeping
+  off building outlines so a store's roof in the elevation data does not tilt it. A car
+  park on a hill that one surface cannot fit within 3 m of cut or fill is split into two
+  to four terraces with banks between them; one too steep even for that is left as it
+  is and gets no parked cars. The surface runs level up to the wall of a large building
+  (a store) standing within 6 m of the lot; beside smaller buildings the ground moves
+  0.3 m at most, so their doors stay on the ground. It meets the ground around it with
+  a bank, and a street higher than it with the street's bank or retaining wall. Every
+  map with mapped car parks changes (built offline: Lock Haven, 217 of 239 car parks
+  graded, 2 of them in terraces, 5 left as they are; Durango, 152 of 165, 1 in
+  terraces, 1 left; the rest are smaller than 150 square meters or outside the map).
+  Not yet tested in game.
+- The aisles and driveways inside a car park are part of its surface: they lie on the
+  graded ground with no banks or curbs of their own, and traffic still drives them. A
+  driveway or alley that leaves the car park keeps its own grade outside it. Not yet
+  tested in game.
+- Parked cars in car parks stand only in bays that are level enough: the ground under
+  the wheels falls at most 7 % along or across the car, the wheels lie close to one
+  plane, no road bank covers the bay and the aisle beside it is within 0.3 m of it. On
+  Lock Haven the steepest car now stands on 7 %, where cars stood on up to 37 % before.
+  Not yet tested in game.
+- Large car parks get white bay lines between their bays (graded lots of at least
+  1,000 square meters that are not mapped as gravel or dirt, with at least 6 level
+  bays), drawn from the same bays the parked cars use and textured with the game's own
+  car park line picture. Smaller lots stay plain paving. Not yet tested in game.
+
 - Fixed: a river whose mapped area has no name could take a short side arm inside it as
   its course and stand at one water level over its whole length. Through a mountain
   valley that cut the river into a trench up to 18 m deep with bare walls (on Durango:

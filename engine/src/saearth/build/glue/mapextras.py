@@ -227,6 +227,49 @@ def airfield_shots(grade: gair.AirfieldGrade, ground) -> list[str]:
 
 
 # --------------------------------------------------------------------------------------
+# Car parks
+# --------------------------------------------------------------------------------------
+
+
+def grade_car_parks(
+    frame, extent, library, graded, road_graph, air_surface, spacing, origin, keep, buildings
+):
+    """(the road grade result with the mapped car parks graded into the ground, the
+    ``carparks.CarParkGrade``, a note): ``generate.carparks``, docs/spikes/102. The
+    airfield's strips and aprons and the nodes in ``keep`` keep their ground; the fit
+    keeps off ``buildings`` (outlines). A map whose land use is not downloaded is left
+    as it is."""
+    from saearth.generate import carparks as gcp
+
+    try:
+        raw = cached.prop_data(Path(library) / "cache", frame, extent).raw
+    except Exception as exc:  # no land use data: no car parks to grade
+        return graded, None, f"car parks: not graded, no land use data ({type(exc).__name__})"
+    lots = gcp.lots_of(gprops.build_prop_features(raw, frame, extent).areas_of("parking"))
+    keep = np.asarray(keep, dtype=bool) if keep is not None else None
+    if air_surface is not None:
+        air = gcp.nodes_near_lines(
+            graded.heights.shape,
+            spacing,
+            origin,
+            gair.keep_out_lines(air_surface),
+            gair.SHOULDER_M + gair.BLEND_M,
+        )
+        keep = air if keep is None else keep | air
+    result = gcp.grade_car_parks(
+        graded.heights,
+        spacing,
+        origin,
+        lots,
+        road_graph,
+        grade=graded,
+        keep=keep,
+        buildings=buildings,
+    )
+    return result.apply(graded), result, result.note()
+
+
+# --------------------------------------------------------------------------------------
 # Parked vehicles
 # --------------------------------------------------------------------------------------
 
@@ -243,12 +286,23 @@ def build_parking(
     right_hand=True,
     decks=(),
     depth=None,
+    ground=None,
+    road_meshes=None,
+    bare_lots=(),
 ):
     """The parked-vehicle plan, with vehicle ids and sizes read from the install.
     ``extra_obstacles`` are more (x, y, radius) circles to keep clear (railway beds);
     ``right_hand``: the driving side, for cars parked at the kerb; ``decks``: the pier
     decks that are drawn, which moored boats lie beside; ``depth``: the built water's
-    depth at points (``water.BuiltWater.depth``), which boats need under the hull."""
+    depth at points (``water.BuiltWater.depth``), which boats need under the hull.
+    ``ground`` (the built ground's height at arrays of x, y) and ``road_meshes`` (the
+    drawn roads and verges) let car park bays be refused where they are not level;
+    ``bare_lots`` are car parks too steep to grade, which get no cars."""
+    road_top = None
+    if road_meshes is not None:
+        from saearth.generate.streetscape import _road_samplers
+
+        road_top = _road_samplers(road_meshes)[1].top
     ids = read_vehicle_ids(Path(install) / "data" / "vehicles.ide")
     problems = check_vehicle_table(ids)
     names = {m.name for ms in VEHICLE_KINDS.values() for m in ms if m.model_id >= 0}
@@ -271,6 +325,9 @@ def build_parking(
         rules=gpark.ParkingRules(right_hand=right_hand),
         decks=decks,
         depth=depth,
+        ground=ground,
+        road_top=road_top,
+        bare_lots=bare_lots,
     )
     note = (
         f"parked: {len(plan.generators)} generators, by rule {dict(plan.after)}, before "

@@ -17,7 +17,12 @@ Rules (each switchable in ``ParkingRules`` and recorded in ``VehicleGenerator.ru
   (``service=parking_aisle`` road edges), nose in, on both sides; a lot with no mapped
   aisle gets double rows (bay, aisle ``AISLE_M``, bay) along its long axis (minimum
   area rectangle), at the phase across the lot that fits the most bays. Every bay must
-  lie inside the lot, off every carriageway and footpath, out of buildings and water.
+  lie inside the lot, off every carriageway and footpath, out of buildings and water,
+  and on level ground (``_slope_faults``, when the caller gives the ground): the ground
+  under its four wheel points falling at most ``BAY_MAX_GRADE`` along and across the
+  car and within ``BAY_MAX_TWIST_M`` of one plane, no point of the footprint under a
+  road or verge surface, and the aisle beside it within ``BAY_AISLE_STEP_M`` of the
+  bay. A bay that fails is counted as ``lot:slope`` (``space:slope``).
   A bay is used with probability ``LOT_FILL``; the game itself will not spawn two
   vehicles closer than the sum of their radii, so used bays are also kept that far
   apart, which in practice leaves about one car in three bays: lots look used, not
@@ -75,7 +80,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -144,6 +149,25 @@ LOT_NOSE_IN = 0.8
 """Share of bays where the car was driven in forwards (nose away from the aisle)."""
 CAR_FOOT = (2.3, 0.95)
 """Half length and width tested inside a bay: a little smaller than a car."""
+BAY_MAX_GRADE = 0.07
+"""Own choice: a car stands in a bay only where the ground under its wheel points falls
+at most 7 % (4 degrees) along the car and across it. A graded car park slopes at most
+``carparks.MAX_SLOPE`` (5 %), so every bay on one passes whichever way it faces; the
+cars seen tumbling (docs/spikes/102, item 6) stood on 10 to 20 degrees."""
+BAY_MAX_TWIST_M = 0.12
+"""Own choice: the four wheel points lie this close to one plane (a bay across a fold
+of the ground or a terrace's batter is refused)."""
+BAY_COVER_M = 0.1
+"""Own choice: a road or verge surface this far or more above the ground over any point
+of the footprint means the car would be made inside a road embankment."""
+BAY_AISLE_STEP_M = 0.3
+"""Own choice: the carriageway beside a bay is at most this far above or below it (the
+step a car feels, ``roadride.EDGE_STEP_LIMIT_M``); more is a bank between them."""
+BAY_AISLE_REACH_M = 4.0
+"""A carriageway edge within this distance of a bay's centre is the aisle beside it
+(half a bay's depth plus a margin)."""
+BAY_AISLE_INSET_M = 0.3
+"""The aisle's height is read this far inside its drawn edge."""
 ROAD_MARGIN_M = 0.6
 """A vehicle's centre at least this far beyond a carriageway edge; corners beyond 0."""
 BUILDING_MARGIN_M = 0.4
@@ -588,6 +612,10 @@ class ParkingPlan:
     """(source id, x, y, accepted) for sites that had generators accepted by the
     keep-out and spacing tests but lost them all to the budget; x, y is the mean of
     the accepted spots."""
+    bays: tuple[tuple[str, str, float, float, float], ...] = ()
+    """Every car park bay that passed the footprint and slope tests, filled or not:
+    (lot ID, rule, x, y, heading), sorted; the bay lines are drawn from them
+    (``baylines``)."""
 
     def counts(self, by: str = "rule") -> dict[str, int]:
         out: dict[str, int] = {}
@@ -794,6 +822,17 @@ class _Ctx:
     depth: DepthFn | None = None
     """The built water's depth at points (``boatwater``); None when the caller has
     only the mapped outlines (boats are then tested against those alone)."""
+    ground: GroundFn | None = None
+    """The built ground's height at points; None: bays are not tested for slope."""
+    road_top: GroundFn | None = None
+    """The highest drawn road or verge surface at points, NaN where there is none."""
+    slope_faults: dict[str, int] = field(default_factory=dict)
+    """Bays refused as not level, by the first test that failed."""
+    bare_lots: frozenset[str] = frozenset()
+    """Car parks that get no cars: left on the raw hillside (``carparks.TOO_STEEP``)."""
+    bays: list[tuple[str, str, float, float, float]] = field(default_factory=list)
+    """Every lot bay that passed the footprint and slope tests: (lot ID, rule, x, y,
+    heading), filled or not (``ParkingPlan.bays``)."""
 
     @property
     def random_car(self) -> SizedVehicle:
@@ -951,6 +990,87 @@ def _filter(
     return [c for c, k in zip(cands, code, strict=True) if k == 0]
 
 
+def _lattice(x: F64, y: F64, heading: F64, hl: float, hw: float) -> tuple[F64, F64]:
+    """(n, 9) arrays: a 3 x 3 lattice over each footprint, its centre first, then its
+    four corners (the wheel points: front left, front right, back left, back right),
+    then the middles of its four sides."""
+    c, s = np.cos(np.radians(heading)), np.sin(np.radians(heading))
+    along = np.array([0.0, 1.0, 1.0, -1.0, -1.0, 1.0, -1.0, 0.0, 0.0]) * hl
+    across = np.array([0.0, 1.0, -1.0, 1.0, -1.0, 0.0, 0.0, 1.0, -1.0]) * hw
+    xs = x[:, None] + c[:, None] * along - s[:, None] * across
+    ys = y[:, None] + s[:, None] * along + c[:, None] * across
+    return xs, ys
+
+
+def wheel_tilt(z: F64, hl: float, hw: float) -> tuple[F64, F64, F64]:
+    """From the heights (n, 4) of the wheel points (front left, front right, back left,
+    back right; ``_lattice`` order): the fall along the car and across it (as grades)
+    and the twist, how far the four points lie from one plane (metres)."""
+    fl, fr, bl, br = z[:, 0], z[:, 1], z[:, 2], z[:, 3]
+    pitch = np.abs((fl + fr) - (bl + br)) / (4.0 * hl)
+    roll = np.abs((fl + bl) - (fr + br)) / (4.0 * hw)
+    twist = np.abs((fl - fr) - (bl - br)) / 2.0
+    return pitch, roll, twist
+
+
+def _slope_faults(ctx: _Ctx, cands: Sequence[_Cand], foot: tuple[float, float]) -> list[str]:
+    """Per bay: '' when it is level, else the first test that failed: ``tilted`` (the
+    wheel points fall more than ``BAY_MAX_GRADE`` along or across the car), ``twisted``
+    (they lie more than ``BAY_MAX_TWIST_M`` off one plane), ``under a road or verge``
+    (a drawn road or verge surface ``BAY_COVER_M`` or more above the ground over a
+    point of the footprint) or ``aisle step`` (the carriageway beside the bay more
+    than ``BAY_AISLE_STEP_M`` above or below the bay's nearest end). Without a ground
+    function every bay passes."""
+    out = [""] * len(cands)
+    if ctx.ground is None or not cands:
+        return out
+    n = len(cands)
+    x = np.array([c.x for c in cands])
+    y = np.array([c.y for c in cands])
+    hd = np.array([c.heading for c in cands])
+    xs, ys = _lattice(x, y, hd, *foot)
+    z = np.asarray(ctx.ground(xs.ravel(), ys.ravel()), dtype=np.float64).reshape(n, 9)
+    pitch, roll, twist = wheel_tilt(z[:, 1:5], *foot)
+    covered = np.zeros(n, dtype=bool)
+    if ctx.road_top is not None:
+        top = np.asarray(ctx.road_top(xs.ravel(), ys.ravel()), dtype=np.float64).reshape(n, 9)
+        covered = (np.isfinite(top) & (top - z >= BAY_COVER_M)).any(axis=1)
+    for k in range(n):
+        if pitch[k] > BAY_MAX_GRADE or roll[k] > BAY_MAX_GRADE:
+            out[k] = "tilted"
+        elif twist[k] > BAY_MAX_TWIST_M:
+            out[k] = "twisted"
+        elif covered[k]:
+            out[k] = "under a road or verge"
+    # The aisle beside each remaining bay, at the point of its drawn edge nearest the bay.
+    rest = [k for k in range(n) if not out[k]]
+    ex: list[float] = []
+    ey: list[float] = []
+    rows: list[int] = []
+    if rest:
+        for k, near in zip(rest, ctx.roads.nearest_many(x[rest], y[rest]), strict=True):
+            if near is None or near.clearance > BAY_AISLE_REACH_M or near.distance < 1e-6:
+                continue
+            half = near.distance - near.clearance
+            t = max(half - BAY_AISLE_INSET_M, 0.0) / near.distance
+            ex.append(near.px + (float(x[k]) - near.px) * t)
+            ey.append(near.py + (float(y[k]) - near.py) * t)
+            rows.append(k)
+    if rows:
+        ax, ay = np.array(ex), np.array(ey)
+        aisle = np.asarray(ctx.ground(ax, ay), dtype=np.float64)
+        if ctx.road_top is not None:
+            top = np.asarray(ctx.road_top(ax, ay), dtype=np.float64)
+            aisle = np.where(np.isfinite(top), top, aisle)
+        idx = np.array(rows)
+        d = np.hypot(xs[idx] - ax[:, None], ys[idx] - ay[:, None])
+        end = z[idx, np.argmin(d, axis=1)]
+        for k, bad in zip(rows, np.abs(aisle - end) > BAY_AISLE_STEP_M, strict=True):
+            if bad:
+                out[k] = "aisle step"
+    return out
+
+
 def _pick(ctx: _Ctx, kind: str, key: str, rank: int) -> SizedVehicle:
     """The kind's primary for rank 0, else a weighted pick from the stable key."""
     choices = ctx.kinds[kind]
@@ -1099,6 +1219,9 @@ def _lots(
         if layer is not None and layer.strip() not in ("0", ""):
             ctx.count("lot:not at ground level")
             continue
+        if area.id in ctx.bare_lots:
+            ctx.count("lot:too steep to grade")
+            continue
         bays: list[tuple[str, float, float, float]] = []
         rule = "lot"
         mapped = []
@@ -1149,6 +1272,15 @@ def _lots(
         free = _filter(
             ctx, rule, cands, rings=None if rule == "space" else area.rings, foot=CAR_FOOT
         )
+        faults = _slope_faults(ctx, free, CAR_FOOT)
+        for why in faults:
+            if why:
+                ctx.count(f"{rule}:slope")
+                ctx.slope_faults[why] = ctx.slope_faults.get(why, 0) + 1
+        free = [c for c, why in zip(free, faults, strict=True) if not why]
+        ctx.bays += [
+            (area.id, rule, round(c.x, 3), round(c.y, 3), round(c.heading % 360.0, 3)) for c in free
+        ]
         used = [c for c in free if _h(c.id, "fill") < rules.lot_fill]
         ctx.count(f"{rule}:empty bay", len(free) - len(used))
         used.sort(key=lambda c: (_h(c.id, "rank"), c.id))
@@ -1984,6 +2116,9 @@ def decide_parking(
     sizes: Mapping[str, VehicleSize] | None = None,
     decks: Sequence[Any] = (),
     depth: DepthFn | None = None,
+    ground: GroundFn | None = None,
+    road_top: GroundFn | None = None,
+    bare_lots: Collection[str] = (),
 ) -> ParkingPlan:
     """Generators for the map (see the module docstring for the method).
 
@@ -1999,13 +2134,20 @@ def decide_parking(
     them, its hull ``DECK_CLEAR_M`` clear. ``depth`` is the built water's depth at
     points (``water.BuiltWater.depth`` on the final ground): with it a boat stands only
     where ``boatwater.floats`` holds; without it (no built water to ask) boats are
-    tested against the mapped outlines alone.
+    tested against the mapped outlines alone. ``ground`` is the built ground's height at
+    arrays of x, y and ``road_top`` the highest drawn road or verge surface there (NaN
+    where there is none): with ``ground``, car park bays must be level
+    (``_slope_faults``); without it they are not tested. ``bare_lots`` are car parks
+    that get no cars at all (left on a hillside too steep to grade).
     """
     graph = graph if graph is not None else RoadGraph((), ())
     air = airfield_surface(sites)
     ctx = _space(graph, buildings, water, air, extent)
     ctx.kinds = sized_kinds(sizes)
     ctx.depth = depth
+    ctx.ground = ground
+    ctx.road_top = road_top
+    ctx.bare_lots = frozenset(bare_lots)
     if decks:
         ctx.decks = np.array(
             [(float(r.x0), float(r.y0), float(r.x1), float(r.y1)) for r in decks],
@@ -2017,6 +2159,11 @@ def decide_parking(
         layouts: dict[str, int] = {}
         cands += _lots(features, sites, graph, ctx, rules, layouts)
         notes.append("lot layouts: " + ", ".join(f"{k} {v}" for k, v in sorted(layouts.items())))
+        if ground is not None:
+            notes.append(
+                "car park bays refused as not level: "
+                + (", ".join(f"{k} {v}" for k, v in sorted(ctx.slope_faults.items())) or "none")
+            )
     if rules.kerbside:
         cands += _kerbside(graph, sites, ctx, rules)
     if rules.driveways:
@@ -2133,4 +2280,5 @@ def decide_parking(
         peak_within=_peak(gens, budget.radius_m),
         notes=tuple(notes),
         emptied=emptied,
+        bays=tuple(sorted(ctx.bays)),
     )

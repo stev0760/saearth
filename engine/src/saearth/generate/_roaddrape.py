@@ -15,6 +15,9 @@ Two rules for the surface height (``build_road_meshes(section=...)``):
   beds a few cells apart; under ``"follow"`` each road then took the tilt of the cells
   it shares, and the surface twisted and stepped on hillside curves (the owner's
   reports 5, 6 and 26).
+  Two exceptions follow the ground as under ``"follow"`` (``follow_weight``): a road
+  over a level crossing, and the aisles inside a graded car park
+  (``GradeResult.flush``), which are part of the car park's surface and get no verge.
 - ``"follow"`` (docs/spikes/10-drivable-roads.md): the surface follows the terrain,
   as described below.
 
@@ -113,6 +116,23 @@ def crossing_weight(x: F64, y: F64, crossings: F64, ramp_m: float = CROSSING_RAM
     ``crossings`` (k, 3): x, y, radius (``GradeResult.crossings``)."""
     out: F64 = 1.0 - ramp_weight(x, y, crossings, ramp_m)
     return out
+
+
+def follow_weight(grade: GradeResult, owner: str, x: F64, y: F64) -> F64 | None:
+    """Level sections: how far the surface piece ``owner`` (an edge ID or ``node:<id>``)
+    follows the ground instead of its level profile at the points: 1 inside a level
+    crossing (``crossing_weight``) and where the road lies flush in a graded car park
+    (``FlushRoads``), 0 where it stays level. None when it is 0 everywhere."""
+    w: F64 | None = None
+    if grade.crossings:
+        w = crossing_weight(x, y, np.array(grade.crossings))
+    if grade.flush is not None:
+        f = grade.flush.weight(owner, x, y)
+        if f is not None:
+            w = f if w is None else np.maximum(w, f)
+    if w is None or not (w > 0).any():
+        return None
+    return w
 
 
 # Vertex: x, y, zp (profile height plus lift), u, v, r (abutment weight).
@@ -296,12 +316,11 @@ def centre_heights(
             continue
         if level:
             z = prof.z.copy()
-            if grade.crossings:
-                w = crossing_weight(prof.xy[:, 0], prof.xy[:, 1], np.array(grade.crossings))
-                if (w > 0).any():
-                    r = ramp_weight(prof.xy[:, 0], prof.xy[:, 1], abutments, ramp_m)
-                    follow = draped_height(h, spec, prof.xy[:, 0], prof.xy[:, 1], z, r, hold=hold)
-                    z = z + w * (follow - z)
+            w = follow_weight(grade, eid, prof.xy[:, 0], prof.xy[:, 1])
+            if w is not None:
+                r = ramp_weight(prof.xy[:, 0], prof.xy[:, 1], abutments, ramp_m)
+                follow = draped_height(h, spec, prof.xy[:, 0], prof.xy[:, 1], z, r, hold=hold)
+                z = z + w * (follow - z)
             out[eid] = z
             continue
         r = ramp_weight(prof.xy[:, 0], prof.xy[:, 1], abutments, ramp_m)

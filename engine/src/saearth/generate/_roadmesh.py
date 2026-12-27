@@ -749,6 +749,45 @@ def _hang_decks(
     _hang(deck_builders, a, b, color, slab, tile_m, extent, look)
 
 
+def _follow_in_flush_areas(
+    road: list[_Piece], grade: GradeResult, h: F64, spec: GridSpec, abut: F64, lift: float
+) -> list[_Piece]:
+    """Pieces of the roads that lie flush in a graded car park (``GradeResult.flush``),
+    clipped at the terrain and eased from their level profile to the followed surface
+    with ``FlushRoads.weight``, so an aisle is part of the car park's ground."""
+    flush = grade.flush
+    if flush is None:
+        return road
+    out: list[_Piece] = []
+    for piece in road:
+        pos = piece.positions
+        if pos.shape[0] == 0 or flush.weight(piece.owner, pos[:, 0], pos[:, 1]) is None:
+            out.append(piece)
+            continue
+        d = _roaddrape.drape_piece(
+            spec, h, pos, piece.uvs, piece.triangles, abut, lift=lift, hold=_roaddrape.DRAPE_HOLD_M
+        )
+        if d is None or d.profile is None:
+            out.append(piece)
+            continue
+        w = flush.weight(piece.owner, d.positions[:, 0], d.positions[:, 1])
+        if w is None:
+            out.append(piece)
+            continue
+        level = d.profile + lift
+        z = level + w * (d.positions[:, 2] - level)
+        out.append(
+            _Piece(
+                np.column_stack([d.positions[:, :2], z]),
+                d.uvs,
+                piece.color,
+                d.triangles,
+                owner=piece.owner,
+            )
+        )
+    return out
+
+
 def _follow_at_crossings(
     road: list[_Piece], crossings: F64, h: F64, spec: GridSpec, abut: F64, lift: float
 ) -> list[_Piece]:
@@ -800,6 +839,7 @@ def _build_level(
     ``lift``, level across); verges slope from raised outer edges to the ground."""
     from saearth.generate.roadride import surface_sampler
 
+    road = _follow_in_flush_areas(road, grade, h, spec, abut, lift)
     if grade.crossings:
         road = _follow_at_crossings(road, np.array(grade.crossings), h, spec, abut, lift)
     held = 0

@@ -88,13 +88,17 @@ def prepare(
     markings=rl.DEFAULT_MARKINGS,
     right_hand=True,
     extra_ground=(),
+    opaque_looks=(),
 ) -> Texturing:
     """``extra_ground``: ground looks drawn though no cell has them (the channels'
-    bed and banks, ``channelbank``). ``ground_look``: surface class -> look (the
-    biome's table; ``GROUND_LOOK`` when None); ``fields``: the farmland layer per cell
-    (``farmland``), for the classes the ground is drawn as under roads; ``markings``:
-    the road-marking style (``roadlook.MARKINGS``, from the locale); ``right_hand``:
-    the driving side (the markings are mirrored on the left)."""
+    bed and banks, ``channelbank``; the car parks' bay lines, ``baylines``);
+    ``opaque_looks``: of those, the ones written without their alpha channel (the
+    stock line decal of the bay lines, whose pieces cover only the line).
+    ``ground_look``: surface class -> look (the biome's table; ``GROUND_LOOK`` when
+    None); ``fields``: the farmland layer per cell (``farmland``), for the classes the
+    ground is drawn as under roads; ``markings``: the road-marking style
+    (``roadlook.MARKINGS``, from the locale); ``right_hand``: the driving side (the
+    markings are mirrored on the left)."""
     t0 = time.time()
     table = load_look_table()
     ground_look = dict(gl.GROUND_LOOK if ground_look is None else ground_look)
@@ -178,6 +182,9 @@ def prepare(
     for look in [*ground_looks, AIRFIELD_LOOK, rl.SKIRT_LOOK, *extra, *rail_looks, *struct_extra]:
         name = _tex_name("sae_g_", look)
         ground_names[look] = name
+        if look in opaque_looks:
+            textures.append(opaque_texture(stock[look], name))
+            continue
         textures.append(stock[look].renamed(name))
     # Road textures composed from the stock bases (in memory, written to the build only).
     road_names = {}
@@ -236,6 +243,15 @@ def prepare(
         dict(table),
         ground_look,
     )
+
+
+def opaque_texture(t: EncodedTexture, name: str) -> Texture:
+    """A stock texture under ``name`` with its alpha channel dropped (every pixel
+    opaque, its colour kept): for a decal drawn on pieces that cover only its painted
+    part (the bay lines)."""
+    rgba = np.array(decode_rgba(t, 0), dtype=np.uint8).reshape(t.height, t.width, 4)
+    rgba[..., 3] = 255
+    return Texture(name, t.width, t.height, rgba.tobytes())
 
 
 def write(tex: Texturing, models: Path) -> int:

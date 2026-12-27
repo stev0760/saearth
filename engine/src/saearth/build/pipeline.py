@@ -101,6 +101,7 @@ from saearth.edits import Edit
 from saearth.fetch.country import SOURCE as COUNTRY_SOURCE
 from saearth.generate import airfield as gair
 from saearth.generate import analysis, nightlook, pathnodes, plantbudget
+from saearth.generate import baylines as gbaylines
 from saearth.generate import bridges as gbridges
 from saearth.generate import buildings as gbuildings
 from saearth.generate import channelbank as gchannel
@@ -610,8 +611,9 @@ def _terrain(
     pool_findings: tuple = ()  # optional placements thinned for the game's pools (spike 59)
     # Mapped building outlines: a river buffered from its centreline never covers one
     # (docs/spikes/46). Same inputs as the buildings stage, so the same footprints.
+    # The car parks' fit keeps off the same outlines (a store's roof is in the ground).
     water_dry: tuple = ()
-    if opts.water and opts.buildings:
+    if opts.buildings and (opts.water or opts.props or opts.parked):
         gone = deleted_features(inputs.edits, BUILDINGS_LAYER)  # hand edits (rule 7)
         water_dry = tuple(
             b.outer
@@ -624,6 +626,7 @@ def _terrain(
             ).buildings
             if not b.machine and b.id not in gone and (b.osm_ref is None or b.osm_ref not in gone)
         )
+    roads_heights = None
     progress.stage("roads")
     if opts.roads:
         cache = Path(library) / "cache"
@@ -708,6 +711,9 @@ def _terrain(
             air_grade = gair.grade_airfield(graded.heights, SPACING, core_origin, air_surface)
             graded = dataclasses.replace(graded, heights=air_grade.heights)
         real = graded.heights
+        # The ground as the roads left it: what the later stages move, they own (the car
+        # parks keep off it).
+        roads_heights = np.array(graded.heights, copy=True)
     progress.stage("water")
     water = None
     water_bodies = None
@@ -835,6 +841,32 @@ def _terrain(
             land_cover=opts.land_cover,
         )
         log.note(farm_note)
+    car_parks = None
+    if graded is not None and (opts.props or opts.parked):
+        # Car parks (docs/spikes/102, item 6): each mapped lot graded to an even surface.
+        # After the roads, the water, the rail beds, the flood banks and the ways out of
+        # the water, whose ground wins; before the road surface is laid and before the
+        # buildings, which stand on what the lots leave.
+        t_lots = time.time()
+        moved_since = (
+            np.abs(np.asarray(graded.heights, dtype=np.float64) - roads_heights) > 1e-4
+            if roads_heights is not None
+            else None
+        )
+        graded, car_parks, car_park_note = mapextras.grade_car_parks(
+            frame,
+            extent,
+            library,
+            graded,
+            road_graph,
+            air_surface,
+            SPACING,
+            core_origin,
+            moved_since,
+            water_dry,
+        )
+        real = graded.heights
+        log.note(f"{car_park_note}; {time.time() - t_lots:.1f} s")
     progress.stage("road_surface")
     if road_graph is not None and graded is not None:
         surface = None
@@ -1760,6 +1792,7 @@ def _placements(  # type: ignore[no-untyped-def]
     biz_textures=None,
     building_meshes=None,
     building_set=None,
+    car_parks=None,
     built=None,
     core_origin=None,
     custom_plan=None,
@@ -1930,6 +1963,17 @@ def _placements(  # type: ignore[no-untyped-def]
                 if water is not None
                 else None
             ),
+            # Bays only on level ground (docs/spikes/102, item 6): the ground as built
+            # and the drawn roads with their verges.
+            ground=lambda x, y: terrain_height(
+                real,
+                SPACING,
+                core_origin,
+                np.clip(x, -coords.CORE_HALF_M, coords.CORE_HALF_M),
+                np.clip(y, -coords.CORE_HALF_M, coords.CORE_HALF_M),
+            ),
+            road_meshes=road_meshes,
+            bare_lots=car_parks.too_steep_ids() if car_parks is not None else (),
         )
     progress.stage("kit")
     kit_plan = kit_space = None
@@ -2112,6 +2156,15 @@ def _placements(  # type: ignore[no-untyped-def]
         surface_note += "; " + plant_budget.note()
     tex = None
     tex_note = "no textures (vertex colour only)"
+    bay_lines = None
+    bay_marked: frozenset[str] = frozenset()
+    if opts.textures and prop_features is not None and parking_plan is not None:
+        # Which car parks get bay lines: graded, large, paved (``baylines``).
+        bay_marked = gbaylines.marked_lots(
+            prop_features.areas_of("parking"),
+            car_parks.graded_ids() if car_parks is not None else (),
+            parking_plan.bays,
+        )
     if opts.textures:
         tex = texturing.prepare(
             install,
@@ -2150,7 +2203,9 @@ def _placements(  # type: ignore[no-untyped-def]
                 and water.channel_cut is not None
                 and not water.channel_cut.empty
                 else ()
-            ),
+            )
+            + ((gbaylines.LOOK,) if bay_marked else ()),
+            opaque_looks=(gbaylines.LOOK,),
         )
         tex_note = tex.note
         if facade_plan is not None:
@@ -2173,6 +2228,24 @@ def _placements(  # type: ignore[no-untyped-def]
                 f"; car parks draped: {lots.areas} areas, {lots.triangles} triangles, "
                 f"{len(lots.skipped)} skipped"
             )
+            if bay_marked:
+                # Bay lines on some car parks (docs/spikes/102, item 6), from the bays
+                # the parked cars use.
+                bay_lines = gbaylines.bay_line_meshes(
+                    prop_features.areas_of("parking"),
+                    bay_marked,
+                    parking_plan.bays,
+                    heights,
+                    SPACING,
+                    core_origin,
+                    width_m=gpark.BAY_WIDTH_M,
+                    depth_m=gpark.BAY_DEPTH_M,
+                )
+                tex_note += (
+                    f"; bay lines: {bay_lines.lines} on {bay_lines.lots} car parks "
+                    f"({bay_lines.triangles} triangles, {bay_lines.left_out} lines left "
+                    "out at a lot's edge)"
+                )
     progress.stage("forest")
     stands = stand_kit = None
     stand_note = "no forest stands"
@@ -2351,6 +2424,7 @@ def _placements(  # type: ignore[no-untyped-def]
         "road_meshes": road_meshes,
         "air_meshes": air_meshes,
         "lots": lots,
+        "bay_lines": bay_lines,
         "bed_meshes": bed_meshes,
         "structures": structures,
         "street_structures": scape.structures if scape is not None else None,

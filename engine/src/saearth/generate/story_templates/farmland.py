@@ -39,6 +39,11 @@ the crop rows and grass of every other biome's fields."""
 FIELD_VEHICLE = {SANDKING: "sandking", BF_INJECTION: "bf_injection"}
 """The keys of ``rules.course_speed_mps`` (ground ``field``)."""
 MIN_LAPS, MAX_LAPS = 2, 4
+CATCH_M = 6
+"""A stack catches when one of the player's fires burns this near its centre. Own
+choice: the stack is about 5 m long and 3.2 m tall, and a Molotov thrown at it from a
+few metres often bursts just past it; at 4 m half the long throws in validation did not
+count."""
 
 
 def _pick_feature(
@@ -120,7 +125,7 @@ def field_burn(
         "type": "burn",
         "targets_at": stacks,
         "heading": float(field.get("heading", 0.0)),
-        "catch_m": 4,
+        "catch_m": CATCH_M,
         "weapon": "molotov",
         "ammo": stacks_n + int(ctx.rule("burn_spare")),
         "guards": {

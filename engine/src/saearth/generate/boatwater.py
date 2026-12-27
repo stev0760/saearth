@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -28,8 +29,10 @@ from numpy.typing import NDArray
 __all__ = [
     "BOAT_MIN_DEPTH_M",
     "BOAT_TURN_M",
+    "REFERENCE_HULL_M",
     "TURN_POINTS",
     "DepthFn",
+    "PlannedWater",
     "boat_spot",
     "channel_problem",
     "floats",
@@ -392,3 +395,135 @@ def channel_problem(
             f"{np.nanmax(lv):.1f} m (a weir or a dam between them)"
         )
     return None
+
+
+# ---- the water a build will draw, before a build (saearth.generate.story_terrain) ----
+
+REFERENCE_HULL_M = (4.0, 1.5)
+"""(half length, half width) of the boat a stage before the build tests water with: about
+a speedboat's (own choice; the stock speeder is about 8 by 3 m). The build reads each
+boat's own size from the user's files (``clearglue.BOAT_SIZE`` is the same fallback)."""
+
+
+class PlannedWater:
+    """The water a build will draw, worked out before any build from the mapped water
+    and the elevation by the build's own rules, so a stage that plans a boat (the story
+    terrain finder) uses the test the build applies (``floats``, ``channel_problem``)
+    on the depth the build will make:
+
+    - the levels: ``water.estimate_levels`` (each river reach one flat plane; a step
+      between reaches is a weir no course crosses);
+    - the bed: ``water.carve_water``'s ramp from the bank (each kind's ``BED_DEPTH_M``
+      over ``BED_RAMP_M``, smoothstep, small lakes as ponds), cut into the elevation
+      grid only where it lies below the ground, and the bank lip beside it;
+    - narrow channels and creeks (``water.CHANNEL_WIDTH_M``, ``creek_regions``) are no
+      boat water: a creek is drawn as ground, a channel's bed is ``channelbank.DEPTH_M``
+      at its deepest, no room for a boat to float and turn.
+
+    What it cannot know (the build decides it later): roads graded over the bank, the
+    stock limits dropping or merging reaches (``fit_water``: fewer, longer reaches, so
+    more water stands on one level, never less), and beaches cut where a swimmer gets
+    out. Depth and level are functions of points, as ``water.BuiltWater``'s."""
+
+    def __init__(
+        self,
+        build: Any,
+        heights: NDArray[np.floating],
+        spacing: float,
+        origin: tuple[float, float],
+    ) -> None:
+        from saearth.generate import water as gw
+        from saearth.generate._roadgrade import GridSpec
+
+        h = np.array(heights, dtype=np.float64)
+        levels = gw.estimate_levels(build, h, spacing, origin)
+        label, lvl = gw._region_lookup(levels)
+        lat = build.lattice
+        narrow = np.array(gw._narrow_regions(levels, lat), dtype=bool)
+        self.lattice = lat
+        self.lvl = lvl
+        self.label = label
+        # Boat water: the regions carved into the grid (not narrow channels, not creeks).
+        boat = label.copy()
+        if narrow.any():
+            boat[np.isin(label, np.nonzero(narrow)[0])] = -1
+        self.boat = boat
+        self.spec = GridSpec(float(spacing), float(origin[0]), float(origin[1]), *h.shape)
+        if not levels.regions:
+            self.heights = h
+            return
+        areas = {b.id: b.area_m2 for b in build.bodies}
+        depth_full = np.zeros(len(levels.regions))
+        ramp_full = np.ones(len(levels.regions))
+        for k, r in enumerate(levels.regions):
+            kind = r.kind
+            if kind in ("lake", "reservoir") and areas.get(r.body_id, 0.0) < gw.SMALL_LAKE_M2:
+                kind = "pond"
+            depth_full[k] = gw.BED_DEPTH_M[kind]
+            ramp_full[k] = gw.BED_RAMP_M[kind]
+        spec = self.spec
+        gx, gy = np.meshgrid(
+            spec.x0 + np.arange(spec.cols) * spec.spacing,
+            spec.y0 + np.arange(spec.rows) * spec.spacing,
+        )
+        region = self._cells(label, gx, gy)
+        inside = region >= 0
+        carved = inside & ~narrow[np.maximum(region, 0)]
+        sea_ids = [k for k, r in enumerate(levels.regions) if r.kind == "sea"]
+        open_sea = np.isin(label, sea_ids) if sea_ids else None
+        ids = np.nonzero(carved.ravel())[0]
+        if ids.size:
+            px, py = gx.ravel()[ids], gy.ravel()[ids]
+            reg = region.ravel()[ids]
+            dist = gw._bank_distance(label >= 0, lat, px, py, float(ramp_full.max()), open_sea)
+            t = np.clip(dist / ramp_full[reg], 0.0, 1.0)
+            bed = lvl[reg] - depth_full[reg] * t * t * (3 - 2 * t)
+            flat = h.ravel()
+            flat[ids] = np.minimum(flat[ids], bed)
+            h = flat.reshape(h.shape)
+            # The bank lip: land beside carved water up to LIP_RANGE_M under its level
+            # stands LIP_M over it (``carve_water``).
+            level_grid = np.where(carved, lvl[np.maximum(region, 0)], np.nan)
+            pad = np.pad(level_grid, 1, constant_values=np.nan)
+            rows, cols = spec.rows, spec.cols
+            near = np.full(h.shape, np.nan)
+            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                near = np.fmin(near, pad[1 + dr : 1 + dr + rows, 1 + dc : 1 + dc + cols])
+            bank = ~inside & np.isfinite(near) & (h >= near - gw.LIP_RANGE_M)
+            h = np.where(bank, np.maximum(h, near + gw.LIP_M), h)
+        self.heights = h
+
+    def _cells(self, grid: NDArray[np.int32], x: Any, y: Any) -> NDArray[np.int32]:
+        lat = self.lattice
+        px = np.asarray(x, dtype=np.float64)
+        py = np.asarray(y, dtype=np.float64)
+        c = np.floor((px - lat.lo) / lat.m).astype(np.int64)
+        r = np.floor((py - lat.lo) / lat.m).astype(np.int64)
+        ok = (c >= 0) & (c < lat.n) & (r >= 0) & (r < lat.n)
+        out = np.full(px.shape, -1, dtype=np.int32)
+        out[ok] = grid[r[ok], c[ok]]
+        return out
+
+    def region(self, x: Any, y: Any) -> NDArray[np.int32]:
+        """The boat-water region (one flat plane) at each point; -1 where none."""
+        return self._cells(self.boat, x, y)
+
+    def level(self, x: Any, y: Any) -> F64:
+        """The planned level of boat water at each point; NaN where none."""
+        k = self.region(x, y)
+        if not self.lvl.size:
+            return np.full(k.shape, np.nan)
+        out: F64 = np.where(k >= 0, self.lvl[np.maximum(k, 0)], np.nan)
+        return out
+
+    def depth(self, x: Any, y: Any) -> F64:
+        """The planned depth at each point (level less the planned ground); ``-inf``
+        where no boat water is planned."""
+        from saearth.generate._roadgrade import sample_triangles
+
+        px = np.asarray(x, dtype=np.float64)
+        py = np.asarray(y, dtype=np.float64)
+        lv = self.level(px, py)
+        ground = sample_triangles(self.heights, self.spec, px.ravel(), py.ravel()).reshape(px.shape)
+        out: F64 = np.where(np.isfinite(lv), lv - ground, -np.inf)
+        return out

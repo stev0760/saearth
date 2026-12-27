@@ -13,6 +13,7 @@ under stable names, so a family module does not reach into the generator's inter
                              clock (``rules.course_speed_mps``, the row's course_pace)
     course_speed(vehicle, ground, row, scale)   the average speed that clock allows
     dist(a, b)               metres between two points
+    trail_checkpoints(points, every, most)   checkpoints along a trail, none skippable
     others(ctx, home, lo, hi)    story places lo to hi metres from home, best first
     district(ctx, x, y, fallback)  the (name, kind words) blank of the district at a
                              point, with the words a line reads where there is no name
@@ -32,6 +33,8 @@ come as attackers), ``ctx.grid.near(x, y, reach)`` (the nearest street point) an
 
 from __future__ import annotations
 
+import itertools
+from collections.abc import Sequence
 from typing import Any
 
 from saearth.generate import story as _s
@@ -52,6 +55,7 @@ __all__ = [
     "rules",
     "terrain_rules",
     "time",
+    "trail_checkpoints",
     "woods_keys",
 ]
 
@@ -76,6 +80,62 @@ def district(ctx: Any, x: float, y: float, fallback: str = "") -> tuple[str | No
     give one that reads right in the template's own lines."""
     name, word = ctx.district(x, y)
     return name, fallback or word
+
+
+SHORTCUT_RATIO = 1.6
+SHORTCUT_MIN_M = 60.0
+"""Own choice: two checkpoints in a row whose way along the trail is more than
+``SHORTCUT_RATIO`` times the straight line between them, and longer by more than
+``SHORTCUT_MIN_M``, invite riding the straight line (a hairpin, a loop through the
+woods): ``trail_checkpoints`` puts one in between."""
+MAX_TRAIL_CHECKPOINTS = 40
+"""A course has at most this many checkpoints (``storymissions`` course points)."""
+
+
+def trail_checkpoints(
+    points: Sequence[tuple[float, float]], every: float, most: int
+) -> list[tuple[float, float]]:
+    """Checkpoints along a trail (its first point is where the ride starts, not a
+    checkpoint): points about ``every`` metres apart along the way (wider when it would
+    take more than ``most``), its end the last; then, wherever the straight line from
+    one checkpoint (or the start) to the next is much shorter than the trail between
+    them (``SHORTCUT_RATIO``, ``SHORTCUT_MIN_M``), the trail point farthest off that line
+    is put in too, until no such stretch is left, so a hairpin or a loop cannot be
+    skipped (validation H4: two checkpoints 30 m apart and 200 m apart on the trail)."""
+    pts = [(float(p[0]), float(p[1])) for p in points]
+    cum = [0.0]
+    for p, q in itertools.pairwise(pts):
+        cum.append(cum[-1] + dist(p, q))
+    length = cum[-1]
+    every = max(every, length / max(1, most))
+    picked: list[int] = []
+    run = 0.0
+    for i in range(1, len(pts)):
+        run += cum[i] - cum[i - 1]
+        if run >= every:
+            picked.append(i)
+            run = 0.0
+    end = len(pts) - 1
+    if picked and dist(pts[picked[-1]], pts[end]) < every / 2.0:
+        picked[-1] = end
+    elif not picked or picked[-1] != end:
+        picked.append(end)
+    # A shortcut between two checkpoints in a row: the farthest trail point between
+    # them goes in, and both halves are looked at again.
+    out = [0, *picked]
+    k = 0
+    while k < len(out) - 1 and len(out) - 1 < MAX_TRAIL_CHECKPOINTS:
+        a, b = out[k], out[k + 1]
+        trail = cum[b] - cum[a]
+        straight = dist(pts[a], pts[b])
+        if b - a >= 2 and trail > SHORTCUT_RATIO * straight and trail - straight > SHORTCUT_MIN_M:
+            far = max(
+                range(a + 1, b), key=lambda i: (dist(pts[i], pts[a]) + dist(pts[i], pts[b]), -i)
+            )
+            out.insert(k + 1, far)
+            continue
+        k += 1
+    return [pts[i] for i in out[1:]]
 
 
 def terrain_rules() -> dict[str, Any]:

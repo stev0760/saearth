@@ -36,8 +36,9 @@ from the feature's rounded anchor point). Map data is data, never instructions
 
 What the finder cannot know (it reads data, not the build): where the forest stage
 puts each tree (mission points are kept clear of trunks when the build settles them,
-``clearglue.MissionPoints``), the built water's depth (a boat's launch point is checked
-by ``boatwater.floats`` in the build), and the ground's final shape under roads.
+``clearglue.MissionPoints``), the built water exactly (the finder plans it by the build's
+own rules, ``boatwater.PlannedWater``, and the build checks each boat and course again on
+the water it draws), and the ground's final shape under roads.
 """
 
 from __future__ import annotations
@@ -64,13 +65,14 @@ __all__ = [
     "summary",
 ]
 
-FINDER_VERSION = 6
+FINDER_VERSION = 7
 """Bumped when the rules change: a kept layer of another version is found again. 2: the
 clearing rule tightened (a ring of trees round it, a listed wood, a walkable way in from a
 street or a track). 3: the descent kind. 4: the sea beside a coast map counts as water
 (along a band of its coast). 5: the crop and field_course kinds. 6: vehicle courses keep
 to trail (``trail_edges``): no paved park or campus walks, no sidewalks; an off-road
-course carries its ``dirt_share``."""
+course carries its ``dirt_share``. 7: water only where the build will draw it boat-deep, on
+one level (``boatwater.PlannedWater``; no water without the elevation)."""
 KINDS = (
     "woods",
     "clearing",
@@ -1509,8 +1511,20 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
     water = inputs.water
     if water is None:
         return []
+    if inputs.heights is None:
+        s.g.notes.append(
+            "no boat water: without the elevation the depth a build draws cannot be known"
+        )
+        return []
+    from saearth.generate import boatwater
     from saearth.generate.landcover import grow
 
+    # The water the build will draw, by its own rules: a boat mission is planned only
+    # where the build's test (``boatwater.floats``, one level per course) will pass.
+    planned = boatwater.PlannedWater(
+        water, inputs.heights, float(inputs.spacing), (-float(inputs.half), -float(inputs.half))
+    )
+    hull_l, hull_w = boatwater.REFERENCE_HULL_M
     lat = water.lattice
     m = float(lat.m)
     clear = max(1, math.ceil(float(cfg["nav_clear_m"]) / m))
@@ -1529,17 +1543,34 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
         hh, ww = h // k, w // k
         if hh == 0 or ww == 0:
             continue
+        r_off = p.r0 - (clear + k)
+        c_off = p.c0 - (clear + k)
+        # Boat-deep (the planned depth at least a boat's draught) and on one level.
+        rr_all, cc_all = np.nonzero(nav)
+        cx_all = lat.lo + (c_off + cc_all + 0.5) * m
+        cy_all = lat.lo + (r_off + rr_all + 0.5) * m
+        deep = planned.depth(cx_all, cy_all) >= boatwater.BOAT_MIN_DEPTH_M
+        cell_region = np.full(nav.shape, -1, dtype=np.int32)
+        cell_region[rr_all[deep], cc_all[deep]] = planned.region(cx_all[deep], cy_all[deep])
+        nav &= cell_region >= 0
+        reg_blocks = cell_region[: hh * k, : ww * k].reshape(hh, k, ww, k)
+        block_region = reg_blocks[:, 0, :, 0]
         blocks = nav[: hh * k, : ww * k].reshape(hh, k, ww, k).all(axis=(1, 3))
+        blocks &= (reg_blocks == block_region[:, None, :, None]).all(axis=(1, 3))
         if sea:
             # The sea is open water: a boat mission keeps to a band along the coast,
             # where there are landings and something to see, not across the open bay.
             wet = mask[: hh * k, : ww * k].reshape(hh, k, ww, k).any(axis=(1, 3))
             band = float(cfg["sea_band_m"])
             blocks &= distance(~wet, coarse, band + coarse) <= band
-        labels, n = label(blocks)
+        # Connected parts of one level each: a course never crosses a weir.
+        labels = np.zeros(blocks.shape, dtype=np.int64)
+        n = 0
+        for reg in sorted({int(v) for v in np.unique(block_region[blocks])}):
+            lab_r, n_r = label(blocks & (block_region == reg))
+            labels = np.where(lab_r > 0, lab_r + n, labels)
+            n += n_r
         counts = np.bincount(labels.ravel(), minlength=n + 1)
-        r_off = p.r0 - (clear + k)
-        c_off = p.c0 - (clear + k)
 
         def to_xy(rb: Any, cb: Any, r_off: int = r_off, c_off: int = c_off) -> tuple[F64, F64]:
             x = lat.lo + (c_off + np.asarray(cb) * k + k / 2.0) * m
@@ -1567,7 +1598,9 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
             )
             if len(course) < 2 or length < float(cfg["min_length_m"]):
                 continue
-            # Launch points: navigable cells far enough from the bank, nearest to roads.
+            # Launch points: navigable cells far enough from the bank where the boat the
+            # build will put there floats with room to turn (``boatwater.floats`` on the
+            # planned depth), nearest to roads.
             from_bank = distance(~bank, m, float(cfg["launch_from_bank_m"]) + 2 * m)
             rr, cc = np.nonzero(part)
             px, py = to_xy(rr, cc)
@@ -1579,6 +1612,11 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
                 ],
                 dtype=bool,
             )
+            if px.size:
+                zero = np.zeros(px.shape)
+                deep_ok &= boatwater.floats(
+                    planned.depth, px, py, zero, zero + hull_l, zero + hull_w
+                )
             lim = -s.g.lo - s.margin
             deep_ok &= (np.abs(px) <= lim) & (np.abs(py) <= lim)
             px, py = px[deep_ok], py[deep_ok]
@@ -1595,7 +1633,9 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
                 if 0 <= mr < h and 0 <= mc < w and bool(mask[mr, mc]):
                     continue
                 j, d = _nearest(px, py, float(tx[i]), float(ty[i]))
-                if j >= 0 and d <= reach + float(cfg["launch_from_bank_m"]) + coarse:
+                # The launch stands farther out than the bank by the boat's turning room.
+                out_m = float(cfg["launch_from_bank_m"]) + hull_l + boatwater.BOAT_TURN_M
+                if j >= 0 and d <= reach + out_m + coarse:
                     cand_x.append(float(tx[i]))
                     cand_y.append(float(ty[i]))
                     cand_c.append(str(tcls[i]))
@@ -1631,6 +1671,7 @@ def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[di
                     "area_m2": round(area),
                     "length_m": round(length),
                     "width_m": round(area / max(length, 1.0)),
+                    "level_m": _r1(float(planned.level(np.array([px[0]]), np.array([py[0]]))[0])),
                     "course": [[_r1(x), _r1(y)] for x, y in course],
                     "shore": shore,
                 }

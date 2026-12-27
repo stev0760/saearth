@@ -7,8 +7,10 @@ stock mountain-bike races; where none does, a dirt bike waits where the way up l
 the streets, the player rides it up to the top (checkpoints, no clock) and the clock
 starts there. Leaving the bike for long or wrecking it fails the run; the clock by the
 course rule (``kit.course_time``) at the vehicle's descent speed, from a first-time
-rider's on the first row to a good run's on the last. The player keeps the bike at the
-finish in town.
+rider's on the first row to a good run's on the last. The timed run ends where the
+descent ends (``run_end``: a long near-flat tail is not ridden against the clock), and
+its checkpoints leave no hairpin or loop to cut (``kit.trail_checkpoints``). The player
+keeps the bike at the finish.
 
 Why these vehicles: a bicycle is the stock game's own downhill (and makes the descent
 the engine, unlike the motor bikes of the dirt race); a pedal bike cannot climb 150 to
@@ -51,22 +53,55 @@ def checkpoints(
     points: Sequence[tuple[float, float]], every: float, most: int
 ) -> list[tuple[float, float]]:
     """Points about ``every`` metres apart along the way (wider when it would take more
-    than ``most``), its end the last."""
-    length = sum(kit.dist(a, b) for a, b in itertools.pairwise(points))
-    every = max(every, length / most)
-    out: list[tuple[float, float]] = []
-    run = 0.0
+    than ``most``), its end the last, and none a hairpin or a loop lets the rider skip
+    (``kit.trail_checkpoints``)."""
+    return kit.trail_checkpoints(points, every, most)
+
+
+def run_end(points: Sequence[Sequence[float]]) -> int:
+    """How many points of a way down (x, y, z, ...) the timed run keeps: all of them, or,
+    when the way still runs on for more than ``max_flat_tail_m`` once less than
+    ``flat_tail_fall_m`` of fall is left to it, up to ``flat_runout_m`` past the point
+    where that is so (``kinds.descent`` of ``data/story/terrain.json``): the run ends
+    where the descent ends (validation H4: the last 1.6 km of a way down fell 19 m)."""
+    cfg = kit.terrain_rules()["kinds"]["descent"]
+    fall = float(cfg.get("flat_tail_fall_m", 0.0))
+    if fall <= 0.0 or len(points) < 2 or len(points[0]) < 3:
+        return len(points)
+    zs = [float(p[2]) for p in points]
+    cum = [0.0]
     for a, b in itertools.pairwise(points):
-        run += kit.dist(a, b)
-        if run >= every:
-            out.append(b)
-            run = 0.0
-    end = points[-1]
-    if out and kit.dist(out[-1], end) < every / 2.0:
-        out[-1] = end
-    elif not out or out[-1] != end:
-        out.append(end)
-    return out
+        cum.append(cum[-1] + kit.dist((float(a[0]), float(a[1])), (float(b[0]), float(b[1]))))
+    low = math.inf
+    left = [0.0] * len(zs)
+    for i in range(len(zs) - 1, -1, -1):
+        low = min(low, zs[i])
+        left[i] = zs[i] - low
+    i = next(k for k, v in enumerate(left) if v <= fall)
+    if cum[-1] - cum[i] <= float(cfg["max_flat_tail_m"]):
+        return len(points)
+    want = cum[i] + float(cfg["flat_runout_m"])
+    j = next((k for k in range(i, len(cum)) if cum[k] >= want), len(cum) - 1)
+    return j + 1
+
+
+def _run(d: Mapping[str, Any]) -> list[Sequence[float]] | None:
+    """The way down's points the timed run keeps (``run_end``), or None when the run so
+    cut is shorter or drops less than the finder's least (``min_length_m``,
+    ``min_drop_m``)."""
+    pts = list(d.get("points") or [])
+    keep = pts[: run_end(pts)]
+    if len(keep) == len(pts):
+        return pts
+    cfg = kit.terrain_rules()["kinds"]["descent"]
+    length = sum(
+        kit.dist((float(a[0]), float(a[1])), (float(b[0]), float(b[1])))
+        for a, b in itertools.pairwise(keep)
+    )
+    drop = float(keep[0][2]) - min(float(p[2]) for p in keep)
+    if length < float(cfg["min_length_m"]) or drop < float(cfg["min_drop_m"]):
+        return None
+    return keep
 
 
 def _r(p: Sequence[float]) -> list[float]:
@@ -79,7 +114,10 @@ def downhill(
 ) -> dict[str, Any] | str:
     options = []
     for d in ctx.terrain("descent"):
-        pts = list(d.get("points") or [])
+        run = _run(d)
+        if run is None:
+            continue
+        pts = run
         climb = d.get("climb")
         if len(pts) < BIKE_IN + 4 or (climb and len(climb.get("points") or []) < BIKE_IN + 3):
             continue
@@ -87,14 +125,15 @@ def downhill(
         far = kit.dist((home.x, home.y), (float(first[0]), float(first[1])))
         if far > START_FROM_HOME_M:
             continue
-        options.append((d["id"] in ctx.used_terrain, round(far / 500.0), str(d["id"]), d))
+        options.append((d["id"] in ctx.used_terrain, round(far / 500.0), str(d["id"]), d, pts))
     if not options:
         return "no way down from the high ground into town within 5 km of the contact"
     options.sort(key=lambda o: o[:3])
     fresh = [o for o in options if not o[0]] or options
-    chosen: Mapping[str, Any] = kit.pick(fresh[:2], key, "descent")[3]
+    picked = kit.pick(fresh[:2], key, "descent")
+    chosen: Mapping[str, Any] = picked[3]
     ctx.used_terrain.add(str(chosen["id"]))
-    down = [(float(p[0]), float(p[1])) for p in chosen["points"]]
+    down = [(float(p[0]), float(p[1])) for p in picked[4]]
     climb = chosen.get("climb")
     up = [(float(p[0]), float(p[1])) for p in climb["points"]] if climb else []
     model = SANCHEZ if climb else MOUNTAIN_BIKE

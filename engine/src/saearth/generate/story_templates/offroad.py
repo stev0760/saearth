@@ -41,22 +41,9 @@ def _heading(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 def _checkpoints(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    """Points about ``CHECKPOINT_EVERY_M`` apart along the course, its end the last."""
-    length = sum(kit.dist(a, b) for a, b in itertools.pairwise(points))
-    every = max(CHECKPOINT_EVERY_M, length / MAX_CHECKPOINTS)
-    out: list[tuple[float, float]] = []
-    run = 0.0
-    for a, b in itertools.pairwise(points):
-        run += kit.dist(a, b)
-        if run >= every:
-            out.append(b)
-            run = 0.0
-    end = points[-1]
-    if out and kit.dist(out[-1], end) < every / 2.0:
-        out[-1] = end
-    elif not out or out[-1] != end:
-        out.append(end)
-    return out
+    """Points about ``CHECKPOINT_EVERY_M`` apart along the course, its end the last, and
+    none a hairpin or a loop lets the rider skip (``kit.trail_checkpoints``)."""
+    return kit.trail_checkpoints(points, CHECKPOINT_EVERY_M, MAX_CHECKPOINTS)
 
 
 def ground(course: Mapping[str, Any]) -> str:

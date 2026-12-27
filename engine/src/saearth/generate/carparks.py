@@ -17,15 +17,15 @@ Method (``grade_car_parks``)
    building are left out: the elevation data is a surface model, so a big store's roof
    is in the ground under and around it (docs/spikes/99) and would tilt the lot up to
    its walls. The fit is robust (weights fall with the residual, then Tukey's
-   biweight), so a road cutting or the odd mound does not tilt it either. The plane's slope is capped at
-   ``MAX_SLOPE``.
+   biweight), so a road cutting or the odd mound does not tilt it either. The plane's
+   slope is capped at ``MAX_SLOPE``.
 2. Terraces. Where the ground would be cut or filled by more than ``MAX_CUT_FILL_M``
    (at the ``CUT_FILL_QUANTILE`` of the samples: the odd bump does not count), the lot
    is split into two to ``TERRACE_MAX`` terraces of equal length (at least
    ``TERRACE_MIN_M``) along its long axis, or across it, each with its own plane,
    joined by a batter of 1 in ``TERRACE_RUN``. The first split that keeps within the
-   cap is taken. A lot no split fits is left as it is ("too steep for terraces"); its
-   bays fail the parked-car slope test, so it gets no cars.
+   cap is taken. A lot no split fits is left as it is ("too steep for terraces") and
+   gets no parked cars (``parking.decide_parking(bare_lots=)``).
 3. The grid. Every node of a terrain cell the lot touches takes the surface, as the
    airfield does, so those cells are flat on it. Where a building's wall stands within
    ``WALL_REACH_M`` of the lot (a store behind its walk), every cell that touches the
@@ -141,6 +141,8 @@ WALL_REACH_M = 6.0
 """Own choice: a building wall this close to a lot (a store's front walk) is reached by
 the lot's surface; a street between them is wider than this, so a house across a
 street is not."""
+TOO_STEEP = "too steep for terraces"
+"""Why a lot no split into terraces fits is left as it is (``CarParkGrade.skipped``)."""
 ENTRY_WEIGHT = 8.0
 """Own choice: the road profile where a road enters the lot counts like 24 m of
 boundary in the fit."""
@@ -236,6 +238,10 @@ class CarParkGrade:
 
     def graded_ids(self) -> frozenset[str]:
         return frozenset(s.id for s in self.surfaces)
+
+    def too_steep_ids(self) -> frozenset[str]:
+        """The lots left as they are because no terraces fit: they get no cars."""
+        return frozenset(lid for lid, why in self.skipped if why == TOO_STEEP)
 
     def apply(self, grade: GradeResult) -> GradeResult:
         """``grade`` with these heights, the pinned profiles and the flush roads."""
@@ -839,7 +845,7 @@ def grade_car_parks(
             entry_weight=ENTRY_WEIGHT,
         )
         if surf is None:
-            skipped.append((lot.id, "too steep for terraces"))
+            skipped.append((lot.id, TOO_STEEP))
             continue
         surfaces.append(surf)
         pad = 2 * diag + SHOULDER_M + BATTER_MAX_M + WALL_REACH_M

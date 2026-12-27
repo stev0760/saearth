@@ -127,21 +127,32 @@ ProfileKind = Literal["graded", "bridge", "tunnel"]
 
 def nearest_on_line(xy: F64, x: F64, y: F64) -> tuple[F64, F64]:
     """Distance from each point to the polyline ``xy`` and the fractional vertex index
-    of the nearest point on it."""
-    best = np.full(np.shape(x), np.inf)
-    pos = np.zeros(np.shape(x))
-    for i in range(len(xy) - 1):
-        ax, ay = xy[i]
-        dx, dy = xy[i + 1] - xy[i]
-        dd = dx * dx + dy * dy
-        if dd <= 0:
-            continue
-        t = np.clip(((x - ax) * dx + (y - ay) * dy) / dd, 0.0, 1.0)
-        d = np.hypot(x - (ax + t * dx), y - (ay + t * dy))
-        better = d < best
-        best[better] = d[better]
-        pos[better] = i + t[better]
-    return best, pos
+    of the nearest point on it (the first segment on a tie), all segments at once in
+    blocks of points."""
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    shape = x.shape
+    px, py = x.ravel(), y.ravel()
+    best = np.full(px.shape, np.inf)
+    pos = np.zeros(px.shape)
+    a = np.asarray(xy, dtype=np.float64)
+    seg = a[1:] - a[:-1]
+    dd = (seg * seg).sum(axis=1)
+    keep = np.flatnonzero(dd > 0)
+    if keep.size == 0 or px.size == 0:
+        return best.reshape(shape), pos.reshape(shape)
+    ax, ay = a[keep, 0], a[keep, 1]
+    dx, dy, dk = seg[keep, 0], seg[keep, 1], dd[keep]
+    step = max(1, 200_000 // keep.size)
+    for k0 in range(0, px.size, step):
+        qx, qy = px[k0 : k0 + step, None], py[k0 : k0 + step, None]
+        t = np.clip(((qx - ax) * dx + (qy - ay) * dy) / dk, 0.0, 1.0)
+        d = np.hypot(qx - (ax + t * dx), qy - (ay + t * dy))
+        j = np.argmin(d, axis=1)
+        rows = np.arange(j.size)
+        best[k0 : k0 + step] = d[rows, j]
+        pos[k0 : k0 + step] = keep[j] + t[rows, j]
+    return best.reshape(shape), pos.reshape(shape)
 
 
 @dataclass(frozen=True, eq=False)

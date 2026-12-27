@@ -317,6 +317,17 @@ def test_lot_bays_under_a_verge_or_beside_a_raised_aisle_are_refused() -> None:
     assert flush.generators == gp.decide_parking(area, NO_SITES, graph=g, extent=EXTENT).generators
 
 
+def test_a_lot_too_steep_to_grade_gets_no_cars() -> None:
+    a = lot("osm:way/5", rect(0, 0, 90, 40))
+    b = lot("osm:way/6", rect(0, 100, 90, 40))
+    plan = gp.decide_parking(
+        features(a, b), NO_SITES, extent=EXTENT, ground=_flat, bare_lots={"osm:way/5"}
+    )
+    assert plan.generators
+    assert {g.source for g in plan.generators} == {"osm:way/6"}
+    assert plan.rejected["lot:too steep to grade"] == 1
+
+
 def test_lots_are_deterministic_and_order_free() -> None:
     areas = [
         lot(f"osm:way/{i}", rect(i * 70.0 - 150, (i % 2) * 60.0, 50, 30, 10 * i)) for i in range(5)

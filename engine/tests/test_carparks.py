@@ -103,7 +103,7 @@ def test_a_lot_on_a_gentle_slope_becomes_one_plane() -> None:
     assert slopes(result.heights, x, y).max() < 0.021
     # Far from the lot nothing moves; the input is not modified.
     far = np.abs(np.asarray(result.heights) - h) > 1e-6
-    ys, xs = np.nonzero(far)
+    _, xs = np.nonzero(far)
     assert xs.size == result.changed_nodes > 0
     assert (np.abs(ORIGIN[0] + xs * SPACING) <= 60 + 2 * SPACING + BATTER_MAX_M).all()
     assert h[0, 0] == pytest.approx(float(bumpy(0.02)[0, 0]))
@@ -149,7 +149,8 @@ def test_a_hill_too_steep_for_terraces_is_left_alone() -> None:
     h = grid(lambda x, y: 100.0 + 0.7 * x + 0.0 * y)
     result = gc.grade_car_parks(h, SPACING, ORIGIN, [lot("osm:way/1", ring)])
     assert not result.surfaces
-    assert dict(result.skipped) == {"osm:way/1": "too steep for terraces"}
+    assert dict(result.skipped) == {"osm:way/1": gc.TOO_STEEP}
+    assert result.too_steep_ids() == {"osm:way/1"}
     assert np.array_equal(result.heights, h)
     assert "too steep for terraces 1" in result.note()
 

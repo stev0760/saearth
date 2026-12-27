@@ -288,6 +288,7 @@ def build_parking(
     depth=None,
     ground=None,
     road_meshes=None,
+    bare_lots=(),
 ):
     """The parked-vehicle plan, with vehicle ids and sizes read from the install.
     ``extra_obstacles`` are more (x, y, radius) circles to keep clear (railway beds);
@@ -295,7 +296,8 @@ def build_parking(
     decks that are drawn, which moored boats lie beside; ``depth``: the built water's
     depth at points (``water.BuiltWater.depth``), which boats need under the hull.
     ``ground`` (the built ground's height at arrays of x, y) and ``road_meshes`` (the
-    drawn roads and verges) let car park bays be refused where they are not level."""
+    drawn roads and verges) let car park bays be refused where they are not level;
+    ``bare_lots`` are car parks too steep to grade, which get no cars."""
     road_top = None
     if road_meshes is not None:
         from saearth.generate.streetscape import _road_samplers
@@ -325,6 +327,7 @@ def build_parking(
         depth=depth,
         ground=ground,
         road_top=road_top,
+        bare_lots=bare_lots,
     )
     note = (
         f"parked: {len(plan.generators)} generators, by rule {dict(plan.after)}, before "

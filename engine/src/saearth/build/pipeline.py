@@ -1791,6 +1791,7 @@ def _placements(  # type: ignore[no-untyped-def]
     biz_textures=None,
     building_meshes=None,
     building_set=None,
+    car_parks=None,
     built=None,
     core_origin=None,
     custom_plan=None,
@@ -1971,6 +1972,7 @@ def _placements(  # type: ignore[no-untyped-def]
                 np.clip(y, -coords.CORE_HALF_M, coords.CORE_HALF_M),
             ),
             road_meshes=road_meshes,
+            bare_lots=car_parks.too_steep_ids() if car_parks is not None else (),
         )
     progress.stage("kit")
     kit_plan = kit_space = None

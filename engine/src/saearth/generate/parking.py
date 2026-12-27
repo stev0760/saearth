@@ -80,7 +80,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -824,6 +824,8 @@ class _Ctx:
     """The highest drawn road or verge surface at points, NaN where there is none."""
     slope_faults: dict[str, int] = field(default_factory=dict)
     """Bays refused as not level, by the first test that failed."""
+    bare_lots: frozenset[str] = frozenset()
+    """Car parks that get no cars: left on the raw hillside (``carparks.TOO_STEEP``)."""
 
     @property
     def random_car(self) -> SizedVehicle:
@@ -1209,6 +1211,9 @@ def _lots(
         layer = area.tag("layer")
         if layer is not None and layer.strip() not in ("0", ""):
             ctx.count("lot:not at ground level")
+            continue
+        if area.id in ctx.bare_lots:
+            ctx.count("lot:too steep to grade")
             continue
         bays: list[tuple[str, float, float, float]] = []
         rule = "lot"
@@ -2103,6 +2108,7 @@ def decide_parking(
     depth: DepthFn | None = None,
     ground: GroundFn | None = None,
     road_top: GroundFn | None = None,
+    bare_lots: Collection[str] = (),
 ) -> ParkingPlan:
     """Generators for the map (see the module docstring for the method).
 
@@ -2121,7 +2127,8 @@ def decide_parking(
     tested against the mapped outlines alone. ``ground`` is the built ground's height at
     arrays of x, y and ``road_top`` the highest drawn road or verge surface there (NaN
     where there is none): with ``ground``, car park bays must be level
-    (``_slope_faults``); without it they are not tested.
+    (``_slope_faults``); without it they are not tested. ``bare_lots`` are car parks
+    that get no cars at all (left on a hillside too steep to grade).
     """
     graph = graph if graph is not None else RoadGraph((), ())
     air = airfield_surface(sites)
@@ -2130,6 +2137,7 @@ def decide_parking(
     ctx.depth = depth
     ctx.ground = ground
     ctx.road_top = road_top
+    ctx.bare_lots = frozenset(bare_lots)
     if decks:
         ctx.decks = np.array(
             [(float(r.x0), float(r.y0), float(r.x1), float(r.y1)) for r in decks],

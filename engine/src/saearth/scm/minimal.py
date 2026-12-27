@@ -394,6 +394,14 @@ OP_GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT = 0x0926
 OP_GET_NAME_OF_ENTRY_EXIT_CHAR_USED = 0x094B
 OP_GET_CHAR_AREA_VISIBLE = 0x09E8
 OP_DOES_DECISION_MAKER_EXIST = 0x09F2
+OP_SET_VAR_FLOAT = 0x0005
+OP_SET_LVAR_INT_TO_LVAR_INT = 0x0085
+OP_CLEAR_ONSCREEN_COUNTER = 0x0151
+OP_RESTORE_CAMERA_JUMPCUT = 0x02EB
+OP_CLEAR_HELP = 0x03E6
+OP_TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME = 0x0459
+OP_SET_CHAR_COLLISION = 0x0619
+OP_DELETE_MENU = 0x08DA
 NOT = 0x8000
 """Added to a condition's opcode to negate it."""
 
@@ -401,6 +409,8 @@ BLIP_HANDLE = 32
 """Global variable that holds each new radar blip's handle (own scratch slot; not 24,
 which a stock gym brain writes, ``saearth.scm.layout``)."""
 SHOP_THREAD = "SAESHOP"
+GYM_GUARD_THREAD = "SAEMACH"
+GYM_GUARD_TICK_MS = 100
 MAX_STREAMED_SCRIPTS = 82
 """The game's streamed script slots (gta-reversed ``CStreamedScripts``)."""
 MODEL_NAME_LEN = 24
@@ -592,6 +602,85 @@ def _emit_shop_watcher(asm: Assembler, table: _shops.ShopTable) -> None:
     asm.op(OP_SET_LVAR_INT, state, 0)
     asm.op(OP_SET_LVAR_INT, entry, 0)
     asm.op(OP_GOTO, Label("sw_loop"))
+
+
+def _emit_gym_guard(asm: Assembler, machines: Sequence[_brains.GymMachine]) -> None:
+    """The gym machine guard thread (``saearth.scm.brains``, "a gym machine script can
+    hang"). Stock has no such thread; a death, an arrest or leaving the room in the
+    middle of a workout otherwise leaves a machine script stuck or its state set, and
+    no machine in any gym offers its prompt again.
+
+    - After a death or an arrest (the player not playing, then playing again: he is at
+      a restart point outdoors, far from every gym room), it ends every instance of the
+      registered machine scripts, as each ends itself by range, so a stuck one is gone
+      and the next visit starts fresh ones.
+    - Then, and also when the player arrives outdoors from an interior while a machine
+      was in use, it clears what the machines' own end-of-use blocks clear: the
+      counters, the shared stage flags and, when a machine was in use, its menu, the
+      help box, the player's control, collision and camera.
+
+    Locals: 0 is 1 while the player is dead or busted, 1 the area at the last tick, 2
+    the area now. No GOSUB, so a death cannot rewind the thread's stack."""
+    down, last, now = Local(0), Local(1), Local(2)
+    flags = sorted({f for m in machines for f in m.flags})
+    in_use = [g for g in _brains.GYM_IN_USE if g in flags]
+    asm.label("gg_start")
+    asm.op(OP_SCRIPT_NAME, GYM_GUARD_THREAD)
+    asm.op(OP_SET_LVAR_INT, down, 0)
+    asm.op(OP_SET_LVAR_INT, last, 0)
+    asm.label("gg_loop")
+    asm.op(OP_WAIT, GYM_GUARD_TICK_MS)
+    _if(asm, [(OP_IS_PLAYER_PLAYING, (Global(PLAYER_CHAR),))], "gg_down")
+    asm.op(OP_GET_CHAR_AREA_VISIBLE, Global(PLAYER_ACTOR), now)
+    _if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (down, 1))], "gg_area")
+    asm.op(OP_SET_LVAR_INT, down, 0)
+    for m in machines:
+        asm.op(OP_TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME, m.thread)
+    asm.op(OP_GOTO, Label("gg_reset"))
+    asm.label("gg_area")
+    # Arrived outdoors from an interior with a machine still marked in use.
+    _if(
+        asm,
+        [
+            (OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (now, 0)),
+            (NOT | OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (last, 0)),
+        ],
+        "gg_keep",
+    )
+    _if(
+        asm,
+        [(NOT | OP_IS_INT_VAR_EQUAL_TO_NUMBER, (Global(g), 0)) for g in in_use],
+        "gg_keep",
+        any_of=True,
+    )
+    asm.op(OP_GOTO, Label("gg_reset"))
+    asm.label("gg_keep")
+    asm.op(OP_SET_LVAR_INT_TO_LVAR_INT, last, now)
+    asm.op(OP_GOTO, Label("gg_loop"))
+    asm.label("gg_down")
+    asm.op(OP_SET_LVAR_INT, down, 1)
+    asm.op(OP_GOTO, Label("gg_loop"))
+
+    asm.label("gg_reset")
+    for g in sorted({c for m in machines for c in m.counters}):
+        asm.op(OP_CLEAR_ONSCREEN_COUNTER, Global(g))
+    _if(
+        asm,
+        [(NOT | OP_IS_INT_VAR_EQUAL_TO_NUMBER, (Global(g), 0)) for g in in_use],
+        "gg_flags",
+        any_of=True,
+    )
+    for m in machines:
+        asm.op(OP_DELETE_MENU, Global(m.menu))
+    asm.op(OP_CLEAR_HELP)
+    asm.op(OP_SET_PLAYER_CONTROL, Global(PLAYER_CHAR), 1)
+    asm.op(OP_SET_CHAR_COLLISION, Global(PLAYER_ACTOR), 1)
+    asm.op(OP_RESTORE_CAMERA_JUMPCUT)
+    asm.label("gg_flags")
+    for g in flags:
+        asm.op(OP_SET_VAR_INT, Global(g), 0)
+    asm.op(OP_SET_LVAR_INT_TO_LVAR_INT, last, now)
+    asm.op(OP_GOTO, Label("gg_loop"))
 
 
 def _house_arg(a: object) -> Arg:
@@ -907,6 +996,13 @@ def main_code(
         # (saearth.scm.brains), registered as the stock start-up does.
         for opcode, bargs in brains.startup_ops():
             asm.op(opcode, *bargs)
+    gym_machines = brains.gym_machines() if brains is not None else ()
+    if gym_machines or (missions is not None and missions.has_rooms()):
+        # The gym machines' workout dates and the day's total, as the stock INITIAL
+        # mission sets them at a new game (block 1 @274876..274904).
+        for date_global in _brains.GYM_DATE:
+            asm.op(OP_SET_VAR_INT, Global(date_global), -1)
+        asm.op(OP_SET_VAR_FLOAT, Global(_brains.GYM_DAY_TOTAL), 0.0)
     if mod_shops is not None:
         # The mod garages of their game types and switched on, as the stock start-up
         # does for the stock ones (saearth.scm.modshops).
@@ -955,6 +1051,10 @@ def main_code(
         asm.op(OP_START_NEW_SCRIPT, Label("ec_start"), End())
     if mod_shops is not None:
         asm.op(OP_START_NEW_SCRIPT, Label("mg_start"), End())
+    if gym_machines:
+        # Our guard for the gym machine scripts after a death, an arrest or leaving the
+        # room mid-workout (saearth.scm.brains); stock has none.
+        asm.op(OP_START_NEW_SCRIPT, Label("gg_start"), End())
     asm.label("idle")
     if _reads_language(shops, brains, mod_shops):
         # The game's language, as the stock main loop keeps it (main@60089): the shop,
@@ -977,6 +1077,8 @@ def main_code(
         economy.emit_thread(asm, index.__getitem__)
     if mod_shops is not None:
         mod_shops.emit_thread(asm)
+    if gym_machines:
+        _emit_gym_guard(asm, gym_machines)
     return asm
 
 

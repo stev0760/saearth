@@ -33,6 +33,14 @@ built: a map built by an older version shows as out of date and can be built aga
   up, the food shops would never serve him again, even after a save and load. As in the
   stock game, the meal count now clears three minutes of play after the first meal of a
   run. Vending machines and food carts were not affected. Not yet tested in game.
+- Fixed: if CJ died or was arrested while getting on or off the weight bench or the
+  dumbbells, the gym machine got stuck. Its POWER and REPS counters stayed on screen, and
+  no machine in any gym offered "use this machine" again. The stock game has the same
+  flaw. After a death or an arrest the map's script now ends the gym machine scripts,
+  clears their counters and resets the "machine in use" state, so the next visit starts
+  fresh. It does the same when CJ is taken out of a gym room in the middle of a workout.
+  It then also gives back the player's control, camera and collision. The workout dates
+  start as in the stock game. Not yet tested in game.
 - Fixed: two shops could get their door at the same spot (a 24/7 under a fuel station
   roof took the door of the Burger Shot beside it), and only one of them could be
   entered. No two shop doors now stand closer than 3 m, however the door was found: the

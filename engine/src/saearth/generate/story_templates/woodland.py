@@ -147,8 +147,37 @@ def _crew_models(ctx: Any, key: str) -> list[int]:
     return [int(m) for m in kit.pick(groups, key, "crew")[:3]]
 
 
+_keys = kit.woods_keys
+
+
+def _taken(ctx: Any, meet: Pt, road: Pt) -> bool:
+    """Whether the story has sent the player to this place in the woods or up this road
+    already (a mission there again would repeat the walk in: left out instead)."""
+    return any(k in ctx.used_terrain for k in _keys(meet, road))
+
+
+def _freshness(ctx: Any, wood_id: str, meet: Pt, road: Pt) -> tuple[bool, bool]:
+    """(always False: taken places are left out, ``_taken``; the wood used already):
+    sorted first, so an unused wood comes first."""
+    return (_taken(ctx, meet, road), wood_id in ctx.used_terrain)
+
+
 def _home(home: Any) -> Pt:
     return float(home.x), float(home.y)
+
+
+def _first_spots(near: Sequence[Pt], meet: Pt, road: Pt) -> tuple[list[Pt], list[Pt]]:
+    """(behind, beside) of the places near the package: behind, farther from the road
+    than the package; beside, 40 to 75 m out to a side of the way to the road and not
+    ahead along it."""
+    gap = kit.dist(meet, road)
+    behind = [p for p in near if kit.dist(p, road) >= gap + 20.0]
+    beside = []
+    for p in near:
+        along, side = _frame(p, meet, road)
+        if abs(side) >= 30.0 and -30.0 <= along <= 25.0 and kit.dist(p, meet) <= 75.0:
+            beside.append(p)
+    return behind, [p for p in beside if p not in behind]
 
 
 def _near_points_of(points: Sequence[Pt], taken: Sequence[Pt]) -> list[Pt]:
@@ -182,32 +211,38 @@ def hunted(
             road: Pt = (float(c["street"][0]), float(c["street"][1]))
             meet: Pt = (float(c["at"][0]), float(c["at"][1]))
             home_d = kit.dist(_home(home), road)
-            if home_d > EDGE_FROM_HOME_M:
+            if home_d > EDGE_FROM_HOME_M or _taken(ctx, meet, road):
                 continue
             near = [
                 p
                 for p in _near_points(w, c)
                 if SPOT_FROM_MEET_M[0] <= kit.dist(p, meet) <= SPOT_FROM_MEET_M[1]
             ]
-            # Behind him when he turns for the road: farther from it than the package.
-            behind = [p for p in near if kit.dist(p, road) >= kit.dist(meet, road) + 20.0]
-            if len(behind) < 2:
+            behind, beside = _first_spots(near, meet, road)
+            if not behind or len(behind) + len(beside) < 2:
                 continue
             options.append(
-                (w["id"] in ctx.used_terrain, round(home_d / 500.0), str(w["id"]), meet, road, near)
-            )
+                (_freshness(ctx, str(w["id"]), meet, road), round(home_d / 500.0),
+                 _keys(meet, road)[0], meet, road, near, str(w["id"]))
+            )  # fmt: skip
     if not options:
         return (
             "no camp in a wood 150 to 700 m from a street by a walk the finder checked, with "
-            "places behind it for men to come from, within 4.5 km"
+            "places behind it for men to come from, within 4.5 km, not used by the story yet"
         )
-    options.sort(key=lambda o: o[:4])
-    fresh = [o for o in options if not o[0]] or options
-    _, _, wood_id, meet, road, near = kit.pick(fresh[:3], key, "camp")
-    ctx.used_terrain.add(wood_id)
+    options.sort(key=lambda o: o[:3])
+    fresh = [o for o in options if o[0] == options[0][0]]
+    _, _, _, meet, road, near, wood_id = kit.pick(fresh[:3], key, "camp")
+    ctx.used_terrain.update({wood_id, *_keys(meet, road)})
     walk = kit.dist(meet, road)
-    behind = [p for p in near if kit.dist(p, road) >= kit.dist(meet, road) + 20.0]
-    first_spots = _spread(behind, min(len(behind), max(2, (men + 1) // 2)), meet)
+    # The setup springs at the package: some come from his sides there (off the screen
+    # while he faces the package, near enough for a pistol to reach him as he runs), the
+    # rest from behind him as he turns for the road. Never from between him and it.
+    behind, beside = _first_spots(near, meet, road)
+    n_beside = men // 2 if beside else 0
+    side_spots = _spread(beside, min(len(beside), max(1, (n_beside + 1) // 2)), meet)
+    back_spots = _spread(behind, min(len(behind), max(1, (men - n_beside + 1) // 2)), meet)
+    first_spots = [*side_spots, *back_spots]
     # The second group from the sides once he is on his way, never on the path ahead.
     on_way = _at(meet, road, THEN_AFTER_M, 0.0)
     sides = []
@@ -222,7 +257,10 @@ def hunted(
     later_spots = _spread(sides, min(len(sides), max(1, (then + 1) // 2)), meet) if then else []
     if then and not later_spots:
         men, then = min(CROWDS, men + 1), 0  # no room on the sides: one more behind instead
-    first_men = _men(first_spots, men, road)
+    first_men = [
+        *(_men(side_spots, n_beside, road) if n_beside else []),
+        *_men(back_spots, men - n_beside, road),
+    ]
     later_men = _men(later_spots, then, road) if then else []
     crew = _crew_models(ctx, key)
     fills = {**blanks}
@@ -237,7 +275,12 @@ def hunted(
     }
     if later_men:
         escape["first"] = len(first_men)
-        escape["then_m"] = round(max(20.0, walk - THEN_AFTER_M))
+        # LOCATE_CHAR_ANY_MEANS_2D tests a box, not a circle (gta-reversed LocateChar
+        # commands): the trigger is the box round the road whose half side is the
+        # package's larger offset from it less the way he has come, so he starts
+        # outside it whatever the angle.
+        box = max(abs(meet[0] - road[0]), abs(meet[1] - road[1]))
+        escape["then_m"] = round(max(20.0, box - THEN_AFTER_M))
         escape["then_weapon"] = str(ctx.rule("hunted_then_weapon"))
     # The package by a fire somebody left burning, a chair beside it.
     fire = _at(meet, road, -3.0, 0.0)
@@ -284,9 +327,12 @@ def _raid_sites(ctx: Any, home: Any, then: int) -> list[tuple[Any, ...]]:
         if home_d > EDGE_FROM_HOME_M:
             continue
         centre: Pt = (float(c["at"][0]), float(c["at"][1]))
+        if _taken(ctx, centre, way) or str(c["id"]) in ctx.used_terrain:
+            continue
         spots = [(float(p[0]), float(p[1])) for p in c.get("around", ())]
-        out.append((str(c["id"]) in ctx.used_terrain or wid in ctx.used_terrain, False,
-                    round(home_d / 500.0), str(c["id"]), wid, centre, way, spots))  # fmt: skip
+        fresh = _freshness(ctx, wid, centre, way)
+        fresh = (fresh[0] or str(c["id"]) in ctx.used_terrain, fresh[1])
+        out.append((fresh, False, round(home_d / 500.0), str(c["id"]), wid, centre, way, spots))
     for w in woods.values():
         for c in w.get("camps", ()):
             if "street" not in c:
@@ -298,9 +344,12 @@ def _raid_sites(ctx: Any, home: Any, then: int) -> list[tuple[Any, ...]]:
             if home_d > EDGE_FROM_HOME_M:
                 continue
             centre = (float(c["at"][0]), float(c["at"][1]))
-            cid = f"{w['id']}@{round(centre[0])}_{round(centre[1])}"
-            out.append((str(w["id"]) in ctx.used_terrain, True, round(home_d / 500.0), cid,
-                        str(w["id"]), centre, way, _near_points(w, c)))  # fmt: skip
+            if _taken(ctx, centre, way):
+                continue
+            cid = _keys(centre, way)[0]
+            fresh = _freshness(ctx, str(w["id"]), centre, way)
+            out.append((fresh, True, round(home_d / 500.0), cid, str(w["id"]), centre, way,
+                        _near_points(w, c)))  # fmt: skip
     keep = []
     for site in out:
         if then and len(_raid_flanks(site[5], site[6], site[7])) < 2:
@@ -335,13 +384,13 @@ def camp_raid(
     if not sites:
         return (
             "no clearing 100 to 450 m (or camp 150 to 700 m) from a street or track by a walk "
-            "the finder checked, within 4.5 km"
+            "the finder checked, within 4.5 km, not used by the story yet"
             + (", with room for more men round it" if then else "")
         )
-    fresh = [s for s in sites if not s[0]] or sites
+    fresh = [s for s in sites if s[0] == sites[0][0]]
     fresh = [s for s in fresh if not s[1]] or fresh  # a real clearing where there is one
     _, _, _, site_id, wood_id, centre, way, spots = kit.pick(fresh[:3], key, "site")
-    ctx.used_terrain.update({site_id, wood_id})
+    ctx.used_terrain.update({site_id, wood_id, *_keys(centre, way)})
     # The crew round the fire, facing it, and the lookouts facing the way in.
     base = math.atan2(way[1] - centre[1], way[0] - centre[0])
     ring = [
@@ -452,18 +501,22 @@ def dead_drops(
             home_d = kit.dist(_home(home), road)
             if home_d > EDGE_FROM_HOME_M:
                 continue
+            meet = (float(c["at"][0]), float(c["at"][1]))
+            if _taken(ctx, meet, road):
+                continue
             options.append(
-                (w["id"] in ctx.used_terrain, round(home_d / 500.0), str(w["id"]), road, c)
-            )
+                (_freshness(ctx, str(w["id"]), meet, road), round(home_d / 500.0),
+                 _keys(meet, road)[0], road, c, str(w["id"]), meet)
+            )  # fmt: skip
     if not options:
         return (
             f"no camp with {count} hiding places 120 to 600 m from a street by a walk the "
-            "finder checked, within 4.5 km"
+            "finder checked, within 4.5 km, not used by the story yet"
         )
-    options.sort(key=lambda o: o[:4])
-    fresh = [o for o in options if not o[0]] or options
-    _, _, wood_id, road, camp = kit.pick(fresh[:3], key, "camp")
-    ctx.used_terrain.add(wood_id)
+    options.sort(key=lambda o: o[:3])
+    fresh = [o for o in options if o[0] == options[0][0]]
+    _, _, _, road, camp, wood_id, meet = kit.pick(fresh[:3], key, "camp")
+    ctx.used_terrain.update({wood_id, *_keys(meet, road)})
     hide = [(float(p[0]), float(p[1])) for p in camp["hide"]]
     picked = _spread(hide, count, road)
     # Nearest first from the road, then each next the nearest left.
@@ -478,12 +531,14 @@ def dead_drops(
     legs = [road, *route, road]
     on_foot = sum(kit.dist(a, b) for a, b in itertools.pairwise(legs))
     # The time rule with the walk at a running pace: the drive by road at the drive
-    # speed, then the walk, times the row's factor, plus its margin.
+    # speed, then the walk, times the row's factor, plus its margin; and, as the race,
+    # time to find a car (the clock starts at the contact).
     row = ctx.row or kit.rows()[0]
     rules = kit.rules()
     road_m = kit.dist(_home(home), road) * float(rules["road_factor"])
     raw = road_m / float(rules["drive_speed_mps"]) + on_foot / RUN_MPS
-    limit = int(math.ceil((raw * float(row["time_factor"]) + float(row["margin_s"])) / 10.0) * 10)
+    margin = float(row["margin_s"]) + float(rules["car_margin_s"])
+    limit = int(math.ceil((raw * float(row["time_factor"]) + margin) / 10.0) * 10)
     fills = {**blanks}
     objectives: list[dict[str, Any]] = [
         {

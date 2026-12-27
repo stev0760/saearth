@@ -141,18 +141,60 @@ def test_hunted_document(row: int) -> None:
     first = run.get("first", len(men))
     assert first == rules["hunted_men"] or (first == len(men) and "then_m" not in run)
     for p in men[:first]:
-        # Behind him as he turns for the road, never between him and it.
-        assert math.dist(p, road) > math.dist(meet, road)
+        # Behind him as he turns for the road, or beside him at the package; never
+        # between him and the road.
+        along, side = wl._frame(tuple(p), meet, road)
+        assert math.dist(p, road) > math.dist(meet, road) or (abs(side) >= 24 and along <= 31)
         assert wl.SPOT_FROM_MEET_M[0] - 6 <= math.dist(p, meet) <= wl.SPOT_FROM_MEET_M[1] + 6
     if row == 0:
         assert "first" not in run and run["enemies"]["weapon"] == "pistol"
     else:
-        assert run["then_m"] < math.dist(meet, road) and run["then_weapon"] == "ak47"
+        # LOCATE tests a box: the package lies outside the second group's trigger box
+        # round the road, also when it is off at a diagonal (as here).
+        assert max(abs(meet[0] - road[0]), abs(meet[1] - road[1])) > run["then_m"]
+        assert run["then_weapon"] == "ak47"
         for p in men[first:]:
             _, side = wl._frame(tuple(p), meet, road)
             assert abs(side) >= 40 - 6
     assert doc["arm"] == {"weapon": "pistol", "ammo": wl.HUNTED_ARM[1]}
     assert {p["prop"] for p in doc["props"]} == {"fire", "chair", "crate"}
+
+
+def test_hunted_springs_at_the_package_from_the_sides() -> None:
+    """With places beside the package, half the first group comes from there (close
+    enough for a pistol to reach a running man), the rest from behind."""
+    doc = woods_doc()
+    meet, road = (-1700.0, -1450.0), (-1400.0, -1200.0)
+    for side in (55.0, -55.0):
+        doc["features"]["woods"][0]["camps"][0]["hide"].append(
+            [round(c, 1) for c in wl._at(meet, road, 0.0, side)]
+        )
+    got = build("hunted", 2, doc)
+    assert isinstance(got, dict)
+    run = got["objectives"][2]
+    first = run["enemies_at"][: run["first"]]
+    frames = [wl._frame(tuple(p), meet, road) for p in first]
+    beside = [p for p, (a, s) in zip(first, frames, strict=True) if abs(s) >= 28 and a >= -31]
+    behind = [p for p in first if math.dist(p, road) > math.dist(meet, road)]
+    assert len(beside) == gs._rows()[2]["hunted_men"] // 2 and behind
+    assert all(math.dist(p, meet) <= 75 + 6 for p in beside)
+
+
+def test_one_story_does_not_send_the_player_to_one_spot_twice() -> None:
+    """Each woods mission marks its spot and its road used; the next takes another."""
+    doc = woods_doc()
+    # The second camp reached from a road of its own, near enough for both missions.
+    doc["features"]["woods"][0]["camps"][1].update(street=[-1900.0, -1700.0], walk_m=283)
+    ctx, _, with_spot = gs._setup(inputs(terrain=doc))
+    contact, home = with_spot[0]
+    ctx.row_idx, ctx.row = 0, gs._rows()[0]
+    spots = []
+    for what in ("hunted", "dead_drops"):
+        got = gs._build(ctx, what, home, gs._blanks(ctx, contact, home, None), f"u|{what}", 3)
+        assert not isinstance(got, str)
+        spots.append(tuple(got[0]["objectives"][0]["at"]))
+    assert len({k for k in ctx.used_terrain if k.startswith("woods-spot:")}) == 2
+    assert len(set(spots)) == 2  # two roads into the one wood, one each
 
 
 def test_hunted_script() -> None:

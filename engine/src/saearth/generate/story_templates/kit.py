@@ -15,6 +15,8 @@ under stable names, so a family module does not reach into the generator's inter
     rules()                  the ``rules`` of ``data/story/templates.json``
     rows()                   the difficulty rows
     terrain_rules()          ``data/story/terrain.json``
+    woods_keys(spot, road)   the keys a woods mission adds to ``ctx.used_terrain`` for
+                             the place in the trees and the road it is reached from
 
 The context ``ctx`` a builder gets has ``ctx.inputs`` (the map), ``ctx.rule(name)`` (a
 number of the mission's difficulty row), ``ctx.row_idx``, ``ctx.terrain(kind)`` (the
@@ -44,6 +46,7 @@ __all__ = [
     "rules",
     "terrain_rules",
     "time",
+    "woods_keys",
 ]
 
 pick = _s._pick
@@ -69,3 +72,13 @@ def terrain_rules() -> dict[str, Any]:
     from saearth.generate import story_terrain
 
     return story_terrain.rules()
+
+
+def woods_keys(spot: tuple[float, float], road: tuple[float, float]) -> tuple[str, str]:
+    """The keys a mission in the woods adds to ``ctx.used_terrain`` beside the wood's id:
+    the place in the trees and the road it is reached from (a map's single wood holds
+    several camps, and one story should not send the player to the same one twice)."""
+    return (
+        f"woods-spot:{round(spot[0])}_{round(spot[1])}",
+        f"woods-road:{round(road[0])}_{round(road[1])}",
+    )

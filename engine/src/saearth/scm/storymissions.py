@@ -101,10 +101,12 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
                   "accuracy": 0..100}
                  get out to the point alive while armed men come after the player: the
                  first "first" of "enemies_at" (default all) at once, the rest once he is
-                 "then_m" from the point. A man is made only when his spot is off the
-                 screen and 35 to 150 m from the player (so nobody appears in view or
-                 beside him), then hunts him on foot, marked red. Pass at the point;
-                 then those out of sight are taken away and the rest run off
+                 inside the box of half side "then_m" round the point. A man is made
+                 only when his spot is off the screen and outside a box of half side
+                 35 m round the player but inside one of 150 m (LOCATE tests boxes: up
+                 to 212 m on a diagonal), so nobody appears in view or beside him; then
+                 he hunts the player on foot, marked red. Pass at the point; then those
+                 out of sight are taken away and the rest run off
 
 Mission level ``"arm"``: ``{"weapon": "pistol" | "shotgun" | "uzi" | "ak47" | "rifle",
 "ammo": 1..9999}``: the contact hands the player that gun after the briefing (with
@@ -343,7 +345,9 @@ SPAWN_FAR_M = 150.0
 """An escape's man is made only when his spot is off the screen and this far from the
 player: not beside him, and near enough that the ground there is loaded (00C2 tests the
 camera's view only, not what hides the spot, so the near limit is what keeps him from
-appearing at the edge of the view)."""
+appearing at the edge of the view). Both are half sides of boxes round the player, as
+LOCATE_CHAR_ANY_MEANS_2D tests (gta-reversed ``LocateChar2D``: a bounding box), so the
+far one reaches 212 m on a diagonal."""
 FLEE_M = 100.0
 """How far from the player the men in view run when they break off (the radius of 51 of
 the stock script's 73 uses of TASK_SMART_FLEE_CHAR)."""

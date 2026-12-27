@@ -45,6 +45,10 @@ def manhunt(
             home_d = kit.dist((home.x, home.y), edge)
             if home_d > EDGE_FROM_HOME_M:
                 continue
+            # A camp or a road the story has sent the player to already is left out.
+            spot = (float(c["at"][0]), float(c["at"][1]))
+            if any(k in ctx.used_terrain for k in kit.woods_keys(spot, edge)):
+                continue
             options.append(
                 (
                     w["id"] in ctx.used_terrain,
@@ -67,7 +71,7 @@ def manhunt(
     edge = (float(chosen["street"][0]), float(chosen["street"][1]))
     around = [(float(p[0]), float(p[1])) for p in chosen["hide"][:count]]
     reach = max(math.hypot(p[0] - camp[0], p[1] - camp[1]) for p in around)
-    ctx.used_terrain.add(str(wood["id"]))
+    ctx.used_terrain.update({str(wood["id"]), *kit.woods_keys(camp, edge)})
     radius = max(AREA_MIN_M, min(AREA_MAX_M, reach + AREA_PAD_M))
     fills = {**blanks, "district": kit.district(ctx, edge[0], edge[1])}
     weapon = str(ctx.rule("hunt_weapon"))

@@ -50,8 +50,9 @@ Astoria's estuary and Nafplio's bay count only their mapped inland water.
 Finder 2 (2026-12-27) tightened the clearing rule: the old one listed the corners of
 large open gaps, field edges and strips (it hit its cap of 24 on most maps). Clearings
 now, from the cached data: Lock Haven 3, Bellefonte 5, Cochem 5, Kiruna 24 (42 pass;
-Kiruna's one wood is the land cover's boreal forest with many open patches, kept as
-real open ground in the trees). Cochem's 5 all have their track within 45 m, so the
+Kiruna's one wood is the land cover's boreal forest; the land cover calls all 24
+clearing centres grassland, which in this data also covers moss and lichen, and none
+wetland, so they were kept). Cochem's 5 all have their track within 45 m, so the
 camp raid does not use them (it wants a walk in of 100 m or more).
 
 ## How a template asks for terrain, and the variety rule
@@ -160,8 +161,11 @@ REQUEST_COLLISION 73).
   1..8, "first", "then_m", "then_weapon", "accuracy"}`: get to the point alive while
   armed men come after the player. Each man is made when his spot is off the screen
   (IS_POINT_ON_SCREEN, 41 stock uses, 4 parameters, radius 2.0 here) and 35 to 150 m
-  from the player (LOCATE_CHAR_ANY_MEANS_2D both ways), the first `first` at once and
-  the rest once the player is `then_m` from the point; then armed, aimed
+  from the player (LOCATE_CHAR_ANY_MEANS_2D both ways; LOCATE tests a box, gta-reversed
+  `LocateChar2D`, so these are half sides and the far limit reaches 212 m on a
+  diagonal), the first `first` at once and the rest once the player is inside the box
+  of half side `then_m` round the point (the hunted sets it from the package's larger
+  offset from the road, so he always starts outside it); then armed, aimed
   (SET_CHAR_ACCURACY), marked red and sent at him (TASK_KILL_CHAR_ON_FOOT). Passes at
   the point (LOCATE_CHAR_ANY_MEANS_3D with the marker). Then, and again in the cleanup
   (so also on a fail, wasted or busted), every man still after him breaks off: those off
@@ -216,13 +220,17 @@ REQUEST_COLLISION 73).
 
 - **`hunted`** (woods): a camp of a wood whose street walk the finder checked, 150 to
   700 m in, within 4.5 km of the contact, with at least two places (its hiding places
-  and the wood's interior points) 45 to 140 m from it and farther from the road. CJ
-  gets a pistol (85 rounds) after the briefing, drives to where the street meets the
-  trees, walks in and picks up the package (a briefcase) by a fire nobody is sitting
-  at (a chair and a crate beside it); then "it's a setup" and he runs back to the road
-  (`escape`). The men come from behind him (never from between him and the road), two
-  or three to a spot; on rows 2 to 5 a second group comes from the sides (40 m or more
-  off his path) once he is 60 m on his way. By row: 3 to 5 men, then 0 to 3 more;
+  and the wood's interior points) 45 to 140 m from it, one of them farther from the
+  road. CJ gets a pistol (85 rounds) after the briefing, drives to where the street
+  meets the trees, walks in and picks up the package (a briefcase) by a fire nobody is
+  sitting at (a chair and a crate beside it); then "it's a setup" and he runs back to
+  the road (`escape`). Half the first group comes from his sides at the package (30 m
+  or more off the line to the road, 45 to 75 m from him, not ahead: off the screen
+  while he faces the package, and close enough for a pistol, whose range in the stock
+  weapon.dat is 30 to 35 m, to reach him as he runs), the rest from behind him as he
+  turns, two or three to a spot; nobody comes from between him and the road. On rows 2
+  to 5 a second group comes from the sides (40 m or more off his path) once he is about
+  60 m on his way. By row: 3 to 5 men, then 0 to 3 more;
   pistol, uzi, shotgun, AK-47 (the second group shotgun, rifle, AK-47); aim 20 to 45.
   The crew is one gang's look (Mafia, Triads, Rifa or Da Nang: no gang war). Reward by
   the distance rule (to the road and twice the walk) plus 450. Fails: wasted or busted
@@ -248,24 +256,40 @@ REQUEST_COLLISION 73).
   with its own blip in turn: the stock way, and a bag in undergrowth found against a
   clock by a search area alone would be luck. Then back to the road. The mission's
   clock is the time rule with the walk at 4.5 m/s: the drive by road at the drive
-  speed plus the walk, times the row's factor, plus its margin. Fail: out of time, with
+  speed plus the walk, times the row's factor, plus its margin and the race's time to
+  find a car (`car_margin_s`, the clock starts at the contact). Fail: out of time, with
   its own line.
+
+A woods mission (the manhunt too) marks the place in the trees and the road it is
+reached from as used (`kit.woods_keys`: `woods-spot:` and `woods-road:` keys in
+`used_terrain`, beside the wood's id); these three templates leave out a place or a
+road the story has used and prefer an unused wood, so a story never sends the player up
+the same road into the woods twice. Maps with one wood (Kiruna, Astoria, York, Nafplio)
+hold several camps; where only one road serves them, one woods mission is all they get.
 
 Personas that give them: `hunted` the smuggler, the gambler and the suit; `camp_raid`
 the farmer (country), the foreman (blue collar) and the cop; `dead_drops` the smuggler,
 the nightlife contact and the bartender. Each has its own briefing; the others use the
 default persona's two.
 
-What they made on the cached maps (builders called for each contact, rows 0, 2 and 5;
-stories made with story numbers 0 to 3): Lock Haven gives all three (hunted from the
-camps at (1150, 825) off the street at (819, 836), a 331 m walk, and (-1750, -1788) off
-(-1677, -1945), 174 m; camp raid at the clearing (-988, -1650), 138 m from its track at
-(-1068, -1538), and the clearing (-1688, -1388), 139 m from (-1789, -1482); dead drops
-round the camp (1150, 825) and (-1750, -1788)); long stories there use dead drops and
-the camp raid with the manhunt and the dirt race. Bellefonte and Kiruna give all three
-on every row for the contacts tried. Cochem gives none: no camp of its two woods has a street walk the finder
-accepts (the valley sides are steep) and its clearings' tracks are under 100 m away.
-Durango's roads are not in the cached data copied for this work, so it was not tried.
+What they made on the cached maps (builders called for the first two contacts that get
+one, rows 0, 2 and 5, and long and medium stories with story numbers 0 to 5; map metres,
+x east and y north of the map's centre). Lock Haven: hunted from the camp at (-1750,
+-1788) off the street at (-1677, -1945), a 174 m walk, and (1150, 825) off (819, 836),
+331 m; the camp raid at the clearing (-1688, -1388), 139 m from its track at (-1789,
+-1482), at the clearing (-988, -1650), 138 m from (-1068, -1538), else at the camp
+(-200, 2213), 662 m from (227, 1707); dead drops round the camps (-2050, -1575) off
+(-2196, -1586) and (1150, 825) off (819, 836). Its long story number 0 has dead drops
+(off (819, 836)) and the camp raid (off (-1789, -1482)) with the manhunt and the dirt
+race. Durango (val2 library): all three, hunted 433 and 616 m in, the camp raid at a
+clearing 447 m from its street, dead drops off (-762, 2501). Bellefonte and Kiruna: all
+three on every row for the contacts tried. Cochem: none; none of the 13 camps of its
+two woods has a street whose straight walk in the finder accepts (it crosses water, a
+building or ground over 24 deg; which of them was not looked at), and its clearings'
+tracks are under 45 m away. In those stories no road into the woods comes twice
+(after the woods keys above); a woods mission is sometimes a contact's first, and then
+it opens with the contact's introduction, not its own briefing (shared generator
+behaviour, the manhunt too).
 
 ## What was not verified without the game
 

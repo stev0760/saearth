@@ -178,14 +178,14 @@
         "ambush": [
           [
             "{first}: A donation is waiting at {place}. The donors may have changed their minds.",
-            "CJ: So I'm robbing them.",
-            "{first}: Collecting. Take a gun."
+            "CJ: Changed their minds how?",
+            "{first}: With guns, I hear. Take one of your own."
           ]
         ],
         "tour": [
           [
             "{first}: Some folks in {city} are behind on their giving. Go remind them.",
-            "CJ: You want me shaking people down for the church.",
+            "CJ: Church has changed since I last went.",
             "{first}: I want you visiting. Bring back the envelopes."
           ]
         ],
@@ -240,7 +240,7 @@
         "chase": [
           [
             "{first}: A guy just walked out on a tab. Forty dollars.",
-            "CJ: You want me to wreck a man's car over forty dollars.",
+            "CJ: Forty dollars.",
             "{first}: It's the principle."
           ]
         ],
@@ -346,7 +346,7 @@
         "chase": [
           [
             "{first}: A guy drove off without paying for an engine swap.",
-            "CJ: So I wreck the engine you just put in.",
+            "CJ: Your own work, in a ditch.",
             "{first}: I'll bill him for that too."
           ]
         ],
@@ -367,8 +367,8 @@
         "boat_race": [
           [
             "{first}: A customer says his boat is slow since I tuned it. I say he can't drive it.",
-            "CJ: So I'm settling an argument.",
-            "{first}: You're settling a bill. Run his course on the clock."
+            "CJ: Who's right?",
+            "{first}: Me, once you run his course on the clock."
           ]
         ],
         "field_rally": [
@@ -450,8 +450,8 @@
         "downhill": [
           [
             "{first}: I said on air nobody can get down that hill trail in one piece.",
-            "CJ: And you want me to make you a liar.",
-            "{first}: Live. The callers are already arguing about it."
+            "CJ: Bad thing to say on the air.",
+            "{first}: Good for ratings. The callers are already arguing about it."
           ]
         ]
       },
@@ -484,7 +484,7 @@
       "contact": [
         [
           "{contact}: {prev} sent you? Good. Somebody useful for once.",
-          "CJ: You look tired.",
+          "CJ: Looks like a long shift.",
           "{first}: Six doubles in a row. Here's the job."
         ],
         [
@@ -504,7 +504,7 @@
         "chase": [
           [
             "{first}: A guest left without paying. Three nights.",
-            "CJ: And you want the money.",
+            "CJ: Big tab.",
             "{first}: I want his car ruined. Then the money."
           ]
         ],
@@ -560,7 +560,7 @@
         ],
         [
           "{contact}: {prev} sent me a real one. Finally.",
-          "CJ: Who needs hitting?",
+          "CJ: I'm as real as it gets.",
           "{first}: That's the attitude. I'll show you."
         ]
       ],
@@ -795,8 +795,8 @@
         "boat_race": [
           [
             "{first}: Two guys bet on who runs the water course faster. Neither one is driving.",
-            "CJ: So I'm the horse.",
-            "{first}: You're the horse. Horses don't sink."
+            "CJ: Then who is?",
+            "{first}: You are. Don't sink."
           ]
         ],
         "field_rally": [
@@ -984,8 +984,8 @@
         "field_burn": [
           [
             "{first}: My neighbor moved his fence onto my land. His hay is out by {district}.",
-            "CJ: And you want it gone.",
-            "{first}: I want it ashes. I got some bottles ready for you."
+            "CJ: Call a lawyer.",
+            "{first}: Lawyers are slow. Hay burns fast. I got some bottles ready for you."
           ]
         ],
         "field_rally": [
@@ -1095,7 +1095,7 @@
           ],
           [
             "{first}: The roads get watched. The water doesn't. Not yet.",
-            "CJ: So I'm the one who finds out."
+            "CJ: Not yet. Great."
           ]
         ]
       },
@@ -1163,7 +1163,7 @@
           ],
           [
             "{first}: I need somebody to try out a dirt trail. The last guy is still in the hospital.",
-            "CJ: And I'm the next guy. How much?"
+            "CJ: Great. How much?"
           ],
           [
             "{first}: There's a trail out past the road. I want to know how fast it rides.",
@@ -1393,8 +1393,8 @@
           ],
           [
             "{first}: I'm selling a boat. The buyer wants to know how fast it goes before he pays.",
-            "CJ: So you want me to find out.",
-            "{first}: Don't sink it. He hasn't paid."
+            "CJ: Can't he find out himself?",
+            "{first}: He can't swim. Don't sink it, he hasn't paid."
           ],
           [
             "{first}: There's a course on the water. Nobody's run it clean this year.",
@@ -1432,7 +1432,7 @@
         "field_burn": [
           [
             "{first}: A man out by {district} owes me for a truck. He'll pay when his hay is gone.",
-            "CJ: You want me to burn a man's hay over a truck?",
+            "CJ: That's a lot of hay for one truck.",
             "{first}: It was a nice truck."
           ],
           [
@@ -1441,7 +1441,7 @@
           ],
           [
             "{first}: A farmer out by {district} keeps running his mouth about me. Burn his hay.",
-            "CJ: So I'm burning hay over gossip.",
+            "CJ: Over talk?",
             "{first}: Over respect. The Molotovs are in the bag."
           ],
           [

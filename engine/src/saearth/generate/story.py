@@ -2344,6 +2344,7 @@ def generate_story(
     table = templates()
     result, is_work_only = _chain(inputs, size, hand, {})
     force = _terrain_slots(inputs, result, size) if not is_work_only else {}
+    planned = len(force)
     gang = set(table["rules"]["respect"]["gang_templates"])
     keep = {c["template"] for c in result.chain} & (gang | {"finale"})
     while force:
@@ -2353,6 +2354,20 @@ def generate_story(
             break
         # A gang mission or the finale fell out: one terrain mission fewer.
         force.pop(max(force))
+    offered_terrain = [
+        str(t["id"]) for t in table["templates"] if is_terrain(t) and offered(inputs, t)
+    ]
+    if offered_terrain and not force and not is_work_only:
+        why = (
+            "every slot for one would have pushed out a gang mission or the finale"
+            if planned
+            else "no mission after the story's opening share can give way to one (the "
+            "gang missions, the finale and the missions before a contact's gang mission "
+            "stay)"
+        )
+        result.notes.append(
+            f"terrain missions: none, though the map offers {', '.join(offered_terrain)}: {why}"
+        )
     if force:
         terrain = {str(t["id"]) for t in table["templates"] if is_terrain(t)}
         made = [c["template"] for c in result.chain if c["template"] in terrain]

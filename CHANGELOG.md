@@ -92,6 +92,7 @@ map's own ground are new in this version, and none of them has been played in ga
   hide a crew that hunts the player once found, send armed men after him on foot, put
   down camp props and fires that are cleared away after, hand him a weapon, and show
   their own line when they fail. Mission points in the woods keep clear of tree trunks.
+  Not yet tested in game.
 - Template families are named in the engine, so a packaged release finds every mission
   template.
 

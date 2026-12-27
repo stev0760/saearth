@@ -5,9 +5,10 @@ tracks and paths and then its streets (``story_terrain._descent``). Where a car 
 near the top, a mountain bike waits up there and the player drives up to it, as in the
 stock mountain-bike races; where none does, a dirt bike waits where the way up leaves
 the streets, the player rides it up to the top (checkpoints, no clock) and the clock
-starts there. Leaving the bike for long or wrecking it fails the run; the time by the
-race rule at a downhill speed of the vehicle, tightening with the difficulty row. The
-player keeps the bike at the finish in town.
+starts there. Leaving the bike for long or wrecking it fails the run; the clock by the
+course rule (``kit.course_time``) at the vehicle's descent speed, from a first-time
+rider's on the first row to a good run's on the last. The player keeps the bike at the
+finish in town.
 
 Why these vehicles: a bicycle is the stock game's own downhill (and makes the descent
 the engine, unlike the motor bikes of the dirt race); a pedal bike cannot climb 150 to
@@ -28,14 +29,10 @@ MOUNTAIN_BIKE = 510
 SANCHEZ = 468
 """Stock vehicles (vehicles.ide ids, read in the user's own file): the mountain bike
 (mtbike) and the dirt bike (sanchez)."""
-SPEED_MPS = {MOUNTAIN_BIKE: 8.5, SANCHEZ: 12.0}
-"""Own choice: the speed the time limit allows down a trail on each (the dirt race
-allows 13 on its tracks, the street race 17). Not timed in game."""
-MTB_MIN_FACTOR = 0.9
-"""The bicycle's clock tightens with the difficulty row no further than this factor:
-pedalled, it has no top speed to spare (handling.cfg gives MTB a top speed of 140
-against DIRTBIKE's 190, the user's file), and row 5's 0.75 would ask 11.3 m/s on average,
-the flat streets to the finish included."""
+VEHICLE = {MOUNTAIN_BIKE: "mountain_bike", SANCHEZ: "dirt_bike"}
+"""The keys of ``rules.course_speed_mps`` (ground ``descent``). The mountain bike's good
+speed is lower than the dirt bike's: pedalled, it has no top speed to spare
+(handling.cfg gives MTB a top speed of 140 against DIRTBIKE's 190, the user's file)."""
 CHECKPOINT_EVERY_M = 180.0
 MAX_CHECKPOINTS = 24
 CLIMB_EVERY_M = 200.0
@@ -113,12 +110,10 @@ def downhill(
     }
     length = sum(kit.dist(a, b) for a, b in itertools.pairwise(down))
     rules = kit.rules()
-    row = dict(ctx.row or kit.rows()[0])
-    if model == MOUNTAIN_BIKE:
-        row["time_factor"] = max(float(row["time_factor"]), MTB_MIN_FACTOR)
+    row = ctx.row or kit.rows()[0]
     # The clock runs from the top (the first checkpoint down): the drive there and the
     # ride up are not in it.
-    limit = kit.time(length / float(rules["road_factor"]), SPEED_MPS[model], row)
+    limit = kit.course_time(length, VEHICLE[model], "descent", row)
     # The row's time off the bike, and more: a bike on a steep trail throws its rider.
     leave = int(ctx.rule("leave_s")) + int(rules["slow_mount_extra_s"])
     lines = t["lines"]

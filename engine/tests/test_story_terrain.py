@@ -385,7 +385,9 @@ def test_manhunt_document_and_script() -> None:
     assert ops.count(sm.OP_CREATE_CHAR) == len(hunt["targets_at"])
     assert sm.OP_HAS_CHAR_BEEN_DAMAGED_BY_CHAR in ops and sm.OP_CHANGE_BLIP_SCALE in ops
     assert ops.count(sm.OP_CREATE_OBJECT) == len(doc["props"]) - 1
-    assert ops.count(sm.OP_START_SCRIPT_FIRE) == 1 and sm.OP_REMOVE_SCRIPT_FIRE in ops
+    # The camp fire: lit once near, and lit again while the hunt runs.
+    assert ops.count(sm.OP_START_SCRIPT_FIRE) == 2 and sm.OP_REMOVE_SCRIPT_FIRE in ops
+    assert sm.OP_IS_SCRIPT_FIRE_EXTINGUISHED in ops
     assert ops.count(sm.OP_DELETE_OBJECT) == len(doc["props"]) - 1
 
 

@@ -64,11 +64,13 @@ __all__ = [
     "summary",
 ]
 
-FINDER_VERSION = 5
+FINDER_VERSION = 6
 """Bumped when the rules change: a kept layer of another version is found again. 2: the
 clearing rule tightened (a ring of trees round it, a listed wood, a walkable way in from a
 street or a track). 3: the descent kind. 4: the sea beside a coast map counts as water
-(along a band of its coast). 5: the crop and field_course kinds."""
+(along a band of its coast). 5: the crop and field_course kinds. 6: vehicle courses keep
+to trail (``trail_edges``): no paved park or campus walks, no sidewalks; an off-road
+course carries its ``dirt_share``."""
 KINDS = (
     "woods",
     "clearing",
@@ -355,6 +357,99 @@ def _road_class(e: Any, cfg: Mapping[str, Any]) -> str | None:
     if e.for_vehicles and e.highway in STREET_KINDS:
         return "street"
     return "path" if e.for_pedestrians else None
+
+
+SIDEWALK_KINDS = frozenset({"sidewalk", "crossing", "traffic_island"})
+"""``footway=*`` subclasses that belong to a street, never a trail."""
+
+
+def _walkway(e: Any) -> bool:
+    return (
+        bool(e.for_pedestrians)
+        and not e.for_vehicles
+        and not e.tunnel
+        and (e.highway not in NOT_WALKED)
+    )
+
+
+def _drawn_dirt(e: Any) -> bool:
+    from saearth.generate.roadlook import is_unpaved
+
+    return bool(is_unpaved(e)) and (e.subclass or "") not in SIDEWALK_KINDS
+
+
+def trail_edges(graph: Any, cfg: Mapping[str, Any]) -> frozenset[str]:
+    """Ids of the ways a vehicle course counts as trail (the ``offroad`` kind's
+    ``trail``): a way the build draws as dirt (``roadlook.is_unpaved``: an unpaved
+    surface tag, or a track with no surface), and an untagged way of ``lone_highways``
+    (a path or a bridleway with no surface) that runs alone: at most ``max_other_m``
+    metres of other walkways (footways, paths and the like of other mapped ways) within
+    ``radius_m`` of it, the median along it. That keeps a trail in the hills and leaves
+    out the walks of a park or a campus, which the build draws paved and fills with
+    walkers. Never a tunnel, a sidewalk or a crossing, a motorway, or a way tagged with
+    a paved surface."""
+    from saearth.generate.roadlook import is_unpaved
+
+    if graph is None:
+        return frozenset()
+    lone = cfg["trail"]
+    lone_kinds = set(lone["lone_highways"])
+    radius, most = float(lone["radius_m"]), float(lone["max_other_m"])
+    step = float(lone["step_m"])
+    edges = sorted(graph.edges, key=lambda e: e.id)
+    out: set[str] = set()
+    maybe = []
+    for e in edges:
+        if e.tunnel or e.highway in NOT_WALKED or (e.subclass or "") in SIDEWALK_KINDS:
+            continue
+        if is_unpaved(e):
+            out.add(str(e.id))
+        elif e.highway in lone_kinds and not e.surface:
+            maybe.append(e)
+    if not maybe:
+        return frozenset(out)
+
+    def samples(e: Any) -> list[tuple[float, float]]:
+        pts = [(float(x), float(y)) for x, y in e.points]
+        got = [pts[0]]
+        for (ax, ay), (bx, by) in itertools.pairwise(pts):
+            n = max(1, int(math.hypot(bx - ax, by - ay) // step))
+            got.extend((ax + (bx - ax) * k / n, ay + (by - ay) * k / n) for k in range(1, n + 1))
+        return got
+
+    # Every walkway point, by the mapped way it belongs to, in buckets of radius_m.
+    wx: list[float] = []
+    wy: list[float] = []
+    wsrc: list[str] = []
+    for e in edges:
+        if _walkway(e):
+            for x, y in samples(e):
+                wx.append(x)
+                wy.append(y)
+                wsrc.append(str(e.source_id or e.id))
+    ax_, ay_ = np.asarray(wx), np.asarray(wy)
+    src = np.asarray(wsrc, dtype=np.str_)
+    buckets: dict[tuple[int, int], list[int]] = {}
+    for k, (x, y) in enumerate(zip(wx, wy, strict=True)):
+        buckets.setdefault((math.floor(x / radius), math.floor(y / radius)), []).append(k)
+    for e in maybe:
+        q = np.asarray(samples(e))
+        own = str(e.source_id or e.id)
+        cells = {(math.floor(x / radius), math.floor(y / radius)) for x, y in q}
+        near = sorted(
+            {k for cx, cy in cells for i in (-1, 0, 1) for j in (-1, 0, 1)
+             for k in buckets.get((cx + i, cy + j), ())}
+        )  # fmt: skip
+        other = np.asarray([k for k in near if src[k] != own], dtype=np.int64)
+        if other.size == 0:
+            if most >= 0.0:
+                out.add(str(e.id))
+            continue
+        d = np.hypot(q[:, 0:1] - ax_[other][None, :], q[:, 1:2] - ay_[other][None, :])
+        metres = (d <= radius).sum(axis=1) * step
+        if float(np.median(metres)) <= most:
+            out.add(str(e.id))
+    return frozenset(out)
 
 
 def _road_points(graph: Any, cfg: Mapping[str, Any]) -> _RoadPoints:
@@ -846,11 +941,13 @@ def _offroad(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[
     g = s.g
     adj: dict[str, list[tuple[float, str, tuple[tuple[float, float], ...], str]]] = {}
     street_nodes: set[str] = set()
+    trails = trail_edges(graph, cfg)
+    dirt = {str(e.id) for e in graph.edges if _drawn_dirt(e)}
     for e in sorted(graph.edges, key=lambda e: e.id):
-        if e.for_vehicles and e.highway in STREET_KINDS and not _offroad_edge(e, cfg):
+        if e.for_vehicles and e.highway in STREET_KINDS and str(e.id) not in trails:
             street_nodes.update((e.start, e.end))
             continue
-        if not _offroad_edge(e, cfg):
+        if str(e.id) not in trails:
             continue
         line = tuple((float(px), float(py)) for px, py in e.points)
         adj.setdefault(e.start, []).append((float(e.length), e.end, line, str(e.id)))
@@ -919,6 +1016,8 @@ def _offroad(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[
         if climb < float(cfg["min_climb_m"]):
             continue
         wooded = float(s.wood[r, c].mean())
+        dirt_m = sum(_plen(leg) for leg, eid in zip(legs, edge_ids, strict=True) if eid in dirt)
+        dirt_share = min(1.0, dirt_m / max(1.0, sum(_plen(leg) for leg in legs)))
         item = {
             "id": f"offroad:{round(xs[0])}_{round(ys[0])}",
             "kind": "offroad",
@@ -928,11 +1027,17 @@ def _offroad(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[
             "descent_m": _r1(-dz[dz < 0].sum()),
             "max_grade": round(grade, 2),
             "wooded_share": round(wooded, 2),
+            "dirt_share": round(dirt_share, 2),
             "ends_at_street": end in street_nodes,
             "start_street": [_r1(nodes[first][0]), _r1(nodes[first][1])],
             "points": [[_r1(x), _r1(y), _r1(z)] for x, y, z in zip(xs, ys, zs, strict=True)],
         }
-        score = length + 10.0 * climb + (400.0 if end in street_nodes else 0.0)
+        # Courses drawn as dirt first: a trail that is not counts half its length.
+        score = (
+            length * (0.5 + 0.5 * dirt_share)
+            + 10.0 * climb
+            + (400.0 if end in street_nodes else 0.0)
+        )
         found.append((score, item, frozenset(edge_ids)))
     # The best courses that share no stretch of track.
     found.sort(key=lambda t: (-t[0], t[1]["id"]))
@@ -981,13 +1086,26 @@ def _descent(
     adj: dict[str, list[tuple[float, float, str, tuple[tuple[float, float], ...], str, bool]]] = {}
     car: dict[str, set[str]] = {}
     street_nodes: set[str] = set()
-    for e in sorted(graph.edges, key=lambda e: e.id):
+    trails = trail_edges(graph, ocfg)
+
+    def course_kind(e: Any) -> str | None:
+        """``trail`` (``trail_edges``), ``street``, or ``paved``: a walkway that is no
+        trail (a sidewalk, a park's or a campus's walk), ridden at the street's cost and
+        not counted off the streets."""
         kind = _road_class(e, ocfg)
+        if kind is None:
+            return None
+        if str(e.id) in trails:
+            return "trail"
+        return "street" if kind == "street" else "paved"
+
+    for e in sorted(graph.edges, key=lambda e: e.id):
+        kind = course_kind(e)
         if kind is None:
             continue
         line = tuple((float(px), float(py)) for px, py in e.points)
         length = float(e.length)
-        cost = length * (float(cfg["street_cost"]) if kind == "street" else 1.0)
+        cost = length * (float(cfg["street_cost"]) if kind != "trail" else 1.0)
         for a, b, pts in ((e.start, e.end, line), (e.end, e.start, tuple(reversed(line)))):
             adj.setdefault(a, []).append((cost, length, b, pts, kind, bool(e.bridge)))
         if kind == "street":
@@ -1025,7 +1143,7 @@ def _descent(
     town = _box_mean(s.built, max(1, round(float(cfg["town_radius_m"]) / g.cell)))
     step = float(cfg["point_step_m"])
     lo, hi = float(cfg["min_length_m"]), float(cfg["max_length_m"])
-    edge_kind = {eid: _road_class(e, ocfg) for eid, e in edges.items()}
+    edge_kind = {eid: course_kind(e) for eid, e in edges.items()}
     # Water a cell in from its banks (a way along a bank rounds onto it).
     wet = s.water & ~_grow1(~s.water, square=False)
 
@@ -1069,7 +1187,7 @@ def _descent(
         for si, access, access_m in picked:
             # The start splits its way in two: a node of its own joined to both ends.
             e = edges[str(redge[si])]
-            kind0 = edge_kind[str(e.id)] or "path"
+            kind0 = edge_kind[str(e.id)] or "paved"
             first = "@start"
             x0, y0 = float(rx[si]), float(ry[si])
             way = [(float(px), float(py)) for px, py in e.points]
@@ -1080,7 +1198,7 @@ def _descent(
             to_start = tuple([(x0, y0), *reversed(way[: k + 1])])
             to_end = tuple([(x0, y0), *way[k + 1 :]])
             adj[first] = [
-                (_plen(p_) * (float(cfg["street_cost"]) if kind0 == "street" else 1.0),
+                (_plen(p_) * (float(cfg["street_cost"]) if kind0 != "trail" else 1.0),
                  _plen(p_), m_, p_, kind0, bool(e.bridge))
                 for m_, p_ in ((e.start, to_start), (e.end, to_end))
             ]  # fmt: skip
@@ -1311,9 +1429,11 @@ def _descent_item(
     # No ford: a trail point in water but on a bridge. A street over water is a bridge
     # whose ends the data did not mark (the build draws streets over water as bridges).
     on_bridge = np.asarray([b for _, b in kinds], dtype=bool)
-    off = np.asarray([k != "street" for k, _ in kinds], dtype=bool)
-    if bool((wet[r, c] & ~on_bridge & off).any()):
+    walked = np.asarray([k != "street" for k, _ in kinds], dtype=bool)
+    if bool((wet[r, c] & ~on_bridge & walked).any()):
         return None
+    # Off the streets: the trail only (a sidewalk or a park's walk is no trail).
+    off = np.asarray([k == "trail" for k, _ in kinds], dtype=bool)
     zs = np.asarray([g.height(float(x), float(y)) for x, y in zip(xs, ys, strict=True)])
     dz = np.diff(zs)
     runs = np.maximum(np.hypot(np.diff(xs), np.diff(ys)), 1.0)
@@ -1350,7 +1470,7 @@ def _descent_item(
         "longest_climb_m": _r1(worst),
         "max_grade": round(float(down.max()) if down.size else 0.0, 2),
         "points": [
-            [_r1(x), _r1(y), _r1(z), "street" if k == "street" else "trail"]
+            [_r1(x), _r1(y), _r1(z), "trail" if k == "trail" else "street"]
             for x, y, z, (k, _) in zip(xs, ys, zs, kinds, strict=True)
         ],
     }

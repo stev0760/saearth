@@ -152,6 +152,10 @@ OPENING_GAP_MS = 25000
 OPENING_SHOW_MS = 14000
 """How long each of the opening's help boxes stays up: long enough to read 200
 characters. A plain help box goes after a few seconds whatever its length."""
+OPENING_QUIET_MS = 8000
+"""An opening help box waits until no mission has run for this long: the stock
+"MISSION PASSED!" and "MISSION FAILED!" stay up 5 s (``story_passed``) after the flag
+goes back to 0 (seen in game: the boxes over pass and fail screens, night2)."""
 THREAD_OPENING = "SAEOPEN"
 MISSION_BLIP_SPRITE = 0
 """The start blip of our own missions: a contact-point blip, by default with the plain
@@ -198,6 +202,11 @@ STOCK_PASSED = "M_PASS"
 never written)."""
 STOCK_PASSED_PLAIN = "M_PASSD"
 STOCK_FAILED = "M_FAIL"
+STOCK_TIME = "BB_19"
+"""The stock "Time" of the MAIN text table (the user's own GXT; read, never written):
+the label every mission clock shows, as stock timers carry a short label of their own
+("Time", "TIME", "TIME LEFT"; 65 uses of DISPLAY_ONSCREEN_TIMER_WITH_STRING, read
+2026-12-27). MAIN is always loaded and translated, so it reads right in every language."""
 
 # Our own text (key: text). Keys start with "SAE" and are checked against the user's
 # own GXT at build time, because an FXT entry would override a stock key of the same
@@ -250,6 +259,8 @@ OP_ADD_BLIP_FOR_CAR = 0x0186
 OP_ADD_BLIP_FOR_COORD = 0x018A
 OP_CHANGE_BLIP_DISPLAY = 0x018B
 OP_IS_PLAYER_PLAYING = 0x0256
+OP_SET_LVAR_INT = 0x0006
+OP_IS_INT_LVAR_GREATER_THAN_NUMBER = 0x0019
 OP_GET_CONTROLLER_MODE = 0x0293
 OP_PLAY_MISSION_PASSED_TUNE = 0x0394
 OP_SCRIPT_NAME = 0x03A4
@@ -568,35 +579,54 @@ class MissionScript:
             asm.op(OP_SET_VAR_INT, _g(G_OPENING), 0)
 
     def emit_opening(self, asm: Assembler) -> None:
-        """The opening thread (label ``op_start``): each help box once, in order, when
-        no help box is up, no mission runs and the player is playing; a box stays up
-        for ``OPENING_SHOW_MS`` and is then taken down. The thread's
-        place and the stage global are kept in the save, so after a load it carries on
-        and never shows a box twice; it ends after the last one."""
+        """The opening thread (label ``op_start``): each help box once, in order, after
+        no mission has run, no help box has been up and the player has been playing
+        for ``OPENING_QUIET_MS`` without a break (a mission's "MISSION PASSED!" or
+        "MISSION FAILED!" stays up 5 s after the mission flag goes back to 0, and a box
+        must not land on it); a box stays up for ``OPENING_SHOW_MS`` and is then taken
+        down. When a mission starts or the player stops playing while a box is up, the
+        box goes at once and is shown again later. The thread's place and the stage
+        global are kept in the save, so after a load it carries on; it ends after the
+        last one. The quiet time is counted on the thread's own timer (local 32,
+        TIMERA, which the game counts up in milliseconds)."""
         if not self.opening:
             return
+        from saearth.scm.minimal import Local
+
+        quiet = Local(32)
         asm.label("op_start")
         asm.op(OP_SCRIPT_NAME, THREAD_OPENING)
         asm.op(OP_WAIT, OPENING_FIRST_MS)
+        calm = [
+            (OP_IS_PLAYER_PLAYING, (_g(8),)),
+            (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(MISSION_FLAG), 0)),
+        ]
         for k, (key, _) in enumerate(self.opening):
-            ready = f"op_w{k}"
+            ready, waited, shown = f"op_w{k}", f"op_q{k}", f"op_s{k}"
             if k:
                 asm.op(OP_WAIT, OPENING_GAP_MS)
+            asm.op(OP_SET_LVAR_INT, quiet, 0)
             asm.label(ready)
             asm.op(OP_WAIT, 500)
-            _if(
-                asm,
-                [
-                    (OP_IS_PLAYER_PLAYING, (_g(8),)),
-                    (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(MISSION_FLAG), 0)),
-                    (NOT | OP_IS_HELP_MESSAGE_BEING_DISPLAYED, ()),
-                ],
-                ready,
-            )
+            _if(asm, [*calm, (NOT | OP_IS_HELP_MESSAGE_BEING_DISPLAYED, ())], waited)
+            _if(asm, [(OP_IS_INT_LVAR_GREATER_THAN_NUMBER, (quiet, OPENING_QUIET_MS))], ready)
             asm.op(OP_PRINT_HELP_FOREVER, key)
+            asm.op(OP_SET_LVAR_INT, quiet, 0)
+            asm.label(shown)
+            asm.op(OP_WAIT, 500)
+            # A mission started (or the player is dead or busted): the box goes now and
+            # comes again once all is quiet.
+            _if(asm, calm, f"op_x{k}")
+            _if(asm, [(OP_IS_INT_LVAR_GREATER_THAN_NUMBER, (quiet, OPENING_SHOW_MS))], shown)
             asm.op(OP_SET_VAR_INT, _g(G_OPENING), k + 1)
-            asm.op(OP_WAIT, OPENING_SHOW_MS)
             asm.op(OP_CLEAR_HELP)
+            asm.op(OP_GOTO, _l(f"op_n{k}"))
+            asm.label(f"op_x{k}")
+            asm.op(OP_CLEAR_HELP)
+            asm.label(waited)
+            asm.op(OP_SET_LVAR_INT, quiet, 0)
+            asm.op(OP_GOTO, _l(ready))
+            asm.label(f"op_n{k}")
         asm.op(OP_TERMINATE_THIS_SCRIPT)
 
     def emit_threads(self, asm: Assembler) -> None:
@@ -972,8 +1002,9 @@ def story_failed(asm: Assembler) -> None:
     asm.op(OP_PRINT_BIG, STOCK_FAILED, 5000, 1)
 
 
-def show_timer(asm: Assembler, key: str, counting_down: bool = True) -> None:
-    """The on-screen timer on our timer global (milliseconds, set it first)."""
+def show_timer(asm: Assembler, key: str = STOCK_TIME, counting_down: bool = True) -> None:
+    """The on-screen timer on our timer global (milliseconds, set it first), labelled
+    with the stock "Time" (``STOCK_TIME``) unless another short label is given."""
     asm.op(
         OP_DISPLAY_ONSCREEN_TIMER_WITH_STRING,
         _g(G_ONSCREEN_TIMER),

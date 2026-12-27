@@ -748,7 +748,7 @@
           [
             "{first}: I've got money on a time for the trail. Ride it and beat that time.",
             "CJ: What's my cut?",
-            "{first}: Ten percent. More if you bring the ride back in one piece."
+            "{first}: Ten percent of what I win. So don't be slow."
           ]
         ],
         "chase": [
@@ -1137,7 +1137,7 @@
           [
             "{first}: Some guys robbed a friend of mine. They're hiding out in the woods.",
             "CJ: How am I supposed to find anybody in there?",
-            "{first}: Look for the smoke. And take this. They're armed."
+            "{first}: I marked where they were last seen. And take this. They're armed."
           ],
           [
             "{first}: A crew owes me, and they think the trees will hide them. Go find them.",

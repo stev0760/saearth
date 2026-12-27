@@ -16,6 +16,21 @@ new save folder.
   as in the stock game (the script cannot tell months apart, so a limit still stored on
   the same day number of a later month would refuse for that one day). This departs from
   the stock game on purpose: the stock game has the same flaw. Not yet tested in game.
+- Fixed: every mission clock showed its objective's whole sentence in capitals across
+  the top of the screen. Clocks now show the game's own short "Time". Not yet tested in
+  game.
+- Fixed: mission props floated over the ground (crates and a woodpile by about 0.3 to
+  0.4 m, hay stacks more), as the height was raised twice. A prop now sits on the lowest
+  ground under it, sunk a little on a slope. Not yet tested in game.
+- Fixed: a camp fire went out by itself within a minute, so a player who walked in found
+  none. It is now lit when the player gets near the camp and lit again whenever it goes
+  out. Not yet tested in game.
+- Fixed: the story's opening help boxes showed over "MISSION PASSED!" and "MISSION
+  FAILED!". They now wait until no mission has run for a few seconds, and a box that is
+  up when a mission starts goes away and comes back later. Not yet tested in game.
+- Races in a vehicle off the road (the dirt race, the downhill, the boat race, the field
+  rally) and the boat run's time on the water: walkers and traffic stop appearing while
+  the race runs and come back after it, however it ends. Not yet tested in game.
 - Towns in Colorado, Utah, Idaho, Montana and Wyoming get a Mountain West look of their
   own: wood-frame houses under steep metal and shingle roofs, brick and false-front main
   streets, board and log barns, and woods that change with height, from piñon, juniper
@@ -27,6 +42,14 @@ Story generator 8: a story made again changes on every map, also on a map withou
 woods, water or fields (the briefings and the finale below). The missions that use the
 map's own ground are new in this version, and none of them has been played in game yet.
 
+- Story generator 9 (make the story again to get these): race clocks off the road are
+  fair by one rule. A first-time player who rides sensibly finishes the easiest ones with
+  time to spare, and on the hardest a good run still passes; no race asks a faster
+  average than the vehicle can hold on that ground. The speeds per vehicle and ground
+  are in `data/story/templates.json`. A dirt race keeps to real tracks and trails drawn
+  as dirt, never a park's or a campus's paved walks or a sidewalk, and a downhill counts
+  only those as off the road. The manhunt's lines say to search round the marker, and
+  the dirt race no longer promises a bonus it does not pay. Not yet tested in game.
 - Story terrain. The engine finds what a map's own ground offers a mission and keeps it
   with the map: woods with camps and clearings, high ground and the ways down from it,
   steep slopes, off-road courses on the map's tracks, rivers, lakes and the coast a boat

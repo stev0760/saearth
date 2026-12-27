@@ -88,8 +88,12 @@ __all__ = [
     "templates",
 ]
 
-GENERATOR_VERSION = 8
-"""8: a contact's first mission keeps its own briefing after the introduction; the
+GENERATOR_VERSION = 9
+"""9: vehicle course clocks by the course rule (``_course_time``: a first-time rider's
+speed on the first row to a good run's on the last, never a higher average than the
+vehicle holds on that ground); the dirt race takes courses drawn as dirt first; the
+manhunt's lines point at the marker; no bonus promised that the race does not pay.
+8: a contact's first mission keeps its own briefing after the introduction; the
 variety rule takes the terrain families in turn and turns with the story number; the
 finale's takeover keeps to the playable map (a story ended without it on some maps) and
 a story without a finale says why; no briefing or closing line twice in a story; the
@@ -583,6 +587,33 @@ def _time(metres: float, speed: float | None = None, row: Mapping[str, Any] | No
     factor = float(row["time_factor"]) if row else 1.0
     margin = float(row["margin_s"]) if row else float(r["margin_s"])
     t = road / float(speed or r["drive_speed_mps"]) * factor + margin
+    return int(math.ceil(t / 10.0) * 10)
+
+
+def _course_speed(
+    vehicle: str, ground: str, row: Mapping[str, Any] | None = None, scale: float = 1.0
+) -> float:
+    """The average speed (m/s) a vehicle course's clock allows: between the first-time
+    and the good speed of ``rules.course_speed_mps[vehicle][ground]`` by the row's
+    ``course_pace`` (0 without a row), times ``scale`` (at most 1: a slower course)."""
+    first, good = (float(v) for v in _rules()["course_speed_mps"][vehicle][ground])
+    pace = min(1.0, max(0.0, float(row["course_pace"]) if row else 0.0))
+    return (first + (good - first) * pace) * min(1.0, max(0.0, scale))
+
+
+def _course_time(
+    metres: float,
+    vehicle: str,
+    ground: str,
+    row: Mapping[str, Any] | None = None,
+    scale: float = 1.0,
+) -> int:
+    """Seconds on a vehicle course's clock: the metres ridden at ``_course_speed`` plus
+    the row's margin (the data file's without a row), rounded up to 10 s. The required
+    average is never above the good speed, whatever the row."""
+    r = _rules()
+    margin = float(row["margin_s"]) if row else float(r["margin_s"])
+    t = metres / _course_speed(vehicle, ground, row, scale) + margin
     return int(math.ceil(t / 10.0) * 10)
 
 

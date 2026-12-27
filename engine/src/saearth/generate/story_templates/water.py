@@ -15,8 +15,8 @@ Both put the boat afloat at the build (``storymissions`` ``get_vehicle`` with a 
 on water the build draws, with room to turn) and their checkpoints on the water's
 surface (``course`` with ``on_water``); the build checks that a boat can run the straight
 lines between the checkpoints and leaves the mission out when it cannot. The boat is
-chosen by the water's size; its speed for the time rule is ``rules.boat_speed_mps`` of
-``data/story/templates.json``.
+chosen by the water's size; its clock follows the course rule (``kit.course_time``,
+``rules.course_speed_mps`` of ``data/story/templates.json``, ground ``water``).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ SPEEDER = 452
 JETMAX = 493
 """Stock boats (vehicles.ide ids, read in the user's own file)."""
 BOAT_NAMES = {DINGHY: "dinghy", SPEEDER: "speeder", JETMAX: "jetmax"}
-"""The keys of ``rules.boat_speed_mps``."""
+"""The keys of ``rules.course_speed_mps`` (ground ``water``)."""
 SMALL_WATER_M = 60.0
 """Own choice: water narrower than this (the finder's navigable width: banks 8 m off
 on both sides) gets the dinghy: slow, short and forgiving between close banks; a sports
@@ -154,9 +154,9 @@ def _boat(width: float, length: float, race: bool) -> int:
     return SPEEDER
 
 
-def _speed(model: int) -> float:
-    speeds: Mapping[str, Any] = kit.rules()["boat_speed_mps"]
-    return float(speeds[BOAT_NAMES[model]])
+def _speed(model: int, row: Mapping[str, Any] | None) -> float:
+    """The average speed the clock allows the boat on the row (``kit.course_speed``)."""
+    return kit.course_speed(BOAT_NAMES[model], "water", row)
 
 
 def _waters(ctx: Any) -> list[tuple[Mapping[str, Any], list[tuple[float, float]]]]:
@@ -307,10 +307,9 @@ def boat_race(
         "district": kit.district(ctx, start[0], start[1]),
         "place2": kit.district(ctx, end[0], end[1]),
     }
-    rules = kit.rules()
     row = ctx.row or kit.rows()[0]
     # The clock runs from the first checkpoint's line: the course at the boat's speed.
-    limit = kit.time(length / float(rules["road_factor"]), _speed(model), row)
+    limit = kit.course_time(length, BOAT_NAMES[model], "water", row)
     leave = int(ctx.rule("leave_s")) + int(kit.rules()["slow_mount_extra_s"])
     to_start = kit.dist((home.x, home.y), start)
     course_line = "course_back" if b is None else "course"
@@ -417,9 +416,11 @@ def boat_run(
         row = ctx.row or kit.rows()[0]
         rules = kit.rules()
         drive = kit.time(to_start, None, row) + float(rules["car_margin_s"])
-        boat_s = length / _speed(model)
-        walk_s = walk / float(rules["foot_speed_mps"])
-        total = int(math.ceil((drive + (boat_s + walk_s) * float(row["time_factor"])) / 10.0) * 10)
+        # The water by the course rule (never above the boat's good speed), the walks
+        # at the foot pace tightened by the row as every walk is.
+        boat_s = length / _speed(model, row)
+        walk_s = walk / float(rules["foot_speed_mps"]) * float(row["time_factor"])
+        total = int(math.ceil((drive + boat_s + walk_s) / 10.0) * 10)
         out["time_limit_s"] = total
         out["fail"] = ["time_out"]
         out["time_out_text"] = kit.fill(str(kit.pick(lines["time_out"], key, "time_out")), fills)

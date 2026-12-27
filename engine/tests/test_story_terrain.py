@@ -142,6 +142,31 @@ def test_clearing_high_ground_course_water_and_field(found: dict[str, Any]) -> N
     assert f["fields"][0]["access"]["road"] == "street"
 
 
+def test_a_clearing_has_trees_right_round_it() -> None:
+    """The corners of a large open gap in the woods pass a wooded share measured over a
+    wide box, but trees do not ring them: only the real hole is a clearing (finder 2)."""
+    wood = square(-1400, -1400, -200, -25)
+    hole = square(-640, -900, -560, -820)
+    gap = square(-700, -700, -300, -500)  # 8 ha of open ground: no clearing, nor its corners
+    got = st.find_features(terrain_inputs(woods=((wood, hole, gap),)))["features"]["clearing"]
+    assert [c["id"] for c in got] == ["clearing:-600_-862"]
+    cfg = st.rules()["kinds"]["clearing"]
+    c = got[0]
+    assert c["ring_wooded_share"] >= cfg["ring_wooded_share"]
+    assert c["flat_radius_m"] >= cfg["min_flat_radius_m"] and c["woods"]
+    assert c["access"]["road"] in cfg["access_roads"]
+    # The same patch with the old loose numbers listed four corners of the gap too.
+    loose = copy.deepcopy(st.rules())
+    loose["kinds"]["clearing"].update(min_area_m2=600, min_flat_radius_m=10, ring_wooded_share=0)
+    found = st.find_features(terrain_inputs(woods=((wood, hole, gap),)), loose)
+    assert len(found["features"]["clearing"]) == 5
+    # A clearing outside every listed wood is not one: a hole in a wood too small to list.
+    small = terrain_inputs(
+        woods=((square(-700, -700, -450, -450), square(-600, -600, -540, -540)),)
+    )
+    assert st.find_features(small)["features"]["clearing"] == []
+
+
 def test_finder_is_deterministic_and_thresholds_are_data() -> None:
     a = st.find_features(terrain_inputs())
     assert a == st.find_features(terrain_inputs())

@@ -25,7 +25,7 @@
   },
   "personas": {
     "cop": {
-      "prefers": ["heat", "sabotage", "chase", "ambush", "manhunt"],
+      "prefers": ["heat", "sabotage", "chase", "ambush", "manhunt", "camp_raid"],
       "first": [
         [
           "{contact}: Carl Johnson. I pulled your file. Thick file.",
@@ -90,6 +90,13 @@
           [
             "{first}: {rival} are getting loud in {district}. I get complaints.",
             "CJ: I'll handle it. Keep your people out of the way."
+          ]
+        ],
+        "camp_raid": [
+          [
+            "{first}: There's a camp in the woods I can't raid without a warrant. You don't need one.",
+            "CJ: Lucky me.",
+            "{first}: Bring me what they're sitting on. It goes in evidence. Eventually."
           ]
         ]
       },
@@ -170,7 +177,7 @@
       ]
     },
     "bartender": {
-      "prefers": ["delivery", "chase", "tour", "dealing"],
+      "prefers": ["delivery", "chase", "tour", "dealing", "dead_drops"],
       "first": [
         [
           "{contact}: You look lost, kid. You ain't from around here.",
@@ -222,6 +229,13 @@
             "{first}: There's a strongbox at {place}. Cops drink near there, so be quick.",
             "CJ: Cops everywhere I go."
           ]
+        ],
+        "dead_drops": [
+          [
+            "{first}: A guy who owes me a tab left his payment in the woods. In bags.",
+            "CJ: That's the strangest tab I ever heard of.",
+            "{first}: You haven't met him. Hurry, before somebody finds it."
+          ]
         ]
       },
       "outros": [
@@ -232,7 +246,7 @@
       ]
     },
     "blue_collar": {
-      "prefers": ["race", "sabotage", "chase", "defend", "dirt_race"],
+      "prefers": ["race", "sabotage", "chase", "defend", "dirt_race", "camp_raid"],
       "first": [
         [
           "{contact}: You're the Grove Street guy. People said you'd turn up.",
@@ -291,6 +305,13 @@
             "{first}: A guy drove off without paying for an engine swap.",
             "CJ: So I wreck the engine you just put in.",
             "{first}: I'll bill him for that too."
+          ]
+        ],
+        "camp_raid": [
+          [
+            "{first}: Somebody's been stealing from the site, and I know where they sleep. In the woods.",
+            "CJ: You want your stuff back.",
+            "{first}: I want their stuff. Call it interest."
           ]
         ]
       },
@@ -502,7 +523,7 @@
       ]
     },
     "nightlife": {
-      "prefers": ["dealing", "heat", "tour", "chase"],
+      "prefers": ["dealing", "heat", "tour", "chase", "dead_drops"],
       "first": [
         [
           "{contact}: You're the guy from Los Santos. I heard you were in {city}.",
@@ -554,6 +575,13 @@
             "{first}: A guy just left with the bar cash. He's in a car.",
             "CJ: I'll get him."
           ]
+        ],
+        "dead_drops": [
+          [
+            "{first}: My supplier dumped the bags in the woods when the cops came by. Go get them.",
+            "CJ: What's in them?",
+            "{first}: Tonight's business. Hurry."
+          ]
         ]
       },
       "outros": [
@@ -564,7 +592,7 @@
       ]
     },
     "gambler": {
-      "prefers": ["chase", "tour", "race", "heat", "dirt_race"],
+      "prefers": ["chase", "tour", "race", "heat", "dirt_race", "hunted"],
       "first": [
         [
           "{contact}: I had ten to one on you showing up in {city}.",
@@ -623,6 +651,13 @@
             "CJ: Cops gonna care?",
             "{first}: Even odds."
           ]
+        ],
+        "hunted": [
+          [
+            "{first}: A guy who owes me says he left the money in the woods. Go and get it.",
+            "CJ: And you believe him?",
+            "{first}: No. That's why you're taking a gun."
+          ]
         ]
       },
       "outros": [
@@ -633,7 +668,7 @@
       ]
     },
     "suit": {
-      "prefers": ["sabotage", "ambush", "delivery", "tour"],
+      "prefers": ["sabotage", "ambush", "delivery", "tour", "hunted"],
       "first": [
         [
           "{contact}: Mr. Johnson. My clients noticed you arrived in {city}.",
@@ -686,6 +721,13 @@
             "CJ: So it's a shakedown.",
             "{first}: It's a schedule."
           ]
+        ],
+        "hunted": [
+          [
+            "{first}: A business partner left some papers for me out in the woods.",
+            "CJ: What kind of business happens in the woods?",
+            "{first}: The kind I pay you for. Take this with you."
+          ]
         ]
       },
       "outros": [
@@ -696,7 +738,7 @@
       ]
     },
     "country": {
-      "prefers": ["defend", "delivery", "sabotage", "takeover", "manhunt"],
+      "prefers": ["defend", "delivery", "sabotage", "takeover", "manhunt", "camp_raid"],
       "first": [
         [
           "{contact}: Well. A Los Santos boy, out here in {city}.",
@@ -753,6 +795,13 @@
             "{first}: {rival} set up in {district}. That used to be a quiet road.",
             "CJ: It'll be quiet again."
           ]
+        ],
+        "camp_raid": [
+          [
+            "{first}: There's a camp on the back of my land. They've had a fire going all week.",
+            "CJ: Campers. So?",
+            "{first}: Campers don't carry rifles. Run them off and bring me what they're hiding."
+          ]
         ]
       },
       "outros": [
@@ -763,7 +812,7 @@
       ]
     },
     "smuggler": {
-      "prefers": ["delivery", "heat", "race", "defend"],
+      "prefers": ["delivery", "heat", "race", "defend", "hunted", "dead_drops"],
       "first": [
         [
           "{contact}: You're Carl. Nobody saw you come into {city}. I asked around.",
@@ -814,6 +863,20 @@
             "{first}: Somebody's coming for my cargo at {place}. Hold them off.",
             "CJ: Who?",
             "{first}: Competitors."
+          ]
+        ],
+        "hunted": [
+          [
+            "{first}: Pickup in the woods. The usual people dropped it off last night.",
+            "CJ: The usual people. Sure.",
+            "{first}: Take this. The usual people have been acting funny."
+          ]
+        ],
+        "dead_drops": [
+          [
+            "{first}: The drop went bad. The driver threw everything out of the car in the woods.",
+            "CJ: Everything.",
+            "{first}: Every bag. Pick them up before the cops' dogs do."
           ]
         ]
       },
@@ -994,6 +1057,42 @@
           [
             "{first}: Before anything else, go to {place} and sort yourself out.",
             "CJ: {city} has one of those? Alright."
+          ]
+        ],
+        "hunted": [
+          [
+            "{first}: A guy is leaving a package for me out in the woods. It's paid for. Go get it.",
+            "CJ: Why is it in the woods?",
+            "{first}: He's shy. Take this pistol, just in case."
+          ],
+          [
+            "{first}: I bought something off some people from out of town. They left it in the woods.",
+            "CJ: Nobody honest leaves things in the woods.",
+            "{first}: That's why I'm sending you. Here, take a gun."
+          ]
+        ],
+        "camp_raid": [
+          [
+            "{first}: Some crew is camping in the woods. They keep their stash out there.",
+            "CJ: And you want it.",
+            "{first}: I want it more than they do. Bring it to me."
+          ],
+          [
+            "{first}: There's a camp in the woods. Guys standing round a fire, guarding a pile of crates.",
+            "CJ: How many guys?",
+            "{first}: Count them when you get there. Take this, and bring me what they're guarding."
+          ]
+        ],
+        "dead_drops": [
+          [
+            "{first}: My courier got chased off the road and threw the bags into the woods.",
+            "CJ: How many bags?",
+            "{first}: Enough that you should be gone already. Get them before somebody else does."
+          ],
+          [
+            "{first}: Some bags of mine are lying in the woods. It's a long story.",
+            "CJ: Give me the short one.",
+            "{first}: The cops have dogs. You have a head start. Go."
           ]
         ]
       },

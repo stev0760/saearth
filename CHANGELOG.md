@@ -8,6 +8,16 @@ built: a map built by an older version shows as out of date and can be built aga
 Generator 42: maps built by 0.10.0 show as out of date, and a map built again starts a
 new save folder.
 
+- New missions in the woods, on maps whose woods have room for them. Hunted: a pickup
+  deep in the woods is a setup, and CJ runs back to the road while armed men come out
+  of the trees behind him, with more from the sides on harder missions. Camp Raid: a
+  rival crew's camp in a clearing, the men standing round the fire and lookouts facing
+  the way in; CJ takes them out, takes their stash back to the contact, and on harder
+  missions gets out past more of them coming back through the trees. Dead Drops: bags
+  thrown into the woods, each shown on the radar in turn, against the clock. For the
+  two fights the contact hands CJ a gun, unless he already carries one of that kind.
+  A clearing now needs trees right round it and a walk in from a road, so a camp is
+  never put at a field edge. Not yet tested in game.
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   The game lets him train again only on a "later" day or month. After a limit reached on
   31 December, or on the last day of a month that does not change, no date ever counts

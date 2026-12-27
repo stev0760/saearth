@@ -62,7 +62,21 @@
         "hunt_targets": 3,
         "hunt_weapon": "pistol",
         "hunt_accuracy": 25,
-        "hunt_notice_m": 20
+        "hunt_notice_m": 20,
+        "hunted_men": 3,
+        "hunted_then": 0,
+        "hunted_weapon": "pistol",
+        "hunted_then_weapon": "pistol",
+        "hunted_accuracy": 20,
+        "raid_guards": 3,
+        "raid_lookouts": 0,
+        "raid_weapon": "pistol",
+        "raid_accuracy": 25,
+        "raid_notice_m": 20,
+        "raid_then": 0,
+        "raid_then_weapon": "pistol",
+        "raid_arm": "pistol",
+        "drop_count": 3
       },
       {
         "time_factor": 0.95,
@@ -81,7 +95,21 @@
         "hunt_targets": 4,
         "hunt_weapon": "pistol",
         "hunt_accuracy": 30,
-        "hunt_notice_m": 25
+        "hunt_notice_m": 25,
+        "hunted_men": 3,
+        "hunted_then": 0,
+        "hunted_weapon": "pistol",
+        "hunted_then_weapon": "pistol",
+        "hunted_accuracy": 25,
+        "raid_guards": 3,
+        "raid_lookouts": 1,
+        "raid_weapon": "pistol",
+        "raid_accuracy": 30,
+        "raid_notice_m": 25,
+        "raid_then": 0,
+        "raid_then_weapon": "pistol",
+        "raid_arm": "pistol",
+        "drop_count": 3
       },
       {
         "time_factor": 0.9,
@@ -100,7 +128,21 @@
         "hunt_targets": 4,
         "hunt_weapon": "shotgun",
         "hunt_accuracy": 35,
-        "hunt_notice_m": 30
+        "hunt_notice_m": 30,
+        "hunted_men": 4,
+        "hunted_then": 2,
+        "hunted_weapon": "uzi",
+        "hunted_then_weapon": "shotgun",
+        "hunted_accuracy": 30,
+        "raid_guards": 4,
+        "raid_lookouts": 1,
+        "raid_weapon": "shotgun",
+        "raid_accuracy": 35,
+        "raid_notice_m": 25,
+        "raid_then": 2,
+        "raid_then_weapon": "pistol",
+        "raid_arm": "pistol",
+        "drop_count": 4
       },
       {
         "time_factor": 0.85,
@@ -119,7 +161,21 @@
         "hunt_targets": 5,
         "hunt_weapon": "rifle",
         "hunt_accuracy": 40,
-        "hunt_notice_m": 35
+        "hunt_notice_m": 35,
+        "hunted_men": 4,
+        "hunted_then": 2,
+        "hunted_weapon": "uzi",
+        "hunted_then_weapon": "rifle",
+        "hunted_accuracy": 35,
+        "raid_guards": 4,
+        "raid_lookouts": 1,
+        "raid_weapon": "uzi",
+        "raid_accuracy": 40,
+        "raid_notice_m": 30,
+        "raid_then": 3,
+        "raid_then_weapon": "shotgun",
+        "raid_arm": "rifle",
+        "drop_count": 4
       },
       {
         "time_factor": 0.8,
@@ -138,7 +194,21 @@
         "hunt_targets": 6,
         "hunt_weapon": "rifle",
         "hunt_accuracy": 45,
-        "hunt_notice_m": 40
+        "hunt_notice_m": 40,
+        "hunted_men": 5,
+        "hunted_then": 3,
+        "hunted_weapon": "shotgun",
+        "hunted_then_weapon": "rifle",
+        "hunted_accuracy": 40,
+        "raid_guards": 5,
+        "raid_lookouts": 2,
+        "raid_weapon": "rifle",
+        "raid_accuracy": 45,
+        "raid_notice_m": 35,
+        "raid_then": 3,
+        "raid_then_weapon": "uzi",
+        "raid_arm": "rifle",
+        "drop_count": 5
       },
       {
         "time_factor": 0.75,
@@ -157,7 +227,21 @@
         "hunt_targets": 6,
         "hunt_weapon": "ak47",
         "hunt_accuracy": 50,
-        "hunt_notice_m": 45
+        "hunt_notice_m": 45,
+        "hunted_men": 5,
+        "hunted_then": 3,
+        "hunted_weapon": "ak47",
+        "hunted_then_weapon": "ak47",
+        "hunted_accuracy": 45,
+        "raid_guards": 5,
+        "raid_lookouts": 2,
+        "raid_weapon": "ak47",
+        "raid_accuracy": 50,
+        "raid_notice_m": 40,
+        "raid_then": 4,
+        "raid_then_weapon": "ak47",
+        "raid_arm": "rifle",
+        "drop_count": 5
       }
     ]
   },
@@ -639,6 +723,124 @@
         "time_out": [
           "Too slow. The clock ran out.",
           "Out of time."
+        ]
+      }
+    },
+    {
+      "id": "hunted",
+      "template": "hunted",
+      "terrain": {
+        "woods": 1
+      },
+      "needs": [
+        "a camp in a wood 150 to 700 m from a street by a walk the finder checked, with places behind it for men to come from, within 4.5 km of the contact (story terrain: woods)"
+      ],
+      "titles": [
+        "Bad Meeting",
+        "Package Deal",
+        "Out Of The Woods",
+        "Run For The Road",
+        "Lured"
+      ],
+      "lines": {
+        "go_to": [
+          "Drive to the edge of the woods.",
+          "Get to the road by the woods. The package is in the trees."
+        ],
+        "collect": [
+          "Walk in and pick up the package.",
+          "The package is in the trees. Go pick it up.",
+          "Find the package in the woods and pick it up."
+        ],
+        "escape": [
+          "It's a setup. Get back to the road.",
+          "They were waiting for you. Run for the road.",
+          "Setup. Get out of the woods."
+        ]
+      }
+    },
+    {
+      "id": "camp_raid",
+      "template": "camp_raid",
+      "terrain": {
+        "woods": 1
+      },
+      "needs": [
+        "a clearing in a wood 100 to 450 m from a street or track, or a camp in a wood 150 to 700 m from a street, by a walk the finder checked, within 4.5 km of the contact; on the higher rows also places round it for more men to come from (story terrain: woods, clearing)"
+      ],
+      "titles": [
+        "Smoke In The Trees",
+        "Base Camp",
+        "Fire Watch",
+        "Camp Out",
+        "Last Light"
+      ],
+      "lines": {
+        "go_to": [
+          "Drive to the woods. Their camp is in the trees past the road.",
+          "Get to the road by the woods. Go in on foot from there."
+        ],
+        "hunt": [
+          "Go in on foot and take out the crew at the camp.",
+          "Get close to the fire and take out the whole crew.",
+          "Clear the camp. Every one of them."
+        ],
+        "collect": [
+          "Grab their stash.",
+          "Take the bag from their stash."
+        ],
+        "escape": [
+          "More of them are coming back through the trees. Get to the road.",
+          "Their friends heard the shooting. Get out to the road."
+        ],
+        "deliver": [
+          "Take the stash to {first}.",
+          "Bring the bag back to {first}."
+        ]
+      }
+    },
+    {
+      "id": "dead_drops",
+      "template": "dead_drops",
+      "terrain": {
+        "woods": 1
+      },
+      "needs": [
+        "a camp in a wood with enough hiding places, 120 to 600 m from a street by a walk the finder checked, within 4.5 km of the contact (story terrain: woods)"
+      ],
+      "titles": [
+        "Scattered",
+        "Bag Hunt",
+        "Lost And Found",
+        "Breadcrumbs",
+        "Finders Keepers"
+      ],
+      "lines": {
+        "go_to": [
+          "Get to the woods before somebody finds the bags.",
+          "Drive to the woods. The bags are in the trees."
+        ],
+        "first": [
+          "Pick up the first bag.",
+          "Find the first bag in the trees."
+        ],
+        "next": [
+          "Pick up the next bag.",
+          "Next bag. Keep moving.",
+          "Another bag. Keep going.",
+          "Pick up the bag. There are more."
+        ],
+        "last": [
+          "Pick up the last bag.",
+          "One more bag."
+        ],
+        "deliver": [
+          "That's all of them. Get back to the road.",
+          "Got them all. Back to the road before time runs out."
+        ],
+        "time_out": [
+          "Too slow. Somebody else found the bags.",
+          "Out of time. The bags are gone."
         ]
       }
     }

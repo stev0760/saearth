@@ -3812,6 +3812,17 @@ def _finish(  # type: ignore[no-untyped-def]
     for line in services.garage_kind_problems(map_entry):
         log.note(f"mod garages: {line}")
     modglue.write_report(out, mod_report)
+    # The parachute and the camera (saearth.scm.carried): the stock script of each item
+    # the map's pickups give, started as the stock main loop starts it.
+    from saearth.build.glue import carried as itemglue
+
+    stock_tables, item_scripts, item_notes = itemglue.carried_scripts(
+        install,
+        itemglue.pickup_models(pickup_world.script if pickup_world is not None else None),
+        stock_tables,
+    )
+    for line in item_notes:
+        log.note(line)
     # The zone labels the script names come from the same plan as info.zon.
     write_minimal_scm(
         script_dir / "main.scm",
@@ -3832,6 +3843,7 @@ def _finish(  # type: ignore[no-untyped-def]
         economy=economy_script,
         brains=brain_table,
         mod_shops=mod_script,
+        carried=item_scripts,
     )
     # The weather sequence and the save folder of this build (saearth-map.ini).
     build_id = housesglue.finish_settings(

@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from saearth.scm import brains as _brains
+from saearth.scm import carried as _carried
 from saearth.scm import economy as _economy
 from saearth.scm import houses as _houses
 from saearth.scm import layout as _layout
@@ -825,6 +826,7 @@ def main_code(
     *,
     brains: _brains.BrainTable | None = None,
     mod_shops: _modshops.ModShopScript | None = None,
+    carried: _carried.CarriedScripts | None = None,
 ) -> Assembler:
     x, y, z = (float(value) for value in start)
     hospital_points = _restart_points(hospitals, start, "hospital")
@@ -912,6 +914,10 @@ def main_code(
         # does for the stock ones (saearth.scm.modshops).
         for opcode, margs in mod_shops.startup_ops():
             asm.op(opcode, *margs)  # type: ignore[arg-type]
+    if carried is not None:
+        # The parachute's tuning, as the stock start-up sets it (saearth.scm.carried).
+        for opcode, cargs in carried.startup_ops():
+            asm.op(opcode, *(_house_arg(a) for a in cargs))
     # asm.op(OP_REQUEST_COLLISION, x, y)
     # asm.op(OP_LOAD_SCENE, x, y, z)
     asm.op(OP_CREATE_PLAYER, 0, x, y, z, Global(PLAYER_CHAR))
@@ -955,6 +961,8 @@ def main_code(
         asm.op(OP_START_NEW_SCRIPT, Label("ec_start"), End())
     if mod_shops is not None:
         asm.op(OP_START_NEW_SCRIPT, Label("mg_start"), End())
+    if carried is not None:
+        asm.op(OP_START_NEW_SCRIPT, Label("ci_start"), End())
     asm.label("idle")
     if _reads_language(shops, brains, mod_shops):
         # The game's language, as the stock main loop keeps it (main@60089): the shop,
@@ -977,6 +985,8 @@ def main_code(
         economy.emit_thread(asm, index.__getitem__)
     if mod_shops is not None:
         mod_shops.emit_thread(asm)
+    if carried is not None:
+        carried.emit_thread(asm)
     return asm
 
 
@@ -1000,6 +1010,7 @@ def build_minimal_scm(
     *,
     brains: _brains.BrainTable | None = None,
     mod_shops: _modshops.ModShopScript | None = None,
+    carried: _carried.CarriedScripts | None = None,
 ) -> bytes:
     """The bytes of a main.scm that starts the player at `start` and does nothing else.
 
@@ -1027,6 +1038,8 @@ def build_minimal_scm(
     degrees) turns the player that way right after the player is created; left out, the
     game's default facing and the bytes as before. `brains` attaches stock streamed
     scripts to models at a new game (``saearth.scm.brains``); it needs the stock tables.
+    `carried` starts the stock parachute and camera scripts as the stock main loop does
+    (``saearth.scm.carried``); it needs the stock tables. Left out, the bytes as before.
     """
     if start_money is not None and not 0 <= start_money <= 999_999_999:
         raise ValueError(f"start money {start_money} is out of range")
@@ -1049,6 +1062,17 @@ def build_minimal_scm(
         if missions is None:
             # The missions' check below covers it otherwise.
             _layout.check(list(_layout.BASE_RESERVATIONS) + mod_shops.reservations())
+    if carried is not None:
+        if stock is None:
+            # The parachute script names models by the main script's table, and both
+            # scripts are started by their numbers in the streamed table.
+            raise ValueError("the item scripts need the stock tables")
+        carried.validate(len(stock.streamed))
+        if missions is None:
+            reserved_items = list(_layout.BASE_RESERVATIONS) + carried.reservations()
+            if mod_shops is not None:
+                reserved_items += mod_shops.reservations()
+            _layout.check(reserved_items)
     if pickups is not None:
         pickups.validate()
     if houses is not None:
@@ -1080,6 +1104,8 @@ def build_minimal_scm(
             reserved += brains.reservations()
         if mod_shops is not None:
             reserved += mod_shops.reservations()
+        if carried is not None:
+            reserved += carried.reservations()
         _layout.check(reserved, GLOBAL_SPACE_SIZE)
     out = bytearray()
     out += _segment(0, ord("s"), bytes(GLOBAL_SPACE_SIZE))
@@ -1107,6 +1133,7 @@ def build_minimal_scm(
         economy,
         brains=brains,
         mod_shops=mod_shops,
+        carried=carried,
     )
     blocks = missions.ordered() if missions is not None else []
     # The mission segment needs the size of the main part, which depends on what
@@ -1200,6 +1227,7 @@ def write_minimal_scm(
     *,
     brains: _brains.BrainTable | None = None,
     mod_shops: _modshops.ModShopScript | None = None,
+    carried: _carried.CarriedScripts | None = None,
 ) -> None:
     Path(path).write_bytes(
         build_minimal_scm(
@@ -1221,6 +1249,7 @@ def write_minimal_scm(
             economy,
             brains=brains,
             mod_shops=mod_shops,
+            carried=carried,
         )
     )
 

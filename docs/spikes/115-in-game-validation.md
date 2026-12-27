@@ -103,6 +103,17 @@ behavior, not ours.
 
 ## After the last run
 
+- **A garage's name board sat behind its raised door** (third build, seen: at a Pay 'n'
+  Spray bay, whose door is up whenever the bay is idle, only a strip of the board
+  showed). The board is now placed clear of everything the door covers along its
+  travel, measured from the door's own box: above it, else beside the opening, else
+  left out with a reason. A bay the tool builds with no room for that is built taller
+  (0.65 m with the usual bay door, at most 1 m); roof, front wall and stock sign go up
+  together. A fourth build at `2ffe38c` (version 0.10.0) and one more muted run: seen at
+  all four bays, the whole board shows between the door and the stock sign with the
+  door up and with it shut; the TransFender door still opens for the right car in the
+  taller bay and the shop starts (40328 reads 3). From closer than about 5 m the open
+  door's canopy hides part of the board; that follows from the door's shape.
 - **The mod-shop copy seemed not to end after a visit** (its running flag read 1 at
   every sample, also far from the garage). Read from the script afterwards: it does end
   once the visit is over and the car has left the garage, and our thread starts a fresh

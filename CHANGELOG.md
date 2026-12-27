@@ -98,7 +98,7 @@ built again starts a new save folder.
   Spray or mod-garage bay that has no room for it is built up to 1 m taller (0.65 m with
   the usual bay door; roof, front wall and stock sign go up together; the door and the
   opening stay where they were).
-  Boards on stock garage buildings follow the same rule. Not yet tested in game.
+  Boards on stock garage buildings follow the same rule. Tested in game on bays.
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).

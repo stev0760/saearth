@@ -89,6 +89,7 @@ entries and plain-word problems; a dry run is the same call without writing anyt
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -106,6 +107,7 @@ __all__ = [
     "OBJECTIVES",
     "PAYING_OBJECTIVES",
     "Compiled",
+    "PlacedPoint",
     "ZoneFinder",
     "compile_mission",
     "contact_icon",
@@ -116,11 +118,13 @@ __all__ = [
     "icon_for",
     "objective_pay",
     "pass_on_waits",
+    "placed_points",
     "reach_points",
     "story_order",
     "swap_in_chain",
     "text_key",
     "validate_mission",
+    "with_points",
     "zone_finder",
 ]
 
@@ -631,6 +635,71 @@ def reach_points(doc: Mapping[str, Any]) -> list[tuple[str, tuple[float, float]]
             out.append((f"{w} provokers_at {j}", xy(q)))
         for j, q in enumerate(ob.get("enemies_at") or (), start=1):
             out.append((f"{w} enemies_at {j}", xy(q)))
+    return out
+
+
+PERSON = "person"
+VEHICLE = "vehicle"
+
+
+@dataclass(frozen=True)
+class PlacedPoint:
+    """A point of a (valid) mission the script puts something on or the player must
+    reach: where it is in plain words, its key path in the document, what stands there
+    (``PERSON``: a marker, a pickup or a person; ``VEHICLE``: a car the script makes),
+    a car's heading (game degrees, 0 north) and whether its height was given by hand."""
+
+    where: str
+    path: tuple[str | int, ...]
+    x: float
+    y: float
+    kind: str = PERSON
+    heading: float = 0.0
+    given_z: bool = False
+
+
+def placed_points(doc: Mapping[str, Any]) -> list[PlacedPoint]:
+    """Every point of a (valid) mission the compiled script uses as given (the start
+    marker, objective markers and pickups, cars, gang members and enemies), in document
+    order. The contact beside the start is not one: it follows the start
+    (``contact_spot``)."""
+    out: list[PlacedPoint] = []
+
+    def add(where: str, path: tuple[str | int, ...], v: Sequence[Any], **kw: Any) -> None:
+        out.append(PlacedPoint(where, path, float(v[0]), float(v[1]), given_z=len(v) == 3, **kw))
+
+    add("start.at", ("start", "at"), doc["start"]["at"])
+    for k, ob in enumerate(doc["objectives"]):
+        w = f"objective {k + 1}"
+        if "at" in ob:
+            protect = ob.get("protect") if ob.get("type") == "defend" else None
+            if isinstance(protect, Mapping) and isinstance(protect.get("vehicle"), Mapping):
+                heading = float(protect["vehicle"].get("heading", 0.0) or 0.0)
+                add(f"{w} at", ("objectives", k, "at"), ob["at"], kind=VEHICLE, heading=heading)
+            else:
+                add(f"{w} at", ("objectives", k, "at"), ob["at"])
+        v = ob.get("vehicle")
+        if isinstance(v, Mapping) and "at" in v:
+            heading = float(v.get("heading", 0.0) or 0.0)
+            path = ("objectives", k, "vehicle", "at")
+            add(f"{w} vehicle at", path, v["at"], kind=VEHICLE, heading=heading)
+        for key in ("provokers_at", "enemies_at"):
+            for j, q in enumerate(ob.get(key) or ()):
+                add(f"{w} {key} {j + 1}", ("objectives", k, key, j), q)
+    return out
+
+
+def with_points(
+    doc: Mapping[str, Any], moved: Mapping[tuple[str | int, ...], Sequence[float]]
+) -> dict[str, Any]:
+    """A copy of the document with the points at the given key paths (``placed_points``)
+    set to new values; the document itself is left as it is."""
+    out: dict[str, Any] = copy.deepcopy(dict(doc))
+    for path, value in moved.items():
+        node: Any = out
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = [float(v) for v in value]
     return out
 
 

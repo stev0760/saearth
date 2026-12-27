@@ -1,6 +1,7 @@
-"""Clearance from drawn solid things: parked vehicles, restart points and teleport places
-never stand inside, or closer than a stated clearance to, a building, a garage, a stair
-or a wall (owner's play test of Cork, reports 175, 180, 181; docs/PLAN.md PT-5, PT-6).
+"""Clearance from drawn solid things: parked vehicles, restart points, teleport places and
+mission points never stand inside, or closer than a stated clearance to, a building, a
+garage, a stair or a wall (owner's play test of Cork, reports 175, 180, 181; docs/PLAN.md
+PT-5, PT-6; a mission pickup on a porch stair, validation D1).
 
 Three parts, all plain geometry in the plan (x, y in local metres):
 
@@ -12,16 +13,20 @@ Three parts, all plain geometry in the plan (x, y in local metres):
   ``wall`` (fences and walls the kit draws, a band of their thickness) and ``pier`` (a
   pier deck over the water). ``SolidIndex`` holds them on a grid.
 - **Spots.** What must stand clear (``Spot``): a parked vehicle is its plan box (the
-  model's half length and width), a restart point or a teleport place is a point.
+  model's half length and width), a restart point, a teleport place or a mission point
+  is a point.
 - **Rules.** Which kinds a spot must keep clear of (``SOLIDS_FOR``) and by how much:
   ``VEHICLE_CLEAR_M`` round a vehicle's box, ``RESTART_CLEAR_M`` round a restart
-  point, ``POINT_CLEAR_M`` round a teleport place.
+  point and a mission point, ``POINT_CLEAR_M`` round a teleport place.
 
   - A parked vehicle stands on the ground (or a boat on the water) at the spot: it keeps
     clear of every kind but ``roof`` (a car under a fuel canopy or a carport is where it
     belongs).
   - A restart point is where the game puts the player down on the ground: the same
     kinds as a vehicle (under a canopy is clear ground).
+  - A mission point (a start marker, a pickup, a drop-off or checkpoint marker, a person
+    the script puts down) is where the player must get to on foot or by car, or where a
+    person stands: the same kinds as a restart point. A car a mission makes is a vehicle.
   - A teleport place in the places file with height ``ground`` is found by the runtime
     plugin looking down from high above (``plugin/src/main.cpp``, ``Teleporter``): it
     lands on whatever is drawn there first, so a roof on posts counts, and a pier deck
@@ -51,11 +56,13 @@ KINDS = ("building", "roof", "garage", "spray", "stair", "wall", "pier")
 VEHICLE = "vehicle"
 RESTART = "restart"
 PLACE = "place"
+MISSION = "mission"
 
 SOLIDS_FOR: Mapping[str, frozenset[str]] = {
     VEHICLE: frozenset({"building", "garage", "spray", "stair", "wall", "pier"}),
     RESTART: frozenset({"building", "garage", "spray", "stair", "wall", "pier"}),
     PLACE: frozenset({"building", "roof", "garage", "spray", "stair", "wall"}),
+    MISSION: frozenset({"building", "garage", "spray", "stair", "wall", "pier"}),
 }
 """The kinds of solid each kind of spot keeps clear of (module docstring)."""
 
@@ -70,6 +77,14 @@ RESTART_CLEAR_M = 1.0
 down there on the ground with no say, so he must have room round him to walk away (at
 ``POINT_CLEAR_M`` a point at the foot of a door stair stood half a metre from its
 handrails)."""
+MISSION_CLEAR_M = RESTART_CLEAR_M
+"""A mission point keeps the restart point's clearance: a person is put down there, or
+the player must stand there to pick something up."""
+STAND_HEADROOM_M = 1.9
+"""Own choice: a drawn top (a step, a porch deck, a stoop, a sidewalk) lower than this
+over the ground at a point leaves no room for the player to stand on the ground beneath
+it, so a point there stands on that top (``clearglue.stand_ground``). A porch roof is
+at least 2 m over the floor it shelters, so it never counts."""
 STAIR_MIN_HEIGHT_M = 0.35
 """Own choice: a drawn stair piece counts as solid where its top stands more than this
 over the ground (two risers of 0.17 m are stepped up, as at a kerb)."""
@@ -488,7 +503,9 @@ def box_points(
 
 def margin_for(kind: str) -> float:
     """The clearance a kind of spot keeps."""
-    return {VEHICLE: VEHICLE_CLEAR_M, RESTART: RESTART_CLEAR_M}.get(kind, POINT_CLEAR_M)
+    return {VEHICLE: VEHICLE_CLEAR_M, RESTART: RESTART_CLEAR_M, MISSION: MISSION_CLEAR_M}.get(
+        kind, POINT_CLEAR_M
+    )
 
 
 @dataclass(frozen=True)
@@ -540,7 +557,7 @@ def tally(spots: Sequence[Spot], clashes: Sequence[Clash]) -> dict[str, dict[str
     for c in clashes:
         row = out.setdefault(c.spot.kind, {"checked": 0})
         row[c.solid_kind] = row.get(c.solid_kind, 0) + 1
-    return {k: out[k] for k in (VEHICLE, RESTART, PLACE) if k in out}
+    return {k: out[k] for k in (VEHICLE, RESTART, PLACE, MISSION) if k in out}
 
 
 # --------------------------------------------------------------------------------------
@@ -573,18 +590,25 @@ def clear_spot(
     reach_m: float,
     toward: tuple[float, float] | None = None,
     ok: Callable[[float, float], bool] | None = None,
+    box: tuple[float, float, float] | None = None,
 ) -> tuple[float, float] | None:
     """The nearest point to (x, y), at most ``reach_m`` away, that keeps the clearance
     of ``kind`` and passes ``ok``: the point itself when it does, else on rings
     ``SEARCH_STEP_M`` apart, each visited from the direction ``toward`` (a unit vector;
     default +Y) both ways round in ``SEARCH_ANGLE_DEG`` steps, each rounded to 0.1 m
     (as the places file writes it) before it is tested. None when no point within
-    reach does."""
+    reach does. ``box`` (heading in degrees counter-clockwise from +X, half length,
+    half width): the whole plan box of a vehicle at the point keeps the clearance."""
     kinds = SOLIDS_FOR[kind]
     margin = margin_for(kind)
 
     def good(px: float, py: float) -> bool:
-        return index.clear(px, py, margin, kinds) and (ok is None or ok(px, py))
+        if box is None:
+            clear = index.clear(px, py, margin, kinds)
+        else:
+            bx, by = box_points(px, py, box[0], box[1], box[2])
+            clear = index.first_hit(bx, by, margin, kinds) is None
+        return clear and (ok is None or ok(px, py))
 
     if good(x, y):
         return x, y

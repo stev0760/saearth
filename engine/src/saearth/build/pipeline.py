@@ -3613,6 +3613,26 @@ def _finish(  # type: ignore[no-untyped-def]
             script_generators, car_labels, solids, car_sizes
         )
         clear_changed["vehicle"] = [f"dropped {c.line()}" for c in cars_dropped]
+    # Mission and job points: on the surface the player stands on there (a step, a porch
+    # deck, a sidewalk, not the terrain beneath it) and clear of the drawn solids, the
+    # way restart points are (validation D1: a pickup buried under a porch stair).
+    mission_ground = clearglue.StandGround(
+        standing_ground,
+        (
+            scape.structures.collision if scape is not None else None,
+            building_meshes.collision if building_meshes is not None else None,
+            structures.collision if structures is not None else None,
+        ),
+        datum,
+    )
+    mission_sizes: dict[int, Any] = {}
+
+    def mission_size(model: int) -> Any:
+        if model not in mission_sizes:
+            mission_sizes[model] = clearglue.vehicle_sizes(install, [model]).get(model)
+        return mission_sizes[model]
+
+    mission_points = clearglue.MissionPoints(solids, mission_size)
 
     # The new-game start: outside the starter house, else beside a road near the centre,
     # never inside a footprint, water or a keep-out (docs/spikes/54, fault 4).
@@ -3702,7 +3722,7 @@ def _finish(  # type: ignore[no-untyped-def]
             road_graph,
             zone_plan,
             shop_garages,
-            standing_ground,
+            mission_ground,
             len(stock_tables.model_names) if stock_tables is not None else 1,
         )
         mission_script, job_notes = sidejobs.side_job_script(
@@ -3710,9 +3730,10 @@ def _finish(  # type: ignore[no-untyped-def]
             opts.side_jobs,
             map_data=job_data,
             edits=map_edits or (),
-            ground=standing_ground,
+            ground=mission_ground,
             half=coords.CORE_HALF_M - 50.0,
             story=sidejobs.story_context(map_entry, zone_plan, start, map_edits or (), shop_doors),
+            points=mission_points,
         )
         for line in job_notes:
             log.note(line)
@@ -3725,10 +3746,11 @@ def _finish(  # type: ignore[no-untyped-def]
             house_script,
             start,
             work_doc=econglue.work_doc(map_entry),
-            ground=standing_ground,
+            ground=mission_ground,
             half=coords.CORE_HALF_M - 50.0,
             zone_plan=zone_plan,
             betting_doors=sum(1 for d in shop_doors if d.marker == econglue.BETTING_MARKER),
+            points=mission_points,
         )
         for line in econ_notes:
             log.note(line)
@@ -3888,6 +3910,7 @@ def _finish(  # type: ignore[no-untyped-def]
     pinned_names = [ln.split()[0] for ln in pinned_place_lines(recipe.settings, map_edits) if ln]
     places, place_moves = clearglue.keep_places_clear(places, solids, skip=pinned_names)
     clear_changed["place"] = place_moves
+    clear_changed["mission"] = mission_points.changed
     clear_spots = [
         *(
             clearglue.car_spot(g, lb, car_sizes)
@@ -3895,6 +3918,7 @@ def _finish(  # type: ignore[no-untyped-def]
         ),
         *clearglue.restart_spots(restarts),
         *clearglue.place_spots(places, skip=pinned_names),
+        *mission_points.spots,
     ]
     clear_left = gclear.audit(clear_spots, solids)
     log.note(clearglue.write_report(out, solids, clear_spots, clear_left, clear_changed))

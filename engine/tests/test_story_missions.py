@@ -513,3 +513,26 @@ def test_dependency_cycle_rejected() -> None:
     }
     with pytest.raises(ValueError, match="Circular"):
         sidejobs.story_entries([], None, story=sidejobs.StoryContext(base=base))
+
+
+def test_a_package_lies_above_the_surface_not_in_it() -> None:
+    """A collect pickup's centre is lifted like the map's other pickups; a height given
+    by hand stays as written."""
+    import struct
+
+    def pickup_z(at: list[float]) -> float:
+        d = doc()
+        d["objectives"] = [{"type": "collect", "at": at, "text": "Get the package."}]
+        compiled = sm.compile_mission(d, ground=lambda x, y: 5.0)
+        assert compiled.entry is not None, compiled.problems
+        code = bytes(compiled.entry.block)
+        at_op = code.index(struct.pack("<H", sm.OP_CREATE_PICKUP))
+        floats = [
+            struct.unpack_from("<f", code, i + 1)[0]
+            for i in range(at_op, at_op + 40)
+            if code[i] == 6
+        ]
+        return float(floats[2])
+
+    assert pickup_z([30, 40]) == pytest.approx(5.0 + sm.PICKUP_LIFT_M)
+    assert pickup_z([30, 40, 9.0]) == pytest.approx(9.0)

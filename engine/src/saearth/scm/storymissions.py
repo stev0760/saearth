@@ -313,6 +313,9 @@ DRIVING_AVOID_CARS = 2
 BLIP_FRIEND = 2  # BLIP_COLOUR_BLUE, the stock friend colour (gta-reversed eBlipColour)
 NOT = 0x8000
 PICKUP_ONCE = 3
+PICKUP_LIFT_M = 0.6
+"""A package's centre above the surface it lies on, as the map's other pickups
+(``saearth.generate.pickup_writer.LIFT_M``); a height given by hand stays as written."""
 WAIT_MS = 0
 REGROUP_MS = 8000
 """A takeover's provokers all down and no war: another group after this long."""
@@ -1511,6 +1514,8 @@ def compile_mission(
                 asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
         elif kind == "collect":
             x, y, z = _xyz(ob["at"], ground)
+            if len(ob["at"]) != 3:
+                z += PICKUP_LIFT_M
             asm.op(OP_CREATE_PICKUP, int(ob.get("pickup_model", 1210)), PICKUP_ONCE, x, y, z, thing)
             m.blip_for_coord(asm, x, y, z, blip)
             asm.label(loop)

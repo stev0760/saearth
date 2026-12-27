@@ -527,7 +527,7 @@ def _woods(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
                     "to_interior_m": round(dmin),
                 }
             )
-        camps = _camps(g, xs, ys, score, edges, cfg)
+        camps = _camps(s, xs, ys, score, edges, cfg)
         if not camps:
             continue
         ar, ac = np.nonzero(part)
@@ -552,8 +552,21 @@ def _woods(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _walkable(s: _Shared, a: Sequence[float], b: Sequence[float], max_slope: float) -> bool:
+    """The straight walk from a to b crosses no water, no building and no ground steeper
+    than ``max_slope`` (sampled every half cell)."""
+    g = s.g
+    n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / (g.cell / 2.0)))
+    t = np.linspace(0.0, 1.0, n + 1)
+    xs = a[0] + t * (b[0] - a[0])
+    ys = a[1] + t * (b[1] - a[1])
+    r = np.clip(np.round((ys - g.lo) / g.cell).astype(np.int64), 0, g.n - 1)
+    c = np.clip(np.round((xs - g.lo) / g.cell).astype(np.int64), 0, g.n - 1)
+    return not bool((s.water[r, c] | s.built[r, c] | (g.slope[r, c] > max_slope)).any())
+
+
 def _camps(
-    g: _Grid,
+    s: _Shared,
     xs: F64,
     ys: F64,
     score: F64,
@@ -562,8 +575,9 @@ def _camps(
 ) -> list[dict[str, Any]]:
     """Places in a wood where a crew can hide: a centre deep in the trees and up to
     ``camp_points`` hiding places around it (interior cells ``camp_spacing_m`` apart
-    within ``camp_radius_m``), with the nearest street edge of the wood and the walk
-    in from it. Camps are ``camp_apart_m`` apart."""
+    within ``camp_radius_m``), with the nearest street edge of the wood the walk in
+    from crosses no water, building or ground steeper than ``max_slope_deg``, and that
+    walk. Camps are ``camp_apart_m`` apart."""
     radius = float(cfg["camp_radius_m"])
     want = int(cfg["camp_points"])
     out: list[dict[str, Any]] = []
@@ -580,12 +594,17 @@ def _camps(
             [_r1(xs[near[j]]), _r1(ys[near[j]])]
             for j in sorted(pick, key=lambda j: (float(d[near[j]]), int(near[j])))
         ]
-        streets = [e for e in edges if e["road"] == "street"]
+        streets = sorted(
+            (e for e in edges if e["road"] == "street"),
+            key=lambda e: (math.hypot(e["at"][0] - cx, e["at"][1] - cy), e["at"]),
+        )
         item: dict[str, Any] = {"at": [_r1(cx), _r1(cy)], "hide": hide}
-        if streets:
-            e = min(streets, key=lambda e: (math.hypot(e["at"][0] - cx, e["at"][1] - cy), e["at"]))
-            item["street"] = e["at"]
-            item["walk_m"] = round(math.hypot(e["at"][0] - cx, e["at"][1] - cy))
+        steep = float(cfg["max_slope_deg"])
+        for e in streets:
+            if _walkable(s, e["at"], (cx, cy), steep):
+                item["street"] = e["at"]
+                item["walk_m"] = round(math.hypot(e["at"][0] - cx, e["at"][1] - cy))
+                break
         out.append(item)
     return sorted(out, key=lambda c: (c["at"][0], c["at"][1]))
 

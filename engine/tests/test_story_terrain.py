@@ -352,6 +352,31 @@ def test_settling_keeps_points_out_of_tree_trunks() -> None:
     assert same == doc and not none
 
 
+def test_trunks_come_from_the_stands_that_collide() -> None:
+    from types import SimpleNamespace
+
+    stands = SimpleNamespace(
+        x=np.array([0.0, 5.0, 10.0]), y=np.array([0.0, 0.0, 0.0]),
+        collide=np.array([True, False, True]),
+    )  # fmt: skip
+
+    class Plan(SimpleNamespace):
+        def __len__(self) -> int:
+            return 3
+
+    trunks = clearglue.Trunks.of_stands(Plan(**vars(stands)))
+    assert trunks is not None and trunks.count == 2
+    assert not trunks.clear(0.5, 0.0, 1.2) and trunks.clear(5.0, 0.0, 1.2)
+    assert clearglue.Trunks.of_stands(None) is None
+
+
+def test_every_template_has_a_builder() -> None:
+    have = gs.builders()
+    assert {t["id"] for t in gs.templates()["templates"]} <= set(have)
+    ghost = {"id": "no_such_builder", "terrain": {"woods": 1}}
+    assert not gs.offered(inputs(terrain=terrain_doc()), ghost)
+
+
 def test_remake_keeps_a_terrain_mission_whole(terrain_story: gs.StoryResult) -> None:
     order = [c["id"] for c in terrain_story.chain]
     mid = next(k for k, d in terrain_story.missions.items() if d["template"] == "manhunt")

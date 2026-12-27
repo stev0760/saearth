@@ -54,8 +54,8 @@
         "manhunt": [
           [
             "{first}: Some guys skipped bail and set up camp in the woods. I can't send a car in there.",
-            "CJ: So you send me.",
-            "{first}: Nobody files a report on you."
+            "CJ: How many of them?",
+            "{first}: Enough that I called you instead of the sheriff."
           ]
         ],
         "heat": [
@@ -455,16 +455,15 @@
       "mission": {
         "manhunt": [
           [
-            "{first}: A crew camping in the woods jumped one of my kids. Go have a word with them.",
-            "CJ: A word.",
-            "{first}: Several. Stay low in the trees."
+            "{first}: A crew camping in the woods jumped one of my kids on a hike. Deal with them.",
+            "CJ: I came out here to get paid, not to walk around in the woods.",
+            "{first}: Today it's both. Stay low in the trees."
           ]
         ],
         "dirt_race": [
           [
             "{first}: Conditioning. Ride the trail on the clock. If you fall off, get back on.",
-            "CJ: That's the whole program?",
-            "{first}: That's the whole program."
+            "CJ: I'm gonna feel this tomorrow."
           ]
         ],
         "takeover": [
@@ -594,8 +593,8 @@
         "dirt_race": [
           [
             "{first}: I've got money on a time for the trail. Ride it and beat that time.",
-            "CJ: Whose money?",
-            "{first}: Mostly mine. Ride fast."
+            "CJ: What's my cut?",
+            "{first}: Ten percent. More if you bring the ride back in one piece."
           ]
         ],
         "chase": [
@@ -725,8 +724,8 @@
       "mission": {
         "manhunt": [
           [
-            "{first}: Somebody's camping in the woods and shooting at my dogs. Run them off. For good.",
-            "CJ: For good. Right."
+            "{first}: Somebody's camping in the woods and shooting at my dogs. I want them gone.",
+            "CJ: I ain't a hunter. But I need the money."
           ]
         ],
         "defend": [
@@ -855,8 +854,8 @@
         "manhunt": [
           [
             "{first}: Some guys robbed a friend of mine. They're hiding out in the woods.",
-            "CJ: In the woods. Great.",
-            "{first}: Take a gun. They have."
+            "CJ: How am I supposed to find anybody in there?",
+            "{first}: Look for the smoke. They're not that smart."
           ],
           [
             "{first}: A crew owes me and they think the trees will hide them. Go find them.",
@@ -866,13 +865,13 @@
         ],
         "dirt_race": [
           [
-            "{first}: There's a bike at the trail. I bet a guy you can ride it end to end on the clock.",
+            "{first}: There's a ride waiting at the trail. I bet a guy you can take it end to end in time.",
             "CJ: How much did you bet?",
             "{first}: Enough that you should hurry."
           ],
           [
             "{first}: I need somebody to try out a dirt trail. The last guy is still in the hospital.",
-            "CJ: That's your pitch?"
+            "CJ: And I'm the next guy. How much?"
           ]
         ],
         "delivery": [

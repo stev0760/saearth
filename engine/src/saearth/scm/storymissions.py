@@ -1386,8 +1386,8 @@ def compile_mission(
                 m._if(asm, [(NOT | OP_IS_CAR_DEAD, (car,))], "failed")
         for g in guards:
             m._if(asm, [g], "failed")
-        for car, out, warn, fail, leave_ms in kept_cars:
-            t = ticks[0]
+        for i, (car, out, warn, fail, leave_ms) in enumerate(kept_cars):
+            t = f"{ticks[0]}_{i}"
             m._if(asm, [(NOT | OP_IS_CAR_DEAD, (car,))], f"{fail}_wreck")
             m._if(asm, [(OP_IS_CHAR_IN_CAR, (actor, car))], f"o{k}_off{t}")
             asm.op(OP_SET_LVAR_INT, out, 0)

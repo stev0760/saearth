@@ -16,7 +16,11 @@ generator finds them first when a map has none. Front doors: `scan_story_terrain
 `saearth story terrain <map> [--kind K] [--points]` (CLI).
 
 Every number is in `data/story/terrain.json`; a feature is listed only when it meets
-all of its kind's numbers. Nothing within 120 m of the core's edge is used.
+all of its kind's numbers. Nothing within 120 m of the core's edge is used. A map's
+layer is kept until `FINDER_VERSION` (`story_terrain.py`) changes: after changing the
+finder's rules or numbers, bump it (or run `scan_story_terrain` again) so kept layers
+are found again. A camp is listed with its street only when the straight walk in from
+that street crosses no water, building or ground steeper than the woods' slope limit.
 
 | kind | what a template gets | listed when (main numbers) |
 |---|---|---|
@@ -166,7 +170,10 @@ REQUEST_COLLISION 73).
   mostly in the open, 50 m in from the street; checkpoints about 220 m apart (at most
   16) to the course's end; the course clock is the race rule at 13 m/s times the
   row's factor plus its margin; off the bike longer than 25 s (row 0) down to 10 s
-  (row 5) fails. The player keeps the bike after.
+  (row 5) fails. The player keeps the bike after. The forest stands keep their trees
+  2.5 m beyond a track's half width (every vehicle road) and 1.5 m beyond a footpath's
+  (`forest clear road=2.5 path=1.5` in every preset), so a wooded course has a lane;
+  not seen in game.
 
 ## What was not verified without the game
 

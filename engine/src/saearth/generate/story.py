@@ -1574,6 +1574,8 @@ def builders() -> dict[str, Any]:
 def offered(inputs: StoryInputs, t: Mapping[str, Any]) -> bool:
     """Whether a template is offered on this map: one with terrain needs only where the
     map's terrain features meet them (``story_terrain.satisfies``)."""
+    if str(t["id"]) not in builders():
+        return False  # a template whose builder module is missing is never tried
     needs = t.get("terrain")
     if not needs:
         return True

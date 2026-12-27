@@ -109,9 +109,12 @@ See `plugin/README.md`. Build and install it into the work copy with
   exit code 0), the game takes the desktop's own mode, full screen, so the display
   mode does not change and pictures come out at half that size (540x264 at 1080x528);
   and a start that stops before the game logs a `stall:` line every 20 s (game state,
-  frames, window, foreground). A desktop under 640x480 cannot run a test (the game
-  lists no smaller mode); the log says so. With no `saearth-autostart` file none of
-  this happens;
+  frames, the window's title and a message box's text, foreground). A disconnected
+  remote session has no audio device and the game stops at "cannot find Audio card
+  installed": tests need the session connected. Below 640x480 the plugin writes
+  nothing (untested; the game likely will not start), and on an odd-ratio desktop such
+  as 1080x528 a test must not open the Display Setup page (the menu's mode list leaves
+  that mode out). With no `saearth-autostart` file none of this happens;
 - play-testing aids for a person at the machine: with `saearth-places.txt` next to
   the exe (written by `realterrain.py`, put there by `workcopy spike`), **F7** and
   **F6** teleport to the next and previous place with the area loaded first, and

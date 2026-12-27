@@ -39,11 +39,14 @@ Evidence, one run each, all muted through `run_unattended.py`:
 | `night-desk-diag` | the search looks for 1080x528 instead of 800x600; the remembered-index test left as it is | still exited with code 0 at once, no new DXVK lines |
 | `night-desk-1` | both: the remembered-index test always goes to the search | DXVK created the device; the game reached the front end (state 7) |
 
-So on this desktop the game failed in the remembered-index branch: the read past the
-list's end found a non-zero word, the game tried to set mode 46, that failed, and
-`psSelectDevice` returned 0 without a message box (which is why the run ended at once
-instead of waiting on a dialog). With that branch skipped, the stock 800x600 search
-would have failed next. The 800x600 minimum is real, but the first wall was the stale
+What the two runs prove: the game failed in the remembered-index branch, not in the
+800x600 search (with the search fixed alone nothing changed; with the branch skipped the
+game started). How it failed there is inferred from the code and was not observed: the
+read past the list's end found a non-zero word, the game tried to set mode 46, that
+failed, and `psSelectDevice` returned 0 without a message box, which fits the run ending
+at once instead of waiting on a dialog. With that branch skipped, the stock 800x600
+search would have failed next (read from the code: the display has no such mode). So
+the 800x600 minimum is real, but it was the second wall; the first was the stale
 remembered index.
 
 ### 2. The start-up movies never end
@@ -89,10 +92,36 @@ The shot list's third line, `over_n 0 -400 ground+120 0 300 ground 1500`, gives 
 picture: the same happened in the run on the 1920x1080 desktop (`night-durango0`), so it
 is the shot line (camera lines take numbers, not `ground+N`), not this change.
 
+## Later the same night: the session disconnected
+
+At about 01:30 the remote desktop session went from `Active` to `Disc` (the phone left).
+The desktop of a disconnected session is 640x480 with the usual list of modes, 800x600
+among them, so the mode patch rightly wrote nothing. But the session then has no audio
+device: the plugin logged `could not set the audio mute state`, and the game stopped at
+game state 0 behind the stock message box "Grand Theft Auto SA cannot find Audio card
+installed" (runs `night-desk-5` and `night-desk-6`; the `stall:` line now gives the
+window's title and a message box's text, which is how this was read). In the exe,
+psInitialize shows that box when `CheckDirectSound` (0x745840) fails and returns FALSE,
+and the game quits once it is closed; past that check `CAudioEngine::Initialise` would
+fail too and `CGame::InitialiseEssentialsAfterRW` would quit the game (gta-reversed).
+So a disconnected session cannot run a test without an audio device (a machine
+setting, out of reach here) or a silent stand-in for the game's audio engine (a large
+change, not tried). Nothing was changed for it; the next test needs the session
+connected, at any size of 640x480 or more.
+
 ## Not covered
 
-- A desktop under 640x480 (a phone in portrait): RenderWare lists no smaller mode, so
-  no full-screen mode fits; the plugin logs that the game will not start. A windowed
-  run would be the route there; not tried.
+- A normal desktop was not available to test on tonight. There the mode patch writes
+  nothing (an 800x600 mode is offered), but the movie skip applies to every test run,
+  so the states go 0, 3, 5, 7 instead of 0 to 7. One run on a 1920x1080 desktop should
+  confirm it.
+- A desktop under 640x480 (a phone in portrait): the plugin writes nothing there and
+  logs that the game will likely not start; untested. A windowed run would be the route
+  there; not tried.
+- The menu's own mode list (`GetVideoModeList`) leaves out modes whose height/width is
+  not 4:3, 5:4, 5:3, 16:10 or 16:9 (gta-reversed, `IsFullScreenRatio`,
+  `IsWideScreenRatio`); 1080x528 is 0.49, so on this desktop the list is empty. Opening
+  the Display Setup page (a `menukeys` test) would then walk or read an empty list and
+  likely hang or crash. No shot list of tonight's uses `menukeys`; not tried.
 - The test copy's `gta_sa.set` still remembers mode 46. On a 1920x1080 desktop it is
   valid again and the patch is not applied.

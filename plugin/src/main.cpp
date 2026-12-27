@@ -280,15 +280,22 @@ void LogStall(int state, unsigned seconds) {
     WINDOWPLACEMENT placement = {};
     placement.length = sizeof(placement);
     RECT client = {};
+    char title[64] = {};
     if (window != nullptr) {
         GetWindowPlacement(window, &placement);
         GetClientRect(window, &client);
+        GetWindowTextA(window, title, sizeof(title));
+        // A message box keeps its text in the static control 0xFFFF.
+        char text[96] = {};
+        if (GetDlgItemTextA(window, 0xFFFF, text, sizeof(text)) > 0) {
+            Log((std::string("stall: the window says: ") + text).c_str());
+        }
     }
-    char line[256];
+    char line[320];
     std::snprintf(line, sizeof(line),
-                  "stall: game state %d for %u s; frame counter %u; window %s show %u client "
-                  "%ldx%ld iconic %d; foreground %s; menu active %d",
-                  state, seconds, CTimer::m_FrameCounter, window ? "found" : "not found",
+                  "stall: game state %d for %u s; frame counter %u; window \"%s\" %s show %u "
+                  "client %ldx%ld iconic %d; foreground %s; menu active %d",
+                  state, seconds, CTimer::m_FrameCounter, title, window ? "found" : "not found",
                   placement.showCmd, client.right, client.bottom,
                   window ? (IsIconic(window) ? 1 : 0) : -1,
                   GetForegroundWindow() == nullptr  ? "none"
@@ -5697,8 +5704,8 @@ std::string KeepCarsStickingOutOfGarages(const std::string& iniPath) {
            "cars fully inside are stored as before";
 }
 
-// Test mode on a small desktop (docs/dev-setup.md, "Unattended runs on a small
-// desktop"). psSelectDevice (0x746190, 1.0 US; gta-reversed as documentation) first
+// Test mode on a small desktop (docs/dev-setup.md section 6, docs/spikes/117).
+// psSelectDevice (0x746190, 1.0 US; gta-reversed as documentation) first
 // takes the video mode remembered in gta_sa.set (m_nDisplayVideoMode, 0xBA6820) if the
 // menu's mode list (GetVideoModeList, 0x745AF0) has an entry at that index; the list
 // only holds modes of at least 640x480 with a 4:3 or wide ratio and is as long as the
@@ -5712,7 +5719,9 @@ std::string KeepCarsStickingOutOfGarages(const std::string& iniPath) {
 // desktop's current mode instead of 800x600, so the game runs full screen at the
 // desktop's own size and the display mode does not change. Bytes are checked first;
 // anything else there: nothing written. A player's game (no saearth-autostart) and a
-// test on a desktop with an 800x600 mode are untouched.
+// test on a desktop with an 800x600 mode are untouched. The menu's list still leaves
+// out a mode of an odd ratio such as 1080x528, so a test must not open Display Setup
+// on such a desktop. Below 640x480 nothing is written: untested.
 std::string FitTestRunToSmallDesktop() {
     DEVMODEA current = {};
     current.dmSize = sizeof(current);
@@ -5739,8 +5748,8 @@ std::string FitTestRunToSmallDesktop() {
     if (current.dmBitsPerPel != 32 || current.dmPelsWidth < 640 || current.dmPelsHeight < 480) {
         std::snprintf(line, sizeof(line),
                       "video (test mode): desktop %lux%lux%lu offers no 800x600x32 mode and is "
-                      "below 640x480x32 (the smallest mode the game lists); the game will not "
-                      "start",
+                      "not at least 640x480x32 (untested); stock mode choice, the game will "
+                      "likely not start",
                       current.dmPelsWidth, current.dmPelsHeight, current.dmBitsPerPel);
         return line;
     }

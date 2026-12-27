@@ -25,7 +25,14 @@
   },
   "personas": {
     "cop": {
-      "prefers": ["heat", "sabotage", "chase", "ambush", "manhunt", "camp_raid"],
+      "prefers": [
+        "heat",
+        "sabotage",
+        "chase",
+        "ambush",
+        "manhunt",
+        "camp_raid"
+      ],
       "first": [
         [
           "{contact}: Carl Johnson. I pulled your file. Thick file.",
@@ -108,7 +115,12 @@
       ]
     },
     "preacher": {
-      "prefers": ["takeover", "ambush", "delivery", "tour"],
+      "prefers": [
+        "takeover",
+        "ambush",
+        "delivery",
+        "tour"
+      ],
       "first": [
         [
           "{contact}: You're the young man from Los Santos. I prayed for help in {city}.",
@@ -177,7 +189,13 @@
       ]
     },
     "bartender": {
-      "prefers": ["delivery", "chase", "tour", "dealing", "dead_drops"],
+      "prefers": [
+        "delivery",
+        "chase",
+        "tour",
+        "dealing",
+        "dead_drops"
+      ],
       "first": [
         [
           "{contact}: You look lost, kid. You ain't from around here.",
@@ -246,7 +264,14 @@
       ]
     },
     "blue_collar": {
-      "prefers": ["race", "sabotage", "chase", "defend", "dirt_race", "camp_raid"],
+      "prefers": [
+        "race",
+        "sabotage",
+        "chase",
+        "defend",
+        "dirt_race",
+        "camp_raid"
+      ],
       "first": [
         [
           "{contact}: You're the Grove Street guy. People said you'd turn up.",
@@ -313,6 +338,13 @@
             "CJ: You want your stuff back.",
             "{first}: I want their stuff. Call it interest."
           ]
+        ],
+        "downhill": [
+          [
+            "{first}: I put new brakes on a bike. I want them tried on the steepest thing around.",
+            "CJ: You ever think of trying them in the parking lot?",
+            "{first}: Parking lot's flat."
+          ]
         ]
       },
       "outros": [
@@ -323,7 +355,13 @@
       ]
     },
     "dj": {
-      "prefers": ["tour", "race", "heat", "ambush"],
+      "prefers": [
+        "tour",
+        "race",
+        "heat",
+        "ambush",
+        "downhill"
+      ],
       "first": [
         [
           "{contact}: Carl Johnson, in {city}. I told my listeners this would happen.",
@@ -376,6 +414,13 @@
             "CJ: Then why send me?",
             "{first}: You have a gun."
           ]
+        ],
+        "downhill": [
+          [
+            "{first}: I said on air nobody can get down that hill trail in one piece.",
+            "CJ: And you want me to make you a liar.",
+            "{first}: Live. The callers are already arguing about it."
+          ]
         ]
       },
       "outros": [
@@ -386,7 +431,12 @@
       ]
     },
     "hospitality": {
-      "prefers": ["delivery", "heat", "dealing", "chase"],
+      "prefers": [
+        "delivery",
+        "heat",
+        "dealing",
+        "chase"
+      ],
       "first": [
         [
           "{contact}: I been on shift fourteen hours. You're Carl?",
@@ -448,7 +498,14 @@
       ]
     },
     "jock": {
-      "prefers": ["takeover", "defend", "race", "ambush", "manhunt", "dirt_race"],
+      "prefers": [
+        "takeover",
+        "defend",
+        "race",
+        "ambush",
+        "manhunt",
+        "dirt_race"
+      ],
       "first": [
         [
           "{contact}: You're CJ. You look like you skipped a lot of meals.",
@@ -474,6 +531,12 @@
         ]
       ],
       "mission": {
+        "downhill": [
+          [
+            "{first}: Hill work. Top of the trail to the bottom of town, no stopping.",
+            "CJ: My legs ain't got over the last thing you made me do."
+          ]
+        ],
         "manhunt": [
           [
             "{first}: A crew camping in the woods jumped one of my kids on a hike. Deal with them.",
@@ -523,7 +586,13 @@
       ]
     },
     "nightlife": {
-      "prefers": ["dealing", "heat", "tour", "chase", "dead_drops"],
+      "prefers": [
+        "dealing",
+        "heat",
+        "tour",
+        "chase",
+        "dead_drops"
+      ],
       "first": [
         [
           "{contact}: You're the guy from Los Santos. I heard you were in {city}.",
@@ -592,7 +661,14 @@
       ]
     },
     "gambler": {
-      "prefers": ["chase", "tour", "race", "heat", "dirt_race", "hunted"],
+      "prefers": [
+        "chase",
+        "tour",
+        "race",
+        "heat",
+        "dirt_race",
+        "hunted"
+      ],
       "first": [
         [
           "{contact}: I had ten to one on you showing up in {city}.",
@@ -658,6 +734,13 @@
             "CJ: And you believe him?",
             "{first}: No. That's why you're taking a gun."
           ]
+        ],
+        "downhill": [
+          [
+            "{first}: The odds on that hill trail are long. I'd like them shorter.",
+            "CJ: How do I make odds shorter?",
+            "{first}: Ride it once, fast, where people can see."
+          ]
         ]
       },
       "outros": [
@@ -668,7 +751,13 @@
       ]
     },
     "suit": {
-      "prefers": ["sabotage", "ambush", "delivery", "tour", "hunted"],
+      "prefers": [
+        "sabotage",
+        "ambush",
+        "delivery",
+        "tour",
+        "hunted"
+      ],
       "first": [
         [
           "{contact}: Mr. Johnson. My clients noticed you arrived in {city}.",
@@ -738,7 +827,14 @@
       ]
     },
     "country": {
-      "prefers": ["defend", "delivery", "sabotage", "takeover", "manhunt", "camp_raid"],
+      "prefers": [
+        "defend",
+        "delivery",
+        "sabotage",
+        "takeover",
+        "manhunt",
+        "camp_raid"
+      ],
       "first": [
         [
           "{contact}: Well. A Los Santos boy, out here in {city}.",
@@ -802,6 +898,13 @@
             "CJ: Campers. So?",
             "{first}: Campers don't carry rifles. Run them off and bring me what they're hiding."
           ]
+        ],
+        "downhill": [
+          [
+            "{first}: My kid rode down that hill trail on a dare. Took him an hour.",
+            "CJ: An hour? Was he walking?",
+            "{first}: Most of it. Show him how it's done."
+          ]
         ]
       },
       "outros": [
@@ -812,7 +915,15 @@
       ]
     },
     "smuggler": {
-      "prefers": ["delivery", "heat", "race", "defend", "hunted", "dead_drops"],
+      "prefers": [
+        "delivery",
+        "heat",
+        "race",
+        "defend",
+        "hunted",
+        "dead_drops",
+        "downhill"
+      ],
       "first": [
         [
           "{contact}: You're Carl. Nobody saw you come into {city}. I asked around.",
@@ -877,6 +988,13 @@
             "{first}: The drop went bad. The driver threw everything out of the car in the woods.",
             "CJ: Everything.",
             "{first}: Every bag. Pick them up before the cops' dogs do."
+          ]
+        ],
+        "downhill": [
+          [
+            "{first}: The cops watch the road off that hill. Nobody watches the trail.",
+            "CJ: There's a reason nobody uses it.",
+            "{first}: I need to know how fast a man gets down it. Before I send cargo that way."
           ]
         ]
       },
@@ -1093,6 +1211,27 @@
             "{first}: Some bags of mine are lying in the woods. It's a long story.",
             "CJ: Give me the short one.",
             "{first}: The cops have dogs. You have a head start. Go."
+          ]
+        ],
+        "downhill": [
+          [
+            "{first}: There's a trail off the top of the hill that comes out in town.",
+            "CJ: I seen it from the road. It's mostly rocks.",
+            "{first}: Then ride the parts that aren't. I want to know how fast it goes."
+          ],
+          [
+            "{first}: Get down off that hill and into town, quick as you can. Don't ask why.",
+            "CJ: I wasn't gonna ask why. I was gonna ask how much."
+          ],
+          [
+            "{first}: My cousin swears he rode down off that hill faster than anybody.",
+            "CJ: Your cousin lie a lot?",
+            "{first}: All the time. Go find out."
+          ],
+          [
+            "{first}: There's money in it if you get off that hill and into town in one go.",
+            "CJ: Where's the money come from?",
+            "{first}: Don't worry about where. Worry about the clock."
           ]
         ]
       },

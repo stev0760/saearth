@@ -159,7 +159,8 @@ def load_terrain(
 @engine_function(idempotent=True)
 def scan_story_terrain(ctx: EngineContext, map_id: str) -> dict[str, Any]:
     """Find the map's story terrain features by rule from its cached data (woods,
-    clearings, high ground, steep slopes, off-road courses, navigable water, fields;
+    clearings, high ground, steep slopes, off-road courses, navigable water, fields,
+    ways down from the high ground into town;
     thresholds in data/story/terrain.json) and keep them in the map's model folder.
     Reads cached map data only. Returns the count of each kind."""
     entry = ctx.library.open_map(map_id)
@@ -179,8 +180,8 @@ def list_story_terrain(
     """The map's story terrain features from its last scan: the count of each kind,
     the map's relief, and each feature (id, kind, position, size, access from the
     roads). ``kind`` lists one kind only; ``points`` also gives the long lists (a
-    wood's interior points, a course's points, a water's middle line), which are
-    otherwise cut to their count."""
+    wood's interior points, a course's points, a water's middle line, a way down's
+    points and its way up), which are otherwise cut to their count."""
     if kind is not None and kind not in st.KINDS:
         raise EngineError(INVALID_INPUT, f"kind: one of {', '.join(st.KINDS)}")
     entry = ctx.library.open_map(map_id)
@@ -203,6 +204,8 @@ def list_story_terrain(
                 for key in long_lists:
                     if key in item:
                         item[key] = len(item[key])
+                if isinstance(item.get("climb"), dict) and "points" in item["climb"]:
+                    item["climb"] = {**item["climb"], "points": len(item["climb"]["points"])}
             items.append(item)
         out[k] = items
     return {

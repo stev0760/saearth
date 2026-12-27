@@ -265,6 +265,7 @@ ICONS: dict[str, int] = {
     "hunted": 19,  # red flag (a hostile crew)
     "camp_raid": 20,  # fire (their camp fire)
     "dead_drops": 52,  # dollar sign (the bags)
+    "downhill": 53,  # checkered flag, as the race
 }
 """The start blip's stock radar icon by template (decided by the owner, docs/PLAN.md
 "Icons for missions and contacts"); a takeover shows the gang man in the colour of the
@@ -313,6 +314,7 @@ TEMPLATES = (
     "hunted",
     "camp_raid",
     "dead_drops",
+    "downhill",
 )
 PROPS: dict[str, tuple[int, float]] = {
     "crate": (960, 0.38),

@@ -39,7 +39,10 @@
     "respect": {
       "about": "Respect a mission gives, in points of the game's total respect (0 to 1000). The player can recruit gang members only from 10 total respect, and nothing else in a new game gives any, so the first required gang mission in play order (the first made from one of gang_templates; a story without one: its first required mission that is not an errand) gives first_gang_mission points. 12, not 10, to stand clear of the game's own rounding at the threshold.",
       "first_gang_mission": 12,
-      "gang_templates": ["takeover", "defend"]
+      "gang_templates": [
+        "takeover",
+        "defend"
+      ]
     }
   },
   "difficulty": {
@@ -660,7 +663,9 @@
     {
       "id": "manhunt",
       "template": "manhunt",
-      "terrain": {"woods": 1},
+      "terrain": {
+        "woods": 1
+      },
       "needs": [
         "a wood large enough to get lost in, with a street at its edge within 4.5 km of the contact (story terrain: woods)"
       ],
@@ -690,7 +695,9 @@
     {
       "id": "dirt_race",
       "template": "dirt_race",
-      "terrain": {"offroad": 1},
+      "terrain": {
+        "offroad": 1
+      },
       "needs": [
         "an off-road course of tracks from a street, 1.4 km or more, within 4.5 km of the contact (story terrain: offroad)"
       ],
@@ -714,12 +721,24 @@
           "Ride the trail. Hit every checkpoint before the clock runs out.",
           "Follow the checkpoints down the trail. Don't stop."
         ],
-        "warn_bike": ["Get back on the bike."],
-        "warn_quad": ["Get back on the quad."],
-        "left_bike": ["You left the bike behind."],
-        "left_quad": ["You left the quad behind."],
-        "wrecked_bike": ["The bike is wrecked."],
-        "wrecked_quad": ["The quad is wrecked."],
+        "warn_bike": [
+          "Get back on the bike."
+        ],
+        "warn_quad": [
+          "Get back on the quad."
+        ],
+        "left_bike": [
+          "You left the bike behind."
+        ],
+        "left_quad": [
+          "You left the quad behind."
+        ],
+        "wrecked_bike": [
+          "The bike is wrecked."
+        ],
+        "wrecked_quad": [
+          "The quad is wrecked."
+        ],
         "time_out": [
           "Too slow. The clock ran out.",
           "Out of time."
@@ -841,6 +860,58 @@
         "time_out": [
           "Too slow. Somebody else found the bags.",
           "Out of time. The bags are gone."
+        ]
+      }
+    },
+    {
+      "id": "downhill",
+      "template": "downhill",
+      "terrain": {
+        "descent": 1
+      },
+      "needs": [
+        "a way down from the high ground into town for a bike, 150 m of drop or more, its top within 5 km of the contact (story terrain: descent)"
+      ],
+      "titles": [
+        "Downhill",
+        "Long Way Down",
+        "Top To Bottom",
+        "Freewheeling",
+        "Gravity"
+      ],
+      "lines": {
+        "get_mtb": [
+          "Get up the hill. The mountain bike is waiting at the top of the trail.",
+          "Drive up to the trail at the top. Get on the mountain bike."
+        ],
+        "get_dirt": [
+          "Get on the dirt bike at the bottom of the hill trail.",
+          "A dirt bike is waiting where the trail leaves the road. Get on it."
+        ],
+        "climb": [
+          "Ride up the trail to the top. The clock starts up there.",
+          "Take the bike up the hill. No clock until the top."
+        ],
+        "course": [
+          "Ride down into {place2}. Hit every checkpoint before the clock runs out.",
+          "Down the hill to {place2}. Every checkpoint, and don't stop."
+        ],
+        "descend": [
+          "The clock is running. Ride down into {place2}, every checkpoint.",
+          "Now get down to {place2}. Hit every checkpoint before the clock runs out."
+        ],
+        "warn": [
+          "Get back on the bike."
+        ],
+        "left": [
+          "You left the bike behind."
+        ],
+        "wrecked": [
+          "The bike is wrecked."
+        ],
+        "time_out": [
+          "Too slow. The clock ran out.",
+          "Out of time. The run is off."
         ]
       }
     }

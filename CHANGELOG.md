@@ -18,6 +18,14 @@ new save folder.
   two fights the contact hands CJ a gun, unless he already carries one of that kind.
   A clearing now needs trees right round it and a walk in from a road, so a camp is
   never put at a field edge. Not yet tested in game.
+- New mission: a downhill run from the high ground into town. Where a car gets near the
+  top, a mountain bike waits up there; where none does, a dirt bike waits at the foot
+  of the trail and CJ rides it up first. The clock starts at the top, the checkpoints
+  follow the map's own tracks and paths down and then its streets to a finish in town,
+  and the run is lost if the bike is wrecked or left behind. Only maps with a real
+  drop get it (150 m or more over 1.2 to 4.5 km, mostly off the streets); a town under
+  low hills does not. The story terrain is found again for every map (finder 2) to add
+  these ways down. Not yet tested in game.
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   The game lets him train again only on a "later" day or month. After a limit reached on
   31 December, or on the last day of a month that does not change, no date ever counts

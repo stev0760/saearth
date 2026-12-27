@@ -94,6 +94,32 @@
       "max_mean_slope_deg": 8,
       "access_reach_m": 150,
       "max_features": 16
+    },
+    "descent": {
+      "about": "A way down from the high ground into town for a bike: from a node of the road graph within start_reach_m of a summit and at most start_below_m under it, which a car gets within access_m of (no more than access_climb_m up or down, a walk no steeper than access_slope_deg) or, where no car gets that near, joined to the ways a car reaches by a way up of at most climb_max_m no steeper than climb_max_grade (the mission rides it up first; the way down then costs retrace_cost times as much on that way and is listed only when at most max_retrace_share of it runs within 15 m of it), along tracks and paths first (a street metre costs street_cost trail metres) to a street in town (town_share of the ground within town_radius_m built on). Listed only when it drops min_drop_m or more over min_length_m to max_length_m, with min_offroad_share of it off the streets, never winning back more than max_climb_m above its lowest point so far nor climbing max_climb_share of the drop in all, no stretch steeper than max_grade, no trail through water but on a bridge (tunnels and covered passages are never taken). A 90 m hill gives no descent: the drop is what makes the ride.",
+      "start_reach_m": 1500,
+      "start_below_m": 150,
+      "starts_per_summit": 3,
+      "access_m": 300,
+      "access_climb_m": 45,
+      "access_slope_deg": 30,
+      "climb_max_m": 2500,
+      "climb_max_grade": 0.5,
+      "retrace_cost": 5,
+      "max_retrace_share": 0.34,
+      "street_cost": 2.5,
+      "town_radius_m": 100,
+      "town_share": 0.06,
+      "ends_tried": 40,
+      "min_drop_m": 150,
+      "min_length_m": 1200,
+      "max_length_m": 4500,
+      "min_offroad_share": 0.5,
+      "max_climb_m": 15,
+      "max_climb_share": 0.2,
+      "max_grade": 0.5,
+      "point_step_m": 25,
+      "max_features": 6
     }
   },
   "variety": {

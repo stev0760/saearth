@@ -324,3 +324,114 @@ release (PyInstaller collects every `saearth` submodule; its importer supports
 | Boat run, boat race on navigable water | water | a boat put afloat: `get_vehicle` settles as a car on land; the launch point must pass `boatwater.floats` against the built water in the build, and a boat must not be moved onto the bank by settling |
 | Burning a rival's field | fields | fire as a target (start fires across a field, pass when they burn out or a count is met); props' fire cannot be the objective |
 | Off-road rally over open ground | fields, high_ground | a course over open ground (the finder lists only track courses; "open ground a dirt bike can cross" was not built) |
+
+## The high-ground family (2026-12-27, finder 2)
+
+Module `story_templates/highground.py`, finder kind `descent`
+(`story_terrain._descent`, numbers under `kinds.descent` of `data/story/terrain.json`).
+`FINDER_VERSION` is 2: layers kept by finder 1 have no `descent` and are found again.
+Two rows of the ideas table above are answered here: the downhill is built, the base
+jump is not (below).
+
+### `descent`: a way down into town
+
+From each `high_ground` summit: the road points (streets, tracks, paths) within 1.5 km
+of it and at most 150 m under it, the highest first, 100 m apart; for each, a node of
+its own splitting its way, and a shortest-cost search over every way a bike rides
+(tracks and paths cost their length, a street metre 2.5; motorways, trunks, steps and
+tunnels never) to a street node in town (6 % of the ground within 100 m built on).
+The ends with the most drop are tried in turn; a way is listed when it drops 150 m or
+more over 1.2 to 4.5 km, at least half of it off the streets, never winning back more
+than 15 m above its lowest point so far nor climbing a fifth of the drop in all, no
+25 m stretch steeper than 0.5, every point inside the core, and no trail point in water
+a cell in from its banks unless on a bridge (a street over water is taken as a bridge
+the data did not mark). One way a summit, the most drop first, at most 6 that share
+little of their ways.
+
+The top is either reached by car (`access`: a street or a track joined to the streets
+within 300 m, no more than 45 m up or down, a straight walk no steeper than 30 deg), or
+(`climb`) joined to the ways a car reaches by the shortest way up, at most 2.5 km, no
+25 m stretch steeper than 0.5, no water but on a bridge, as upward points. The way
+down then costs five times as much on the way up (`retrace_cost`); when no run is
+found so, it is searched again without, and a run that goes back down the way up for
+more than a third of its points (within 15 m, `max_retrace_share`) is not listed. A road
+point's car access is that of its way (a street or a track whose start a car reaches).
+The 30 m elevation the build uses is the elevation read here: the grades are those of
+the built ground, not of the real slope.
+
+| map | descents | best: drop m, length m, trail m, top reached |
+|---|---|---|
+| Lock Haven | 1 | 309, 4143, 3167, ridden up 1205 m (+214 m, grade to 0.40); 29 % of it back down the way up |
+| Durango | 2 | 306, 3838, 2964, ridden up 2336 m (+188 m, grade to 0.28), 20 % back down; 263, 4046, 3652, ridden up 2152 m (+253 m, grade to 0.41), 2 % back down |
+| Cochem | 4 | 243 to 328 over 3.4 to 4.3 km, 61 to 89 % trail, all by car |
+| Bellefonte | 0 | its ways down drop 121 m at most |
+
+Lock Haven's two highest summits (522 and 527 m) carry only footpaths; no car gets
+within 1.5 km above 357 m, so its one descent is ridden up first. With a 120 m drop
+rule five more ways qualified (three on Lock Haven, one each on Durango and
+Bellefonte), all at 4 to 5 % mean grade over 2.5 to 3 km and most of them half on
+streets: a road ride, not a mountain mission, so the rule is 150.
+
+### `downhill`
+
+Terrain need `{"descent": 1}`; the top (or the foot of the way up) within 5 km of the
+contact.
+
+- **By car to the top**: objective 1 `get_vehicle`, a mountain bike (510, `mtbike`)
+  25 m down the way from the top; the player drives up himself (the blip leads). 2:
+  `course`, checkpoints about 180 m apart (at most 24) down the way to the finish in
+  town, timed from its start.
+- **Ridden up**: objective 1 `get_vehicle`, a dirt bike (468) 25 m up the way from where
+  it leaves the streets. 2: `course` up, about 200 m apart (at most 14), no clock (the
+  line says so). 3: the timed `course` down from the top.
+- Why: a bicycle is the stock game's own downhill and makes the drop the engine, unlike
+  the motor bikes of the dirt race; a pedal bike cannot climb 150 to 300 m at grades to
+  0.5 in a fair time, so a top only a path reaches gets the dirt bike for both ways.
+- Fails, each with its own line: the bike wrecked (any time), off the bike longer than
+  30 s (row 0) down to 15 s (row 5), more forgiving than the dirt race because bikes
+  throw the rider on steep ground; the clock out on the way down. Wasted and busted as
+  every mission.
+- Scales with the row: the clock (length at 8.5 m/s on the mountain bike, 12 on the
+  dirt bike, times the row's factor plus its margin, by `kit.time`; the bicycle's
+  factor never under 0.9, as pedalled it has no speed to spare: handling.cfg gives MTB
+  140 against DIRTBIKE's 190) and the time off the bike. Reward by the distance rule (drive to the bike, the way up, the way down)
+  plus 400.
+- End: the finish is a street in town; the bike stays with the player (marked no longer
+  needed); every checkpoint, blip and the clock go in the cleanup, which pass, fail,
+  wasted and busted all run (`tests/test_story_highground.py`).
+- Briefings: `default` (four), `smuggler` and `dj` (both prefer it), `blue_collar`,
+  `jock`, `gambler` and `country`, so two downhills in one story rarely open alike.
+- New format pieces: none. It uses `get_vehicle` and `course` as they were; a mission
+  with two courses has two checkpoint handles, each deleted in the cleanup when live.
+
+Not known until played: whether the stock bikes take the steepest stretches (to 0.48
+down and 0.41 up on Durango, 0.40 both ways on Lock Haven); whether 8.5 m/s on the mountain bike and 12 on the dirt
+bike are fair clocks; whether a checkpoint every 180 m on a switchback trail reads as a
+line to follow or invites cutting across the slope; whether the mountain bike blip at a
+top reached only by a track reads as "drive up here", and whether a car takes that
+track (its grade is not checked: a top on a car's way counts as reached by car).
+
+### The base jump: not built
+
+The stock parachute cannot be opened from this ground. PLAYER_PARACHUTE (read from the
+user's script.img with `saearth.scm.reader`, 2026-12-27) starts the freefall only while
+the player is in the air, falling faster than 10 m/s and more than 20 m above the
+ground (`IS_CHAR_IN_AIR`, `GET_CHAR_VELOCITY` z < -10, `GET_CHAR_HEIGHT_ABOVE_GROUND`
+> 20, @434..507); only then does the fire button open the canopy (@2203..2379; 7608 not
+1). Reaching 10 m/s takes about 5 m of fall, so the ground must fall away some 25 m
+within the few metres a sprinting jump carries, and keep falling: a cliff of 70 deg or
+more. The maps' ground is the 30 m elevation model, which has none: the largest drop
+within 12.5 m is 17.9 m on Lock Haven, 17.2 on Bellefonte, 26.3 on Durango (one cell)
+and 30.4 on Cochem (nine cells). Even a steady 61 deg slope (Cochem's steepest) is
+not enough: a sprinting CJ (about 7.5 m/s, assumed) running off it is about 8 m above
+the ground when he reaches 10 m/s, about 15 m if he jumps (about 4 m/s up, assumed),
+short of the 20 (worked from the numbers, not tried in game). A base jump would need a launch the terrain does not give: a helicopter (a stock
+Maverick) climbing over a marked field is the replacement, a different mission, left
+to the owner.
+
+For a later parachute mission, what was read: canopy 5 m/s forward against 5 m/s sink
+with no stick (1:1), 1.5 m/s sink with the stick back (3.3:1); freefall capped at 30
+m/s down, up to 32 m/s forward (tuning 6000..6024 from the user's start-up). Landing
+faster than 10 m/s down kills. The build starts the stock script only when the map
+has a parachute pickup (`build/glue/carried.py`); a mission that gives the parachute
+must add it there, and be left out when the script is.

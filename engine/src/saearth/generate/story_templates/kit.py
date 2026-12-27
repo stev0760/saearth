@@ -9,6 +9,9 @@ under stable names, so a family module does not reach into the generator's inter
                              of ``fallback``
     money(metres, step, extra)   the reward by the distance rule
     time(metres, speed, row)     seconds for a leg by the time rule
+    course_time(metres, vehicle, ground, row, scale)   seconds on a vehicle course's
+                             clock (``rules.course_speed_mps``, the row's course_pace)
+    course_speed(vehicle, ground, row, scale)   the average speed that clock allows
     dist(a, b)               metres between two points
     others(ctx, home, lo, hi)    story places lo to hi metres from home, best first
     district(ctx, x, y, fallback)  the (name, kind words) blank of the district at a
@@ -34,6 +37,8 @@ from typing import Any
 from saearth.generate import story as _s
 
 __all__ = [
+    "course_speed",
+    "course_time",
     "dist",
     "district",
     "fill",
@@ -57,6 +62,8 @@ line = _s._lines
 place_line = _s._place_line
 money = _s._money
 time = _s._time
+course_time = _s._course_time
+course_speed = _s._course_speed
 dist = _s._dist
 others = _s._others
 rules = _s._rules

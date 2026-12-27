@@ -28,7 +28,7 @@ that street crosses no water, building or ground steeper than the woods' slope l
 | `clearing` | centre, height, area, flat radius, the share of trees round it, the listed wood it is in, the nearest street or track and the walk (`access`), and `around` (up to 12 points in the trees 40 to 150 m out, 25 m apart, a person stands on) | finder 2: 1,500 to 25,000 m2 of open ground at 10 deg or less, 20 m of it from the centre to the trees, 55 % of the ground within 75 m wooded and 75 % within 37.5 m of its edge (trees right round it), in a listed wood, 120 m from buildings, 80 m from streets, a straight walk from a street or track within 450 m that crosses no water, building or ground over 24 deg; at most 24 |
 | `high_ground` | summit, height, prominence, wooded or not, nearest street with the drop to it, nearest track or path | the map's relief 90 m or more; highest within 300 m, 70 m over the lowest within 900 m, slope 22 deg or less, 700 m apart, at most 8 |
 | `steep` | the steepest point, area, max slope, top and bottom height | 30 deg or steeper over 2 ha; at most 12 |
-| `offroad` | ordered `points` (x y z every 25 m) from where a street meets the tracks, length, climb, descent, max grade, wooded share, whether it ends at a street | tracks, bridleways, paths and unpaved roads; 1.4 km or more (cut at 4.2 km); a quarter or less of its points within 40 m of a building; no grade over 0.45; no water; at most 6 that share little track |
+| `offroad` | ordered `points` (x y z every 25 m) from where a street meets the tracks, length, climb, descent, max grade, wooded share, whether it ends at a street | trail only (below, "Trail": ways drawn as dirt and lone untagged paths, never a park's or a campus's walks or a sidewalk), courses drawn as dirt first (`dirt_share`); 1.4 km or more (cut at 4.2 km); a quarter or less of its points within 40 m of a building; no grade over 0.45; no water; at most 6 that share little track |
 | `water` | body id and kind, area, length and width, `course` (the ordered middle line every 50 m), `shore` (street or track points, each with a `launch` point afloat) | mapped water that stays 8 m from every bank over 4 ha and 600 m of length; a road (not a bridge, not itself on the water) within 60 m of navigable water; the sea beside a coast map only within 300 m of its coast (finder 2); at most 6 |
 | `fields` | centre, area, span, mean slope, the nearest street or track | mapped farmland and meadows of 4 ha or more, mean slope 8 deg or less, a road within 150 m; at most 16 |
 | `crop` | the field's id, centre, area, long-axis heading; `stacks` (6 to 8 spots in walking order from the street); `access` (the street point and the walk in); `men` (2 to 4 road or track points the owner's men come from) | a crop field of the build's own farm layout (below) of 4 ha or more; spots 35 m apart within 240 m of the first, each 25 m in from every field edge, mapped barrier, power line, railway and ditch, 45 m from buildings, 15 m from roads, paths, water, trees, posts, woods and mapped areas that hold things, slope 8 deg or less; a street within 200 m with a clear walk in; men's points 110 to 300 m from the stacks, 80 m from the street point, with a clear run in; at most 12 |
@@ -189,11 +189,23 @@ REQUEST_COLLISION 73).
   (TASK_KILL_CHAR_ON_FOOT) and are all blipped. Passes when all are dead. Cannot: chase
   the player from the start with cover (`notice_m` 0 sends them straight at him,
   no flanking), patrol, or come as reinforcements; SA has no radar area, so the
-  "search area" is a scaled-up point blip.
+  "search area" is a scaled-up point blip. In game it reads as an ordinary destination
+  triangle (night2: the scale only adds a few pixels, gta-reversed
+  `CRadar::ShowRadarTraceWithHeight`; the only area the radar draws is the gang-zone
+  overlay, `DrawRadarGangOverlay`, tied to the gang war zones; `ADD_SPHERE`, 3 stock uses,
+  is a sphere in the world). So the manhunt's lines carry it: "Search the woods around
+  the marker".
 - **`props`** (mission level, up to 8) `{"prop": crate | metal_crate | woodpile | chair
   | fire, "at", "heading", "objective"}`: put down when objective k starts (CREATE_OBJECT,
-  SET_OBJECT_HEADING, FREEZE_OBJECT_POSITION, lifted by the model's lowest point) or a
-  small script fire that does not spread (START_SCRIPT_FIRE size 1); taken away in the
+  SET_OBJECT_HEADING, FREEZE_OBJECT_POSITION) at the lowest built ground under its
+  footprint, sunk 0.05 m, never lifted (CREATE_OBJECT itself puts the bottom of the
+  collision box at the height given: gta-reversed `CreateObject`; the old lift by the
+  lowest vertex floated crates 0.37 to 0.40 m and the woodpile 0.30 m in game, night2),
+  or a small script fire that does not spread (START_SCRIPT_FIRE size 1), lit once the
+  player is within 150 m (a box) and lit again when it has gone out
+  (IS_SCRIPT_FIRE_EXTINGUISHED, 15 stock uses, 1 parameter) or every 30 s (a new fire,
+  then the old removed); one went out 42 to 58 s after it was made in game, cause not
+  found (gta-reversed keeps a script fire burning without a time limit); taken away in the
   cleanup only if made (DELETE_OBJECT, REMOVE_SCRIPT_FIRE). The table of stock objects
   is `storymissions.PROPS` (the stock game has no tent). Cannot: be picked up, burned or
   used as a target, or be any stock object not in the table.
@@ -230,8 +242,8 @@ REQUEST_COLLISION 73).
   again only gets the ammunition. The slots are in `storymissions.ARM_SLOTS`.
 - **New props**: `gun_crate` (3014 cr_guncrate), `military_crate` (2977
   kmilitary_crate), `ammo_box` (2969 level_ammobox): levelxre.ide, gta3.img, kept by
-  every map (`setup.baseimg`); ids and lifts (minus the collision box's lowest z) from
-  the catalog read from the user's own files. The stock game has no tent; the camo net
+  every map (`setup.baseimg`); ids and collision boxes from the catalog read from the
+  user's own files. The stock game has no tent; the camo net
   (2068 CJ_cammo_NET) is 7 by 9 m, without collision, and was left out: it cannot be
   laid on uneven ground without seeing it.
 - **A boat put afloat** (`get_vehicle` or `destroy` with a stock boat, `storymissions.
@@ -317,8 +329,9 @@ REQUEST_COLLISION 73).
   distance rule with an extra 400.
 - **`dirt_race`** (offroad): a Sanchez, or a quad on a course no steeper than 0.2 and
   mostly in the open, 50 m in from the street; checkpoints about 220 m apart (at most
-  16) to the course's end; the course clock is the race rule at 13 m/s times the
-  row's factor plus its margin; off the bike longer than 25 s (row 0) down to 10 s
+  16) to the course's end; the course clock is the course rule (below, "Course clocks")
+  on trail or track ground; courses drawn as dirt are taken first; off the bike longer
+  than 25 s (row 0) down to 10 s
   (row 5) fails. The player keeps the bike after. The forest stands keep their trees
   2.5 m beyond a track's half width (every vehicle road) and 1.5 m beyond a footpath's
   (`forest clear road=2.5 path=1.5` in every preset), so a wooded course has a lane;
@@ -406,9 +419,9 @@ a landing only when its launch point is within 80 m or 1.25 times the width of t
 middle line (farther, it is in a side arm or behind an island and the course doubles
 back). The boat by the finder's width (navigable, banks 8 m off): under 60 m the dinghy
 (473, small and forgiving between close banks), else the speeder (452); a race on water
-150 m wide over a course of 2.5 km or more gets the jetmax (493). Time by
-`rules.boat_speed_mps` (own choice, not measured: dinghy 11, speeder 18, jetmax 21 m/s)
-over the course's length times the row's time factor plus its margin. Checkpoints about
+150 m wide over a course of 2.5 km or more gets the jetmax (493). Time by the course
+rule (below, "Course clocks") on water ground: dinghy 8 to 11, speeder 13 to 18, jetmax
+15 to 21 m/s. Checkpoints about
 250 m apart, each straight run kept within 40 % of the half width of the middle line,
 long runs split. A second water mission prefers another water, then landings no mission
 used.
@@ -463,10 +476,109 @@ Haven, compiled against the val2 build's stored water and ground, terrain stage 
   stock off-road racing pickup: heavy and grippy on crop rows and grass) on every
   biome's fields, a BF Injection (the stock sand buggy) where the biome is arid; a quad
   or a tractor would not be a race. Laps: enough to make at least `rally_min_m` of the
-  row (1,200 m at row 0 to 2,200 m at row 5), 2 to 4. The clock is the race rule at a
-  field speed that falls with the loop's corners (8 m/s plus the mean leg over 18, 11 to
-  16 m/s) times the row's factor plus its margin. Off the vehicle longer than 25 s (row
+  row (1,200 m at row 0 to 2,200 m at row 5), 2 to 4. The clock is the course rule
+  (below, "Course clocks") on field ground, the speeds times a corner share that falls
+  with the loop's corners ((8 m/s plus the mean leg over 18) / 16, 0.69 to 1). Off the vehicle longer than 25 s (row
   0) down to 10 s fails, as does a wreck or the clock. The player keeps the vehicle.
+
+## Fixes after the night2 validation (2026-12-27, finder 6, story generator 9)
+
+What the in-game validation of Lock Haven's dirt race and manhunt showed
+(`local/night/val/notes.md`, items 3 and 4), and the rules that replace what failed.
+Tested on compiled scripts and the finder's output; not yet re-run in game.
+
+### Course clocks
+
+The dirt race's 120 s for about 1,650 m of wooded trail asked 13.75 m/s on average; a
+steady 13 m/s took 126 s and failed (seen). The row's `time_factor` had cut the clock
+below the template's own 13 m/s. Every vehicle course clock (dirt race, downhill, boat
+race and the water part of the boat run, field rally) now follows one rule,
+`story._course_time`:
+
+- `rules.course_speed_mps[vehicle][ground]` holds two speeds, own choice and not timed
+  in game: first (a first-time player who rides sensibly) and good (a good run near
+  what that ground lets the vehicle hold). Dirt bike: trail 8 to 12, track 10 to 14,
+  descent 9 to 13; quad: trail 7 to 10, track 9 to 12.5; mountain bike: descent 6.5 to
+  9; Sandking and BF Injection: field 9 to 13 (times the corner share); dinghy 8 to 11,
+  speeder 13 to 18, jetmax 15 to 21 (water). All far under the tops in handling.cfg
+  (`tests/test_course_fairness.py` keeps the good speeds under half of each top).
+- The row's `course_pace` (0, 0.2, 0.4, 0.6, 0.8, 1) picks the speed between them; the
+  clock is the length over that speed plus the row's `margin_s` (40 s at row 0 down to
+  20 s), rounded up to 10 s. So no row asks a higher average than the good speed, and
+  row 0 leaves a first-time rider the full margin. `time_factor` now tightens the other
+  clocks only (street race, delivery, tour, dead drops, the boat run's walks).
+- An off-road course is trail ground when more than half of it is in trees or its
+  steepest stretch is steeper than 0.2 (`rules.course_ground`), else track ground.
+
+Lock Haven's vehicle courses from the first contact (a copy of the val2 library, rows 0,
+2 and 5; the metres the clock times, the clock, the average it asks). "Before" is the old
+rule on the same metres. Computed, not ridden.
+
+| Mission | Metres timed | Before (s; m/s) | After (s; m/s) |
+| --- | --- | --- | --- |
+| dirt race, Sanchez, wooded trail (the night2 course, no longer a course) | about 1,650 | 170, 150, 120; 9.7, 11.0, 13.8 | would be 250, 210, 160; 6.6, 7.9, 10.3 |
+| dirt race, quad, open track (`offroad:-1065_-1238`) | 1,528 | 160, 140, 110; 9.5, 10.9, 13.9 | 210, 180, 150; 7.3, 8.5, 10.2 |
+| downhill, dirt bike ridden up first (`descent:2880_-1573`) | 4,085 | 390, 340, 280; 10.5, 12.0, 14.6 | 500, 420, 340; 8.2, 9.7, 12.0 |
+| boat race, speeder | 2,280 | 170, 150, 120; 13.4, 15.2, 19.0 | 220, 190, 150; 10.4, 12.0, 15.2 |
+| field rally, Sandking, corner share 0.82 (2 laps; 3 at row 5) | 1,822; 2,733 | 180, 160, 180; 10.1, 11.4, 15.2 | 290, 250, 280; 6.3, 7.3, 9.8 |
+| boat run, speeder (a clock on rows 0 and 1 only: drive, walks and water) | 2,138 on the water | 420 (row 0) | 470 (row 0) |
+
+### The clock's label
+
+Every clock showed its objective's whole line in capitals (two lines across the top of
+the screen for the whole race, seen). Every clock (the mission clock, a course's, a
+hold's) now shows the stock "Time" of the MAIN text table (`BB_19`, `missions.
+STOCK_TIME`; stock timers carry short labels: "Time", "TIME", "TIME LEFT", 65 uses of
+DISPLAY_ONSCREEN_TIMER_WITH_STRING). MAIN is always loaded and translated.
+
+### Trail
+
+The night2 "Dirt Track" ran on an untagged `highway=path` through the campus woods: the
+build draws it paved, peds walk it, and the rider ran people down and got stars and a
+cop mid-race (seen). Its building share was 0.002 to 0.008, so the built-up rule could
+not catch it; what told it from a trail was the tags and the walkways round it (210 to
+880 m of other walkways within 150 m, against 0 for the hill trail of the same map).
+`story_terrain.trail_edges` (`kinds.offroad.trail`):
+
+- trail: a way the build draws as dirt (`roadlook.is_unpaved`: an unpaved surface tag,
+  or a track with none); an untagged path or bridleway with at most 150 m of other
+  walkways within 150 m (the median along it, other mapped ways only);
+- never trail: a sidewalk, crossing or traffic island, a tunnel, a motorway or trunk,
+  a way tagged with a paved surface, a park's or a campus's walks.
+
+An off-road course is made of trail only and carries `dirt_share`; the dirt race takes
+courses with at least half drawn as dirt first, and the finder ranks them so. A way down
+never rides a sidewalk, crossing or traffic island (each runs beside a street, which it
+takes instead), rides a park's or a campus's walk only as a short way between the others
+(4 a metre against a street's 2.5), and counts only trail as off the streets (a third or
+more, 0.5 before: the old count took sidewalks for trail). On Lock Haven the campus course
+is gone, the track course stays, and the way down from the east summit keeps 1,534 m of
+trail over 4,085 m (38 %; this value was checked against it, the third is the general
+argument). A camp's centre, where its fire and props go, is the most level interior point
+within 25 m of the one first chosen (`kinds.woods.camp_level_reach_m`).
+
+### No walkers or traffic on a vehicle course
+
+A course with `in_vehicle` sets SET_PED_DENSITY_MULTIPLIER and SET_CAR_DENSITY_MULTIPLIER
+(one float each; 222 and 245 stock uses, 0.0 and 1.0 among their values) to 0.0 at its
+start and to 1.0 at its end, and the cleanup sets both to 1.0 (pass, fail, wasted and
+busted all run it). Walkers already standing by the start stay until they leave the
+player's range; no new ones come.
+
+### Props on the ground, the camp fire kept burning
+
+See `props` in "The primitives": no lift, the lowest ground under the footprint, the fire
+lit near and kept burning. The hay stacks of the field burn stand level at the lowest
+ground under their bottom bales (the bales had floated 0.8 m by the same double lift;
+not seen in game, read from the code).
+
+### The opening's help boxes
+
+They showed over mission pass and fail screens (seen). Each box now waits until no
+mission has run, no help box has been up and the player has been playing for 8 s
+together (the pass and fail prints stay 5 s after the flag goes back to 0), and a box
+that is up when a mission starts goes at once and comes again later
+(`missions.MissionScript.emit_opening`).
 
 ## What was not verified without the game
 
@@ -542,10 +654,15 @@ jump is not (below).
 From each `high_ground` summit: the road points (streets, tracks, paths) within 1.5 km
 of it and at most 150 m under it, the highest first, 100 m apart; for each, a node of
 its own splitting its way, and a shortest-cost search over every way a bike rides
-(tracks and paths cost their length, a street metre 2.5; motorways, trunks, steps and
-tunnels never) to a street node in town (6 % of the ground within 100 m built on).
+(trail costs its length, a street metre 2.5, a walkway that is no trail 4, so one is
+ridden only as a short way between the others; sidewalks, crossings, traffic islands,
+motorways, trunks, steps and tunnels never; trail as for the off-road course, below,
+"Trail")
+to a street node in town (6 % of the ground within 100 m built on).
 The ends with the most drop are tried in turn; a way is listed when it drops 150 m or
-more over 1.2 to 4.5 km, at least half of it off the streets, never winning back more
+more over 1.2 to 4.5 km, at least a third of it on trail (the trail is the hill, the
+rest the ride across town to its street; 0.5 until finder 6, when sidewalks and park
+walks counted as off the streets), never winning back more
 than 15 m above its lowest point so far nor climbing a fifth of the drop in all, no
 25 m stretch steeper than 0.5, every point inside the core, and no trail point in water
 a cell in from its banks unless on a bridge (a street over water is taken as a bridge
@@ -596,10 +713,10 @@ contact.
   more forgiving than the dirt race because bikes throw the rider on steep ground; the
   clock out on the way down. Wasted and busted as
   every mission.
-- Scales with the row: the clock (length at 8.5 m/s on the mountain bike, 12 on the
-  dirt bike, times the row's factor plus its margin, by `kit.time`; the bicycle's
-  factor never under 0.9, as pedalled it has no speed to spare: handling.cfg gives MTB
-  140 against DIRTBIKE's 190) and the time off the bike. Reward by the distance rule (drive to the bike, the way up, the way down)
+- Scales with the row: the clock (the course rule, below, "Course clocks", on descent
+  ground: the mountain bike 6.5 to 9 m/s, the dirt bike 9 to 13; pedalled, the bicycle
+  has no speed to spare: handling.cfg gives MTB 140 against DIRTBIKE's 190) and the time
+  off the bike. Reward by the distance rule (drive to the bike, the way up, the way down)
   plus 400.
 - End: the finish is a street in town; the bike stays with the player (marked no longer
   needed); every checkpoint, blip and the clock go in the cleanup, which pass, fail,

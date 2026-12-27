@@ -3,8 +3,10 @@
 ``dirt_race``: a dirt bike (a Sanchez) or, on an easy course in the open, a quad waits
 where a street meets the map's own tracks; timed checkpoints along the course to its
 end, where it meets a street again where it can. Leaving the bike for long or wrecking
-it fails the race. Time by the race rule at a dirt speed, tightening with the
-difficulty row.
+it fails the race. The clock by the course rule (``kit.course_time``): the course at
+the vehicle's speed on its ground (trail or track, ``rules.course_speed_mps``), from a
+first-time rider's on the first row to a good run's on the last. Courses drawn as dirt
+are taken before others.
 """
 
 from __future__ import annotations
@@ -23,8 +25,9 @@ quad."""
 QUAD_MAX_GRADE = 0.2
 QUAD_MAX_WOODED = 0.5
 """A quad on a course no steeper than this and mostly in the open; else the bike."""
-DIRT_SPEED_MPS = 13.0
-"""Own choice: the speed the time limit allows on dirt (the street race allows 17)."""
+DIRT_SHARE_WANTED = 0.5
+"""A course with at least this share of its length drawn as dirt (``dirt_share``) is
+taken before one with less."""
 CHECKPOINT_EVERY_M = 220.0
 MAX_CHECKPOINTS = 16
 BIKE_IN_M = 2
@@ -56,6 +59,15 @@ def _checkpoints(points: list[tuple[float, float]]) -> list[tuple[float, float]]
     return out
 
 
+def ground(course: Mapping[str, Any]) -> str:
+    """``trail`` for a course mostly in trees or with a steep stretch, else ``track``
+    (``rules.course_ground``)."""
+    g = kit.rules()["course_ground"]
+    wooded = float(course.get("wooded_share", 1.0)) > float(g["trail_wooded_share"])
+    steep = float(course.get("max_grade", 1.0)) > float(g["trail_grade"])
+    return "trail" if wooded or steep else "track"
+
+
 @register("dirt_race")
 def dirt_race(
     ctx: Any, t: Mapping[str, Any], home: Any, blanks: dict[str, Any], key: str, step: int
@@ -68,14 +80,23 @@ def dirt_race(
         d = kit.dist((home.x, home.y), (float(pts[0][0]), float(pts[0][1])))
         if d > START_FROM_HOME_M:
             continue
+        dirt = float(c.get("dirt_share", 1.0)) >= DIRT_SHARE_WANTED
         courses.append(
-            (c["id"] in ctx.used_terrain, not c.get("ends_at_street"), round(d / 500.0), c["id"], c)
+            (
+                c["id"] in ctx.used_terrain,
+                not dirt,
+                not c.get("ends_at_street"),
+                round(d / 500.0),
+                c["id"],
+                c,
+            )
         )
     if not courses:
         return "no off-road course of tracks within 4.5 km of the contact"
-    courses.sort(key=lambda item: item[:4])
+    courses.sort(key=lambda item: item[:5])
     fresh = [item for item in courses if not item[0]] or courses
-    course = kit.pick(fresh[:2], key, "course")[4]
+    best = [item for item in fresh if item[1:3] == fresh[0][1:3]]
+    course = kit.pick(best[:2], key, "course")[5]
     ctx.used_terrain.add(str(course["id"]))
     pts = [(float(p[0]), float(p[1])) for p in course["points"]]
     bike_at = pts[BIKE_IN_M]
@@ -96,11 +117,10 @@ def dirt_race(
     }
     length = sum(kit.dist(a, b) for a, b in itertools.pairwise(ride))
     to_start = kit.dist((home.x, home.y), bike_at)
-    rules = kit.rules()
     row = ctx.row or kit.rows()[0]
     # The time runs from the start of the race (the first checkpoint's line), so the
-    # drive to the bike is not in it; the course is ridden at a dirt speed.
-    limit = kit.time(length / float(rules["road_factor"]), DIRT_SPEED_MPS, row)
+    # drive to the bike is not in it; the course at the vehicle's speed on its ground.
+    limit = kit.course_time(length, "quad" if quad else "dirt_bike", ground(course), row)
     leave = int(ctx.rule("leave_s"))
     lines = t["lines"]
     return {

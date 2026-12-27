@@ -653,18 +653,22 @@ def _emit_gym_guard(asm: Assembler, machines: Sequence[_brains.GymMachine]) -> N
       counters, the shared stage flags and, when a machine was in use, its menu, the
       help box, the player's control, collision and camera.
 
-    - Every tick while the player plays, it releases a workout cap that the stock date
-      check would not pass on a later day (a departure from stock, on purpose). Each
-      machine lets CJ train only when "today's day > the cap day or today's month > the
-      cap month" (21380 > 21388 or 21384 > 21392, ``brains.GYM_DATE``), so a cap
-      reached on 31 December, or on a day of a month that does not change, is never
-      passed again. When a cap day is stored (not -1), today differs from the cap date
-      and that check fails, it puts the cap date back to -1, its new-game value; the
-      check then passes at the next use. On the cap day itself, and on any date the
-      stock check already accepts, nothing is written. Today's date goes into our own
-      scratch (``layout.GYM_GUARD_DATE``), never into the machines' 21380 and 21384;
-      the day's total 21396 is left to the machines, which set it back to 0.0 when a
-      capped session ends.
+    - Every tick while the player plays, it releases a workout cap once the day has
+      changed (a departure from stock, on purpose). Each machine lets CJ train only when
+      "today's day > the cap day or today's month > the cap month" (21380 > 21388 or
+      21384 > 21392, ``brains.GYM_DATE``). In game the machines' own GET_CURRENT_DATE
+      stores the month as -1 in both 21384 and 21392 (seen every run, cause unknown),
+      while the same command in this thread reads the real month; so only the day
+      decides for the machines, and a cap on day d refuses every day up to d of every
+      later month, a cap on day 31 for good. The rule therefore ignores the month: when
+      a cap day is stored (21388 not -1) and today's day, read here, is another day, it
+      puts 21388 and 21392 back to -1, their new-game value, and the check passes at the
+      next use. On the cap day itself nothing is written and CJ is refused, as in stock;
+      the same day number a month later (the guard cannot tell the months apart) is
+      refused for that one day too. Today's date goes into our own scratch
+      (``layout.GYM_GUARD_DATE``), never into the machines' 21380 and 21384; the day's
+      total 21396 is left to the machines, which set it back to 0.0 when a capped
+      session ends.
 
     Locals: 0 is 1 while the player is dead or busted, 1 the area at the last tick, 2
     the area now. No GOSUB, so a death cannot rewind the thread's stack."""
@@ -680,25 +684,16 @@ def _emit_gym_guard(asm: Assembler, machines: Sequence[_brains.GymMachine]) -> N
     asm.label("gg_loop")
     asm.op(OP_WAIT, GYM_GUARD_TICK_MS)
     _if(asm, [(OP_IS_PLAYER_PLAYING, (Global(PLAYER_CHAR),))], "gg_down")
-    # The workout cap: released when stored, not today's, and never passed again.
+    # The workout cap: released when a cap day is stored and today is another day. The
+    # month plays no part (the machines' own month reads -1 in game, see the docstring).
     asm.op(OP_GET_CURRENT_DATE, day, month)
     _if(
         asm,
         [
             (NOT | OP_IS_INT_VAR_EQUAL_TO_NUMBER, (cap_day, -1)),
-            (NOT | OP_IS_INT_VAR_GREATER_THAN_INT_VAR, (day, cap_day)),
-            (NOT | OP_IS_INT_VAR_GREATER_THAN_INT_VAR, (month, cap_month)),
-        ],
-        "gg_dated",
-    )
-    _if(
-        asm,
-        [
             (NOT | OP_IS_INT_VAR_EQUAL_TO_INT_VAR, (day, cap_day)),
-            (NOT | OP_IS_INT_VAR_EQUAL_TO_INT_VAR, (month, cap_month)),
         ],
         "gg_dated",
-        any_of=True,
     )
     asm.op(OP_SET_VAR_INT, cap_day, -1)
     asm.op(OP_SET_VAR_INT, cap_month, -1)

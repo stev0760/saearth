@@ -272,27 +272,30 @@ def _run(
     return g
 
 
-def _stock_passes(today: tuple[int, int], cap: tuple[int, int]) -> bool:
-    """The machines' own check (21380 > 21388 or 21384 > 21392)."""
-    return today[0] > cap[0] or today[1] > cap[1]
+def _machines_pass(today_day: int, cap: tuple[int, int]) -> bool:
+    """The machines' own check (21380 > 21388 or 21384 > 21392) as it runs in game: the
+    machines' GET_CURRENT_DATE stores the month as -1 in 21384 (and so in the cap month
+    21392 too), so only the day decides."""
+    return today_day > cap[0] or cap[1] < -1
 
 
+# Months as the guard reads them (real) and as a machine-written cap holds them (-1).
 CASES = [
-    # (today, cap date, released)
-    ((1, 1), (31, 12), True),  # capped on 31 December, then New Year's Day
-    ((1, 5), (31, 5), True),  # capped on a month's last day, the month unchanged
-    ((1, -1), (31, -1), True),  # the same with the month the harness logged (-1)
-    ((5, -1), (20, -1), True),  # a day after the month wrapped, month logged as -1
-    ((31, 12), (31, 12), False),  # the cap day itself: still refused
-    ((20, -1), (20, -1), False),  # the cap day itself, month logged as -1
-    ((16, 3), (15, 3), False),  # a later day in the same month: stock passes
-    ((10, 4), (15, 3), False),  # a later month: stock passes
+    # (today as the guard reads it, cap date, released)
+    ((1, 1), (31, -1), True),  # capped on a day 31 (as the machines write it), later day 1
+    ((1, 2), (31, -1), True),  # the case seen in game: cap 31/-1 stayed, bike refused
+    ((5, 3), (20, -1), True),  # an earlier day number of a later month
+    ((21, 3), (20, -1), True),  # a later day: the machines pass anyway; release is harmless
+    ((1, 1), (31, 12), True),  # a cap with a real month (set by hand): released too
+    ((20, 3), (20, -1), False),  # the cap day itself: still refused
+    ((20, 4), (20, -1), False),  # the same day number a month later: refused that day
+    ((31, 12), (31, 12), False),  # the cap day itself, real month
     ((1, 1), (-1, -1), False),  # no cap stored
     ((31, 12), (-1, -1), False),  # no cap stored
 ]
 
 
-def test_the_guard_releases_a_cap_the_stock_check_never_passes() -> None:
+def test_the_guard_releases_a_cap_once_the_day_changes() -> None:
     guard = _guard(_main(build_minimal_scm(START, stock=STOCK, brains=ALL_GYM)))
     rule = _release_rule(guard)
     # Ahead of the area logic, right after the "player playing" test, every tick.
@@ -302,33 +305,41 @@ def test_the_guard_releases_a_cap_the_stock_check_never_passes() -> None:
     assert [o.value for o in rule[0].operands] == list(TODAY)
     for _, off, _ in walk.global_refs(rule):
         assert off not in (DAY, MONTH, sb.GYM_DAY_TOTAL)
+    # The month is never compared: the guard's own month and the machines' differ.
+    month_refs = [
+        i
+        for i in rule[1:]
+        if any(o.tag == GLOBAL and o.value in (TODAY[1], CAP_MONTH) for o in i.operands)
+        and i.opcode != SET_VAR_INT
+    ]
+    assert not month_refs
     for today, cap, released in CASES:
         g = _run(rule, today, cap)
         assert g[DAY] == 99 and g[MONTH] == 99
         if released:
-            assert not _stock_passes(today, cap), (today, cap)
             assert (g[CAP_DAY], g[CAP_MONTH]) == (-1, -1), (today, cap)
-            # The stock check passes at the next use (any real date, or the logged -1).
-            assert _stock_passes(today, (g[CAP_DAY], g[CAP_MONTH]))
+            # The machines pass at the next use (their day is at least 1).
+            assert _machines_pass(today[0], (g[CAP_DAY], g[CAP_MONTH]))
         else:
             assert (g[CAP_DAY], g[CAP_MONTH]) == cap, (today, cap)
 
 
-def test_the_release_matches_the_rule_on_every_date() -> None:
-    """Over every day and month (and the month logged as -1): released exactly when a
-    cap is stored, today is not the cap date and the stock check fails."""
+def test_no_machine_written_cap_outlives_its_day() -> None:
+    """Over every cap day and every later date (the guard's month real, the machines'
+    -1): released exactly when a cap is stored and today's day is another day; after
+    the release the machines accept CJ, so no cap ever locks them past its own day."""
     rule = _release_rule(_guard(_main(build_minimal_scm(START, stock=STOCK, brains=ALL_GYM))))
-    days, months = (1, 15, 30, 31), (-1, 1, 6, 12)
-    for cap in [(-1, -1), *((d, m) for d in days for m in months)]:
-        for today in ((d, m) for d in days for m in months):
+    for cap_day in (-1, *range(1, 32)):
+        cap = (cap_day, -1)
+        for today in ((d, m) for d in range(1, 32) for m in (1, 2, 12)):
             g = _run(rule, today, cap)
-            wanted = cap[0] != -1 and today != cap and not _stock_passes(today, cap)
-            assert ((g[CAP_DAY], g[CAP_MONTH]) == (-1, -1) and cap != (-1, -1)) == wanted, (
-                today,
-                cap,
-            )
+            wanted = cap_day != -1 and today[0] != cap_day
+            after = (g[CAP_DAY], g[CAP_MONTH])
+            assert (after == (-1, -1) and cap_day != -1) == wanted, (today, cap)
             if not wanted:
-                assert (g[CAP_DAY], g[CAP_MONTH]) == cap
+                assert after == cap
+            # Refused only on the cap day itself.
+            assert _machines_pass(today[0], after) == (today[0] != cap_day), (today, cap)
 
 
 def test_the_date_scratch_is_reserved_only_with_gym_machines() -> None:

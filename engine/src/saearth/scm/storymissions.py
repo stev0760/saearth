@@ -85,8 +85,10 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
     hunt         {"area": {"at": [x, y], "radius": 30..600}, "targets_at": [[x, y],
                   ...] 1..8, "enemies": {"model": <stock ped id>, "weapon": <name>},
                   "accuracy": 0..100, "reveal_m": 10..150, "notice_m": 0..150}
-                 a crew hidden in an area: the area is marked by one big blip, not a
-                 blip a person; the crew is made, standing at "targets_at", once the
+                 a crew hidden in an area: the area's middle is marked by one blip
+                 (scaled up; the radar has no search-area shape a script can draw, so
+                 the objective's line says to search round the marker), not a blip a
+                 person; the crew is made, standing at "targets_at", once the
                  player is near the area; each shows on the radar when the player is
                  "reveal_m" from it; when the player comes "notice_m" from one, hurts
                  or kills one (or at once with "notice_m" 0), the whole crew hunts him
@@ -150,9 +152,12 @@ On the water (story terrain kind ``water``, docs/research/terrain-missions.md):
                  the finish flag on the last point of the last lap
 
 Mission props (``"props"``, up to 8): ``{"prop": <name of PROPS>, "at": [x, y],
-"heading": deg, "objective": k}``: a stock object (a crate, a woodpile, a fire) put on
-the ground when objective k (default 1) starts, frozen in place, and taken away when
-the mission ends, passed or not. ``"time_out_text"``: the line printed when the time
+"heading": deg, "objective": k}``: a stock object (a crate, a woodpile) put on the
+ground when objective k (default 1) starts, its bottom at the lowest built ground under
+its footprint (a little sunk, never floating; "at": [x, y, z] puts its bottom at z),
+frozen in place; a fire lit once the player is within ``PROP_NEAR_M`` of it and kept
+burning while the mission runs. Each is taken away when the mission ends, passed or
+not. ``"time_out_text"``: the line printed when the time
 limit runs out.
 
 Weapons (stock weapon ids and models): fists, bat, knife, pistol, uzi, shotgun, rifle
@@ -365,24 +370,47 @@ TEMPLATES = (
     "field_burn",
     "field_rally",
 )
-PROPS: dict[str, tuple[int, float]] = {
-    "crate": (960, 0.38),
-    "metal_crate": (964, 0.0),
-    "woodpile": (1463, 0.32),
-    "chair": (1810, 0.0),
-    "fire": (0, 0.0),
-    "gun_crate": (3014, 0.24),
-    "military_crate": (2977, -0.12),
-    "ammo_box": (2969, 0.13),
+PROPS: dict[str, tuple[int, tuple[float, float, float, float]]] = {
+    "crate": (960, (-0.58, -0.59, 0.605, 0.595)),
+    "metal_crate": (964, (-0.664, -0.67, 0.664, 0.678)),
+    "woodpile": (1463, (-0.943, -0.813, 0.965, 0.853)),
+    "chair": (1810, (-0.465, -0.078, -0.005, 0.48)),
+    "fire": (0, (0.0, 0.0, 0.0, 0.0)),
+    "gun_crate": (3014, (-0.202, -0.266, 0.372, 0.268)),
+    "military_crate": (2977, (-0.767, -0.638, 0.789, 0.652)),
+    "ammo_box": (2969, (-0.346, -0.188, 0.359, 0.21)),
 }
-"""Stock objects a mission may put down: name to (object id, the lift that puts the
-model's lowest point on the ground: minus its lowest vertex, read from the user's own
-files through the dev library's catalog). ``fire`` is no object: a small script fire
-that does not spread. The gun crate (cr_guncrate), the military crate (kmilitary_crate)
-and the ammunition box (level_ammobox) are defined by levelxre.ide, in gta3.img, which
-every map keeps (``saearth.setup.baseimg``)."""
+"""Stock objects a mission may put down: name to (object id, its collision box across:
+x min, y min, x max, y max in the model's metres, read from the user's own files through
+the dev library's catalog). ``fire`` is no object: a small script fire that does not
+spread. The gun crate (cr_guncrate), the military crate (kmilitary_crate) and the
+ammunition box (level_ammobox) are defined by levelxre.ide, in gta3.img, which every map
+keeps (``saearth.setup.baseimg``).
+
+A prop's height is the ground's under it, never lifted: CREATE_OBJECT itself puts the
+bottom of the model's collision box at the height it is given (gta-reversed
+``CreateObject``: ``posn.z += GetDistanceFromCentreOfMassToBaseOfModel()``, minus the
+box's lowest z). Lifting by the model's lowest vertex too floated every prop by that much
+(seen in game: crates 0.37 to 0.40 m, the woodpile 0.30 m over the ground at their
+middles, night2 validation)."""
 MAX_PROPS = 8
 PROP_FIRE_SIZE = 1
+PROP_SINK_M = 0.05
+"""A prop sits this far into the ground at its lowest corner: on a slope it is sunk a
+little at the downhill side rather than floating at the uphill one."""
+PROP_NEAR_M = 150.0
+"""A prop fire is lit once the player is this near (a half side of the box LOCATE
+tests), not when its objective starts: from the road a camp is often 300 m and more
+away. The objects are put down when the objective starts, at the built ground under
+their lowest corner (the built ground matched the game's within 0.02 m at the props'
+middles in the night2 validation: 63.52 built, 63.50 in game, under the first crate)."""
+PROP_FIRE_REFRESH_MS = 30000
+"""A prop fire is lit again this often while its mission runs (a new fire first, then
+the old one removed), and at once when it has gone out (IS_SCRIPT_FIRE_EXTINGUISHED, as
+the stock Burning Desire tests its fires). A script fire has no burn time of its own in
+gta-reversed (``CFire::ProcessFire`` keeps one made by a script), yet one went out 42 to
+58 s after it was made in game (night2 validation, cause not found): lighting it again
+keeps a camp fire burning for as long as the camp is there."""
 COURSE_CP_RADIUS = 6.0
 """The stock race checkpoint's drawn radius (the stock races use 6.0 most)."""
 CP_NORMAL, CP_FINISH = 0, 1
@@ -412,10 +440,11 @@ the level or 1 m over it: CREATE_CAR at z 0.0 and 1.0 in San Fierro's bay)."""
 FIRE_WEAPONS: dict[str, tuple[int, int]] = {"molotov": (18, 344), "flamethrower": (37, 361)}
 """Weapons a ``burn`` objective gives the player: name to (stock weapon type, its weapon
 model, ``default.ide``). Not in ``WEAPONS``: enemies are never given them."""
-BALE = (1454, 0.80)
+BALE = (1454, (-0.822, -0.668, 0.834, 0.682))
 """The stock hay bale (``DYN_H_BALE2``, generic ``dynamic2.ide``, kept by the slim base;
-the kit's farmyard bale) and the lift that puts its lowest point on the ground (its
-lowest vertex -0.798, read through the dev library's catalog)."""
+the kit's farmyard bale) and its collision box across (as ``PROPS``). A stack stands at
+the lowest ground under its bottom bales' corners, sunk ``PROP_SINK_M``; CREATE_OBJECT
+puts each bale's bottom at the height it is given."""
 BALE_STACK = ((-1.7, 0.0), (0.0, 0.0), (1.7, 0.0), (-0.85, 1.6), (0.85, 1.6))
 """A stack: (metres along the stack, metres up) of each bale: three on the ground side
 by side (a bale is 1.66 m by 1.35 m by 1.6 m), two on top."""
@@ -504,6 +533,8 @@ OP_SET_OBJECT_HEADING = 0x0177
 OP_FREEZE_OBJECT_POSITION = 0x0550
 OP_START_SCRIPT_FIRE = 0x02CF
 OP_REMOVE_SCRIPT_FIRE = 0x02D1
+OP_IS_SCRIPT_FIRE_EXTINGUISHED = 0x02D0
+OP_SET_LVAR_INT_TO_LVAR_INT = 0x0085
 OP_CREATE_CHECKPOINT = 0x06D5
 OP_DELETE_CHECKPOINT = 0x06D6
 OP_CHANGE_BLIP_SCALE = 0x0168
@@ -526,6 +557,11 @@ OP_EXTINGUISH_FIRE_AT_POINT = 0x0980
 OP_ADD_VAL_TO_INT_LVAR = 0x000A
 OP_ADD_VAL_TO_INT_VAR = 0x0008
 OP_CLEAR_ONSCREEN_COUNTER = 0x0151
+OP_SET_PED_DENSITY_MULTIPLIER = 0x03DE
+OP_SET_CAR_DENSITY_MULTIPLIER = 0x01EB
+"""One float each (the stock script's 222 and 245 uses, read 2026-12-27): stock missions
+set 0.0 for a stretch and 1.0 again after it and in their cleanup (the street races set
+the cars' to 0.0 at the start, m35)."""
 MAX_RESPECT = 100
 """The most respect one mission may give: points of total respect out of 1,000
 (``missions.MISSION_RESPECT_TOTAL``); stock missions award 3 to 60 of their 1,339."""
@@ -1185,6 +1221,28 @@ def _xyz(
     return x, y, (float(ground(x, y)) if ground is not None else 0.0)
 
 
+def _footprint(
+    x: float, y: float, heading: float, box: tuple[float, float, float, float]
+) -> list[tuple[float, float]]:
+    """The middle and the four corners of a model's collision box across, turned by
+    the game heading (degrees, counter-clockwise from north) and put at (x, y)."""
+    a = math.radians(heading)
+    ca, sa = math.cos(a), math.sin(a)
+    x0, y0, x1, y1 = box
+    pts = [(0.0, 0.0), (x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    return [(x + px * ca - py * sa, y + px * sa + py * ca) for px, py in pts]
+
+
+def _prop_z(
+    points: Sequence[tuple[float, float]], ground: Callable[[float, float], float] | None
+) -> float:
+    """The height a prop's bottom goes to: the lowest built ground under its footprint,
+    sunk ``PROP_SINK_M`` (0.0 without a ground, a dry run)."""
+    if ground is None:
+        return 0.0
+    return round(min(float(ground(px, py)) for px, py in points) - PROP_SINK_M, 2)
+
+
 CONTACT_STEP_M = 2.0
 """The contact stands this far beside the start marker, to the left of the way the start
 faces (``start.heading``, game degrees, 0 north: out of the door), turned towards it."""
@@ -1664,6 +1722,18 @@ def compile_mission(
     dead one's marker off; the cleanup releases only those made."""
     put_out: list[tuple[float, float, float, float]] = []
     """(x, y, z, radius) where every fire is put out in the cleanup (a burn's field)."""
+    camp_fires: list[tuple[float, float, float, Any, Any, Any, Any]] = []
+    """(x, y, z, handle, made, armed, lit at) of every prop fire: armed when its
+    objective starts, lit once the player is near and kept burning (``props_tick``)."""
+    has_fires = any(str(pr.get("prop")) == "fire" for pr in doc.get("props") or ())
+
+    def props_tick_call() -> None:
+        if has_fires:
+            asm.op(m.OP_GOSUB, Label("props_tick"))
+
+    quiet_courses: list[int] = []
+    """Objectives that set the walkers' and the traffic's density to 0 while they run:
+    the cleanup sets both back to 1.0 (a death, an arrest or a fail in the middle)."""
 
     def new_local() -> Any:
         free[0] += 1
@@ -1757,7 +1827,7 @@ def compile_mission(
         # so the clock on screen and the fail are the same number.
         asm.op(OP_GET_GAME_TIMER, start_ms)
         asm.op(OP_SET_VAR_INT, timer, limit * 1000)
-        m.show_timer(asm, title_key)
+        m.show_timer(asm)
 
     def time_check() -> None:
         asm.op(OP_GET_GAME_TIMER, now_ms)
@@ -1773,6 +1843,7 @@ def compile_mission(
         handles carry a reuse counter, gta-reversed ``CRadar::GetActualBlipArrayIndex``)."""
         asm.op(OP_WAIT, WAIT_MS)
         ticks[0] += 1
+        props_tick_call()
         for j, (ped, hb) in enumerate(marks):
             alive = f"o{k}_m{ticks[0]}_{j}"
             m._if(asm, [(OP_IS_CHAR_DEAD, (ped,))], alive)
@@ -1867,7 +1938,7 @@ def compile_mission(
         asm.op(OP_GET_GAME_TIMER, held0)
         if not limit:
             asm.op(OP_SET_VAR_INT, timer, ms)
-            m.show_timer(asm, key)
+            m.show_timer(asm)
         asm.label(loop)
         tick(k)
         asm.op(OP_GET_GAME_TIMER, held)
@@ -2173,11 +2244,19 @@ def compile_mission(
         op = OP_LOCATE_CHAR_IN_CAR_3D if ob.get("in_vehicle") else OP_LOCATE_CHAR_ANY_MEANS_3D
         secs = int(ob.get("seconds", 0) or 0)
         t0, left = new_local(), new_local()
+        quiet = bool(ob.get("in_vehicle"))
+        if quiet:
+            # A vehicle course runs on empty ground: no new walkers or traffic while it
+            # runs (a dirt trail or a park's walks carry walkers; running one down gives
+            # stars mid-race). Back to normal at its end and in the cleanup.
+            asm.op(OP_SET_PED_DENSITY_MULTIPLIER, 0.0)
+            asm.op(OP_SET_CAR_DENSITY_MULTIPLIER, 0.0)
+            quiet_courses.append(k)
         if secs:
             # The course's own clock, from the game timer as the mission clock.
             asm.op(OP_GET_GAME_TIMER, t0)
             asm.op(OP_SET_VAR_INT, timer, secs * 1000)
-            m.show_timer(asm, key_of(k))
+            m.show_timer(asm)
         lap_counter = Global(m.G_ONSCREEN_COUNTERS)
         if laps > 1:
             asm.op(OP_SET_VAR_INT, lap_counter, 1)
@@ -2218,6 +2297,9 @@ def compile_mission(
             asm.op(OP_CLEAR_ONSCREEN_TIMER, timer)
         if laps > 1:
             asm.op(OP_CLEAR_ONSCREEN_COUNTER, lap_counter)
+        if quiet:
+            asm.op(OP_SET_PED_DENSITY_MULTIPLIER, 1.0)
+            asm.op(OP_SET_CAR_DENSITY_MULTIPLIER, 1.0)
 
     def _hunt(k: int, ob: Mapping[str, Any], loop: str) -> None:
         """A crew hidden in an area: one big blip on the area; the crew made, standing,
@@ -2432,13 +2514,23 @@ def compile_mission(
             [_xyz(q, ground) for q in ob.get("guards_at") or ()],
             [_xyz(q, ground) for q in ob.get("reinforce_at") or ()],
         ]
-        bale, lift = BALE
+        bale, box = BALE
         load([bale], f"o{k}_bl")
-        for x, y, z in targets:
+        for j, (x, y, z) in enumerate(targets):
+            # The stack level at the lowest ground under its bottom bales (a 3D point
+            # given in the document is taken as the stack's bottom).
+            if len(ob["targets_at"][j]) != 3:
+                under = [
+                    q
+                    for along, up in BALE_STACK
+                    if up == 0.0
+                    for q in _footprint(x + along * ax, y + along * ay, heading, box)
+                ]
+                z = _prop_z(under, ground) if ground is not None else z
             for along, up in BALE_STACK:
                 h, made = new_local(), new_local()
                 bx, by = round(x + along * ax, 2), round(y + along * ay, 2)
-                asm.op(OP_CREATE_OBJECT, bale, bx, by, round(z + lift + up, 2), h)
+                asm.op(OP_CREATE_OBJECT, bale, bx, by, round(z + up, 2), h)
                 asm.op(OP_SET_OBJECT_HEADING, h, heading)
                 asm.op(OP_FREEZE_OBJECT_POSITION, h, 1)
                 asm.op(OP_SET_LVAR_INT, made, 1)
@@ -2575,27 +2667,33 @@ def compile_mission(
             asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
 
     def _props(k: int) -> None:
-        """The mission's props of objective k, put down (frozen) or lit."""
+        """The mission's props of objective k: the objects put down (frozen) at the
+        ground under their lowest corner; a fire armed, to be lit once the player is
+        near (``props_tick``)."""
         for j, pr in enumerate(doc.get("props") or ()):
             if int(pr.get("objective", 1)) != k:
                 continue
-            model, lift = PROPS[str(pr["prop"])]
+            model, box = PROPS[str(pr["prop"])]
+            heading = float(pr.get("heading", 0.0)) % 360.0
             x, y, z = _xyz(pr["at"], ground)
-            if len(pr["at"]) != 3:
-                z += lift
+            if model and len(pr["at"]) != 3 and ground is not None:
+                z = _prop_z(_footprint(x, y, heading, box), ground)
             handle, made = new_local(), new_local()
             if not model:
-                asm.op(OP_START_SCRIPT_FIRE, x, y, z, 0, PROP_FIRE_SIZE, handle)
-                asm.op(OP_SET_LVAR_INT, made, 1)
+                armed, lit_at = new_local(), new_local()
+                asm.op(OP_SET_LVAR_INT, armed, 1)
                 fires.append((handle, made))
+                camp_fires.append((x, y, z, handle, made, armed, lit_at))
                 continue
             load([model], f"p{k}_{j}_ld")
             asm.op(OP_CREATE_OBJECT, model, x, y, z, handle)
-            asm.op(OP_SET_OBJECT_HEADING, handle, float(pr.get("heading", 0.0)) % 360.0)
+            asm.op(OP_SET_OBJECT_HEADING, handle, heading)
             asm.op(OP_FREEZE_OBJECT_POSITION, handle, 1)
             asm.op(OP_SET_LVAR_INT, made, 1)
             unload([model])
             objects.append((handle, made))
+        if any(int(pr.get("objective", 1)) == k for pr in doc.get("props") or ()):
+            props_tick_call()
 
     for k, ob in enumerate(doc["objectives"], start=1):
         key = text_key(number, k)
@@ -2731,6 +2829,42 @@ def compile_mission(
     asm.label("dead")
     m.story_failed(asm)
     asm.op(OP_RETURN)
+    if has_fires:
+        # The camp fires: each lit once the player is near (the place loaded), then lit
+        # again when it has gone out or every PROP_FIRE_REFRESH_MS (a new fire first,
+        # then the old one removed, so it never shows a gap).
+        asm.label("props_tick")
+        for j, (x, y, z, handle, made, armed, lit_at) in enumerate(camp_fires):
+            lit, nxt = f"pf{j}_lit", f"pf{j}_end"
+            m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (armed, 1))], nxt)
+            m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 0))], lit)
+            m._if(
+                asm,
+                [(OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, x, y, PROP_NEAR_M, PROP_NEAR_M, 0))],
+                nxt,
+            )
+            asm.op(OP_START_SCRIPT_FIRE, x, y, z, 0, PROP_FIRE_SIZE, handle)
+            asm.op(OP_SET_LVAR_INT, made, 1)
+            asm.op(OP_GET_GAME_TIMER, lit_at)
+            asm.op(OP_GOTO, Label(nxt))
+            asm.label(lit)
+            asm.op(OP_GET_GAME_TIMER, scratch[0])
+            asm.op(OP_SUB_INT_LVAR_FROM_INT_LVAR, scratch[0], lit_at)
+            m._if(
+                asm,
+                [
+                    (OP_IS_SCRIPT_FIRE_EXTINGUISHED, (handle,)),
+                    (OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (scratch[0], PROP_FIRE_REFRESH_MS)),
+                ],
+                nxt,
+                any_of=True,
+            )
+            asm.op(OP_START_SCRIPT_FIRE, x, y, z, 0, PROP_FIRE_SIZE, scratch[0])
+            asm.op(OP_REMOVE_SCRIPT_FIRE, handle)
+            asm.op(OP_SET_LVAR_INT_TO_LVAR_INT, handle, scratch[0])
+            asm.op(OP_GET_GAME_TIMER, lit_at)
+            asm.label(nxt)
+        asm.op(OP_RETURN)
     asm.label("cleanup")
     asm.op(OP_REMOVE_BLIP, blip)
     asm.op(OP_REMOVE_PICKUP, thing)
@@ -2772,6 +2906,9 @@ def compile_mission(
         asm.op(OP_MARK_CHAR_AS_NO_LONGER_NEEDED, ped)
         asm.label(f"cl_gx{j}")
     unload(held_models)
+    if quiet_courses:
+        asm.op(OP_SET_PED_DENSITY_MULTIPLIER, 1.0)
+        asm.op(OP_SET_CAR_DENSITY_MULTIPLIER, 1.0)
     if is_war:
         asm.op(OP_SET_GANG_WARS_TRAINING_MISSION, 0)
         asm.op(OP_CAN_TRIGGER_GANG_WAR_WHEN_ON_A_MISSION, 0)

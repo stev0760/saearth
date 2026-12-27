@@ -35,6 +35,9 @@ The place being real and ordinary is what makes the game's business in it funny.
 6. **Objectives are plain.** On-screen objective text says what to do, as the stock game
    does. At most one dry remark, and only where the place earns it. The humor lives in
    the briefings.
+   A briefing promises nothing the mission does not do: no bonus it does not pay, no
+   smoke or sign the player will not see ("More if you bring the ride back" and "Look
+   for the smoke" were cut after the night2 validation).
 7. **Understate.** Full stops, not exclamation marks. A contact says "Carl" now and
    then, not at the end of each line. Insults are rare and from the game's own stock.
 

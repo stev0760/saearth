@@ -12,7 +12,8 @@ Molotovs, how many men, in how many waves, their weapon and aim, the stars.
 ``field_rally``: a timed run of laps round the inside of one field in an off-road
 vehicle that waits at the start (a Sandking, or a buggy in an arid biome). Leaving it
 for long or wrecking it fails the race. Laps by the difficulty row (the run at least
-``rally_min_m``), the time by the race rule at a field speed.
+``rally_min_m``), the clock by the course rule (``kit.course_time``) at the vehicle's
+field speed, slower round a tight loop.
 """
 
 from __future__ import annotations
@@ -35,10 +36,8 @@ BF_INJECTION = 424
 BUGGY_BIOMES = frozenset({"arid"})
 """Biomes whose open ground is sand and dirt: the light buggy there, the 4x4 pickup on
 the crop rows and grass of every other biome's fields."""
-FIELD_SPEED_MPS = (8.0, 18.0, 11.0, 16.0)
-"""Own choice: the speed the rally's clock allows round a field, from the loop's mean
-leg (a corner at every checkpoint): base + mean leg / per, kept within lo .. hi m/s (the
-street race allows 17, the dirt race 13). A tight loop of short legs is slower."""
+FIELD_VEHICLE = {SANDKING: "sandking", BF_INJECTION: "bf_injection"}
+"""The keys of ``rules.course_speed_mps`` (ground ``field``)."""
 MIN_LAPS, MAX_LAPS = 2, 4
 
 
@@ -183,10 +182,13 @@ def field_rally(
     rules = kit.rules()
     row = ctx.row or kit.rows()[0]
     # The clock runs from the start of the race, the walk to the vehicle not in it.
-    base, per, lo, hi = FIELD_SPEED_MPS
+    # A tight loop of short legs is slower: a turn at every corner (rules.field_corners).
+    fc = rules["field_corners"]
     mean_leg = float(course["loop_m"]) / len(loop)
-    speed = max(lo, min(hi, base + mean_leg / per))
-    limit = kit.time(length / float(rules["road_factor"]), speed, row)
+    corners = (float(fc["base_mps"]) + mean_leg / float(fc["per_m"])) / float(fc["full_mps"])
+    corners = max(float(fc["min_share"]), min(1.0, corners))
+    model = BF_INJECTION if buggy else SANDKING
+    limit = kit.course_time(length, FIELD_VEHICLE[model], "field", row, corners)
     street = (float(course["access"]["at"][0]), float(course["access"]["at"][1]))
     to_start = kit.dist((home.x, home.y), street)
     points = [[round(x, 1), round(y, 1)] for x, y in [*loop[1:], loop[0]]]
@@ -196,7 +198,7 @@ def field_rally(
             {
                 "type": "get_vehicle",
                 "vehicle": {
-                    "model": BF_INJECTION if buggy else SANDKING,
+                    "model": model,
                     "at": [round(start[0], 1), round(start[1], 1)],
                     "heading": float(course["heading"]),
                 },

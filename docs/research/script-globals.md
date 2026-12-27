@@ -26,7 +26,8 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
   untracked), because `saearth.scm.walk` did not then know every stock command. All 78
   walked to their table size. Since then the walker knows every stock command
   (`saearth.scm.opcodes`), and `engine/tests/test_stock_walk.py` recomputes the table from
-  the user's files through `saearth.scm.reader`: it matched for all 33 scripts.
+  the user's files through `saearth.scm.reader`: it matched for all 35 scripts (33, then
+  PLAYER_PARACHUTE and CAMERA, 2026-12-26).
 - **Agreement with the earlier read.** The results match
   `gap-audits-2026-12-15/stock-features-verification.md` sections 1.4 and 2: CARMOD1's
   40328..41948 and its gate 9328, and the gym brains' 16, 24, 28 and 36.

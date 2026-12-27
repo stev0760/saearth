@@ -161,7 +161,8 @@ class StockScript:
     """Position in the stock streamed-script table."""
     name: str
     status: str
-    """``runs``: our script starts it (shop table, betting); ``listed``: checked in the
+    """``runs``: our script starts it (shop table, betting, the parachute and camera
+    scripts of ``saearth.scm.carried``); ``listed``: checked in the
     shop table's expect line only; ``planned``: on the plan (mod shops, gyms, vending,
     food carts, arcade, pool, casino, basketball)."""
     ranges: tuple[tuple[int, int], ...]

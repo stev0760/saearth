@@ -25,8 +25,8 @@ built again starts a new save folder.
   busy shopping streets.
 - One business named two ways in the map data gets one name board. The service scan
   finds doors where the last build put them.
-- Gyms teach their fighting styles (boxing, kung fu; kick boxing where a third gym is
-  added by hand).
+- Gyms teach their fighting styles. A map of any size gets three gyms where it has the
+  places for them, one for each style (boxing, kung fu, kick boxing).
 - Mod garages: TransFender, Loco Low Co and Wheel Arch Angels. A map gets up to five
   (by default one of each, then two more TransFenders; up to 3, 1 and 1), in the same
   kinds of business as a Pay 'n' Spray, never the same building. The build copies your

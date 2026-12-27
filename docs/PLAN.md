@@ -119,6 +119,10 @@ soon as question 3 is answered.
    the three mod-garage kinds with a part bought and a wrong car refused, both gym
    instructors, the bike and the bench. Still open from these steps: save and load at
    a mod garage, the third gym room, a fighting style used outside.
+   Owner's rulings that evening: three gyms on every map with the places for them
+   ("Force three"; gym `min=3`, not yet built or seen); the Loco Low Co bay stays as it
+   is ("fine as is. The stock building is a home garage"); the default mod-garage kind
+   order stays ("Yeah that works").
 5. **Gyms.** The GYM thread and three fighting-style missions; all three rooms. TD-4,
    TD-6. In game: train at each, use the style outside.
 6. **Street food and 24/7s.** Food carts placed by rule (one registration); 24/7s as

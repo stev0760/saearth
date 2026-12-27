@@ -15,14 +15,16 @@ new save folder.
   off building outlines so a store's roof in the elevation data does not tilt it. A car
   park on a hill that one surface cannot fit within 3 m of cut or fill is split into two
   to four terraces with banks between them; one too steep even for that is left as it
-  is and gets no parked cars. The surface runs level up to a store's wall standing
-  within 6 m of the lot, and meets streets and the ground around it with a bank, as a
-  road does. Every map with mapped car parks changes (built offline: Lock Haven, 218
-  of 239 car parks graded, 3 of them in terraces, 4 left as they are; Durango, 152 of
-  165, 1 in terraces, 1 left; the rest are smaller than 150 square meters or outside
-  the map). Not yet tested in game.
+  is and gets no parked cars. The surface runs level up to the wall of a large building
+  (a store) standing within 6 m of the lot; beside smaller buildings the ground moves
+  0.3 m at most, so their doors stay on the ground. It meets the ground around it with
+  a bank, and a street higher than it with the street's bank or retaining wall. Every
+  map with mapped car parks changes (built offline: Lock Haven, 217 of 239 car parks
+  graded, 2 of them in terraces, 5 left as they are; Durango, 152 of 165, 1 in
+  terraces, 1 left; the rest are smaller than 150 square meters or outside the map).
+  Not yet tested in game.
 - The aisles and driveways inside a car park are part of its surface: they lie on the
-  graded ground with no banks or kerbs of their own, and traffic still drives them. A
+  graded ground with no banks or curbs of their own, and traffic still drives them. A
   driveway or alley that leaves the car park keeps its own grade outside it. Not yet
   tested in game.
 - Parked cars in car parks stand only in bays that are level enough: the ground under

@@ -5,7 +5,10 @@ texture has stepped edges and grass where a lot covers less than half a cell. Th
 stage drapes each lot polygon onto the terrain mesh the way roads are draped
 (``_roaddrape``), split at tile lines, ``LOT_LIFT_M`` above the ground: below the road
 surface (5 cm), so aisles drawn as service roads stay on top. Drawn only, not added to
-collision (the ground under it carries the ``PAVED`` surface).
+collision (the ground under it carries the ``PAVED`` surface). On a graded car park
+(``carparks``) the ground under it is the lot's plane, so the collision is the surface
+drawn, ``LOT_LIFT_M`` under it; the flush aisles' road surface lies the road's own lift
+over the same ground and joins the tile's collision as every road surface does.
 """
 
 from __future__ import annotations

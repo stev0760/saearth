@@ -406,3 +406,23 @@ def test_grading_with_aisles_is_deterministic_and_order_free() -> None:
     b = gc.grade_car_parks(graded.heights, SPACING, ORIGIN, lots[::-1], g, grade=graded)
     assert np.array_equal(a.heights, b.heights)
     assert all(np.array_equal(a.profiles[k].z, b.profiles[k].z) for k in a.profiles)
+
+
+def test_the_drawn_lot_lies_on_the_collision_surface() -> None:
+    # The terrain grid is the collision (``tilework``: the tile's own grid mesh), the
+    # paving is drawn only, ``paved.LOT_LIFT_M`` over it: on a graded lot both are the
+    # lot's plane, so what is drawn is what a car stands on.
+    from saearth.generate.paved import LOT_LIFT_M, paved_area_meshes
+
+    ring = rect(-60, -40, 60, 40)
+    result = gc.grade_car_parks(bumpy(0.03), SPACING, ORIGIN, [lot("osm:way/1", ring)])
+    (surf,) = result.surfaces
+    drawn = paved_area_meshes(
+        [("osm:way/1", (ring,))], result.heights, SPACING, ORIGIN, extent=(-500.0, 500.0)
+    )
+    assert drawn.areas == 1
+    for tile in drawn.tiles.values():
+        pos = tile.positions
+        under = sample_triangles(result.heights, SPEC, pos[:, 0], pos[:, 1])
+        assert np.abs(pos[:, 2] - under - LOT_LIFT_M).max() < 1e-4
+        assert np.abs(under - surf.height(pos[:, 0], pos[:, 1])).max() < 1e-3

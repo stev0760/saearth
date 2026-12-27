@@ -302,7 +302,7 @@
       ]
     },
     "dj": {
-      "prefers": ["tour", "race", "heat", "ambush"],
+      "prefers": ["tour", "race", "heat", "ambush", "downhill"],
       "first": [
         [
           "{contact}: Carl Johnson, in {city}. I told my listeners this would happen.",
@@ -354,6 +354,13 @@
             "{first}: A caller left something for me at {place}. Could be a setup.",
             "CJ: Then why send me?",
             "{first}: You have a gun."
+          ]
+        ],
+        "downhill": [
+          [
+            "{first}: I said on air nobody can get down that hill trail in one piece.",
+            "CJ: And you want me to make you a liar.",
+            "{first}: Live. The callers are already arguing about it."
           ]
         ]
       },
@@ -763,7 +770,7 @@
       ]
     },
     "smuggler": {
-      "prefers": ["delivery", "heat", "race", "defend"],
+      "prefers": ["delivery", "heat", "race", "defend", "downhill"],
       "first": [
         [
           "{contact}: You're Carl. Nobody saw you come into {city}. I asked around.",
@@ -814,6 +821,13 @@
             "{first}: Somebody's coming for my cargo at {place}. Hold them off.",
             "CJ: Who?",
             "{first}: Competitors."
+          ]
+        ],
+        "downhill": [
+          [
+            "{first}: The cops watch the road off that hill. Nobody watches the trail.",
+            "CJ: There's a reason nobody uses it.",
+            "{first}: I need to know how fast a man gets down it. Before I send cargo that way."
           ]
         ]
       },
@@ -994,6 +1008,17 @@
           [
             "{first}: Before anything else, go to {place} and sort yourself out.",
             "CJ: {city} has one of those? Alright."
+          ]
+        ],
+        "downhill": [
+          [
+            "{first}: There's a trail off the top of the hill that comes out in town.",
+            "CJ: I seen it from the road. It's mostly rocks.",
+            "{first}: Then ride the parts that aren't. I want to know how fast it goes."
+          ],
+          [
+            "{first}: Get down off that hill and into town, quick as you can. Don't ask why.",
+            "CJ: I wasn't gonna ask why. I was gonna ask how much."
           ]
         ]
       },

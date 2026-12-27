@@ -641,6 +641,50 @@
           "Out of time."
         ]
       }
+    },
+    {
+      "id": "downhill",
+      "template": "downhill",
+      "terrain": {"descent": 1},
+      "needs": [
+        "a way down from the high ground into town for a bike, 150 m of drop or more, its top within 5 km of the contact (story terrain: descent)"
+      ],
+      "titles": [
+        "Downhill",
+        "Long Way Down",
+        "Top To Bottom",
+        "Freewheeling",
+        "Gravity"
+      ],
+      "lines": {
+        "get_mtb": [
+          "Get up the hill. The mountain bike is waiting at the top of the trail.",
+          "Drive up to the trail at the top. Get on the mountain bike."
+        ],
+        "get_dirt": [
+          "Get on the dirt bike at the bottom of the hill trail.",
+          "A dirt bike is waiting where the trail leaves the road. Get on it."
+        ],
+        "climb": [
+          "Ride up the trail to the top. The clock starts up there.",
+          "Take the bike up the hill. No clock until the top."
+        ],
+        "course": [
+          "Ride down into {place2}. Hit every checkpoint before the clock runs out.",
+          "Down the hill to {place2}. Every checkpoint, and don't stop."
+        ],
+        "descend": [
+          "The clock is running. Ride down into {place2}, every checkpoint.",
+          "Now get down to {place2}. Hit every checkpoint before the clock runs out."
+        ],
+        "warn": ["Get back on the bike."],
+        "left": ["You left the bike behind."],
+        "wrecked": ["The bike is wrecked."],
+        "time_out": [
+          "Too slow. The clock ran out.",
+          "Out of time. The run is off."
+        ]
+      }
     }
   ],
   "finale": {

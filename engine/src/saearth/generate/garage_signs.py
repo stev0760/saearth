@@ -18,7 +18,10 @@ the business, the box on its forecourt built as a bay):
   between the top of the opening and the top of the roof. A front with too little wall
   there (``MIN_NAME_H_M``) or no wall over its opening gets no board and the note says
   how much wall there is. A stock set hangs its business's board on its own walls by
-  the name boards' own rule (``signs.SignSite.faces``), so only a bay takes it here.
+  the name boards' own rule (``signs.SignSite.faces``); a set that stands for no
+  mapped building (its business is a point on an empty lot) has no site there, so its
+  board is hung here by that same rule on the set's measured walls
+  (``wall_name_board``).
 
 Both are drawn only (no collision): a picture on the side seen from the street, a dark
 back. Geometry only; the garage writer (``build.glue.garagepads``) writes the files.
@@ -52,6 +55,7 @@ __all__ = [
     "set_front",
     "set_shows",
     "sign_look",
+    "wall_name_board",
 ]
 
 BRAND_PREFIX = "saegn_"
@@ -300,23 +304,101 @@ def name_board(
 
 def set_front(g: Any, datum: float = 0.0) -> GarageFront | None:
     """The front of a placed stock set (``spray_garages.SprayPlacement`` with its
-    ``stock``): the frontmost extent of its models over the middle of its door, the
-    room on either side of the door within its models, and the top of its models
-    (``StockGarageSet.top``). None when the set's top is not known."""
+    ``stock``): the front edge of its roof over the middle of its door
+    (``StockGarageSet.roof_front``, measured), else the top of its models at their
+    frontmost extent; the room on either side of the door within its models. None when
+    neither is known."""
     st = g.stock
-    if st is None or st.top is None:
+    if st is None:
         return None
     xmin, xmax, ymin, _ = st.footprint
     if not (math.isfinite(xmin) and math.isfinite(xmax) and math.isfinite(ymin)):
         return None
+    if st.roof_front is not None:
+        front_y, top = st.roof_front
+    elif st.top is not None:
+        front_y, top = min(ymin, 0.0), st.top
+    else:
+        return None
     h = math.radians(g.heading_deg)
     out = (-math.sin(h), math.cos(h))
-    cx, cy = g.to_world(0.0, min(ymin, 0.0))
+    cx, cy = g.to_world(0.0, front_y)
     return GarageFront(
         f"set:{g.pick_id}",
         (round(cx, 3), round(cy, 3)),
         (round(out[0], 6), round(out[1], 6)),
         round(2.0 * max(min(-xmin, xmax), 0.0), 3),
-        round(g.floor_z - datum + st.top, 3),
+        round(g.floor_z - datum + top, 3),
         None,
     )
+
+
+def wall_name_board(
+    key: str,
+    faces: Sequence[Any],
+    ring: Any,
+    floor_z: float,
+    door_xy: tuple[float, float] | None,
+    name: NamePicture,
+    board_w: float,
+) -> tuple[GarageSign | None, str | None]:
+    """The business's name board on a stock model's own walls by the name boards' rule
+    for a building a stock model stands in for (``signs.plan_signs``, ``SignSite.faces``):
+    the plain board width (``board_w``, then ``MODEL_BOARD_WIDTHS`` shares of it) on
+    free wall of the first face that holds it, its bottom at least ``MIN_BOTTOM_M``
+    over the floor, nearest the door and ``MODEL_BOARD_Z_M`` over the floor, never on an
+    inner wall. ``faces``: the model's flat wall faces in world coordinates, in the
+    order they are tried (``model_walls.WallFace``); ``ring``: its footprint."""
+    from saearth.generate.signs import (
+        MIN_BOTTOM_M,
+        MODEL_BOARD_GAP_M,
+        MODEL_BOARD_WIDTHS,
+        MODEL_BOARD_Z_M,
+        MODEL_RING_MAX_M,
+        _ring_distance,
+    )
+
+    for share in MODEL_BOARD_WIDTHS:
+        width = board_w * share
+        height = width / NAME_ASPECT
+        for face in faces:
+            want = face.along_of(door_xy) if door_xy is not None else face.length / 2.0
+            found = face.fit(
+                width,
+                height,
+                low_z=floor_z + MIN_BOTTOM_M,
+                prefer_t=min(max(want, 0.0), face.length),
+                prefer_z=floor_z + MODEL_BOARD_Z_M,
+            )
+            if found is None:
+                continue
+            t, z = found
+            wx, wy = face.point(t, MODEL_BOARD_GAP_M)
+            if _ring_distance(ring, wx, wy) > MODEL_RING_MAX_M - 0.01:
+                continue  # an inner wall, set back from the footprint
+            front = GarageFront(
+                key,
+                (float(wx), float(wy)),
+                (float(face.normal[0]), float(face.normal[1])),
+                width,
+                z + height / 2.0,
+            )
+            o = (front.centre[0], front.centre[1], z)
+            texture = ("sae_gm_" + _short(key))[:31]
+            return (
+                GarageSign(
+                    (NAME_PREFIX + _short(key))[:23],
+                    key,
+                    "name",
+                    o,
+                    board_mesh(front, z - height / 2.0, width, height, texture, o),
+                    texture,
+                    _centre(front, z),
+                    round(width, 3),
+                    round(height, 3),
+                    picture=name.picture,
+                    shown=name.shown,
+                ),
+                None,
+            )
+    return None, f"{key}: name board left out: no flat wall on the stock building holds it"

@@ -8,8 +8,10 @@ say what each garage shows, where, and what was left out and why.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 from typing import Any
 
 NAME_KIND = "shop"
@@ -81,11 +83,7 @@ def bay_names(
         from saearth.text import load_font_set
 
         fonts = load_font_set()
-    if rules is None:
-        from saearth.build.glue.bizfronts import _preset_text
-        from saearth.generate.signs import parse_sign_rules
-
-        rules = parse_sign_rules(_preset_text(preset_name))
+    rules = _rules(preset_name, rules)
     se = sign_edits(edits) if edits else None
     removed = se.removed if se is not None else frozenset()
     typed = se.props if se is not None else {}
@@ -115,6 +113,70 @@ def bay_names(
             continue
         style = rules.styles[styles[_hash(c.feature, "style") % len(styles)]]
         out[fid] = NamePicture(c.feature, fit.shown, draw_board(fit, style, fonts, SLOT_W, SLOT_H))
+    return out, notes
+
+
+def _rules(preset_name: str | None, rules: Any = None) -> Any:
+    if rules is not None:
+        return rules
+    from saearth.build.glue.bizfronts import _preset_text
+    from saearth.generate.signs import parse_sign_rules
+
+    return parse_sign_rules(_preset_text(preset_name))
+
+
+def set_names(
+    spray_placed: Sequence[Any],
+    picks: Sequence[Any],
+    preset_name: str | None,
+    edits: Sequence[Any] = (),
+    *,
+    install: Any = None,
+    library: Any = None,
+    datum: float = 0.0,
+    fonts: Any = None,
+    rules: Any = None,
+    meshes: Any = None,
+) -> tuple[list[Any], list[str]]:
+    """(name boards, notes) of the placed stock sets that stand for no mapped building
+    (their business is a point on an empty lot): the sign stage hangs a set's board on
+    its walls by its building, so these would have none. Each gets its business's board
+    here by the same rule, on the set's own walls measured from its models in the
+    user's archive (``bizfronts.drawn_models``; ``meshes``: model name -> (positions,
+    triangles) instead, for tests)."""
+    from saearth.build.glue import bizfronts
+    from saearth.generate.garage_signs import wall_name_board
+
+    lone = [g for g in spray_placed if not g.building]
+    if not lone:
+        return [], []
+    keys = {f"set:{g.pick_id}": g for g in lone}
+    rules = _rules(preset_name, rules)
+    pictures, notes = bay_names(keys, picks, preset_name, edits, fonts, rules)
+    cat = None
+    if meshes is None and library is not None:
+        from saearth.catalog.index import Catalog
+
+        cat = Catalog.load(Path(library) / "catalog")
+    out = []
+    for key, g in sorted(keys.items()):
+        if key not in pictures:
+            continue
+        stand = dataclasses.replace(g, building=key, floor_z=g.floor_z - datum)
+        drawn, _ = bizfronts.drawn_models(
+            install, None, cat, None, [stand], None, None, None, None, meshes=meshes
+        )
+        m = drawn.get(key)
+        if m is None or not m.faces:
+            notes.append(f"{key}: name board left out: the stock set's walls could not be read")
+            continue
+        board, why = wall_name_board(
+            key, m.faces, m.ring, m.floor_z, m.door_xy, pictures[key], rules.board_w
+        )
+        if board is not None:
+            out.append(board)
+        if why is not None:
+            notes.append(why)
     return out, notes
 
 

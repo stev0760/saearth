@@ -251,3 +251,157 @@ def test_the_stock_signs_are_in_the_users_install() -> None:
 def test_a_line_without_a_sign_takes_none() -> None:
     # A garage line without sign= (Loco Low Co)...
     assert sign_look(SimpleNamespace(sign=None), load_look_table()) is None
+
+
+def _shed_set(stock_rule) -> SprayPlacement:  # type: ignore[no-untyped-def]
+    """A Pay 'n' Spray shed standing for no mapped building (its business is a point on
+    an empty lot): the shed in the set frame has walls at x = -5 and 5, y = 0 and 16, a
+    door opening 5 m wide and 4 m high in the front wall; the door is its own model."""
+    stock = StockGarageSet(
+        (SetModel("shed", 0.0, 0.0, 0.0, 0.0), SetModel("shed_door", 0.0, 0.0, 0.0, 0.0)),
+        ((-4.0, 0.0), (4.0, 0.0), (-4.0, 15.0)),
+        5.0,
+        (-5.0, 5.0, 0.0, 16.0),
+        8.0,
+        None,
+        6.0,
+        ("laspryshpsig1",),
+    )
+    # Door at (38, 10) facing the street to the south (heading 180).
+    return SprayPlacement(
+        "pay_n_spray/osm:way/9",
+        "pay_n_spray",
+        None,
+        38.0,
+        10.0,
+        180.0,
+        50.0,
+        0.0,
+        ((43.0, 10.0), (33.0, 10.0), (33.0, 26.0), (43.0, 26.0)),
+        ((38.0, 4.0), (38.0, 26.0)),
+        10.0,
+        stock,
+        dataclasses.replace(stock_rule, door="shed_door", swap=()),
+    )
+
+
+def test_a_stock_set_with_no_mapped_building_still_shows_its_business_name() -> None:
+    """The sign stage hangs a set's name board by its building; a set that stands for
+    none gets it from the garage signs, by the same rule, on the set's own walls: on
+    the street wall, beside the door, at least 2.5 m up."""
+    from saearth.text import load_font_set
+    from test_model_walls import join, wall
+
+    shed = join(
+        wall(-5, 0, -2.5, 0, 0, 6),
+        wall(2.5, 0, 5, 0, 0, 6),
+        wall(-2.5, 0, 2.5, 0, 4, 6),
+        wall(5, 0, 5, 16, 0, 6),
+        wall(5, 16, -5, 16, 0, 6),
+        wall(-5, 16, -5, 0, 0, 6),
+    )
+    door = wall(-2.5, 0, 2.5, 0, 0, 4)
+    g = _shed_set(_rule("pay_n_spray"))
+    p = pick("pay_n_spray", "osm:way/9", 38.0, 10.0, None)
+    assert p.candidate is not None
+    p = dataclasses.replace(p, candidate=dataclasses.replace(p.candidate, name="Made-up Body"))
+    boards, notes = garagesigns.set_names(
+        [g],
+        [p],
+        None,
+        datum=30.0,
+        fonts=load_font_set(),
+        rules=parse_sign_rules(RULES),
+        meshes={"shed": shed, "shed_door": door},
+    )
+    assert notes == []
+    (b,) = boards
+    assert b.what == "name" and b.shown == "Made-up Body" and b.key == f"set:{g.pick_id}"
+    pos = np.asarray(b.mesh.positions) + np.asarray(b.origin)
+    # On the street wall (y = 10), just out of it, facing south; floor 50 - datum 30.
+    assert (pos[:4, 1] < 10.0).all() and (pos[:4, 1] > 9.8).all()
+    assert pos[:, 2].min() >= 20.0 + 2.5 - 1e-6 and pos[:, 2].max() <= 26.0
+    a, bb, c = (pos[i] for i in b.mesh.triangles[0])
+    assert np.cross(bb - a, c - a)[1] < 0.0
+    # A set that stands for its business's building gets none here (the sign stage
+    # hangs it).
+    built = dataclasses.replace(g, building="osm:way/1")
+    assert garagesigns.set_names([built], [p], None, rules=parse_sign_rules(RULES)) == ([], [])
+
+
+def test_the_garage_writer_writes_stock_set_signs_with_no_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round trip: the signs of stock sets (no shell of their own) are written as the
+    bays' are: each placed, its model and collision written, its picture in the garage
+    texture file."""
+    from saearth.build.glue import garagepads as padglue
+    from saearth.build.glue import roadsignglue
+    from saearth.catalog import looks, txdread
+    from saearth.generate.garage_signs import GarageFront, NamePicture, brand_sign, name_board
+    from saearth.writers.ipl import IplInst, parse_ipl
+
+    front = GarageFront("set:x", (10.0, 20.0), (0.0, -1.0), 16.0, 25.0, 24.0)
+    look = sign_look(_rule("mod_garage", "transfender"), load_look_table())
+    assert look is not None
+    brand, _ = brand_sign(front, look)
+    board, _ = name_board(front, NamePicture("p", "Made-up", np.zeros((64, 256, 4), np.uint8)))
+    assert brand is not None and board is not None
+
+    class Pool:
+        def __init__(self) -> None:
+            self.next = 18000
+
+        def take(self, n: int) -> list[int]:
+            out = list(range(self.next, self.next + n))
+            self.next += n
+            return out
+
+    monkeypatch.setattr(roadsignglue, "_pool", lambda *a: Pool())
+    monkeypatch.setattr(
+        looks, "gather_textures", lambda i, t, names: ({n: object() for n in names}, [])
+    )
+    monkeypatch.setattr(txdread, "decode_rgba", lambda *a: np.full((32, 128, 4), 60, np.uint8))
+    maps, models = tmp_path / "maps", tmp_path / "models"
+    maps.mkdir()
+    models.mkdir()
+    lines, note = padglue.write(
+        (), tmp_path, tmp_path, maps, models, [], (), True, (), [brand, board]
+    )
+    assert ("IPL", padglue.IPL_FILE) in lines
+    insts = [e for e in parse_ipl(maps / padglue.IPL_FILE) if isinstance(e, IplInst)]
+    assert [i.model for i in insts] == [brand.name, board.name]
+    assert insts[0].x == pytest.approx(brand.origin[0]) and insts[0].z == pytest.approx(25.0)
+    assert all((models / f"{n}.dff").exists() for n in (brand.name, board.name))
+    written = txdread.read_txd((models / f"{padglue.TXD}.txd").read_bytes())
+    assert {brand.texture, board.texture} <= {t.name for t in written}
+    assert padglue.bare_placements(maps) == []
+    assert "1 stock signs, 1 name boards" in note
+
+
+def test_the_sign_stands_on_the_measured_front_edge_of_the_roof() -> None:
+    """The roof's front edge over the door is measured on the set's own triangles (the
+    San Fierro TransFender's wall stands 0.45 m behind its door line, its roof 4.6 m
+    up); the sign stands there, not in front of the frontmost collision box."""
+    from saearth.generate.spray_garages import roof_front_edge
+
+    # A wall at y = 0.45 up to 4.6 m with a roof running back, a kerb in front at
+    # y = -0.45 (low), and a part beside the door that is higher but off to the side.
+    pts = np.array(
+        [
+            [-5.0, 0.45, 0.0],
+            [5.0, 0.45, 4.6],
+            [-5.0, 0.45, 4.6],
+            [5.0, 12.0, 4.6],
+            [-3.4, -0.45, -0.1],
+            [3.4, -0.45, 3.9],
+            [9.0, 3.0, 8.0],
+        ]
+    )
+    assert roof_front_edge(pts, 5.2) == (0.45, 4.6)
+    assert roof_front_edge(pts[6:], 5.2) is None
+    st = dataclasses.replace(_set(), roof_front=(0.45, 4.6))
+    front = set_front(_placed(_rule("mod_garage", "transfender"), st))
+    assert front is not None
+    # The street is south: 0.45 m into the garage is north of the door at y = 50.
+    assert front.centre == pytest.approx((100.0, 50.45)) and front.top_z == pytest.approx(24.6)

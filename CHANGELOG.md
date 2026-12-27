@@ -32,9 +32,11 @@ built: a map built by an older version shows as out of date and can be built aga
 - Every drive-in garage shows what it is and whose it is, however it is made (the stock
   building, a bay on the side of the business, a bay on its forecourt): the game's own
   sign of its kind over the door (Pay 'n' Spray, TransFender, Wheel Arch Angels, read
-  from your install), and the business's name on the wall over a bay's door, drawn as
-  the name boards are and following hand edits of the business's board. A stock
-  building that already shows its sign (the Pay 'n' Spray shed) gets no second one. The
+  from your install), and the business's name: on the wall over a bay's door, and on
+  the walls of a stock building that stands where the map has no building for the
+  business (before, such a Pay 'n' Spray showed no name), drawn as the name boards are
+  and following hand edits of the business's board. A stock building that already
+  shows its sign (the Pay 'n' Spray shed) gets no second one. The
   stock game has no Loco Low Co sign, so those garages show the business's name only.
   The build log lists each garage's sign and board, and says why one was left out (too
   little front or wall). Which sign goes with which kind is a `sign=` on the garage

@@ -3256,6 +3256,19 @@ def _finish(  # type: ignore[no-untyped-def]
     garage_set_signs, garage_sign_notes = (
         garagesigns.set_signs(spray_placed, datum) if spray_placed else ([], [])
     )
+    if spray_placed and not opts.no_signs:
+        # A stock set with no mapped building has no name board from the sign stage.
+        set_boards, set_board_notes = garagesigns.set_names(
+            spray_placed,
+            sign_picks,
+            opts.building_preset,
+            map_edits or (),
+            install=install,
+            library=library,
+            datum=datum,
+        )
+        garage_set_signs += set_boards
+        garage_sign_notes += set_board_notes
     if garage_pre or bay_garages:
         from saearth.generate.garagepads import (
             BAY_TINT,

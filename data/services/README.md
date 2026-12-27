@@ -118,7 +118,8 @@ user's own install (their `main.scm` header, `peds.ide` and the kept map files).
   picture the build reads from the user's install. Every garage of the line shows it on
   the front edge of its roof over the door, however the garage is made, unless its
   stock set's own models draw that picture already; a bay also shows its business's
-  name on the wall over its door (`saearth.generate.garage_signs`). A line without
+  name on the wall over its door, and a stock set standing for no mapped building on
+  its own walls (`saearth.generate.garage_signs`). A line without
   `sign` has no stock sign (the stock game has none for Loco Low Co). A sign or board
   that does not fit is left out and the build log says why.
 - `order`: the kinds a service's picks take by default, in pick order

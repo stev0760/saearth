@@ -144,6 +144,10 @@ class StockGarageSet:
     textures: tuple[str, ...] = ()
     """The textures the set's models draw (lower case, from the user's own files): a
     set that draws its kind's sign itself takes no second one."""
+    roof_front: tuple[float, float] | None = None
+    """(frame y, height above the box floor) of the front edge of the set's roof over
+    its door, measured on the models' own triangles (``roof_front_edge``); None when
+    not measured (a sign then stands on ``top`` at the frontmost ``footprint``)."""
 
     @classmethod
     def from_placements(
@@ -240,6 +244,22 @@ class StockGarageSet:
                 dataclasses.replace(m, name=names.get(m.name.lower(), m.name)) for m in self.models
             ),
         )
+
+
+def roof_front_edge(
+    points: NDArray[np.float64], door_half: float, tol: float = 0.05
+) -> tuple[float, float] | None:
+    """(y, z) of the front edge of a set's roof over its door, from the vertices of its
+    models other than the door (set frame: x along the door side, y into the garage, z
+    above the box floor): of the vertices within ``door_half`` of the door's middle,
+    the highest ones, and of those the frontmost. None without such vertices."""
+    pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    pts = pts[np.abs(pts[:, 0]) <= door_half + tol]
+    if not len(pts):
+        return None
+    z = float(pts[:, 2].max())
+    y = float(pts[pts[:, 2] >= z - tol, 1].min())
+    return round(y, 4), round(z, 4)
 
 
 @dataclass(frozen=True)

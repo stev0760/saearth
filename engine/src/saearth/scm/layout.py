@@ -38,6 +38,11 @@ base number):
     28000..28552   economy: income pickups, the job board (``economy.G_BLOCK``)
     29000..29008   mod garages: the stock mod-shop script's instance count and the
                    player's area (``modshops.G_INSTANCES``)
+    29008..29012   the parachute and camera scripts' instance count
+                   (``carried.G_INSTANCES``)
+    6000..6008, 6012..6028
+                   the parachute tuning, set at a new game as the stock start-up sets
+                   it (``carried.TUNING``, stock offsets, shared)
     42000..43184   safe houses and save points, with the save gate the plugin writes
                    (``houses.G_BLOCK``)
 
@@ -58,8 +63,9 @@ Some stock streamed scripts jump into the stock main part (GOSUB or START_NEW_SC
 with a positive target): BCESAR2, BCESAR3, SLOT_MACHINE, BASKETB, BLACKJ, WHEELO,
 LOWR_CONT and DANCE (``reader.StreamedScript.main_jumps``). Under our main.scm those
 offsets hold our code, so none of them may be started until that is handled; the
-scripts we start now (``runs``), the brains we register (``saearth.scm.brains``) and
-CARMOD1 make no such jump.
+scripts we start now (``runs``: among them PLAYER_PARACHUTE and CAMERA,
+``saearth.scm.carried``), the brains we register (``saearth.scm.brains``) and CARMOD1
+make no such jump.
 
 - Below 9328 the stock scripts use scattered values (the player, scratch, the mission
   flag, the shop values at 2824 and 4996..5040, the gym brains' 7252..7364). Above it
@@ -72,6 +78,8 @@ CARMOD1 make no such jump.
   None of them is started or planned; lifting one of them (gap register TD-19) means
   moving that block first, and the save gate with it (``build.continuity`` finds a
   map's save by it).
+- ``ITEM_SCRIPT_SWITCHES`` (60, 6044, 6048, 7608): read by CAMERA and
+  PLAYER_PARACHUTE, written only by stock code; held back like the mod-shop gate.
 - ``MOD_SHOP_GATE`` (9328): CARMOD1 waits while it is not 0. Stock main never writes
   it, only stock missions do; nothing of ours may.
 - The gym brains GYMBIKE and GYMTREAD write 16 and 24, and 28 and 36. Our handles
@@ -115,6 +123,7 @@ __all__ = [
     "GYM_SHARED",
     "GYM_SHARED_OWNER",
     "HELD_BACK",
+    "ITEM_SCRIPT_SWITCHES",
     "LANGUAGE_OWNER",
     "MOD_SHOP_GATE",
     "MOD_SHOP_STATE",
@@ -152,7 +161,8 @@ class StockScript:
     """Position in the stock streamed-script table."""
     name: str
     status: str
-    """``runs``: our script starts it (shop table, betting); ``listed``: checked in the
+    """``runs``: our script starts it (shop table, betting, the parachute and camera
+    scripts of ``saearth.scm.carried``); ``listed``: checked in the
     shop table's expect line only; ``planned``: on the plan (mod shops, gyms, vending,
     food carts, arcade, pool, casino, basketball)."""
     ranges: tuple[tuple[int, int], ...]
@@ -163,9 +173,21 @@ MOD_SHOP_GATE = 9328
 """CARMOD1 waits while this global is not 0; nothing of ours may write it."""
 MOD_SHOP_STATE = (40328, 41948)
 """CARMOD1's own state (16 arrays of 12 values among it)."""
+ITEM_SCRIPT_SWITCHES: tuple[tuple[int, str], ...] = (
+    (60, "CAMERA waits while it is not 0 (stock main threads set it)"),
+    (6044, "PLAYER_PARACHUTE: 1 locks the steering (stock missions set it)"),
+    (6048, "PLAYER_PARACHUTE: 1 opens the canopy without the button (stock missions)"),
+    (7608, "PLAYER_PARACHUTE: 1 keeps the canopy shut (stock missions set it)"),
+)
+"""Stock words the parachute and camera scripts only read, which switch part of them
+off when not 0. Only stock code writes them; nothing of ours may."""
 
 # fmt: off
 STOCK_SCRIPTS: tuple[StockScript, ...] = (
+    StockScript(0, "PLAYER_PARACHUTE", "runs", (
+        (8, 16), (276, 288), (292, 304), (1636, 1640), (5988, 5996), (6000, 6008), (6012, 6040),
+        (6044, 6056), (7608, 7612), (33072, 33084),
+    )),
     StockScript(4, "SLOT_MACHINE", "planned", (
         (8, 16), (64, 68), (288, 304), (13584, 13612), (13616, 13620), (13628, 13880),
         (13888, 13900),
@@ -294,6 +316,9 @@ STOCK_SCRIPTS: tuple[StockScript, ...] = (
         (9704, 9896), (9992, 10040), (10056, 10064), (10176, 10184), (11016, 11020),
         (11032, 11036), (40328, 41948),
     )),
+    StockScript(75, "CAMERA", "runs", (
+        (8, 16), (44, 48), (60, 64), (1560, 1564), (1636, 1640), (5000, 5004), (6052, 6056),
+    )),
     StockScript(77, "HOTDOG", "planned", (
         (8, 16), (64, 68), (292, 304), (13584, 13588),
     )),
@@ -301,6 +326,7 @@ STOCK_SCRIPTS: tuple[StockScript, ...] = (
 # fmt: on
 
 HELD_BACK: tuple[Reservation, ...] = (
+    *(Reservation(o, o + 4, f"{why} (kept 0, never ours)") for o, why in ITEM_SCRIPT_SWITCHES),
     Reservation(MOD_SHOP_GATE, MOD_SHOP_GATE + 4, "stock mod-shop gate (kept 0, never ours)"),
     Reservation(*MOD_SHOP_STATE, "stock mod-shop script CARMOD1 (never ours)"),
 )

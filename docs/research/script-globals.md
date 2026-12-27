@@ -26,7 +26,8 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
   untracked), because `saearth.scm.walk` did not then know every stock command. All 78
   walked to their table size. Since then the walker knows every stock command
   (`saearth.scm.opcodes`), and `engine/tests/test_stock_walk.py` recomputes the table from
-  the user's files through `saearth.scm.reader`: it matched for all 33 scripts.
+  the user's files through `saearth.scm.reader`: it matched for all 35 scripts (33, then
+  PLAYER_PARACHUTE and CAMERA, 2026-12-26).
 - **Agreement with the earlier read.** The results match
   `gap-audits-2026-12-15/stock-features-verification.md` sections 1.4 and 2: CARMOD1's
   40328..41948 and its gate 9328, and the gym brains' 16, 24, 28 and 36.
@@ -51,6 +52,9 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
 | 24000..27204 | missions: state block, job slots, own missions (`missions.LAYOUT_VERSION` 4) | no |
 | **28000..28552** | **economy: income pickups, the job board** (`economy.G_BLOCK`) | no |
 | 29000..29008 | mod garages: CARMOD1 instance count (stock keeps it in 2852), the player's area for the heading fix (`modshops.G_INSTANCES`, 2026-12-26) | no |
+| 29008..29012 | the parachute and camera scripts' instance count (`carried.G_INSTANCES`, 2026-12-26) | no |
+| 6000, 6004, 6012..6028 | the parachute tuning, set at a new game from the user's own start-up (`carried.TUNING`, 2026-12-26) | yes (PLAYER_PARACHUTE) |
+| 60, 6044, 6048, 7608 | held back, never ours: words that switch part of CAMERA or PLAYER_PARACHUTE off (`layout.ITEM_SCRIPT_SWITCHES`) | read by those scripts |
 | 42000..43184 | safe houses, save points, save gate | no |
 
 The economy block was at 41000..41552 until this change (gap register TD-3), on top of CARMOD1.
@@ -74,14 +78,16 @@ Low shared values come first. Then each script's own state:
 | BAR_STAFF (38), BOUNCER (39) | in the shop table's expect line | 37880..37896, 38152..38156 |
 | AMMU, TATTOO, BARBER, WARDROBE, CLOTHES, JUNKFUD (60..65) | runs | 9660..11032 (shared menus), 38160..40328 |
 | CARMOD1 (66) | planned (mod garages) | **gate 9328**, 9676..10184 and 11016..11036 (shared menus), **40328..41948** |
+| PLAYER_PARACHUTE (0) | runs (maps with a parachute pickup) | 5988..5996, 6000..6056, 7608, 33072..33084; scratch 276..288, 292..304 |
+| CAMERA (75) | runs (maps with a camera pickup) | none of its own; reads 44, 60, 1560, 1636, 5000, 6052 |
 
 The other stock scripts are not started and not planned. Their state:
 
 - the cranes: 41948..42064;
 - IMPOUND: 42064..42984;
 - VALET: 42984..43792;
-- parachute, BCESAR, dance, strip club, girlfriends, planes and trains: elsewhere above 33072 or
-  below 21412.
+- BCESAR, dance, strip club, girlfriends, planes and trains: elsewhere above 33072 or below
+  21412.
 
 **No stock streamed script uses 21412..33072.** Our mission and economy blocks sit there.
 
@@ -160,8 +166,8 @@ user's main.scm):
 | main@60094 | `GET_CITY_PLAYER_IS_IN` into 7464 | no (only the beach gym check below) | not needed |
 | main@60102..60183 | the fast-food meal count reset | JUNKFUD | done (shop watcher) |
 | main@60190..60312 | stream and start CARMOD1 while a mod garage is open (instances in 2852) | CARMOD1 | done in `scm.modshops` (own instance count 29000) |
-| main@60316..60390 | stream and start `PLAYER_PARACHUTE` (script 0) while the player has a parachute (weapon 46) | **not run** | **missing**: our maps place parachute pickups (`data/pickups/stock-pickups.txt`) but never start the script that opens the parachute; owner's call |
-| main@60394..60475 | stream and start `CAMERA` (script 75) while the player has a camera (weapon 43) and no mission runs | **not run** | **missing**: our maps give cameras (`weapon_gift`) and snapshots; what CAMERA does is not read yet; owner's call |
+| main@60316..60390 | stream and start `PLAYER_PARACHUTE` (script 0) while the player has a parachute (weapon 46) | PLAYER_PARACHUTE | **done (2026-12-26)** in `scm.carried`, on maps with a parachute pickup; see below |
+| main@60394..60475 | stream and start `CAMERA` (script 75) while the player has a camera (weapon 43) and no mission runs | CAMERA | **done (2026-12-26)** in `scm.carried`, on maps with a camera pickup; see below |
 | main@60479..60941 | the two dates scripts BCESAR2 and BCESAR3 (scripts 2, 3) by day and hour; 1668, 1672, 356 | no | not needed (story content; both jump into the stock main part) |
 | main@60948..61162 | `LOWR_CONT` (script 22) near the Unity Station lowrider meet (780, 776) | no | not needed (stock place; jumps into the stock main part) |
 | main@61169..61464 | the 2832 request: launch mission blocks 3..10 (arcade games, pool, betting) | betting (2832 = 4) | done for betting (economy thread); the other cases are for scripts we do not start |
@@ -183,6 +189,79 @@ the wardrobe does not offer the Binco clothes the player starts in until he visi
 Binco. Not changed: the shop table's stock settings are off unless asked for
 (`--shop-globals`), and this is the owner's call. The other start-up values there
 (2708, 2768..2820, 2836, 2848) are read by no script we run.
+
+## The parachute and the camera
+
+Read from the user's own `main.scm` and `script.img` (2026-12-26). Nothing was built, installed
+or tested in game. `engine/tests/test_carried_items.py` checks these facts against the install.
+
+**The stock start** (main@60316..60475, inside the main loop's "player playing" body):
+
+- Parachute: `HAS_CHAR_GOT_WEAPON $12 46`. If no instance of script 0 runs (count into the
+  shared scratch 2852), `STREAM_SCRIPT 0`, and once `HAS_STREAMED_SCRIPT_LOADED 0`,
+  `START_NEW_STREAMED_SCRIPT 0`. Without the parachute, `MARK_STREAMED_SCRIPT_AS_NO_LONGER_NEEDED 0`.
+  No mission check.
+- Camera: the same for script 75, with the condition `HAS_CHAR_GOT_WEAPON $12 43` and
+  `$1636 == 0` (no mission).
+- Neither script jumps into the stock main part (`main_jumps` empty), so both can run under our
+  main.scm.
+
+**PLAYER_PARACHUTE** (script 0, thread `PLCHUTE`, 5,631 bytes):
+
+- What it does: requests the parachute pack model (371) and, once the player has the
+  parachute, the canopy model `-307` (main.scm model table entry 307, `PARACHUTE`), which it
+  attaches to the player hidden (@255..370). When the player is in the air, falling faster than
+  10 m/s and more than 20 m above ground (@434..555), it starts freefall: `FALL_SKYDIVE`
+  animations, steering with the stick, `PARA_01` help between 100 and 60 m. The fire button
+  (17, @2203..2379) opens the canopy (`PARA_OPEN`); under the canopy it steers, slows and
+  checks for the canopy hitting something through an invisible object `-336`
+  (`PARA_COLLISION`, @3085..3129, @4253..4311); it lands on ground (`PARA_LAND`) or water,
+  removes the parachute (`REMOVE_WEAPON_FROM_CHAR 46`, @5553) and ends. Hitting the ground in
+  freefall at more than 20 m/s, unopened, plays the death animation (@1231..1301, @2386..2497). Animations: the `PARACHUTE` block and `PED`.
+- **Its tuning is set only by the stock start-up.** It reads 6000, 6004, 6012, 6016, 6020 and
+  6024 and never writes them. Mission 0 (the new-game start-up) sets them once each
+  (main@194175..194235: 5, -5, -1.5, -30, 32, 0; also 6008 = 8.5, which script 0 does not use).
+  Story missions 83, 98 and 101 change some of them for their own jumps. With every value 0, as
+  on our maps until now, 6016 would cap the freefall speed at 0 (@1154..1169) and hold the
+  player still in the air (read, not tested). Our start-up now sets the six values, read at build
+  time from the user's own mission 0 (`carried.read_tuning`); a map whose start-up does not set
+  each once gets no parachute script and a note.
+- Its own state: 5988, 5992, 6028..6036, 6052 and 33072..33084. Scratch it shares with the shop
+  scripts as in stock: 276..288 (landing position), 292..300. 1636 is read only (the help text).
+- Words it only reads, which switch part of it off when not 0: 6044 (steering locked), 6048
+  (canopy opens by itself), 7608 (canopy kept shut). Only stock missions write them. Held back
+  (`layout.ITEM_SCRIPT_SWITCHES`): nothing of ours may write them.
+- Models: `PARACHUTE` (3131) and `para_collision` (3060) are defined by `levelxre.ide`, which
+  every map keeps; the build checks the IDE and the model table entries before it starts the
+  script.
+
+**CAMERA** (script 75, 3,792 bytes) is the group photo:
+
+- While the player has the camera, it checks (@3382..3554) that no mission runs (1636), 60 is 0
+  (a stock main thread sets it), the parachute is not in use (6052), bit 20 of 1560 is clear, no
+  minigame, the player on foot, no gang war, no fade, the player outside (5000, the area the shop
+  watcher keeps), and no cutscene.
+- Standing still with the camera in hand and members in the player's group (44), aiming
+  (button 6) makes up to three members walk to places in front of him, stand still, and wave
+  (girlfriend models 190..195, `GFWAVE2` if `KISSING` happens to be loaded) or gesture
+  (@833..1961).
+- Not aiming, with a member within 1.5 m (bit 1 of 1560 clear): help `CAM_001`; button 4 hands
+  the camera over: the member is hidden, a fixed camera at his place points at the player
+  with the photo effect, help `CAM_002`; button 4 takes the picture (`TAKE_PHOTO`), 15 cancels;
+  the camera and its film come back (@1963..3380).
+- Without it the player loses only that: aiming and taking photos with the camera and the
+  snapshots are the exe's own (not touched by the script).
+- Globals: only reads, none of its own (8, 12, 44, 60, 1560, 1636, 5000, 6052). On our maps 60
+  and 1560 stay 0; 5000 is the shop watcher's area, as stock's interior manager keeps it.
+- When it ends (the camera gone), it marks the group's first three members as no longer needed,
+  as in stock. Nothing of ours adds peds to the player's group.
+
+**Ours** (`scm/carried.py`, wired in `scm/minimal.py`, glue `build/glue/carried.py`): a thread
+`SAEITEM` does the stock start every frame while the player plays, with the instance count in
+29008. Only for an item the map's pickups give (pickup models 371 and 367, from
+`data/pickups/stock-items.txt`). Before starting a script the build checks its number, that its
+globals are the ones in `layout.STOCK_SCRIPTS`, and that it makes no jump into the stock main
+part. A map without either pickup builds byte for byte as before.
 
 ## Known overlaps (not fixed here)
 

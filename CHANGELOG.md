@@ -50,6 +50,12 @@ built: a map built by an older version shows as out of date and can be built aga
   findings. Not yet tested in game.
 - Fixed: a mission's package lay half in the ground and was hard to see. It now sits
   above the surface like the map's other pickups. Not yet tested in game.
+- Fixed: a parachute picked up on a map most likely could not be opened, because the map's
+  script never started the stock parachute script as the stock game does. Maps with a
+  parachute pickup now start it, with the parachute's settings taken from your own game
+  files. Maps with a camera pickup also start the stock camera script: with gang members
+  following him, CJ can line them up for a photo or hand one of them the camera. Not yet
+  tested in game.
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).

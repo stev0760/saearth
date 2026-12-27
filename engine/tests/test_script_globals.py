@@ -120,6 +120,18 @@ def _assert_clear_of_mod_shop(refs: list[tuple[int, int]]) -> None:
     lo, hi = layout.MOD_SHOP_STATE
     inside = sorted({off for off, n in refs if off < hi and lo < off + n})
     assert not inside, f"the script touches the mod-shop script's globals: {inside}"
+    # Nothing of ours in any held-back stock range (the parachute's and the camera's
+    # switch words among them): ``owner_of`` names them, so the stray check alone would
+    # let them through.
+    held = sorted(
+        {
+            (off, r.owner)
+            for off, n in refs
+            for r in layout.HELD_BACK
+            if off < r.end and r.start < off + n
+        }
+    )
+    assert not held, f"the script touches held-back stock globals: {held}"
 
 
 def test_our_blocks_do_not_overlap_each_other() -> None:

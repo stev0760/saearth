@@ -67,8 +67,39 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
                  are all down and no war started, another group comes. Pass when the
                  zone is the player's as the game counts it; fail when the war ends
                  without that
+    get_vehicle  {"vehicle": {"model": 400..611, "at": [x, y], "heading": deg},
+                  "leave_s": 0..120, "warn_text", "left_text", "wrecked_text"}
+                 a vehicle parked for the player (a dirt bike, a quad): a blip leads
+                 there, the vehicle is made once the player is 150 m from it, pass when
+                 he is in it. With "leave_s" above 0 he must stay with it to the end of
+                 the mission: off it, "warn_text" is printed and the mission fails
+                 after that many seconds ("left_text"); it fails at once when the
+                 vehicle is wrecked ("wrecked_text"), before or after he gets in
+    course       {"points": [[x, y], ...] 2..40, "radius": 3..30, "in_vehicle": bool,
+                  "seconds": 0 | 10..1800}
+                 checkpoints in order, off the roads or on them: each the stock race
+                 checkpoint (an arrow to the next, a flag on the last) and a blip; pass
+                 at the last. With "seconds" the course is timed from its start (the
+                 clock on screen; out of time fails the mission with "time_out_text");
+                 not with a mission time limit
+    hunt         {"area": {"at": [x, y], "radius": 30..600}, "targets_at": [[x, y],
+                  ...] 1..8, "enemies": {"model": <stock ped id>, "weapon": <name>},
+                  "accuracy": 0..100, "reveal_m": 10..150, "notice_m": 0..150}
+                 a crew hidden in an area: the area is marked by one big blip, not a
+                 blip a person; the crew is made, standing at "targets_at", once the
+                 player is near the area; each shows on the radar when the player is
+                 "reveal_m" from it; when the player comes "notice_m" from one, hurts
+                 or kills one (or at once with "notice_m" 0), the whole crew hunts him
+                 on foot. Pass when every one is dead
 
-Weapons (stock weapon ids and models): fists, bat, knife, pistol, uzi, shotgun.
+Mission props (``"props"``, up to 8): ``{"prop": <name of PROPS>, "at": [x, y],
+"heading": deg, "objective": k}``: a stock object (a crate, a woodpile, a fire) put on
+the ground when objective k (default 1) starts, frozen in place, and taken away when
+the mission ends, passed or not. ``"time_out_text"``: the line printed when the time
+limit runs out.
+
+Weapons (stock weapon ids and models): fists, bat, knife, pistol, uzi, shotgun, rifle
+(the country rifle), ak47.
 
 Every person or car the script marks red (attackers, provokers, a driver's car) loses
 its marker when it dies, as the stock missions do, and every marker the mission made
@@ -79,6 +110,9 @@ stock mission-title style and the contact's briefing lines, and ends with the st
 blip's icon is the contact's (``contact_icon``: the stock letter where the name starts
 with one the game has, else the icon of the contact's first mission), or the
 template's (``ICONS``) for a mission without a contact.
+
+Each fail of a mission can print its own line before the stock "MISSION FAILED!": a
+vehicle left or wrecked, the time run out.
 
 Positions are map metres (x east, y north, from the centre); a missing z is filled with
 the ground at build time (``ground``). ``validate_mission`` with ``blockers`` (the map's
@@ -145,6 +179,9 @@ OBJECTIVES = (
     "chase",
     "take_over_zone",
     "shop",
+    "get_vehicle",
+    "course",
+    "hunt",
 )
 SHOP_ICONS: dict[str, int] = {
     "burger_shot": 10,
@@ -171,6 +208,8 @@ WEAPONS: dict[str, tuple[int, int | None]] = {
     "pistol": (22, 346),
     "uzi": (28, 352),
     "shotgun": (25, 349),
+    "rifle": (33, 357),
+    "ak47": (30, 355),
 }
 """Weapon name to (stock weapon type, its weapon model, loaded before it is given)."""
 WAR_GANGS = {"ballas": (0, 7, (102, 103, 104)), "vagos": (2, 9, (108, 109, 110))}
@@ -187,6 +226,8 @@ ICONS: dict[str, int] = {
     "ambush": 19,  # red flag (hostile crew)
     "tour": 51,  # truck (cross-town run)
     "finale": 38,  # Grove Street S
+    "manhunt": 19,  # red flag (a hostile crew), as the ambush
+    "dirt_race": 53,  # checkered flag, as the race
 }
 """The start blip's stock radar icon by template (decided by the owner, docs/PLAN.md
 "Icons for missions and contacts"); a takeover shows the gang man in the colour of the
@@ -230,7 +271,30 @@ TEMPLATES = (
     "defend",
     "dealing",
     "errand",
+    "manhunt",
+    "dirt_race",
 )
+PROPS: dict[str, tuple[int, float]] = {
+    "crate": (960, 0.38),
+    "metal_crate": (964, 0.0),
+    "woodpile": (1463, 0.32),
+    "chair": (1810, 0.0),
+    "fire": (0, 0.0),
+}
+"""Stock objects a mission may put down: name to (object id, the lift that puts the
+model's lowest point on the ground: minus its lowest vertex, read from the user's own
+files through the dev library's catalog). ``fire`` is no object: a small script fire
+that does not spread."""
+MAX_PROPS = 8
+PROP_FIRE_SIZE = 1
+COURSE_CP_RADIUS = 6.0
+"""The stock race checkpoint's drawn radius (the stock races use 6.0 most)."""
+CP_NORMAL, CP_FINISH = 0, 1
+"""Stock checkpoint types: an arrow pointing at the next, and the finish flag."""
+VEHICLE_NEAR_M = 150.0
+"""A parked vehicle is made once the player is this near (collision is loaded)."""
+HUNT_NEAR_M = 120.0
+"""A hunt's crew is made once the player is this far outside its area."""
 _ID = re.compile(r"mission:[a-z0-9_]{1,40}")
 _REF = re.compile(r"(story|contact|mission):[A-Za-z0-9_:.\-]{1,80}")
 _B36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -297,6 +361,20 @@ OP_SET_ZONE_FOR_GANG_WARS_TRAINING = 0x08B3
 OP_SET_SPECIFIC_ZONE_TO_TRIGGER_GANG_WAR = 0x090C
 OP_CLEAR_SPECIFIC_ZONES_TO_TRIGGER_GANG_WAR = 0x090D
 OP_REGISTER_MISSION_PASSED = 0x0318
+OP_IS_CHAR_IN_CAR = 0x00DB
+OP_CREATE_OBJECT = 0x0107
+OP_DELETE_OBJECT = 0x0108
+OP_SET_OBJECT_HEADING = 0x0177
+OP_FREEZE_OBJECT_POSITION = 0x0550
+OP_START_SCRIPT_FIRE = 0x02CF
+OP_REMOVE_SCRIPT_FIRE = 0x02D1
+OP_CREATE_CHECKPOINT = 0x06D5
+OP_DELETE_CHECKPOINT = 0x06D6
+OP_CHANGE_BLIP_SCALE = 0x0168
+OP_SET_CHAR_ACCURACY = 0x02E2
+OP_TASK_STAND_STILL = 0x05BA
+OP_HAS_CHAR_BEEN_DAMAGED_BY_CHAR = 0x051A
+OP_REQUEST_COLLISION = 0x04E4
 MAX_RESPECT = 100
 """The most respect one mission may give: points of total respect out of 1,000
 (``missions.MISSION_RESPECT_TOTAL``); stock missions award 3 to 60 of their 1,339."""
@@ -309,6 +387,9 @@ BRIEFING_LINE = 40
 50 the completion quip (outro), 60 the new-contact help."""
 OUTRO_LINE = 50
 INTRO_LINE = 60
+TIME_OUT_LINE = 61
+EXTRA_LINE = 100
+"""An objective's own further lines (a warning, a fail line): 100 + 4 k + i."""
 DRIVING_AVOID_CARS = 2
 BLIP_FRIEND = 2  # BLIP_COLOUR_BLUE, the stock friend colour (gta-reversed eBlipColour)
 NOT = 0x8000
@@ -408,6 +489,8 @@ def validate_mission(
         "objectives",
         "briefing",
         "outro",
+        "props",
+        "time_out_text",
     }
     for key in sorted(set(doc) - known):
         problems.append(f"{key}: not a field of a mission (fields: {', '.join(sorted(known))}).")
@@ -463,6 +546,22 @@ def validate_mission(
         for j, line in enumerate(briefing, start=1):
             _text(line, f"briefing line {j}", problems)
     _text(doc.get("outro"), "outro", problems, required=False)
+    _text(doc.get("time_out_text"), "time_out_text", problems, required=False)
+    props = doc.get("props", [])
+    if not isinstance(props, list) or len(props) > MAX_PROPS:
+        problems.append(f"props: a list of 0 to {MAX_PROPS} props.")
+    else:
+        for j, pr in enumerate(props, start=1):
+            w = f"prop {j}"
+            if not isinstance(pr, Mapping) or pr.get("prop") not in PROPS:
+                problems.append(f"{w}: give the prop as one of {', '.join(PROPS)}.")
+                continue
+            _point(pr.get("at"), f"{w} at", half, problems)
+            _number(pr.get("heading", 0), -360, 360, f"{w} heading", problems)
+            n_obs = (
+                len(doc.get("objectives") or ()) if isinstance(doc.get("objectives"), list) else 1
+            )
+            _number(pr.get("objective", 1), 1, max(1, n_obs), f"{w} objective", problems)
     _number(doc.get("time_limit_s", 0), 0, 3600, "time_limit_s", problems)
     reward = doc.get("reward", {})
     if not isinstance(reward, Mapping) or set(reward) - {"money", "respect"}:
@@ -563,6 +662,55 @@ def validate_mission(
                 has_vehicle = True
         if kind in ("survive", "defend"):
             _number(ob.get("seconds"), 5, 600, f"{w} seconds", problems)
+        if kind == "get_vehicle":
+            v = ob.get("vehicle")
+            if not isinstance(v, Mapping):
+                problems.append(f'{w}: give the vehicle as {{"model": id, "at": [x, y]}}.')
+            else:
+                _number(v.get("model"), 400, 611, f"{w} vehicle model", problems)
+                _point(v.get("at"), f"{w} vehicle at", half, problems)
+                _number(v.get("heading", 0), -360, 360, f"{w} vehicle heading", problems)
+            _number(ob.get("leave_s", 0), 0, 120, f"{w} leave_s", problems)
+            for t_key in ("warn_text", "left_text", "wrecked_text"):
+                _text(ob.get(t_key), f"{w} {t_key}", problems, required=False)
+        if kind == "course":
+            pts = ob.get("points")
+            if not isinstance(pts, list) or not 2 <= len(pts) <= 40:
+                problems.append(f"{w} points: a list of 2 to 40 checkpoints.")
+            else:
+                for j, q in enumerate(pts, start=1):
+                    _point(q, f"{w} point {j}", half, problems)
+            _number(ob.get("radius", 8), 3, 30, f"{w} radius", problems)
+            secs = ob.get("seconds", 0)
+            if secs:
+                _number(secs, 10, 1800, f"{w} seconds", problems)
+                if doc.get("time_limit_s"):
+                    problems.append(
+                        f"{w} seconds: a timed course and a mission time limit cannot both run."
+                    )
+        if kind == "hunt":
+            area = ob.get("area")
+            if not isinstance(area, Mapping):
+                problems.append(f'{w}: give the area as {{"at": [x, y], "radius": metres}}.')
+            else:
+                _point(area.get("at"), f"{w} area at", half, problems)
+                _number(area.get("radius"), 30, 600, f"{w} area radius", problems)
+            ta = ob.get("targets_at")
+            if not isinstance(ta, list) or not 1 <= len(ta) <= 8:
+                problems.append(f"{w} targets_at: a list of 1 to 8 points.")
+            else:
+                for j, q in enumerate(ta, start=1):
+                    _point(q, f"{w} targets_at {j}", half, problems)
+            e = ob.get("enemies")
+            if not isinstance(e, Mapping):
+                problems.append(f'{w}: give the enemies as {{"model": ped id, "weapon": name}}.')
+            else:
+                _number(e.get("model"), 7, 299, f"{w} enemies model", problems)
+                if e.get("weapon", "pistol") not in WEAPONS:
+                    problems.append(f"{w} enemies weapon: one of {', '.join(WEAPONS)}.")
+            _number(ob.get("accuracy", 50), 0, 100, f"{w} accuracy", problems)
+            _number(ob.get("reveal_m", 40), 10, 150, f"{w} reveal_m", problems)
+            _number(ob.get("notice_m", 30), 0, 150, f"{w} notice_m", problems)
         if kind == "take_over_zone":
             _point(ob.get("at"), f"{w} at", half, problems)
             if ob.get("gang", "ballas") not in WAR_GANGS:
@@ -638,6 +786,12 @@ def reach_points(doc: Mapping[str, Any]) -> list[tuple[str, tuple[float, float]]
             out.append((f"{w} provokers_at {j}", xy(q)))
         for j, q in enumerate(ob.get("enemies_at") or (), start=1):
             out.append((f"{w} enemies_at {j}", xy(q)))
+        for j, q in enumerate(ob.get("targets_at") or (), start=1):
+            out.append((f"{w} targets_at {j}", xy(q)))
+        for j, q in enumerate(ob.get("points") or (), start=1):
+            out.append((f"{w} point {j}", xy(q)))
+    for j, pr in enumerate(doc.get("props") or (), start=1):
+        out.append((f"prop {j} at", xy(pr["at"])))
     return out
 
 
@@ -686,9 +840,13 @@ def placed_points(doc: Mapping[str, Any]) -> list[PlacedPoint]:
             heading = float(v.get("heading", 0.0) or 0.0)
             path = ("objectives", k, "vehicle", "at")
             add(f"{w} vehicle at", path, v["at"], kind=VEHICLE, heading=heading)
-        for key in ("provokers_at", "enemies_at"):
+        for key in ("provokers_at", "enemies_at", "targets_at"):
             for j, q in enumerate(ob.get(key) or ()):
                 add(f"{w} {key} {j + 1}", ("objectives", k, key, j), q)
+        for j, q in enumerate(ob.get("points") or ()):
+            add(f"{w} point {j + 1}", ("objectives", k, "points", j), q)
+    for j, pr in enumerate(doc.get("props") or ()):
+        add(f"prop {j + 1} at", ("props", j, "at"), pr["at"])
     return out
 
 
@@ -1079,6 +1237,9 @@ def compile_mission(
     # (0..2+ blip, pickup and destroy cars; 28..30 the clock; 32/33 the timers).
     free = [40]
     ticks = [0]
+    scratch = [Local(31)]
+    """A scratch local of the checks in every wait (31: free between the clock's
+    locals and the timers 32/33)."""
     chars: list[Any] = []
     made_cars: list[Any] = []
     guards: list[tuple[int, tuple[Any, ...]]] = []
@@ -1090,6 +1251,20 @@ def compile_mission(
     """Models kept loaded for the whole objective (a group may come again)."""
     """Every blip handle made for a ped or car, taken off in the cleanup."""
     is_war = bool(labels)
+    kept_cars: list[tuple[Any, Any, str, str, int]] = []
+    """(car, the time the player got off it or 0, warn line, fail label, ms allowed off
+    it) of every vehicle the player must stay with (``get_vehicle`` with leave_s)."""
+    fail_lines: list[tuple[str, str]] = []
+    """(label, text key) of every fail with its own line."""
+    guarded_blips: list[tuple[Any, Any]] = []
+    """(blip, flag) of blips made only on some runs: removed in the cleanup only when
+    the flag is 1."""
+    live_cps: list[tuple[Any, Any]] = []
+    """(checkpoint, flag): a course's checkpoint deleted in the cleanup when live."""
+    objects: list[tuple[Any, Any]] = []
+    fires: list[tuple[Any, Any]] = []
+    """(handle, flag) of the props put down: taken away in the cleanup when the flag is 1
+    (a mission that ends before their objective never made them)."""
 
     def new_local() -> Any:
         free[0] += 1
@@ -1211,6 +1386,25 @@ def compile_mission(
                 m._if(asm, [(NOT | OP_IS_CAR_DEAD, (car,))], "failed")
         for g in guards:
             m._if(asm, [g], "failed")
+        for car, out, warn, fail, leave_ms in kept_cars:
+            t = ticks[0]
+            m._if(asm, [(NOT | OP_IS_CAR_DEAD, (car,))], f"{fail}_wreck")
+            m._if(asm, [(OP_IS_CHAR_IN_CAR, (actor, car))], f"o{k}_off{t}")
+            asm.op(OP_SET_LVAR_INT, out, 0)
+            asm.op(OP_GOTO, Label(f"o{k}_on{t}"))
+            asm.label(f"o{k}_off{t}")
+            m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (out, 0))], f"o{k}_away{t}")
+            asm.op(OP_GET_GAME_TIMER, out)
+            asm.op(OP_PRINT_NOW, warn, PRINT_MS, 1)
+            asm.op(OP_GOTO, Label(f"o{k}_on{t}"))
+            asm.label(f"o{k}_away{t}")
+            asm.op(OP_GET_GAME_TIMER, scratch[0])
+            asm.op(OP_SUB_INT_LVAR_FROM_INT_LVAR, scratch[0], out)
+            m._if(
+                asm, [(OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (scratch[0], leave_ms))], f"o{k}_on{t}"
+            )
+            asm.op(OP_GOTO, Label(f"{fail}_left"))
+            asm.label(f"o{k}_on{t}")
 
     def _defend(k: int, ob: Mapping[str, Any], key: str, loop: str) -> None:
         x, y, z = _xyz(ob["at"], ground)
@@ -1494,9 +1688,223 @@ def compile_mission(
         m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (area, 0))], f"o{k}_out")
         m.remove_blip(asm, blip)
 
+    def extra(k: int, i: int, line: object) -> str | None:
+        """Text key of an objective's further line ``i``, the line kept, or None."""
+        if not line:
+            return None
+        tkey = text_key(number, EXTRA_LINE + 4 * k + i)
+        text[tkey] = str(line)
+        return tkey
+
+    def _get_vehicle(k: int, ob: Mapping[str, Any], loop: str) -> None:
+        """A vehicle parked for the player: made once he is near (its collision is
+        loaded then), blipped in the friend colour; pass when he is in it. With
+        leave_s it is kept: wrecked or left too long fails the mission."""
+        v = ob["vehicle"]
+        x, y, z = _xyz(v["at"], ground)
+        model = int(v["model"])
+        car, hb, out = new_local(), new_local(), new_local()
+        fail = f"o{k}_veh"
+        wrecked = extra(k, 0, ob.get("wrecked_text"))
+        fail_lines.append((f"{fail}_wreck", wrecked or ""))
+        m.blip_for_coord(asm, x, y, z, blip)
+        asm.label(f"o{k}_go")
+        tick(k)
+        m._if(
+            asm,
+            [(OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, x, y, VEHICLE_NEAR_M, VEHICLE_NEAR_M, 0))],
+            f"o{k}_go",
+        )
+        m.remove_blip(asm, blip)
+        asm.op(OP_REQUEST_COLLISION, x, y)
+        load([model], f"o{k}_ld")
+        asm.op(OP_CREATE_CAR, model, x, y, z, car)
+        asm.op(OP_SET_CAR_HEADING, car, float(v.get("heading", 0.0)))
+        unload([model])
+        made_cars.append(car)
+        asm.op(OP_ADD_BLIP_FOR_CAR, car, hb)
+        asm.op(OP_CHANGE_BLIP_COLOUR, hb, BLIP_FRIEND)
+        every_blip.append(hb)
+        asm.label(loop)
+        tick(k)
+        m._if(asm, [(NOT | OP_IS_CAR_DEAD, (car,))], f"{fail}_wreck")
+        m._if(asm, [(OP_IS_CHAR_IN_CAR, (actor, car))], loop)
+        asm.op(OP_REMOVE_BLIP, hb)
+        leave = int(ob.get("leave_s", 0) or 0)
+        if leave:
+            asm.op(OP_SET_LVAR_INT, out, 0)
+            warn = extra(k, 1, ob.get("warn_text")) or key_of(k)
+            left = extra(k, 2, ob.get("left_text"))
+            fail_lines.append((f"{fail}_left", left or ""))
+            kept_cars.append((car, out, warn, fail, leave * 1000))
+
+    def key_of(k: int) -> str:
+        return text_key(number, k)
+
+    def _course(k: int, ob: Mapping[str, Any], loop: str) -> None:
+        """Checkpoints in order: the stock race checkpoint (an arrow at the next one, a
+        flag on the last) and a blip at each; pass at the last."""
+        pts = [_xyz(q, ground) for q in ob["points"]]
+        r = float(ob.get("radius", 8))
+        cp, live = new_local(), new_local()
+        live_cps.append((cp, live))
+        op = OP_LOCATE_CHAR_IN_CAR_3D if ob.get("in_vehicle") else OP_LOCATE_CHAR_ANY_MEANS_3D
+        secs = int(ob.get("seconds", 0) or 0)
+        t0, left = new_local(), new_local()
+        if secs:
+            # The course's own clock, from the game timer as the mission clock.
+            asm.op(OP_GET_GAME_TIMER, t0)
+            asm.op(OP_SET_VAR_INT, timer, secs * 1000)
+            m.show_timer(asm, key_of(k))
+        for j, (x, y, z) in enumerate(pts):
+            last = j == len(pts) - 1
+            nx, ny, nz = (0.0, 0.0, 0.0) if last else pts[j + 1]
+            asm.op(
+                OP_CREATE_CHECKPOINT,
+                CP_FINISH if last else CP_NORMAL,
+                x,
+                y,
+                z,
+                nx,
+                ny,
+                nz,
+                COURSE_CP_RADIUS,
+                cp,
+            )
+            asm.op(OP_SET_LVAR_INT, live, 1)
+            m.blip_for_coord(asm, x, y, z, blip)
+            asm.label(f"{loop}_{j}")
+            tick(k)
+            if secs:
+                asm.op(OP_GET_GAME_TIMER, left)
+                asm.op(OP_SUB_INT_LVAR_FROM_INT_LVAR, left, t0)
+                asm.op(OP_SET_LVAR_INT, scratch[0], secs * 1000)
+                asm.op(OP_SUB_INT_LVAR_FROM_INT_LVAR, scratch[0], left)
+                asm.op(OP_SET_VAR_INT_TO_LVAR_INT, timer, scratch[0])
+                m._if(asm, [(OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (scratch[0], 0))], "timed_out")
+            m._if(asm, [(op, (actor, x, y, z, r, r, 6.0, 0))], f"{loop}_{j}")
+            asm.op(OP_DELETE_CHECKPOINT, cp)
+            asm.op(OP_SET_LVAR_INT, live, 0)
+            m.remove_blip(asm, blip)
+        if secs:
+            asm.op(OP_CLEAR_ONSCREEN_TIMER, timer)
+
+    def _hunt(k: int, ob: Mapping[str, Any], loop: str) -> None:
+        """A crew hidden in an area: one big blip on the area; the crew made, standing,
+        once the player is near; each blipped when he is reveal_m from it; all hunt him
+        once one notices him, is hurt or dies; pass when every one is dead."""
+        area = ob["area"]
+        cx, cy, cz = _xyz(area["at"], ground)
+        radius = float(area["radius"])
+        e = ob["enemies"]
+        weapon = str(e.get("weapon", "pistol"))
+        enemy = int(e["model"])
+        wmodel = WEAPONS[weapon][1]
+        models = [enemy] + ([wmodel] if wmodel else [])
+        reveal = float(ob.get("reveal_m", 40))
+        notice = float(ob.get("notice_m", 30))
+        asm.op(OP_ADD_BLIP_FOR_COORD, cx, cy, cz, blip)
+        asm.op(OP_CHANGE_BLIP_SCALE, blip, 3)
+        near = radius + HUNT_NEAR_M
+        asm.label(f"o{k}_go")
+        tick(k)
+        m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, cx, cy, near, near, 0))], f"o{k}_go")
+        asm.op(OP_REQUEST_COLLISION, cx, cy)
+        load(models, f"o{k}_ld")
+        wtype, _ = WEAPONS[weapon]
+        crew: list[tuple[Any, Any, Any, tuple[float, float]]] = []
+        for q in ob["targets_at"]:
+            px, py, pz = _xyz(q, ground)
+            ped, hb, shown = new_local(), new_local(), new_local()
+            asm.op(OP_CREATE_CHAR, PED_TYPE_MISSION1, enemy, px, py, pz, ped)
+            if wtype:
+                asm.op(OP_GIVE_WEAPON_TO_CHAR, ped, wtype, 9999)
+            asm.op(OP_SET_CHAR_ACCURACY, ped, int(ob.get("accuracy", 50)))
+            asm.op(OP_TASK_STAND_STILL, ped, -1)
+            asm.op(OP_SET_LVAR_INT, shown, 0)
+            chars.append(ped)
+            guarded_blips.append((hb, shown))
+            crew.append((ped, hb, shown, (px, py)))
+        unload(models)
+        alert = new_local()
+        asm.op(OP_SET_LVAR_INT, alert, 0)
+        asm.label(loop)
+        tick(k)
+        for j, (ped, hb, shown, (px, py)) in enumerate(crew):
+            # A dead one loses his marker.
+            m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (shown, 1))], f"{loop}_d{j}")
+            m._if(asm, [(OP_IS_CHAR_DEAD, (ped,))], f"{loop}_d{j}")
+            asm.op(OP_REMOVE_BLIP, hb)
+            asm.op(OP_SET_LVAR_INT, shown, 2)
+            asm.label(f"{loop}_d{j}")
+            # Seen: marked on the radar (all of them once the crew hunts).
+            m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (shown, 0))], f"{loop}_s{j}")
+            m._if(asm, [(NOT | OP_IS_CHAR_DEAD, (ped,))], f"{loop}_s{j}")
+            m._if(
+                asm,
+                [
+                    (OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, px, py, reveal, reveal, 0)),
+                    (OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (alert, 1)),
+                ],
+                f"{loop}_s{j}",
+                any_of=True,
+            )
+            asm.op(OP_ADD_BLIP_FOR_CHAR, ped, hb)
+            asm.op(OP_SET_LVAR_INT, shown, 1)
+            asm.label(f"{loop}_s{j}")
+        # The crew notices him: near one, one hurt or one dead.
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (alert, 0))], f"{loop}_count")
+        conds: list[tuple[int, tuple[Any, ...]]] = []
+        for ped, _, _, (px, py) in crew:
+            conds.append((OP_IS_CHAR_DEAD, (ped,)))
+            conds.append((OP_HAS_CHAR_BEEN_DAMAGED_BY_CHAR, (ped, actor)))
+            if notice > 0:
+                conds.append((OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, px, py, notice, notice, 0)))
+        if notice > 0:
+            for c in range(0, len(conds), 8):
+                m._if(asm, conds[c : c + 8], f"{loop}_q{c}", any_of=True)
+                asm.op(OP_GOTO, Label(f"{loop}_alert"))
+                asm.label(f"{loop}_q{c}")
+            asm.op(OP_GOTO, Label(f"{loop}_count"))
+        asm.label(f"{loop}_alert")
+        asm.op(OP_SET_LVAR_INT, alert, 1)
+        asm.op(OP_REMOVE_BLIP, blip)
+        for j, (ped, _, _, _) in enumerate(crew):
+            m._if(asm, [(NOT | OP_IS_CHAR_DEAD, (ped,))], f"{loop}_a{j}")
+            asm.op(OP_TASK_KILL_CHAR_ON_FOOT, ped, actor)
+            asm.label(f"{loop}_a{j}")
+        asm.label(f"{loop}_count")
+        for c in range(0, len(crew), 8):
+            m._if(asm, [(OP_IS_CHAR_DEAD, (p_,)) for p_, _, _, _ in crew[c : c + 8]], loop)
+        m.remove_blip(asm, blip)
+
+    def _props(k: int) -> None:
+        """The mission's props of objective k, put down (frozen) or lit."""
+        for j, pr in enumerate(doc.get("props") or ()):
+            if int(pr.get("objective", 1)) != k:
+                continue
+            model, lift = PROPS[str(pr["prop"])]
+            x, y, z = _xyz(pr["at"], ground)
+            if len(pr["at"]) != 3:
+                z += lift
+            handle, made = new_local(), new_local()
+            if not model:
+                asm.op(OP_START_SCRIPT_FIRE, x, y, z, 0, PROP_FIRE_SIZE, handle)
+                asm.op(OP_SET_LVAR_INT, made, 1)
+                fires.append((handle, made))
+                continue
+            load([model], f"p{k}_{j}_ld")
+            asm.op(OP_CREATE_OBJECT, model, x, y, z, handle)
+            asm.op(OP_SET_OBJECT_HEADING, handle, float(pr.get("heading", 0.0)) % 360.0)
+            asm.op(OP_FREEZE_OBJECT_POSITION, handle, 1)
+            asm.op(OP_SET_LVAR_INT, made, 1)
+            unload([model])
+            objects.append((handle, made))
+
     for k, ob in enumerate(doc["objectives"], start=1):
         key = text_key(number, k)
         text[key] = str(ob["text"])
+        _props(k)
         if ob["type"] != "chase":  # the chase prints its line once the car is there
             asm.op(OP_PRINT_NOW, key, PRINT_MS, 1)
         kind = ob["type"]
@@ -1567,6 +1975,12 @@ def compile_mission(
             m._if(asm, [(NOT | OP_IS_WANTED_LEVEL_GREATER, (player, 0))], loop)
         elif kind == "shop":
             _shop(k, ob, loop)
+        elif kind == "get_vehicle":
+            _get_vehicle(k, ob, loop)
+        elif kind == "course":
+            _course(k, ob, loop)
+        elif kind == "hunt":
+            _hunt(k, ob, loop)
         asm.label(done)
     outro = doc.get("outro")
     if outro:
@@ -1596,8 +2010,17 @@ def compile_mission(
 
         asm.op(m.OP_ADD_VAL_TO_INT_VAR, Global(se.G_WORK_DONE), 1)
     asm.op(OP_GOTO, Label("body_end"))
+    for label_, tkey in fail_lines:
+        asm.label(label_)
+        if tkey:
+            asm.op(OP_PRINT_NOW, tkey, PRINT_MS, 1)
+        asm.op(OP_GOTO, Label("failed"))
     asm.label("timed_out")
     asm.op(OP_SET_VAR_INT, timer, 0)
+    if doc.get("time_out_text"):
+        tkey = text_key(number, TIME_OUT_LINE)
+        text[tkey] = str(doc["time_out_text"])
+        asm.op(OP_PRINT_NOW, tkey, PRINT_MS, 1)
     asm.label("failed")
     m.story_failed(asm)
     asm.label("body_end")
@@ -1615,6 +2038,18 @@ def compile_mission(
         asm.op(OP_REMOVE_BLIP, hb)
     for ped in chars:
         asm.op(OP_MARK_CHAR_AS_NO_LONGER_NEEDED, ped)
+    for j, (hb, flag) in enumerate(guarded_blips):
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (flag, 1))], f"cl_b{j}")
+        asm.op(OP_REMOVE_BLIP, hb)
+        asm.label(f"cl_b{j}")
+    for j, (cp, live) in enumerate(live_cps):
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (live, 1))], f"cl_c{j}")
+        asm.op(OP_DELETE_CHECKPOINT, cp)
+        asm.label(f"cl_c{j}")
+    for j, (handle, made) in enumerate(objects + fires):
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 1))], f"cl_p{j}")
+        asm.op(OP_DELETE_OBJECT if j < len(objects) else OP_REMOVE_SCRIPT_FIRE, handle)
+        asm.label(f"cl_p{j}")
     unload(held_models)
     if is_war:
         asm.op(OP_SET_GANG_WARS_TRAINING_MISSION, 0)

@@ -25,7 +25,7 @@
   },
   "personas": {
     "cop": {
-      "prefers": ["heat", "sabotage", "chase", "ambush"],
+      "prefers": ["heat", "sabotage", "chase", "ambush", "manhunt"],
       "first": [
         [
           "{contact}: Carl Johnson. I pulled your file. Thick file.",
@@ -51,6 +51,13 @@
         ]
       ],
       "mission": {
+        "manhunt": [
+          [
+            "{first}: Some guys skipped bail and set up camp in the woods. I can't send a car in there.",
+            "CJ: So you send me.",
+            "{first}: Nobody files a report on you."
+          ]
+        ],
         "heat": [
           [
             "{first}: There's cash sitting at {place}. It never made it into evidence.",
@@ -225,7 +232,7 @@
       ]
     },
     "blue_collar": {
-      "prefers": ["race", "sabotage", "chase", "defend"],
+      "prefers": ["race", "sabotage", "chase", "defend", "dirt_race"],
       "first": [
         [
           "{contact}: You're the Grove Street guy. People said you'd turn up.",
@@ -251,6 +258,13 @@
         ]
       ],
       "mission": {
+        "dirt_race": [
+          [
+            "{first}: I fixed one up for a customer. Before it goes back, somebody rides it hard.",
+            "CJ: And if it falls apart?",
+            "{first}: Then I bill him for more work."
+          ]
+        ],
         "race": [
           [
             "{first}: Twenty bucks says you can't make {place2} before the clock.",
@@ -413,7 +427,7 @@
       ]
     },
     "jock": {
-      "prefers": ["takeover", "defend", "race", "ambush"],
+      "prefers": ["takeover", "defend", "race", "ambush", "manhunt", "dirt_race"],
       "first": [
         [
           "{contact}: You're CJ. You look like you skipped a lot of meals.",
@@ -439,6 +453,20 @@
         ]
       ],
       "mission": {
+        "manhunt": [
+          [
+            "{first}: A crew camping in the woods jumped one of my kids. Go have a word with them.",
+            "CJ: A word.",
+            "{first}: Several. Stay low in the trees."
+          ]
+        ],
+        "dirt_race": [
+          [
+            "{first}: Conditioning. Ride the trail on the clock. If you fall off, get back on.",
+            "CJ: That's the whole program?",
+            "{first}: That's the whole program."
+          ]
+        ],
         "takeover": [
           [
             "{first}: {rival} in {district}. Go clear them out. Think of it as roadwork.",
@@ -537,7 +565,7 @@
       ]
     },
     "gambler": {
-      "prefers": ["chase", "tour", "race", "heat"],
+      "prefers": ["chase", "tour", "race", "heat", "dirt_race"],
       "first": [
         [
           "{contact}: I had ten to one on you showing up in {city}.",
@@ -563,6 +591,13 @@
         ]
       ],
       "mission": {
+        "dirt_race": [
+          [
+            "{first}: I've got money on a time for the trail. Ride it and beat that time.",
+            "CJ: Whose money?",
+            "{first}: Mostly mine. Ride fast."
+          ]
+        ],
         "chase": [
           [
             "{first}: A guy lost five grand to me and left town. He's still driving.",
@@ -662,7 +697,7 @@
       ]
     },
     "country": {
-      "prefers": ["defend", "delivery", "sabotage", "takeover"],
+      "prefers": ["defend", "delivery", "sabotage", "takeover", "manhunt"],
       "first": [
         [
           "{contact}: Well. A Los Santos boy, out here in {city}.",
@@ -688,6 +723,12 @@
         ]
       ],
       "mission": {
+        "manhunt": [
+          [
+            "{first}: Somebody's camping in the woods and shooting at my dogs. Run them off. For good.",
+            "CJ: For good. Right."
+          ]
+        ],
         "defend": [
           [
             "{first}: Some boys from town are headed for {place}. Keep them off it.",
@@ -811,6 +852,29 @@
         ]
       ],
       "mission": {
+        "manhunt": [
+          [
+            "{first}: Some guys robbed a friend of mine. They're hiding out in the woods.",
+            "CJ: In the woods. Great.",
+            "{first}: Take a gun. They have."
+          ],
+          [
+            "{first}: A crew owes me and they think the trees will hide them. Go find them.",
+            "CJ: You know how big the woods are?",
+            "{first}: Then start early."
+          ]
+        ],
+        "dirt_race": [
+          [
+            "{first}: There's a bike at the trail. I bet a guy you can ride it end to end on the clock.",
+            "CJ: How much did you bet?",
+            "{first}: Enough that you should hurry."
+          ],
+          [
+            "{first}: I need somebody to try out a dirt trail. The last guy is still in the hospital.",
+            "CJ: That's your pitch?"
+          ]
+        ],
         "delivery": [
           [
             "{first}: There's a pickup at {place}. It goes to {place2}, fast.",

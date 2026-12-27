@@ -1,0 +1,71 @@
+"""The story generator's helpers a template builder uses (``saearth.generate.story``),
+under stable names, so a family module does not reach into the generator's internals.
+
+    pick(seq, *key)          one of ``seq`` by a stable hash of the key
+    hash_of(*parts)          the stable hash itself (an int)
+    fill(pattern, blanks)    a line with its blanks filled, within 100 characters
+    line(t, slot, key)       one of the template's ``lines[slot]`` by hash
+    place_line(kind, slot, fallback, key)   a line written for a place kind, else one
+                             of ``fallback``
+    money(metres, step, extra)   the reward by the distance rule
+    time(metres, speed, row)     seconds for a leg by the time rule
+    dist(a, b)               metres between two points
+    others(ctx, home, lo, hi)    story places lo to hi metres from home, best first
+    district(ctx, x, y)      the (name, kind word) blank of the district at a point
+    rules()                  the ``rules`` of ``data/story/templates.json``
+    rows()                   the difficulty rows
+    terrain_rules()          ``data/story/terrain.json``
+
+The context ``ctx`` a builder gets has ``ctx.inputs`` (the map), ``ctx.rule(name)`` (a
+number of the mission's difficulty row), ``ctx.row_idx``, ``ctx.terrain(kind)`` (the
+map's terrain features of a kind), ``ctx.used_terrain`` (feature ids used by the story
+so far: add the ones a mission uses), ``ctx.thugs`` (stock ped models of the gangs that
+come as attackers), ``ctx.grid.near(x, y, reach)`` (the nearest street point) and
+``ctx.mark_visited(spot)``.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from saearth.generate import story as _s
+
+__all__ = [
+    "dist",
+    "district",
+    "fill",
+    "hash_of",
+    "line",
+    "money",
+    "others",
+    "pick",
+    "place_line",
+    "rows",
+    "rules",
+    "terrain_rules",
+    "time",
+]
+
+pick = _s._pick
+hash_of = _s._hash
+fill = _s.fill
+line = _s._lines
+place_line = _s._place_line
+money = _s._money
+time = _s._time
+dist = _s._dist
+others = _s._others
+rules = _s._rules
+rows = _s._rows
+
+
+def district(ctx: Any, x: float, y: float) -> tuple[str | None, str]:
+    """The blank for the district at a point."""
+    found: tuple[str | None, str] = ctx.district(x, y)
+    return found
+
+
+def terrain_rules() -> dict[str, Any]:
+    from saearth.generate import story_terrain
+
+    return story_terrain.rules()

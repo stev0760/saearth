@@ -58,7 +58,11 @@
         "drops": 3,
         "provokers": 3,
         "destroy_count": 2,
-        "ambush_count": 3
+        "ambush_count": 3,
+        "hunt_targets": 3,
+        "hunt_weapon": "pistol",
+        "hunt_accuracy": 25,
+        "hunt_notice_m": 20
       },
       {
         "time_factor": 0.95,
@@ -73,7 +77,11 @@
         "drops": 3,
         "provokers": 4,
         "destroy_count": 2,
-        "ambush_count": 4
+        "ambush_count": 4,
+        "hunt_targets": 4,
+        "hunt_weapon": "pistol",
+        "hunt_accuracy": 30,
+        "hunt_notice_m": 25
       },
       {
         "time_factor": 0.9,
@@ -88,7 +96,11 @@
         "drops": 4,
         "provokers": 4,
         "destroy_count": 2,
-        "ambush_count": 5
+        "ambush_count": 5,
+        "hunt_targets": 4,
+        "hunt_weapon": "shotgun",
+        "hunt_accuracy": 35,
+        "hunt_notice_m": 30
       },
       {
         "time_factor": 0.85,
@@ -103,7 +115,11 @@
         "drops": 4,
         "provokers": 4,
         "destroy_count": 3,
-        "ambush_count": 5
+        "ambush_count": 5,
+        "hunt_targets": 5,
+        "hunt_weapon": "rifle",
+        "hunt_accuracy": 40,
+        "hunt_notice_m": 35
       },
       {
         "time_factor": 0.8,
@@ -118,7 +134,11 @@
         "drops": 4,
         "provokers": 5,
         "destroy_count": 3,
-        "ambush_count": 6
+        "ambush_count": 6,
+        "hunt_targets": 6,
+        "hunt_weapon": "rifle",
+        "hunt_accuracy": 45,
+        "hunt_notice_m": 40
       },
       {
         "time_factor": 0.75,
@@ -133,7 +153,11 @@
         "drops": 4,
         "provokers": 5,
         "destroy_count": 3,
-        "ambush_count": 7
+        "ambush_count": 7,
+        "hunt_targets": 6,
+        "hunt_weapon": "ak47",
+        "hunt_accuracy": 50,
+        "hunt_notice_m": 45
       }
     ]
   },
@@ -546,6 +570,75 @@
         "lose_wanted": [
           "Lose the cops. You can't spend it in jail.",
           "Lose your wanted level and the money is yours."
+        ]
+      }
+    },
+    {
+      "id": "manhunt",
+      "template": "manhunt",
+      "terrain": {"woods": 1},
+      "needs": [
+        "a wood large enough to get lost in, with a street at its edge within 4.5 km of the contact (story terrain: woods)"
+      ],
+      "titles": [
+        "Into The Woods",
+        "Hide And Seek",
+        "Tree Line",
+        "Campers",
+        "Deep Woods"
+      ],
+      "lines": {
+        "go_to": [
+          "Drive to the edge of the woods.",
+          "Get to where the woods start."
+        ],
+        "hunt": [
+          "They're somewhere in the trees. Find them and kill them all.",
+          "Search the woods. Kill the whole crew.",
+          "Find their camp in the woods and take them all out."
+        ],
+        "leave": [
+          "That's all of them. Walk back out to the road.",
+          "Done. Get back to the road."
+        ]
+      }
+    },
+    {
+      "id": "dirt_race",
+      "template": "dirt_race",
+      "terrain": {"offroad": 1},
+      "needs": [
+        "an off-road course of tracks from a street, 1.4 km or more, within 4.5 km of the contact (story terrain: offroad)"
+      ],
+      "titles": [
+        "Dirt Track",
+        "Trail Blazer",
+        "Dust Up",
+        "Rough Ride",
+        "Mud Season"
+      ],
+      "lines": {
+        "get_bike": [
+          "Get on the dirt bike at the start of the trail.",
+          "A bike is waiting at the trail. Get on it."
+        ],
+        "get_quad": [
+          "Get on the quad at the start of the trail.",
+          "A quad is waiting at the trail. Get on it."
+        ],
+        "course": [
+          "Ride the trail. Hit every checkpoint before the clock runs out.",
+          "Follow the checkpoints down the trail. Don't stop."
+        ],
+        "warn_bike": ["Get back on the bike."],
+        "warn_quad": ["Get back on the quad."],
+        "left_bike": ["You left the bike behind."],
+        "left_quad": ["You left the quad behind."],
+        "wrecked_bike": ["The bike is wrecked."],
+        "wrecked_quad": ["The quad is wrecked."],
+        "time_out": [
+          "Too slow. The clock ran out.",
+          "Out of time."
         ]
       }
     }

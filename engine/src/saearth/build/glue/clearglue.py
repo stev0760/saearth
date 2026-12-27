@@ -218,6 +218,48 @@ def restart_spots(plan: Any) -> list[cl.Spot]:
 MISSION_REACH_M = 10.0
 """Own choice: how far a mission point may move to stand clear of drawn solids (it stays
 at the place the mission names: the door, the yard, the lot)."""
+TRUNK_CLEAR_M = 1.2
+"""Own choice: a mission point (a person, a marker, a prop) keeps this far from the
+centre of a tree trunk that collides (stock-style trunks are 0.3 m half wide in every
+preset's ``forest collide``), so a man in the woods is never put inside a tree."""
+TRUNK_BOX_CLEAR_M = 0.6
+"""The same for every tested point of a vehicle's plan box."""
+
+
+class Trunks:
+    """The colliding tree trunks of the forest stands, by position, for the mission
+    points to keep clear of (``clear``)."""
+
+    CELL_M = 8.0
+
+    def __init__(self, x: Any, y: Any) -> None:
+        xs = np.asarray(x, dtype=np.float64)
+        ys = np.asarray(y, dtype=np.float64)
+        self.cells: dict[tuple[int, int], list[tuple[float, float]]] = {}
+        for px, py in zip(xs.tolist(), ys.tolist(), strict=True):
+            key = (int(px // self.CELL_M), int(py // self.CELL_M))
+            self.cells.setdefault(key, []).append((px, py))
+        self.count = int(xs.size)
+
+    @classmethod
+    def of_stands(cls, stands: Any) -> Trunks | None:
+        """The trunks of the stands that collide, or None without stands."""
+        if stands is None or not len(stands):
+            return None
+        keep = np.asarray(stands.collide, dtype=bool)
+        return cls(np.asarray(stands.x)[keep], np.asarray(stands.y)[keep])
+
+    def clear(self, x: float, y: float, reach: float) -> bool:
+        """No trunk centre within ``reach`` of (x, y)."""
+        cx, cy = int(x // self.CELL_M), int(y // self.CELL_M)
+        span = int(reach // self.CELL_M) + 1
+        r2 = reach * reach
+        for i in range(cx - span, cx + span + 1):
+            for j in range(cy - span, cy + span + 1):
+                for px, py in self.cells.get((i, j), ()):
+                    if (px - x) ** 2 + (py - y) ** 2 < r2:
+                        return False
+        return True
 
 
 def walk_blocks(meshes: Iterable[Mapping[int, Any] | None]) -> list[np.ndarray]:
@@ -284,9 +326,15 @@ class MissionPoints:
     size of a random car). Every point settled is kept (``spots``) for the audit of the
     finished map, and every change (``changed``) for its report."""
 
-    def __init__(self, index: cl.SolidIndex, size_of: Callable[[int], Any] | None = None) -> None:
+    def __init__(
+        self,
+        index: cl.SolidIndex,
+        size_of: Callable[[int], Any] | None = None,
+        trunks: Trunks | None = None,
+    ) -> None:
         self.index = index
         self.size_of = size_of
+        self.trunks = trunks
         self.spots: list[cl.Spot] = []
         self.changed: list[str] = []
 
@@ -305,6 +353,24 @@ class MissionPoints:
         size = size or RANDOM_CAR_SIZE
         # Game heading (0 north, the nose on +Y) to the spot's (counter-clockwise from +X).
         return p.heading + 90.0, float(size.half_length), float(size.half_width)
+
+    def _trunk_check(
+        self, box: tuple[float, float, float] | None
+    ) -> Callable[[float, float], bool]:
+        """A test that a point (or a vehicle's plan box there) keeps clear of trunks."""
+        trunks = self.trunks
+        assert trunks is not None
+        if box is None:
+            return lambda px, py: trunks.clear(px, py, TRUNK_CLEAR_M)
+
+        def box_clear(px: float, py: float) -> bool:
+            bx, by = cl.box_points(px, py, box[0], box[1], box[2])
+            return all(
+                trunks.clear(float(qx), float(qy), TRUNK_BOX_CLEAR_M)
+                for qx, qy in zip(bx, by, strict=True)
+            )
+
+        return box_clear
 
     def settle(
         self,
@@ -336,6 +402,8 @@ class MissionPoints:
                     return self.index.clear(cx, cy, margin, cl.SOLIDS_FOR[cl.MISSION])
 
                 checks.append(contact_clear)
+            if self.trunks is not None:
+                checks.append(self._trunk_check(box))
             ob = doc["objectives"][int(p.path[1])] if p.path[0] == "objectives" else None
             if zone_at is not None and ob is not None and ob.get("type") == "take_over_zone":
                 zone = zone_at(p.x, p.y)
@@ -358,7 +426,7 @@ class MissionPoints:
                         f"{'inside' if clash.inside else 'by'} a drawn {clash.solid_kind} "
                         f"({clash.solid_id})"
                         if clash is not None
-                        else "where the contact beside it is by a drawn solid"
+                        else "by a tree trunk, or where the contact beside it is by a drawn solid"
                     )
                     line = (
                         f"mission {name}: {p.where} at ({x:.1f}, {y:.1f}) stands {by}, and "
@@ -373,7 +441,7 @@ class MissionPoints:
                     by = (
                         f"by a drawn {clash.solid_kind} ({clash.solid_id})"
                         if clash is not None
-                        else "where the contact beside it was by a drawn solid"
+                        else "by a tree trunk, or where the contact beside it was by a drawn solid"
                     )
                     line = (
                         f"mission {name}: {p.where} was {by}, moved "

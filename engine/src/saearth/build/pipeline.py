@@ -3672,7 +3672,11 @@ def _finish(  # type: ignore[no-untyped-def]
             mission_sizes[model] = clearglue.vehicle_sizes(install, [model]).get(model)
         return mission_sizes[model]
 
-    mission_points = clearglue.MissionPoints(solids, mission_size)
+    # Mission points keep clear of the colliding tree trunks too (a crew in the woods,
+    # a bike at a track's start: story terrain missions, docs/research/terrain-missions.md).
+    mission_points = clearglue.MissionPoints(
+        solids, mission_size, clearglue.Trunks.of_stands(stands)
+    )
 
     # The new-game start: outside the starter house, else beside a road near the centre,
     # never inside a footprint, water or a keep-out (docs/spikes/54, fault 4).

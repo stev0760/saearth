@@ -323,11 +323,15 @@ def test_the_validated_courses_are_fair_and_the_boat_race_bites() -> None:
     assert kit.course_time(4143.0, "dirt_bike", "descent", rows[-1]) >= 4143.0 / 12.3
     # Two laps of a 1,962 m field loop: a steady 16 m/s fits on the hardest row.
     assert kit.course_time(3925.0, "sandking", "field", rows[-1]) >= 3925.0 / 16.0
-    # A 1,205 m boat race: a good run (about 48 s) fits with less than half again to spare
-    # on the hardest row (the old 18 m/s rule left 80 s), and the first row is relaxed.
+    # A 1,205 m boat race: a good run (about 48 s) fits on the hardest row with about a
+    # quarter to spare, not the 80 s of before (a margin that was most of the clock), and
+    # a first-time driver at 16 m/s still has a quarter of a minute on the first row.
     hard = kit.course_time(1205.0, "speeder", "water", rows[-1])
-    assert 48.0 < hard <= 80.0
-    assert kit.course_time(1205.0, "speeder", "water", rows[0]) >= 1205.0 / 16.0 + 40.0
+    assert 48.0 + 5.0 <= hard <= 65.0
+    assert kit.course_time(1205.0, "speeder", "water", rows[0]) >= 1205.0 / 16.0 + 15.0
+    # A long course keeps the whole margin.
+    long_race = kit.course_time(3400.0, "speeder", "water", rows[-1])
+    assert long_race >= 3400.0 / 24.0 + float(rows[-1]["margin_s"])
 
 
 def test_timed_walks_never_ask_more_than_a_good_pace_on_foot() -> None:
@@ -377,6 +381,10 @@ def test_a_timed_descent_ends_where_the_descent_ends() -> None:
     assert keep < len(pts)
     assert end_x <= 2000.0 + float(cfg["flat_runout_m"]) + 25.0
     assert pts[0][2] - pts[keep - 1][2] >= 290.0
+    # A street within the run-out: the finish is on it, in town.
+    marked: list[list[Any]] = [[*q, "trail"] for q in pts]
+    marked[keep - 3][3] = "street"
+    assert highground.run_end(marked) == keep - 2
     # A way down that keeps falling to its end is ridden whole.
     steady = [[float(x), 0.0, 400.0 - 0.1 * x] for x in range(0, 3001, 25)]
     assert highground.run_end(steady) == len(steady)

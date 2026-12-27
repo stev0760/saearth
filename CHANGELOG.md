@@ -76,8 +76,11 @@ map's own ground are new in this version, and none of them has been played in ga
   - Course clocks use speeds measured in game: the downhill on a dirt bike gets more
     time (its hardest row asked more than a good run), the field rally and the boat
     race get less (a speedboat does about 25 m/s with the turns, not 18). The hardest
-    row never asks more than a good run. Timed walks (the dead drops, the boat run's
-    walks to and from the water) follow the same rule on foot.
+    row never asks more than a good run. A short course no longer gets the row's whole
+    margin on top (a 1,205 m boat race: 60 s at the hardest row, not 80 s, against a
+    good run of about 48 s); clocks round up to 5 s. Timed walks (the dead drops, the
+    boat run's walks to and from the water) follow the same rule on foot; the dead
+    drops' clock, mostly the drive there, is about as long as before.
   - Checkpoints of the dirt race and the downhill leave no hairpin or loop to cut: where
     the straight line between two checkpoints is much shorter than the trail, one is put
     in between. The downhill's clock stops where the descent ends instead of after a

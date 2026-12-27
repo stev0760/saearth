@@ -614,15 +614,19 @@ libraries (short and long stories, numbers 0 to 2); none of it re-run in game.
   speeder 16 to 24 (29 to 33 m/s on a straight, about 25 with the turns); dinghy 10 to
   14.5 and Jetmax 18 to 26 scaled with it, unmeasured (the Jetmax kept under half its
   handling.cfg top). Walks use `on_foot` (woods 4 to 6, open 4.5 to 6) by the row's pace
-  instead of the jog times `time_factor`. On a short course the row's margin and the
-  10 s rounding still dominate: the 1,205 m race is 80 s at the hardest row against a
-  good run of about 48 s.
+  instead of the jog times `time_factor`. A short course gets only part of the row's
+  margin: all of it where a good run takes `course_margin_full_s` (120 s) or longer, that
+  share on a shorter course; clocks round up to 5 s. The 1,205 m race: 95, 80 and 60 s at
+  rows 0, 2 and 5 (was 140, 120, 90 under generator 9), a good run about 48 s. The dead
+  drops' clock is mostly the drive from the contact (the time rule and 60 s to find a
+  car), not timed in game, and is not tightened (Lock Haven's: 480 s before, 490 s now).
 - **Checkpoints and the end of the descent (H4).** `kit.trail_checkpoints` (dirt race,
   downhill) puts in the trail point farthest off the line wherever two checkpoints in a
   row are more than 1.6 times as far apart along the trail as in a straight line and
   more than 60 m farther. The downhill's timed run ends 150 m past the point where less
-  than 15 m of fall is left, when more than 500 m would follow (`kinds.descent` of
-  `terrain.json`; Lock Haven: 3,455 m down to 2,530 m). Done in the template, not the
+  than 15 m of fall is left, when more than 500 m would follow, or at the last street
+  point within those 150 m (`kinds.descent` of `terrain.json`; Lock Haven: 3,455 m down to
+  2,530 m). Done in the template, not the
   finder: cut in the finder, Lock Haven's way down retraced its way up for more than a
   third of what was left and was no longer listed.
 - **Markers (F4, C1).** A mission's last point keeps the start marker's radius, its own

@@ -58,12 +58,13 @@ def checkpoints(
     return kit.trail_checkpoints(points, every, most)
 
 
-def run_end(points: Sequence[Sequence[float]]) -> int:
+def run_end(points: Sequence[Sequence[Any]]) -> int:
     """How many points of a way down (x, y, z, ...) the timed run keeps: all of them, or,
     when the way still runs on for more than ``max_flat_tail_m`` once less than
     ``flat_tail_fall_m`` of fall is left to it, up to ``flat_runout_m`` past the point
-    where that is so (``kinds.descent`` of ``data/story/terrain.json``): the run ends
-    where the descent ends (validation H4: the last 1.6 km of a way down fell 19 m)."""
+    where that is so, or to the last street point within that run-out
+    (``kinds.descent`` of ``data/story/terrain.json``): the run ends where the descent
+    ends (validation H4: the last 1.6 km of a way down fell 19 m)."""
     cfg = kit.terrain_rules()["kinds"]["descent"]
     fall = float(cfg.get("flat_tail_fall_m", 0.0))
     if fall <= 0.0 or len(points) < 2 or len(points[0]) < 3:
@@ -82,10 +83,12 @@ def run_end(points: Sequence[Sequence[float]]) -> int:
         return len(points)
     want = cum[i] + float(cfg["flat_runout_m"])
     j = next((k for k in range(i, len(cum)) if cum[k] >= want), len(cum) - 1)
-    return j + 1
+    # On a street where the run-out reaches one: the finish is in town where it can be.
+    on_street = [k for k in range(i, j + 1) if len(points[k]) > 3 and points[k][3] == "street"]
+    return (on_street[-1] if on_street else j) + 1
 
 
-def _run(d: Mapping[str, Any]) -> list[Sequence[float]] | None:
+def _run(d: Mapping[str, Any]) -> list[Sequence[Any]] | None:
     """The way down's points the timed run keeps (``run_end``), or None when the run so
     cut is shorter or drops less than the finder's least (``min_length_m``,
     ``min_drop_m``)."""

@@ -687,12 +687,18 @@ def _course_time(
     scale: float = 1.0,
 ) -> int:
     """Seconds on a vehicle course's clock: the metres ridden at ``_course_speed`` plus
-    the row's margin (the data file's without a row), rounded up to 10 s. The required
-    average is never above the good speed, whatever the row."""
+    the row's margin (the data file's without a row), rounded up to 5 s. The margin is
+    the row's whole ``margin_s`` on a course a good run takes ``course_margin_full_s``
+    or longer over, and that share of it on a shorter one, so a short course is not
+    mostly margin (validation B4: 80 s for a 1,205 m boat race a good run takes in 48 s).
+    The required average is never above the good speed, whatever the row."""
     r = _rules()
     margin = float(row["margin_s"]) if row else float(r["margin_s"])
+    good = float(r["course_speed_mps"][vehicle][ground][1]) * min(1.0, max(0.0, scale))
+    full = float(r["course_margin_full_s"])
+    margin *= min(1.0, metres / max(good, 1e-6) / full)
     t = metres / _course_speed(vehicle, ground, row, scale) + margin
-    return int(math.ceil(t / 10.0) * 10)
+    return int(math.ceil(t / 5.0 - 1e-9) * 5)
 
 
 def _rows() -> list[Mapping[str, Any]]:
@@ -2807,12 +2813,14 @@ def remake_mission(
         for k in kinds:
             for v in range(REMAKE_TRIES):
                 key = _mission_key(inputs, cid, k) + f"|v{variant + v}"
+                kept_used, kept_quadrants = ctx.snapshot(), set(ctx.used_quadrants)
                 got = _build(ctx, k, home, blanks, key, step, titles)
                 if isinstance(got, str):
                     reasons.append(got)
                     break
                 problems = _dry_problems(ctx, got, cid, home)
                 if problems:
+                    ctx.restore(kept_used, kept_quadrants)
                     reasons.append("the mission would not compile: " + " ".join(problems))
                     continue
                 built, template, title, fills = got

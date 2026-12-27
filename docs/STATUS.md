@@ -1,5 +1,20 @@
 # Project status
 
+**Next session's primary work: the Rust rewrite (owner, 2026-12-27).** "Next time I
+stage a session the rust rewrite needs to be the primary work so I don't let things
+drift again." It is partly done (`engine/native/`) and not finished; the plan is in
+[PLAN.md](PLAN.md), "Next work session: speed, a major version and a Rust rewrite".
+Start there before any other topic, whichever tool picks the project up.
+
+**State on 2026-12-27, branch `story-review`, pushed at `adcb071`.** Released: 0.10.0
+(tag `v0.10.0`, draft release on GitHub, not published). Unreleased on this branch:
+map generator 42, story generator 11, terrain finder 8: ten terrain missions, the US
+Mountain West locale, the gym cap fix, rivers on sloping ground, and the fixes from
+four rounds of in-game runs (`spikes/118`). What was seen in game and what was not is
+in that note. In progress, not merged: car parks (gap WG-1, resumed by the owner's
+word "Car parks now"), and a fifth in-game round on `adcb071`. The paragraphs below
+are older and are kept as history.
+
 **Unreleased work, 2026-12-26.** Generator 41, story generator 6. New map gameplay
 presets, campaign and paid work fixes, build compatibility reporting and experimental
 progress transfer are ready for offline review. Start with the

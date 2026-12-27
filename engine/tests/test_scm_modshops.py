@@ -478,6 +478,15 @@ def test_the_users_script_carried_in_main_scm(sa_install: Path) -> None:
         270.0,
     )
     check_carried(data, carried, shape, expect)
-    assert read_restart_points(data) == read_restart_points(
-        build_minimal_scm(START, stock=_stock())
-    )
+    # The byte-pattern readers of our own scripts find nothing extra in the copy.
+    from saearth.scm.houses import read_house_script
+    from saearth.scm.pickups import read_pickup_script
+    from test_pickup_writer import sample_script
+    from test_script_globals import _houses
+
+    extras = {"stock": _stock(), "pickups": sample_script(), "houses": _houses()}
+    plain = build_minimal_scm(START, **extras)  # type: ignore[arg-type]
+    full = build_minimal_scm(START, mod_shops=script, **extras)  # type: ignore[arg-type]
+    assert read_restart_points(full) == read_restart_points(plain)
+    assert read_pickup_script(full) == read_pickup_script(plain)
+    assert read_house_script(full) == read_house_script(plain)

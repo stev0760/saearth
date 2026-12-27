@@ -285,6 +285,7 @@ lines and the default order). Tests: `engine/tests/test_scm_modshops.py`,
      into `m_BaseIP + |target|`. So the copy could not keep its own targets; every one
      of its 490 jumps (all int32, all its own) is rewritten to the absolute offset where
      its instruction lands (gta-reversed read as documentation only).
+     [read]
    - *Its ends.* CARMOD1 ends itself with TERMINATE_THIS_SCRIPT at @14255 (through the
      cleanup subroutine) and @24475 (its last instruction). No stock command tells
      whether a main-part thread runs, and GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT
@@ -302,10 +303,12 @@ lines and the default order). Tests: `engine/tests/test_scm_modshops.py`,
      line 1354, skips external scripts); a main-part thread is, with its locals, and so
      is 29000. A copy idling when the game is saved runs again after a load with the
      flag still 1: consistent. [read, not tested]
-   - *Size.* The main part holds at most 200,000 bytes (globals, tables and code). Lock
-     Haven's val2 build had a main part of 114,520 bytes; the largest in the dev library
-     is 122,713. With the copy (24,491) and the thread, about 139.1k and 147.3k: about
-     53k to spare on the largest.
+   - *Size* [computed, no map built]. The main part holds at most 200,000 bytes
+     (globals, tables and code). The mod-shop part of our main.scm (three garages, one
+     heading fix) was 397 bytes with the loose file and is 24,868 now: 24,471 more.
+     Lock Haven's val2 build (with mod garages) had a main part of 114,520 bytes, so
+     138,991 now, 61,009 to spare. The largest main part in the dev library (122,713,
+     built before mod garages) would reach about 147,600: about 52,400 to spare.
    - The stock CARMOD1 is never started: nothing in our main.scm streams or starts any
      streamed script by number for the mod shops, so the trap of val2 (a car stopped on
      a stock point that lies on the map pulled into the stock shop) is gone.
@@ -317,17 +320,21 @@ lines and the default order). Tests: `engine/tests/test_scm_modshops.py`,
    heading the copy holds, whether our thread sets it, the unused sites. A garage made
    as a forecourt box (`saeg###`) is built as a bay with a shed door, like a bay onto
    the business (`saeb###`).
-10. **Trigger height (answered, not changed).** LOCATE_STOPPED_CHAR_IN_CAR_3D compares
-    the car's position (its centre, not its wheels) with the trigger point within the
-    z radius: 2 m for the ordinary sites, 4 for the lowrider, 1 for the racer. The
-    stock stop points sit about 0.13 m over their floors for all three kinds, so the
-    stock game itself leaves a street racer the same margin the Sultan had (0.92 m
-    against 1.0); our stock sets keep the stock stop point, bays and boxes put it
-    0.15 m over the ground. A plain rule from the radius (raise each check by half its
-    z radius) would centre the window on the car, but the same point is where the
-    check draws its marker (a cylinder standing at that z) and, through the separate
-    exit values, nothing else: the marker would float 0.5 m (racer), 1 m (ordinary) or
-    2 m (lowrider) above the floor, unlike the stock shops. Not done: on a level floor
+10. **Trigger height (answered, not changed).** LOCATE_STOPPED_CHAR_IN_CAR_3D tests
+    the vehicle's position (gta-reversed `CharacterCommands.cpp`: `LocateChar3D` line
+    614 tests `GetCharCoordinates`, line 429, which is the vehicle's position for a ped
+    in a car) inside a box of the radii around the trigger point: z radius 2 m for the
+    ordinary sites, 4 for the lowrider, 1 for the racer. [read] The stock stop points
+    sit over the base of their `grge` boxes [files]: bodLAwN +0.02, modlast (lowrider)
+    +0.06, mdsSFSe +0.13, mds1SFS (racer) +0.13, vEcmod -0.02 m. So the stock racer
+    site leaves a street racer the same margin the Sultan had on ours (0.92 m against
+    1.0); our stock sets keep the stock stop point (+0.13), bays and boxes put it 0.15 m
+    over the ground. That the box base is the floor is [inferred]. A rule from the
+    radius (raise each check by half its z radius) would centre the window on the car,
+    but the check also draws its marker at that z (`LocateChar3D` highlights the box,
+    whose middle z is the point's; the marker is a 3D cylinder,
+    `Shadows.cpp` `RenderIndicatorShadow`) [read]: the marker would float 0.5 m
+    (racer), 1 m (ordinary) or 2 m (lowrider) above the floor, unlike the stock shops. Not done: on a level floor
     every stock car of the kind fits, as in the stock game. The risk is a sloped bay or
     box with a racer stopped away from its middle; if the next test shows a miss, the
     choice is the owner's (raise only the racer check, or level the bay).

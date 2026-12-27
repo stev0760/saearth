@@ -147,11 +147,25 @@ TOO_STEEP = "too steep for terraces"
 """Why a lot no split into terraces fits is left as it is (``CarParkGrade.skipped``)."""
 ENTRY_WEIGHT = 8.0
 """Own choice: the road profile where a road enters the lot counts like 24 m of
-boundary in the fit."""
-JOIN_M = 6.0
+boundary in the fit, and the robust weighting never drops it, so the lot meets its
+entrances."""
+STORE_MIN_M2 = 1500.0
+"""A building this large can be a shopping centre standing on its car park (the size
+floor of ``retail_parks``, docs/spikes/99): the lot runs level to its wall. The ground
+in and around a smaller building moves by at most ``BUILDING_KEEP_STEP_M``
+(``BUILDING_KEEP_M``): its floor stands on the highest ground under it, so ground cut
+away beside it would leave its door in the air."""
+BUILDING_KEEP_M = 1.5
+"""Every corner of a cell within this distance of a smaller building's outline keeps
+its ground within ``BUILDING_KEEP_STEP_M``."""
+BUILDING_KEEP_STEP_M = 0.3
+"""Own choice: how far a lot may raise or lower the ground by a smaller building (a
+door step the building's stoop takes up)."""
+JOIN_M = 10.0
 """Own choice: a service road within this distance outside a lot (an aisle along its
-edge, the first metres of the road leading in) is still part of it, fading out."""
-PIN_EASE_M = 8.0
+edge, the first metres of the road leading in) is still part of it, fading out (a
+driveway or alley fades in over as much inside the lot)."""
+PIN_EASE_M = 15.0
 """Own choice: an aisle goes from its own profile to the lot's ground over this
 distance along it from a junction with a street."""
 FLUSH_CLASS = "service"
@@ -615,6 +629,41 @@ class _Buildings:
         return [self.rings[i] for i in np.flatnonzero(hit)]
 
 
+def _small_building_cells(
+    spec: GridSpec, near_b: _Buildings, lots: Sequence[Lot]
+) -> NDArray[np.bool_]:
+    """Every corner of a cell within ``BUILDING_KEEP_M`` of the outline of a building
+    smaller than ``STORE_MIN_M2`` near any of ``lots``: ground the lots leave alone."""
+    if not near_b.rings or not lots:
+        return np.zeros((spec.rows, spec.cols), dtype=bool)
+    boxes = _lot_boxes(lots)
+    reach = 2 * spec.spacing + BATTER_MAX_M + WALL_REACH_M
+    b = near_b.boxes
+    xs: list[F64] = []
+    ys: list[F64] = []
+    for k, ring in enumerate(near_b.rings):
+        if abs(_signed_area(ring)) >= STORE_MIN_M2:
+            continue
+        hit = (
+            (boxes[:, 0] - reach <= b[k, 2])
+            & (boxes[:, 2] + reach >= b[k, 0])
+            & (boxes[:, 1] - reach <= b[k, 3])
+            & (boxes[:, 3] + reach >= b[k, 1])
+        )
+        if not hit.any():
+            continue
+        xy, _ = densify(
+            [(float(p[0]), float(p[1])) for p in np.vstack([ring, ring[:1]])], PROFILE_STEP_M
+        )
+        xs.append(xy[:, 0])
+        ys.append(xy[:, 1])
+    if not xs:
+        return np.zeros((spec.rows, spec.cols), dtype=bool)
+    x, y = np.concatenate(xs), np.concatenate(ys)
+    r = np.full(x.size, BUILDING_KEEP_M + PROFILE_STEP_M / 2)
+    return _cell_corners_near(spec, x, y, r)
+
+
 def _inside_any(rings: Sequence[F64], x: F64, y: F64) -> NDArray[np.bool_]:
     """Which points lie inside any of the separate outlines ``rings``."""
     out = np.zeros(x.shape, dtype=bool)
@@ -641,10 +690,16 @@ def _distance_any(rings: Sequence[F64], x: F64, y: F64) -> F64:
 
 
 def _fit_plane(
-    x: F64, y: F64, z: F64, w: F64, centre: tuple[float, float]
+    x: F64,
+    y: F64,
+    z: F64,
+    w: F64,
+    centre: tuple[float, float],
+    hard: NDArray[np.bool_] | None = None,
 ) -> tuple[float, float, float]:
     """Robust weighted plane through the samples, its slope capped at ``MAX_SLOPE``:
-    the height at ``centre`` and the gradient."""
+    the height at ``centre`` and the gradient. Samples marked ``hard`` (where roads
+    enter) keep their weight whatever their residual."""
     if x.size == 0:
         return (0.0, 0.0, 0.0)
     dx, dy = x - centre[0], y - centre[1]
@@ -670,10 +725,14 @@ def _fit_plane(
                 scale = 1.4826 * float(np.median(np.abs(res - np.median(res))))
                 u = res / (BIWEIGHT_C * max(scale, BIWEIGHT_MIN_M))
                 wk = w * np.where(np.abs(u) < 1.0, (1.0 - u * u) ** 2, 0.0)
+            if hard is not None:
+                wk = np.where(hard, w, wk)
     gx, gy = float(coef[1]), float(coef[2])
     g = math.hypot(gx, gy)
     if g > MAX_SLOPE:
         gx, gy = gx * MAX_SLOPE / g, gy * MAX_SLOPE / g
+    if float(wk.sum()) <= 0.0:
+        wk = w
     z0 = float(np.average(z - gx * dx - gy * dy, weights=wk))
     return (z0, gx, gy)
 
@@ -727,12 +786,14 @@ def fit_lot(
         if int(keep.sum()) >= 3 and float(np.ptp(x[keep])) + float(np.ptp(y[keep])) > 4.0:
             x, y, z, w = x[keep], y[keep], z[keep], w[keep]
     ground = (x, y, z)
+    hard = np.zeros(x.shape, dtype=bool)
     e = np.asarray(entries, dtype=np.float64).reshape(-1, 3)
     if e.shape[0]:
         x = np.concatenate([x, e[:, 0]])
         y = np.concatenate([y, e[:, 1]])
         z = np.concatenate([z, e[:, 2]])
         w = np.concatenate([w, np.full(len(e), entry_weight)])
+        hard = np.concatenate([hard, np.ones(len(e), dtype=bool)])
     allp = np.concatenate(lot.rings)
     centre = (float(allp[:, 0].mean()), float(allp[:, 1].mean()))
     ux, uy = long_axis(allp)
@@ -747,7 +808,7 @@ def fit_lot(
             sel = (u >= bounds[k]) & (u <= bounds[k + 1])
             if int(sel.sum()) < 3:
                 sel = np.ones(u.shape, dtype=bool)
-            planes.append(_fit_plane(x[sel], y[sel], z[sel], w[sel], centre))
+            planes.append(_fit_plane(x[sel], y[sel], z[sel], w[sel], centre, hard[sel]))
         cuts = tuple(bounds[1:-1])
         batters = []
         for k, cut in enumerate(cuts):
@@ -832,6 +893,7 @@ def grade_car_parks(
     if keep is not None:
         fixed |= np.asarray(keep, dtype=bool)
     near_b = _Buildings.of(buildings)
+    by_house = _small_building_cells(spec, near_b, todo)
 
     diag = spacing * math.sqrt(2.0)
     half_diag = diag / 2
@@ -888,7 +950,10 @@ def grade_car_parks(
         walls = [
             r
             for r in near_b.near(lo, hi, WALL_REACH_M)
-            if float(distance_to_rings(lot.rings, r[:, 0], r[:, 1]).min()) <= WALL_REACH_M
+            if (
+                abs(_signed_area(r)) >= STORE_MIN_M2
+                and float(distance_to_rings(lot.rings, r[:, 0], r[:, 1]).min()) <= WALL_REACH_M
+            )
             or bool(points_inside(lot.rings, r[:, 0], r[:, 1]).any())
         ]
         wall = np.zeros(gx.shape, dtype=bool)
@@ -932,6 +997,10 @@ def grade_car_parks(
     t = np.clip(blend_out[soft_nodes], 0.0, 1.0)
     wgt = 1.0 - t * t * (3 - 2 * t)
     out[soft_nodes] = h0[soft_nodes] + wgt * (blend_target[soft_nodes] - h0[soft_nodes])
+    # By a smaller building the ground moves a door step at most.
+    out = np.where(
+        by_house, np.clip(out, h0 - BUILDING_KEEP_STEP_M, h0 + BUILDING_KEEP_STEP_M), out
+    )
     delta = out - h0
     profiles, nodes, pinned_m = pin_profiles(samples, weights, out, spec)
     areas = None

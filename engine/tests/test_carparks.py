@@ -437,3 +437,20 @@ def test_the_drawn_lot_lies_on_the_collision_surface() -> None:
         under = sample_triangles(result.heights, SPEC, pos[:, 0], pos[:, 1])
         assert np.abs(pos[:, 2] - under - LOT_LIFT_M).max() < 1e-4
         assert np.abs(under - surf.height(pos[:, 0], pos[:, 1])).max() < 1e-3
+
+
+def test_the_ground_around_a_small_building_beside_a_lot_is_kept() -> None:
+    # A house 3 m beside a lot cut into a slope: its floor stands on the highest ground
+    # under it, so the ground by its walls moves a door step at most.
+    ring = rect(-40, -30, 40, 30)
+    house = rect(43, -5, 55, 5)
+    h = grid(lambda x, y: 100.0 + 0.08 * x + 0.0 * y)
+    result = gc.grade_car_parks(h, SPACING, ORIGIN, [lot("osm:way/1", ring)], buildings=[house])
+    plain = gc.grade_car_parks(h, SPACING, ORIGIN, [lot("osm:way/1", ring)])
+    gx = np.array([42.0, 49.0, 56.0])
+    for yy in (-6.0, 0.0, 6.0):
+        gy = np.full(gx.size, yy)
+        base = sample_triangles(h, SPEC, gx, gy)
+        moved = sample_triangles(result.heights, SPEC, gx, gy) - base
+        assert np.abs(moved).max() <= gc.BUILDING_KEEP_STEP_M + 1e-4
+        assert np.abs(sample_triangles(plain.heights, SPEC, gx, gy) - base).max() > 0.5

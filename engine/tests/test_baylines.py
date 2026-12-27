@@ -159,3 +159,14 @@ def test_the_decal_goes_into_the_txd_opaque_with_its_colour() -> None:
     assert back.name == "sae_g_bay_line"
     assert (got[..., 3] == 255).all()
     assert (got[..., :3] >= 250).all()
+
+
+def test_bays_laid_across_each_other_get_lines_once() -> None:
+    w, d = gp.BAY_WIDTH_M, gp.BAY_DEPTH_M
+    # Two bays side by side, and a third laid along a crossing aisle over the first.
+    bays = [
+        ("a", "lot", 0.0, 0.0, 90.0),
+        ("a", "lot", w, 0.0, 90.0),
+        ("a", "lot", 1.0, 0.5, 0.0),
+    ]
+    assert len(gb.lines_of(bays, w, d)["a"]) == 3

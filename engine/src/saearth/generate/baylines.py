@@ -107,9 +107,10 @@ def lines_of(
     depth_m: float,
 ) -> dict[str, list[tuple[float, float, float, float]]]:
     """Lot ID -> its lines (x0, y0, x1, y1): the two long sides of every bay, a side
-    two bays share once, in a stable order."""
+    two bays share once, in a stable order. A bay that overlaps one taken before it
+    (``_apart``: bays laid along two crossing aisles) gets no lines."""
     out: dict[str, dict[tuple[int, int, int], tuple[float, float, float, float]]] = {}
-    for lot_id, _rule, x, y, heading in sorted(bays):
+    for lot_id, _rule, x, y, heading in _apart(sorted(bays), width_m):
         c, s = math.cos(math.radians(heading)), math.sin(math.radians(heading))
         for side in (1.0, -1.0):
             # The side line: across the car by half a bay, along it for the bay's depth.
@@ -124,6 +125,31 @@ def lines_of(
             )
             out.setdefault(lot_id, {}).setdefault(key, (x0, y0, x1, y1))
     return {k: [v[q] for q in sorted(v)] for k, v in sorted(out.items())}
+
+
+def _apart(
+    bays: Sequence[tuple[str, str, float, float, float]], width_m: float
+) -> list[tuple[str, str, float, float, float]]:
+    """``bays`` (sorted) without any bay whose centre lies closer than ``width_m`` to a
+    bay of the same lot taken before it, unless the two face the same way and stand side
+    by side (a row)."""
+    kept: list[tuple[str, str, float, float, float]] = []
+    by_lot: dict[str, list[tuple[float, float, float]]] = {}
+    for b in bays:
+        lot_id, _rule, x, y, heading = b
+        clash = False
+        for ox, oy, oh in by_lot.get(lot_id, ()):
+            d = math.hypot(x - ox, y - oy)
+            if d >= width_m - 1e-6:
+                continue
+            turn = abs((heading - oh + 90.0) % 180.0 - 90.0)
+            if turn > 10.0 or d < 0.5 * width_m:
+                clash = True
+                break
+        if not clash:
+            kept.append(b)
+            by_lot.setdefault(lot_id, []).append((x, y, heading))
+    return kept
 
 
 def bay_line_meshes(

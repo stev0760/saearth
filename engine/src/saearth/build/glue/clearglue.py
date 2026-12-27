@@ -218,6 +218,12 @@ def restart_spots(plan: Any) -> list[cl.Spot]:
 MISSION_REACH_M = 10.0
 """Own choice: how far a mission point may move to stand clear of drawn solids (it stays
 at the place the mission names: the door, the yard, the lot)."""
+PICKUP_CLEAR_M = 5.0
+"""Own choice: a mission's start marker, and each point the player walks onto, keeps at
+least this far from every pickup of the map (a pickup triggers within about a metre;
+its help text shows while the player stands on it)."""
+PICKUP_CLEAR_TYPES = frozenset({"go_to", "deliver", "collect"})
+"""The objectives whose point the player walks onto."""
 TRUNK_CLEAR_M = 1.2
 """Own choice: a mission point (a person, a marker, a prop) keeps this far from the
 centre of a tree trunk that collides (stock-style trunks are 0.3 m half wide in every
@@ -324,19 +330,36 @@ class MissionPoints:
     clear point within ``MISSION_REACH_M``; one that cannot is left where it is and
     named in plain words. ``size_of``: a vehicle model's ``VehicleSize`` (None: the
     size of a random car). Every point settled is kept (``spots``) for the audit of the
-    finished map, and every change (``changed``) for its report."""
+    finished map, and every change (``changed``) for its report. ``pickups``: the points
+    of the map's pickups (a safe house's for-sale sign, weapons, armour, collectibles); a
+    start marker and every point the player walks onto keep ``PICKUP_CLEAR_M`` from
+    each (validation F4: a contact's marker on a for-sale sign showed "Press TAB to
+    purchase" through the whole briefing)."""
 
     def __init__(
         self,
         index: cl.SolidIndex,
         size_of: Callable[[int], Any] | None = None,
         trunks: Trunks | None = None,
+        pickups: Sequence[tuple[float, float]] = (),
     ) -> None:
         self.index = index
         self.size_of = size_of
         self.trunks = trunks
+        self.pickups = (
+            np.asarray([[float(q[0]), float(q[1])] for q in pickups], dtype=np.float64)
+            if len(pickups)
+            else np.zeros((0, 2))
+        )
         self.spots: list[cl.Spot] = []
         self.changed: list[str] = []
+
+    def _pickup_clear(self, px: float, py: float) -> bool:
+        """No pickup within ``PICKUP_CLEAR_M`` of the point."""
+        if not self.pickups.size:
+            return True
+        d = np.hypot(self.pickups[:, 0] - px, self.pickups[:, 1] - py)
+        return bool((d >= PICKUP_CLEAR_M).all())
 
     def _box(self, doc: Mapping[str, Any], p: Any) -> tuple[float, float, float]:
         from saearth.generate.vehicles import RANDOM_CAR_SIZE
@@ -409,6 +432,11 @@ class MissionPoints:
             if self.trunks is not None:
                 checks.append(self._trunk_check(box))
             ob = doc["objectives"][int(p.path[1])] if p.path[0] == "objectives" else None
+            walked_onto = p.path == ("start", "at") or (
+                ob is not None and p.path[-1] == "at" and ob.get("type") in PICKUP_CLEAR_TYPES
+            )
+            if walked_onto and self.pickups.size:
+                checks.append(self._pickup_clear)
             if zone_at is not None and ob is not None and ob.get("type") == "take_over_zone":
                 zone = zone_at(p.x, p.y)
                 if zone is not None:
@@ -430,7 +458,8 @@ class MissionPoints:
                         f"{'inside' if clash.inside else 'by'} a drawn {clash.solid_kind} "
                         f"({clash.solid_id})"
                         if clash is not None
-                        else "by a tree trunk, or where the contact beside it is by a drawn solid"
+                        else "by a tree trunk or a pickup, or where the contact beside it is by a "
+                        "drawn solid"
                     )
                     line = (
                         f"mission {name}: {p.where} at ({x:.1f}, {y:.1f}) stands {by}, and "
@@ -445,7 +474,8 @@ class MissionPoints:
                     by = (
                         f"by a drawn {clash.solid_kind} ({clash.solid_id})"
                         if clash is not None
-                        else "by a tree trunk, or where the contact beside it was by a drawn solid"
+                        else "by a tree trunk or a pickup, or where the contact beside it was by a "
+                        "drawn solid"
                     )
                     line = (
                         f"mission {name}: {p.where} was {by}, moved "

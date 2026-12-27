@@ -202,6 +202,120 @@ def test_lot_bays_along_mapped_aisle_stay_off_it() -> None:
     assert "along aisles 1" in plan.notes[0]
 
 
+def _flat(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    return np.zeros(np.shape(x))
+
+
+def test_lot_bays_on_level_ground_are_kept_and_counted() -> None:
+    ring = rect(0, 0, 90, 40, 20.0)
+    area = features(lot("osm:way/5", ring))
+    untested = gp.decide_parking(area, NO_SITES, extent=EXTENT)
+    level = gp.decide_parking(area, NO_SITES, extent=EXTENT, ground=_flat)
+    assert level.generators == untested.generators
+    assert "lot:slope" not in level.rejected
+    assert "car park bays refused as not level: none" in level.notes
+    assert not any("not level" in n for n in untested.notes)
+
+
+def test_lot_bays_on_a_slope_are_refused() -> None:
+    ring = rect(0, 0, 90, 40)
+    area = features(lot("osm:way/5", ring))
+
+    def hill(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        # 15 % across the lot's long axis west of x = 0, level east of it.
+        return np.where(x < 0, 0.15 * y, 0.0)
+
+    kept = gp.decide_parking(area, NO_SITES, extent=EXTENT, ground=_flat)
+    plan = gp.decide_parking(area, NO_SITES, extent=EXTENT, ground=hill)
+    assert plan.generators
+    assert all(g.x > gp.CAR_FOOT[1] for g in plan.generators)
+    assert plan.rejected["lot:slope"] > 0
+    assert any(g.x < 0 for g in kept.generators)
+    assert any(n.startswith("car park bays refused as not level: tilted ") for n in plan.notes)
+
+
+@pytest.mark.parametrize("angle", [0.0, 45.0, 90.0, 135.0])
+def test_bays_on_a_lot_graded_at_the_cap_are_kept_whichever_way_they_face(angle: float) -> None:
+    # A lot on a 5 % plane, the fall line at an angle to the rows: every bay stands
+    # within the bay limits.
+    MAX_SLOPE = 0.05
+    ring = rect(0, 0, 90, 40, angle)
+    area = features(lot("osm:way/5", ring))
+    fall = np.radians(30.0)
+
+    def plane(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return MAX_SLOPE * (np.cos(fall) * x + np.sin(fall) * y)
+
+    flat = gp.decide_parking(area, NO_SITES, extent=EXTENT, ground=_flat)
+    sloped = gp.decide_parking(area, NO_SITES, extent=EXTENT, ground=plane)
+    assert sloped.generators == flat.generators and sloped.generators
+    assert "lot:slope" not in sloped.rejected
+
+
+def test_wheel_tilt_reads_pitch_roll_and_twist() -> None:
+    hl, hw = gp.CAR_FOOT
+    # Front 0.2 m higher than the back, left 0.1 m higher than the right.
+    z = np.array([[0.2 + 0.1, 0.2, 0.1, 0.0]])
+    pitch, roll, twist = gp.wheel_tilt(z, hl, hw)
+    assert pitch[0] == pytest.approx(0.2 / (2 * hl))
+    assert roll[0] == pytest.approx(0.1 / (2 * hw))
+    assert twist[0] == pytest.approx(0.0)
+    # One wheel 0.3 m up on a bump: a twist.
+    pitch, roll, twist = gp.wheel_tilt(np.array([[0.3, 0.0, 0.0, 0.0]]), hl, hw)
+    assert twist[0] == pytest.approx(0.15)
+
+
+def test_a_bay_across_a_fold_is_refused_as_twisted() -> None:
+    ring = rect(0, 0, 90, 40)
+    area = features(lot("osm:way/5", ring))
+
+    bay = gp.decide_parking(area, NO_SITES, extent=EXTENT, ground=_flat).generators[0]
+
+    def saddle(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        # A saddle centred on one bay: no fall along or across that car, but its four
+        # wheel points 0.17 m off one plane.
+        return 0.04 * (x - bay.x) * (y - bay.y)
+
+    plan = gp.decide_parking(area, NO_SITES, extent=EXTENT, ground=saddle)
+    assert any(
+        n.startswith("car park bays refused as not level:") and "twisted 1" in n for n in plan.notes
+    )
+    assert bay.id not in {g.id for g in plan.generators}
+
+
+def test_lot_bays_under_a_verge_or_beside_a_raised_aisle_are_refused() -> None:
+    ring = rect(0, 0, 80, 24)
+    aisle = service("aisle", "p", "q", [(-38, 0), (38, 0)], "parking_aisle")
+    g = graph_of(aisle)
+    area = features(lot("osm:way/6", ring))
+
+    def verge(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        # A bank 0.4 m over the ground north of the aisle, west of x = 0.
+        return np.where((x < 0) & (y > 2.0), 0.4, np.nan)
+
+    plan = gp.decide_parking(area, NO_SITES, graph=g, extent=EXTENT, ground=_flat, road_top=verge)
+    assert plan.generators
+    assert not [q for q in plan.generators if q.x < -gp.CAR_FOOT[1] and q.y > 0]
+    assert any("under a road or verge" in n for n in plan.notes)
+
+    def raised(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        # The aisle's surface 0.5 m over the level ground.
+        return np.where(np.abs(y) <= 2.0, 0.5, np.nan)
+
+    none = gp.decide_parking(area, NO_SITES, graph=g, extent=EXTENT, ground=_flat, road_top=raised)
+    assert not none.generators
+    assert any("aisle step" in n for n in none.notes)
+    flush = gp.decide_parking(
+        area,
+        NO_SITES,
+        graph=g,
+        extent=EXTENT,
+        ground=_flat,
+        road_top=lambda x, y: np.where(np.abs(y) <= 2.0, 0.05, np.nan),
+    )
+    assert flush.generators == gp.decide_parking(area, NO_SITES, graph=g, extent=EXTENT).generators
+
+
 def test_lots_are_deterministic_and_order_free() -> None:
     areas = [
         lot(f"osm:way/{i}", rect(i * 70.0 - 150, (i % 2) * 60.0, 50, 30, 10 * i)) for i in range(5)

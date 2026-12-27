@@ -1930,6 +1930,16 @@ def _placements(  # type: ignore[no-untyped-def]
                 if water is not None
                 else None
             ),
+            # Bays only on level ground (docs/spikes/102, item 6): the ground as built
+            # and the drawn roads with their verges.
+            ground=lambda x, y: terrain_height(
+                real,
+                SPACING,
+                core_origin,
+                np.clip(x, -coords.CORE_HALF_M, coords.CORE_HALF_M),
+                np.clip(y, -coords.CORE_HALF_M, coords.CORE_HALF_M),
+            ),
+            road_meshes=road_meshes,
         )
     progress.stage("kit")
     kit_plan = kit_space = None

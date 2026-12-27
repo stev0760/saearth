@@ -243,12 +243,21 @@ def build_parking(
     right_hand=True,
     decks=(),
     depth=None,
+    ground=None,
+    road_meshes=None,
 ):
     """The parked-vehicle plan, with vehicle ids and sizes read from the install.
     ``extra_obstacles`` are more (x, y, radius) circles to keep clear (railway beds);
     ``right_hand``: the driving side, for cars parked at the kerb; ``decks``: the pier
     decks that are drawn, which moored boats lie beside; ``depth``: the built water's
-    depth at points (``water.BuiltWater.depth``), which boats need under the hull."""
+    depth at points (``water.BuiltWater.depth``), which boats need under the hull.
+    ``ground`` (the built ground's height at arrays of x, y) and ``road_meshes`` (the
+    drawn roads and verges) let car park bays be refused where they are not level."""
+    road_top = None
+    if road_meshes is not None:
+        from saearth.generate.streetscape import _road_samplers
+
+        road_top = _road_samplers(road_meshes)[1].top
     ids = read_vehicle_ids(Path(install) / "data" / "vehicles.ide")
     problems = check_vehicle_table(ids)
     names = {m.name for ms in VEHICLE_KINDS.values() for m in ms if m.model_id >= 0}
@@ -271,6 +280,8 @@ def build_parking(
         rules=gpark.ParkingRules(right_hand=right_hand),
         decks=decks,
         depth=depth,
+        ground=ground,
+        road_top=road_top,
     )
     note = (
         f"parked: {len(plan.generators)} generators, by rule {dict(plan.after)}, before "

@@ -3130,6 +3130,14 @@ def _finish(  # type: ignore[no-untyped-def]
             + ", ".join(sorted({f"{d.service} {d.marker}" for d in shop_doors}))
             + f"), {len(shop_garages)} garages"
         )
+        # No door marker on another's or inside a garage box, whatever placed it: the
+        # door rule (``shop_doors.claim_entrances``) keeps the doors apart, and any
+        # overlap left in the final plan is a finding, never silently stacked.
+        from saearth.generate.shop_doors import door_overlaps
+
+        overlaps_left = door_overlaps(shop_doors, shop_garages)
+        entrance_findings += overlaps_left
+        shop_notes += overlaps_left
         # The business stage settled which picks get an entrance before the fronts were
         # drawn (``services.settle_entrances``). A pick it let through that still has no
         # door here (a garage or bay built after the fronts took its room) would carry

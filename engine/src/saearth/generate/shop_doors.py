@@ -73,6 +73,14 @@ MIN_EXIT_GAP_M = 1.5
 the marker plus room to stand), else the door is left out."""
 MARKER_SIZE_M = 1.5
 """Own choice: the marker's square trigger (stock doors: 1 to 5.7 m)."""
+DOOR_GAP_M = 2.0 * MARKER_SIZE_M
+"""Own choice: the least distance between the centres of two door markers. Each marker
+is a ``MARKER_SIZE_M`` square, so centres closer than one marker width overlap and the
+player walking into one may be taken through the other (a 24/7 and a Burger Shot on one
+point led into the Burger Shot only, validation 2026-12-26); one more marker width
+between them leaves room to stand at one door without touching the other. Leaving one
+door must not put the player on another's marker either: each exit keeps
+``MARKER_SIZE_M`` from every other marker (``door_clash``)."""
 GARAGE_DEPTH_M = 7.0
 GARAGE_WIDTH_M = 5.0
 GARAGE_HEIGHT_M = 4.5
@@ -644,6 +652,107 @@ def entrance_spot(
     return EntranceSpot(found, (mx, my), (ex, ey)), None, note
 
 
+Claimed = tuple[EntranceSpot | None, str | None, str | None]
+"""``entrance_spot``'s (spot, why, note), after ``claim_entrances``."""
+
+
+def door_clash(
+    spot: EntranceSpot, taken: Iterable[tuple[str, EntranceSpot]]
+) -> tuple[str, float] | None:
+    """(pick ID, distance between the markers) of the first door in ``taken`` that the
+    spot's door stands too close to: the two markers less than ``DOOR_GAP_M`` apart, or
+    either door's exit less than ``MARKER_SIZE_M`` from the other's marker. None when
+    the spot is clear of all of them."""
+    mx, my = spot.marker
+    ex, ey = spot.exit
+    for pid, other in taken:
+        ox, oy = other.marker
+        d = math.hypot(ox - mx, oy - my)
+        if (
+            d < DOOR_GAP_M
+            or math.hypot(ox - ex, oy - ey) < MARKER_SIZE_M
+            or math.hypot(other.exit[0] - mx, other.exit[1] - my) < MARKER_SIZE_M
+        ):
+            return pid, d
+    return None
+
+
+def clash_why(other: str, distance: float) -> str:
+    """Why a door is refused for standing at another's (engine text, build log)."""
+    return (
+        f"its door would stand {distance:.1f} m from the door of {other}, which comes "
+        "first in the services' order, no door"
+    )
+
+
+def claim_entrances(
+    finder: DoorFinder, picks: Sequence[Pick], has_door: Callable[[Pick], bool]
+) -> dict[str, Claimed]:
+    """Pick ID -> (spot, why, note) for each pick that ``has_door``, in the order of
+    ``picks``: the services' priority order (``stock-services.txt``), as the build's
+    picks come. The one rule that keeps doors apart: a pick whose entrance would stand
+    too close to the entrance of a pick before it (``door_clash``) gets none, and
+    ``why`` names that pick. Whatever path found the door (a decided front, a door moved
+    off a roof on posts, a building two picks share, a generated building) the rule is
+    the same, and a pick refused here is replaced by the next-ranked candidate of its
+    service where there is one (``saearth.build.glue.services.settle_entrances``), else
+    kept without an entrance and reported. A pick that gets no entrance of its own
+    takes no room from the others. Deterministic: depends only on the picks' order."""
+    taken: list[tuple[str, EntranceSpot]] = []
+    out: dict[str, Claimed] = {}
+    for p in picks:
+        if not has_door(p):
+            continue
+        spot, why, note = entrance_spot(finder, p)
+        if spot is not None:
+            clash = door_clash(spot, taken)
+            if clash is not None:
+                spot, why = None, clash_why(*clash)
+            else:
+                taken.append((p.id, spot))
+        out[p.id] = (spot, why, note)
+    return out
+
+
+def taken_doors(claims: Mapping[str, Claimed]) -> list[tuple[str, EntranceSpot]]:
+    """(pick ID, spot) of every pick that got an entrance in ``claims``, in their order."""
+    return [(pid, c[0]) for pid, c in claims.items() if c[0] is not None]
+
+
+def door_overlaps(doors: Sequence[ShopDoor], garages: Sequence[GaragePlan]) -> list[str]:
+    """Plain sentences for the door markers of the final plan that stand on another
+    door's marker (``DOOR_GAP_M``) or inside a garage's drive-in box, whatever stage
+    placed them; empty when there is none. The build lists each as a finding: never
+    silently stacked."""
+    out: list[str] = []
+    for i, a in enumerate(doors):
+        for b in doors[i + 1 :]:
+            d = math.hypot(a.x - b.x, a.y - b.y)
+            if d < DOOR_GAP_M:
+                out.append(
+                    f"{b.pick_id}: its door marker stands {d:.1f} m from the door marker "
+                    f"of {a.pick_id}; the two overlap"
+                )
+    half = MARKER_SIZE_M / 2.0
+    for g in garages:
+        # The box: corner and front along the street side, back on the building side.
+        ox, oy = g.corner[0], g.corner[1]
+        ux, uy = g.front[0] - ox, g.front[1] - oy
+        vx, vy = g.back[0] - ox, g.back[1] - oy
+        lu, lv = math.hypot(ux, uy), math.hypot(vx, vy)
+        if lu < 1e-6 or lv < 1e-6:
+            continue
+        for a in doors:
+            s = ((a.x - ox) * ux + (a.y - oy) * uy) / lu
+            t = ((a.x - ox) * vx + (a.y - oy) * vy) / lv
+            if -half < s < lu + half and -half < t < lv + half:
+                out.append(
+                    f"{a.pick_id}: its door marker stands inside the drive-in box of "
+                    f"the garage of {g.pick_id}"
+                )
+    return out
+
+
 DistrictOf = Callable[[float, float], str | None]
 
 
@@ -746,6 +855,22 @@ def spread_variants(
     return out
 
 
+def _has_door(p: Pick, table: DoorTable, links: set[str]) -> bool:
+    """True when the pick gets a door marker whose interior the map keeps: its own
+    variant's, else (a pick of a spread service without one) any variant's."""
+    rule = table.door_for(p.service, p.variant)
+    if rule is None:
+        return False
+    if rule.marker in links:
+        return True
+    if p.variant is None and p.service in table.spread_services:
+        return any(
+            (r := table.door_for(p.service, v)) is not None and r.marker in links
+            for v in table.variants(p.service)
+        )
+    return False
+
+
 def plan_shop_doors(
     picks: Sequence[Pick],
     buildings: Sequence[Building],
@@ -767,7 +892,10 @@ def plan_shop_doors(
 
     The picks of the table's ``spread_services`` without a variant of their own get
     one by ``spread_variants``, among the picks that get an entrance (so a pick left
-    without a door takes no variant from the others); ``district_of``: its districts."""
+    without a door takes no variant from the others); ``district_of``: its districts.
+
+    ``picks`` come in the services' priority order: no two doors stand on one point,
+    the later one gets none (``claim_entrances``)."""
     if finder is None:
         finder = DoorFinder(buildings, roads)
     links = {n.upper() for n in linkable}
@@ -776,12 +904,17 @@ def plan_shop_doors(
     notes: list[str] = []
     room = MAX_ENEX - reserved
     spread_set = set(table.spread_services)
-    spots: dict[str, tuple[EntranceSpot | None, str | None, str | None]] = {}
-    for p in picks:
-        if p.service in spread_set and (wanted is None or p.service in wanted):
-            spots[p.id] = entrance_spot(finder, p)
+    spots = claim_entrances(
+        finder,
+        picks,
+        lambda p: (wanted is None or p.service in wanted) and _has_door(p, table, links),
+    )
     chosen = spread_variants(
-        [p for p in picks if p.id in spots and spots[p.id][0] is not None],
+        [
+            p
+            for p in picks
+            if p.service in spread_set and p.id in spots and spots[p.id][0] is not None
+        ],
         table,
         links,
         district_of=district_of,

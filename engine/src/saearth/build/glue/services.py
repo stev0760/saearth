@@ -237,7 +237,14 @@ def settle_entrances(map_entry, install, buildings, road_graph, wanted, fronts=N
     from saearth.build.glue import stock as gstock
     from saearth.generate.poi_selection import replace_unenterable
     from saearth.generate.restarts import DoorFinder
-    from saearth.generate.shop_doors import entrance_spot, load_door_table
+    from saearth.generate.shop_doors import (
+        claim_entrances,
+        clash_why,
+        door_clash,
+        entrance_spot,
+        load_door_table,
+        taken_doors,
+    )
 
     PICK_SWAPS.clear()
     NO_ENTRANCE.clear()
@@ -257,16 +264,41 @@ def settle_entrances(map_entry, install, buildings, road_graph, wanted, fronts=N
         {d.service for d in table.doors if "all" in wanted or d.service in wanted}
     )
 
+    def own_building(p):
+        bid = PICK_BUILDINGS.get(p.id)
+        if bid is not None and p.candidate is not None:
+            p = dataclasses.replace(p, candidate=dataclasses.replace(p.candidate, building=bid))
+        return p
+
+    def gets_door(p):
+        rule = table.door_for(p.service, p.variant)
+        return p.service in door_services and rule is not None and rule.marker in links
+
+    # The picks' doors in the services' priority order (the selection's order): a pick
+    # whose door would stand on an earlier one's gets none (``claim_entrances``) and
+    # gives way to the next-ranked candidate of its service like any other.
+    claims = claim_entrances(
+        finder,
+        [own_building(p) for sel in state.selection.services for p in sel.picks],
+        gets_door,
+    )
+    taken = taken_doors(claims)
+
     def why_not(p):
         rule = table.door_for(p.service, p.variant)
         if rule is None:
             return None  # no door is made for it: nothing to replace
         if rule.marker not in links:
             return f"interior {rule.marker} is not kept in this map"
-        bid = PICK_BUILDINGS.get(p.id)
-        if bid is not None and p.candidate is not None:
-            p = dataclasses.replace(p, candidate=dataclasses.replace(p.candidate, building=bid))
-        spot, why, note = entrance_spot(finder, p)
+        p = own_building(p)
+        if p.id in claims:
+            spot, why, note = claims[p.id]
+        else:
+            # A candidate tried in a failed pick's place: clear of every door claimed.
+            spot, why, note = entrance_spot(finder, p)
+            clash = door_clash(spot, taken) if spot is not None else None
+            if clash is not None:
+                spot, why = None, clash_why(*clash)
         if spot is None:
             return why or note or "no door"
         if p.id not in original and spot.found.building not in drawn:

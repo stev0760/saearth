@@ -169,8 +169,13 @@ def mod_shop_parts(
             "garage's trigger point (the copy's idle checks draw it every frame). Stopping "
             "on it starts the shop: global 40328 goes to 1 or more and the screen fades into "
             "the shop.",
-            "4. After the visit the car stands back at the trigger point; once the copy has "
-            f"ended, global {ms.G_INSTANCES} is 0 again and the next opening starts a new one.",
+            "4. After the visit the car stands back at the trigger point. The copy ends when "
+            "the player's car leaves the 4 m box around that point (global 40328 goes from "
+            f"3 to 0 and global {ms.G_INSTANCES} to 0 in the same frame); while the door is "
+            f"still open, {ms.THREAD} starts a fresh copy at once, so {ms.G_INSTANCES} reads "
+            "1 again, as the stock game restarts its own. A copy then runs, idle, until the "
+            "next visit ends or the player dies or is arrested; driving away, leaving the "
+            "car or the door closing does not end it, in the stock game either.",
             "5. Where the map's ground passes through a stock mod-shop point (such as the "
             "stock Idlewood TransFender at 1042.0, -1019.9), a car stopped there starts "
             "nothing: the stock script is not running.",

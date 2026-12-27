@@ -108,13 +108,13 @@ See `plugin/README.md`. Build and install it into the work copy with
   display no longer has is dropped and the game chooses as on a first start; when the
   desktop offers no 800x600x32 mode (a phone connected to the session gives 1080x528)
   the game takes the desktop's own mode, full screen, so the display mode does not
-  change; DXVK is told to make one adapter per GPU (`DXVK_CONFIG`,
-  `d3d9.enumerateByDisplays = False`: a disconnected session's only display is not on
-  the GPU, and DXVK otherwise offers no adapter); and when the system has no audio
+  change; in a disconnected session DXVK is told to make one adapter per GPU
+  (`DXVK_CONFIG`, `d3d9.enumerateByDisplays = False`: the session's only display is not
+  on the GPU, and DXVK otherwise offers no adapter); and when the system has no audio
   device (a disconnected session) the game gets a silent stand-in DirectSound device
   instead of quitting at "cannot find Audio card installed" (`plugin/src/nullsound.cpp`;
-  a real device is always used when there is one). Pictures are half size, full size
-  when the screen is under 1280 wide. A start that stops before the game logs a
+  a real device is always used when there is one). Test pictures are half size, full
+  size when the screen is under 1280 wide. A start that stops before the game logs a
   `stall:` line every 20 s (game state, frames, the window's title and a message box's
   text, foreground). Below 640x480 the plugin writes nothing (untested), and on an
   odd-ratio desktop such as 1080x528 a test must not open the Display Setup page (the

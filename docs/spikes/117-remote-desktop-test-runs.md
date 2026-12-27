@@ -148,10 +148,11 @@ adapter per display attached to the GPU by default; in a disconnected session th
 display belongs to the remote display driver (Windows still counts one monitor), so
 DXVK reported none. DXVK reads extra settings from the `DXVK_CONFIG` environment
 variable when Direct3D is created (a delay-loaded import, long after the plugin loads):
-in test mode the plugin sets `d3d9.enumerateByDisplays = False` for the game's process,
-one adapter per GPU. On a machine with one GPU and one monitor that is the same single
-adapter as before. Tried first with the setting only when Windows counts no monitor:
-it counts one here, so the setting is now always on in test mode.
+in test mode, and only when the session is disconnected (`WTSQuerySessionInformation`,
+`WTSConnectState`), the plugin sets `d3d9.enumerateByDisplays = False` for the game's
+process: one adapter per GPU. A connected session keeps DXVK's default. Tried first with
+the setting only when Windows counts no monitor: it counts one here, so that test was
+replaced by the session state.
 
 ### 3. The remembered video mode, again
 
@@ -164,8 +165,9 @@ the stock search calls) and, if the remembered index is not below it, sets it to
 stock code reads 0 as "none remembered" (`test ecx,ecx` at 0x7462B1) and chooses as on
 a first start. The game came up at 640x480, the desktop's size.
 
-Pictures are now saved full size when the screen is under 1280 wide (they were always
-half size): 640x480 here, 1080x528 on the phone-sized desktop.
+Test-mode pictures are now saved full size when the screen is under 1280 wide (they
+were always half size): 640x480 here, 1080x528 on the phone-sized desktop. The report
+key's pictures in a player's game stay half size.
 
 ### Runs (all muted by having no device, through `run_unattended.py`)
 
@@ -174,12 +176,21 @@ half size): 640x480 here, 1080x528 on the phone-sized desktop.
 | `night-desk-7`, `-8` | Durango | sound stand-in, slot check | the delay-load stub is 0x818020, not 0x818041 (that one belongs to the DirectDraw import); the check refused, nothing written |
 | `night-desk-9` to `-12` | Durango | sound stand-in on | past the audio box; quit at state 0 with no subsystem |
 | `night-desk-13` | Durango | DXVK setting only with no monitor | Windows counts one monitor; not applied; same quit |
-| `night-desk-14` | Durango | DXVK setting always | `shots done`, state 9, picture |
+| `night-desk-14` | Durango | DXVK setting on | `shots done`, state 9, picture |
 | `night-nosound-2` | Durango | `nosound-durango.shots.txt` | state 9; boot picture; 46 s as a passenger in a car driven along the roads to the target (about 40 km/h, ARRIVED); a Landstalker of our own pushed 5 s; walked into the safe house: `area=11`, hud zone "Safe House", picture of the bedroom; `shots done`, no FAULT |
 | `night-nosound-lh1` | Lock Haven (rebuilt, new story) | `nosound-lockhaven.shots.txt` | the same: state 9, 75 s in the car (595 m short of the target when the time was up), own car, safe house `area=11`; `shots done`, no FAULT |
 
-Both runs logged `0 real device(s), 2 silent stand-in device(s)` (the check and the
-game's own device). The runner kills the game after `shots done`, as always.
+| `night-nosound-3` | Durango | the final build (DXVK setting by session state, pictures gated); `nosound-durango.shots.txt` rewritten: `traffic 0`, `vehicle 400`, `drive` at 7 m/s along the road the AI car took in `night-nosound-2` | `display (test mode): disconnected session`; state 9; 66 s at the wheel, 451 m to `arrived` in Downtown Durango; the safe house `area=11`; pictures of the car on the street and the bedroom, 640x480; `shots done`, no FAULT |
+
+All runs logged `0 real device(s), 2 silent stand-in device(s)` (the check and the
+game's own device) and `could not set the audio mute state` instead of `audio muted`:
+with no device there is nothing to mute, and nothing can be heard. In Lock Haven the AI
+car stood about 30 s at the start (its bumper shows it hit something) before driving
+about 45 s. The runner kills the game after `shots done`, as always, so the silent
+device's teardown (`CAEAudioHardware::Terminate`, the buffers' release) never runs.
+Not yet run since this work: a test in a connected session. There the DXVK setting is
+not applied, and the video-mode check and the sound wrapper act as stock when nothing
+is wrong; one connected run should confirm it.
 
 What runs with the silent device but cannot be checked in this mode: anything heard.
 Engine, radio, speech, cutscene and mission audio play their course in silence. Read

@@ -456,8 +456,9 @@ std::string GameFolder() {
     return path;
 }
 
-// Save the Direct3D back buffer as a half-size 24-bit BMP (full size when the screen is
-// under 1280 wide, as on a small or disconnected remote desktop). The exe's own screenshot
+// Save the Direct3D back buffer as a half-size 24-bit BMP (in test mode full size when
+// the screen is under 1280 wide, as on a small or disconnected remote desktop; the
+// report key's pictures in a player's game stay half size). The exe's own screenshot
 // function returns black under translation layers such as DXVK, so read the render
 // target into system memory ourselves.
 bool SaveBackBuffer(const std::string& path) {
@@ -479,7 +480,8 @@ bool SaveBackBuffer(const std::string& path) {
                                                       D3DPOOL_SYSTEMMEM, &copy, nullptr)) &&
         SUCCEEDED(device->GetFrontBufferData(0, copy)) && SUCCEEDED(copy->GetDesc(&desc)) &&
         SUCCEEDED(copy->LockRect(&locked, nullptr, D3DLOCK_READONLY))) {
-        const int scale = desc.Width < 1280 ? 1 : 2;
+        static const bool testMode = AutostartRequested();
+        const int scale = (testMode && desc.Width < 1280) ? 1 : 2;
         const int width = static_cast<int>(desc.Width) / scale;
         const int height = static_cast<int>(desc.Height) / scale;
         const int stride = (width * 3 + 3) & ~3;
@@ -5843,18 +5845,44 @@ std::string GuardRememberedVideoMode() {
     return "video (test mode): the remembered mode is checked against the display's modes";
 }
 
-// Test mode: one Direct3D adapter per GPU. DXVK's d3d9 makes one adapter per display
-// attached to the GPU by default. In a disconnected remote desktop session the only
-// display belongs to the remote display driver, not to the GPU, so DXVK reported no
-// adapter at all, the game found no RenderWare subsystem (GnumSubSystems, 0xC920F0,
-// stayed 0) and psSelectDevice returned at once (spike 117; Windows still counts one
-// monitor there, so that count is no guide). DXVK reads extra settings from the
-// DXVK_CONFIG environment variable when the game creates Direct3D (a delay-loaded
-// import, long after this plugin loads), so in test mode the plugin sets
-// d3d9.enumerateByDisplays = False for this process: one adapter per GPU, which on a
-// machine with one GPU and one monitor is the same single adapter as before. Without
-// DXVK nobody reads the variable.
-std::string OneAdapterPerGpu() {
+// Test mode in a disconnected session: one Direct3D adapter per GPU. DXVK's d3d9 makes
+// one adapter per display attached to the GPU by default. In a disconnected remote
+// desktop session the only display belongs to the remote display driver, not to the
+// GPU, so DXVK reported no adapter at all, the game found no RenderWare subsystem
+// (GnumSubSystems, 0xC920F0, stayed 0) and psSelectDevice returned at once (spike 117;
+// Windows still counts one monitor there, so that count is no guide). DXVK reads extra
+// settings from the DXVK_CONFIG environment variable when the game creates Direct3D (a
+// delay-loaded import, long after this plugin loads), so in test mode, and only when
+// the session is disconnected (WTSQuerySessionInformation, loaded at run time), the
+// plugin sets d3d9.enumerateByDisplays = False for this process: one adapter per GPU.
+// Without DXVK nobody reads the variable.
+std::string OneAdapterPerGpuWhenDisconnected() {
+    typedef BOOL(WINAPI * QueryFn)(HANDLE, DWORD, int, LPSTR*, DWORD*);
+    typedef void(WINAPI * FreeFn)(PVOID);
+    const int kConnectState = 8;   // WTSConnectState
+    const int kDisconnected = 4;   // WTSDisconnected
+    int state = -1;
+    if (HMODULE wts = LoadLibraryA("wtsapi32.dll")) {
+        auto query = reinterpret_cast<QueryFn>(GetProcAddress(wts, "WTSQuerySessionInformationA"));
+        auto release = reinterpret_cast<FreeFn>(GetProcAddress(wts, "WTSFreeMemory"));
+        LPSTR buffer = nullptr;
+        DWORD bytes = 0;
+        if (query && release &&
+            query(nullptr, static_cast<DWORD>(-1), kConnectState, &buffer, &bytes) && buffer) {
+            if (bytes >= sizeof(int)) {
+                state = *reinterpret_cast<int*>(buffer);
+            }
+            release(buffer);
+        }
+    }
+    char line[220];
+    if (state != kDisconnected) {
+        std::snprintf(line, sizeof(line),
+                      "display (test mode): session state %d (not disconnected); Direct3D "
+                      "adapters as usual",
+                      state);
+        return line;
+    }
     std::string config = "d3d9.enumerateByDisplays = False";
     char existing[512] = {};
     const DWORD length = GetEnvironmentVariableA("DXVK_CONFIG", existing, sizeof(existing));
@@ -5862,14 +5890,10 @@ std::string OneAdapterPerGpu() {
         config = std::string(existing) + "; " + config;
     }
     if (!SetEnvironmentVariableA("DXVK_CONFIG", config.c_str())) {
-        return "display (test mode): DXVK_CONFIG could not be set; adapters per display";
+        return "display (test mode): disconnected session, and DXVK_CONFIG could not be set";
     }
-    char line[200];
-    std::snprintf(line, sizeof(line),
-                  "display (test mode): %d monitor(s); DXVK makes one adapter per GPU "
-                  "(DXVK_CONFIG d3d9.enumerateByDisplays = False)",
-                  GetSystemMetrics(SM_CMONITORS));
-    return line;
+    return "display (test mode): disconnected session; DXVK makes one adapter per GPU "
+           "(DXVK_CONFIG d3d9.enumerateByDisplays = False)";
 }
 
 // Test mode: no logo or intro movie. The exe's flag at 0xC920CC (gta-reversed's
@@ -5896,7 +5920,7 @@ public:
         AddVectoredExceptionHandler(1, OnException);
         RaiseLimits();
         if (AutostartRequested()) {
-            Log(OneAdapterPerGpu().c_str());
+            Log(OneAdapterPerGpuWhenDisconnected().c_str());
             Log(GuardRememberedVideoMode().c_str());
             Log(FitTestRunToSmallDesktop().c_str());
             Log(SkipStartMovies().c_str());

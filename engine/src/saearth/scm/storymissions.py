@@ -1842,17 +1842,19 @@ def compile_mission(
         free[0] += 1
         return Local(free[0] - 1)
 
-    boats_helped: dict[Any, Any] = {}
-    """Mission boat -> its "told how to board" flag (0 until the help line is shown)."""
+    boats_helped: dict[Any, tuple[Any, Any]] = {}
+    """Mission boat -> (its "told how to board" flag, its "button pressed by it" flag)."""
 
     def board(car: Any, tag: str) -> None:
         """A swimmer by the mission boat: told once how to get aboard; near it, the
-        enter-vehicle button puts him at its wheel (``BOARD_M``). Only while he swims, so
-        never from the bank or the deck (Enter works there in the game itself), and
+        enter-vehicle button puts him at its wheel (``BOARD_M``) when it is let go, as
+        our launcher starts a job on the release: on the press itself the game could
+        read the same press as "get out" once he sits in the boat. Only while he swims,
+        so never from the bank or the deck (Enter works there in the game itself), and
         never from farther than the box round the boat."""
-        helped = boats_helped[car]
-        skip = f"{tag}_bx"
-        m._if(asm, [(OP_IS_CHAR_SWIMMING, (actor,)), (NOT | OP_IS_CAR_DEAD, (car,))], skip)
+        helped, armed = boats_helped[car]
+        off, end = f"{tag}_bo", f"{tag}_bx"
+        m._if(asm, [(OP_IS_CHAR_SWIMMING, (actor,)), (NOT | OP_IS_CAR_DEAD, (car,))], off)
         m._if(
             asm,
             [
@@ -1865,9 +1867,9 @@ def compile_mission(
         asm.op(m.OP_PRINT_HELP, BOARD_HELP)
         asm.op(OP_SET_LVAR_INT, helped, 1)
         asm.label(f"{tag}_bh")
-        m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_CAR_2D, (actor, car, BOARD_M, BOARD_M, 0))], skip)
+        m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_CAR_2D, (actor, car, BOARD_M, BOARD_M, 0))], off)
         m._if(asm, [(OP_IS_BUTTON_PRESSED, (0, BUTTON_ENTER_EXIT))], f"{tag}_b2")
-        asm.op(OP_GOTO, Label(f"{tag}_bw"))
+        asm.op(OP_GOTO, Label(f"{tag}_bp"))
         asm.label(f"{tag}_b2")
         m._if(
             asm,
@@ -1875,11 +1877,21 @@ def compile_mission(
                 (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (Global(m.G_CONTROLLER_MODE), CONTROLLER_MODE_2)),
                 (OP_IS_BUTTON_PRESSED, (0, BUTTON_ENTER_EXIT_MODE2)),
             ],
-            skip,
+            f"{tag}_br",
         )
-        asm.label(f"{tag}_bw")
+        asm.label(f"{tag}_bp")
+        # Pressed by the boat: armed until it is let go.
+        asm.op(OP_SET_LVAR_INT, armed, 1)
+        asm.op(OP_GOTO, Label(end))
+        asm.label(f"{tag}_br")
+        # Let go (or never pressed): aboard if it was pressed here.
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (armed, 1))], end)
+        asm.op(OP_SET_LVAR_INT, armed, 0)
         asm.op(OP_WARP_CHAR_INTO_CAR, actor, car)
-        asm.label(skip)
+        asm.op(OP_GOTO, Label(end))
+        asm.label(off)
+        asm.op(OP_SET_LVAR_INT, armed, 0)
+        asm.label(end)
 
     def load(models: Sequence[int], tag: str) -> None:
         wanted = sorted({int(md) for md in models})
@@ -2353,8 +2365,9 @@ def compile_mission(
             # moor theirs (the game frees it when a player drives it: gta-reversed
             # CBoat::ProcessControl, STATUS_PLAYER clears bLockedToXY).
             asm.op(OP_ANCHOR_BOAT, car, 1)
-            boats_helped[car] = new_local()
-            asm.op(OP_SET_LVAR_INT, boats_helped[car], 0)
+            boats_helped[car] = (new_local(), new_local())
+            for flag in boats_helped[car]:
+                asm.op(OP_SET_LVAR_INT, flag, 0)
         unload([model])
         made_cars.append(car)
         asm.op(OP_ADD_BLIP_FOR_CAR, car, hb)

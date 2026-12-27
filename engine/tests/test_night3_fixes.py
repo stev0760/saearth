@@ -333,12 +333,32 @@ def _warps(code: list[walk.Instruction]) -> list[int]:
 
 def _gated(code: list[walk.Instruction], k: int) -> None:
     """The warp at ``k`` comes only after the swim test, the near box and a button."""
-    before = code[max(0, k - 24) : k]
+    before = code[max(0, k - 40) : k]
     assert any(i.opcode == sm.OP_IS_CHAR_SWIMMING and not i.negated for i in before)
     near = [i for i in before if i.opcode == sm.OP_LOCATE_CHAR_ANY_MEANS_CAR_2D]
     assert near and near[-1].operands[2].value == sm.BOARD_M <= 8.0
     buttons = {i.operands[1].value for i in before if i.opcode == sm.OP_IS_BUTTON_PRESSED}
     assert sm.BUTTON_ENTER_EXIT in buttons
+    # On the release, never on the press: the warp follows "armed == 1" (set by a press
+    # by the boat), and the press path sets it and jumps past the warp.
+    test, armed_is, jump, disarm = code[k - 4 : k]
+    assert test.opcode == m.OP_IF and armed_is.opcode == sm.OP_IS_INT_LVAR_EQUAL_TO_NUMBER
+    assert armed_is.operands[1].value == 1 and jump.opcode == m.OP_GOTO_IF_FALSE
+    armed = armed_is.operands[0].value
+    assert disarm.opcode == m.OP_SET_LVAR_INT and disarm.operands[0].value == armed
+    assert disarm.operands[1].value == 0
+    arm = [
+        j for j in range(max(0, k - 40), k - 4)
+        if code[j].opcode == m.OP_SET_LVAR_INT
+        and code[j].operands[0].value == armed and code[j].operands[1].value == 1
+    ]  # fmt: skip
+    assert len(arm) == 1 and code[arm[0] + 1].opcode == m.OP_GOTO
+    assert abs(code[arm[0] + 1].operands[0].value) > code[k].pos  # type: ignore[arg-type]
+    # The button tests' "not pressed" way lands on the release test.
+    released = [
+        i for i in before if i.opcode == m.OP_GOTO_IF_FALSE and abs(i.targets()[0][1]) == test.pos
+    ]
+    assert released
 
 
 @pytest.mark.parametrize("template", ["boat_race", "boat_run"])

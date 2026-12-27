@@ -5,6 +5,13 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
+- Towns in Colorado, Utah, Idaho, Montana and Wyoming get a Mountain West look of their
+  own: wood-frame houses under steep metal and shingle roofs, brick and false-front main
+  streets, board and log barns, and woods that change with height, from piñon, juniper
+  and oak brush through ponderosa pine to fir, spruce and aspen. The height bands fall
+  further north, so a Montana town gets them lower than a Colorado one. Not yet tested
+  in game.
+
 ## 0.10.0 (2026-12-26)
 
 Generator 41, story generator 6: maps built by 0.9.1 show as out of date, and a map

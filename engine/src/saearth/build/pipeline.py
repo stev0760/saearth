@@ -2160,6 +2160,9 @@ def _placements(  # type: ignore[no-untyped-def]
         # Mapped woods filled with trees inside the tiles (docs/spikes/24-forest-stands.md).
         stand_style = forest.load_style(opts.building_preset, opts.stand_spacing, opts.stand_cards)
         stand_style = farmglue.woods_style(stand_style, biome)
+        # Vegetation belts fall with latitude where the preset says how (``forest
+        # zones``); the same style otherwise.
+        stand_style = stand_style.at_latitude(recipe.center[0])
         tree_textures, tree_names = forest.textures(install, stand_style)
         tex.textures.extend(tree_textures)
         bank_lines = []

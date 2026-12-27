@@ -4,7 +4,8 @@ Every country (``data/locales/countries.txt``: the ISO 3166-1 codes plus Kosovo)
 Koeppen-Geiger climate class sits in exactly one row of the tracker, and each row says how
 far its work is. ``problems`` checks the rows against the tables a build reads (the
 locale table and the biome table, through their own loaders), so a row can only say
-"built" when the build has the line and a spike shows it seen in game. The tables and
+"built" when the build has the line and a spike shows it seen in game; a row whose line
+the build has but nobody has seen in game yet says "unseen". The tables and
 the summary in ``docs/research/biomes-and-locales.md`` are written from the data
 (``update_doc``; ``tools/coverage_tables.py``), and a test checks that the document says
 what the data says. Owner, 2026-12-04: "We do not want drift across sessions."
@@ -34,7 +35,9 @@ KOPPEN = (
     "ET", "EF",
 )  # fmt: skip
 """Every Koeppen-Geiger class (Beck et al. 2023), the key of the biome rows."""
-STATUSES = ("built", "planned", "later", "proposed", "not-planned")
+STATUSES = ("built", "unseen", "planned", "later", "proposed", "not-planned")
+IN_TABLE = ("built", "unseen")
+"""The statuses of a row whose line is in the table a build reads."""
 _ID = re.compile(r"^[a-z][a-z0-9-]*$")
 _CODE = re.compile(r"^[A-Z]{2}$")
 _REGION = re.compile(r"^[A-Z]{2}-[A-Z0-9]{1,3}$")
@@ -196,7 +199,7 @@ def problems(
 
     # Locale rows against the locale table a build reads.
     by_name = {loc.name: loc for loc in locales.locales}
-    built = {row.id for row in cov.locales if row.status == "built"}
+    built = {row.id for row in cov.locales if row.status in IN_TABLE}
     for row in cov.locales:
         if row.country or row.regions:
             if row.codes or row.pending or row.proposed:
@@ -210,9 +213,9 @@ def problems(
         if bad_codes:
             out.append(f"{row.id}: malformed codes {', '.join(bad_codes)}")
         loc = by_name.get(row.id)
-        if row.status == "built":
+        if row.status in IN_TABLE:
             if loc is None:
-                out.append(f"{row.id}: built, but the locale table has no line of that name")
+                out.append(f"{row.id}: {row.status}, but the locale table has no line of that name")
                 continue
             if set(loc.countries) != set(row.codes):
                 out.append(
@@ -245,12 +248,12 @@ def problems(
     if no_row:
         out.append(f"climate classes in no row: {', '.join(no_row)}")
     default = biomes.default()
-    built_biomes = {row.id for row in cov.biomes if row.status == "built"}
+    built_biomes = {row.id for row in cov.biomes if row.status in IN_TABLE}
     for row in cov.biomes:
         in_table = row.id in biomes.biomes
-        if row.status == "built":
+        if row.status in IN_TABLE:
             if not in_table:
-                out.append(f"{row.id}: built, but the biome table has no biome of that name")
+                out.append(f"{row.id}: {row.status}, but the biome table has no biome of that name")
                 continue
             for c in row.climates:
                 got = biomes.for_climate(c).name
@@ -306,10 +309,10 @@ def _today(row: LocaleRow, table: LocaleTable) -> str:
         text = "its own" if loc is not None and loc.name == row.id else _locale_look(loc)
         if text not in names:
             names.append(text)
-    if row.status == "built" and row.pending:
+    if row.status in IN_TABLE and row.pending:
         default = next((loc for loc in table.locales if loc.default), None)
         return f"its own; pending ones {_locale_look(default)}"
-    if row.status == "built" and row.proposed:
+    if row.status in IN_TABLE and row.proposed:
         default = next((loc for loc in table.locales if loc.default), None)
         return f"its own; proposed ones {_locale_look(default)}"
     return "; ".join(names)
@@ -320,20 +323,20 @@ def counts(
 ) -> dict[str, int]:
     own = 0
     for row in cov.locales:
-        if row.status == "built":
+        if row.status in IN_TABLE:
             own += sum(
                 1
                 for code in row.codes
                 if (chosen := locales.choose(code, None)) is not None and chosen.name == row.id
             )
     agreed = sum(len(row.codes) for row in cov.locales if row.status in ("planned", "later")) + sum(
-        len(row.pending) for row in cov.locales if row.status == "built"
+        len(row.pending) for row in cov.locales if row.status in IN_TABLE
     )
     proposed = sum(len(row.proposed) for row in cov.locales)
     not_planned = sum(len(row.all_codes) for row in cov.locales if row.status == "not-planned")
     status_rows = Counter(row.status for row in cov.locales)
     biome_status = Counter(row.status for row in cov.biomes)
-    classes_own = sum(len(row.climates) for row in cov.biomes if row.status == "built")
+    classes_own = sum(len(row.climates) for row in cov.biomes if row.status in IN_TABLE)
     return {
         "countries": len(countries),
         "own": own,
@@ -341,10 +344,12 @@ def counts(
         "proposed": proposed,
         "not_planned": not_planned,
         "rows_built": status_rows["built"],
+        "rows_unseen": status_rows["unseen"],
         "rows_planned": status_rows["planned"] + status_rows["later"],
         "rows_proposed": status_rows["proposed"],
         "rows_not_planned": status_rows["not-planned"],
         "biomes_built": biome_status["built"],
+        "biomes_unseen": biome_status["unseen"],
         "biomes_with_towns": len(cov.biomes) - biome_status["not-planned"],
         "biomes_planned": biome_status["planned"],
         "biomes_later": biome_status["later"],
@@ -365,9 +370,16 @@ def summary(
             f"- In an agreed row, but on the default look today: {n['agreed_default']}.",
             f"- Placed by the gap check of 2026-12-04, for the owner to agree: {n['proposed']}.",
             f"- Not planned (no towns): {n['not_planned']}.",
-            f"- Locale rows: {n['rows_built']} built, {n['rows_planned']} planned, "
+            f"- Locale rows: {n['rows_built']} built, "
+            f"{n['rows_unseen']} built but not seen in game yet, {n['rows_planned']} planned, "
             f"{n['rows_proposed']} proposed, {n['rows_not_planned']} not planned.",
-            f"- Biomes: {n['biomes_built']} built of {n['biomes_with_towns']} with towns "
+            f"- Biomes: {n['biomes_built']} built"
+            + (
+                f" and {n['biomes_unseen']} built but not seen in game yet"
+                if n["biomes_unseen"]
+                else ""
+            )
+            + f" of {n['biomes_with_towns']} with towns "
             f"({n['biomes_planned']} planned, {n['biomes_later']} later); "
             f"{n['classes_own']} of {n['classes']} climate classes have a biome of their own, "
             f"the other {n['classes'] - n['classes_own']} take {fallback}.",

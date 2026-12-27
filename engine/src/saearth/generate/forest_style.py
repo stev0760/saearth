@@ -18,6 +18,12 @@ others. Forms (key=value pairs; ranges as ``lo-hi``; several ``stand``, ``clear`
                 the line wandering <m> blend up and down from tree to tree: the
                 vegetation belts of a mountain (docs/spikes/100). A wood mapped
                 with a leaf type takes only the zone's kinds of that type
+    forest zones latitude=<deg> lapse=<m>
+                the zone heights hold at <deg> of latitude (north or south); each
+                degree nearer a pole lowers every zone by <m> metres and each degree
+                nearer the equator raises it, as the tree line falls with latitude
+                (``ForestStyle.at_latitude``). Without the line the heights hold
+                everywhere
     forest stand spacing=<m> jitter=<0..1> edge=<m> edge_keep=<0..1> ragged=<m>
                  steep=<deg> steep_keep=<0..1> rock_keep=<0..1> scale=<lo-hi>
                  lean=<deg> variants=<n> cards=<n>
@@ -38,7 +44,7 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 TREE_TYPES = ("broadleaf", "conifer")
 ZONE_BLEND_M = 60.0
@@ -162,6 +168,21 @@ class ForestStyle:
     """The edge thicket (``forest edge`` line); None: no thicket."""
     zones: tuple[ForestZone, ...] = ()
     """Vegetation belts by height over the sea, lowest first (``forest zone``)."""
+    zone_latitude: float | None = None
+    """The latitude the zone heights hold at (``forest zones``); None: everywhere."""
+    zone_lapse_m: float = 0.0
+    """Metres the zones fall per degree of latitude nearer a pole (``forest zones``)."""
+
+    def at_latitude(self, latitude: float) -> ForestStyle:
+        """The style with its zone heights for a map at ``latitude`` (degrees, north or
+        south): each zone moves down by ``zone_lapse_m`` per degree the map lies nearer a
+        pole than ``zone_latitude``, and up per degree nearer the equator. The same
+        style when it has no ``forest zones`` line or no zones."""
+        if self.zone_latitude is None or not self.zones:
+            return self
+        shift = self.zone_lapse_m * (abs(latitude) - abs(self.zone_latitude))
+        zones = tuple(replace(z, above_m=z.above_m - shift) for z in self.zones)
+        return replace(self, zones=zones, zone_latitude=None, zone_lapse_m=0.0)
 
     def mix(self, leaf_type: str | None) -> tuple[tuple[str, float], ...]:
         """The kinds and weights for a wood's ``leaf_type`` (the default when silent or
@@ -223,6 +244,8 @@ def parse_forest_style(text: str, where: str = "preset") -> ForestStyle:
     collide = Collide()
     edge: EdgeThicket | None = None
     zones: list[ForestZone] = []
+    zone_latitude: float | None = None
+    zone_lapse = 0.0
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -297,6 +320,16 @@ def parse_forest_style(text: str, where: str = "preset") -> ForestStyle:
             if blend < 0:
                 raise ForestStyleError(f"{at}: blend must not be negative")
             zones.append(ForestZone(_float(f["above"], at, "above"), tuple(zone_kinds), blend))
+        elif form == "zones":
+            f = _fields(rest, at, {"latitude", "lapse"})
+            if "latitude" not in f or "lapse" not in f:
+                raise ForestStyleError(f"{at}: forest zones needs latitude= and lapse=")
+            zone_latitude = _float(f["latitude"], at, "latitude")
+            if not -90.0 <= zone_latitude <= 90.0:
+                raise ForestStyleError(f"{at}: latitude must be -90..90")
+            zone_lapse = _float(f["lapse"], at, "lapse")
+            if zone_lapse < 0:
+                raise ForestStyleError(f"{at}: lapse must not be negative")
         elif form == "default":
             if len(rest) != 1 or rest[0] not in LEAF_TYPES:
                 raise ForestStyleError(f"{at}: forest default needs one of {LEAF_TYPES}")
@@ -408,6 +441,8 @@ def parse_forest_style(text: str, where: str = "preset") -> ForestStyle:
                 raise ForestStyleError(f"{where}: forest zone names unknown kind {k!r}")
     if len({z.above_m for z in zones}) != len(zones):
         raise ForestStyleError(f"{where}: two forest zones start at the same height")
+    if zone_latitude is not None and not zones:
+        raise ForestStyleError(f"{where}: forest zones without a forest zone line")
     if kinds and default not in mixes:
         raise ForestStyleError(f"{where}: no forest mix for the default {default!r}")
     return ForestStyle(
@@ -420,4 +455,6 @@ def parse_forest_style(text: str, where: str = "preset") -> ForestStyle:
         collide=collide,
         edge=edge,
         zones=tuple(sorted(zones, key=lambda z: z.above_m)),
+        zone_latitude=zone_latitude,
+        zone_lapse_m=zone_lapse,
     )

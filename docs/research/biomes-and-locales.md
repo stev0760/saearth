@@ -106,7 +106,9 @@ How it works (since 2026-12-04):
   match the tables a build reads (`data/locales/locales.txt`, `data/biomes/biomes.txt`,
   through the build's own loaders).
 - "built" means the build has the line and a spike shows it seen in game (`seen=`; the
-  file must exist). It does not mean finished: each built row's open items are under its
+  file must exist). "unseen" (since 2026-12-27) means the build has the line but nobody
+  has seen it in game yet: no `seen=`, and it turns built when a spike shows it. Neither
+  means finished: each built row's open items are under its
   task in `docs/PLAN.md` (BL-6, BL-7, BL-8, BL-11, BL-15).
 - Only the countries of a built locale line have a locale of their own. Countries in a
   planned row, and a built row's pending ones, get the default look today. Proposed
@@ -128,7 +130,7 @@ How it works (since 2026-12-04):
 - In an agreed row, but on the default look today: 172.
 - Placed by the gap check of 2026-12-04, for the owner to agree: 0.
 - Not planned (no towns): 7.
-- Locale rows: 9 built, 23 planned, 0 proposed, 1 not planned.
+- Locale rows: 9 built, 1 built but not seen in game yet, 22 planned, 0 proposed, 1 not planned.
 - Biomes: 5 built of 8 with towns (1 planned, 2 later); 25 of 31 climate classes have a biome of their own, the other 6 take temperate.
 <!-- /coverage:summary -->
 
@@ -163,7 +165,9 @@ owner is his call (PLAN, BL-11); until then the two say different things on purp
 decides); "Scripts" shows the font blockers. The default look is `ne-us-small-town`, the
 north-eastern US small town (clapboard and brick houses, porches, yellow center lines),
 and `sw-us-desert-town` in the arid biome. Alaska, Hawaii and every US state no locale
-line names take the north-eastern US look today.
+line names take the north-eastern US look today. The Mountain West states (Colorado,
+Utah, Idaho, Montana, Wyoming) take `us-mountain-town` in every biome since 2026-12-27,
+not yet seen in game (`docs/spikes/116`).
 
 <!-- coverage:locales (written from data/locales/coverage.txt) -->
 | Row | Status | Countries | Pending (default look) | Proposed (owner to agree) | Drives | Scripts | Today a map there gets | Test place | Seen in game | Note |
@@ -177,9 +181,9 @@ line names take the north-eastern US look today.
 | Mediterranean Europe | built | ES PT IT GR MT CY AD SM VA GI HR ME AL |  |  | right; left: MT CY | Latin, Greek (bundled) | its own | Nafplio, Georgitsi | `96-mediterranean-europe.md` | with Croatia, Montenegro and Albania (the plan's 'Balkan coast') and the four small states (agreed 2026-12-05) |
 | Southern Africa | built | ZA ZW ZM MZ BW NA LS SZ MW AO |  |  | right; left: ZA ZW ZM MZ BW NA LS SZ MW | Latin | its own | Makhanda, Graaff-Reinet | `97-southern-africa.md` | seen on Makhanda; Graaff-Reinet has too few mapped houses to show it |
 | East Africa | built | ET KE TZ UG RW BI |  |  | right; left: KE TZ UG | Latin; Ethiopic has no font | its own | Jinka | `98-east-africa-and-savanna.md` | the plan says 'and neighbors' without naming them |
+| US Mountain West | unseen | US: US-CO, US-UT, US-ID, US-MT, US-WY |  |  | right | Latin | its own | Durango |  | preset us-mountain-town in every biome; measured offline on Durango (docs/spikes/116), no map built with it yet |
 | US South and Gulf coast | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Beaufort |  |  |
 | US Midwest and Great Plains | planned | US: states to list |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Dodge City |  |  |
-| US Mountain West | planned | US: US-CO, US-UT, US-ID, US-MT, US-WY |  |  | right | Latin | us (ne-us-small-town; sw-us-desert-town in the arid biome) | Durango |  |  |
 | Canada (Quebec may split off) | planned | CA PM |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Lunenburg |  |  |
 | Mexico, Central America and the Caribbean | planned | MX GT BZ SV HN NI CR PA CU JM HT DO PR BS BB TT GD LC VC KN AG DM AW CW SX BQ MF BL GP MQ KY TC VG VI AI MS BM GY SR GF |  |  | right; left: JM BS BB TT GD LC VC KN AG DM KY TC VG VI AI MS BM GY SR | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Antigua Guatemala |  | Bermuda and the Guianas are not named in the plan |
 | Andean South America | planned | CO VE EC PE BO |  |  | right | Latin | default (ne-us-small-town; sw-us-desert-town in the arid biome) | Salento |  |  |

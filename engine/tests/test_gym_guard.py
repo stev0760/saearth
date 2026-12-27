@@ -1,0 +1,318 @@
+"""The gym machine guard (``saearth.scm.brains``, the ``SAEMACH`` thread of
+``saearth.scm.minimal``) and the gym dates a new game starts with. Synthetic scripts for
+the writer; the stock facts the guard rests on are read from the user's files and need
+``SAEARTH_SA_INSTALL`` (skipped without it)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+
+from saearth.build.glue import brains as brainsglue
+from saearth.scm import brains as sb
+from saearth.scm import layout, lift, missions, reader, walk
+from saearth.scm.minimal import (
+    GYM_GUARD_THREAD,
+    GYM_GUARD_TICK_MS,
+    StockTables,
+    build_minimal_scm,
+)
+from saearth.scm.stock import StockHeader, _segments, parse_missions
+
+START = (0.0, 0.0, 10.0)
+GLOBAL, LOCAL = 0x02, 0x03
+
+SET_VAR_INT = 0x0004
+SET_VAR_FLOAT = 0x0005
+GOTO = 0x0002
+WAIT = 0x0001
+IF = 0x00D6
+GOTO_IF_FALSE = 0x004D
+TERMINATE_THIS_SCRIPT = 0x004E
+START_NEW_SCRIPT = 0x004F
+IS_PLAYER_PLAYING = 0x0256
+SCRIPT_NAME = 0x03A4
+CLEAR_ONSCREEN_COUNTER = 0x0151
+DELETE_MENU = 0x08DA
+CLEAR_HELP = 0x03E6
+SET_PLAYER_CONTROL = 0x01B4
+SET_CHAR_COLLISION = 0x0619
+RESTORE_CAMERA_JUMPCUT = 0x02EB
+TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME = 0x0459
+GET_CHAR_AREA_VISIBLE = 0x09E8
+GET_CHAR_ANIM_CURRENT_TIME = 0x0613
+IS_CHAR_DEAD = 0x0118
+IS_FLOAT_VAR_GREATER_THAN_NUMBER = 0x0020
+GET_CURRENT_DATE = 0x0835
+GOSUB = 0x0050
+
+# A made-up header with the names the table looks for (names are interop facts).
+SCRIPTS = ("NONE0", "VENDING_MACHINE", "GYMBIKE", "GYMBENCH", "GYMTREAD", "GYMDUMB")
+MODELS = ("", "VENDMACH", "GYM_BIKE", "GYM_BENCH1", "GYM_TREADMILL", "GYM_MAT1")
+HEADER = StockHeader(MODELS, tuple((n, 100) for n in SCRIPTS), 100, 43800)
+STOCK = StockTables(HEADER.model_names, HEADER.streamed)
+
+
+def _table(defined: set[str]) -> sb.BrainTable:
+    table, _ = brainsglue.resolve_brains(brainsglue.load_brain_table(), HEADER, defined)
+    assert table is not None
+    return table
+
+
+ALL_GYM = _table({"vendmach", "gym_bike", "gym_bench1", "gym_treadmill", "gym_mat1"})
+
+
+def _main(data: bytes) -> list[walk.Instruction]:
+    return walk.walk(data, _segments(data)[-1][2], parse_missions(data).main_size)
+
+
+def _guard(code: Sequence[walk.Instruction]) -> list[walk.Instruction]:
+    """The guard thread: from its SCRIPT_NAME to the next SCRIPT_NAME (or the end)."""
+    start = next(
+        k
+        for k, ins in enumerate(code)
+        if ins.opcode == SCRIPT_NAME and ins.operands[0].value == GYM_GUARD_THREAD
+    )
+    end = next((k for k in range(start + 1, len(code)) if code[k].opcode == SCRIPT_NAME), len(code))
+    return list(code[start:end])
+
+
+def _globals(code: Sequence[walk.Instruction], opcode: int) -> list[int]:
+    return [
+        int(ins.operands[0].value)  # type: ignore[arg-type]
+        for ins in code
+        if ins.opcode == opcode and ins.operands[0].tag == GLOBAL
+    ]
+
+
+def test_every_gym_machine_is_described() -> None:
+    assert {m.script for m in sb.GYM_MACHINES} == {"GYMBIKE", "GYMBENCH", "GYMTREAD", "GYMDUMB"}
+    for m in sb.GYM_MACHINES:
+        assert 1 <= len(m.thread) <= 7
+        assert sb.GYM_IN_USE[0] in m.flags
+        # Everything the guard names lies in the machine's own stock globals, which the
+        # brain table reserves while the machine is registered.
+        spans = sb.STOCK_BRAIN_GLOBALS[m.script]
+        for g in (*m.counters, m.menu, *m.flags):
+            assert any(a <= g < b for a, b in spans), (m.script, g)
+    tread = next(m for m in sb.GYM_MACHINES if m.script == "GYMTREAD")
+    assert sb.GYM_IN_USE[1] in tread.flags
+
+
+def test_the_guard_thread_runs_with_the_gym_brains() -> None:
+    data = build_minimal_scm(START, stock=STOCK, brains=ALL_GYM)
+    code = _main(data)
+    guard = _guard(code)
+    start = guard[0].pos
+    assert any(ins.opcode == START_NEW_SCRIPT and ins.operands[0].value == start for ins in code), (
+        "the main thread does not start the guard"
+    )
+    # It polls the player every tick and reads his area.
+    assert any(i.opcode == WAIT and i.operands[0].value == GYM_GUARD_TICK_MS for i in guard)
+    assert any(i.opcode == IS_PLAYER_PLAYING for i in guard)
+    assert any(i.opcode == GET_CHAR_AREA_VISIBLE for i in guard)
+    assert not any(i.opcode == GOSUB for i in guard)
+    # It ends each machine script by the name the script gives itself.
+    ended = [i.operands[0].value for i in guard if i.opcode == TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME]
+    assert ended == [m.thread for m in sb.GYM_MACHINES]
+    # The counters, menus and flags of every machine.
+    counters = {c for m in sb.GYM_MACHINES for c in m.counters}
+    assert set(_globals(guard, CLEAR_ONSCREEN_COUNTER)) == counters
+    assert set(_globals(guard, DELETE_MENU)) == {m.menu for m in sb.GYM_MACHINES}
+    flags = {f for m in sb.GYM_MACHINES for f in m.flags}
+    zeroed = {
+        int(i.operands[0].value)  # type: ignore[arg-type]
+        for i in guard
+        if i.opcode == SET_VAR_INT and i.operands[0].tag == GLOBAL and i.operands[1].value == 0
+    }
+    assert zeroed == flags
+    for op in (CLEAR_HELP, SET_PLAYER_CONTROL, SET_CHAR_COLLISION, RESTORE_CAMERA_JUMPCUT):
+        assert any(i.opcode == op for i in guard), hex(op)
+    # The player is handed back only when a machine was in use: the IF in front of the
+    # menus tests the in-use flags.
+    k = next(k for k, i in enumerate(guard) if i.opcode == DELETE_MENU)
+    gate = max(j for j in range(k) if guard[j].opcode == IF)
+    tested = {int(i.operands[0].value) for i in guard[gate + 1 : k] if i.opcode != GOTO_IF_FALSE}  # type: ignore[arg-type]
+    assert tested == set(sb.GYM_IN_USE)
+
+
+def test_the_guard_names_only_reserved_globals() -> None:
+    data = build_minimal_scm(START, stock=STOCK, brains=ALL_GYM)
+    guard = _guard(_main(data))
+    reserved = list(layout.BASE_RESERVATIONS) + ALL_GYM.reservations()
+    refs = {off for _, off, _ in walk.global_refs(guard)}
+    stray = sorted(o for o in refs if layout.owner_of(o, reserved) is None)
+    assert not stray, f"globals outside every reservation: {stray}"
+
+
+def test_only_the_registered_machines_are_guarded() -> None:
+    bench_only = _table({"vendmach", "gym_bench1"})
+    assert [m.script for m in bench_only.gym_machines()] == ["GYMBENCH"]
+    data = build_minimal_scm(START, stock=STOCK, brains=bench_only)
+    guard = _guard(_main(data))
+    ended = [i.operands[0].value for i in guard if i.opcode == TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME]
+    assert ended == ["GYMBENC"]
+    reserved = list(layout.BASE_RESERVATIONS) + bench_only.reservations()
+    refs = {off for _, off, _ in walk.global_refs(guard)}
+    assert all(layout.owner_of(o, reserved) is not None for o in refs)
+    # The treadmill's own flag is not touched when the treadmill is not registered.
+    assert sb.GYM_IN_USE[1] not in refs
+
+
+def test_no_guard_and_no_gym_dates_without_gym_machines() -> None:
+    vending = _table({"vendmach"})
+    assert vending.gym_machines() == ()
+    code = _main(build_minimal_scm(START, stock=STOCK, brains=vending))
+    assert not any(
+        i.opcode == SCRIPT_NAME and i.operands[0].value == GYM_GUARD_THREAD for i in code
+    )
+    refs = {off for _, off, _ in walk.global_refs(code)}
+    assert not refs & {*sb.GYM_DATE, sb.GYM_DAY_TOTAL}
+
+
+def _date_writes(code: Sequence[walk.Instruction]) -> dict[int, object]:
+    out: dict[int, object] = {}
+    for i in code:
+        if i.opcode in (SET_VAR_INT, SET_VAR_FLOAT) and i.operands[0].tag == GLOBAL:
+            off = int(i.operands[0].value)  # type: ignore[arg-type]
+            if off in (*sb.GYM_DATE, sb.GYM_DAY_TOTAL):
+                out[off] = i.operands[1].value
+    return out
+
+
+def test_a_new_game_starts_the_gym_dates_as_stock_does() -> None:
+    code = _main(build_minimal_scm(START, stock=STOCK, brains=ALL_GYM))
+    writes = _date_writes(code)
+    assert writes == {**{g: -1 for g in sb.GYM_DATE}, sb.GYM_DAY_TOTAL: 0.0}
+    # Also for a map with gym rooms (the lifted lessons) and no machines.
+    room = missions.RoomTrigger(1.0, 2.0, 1000.0, (50.0, 50.0, 10.0), 5, 24100)
+    gym = missions.MissionEntry(
+        id="job.gym_ls",
+        number=missions.JOB_NUMBERS["gym_ls"],
+        block=b"\x4e\x00",
+        room_trigger=room,
+        stock_globals=layout.GYM_SHARED,
+    )
+    ms = missions.MissionScript((gym,))
+    assert ms.has_rooms()
+    writes = _date_writes(_main(build_minimal_scm(START, missions=ms)))
+    assert writes == {**{g: -1 for g in sb.GYM_DATE}, sb.GYM_DAY_TOTAL: 0.0}
+
+
+# --- stock facts, read from the user's own files -------------------------------------
+
+
+def _code(block: reader.ScriptBlock) -> list[walk.Instruction]:
+    return [ins.instruction for ins in block.code]
+
+
+def _verify(sa_install: Path) -> bytes:
+    data = (sa_install / "data" / "script" / "main.scm").read_bytes()
+    try:
+        lift.verify_script(data)
+    except lift.LiftError:
+        pytest.skip("the install's main.scm is not the 1.0 US script")
+    return data
+
+
+def _hang_loops(code: Sequence[walk.Instruction]) -> list[int]:
+    """Positions of the loops of the shape "until the animation time passes a mark,
+    WAIT 0, read the time again only while the player is not dead": the loop head
+    tests a float global, the body waits, and the only read sits behind IS_CHAR_DEAD."""
+    out = []
+    for k in range(len(code) - 6):
+        head = code[k : k + 7]
+        if (
+            head[0].opcode == IF
+            and head[1].opcode == IS_FLOAT_VAR_GREATER_THAN_NUMBER
+            and head[1].negated
+            and head[2].opcode == GOTO_IF_FALSE
+            and head[3].opcode == WAIT
+            and head[4].opcode == IF
+            and head[5].opcode == IS_CHAR_DEAD
+            and head[5].negated
+            and head[6].opcode == GOTO_IF_FALSE
+            and code[k + 7].opcode == GET_CHAR_ANIM_CURRENT_TIME
+            and code[k + 8].opcode == GOTO
+            and code[k + 8].operands[0].value == -head[0].pos
+        ):
+            out.append(head[0].pos)
+    return out
+
+
+def test_the_stock_machines_hang_as_the_guard_assumes(sa_install: Path) -> None:
+    _verify(sa_install)
+    loops = {
+        m.script: _hang_loops(_code(reader.read_installed_streamed(sa_install, m.script)))
+        for m in sb.GYM_MACHINES
+    }
+    assert loops == {
+        "GYMBIKE": [],
+        "GYMBENCH": [2343, 7056, 7683],
+        "GYMTREAD": [],
+        "GYMDUMB": [2663, 7154],
+    }
+
+
+def test_the_guard_matches_the_stock_machines(sa_install: Path) -> None:
+    """Each machine's name, counters, menu and end-of-use flags are what its script
+    has; the use prompts of the bench and the dumbbells wait for 7320, the treadmill's
+    for 7320, 7324 and 7360, and the bike's on no global; the two dates are written by
+    GET_CURRENT_DATE."""
+    _verify(sa_install)
+    gates = {
+        "GYMBIKE": set(),
+        "GYMBENCH": {sb.GYM_IN_USE[0]},
+        "GYMTREAD": {*sb.GYM_IN_USE, 7360},
+        "GYMDUMB": {sb.GYM_IN_USE[0]},
+    }
+    for m in sb.GYM_MACHINES:
+        code = _code(reader.read_installed_streamed(sa_install, m.script))
+        assert code[0].opcode == SCRIPT_NAME and code[0].operands[0].value == m.thread
+        # The prompt gate: from the loop's "player playing" test to the first help text.
+        top = next(k for k, i in enumerate(code) if i.opcode == IS_PLAYER_PLAYING)
+        prompt = next(k for k in range(top, len(code)) if code[k].opcode == 0x0512)
+        tested = {
+            int(i.operands[0].value)  # type: ignore[arg-type]
+            for i in code[top + 1 : prompt]
+            if i.opcode == 0x0038  # IS_INT_VAR_EQUAL_TO_NUMBER: a state flag
+        }
+        assert tested == gates[m.script], m.script
+        shown = {
+            int(i.operands[0].value)  # type: ignore[arg-type]
+            for i in code
+            if i.opcode in (0x04F7, CLEAR_ONSCREEN_COUNTER)
+        }
+        assert shown == set(m.counters), m.script
+        assert set(_globals(code, DELETE_MENU)) == {m.menu}, m.script
+        zeroed = {
+            int(i.operands[0].value)  # type: ignore[arg-type]
+            for i in code
+            if i.opcode == SET_VAR_INT and i.operands[0].tag == GLOBAL and i.operands[1].value == 0
+        }
+        assert set(m.flags) <= zeroed, m.script
+        dated = [i for i in code if i.opcode == GET_CURRENT_DATE]
+        assert {tuple(o.value for o in i.operands) for i in dated} == {
+            (sb.GYM_DATE[0], sb.GYM_DATE[1]),
+            (sb.GYM_DATE[2], sb.GYM_DATE[3]),
+        }
+
+
+def test_stock_main_never_resets_the_machines(sa_install: Path) -> None:
+    """Nothing in stock main.scm names the machines' stage flags or counters or ends
+    the machine scripts by name: stock has no recovery for a stuck machine. Its INITIAL
+    mission sets the dates to -1 and the day's total to 0.0."""
+    data = _verify(sa_install)
+    script = reader.read_main(data)
+    watched = {g for m in sb.GYM_MACHINES for g in (*m.flags, *m.counters, m.menu)}
+    names = {m.thread for m in sb.GYM_MACHINES}
+    for block in (script.main, *script.missions):
+        offs = {g.offset for g in block.global_refs()}
+        assert not offs & watched, block.name
+        for ins in block.code:
+            if ins.opcode == TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME:
+                assert ins.instruction.operands[0].value not in names
+    initial = _code(script.missions[1])
+    assert _date_writes(initial) == {**{g: -1 for g in sb.GYM_DATE}, sb.GYM_DAY_TOTAL: 0.0}

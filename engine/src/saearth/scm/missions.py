@@ -188,6 +188,14 @@ THREAD_ROOMS = "SAEGYM"
 """Our copy of the stock ``GYM`` thread: missions that start in an interior room."""
 LAUNCHER_WAIT_MS = 70
 """The stock trigger thread's wait."""
+MARKER_LEAVE_M = 3.0
+"""After a mission ends (passed or failed) or a respawn (wasted, busted), no start
+marker launches until the player has been off every start marker by its radius plus
+this (night3 validation C1, W2: a delivery onto the contact's own marker started his next
+mission over the pass screen; a bust respawn on a marker restarted the mission)."""
+MARKER_QUIET_MS = 6000
+"""...and not until this long after the mission flag went back to 0 or the player was
+playing again: the stock "MISSION PASSED!" stays up 5 s (``story_passed``)."""
 BUTTON_SUBMISSION = 19
 BUTTON_SUBMISSION_MODE3 = 14
 CONTROLLER_MODE_ALT = 3
@@ -261,6 +269,7 @@ OP_CHANGE_BLIP_DISPLAY = 0x018B
 OP_IS_PLAYER_PLAYING = 0x0256
 OP_SET_LVAR_INT = 0x0006
 OP_IS_INT_LVAR_GREATER_THAN_NUMBER = 0x0019
+OP_IS_INT_LVAR_EQUAL_TO_NUMBER = 0x0039
 OP_GET_CONTROLLER_MODE = 0x0293
 OP_PLAY_MISSION_PASSED_TUNE = 0x0394
 OP_SCRIPT_NAME = 0x03A4
@@ -630,10 +639,24 @@ class MissionScript:
         asm.op(OP_TERMINATE_THIS_SCRIPT)
 
     def emit_threads(self, asm: Assembler) -> None:
-        """The launcher and the BACKON thread (labels ``lj_start``, ``mj_backon``)."""
+        """The launcher and the BACKON thread (labels ``lj_start``, ``mj_backon``).
+
+        Our own missions start on foot at their markers, as stock contact points do:
+        no mission running, the player playing and able to start one
+        (``CAN_PLAYER_START_MISSION``, as the stock triggers and our room thread test).
+        On top of that the launcher holds every marker (its local 0) from the moment a
+        mission runs or the player is not playing (wasted, busted) until he has been
+        clear of every start marker (``MARKER_LEAVE_M`` beyond its radius) and
+        ``MARKER_QUIET_MS`` have gone by (its own timer, local 32, TIMERA), so a mission
+        that ends on its contact's marker, or a respawn on one, never starts the next
+        one at once. The hold is the thread's own state (kept in the save with it); a
+        new game starts held, so a start on a marker needs a step off it too."""
         self.emit_opening(asm)
         player, actor = _g(8), _g(12)
         flag = _g(MISSION_FLAG)
+        from saearth.scm.minimal import Local
+
+        hold, quiet = Local(0), Local(32)
         asm.label("mj_backon")
         asm.op(OP_SCRIPT_NAME, THREAD_BACKON)
         asm.op(OP_WAIT, BACKON_WAIT_MS)
@@ -642,17 +665,23 @@ class MissionScript:
 
         self.emit_rooms(asm)
         jobs = [e for e in self.ordered() if e.trigger is not None]
+        places = [e.place_trigger for e in self.ordered() if e.place_trigger is not None]
         asm.label("lj_start")
         asm.op(OP_SCRIPT_NAME, THREAD_LAUNCHER)
+        if places:
+            asm.op(OP_SET_LVAR_INT, hold, 1)
+            asm.op(OP_SET_LVAR_INT, quiet, 0)
         asm.label("lj_loop")
         asm.op(OP_WAIT, LAUNCHER_WAIT_MS)
         asm.op(OP_GET_CONTROLLER_MODE, _g(G_CONTROLLER_MODE))
-        _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (flag, 0))], "lj_loop")
+        _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (flag, 0))], "lj_busy" if places else "lj_loop")
         _if(asm, [(NOT | OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(G_CURRENT), -1))], "lj_idle")
         asm.op(OP_SET_VAR_INT, _g(G_CURRENT), -1)
         asm.label("lj_idle")
         self._start_blips(asm)
-        _if(asm, [(OP_IS_PLAYER_PLAYING, (player,))], "lj_loop")
+        _if(asm, [(OP_IS_PLAYER_PLAYING, (player,))], "lj_busy" if places else "lj_loop")
+        if places:
+            self._release_hold(asm, places, hold, quiet)
         _if(asm, [(OP_IS_CHAR_IN_ANY_CAR, (actor,))], "lj_out")
         _if(asm, [(NOT | OP_IS_MINIGAME_IN_PROGRESS, ())], "lj_loop")
         # The vehicle must not be in water (stock: every job).
@@ -710,8 +739,18 @@ class MissionScript:
             asm.op(OP_GOTO, _l("lj_loop"))
             asm.label(nxt)
         asm.op(OP_GOTO, _l("lj_loop"))
-        # Out of any car: our own missions start on foot at their markers.
+        # Out of any car: our own missions start on foot at their markers, unless held
+        # (just after a mission or a respawn) or the player cannot start one now.
         asm.label("lj_out")
+        if places:
+            _if(
+                asm,
+                [
+                    (OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (hold, 0)),
+                    (OP_CAN_PLAYER_START_MISSION, (player,)),
+                ],
+                "lj_help",
+            )
         for k, e in enumerate(self.ordered()):
             p = e.place_trigger
             if p is None:
@@ -737,11 +776,48 @@ class MissionScript:
             asm.op(OP_GOTO, _l("lj_loop"))
             asm.label(nxt)
         # The ride is over: take the help text down as stock does.
+        asm.label("lj_help")
         _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(G_HELP_SHOWN), 1))], "lj_loop")
         for key in sorted({e.trigger.help_key for e in jobs if e.trigger is not None}):
             asm.op(OP_CLEAR_THIS_PRINT, key)
         asm.op(OP_SET_VAR_INT, _g(G_HELP_SHOWN), 0)
         asm.op(OP_GOTO, _l("lj_loop"))
+        if places:
+            # A mission runs or the player is not playing: hold the markers and start
+            # the quiet time again.
+            asm.label("lj_busy")
+            asm.op(OP_SET_LVAR_INT, hold, 1)
+            asm.op(OP_SET_LVAR_INT, quiet, 0)
+            asm.op(OP_GOTO, _l("lj_loop"))
+
+    @staticmethod
+    def _release_hold(asm: Assembler, places: list[PlaceTrigger], hold: Arg, quiet: Arg) -> None:
+        """Let the markers go once the quiet time is over and the player is clear of
+        every start marker (each point once; passed missions' too, so a marker next to
+        another needs no second walk). LOCATE tests a box, so clear of the box is clear
+        of the circle."""
+        _if(
+            asm,
+            [
+                (OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (hold, 1)),
+                (OP_IS_INT_LVAR_GREATER_THAN_NUMBER, (quiet, MARKER_QUIET_MS)),
+            ],
+            "lj_held",
+        )
+        reach: dict[tuple[float, float], float] = {}
+        for p in places:
+            xy = (float(p.x), float(p.y))
+            reach[xy] = max(reach.get(xy, 0.0), float(p.radius) + MARKER_LEAVE_M)
+        near: list[tuple[int, tuple[Arg, ...]]] = [
+            (OP_LOCATE_CHAR_ANY_MEANS_2D, (_g(12), x, y, r, r, 0))
+            for (x, y), r in sorted(reach.items())
+        ]
+        for c in range(0, len(near), 8):
+            _if(asm, near[c : c + 8], f"lj_cl{c}", any_of=True)
+            asm.op(OP_GOTO, _l("lj_held"))
+            asm.label(f"lj_cl{c}")
+        asm.op(OP_SET_LVAR_INT, hold, 0)
+        asm.label("lj_held")
 
     def has_rooms(self) -> bool:
         return any(e.room_trigger is not None for e in self.entries)

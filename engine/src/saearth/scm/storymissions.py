@@ -31,7 +31,10 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
                  on arrival: stars at least "wanted"; "pay" money (a drop, a
                  checkpoint) is added to the reward when the mission is passed
     collect      {"at": [...], "pickup_model": <object id>, "wanted": 0..6, "pay": ...}
-                 pick a package up; with "wanted" the police notice (stars at least that many)
+                 pick a package up; with "wanted" the police notice (stars at least that many).
+                 Two or more collects in a row with one pickup model show how many are
+                 left on an on-screen counter ("BAGS LEFT" for the money bag, else the
+                 run's first "count_text" or "LEFT TO FIND")
     deliver      like go_to, the last leg
     destroy      {"vehicle": {"model": 400..611, "at": [...], "heading": deg}}
     survive      {"seconds": 5..600}                               stay alive that long
@@ -126,7 +129,10 @@ On the water (story terrain kind ``water``, docs/research/terrain-missions.md):
                  whose point does not float leaves the mission out of the build, with
                  the reason in its notes. "keep_until": k (optional, with leave_s): the
                  player must stay with the vehicle only up to objective k (he steps
-                 ashore after it)
+                 ashore after it). A swimmer near the boat is told once how to get
+                 aboard, and the enter-vehicle button puts him at its wheel when he
+                 swims within ``BOARD_M`` of it (before he first boards, and when he
+                 is off it while it is kept)
     course       "on_water": true (with "in_vehicle"): the checkpoints stand on the
                  water's surface, drawn at the course's radius; the build checks that a
                  boat can run the straight lines between them (boat-deep all the way,
@@ -457,7 +463,41 @@ BURN_EXTINGUISH_PAD_M = 40.0
 middle (the player's fires spread a little)."""
 MAX_FIRE_GENERATIONS = 1
 """How far a fire may creep from where it started while a burn runs (stock missions set
-0 to 3; nothing in the game sets it back, so neither do we)."""
+0 to 3)."""
+STOCK_FIRE_GENERATIONS = 999_999
+"""The game's own fire generations limit, set back in the cleanup of a mission with a
+burn (every way out), so a burn does not leave fires stunted for the rest of the
+session: ``CFireManager::Init`` writes 999,999 (gta-reversed, and read in the 1.0 US exe:
+``mov dword [edx+960h], 999999`` at 0x538EF8, the field after the 60 fires), and it runs
+at every new game and load (``CGame::ReInitGameObjectVariables``). No stock script sets
+it back (the user's own main.scm sets 0 to 3 and leaves it)."""
+BOARD_M = 6.0
+"""A swimmer this near a mission boat (half side of the box LOCATE tests round the boat's
+middle) who presses the enter-vehicle button is put at its wheel (WARP_CHAR_INTO_CAR, as
+stock missions put the player in vehicles): Enter does nothing from the water in the game
+itself; only Jump facing the hull climbs aboard (night3 validation B1)."""
+BOARD_HELP_M = 25.0
+"""A swimmer this near a mission boat is told once how to get aboard."""
+BOARD_HELP = "SAEBOAT"
+BUTTON_ENTER_EXIT = 15
+"""Triangle, the enter/exit-vehicle button in controller modes 0, 1 and 3; mode 2 uses
+left shoulder 1 (gta-reversed ``CPad::ExitVehicleJustDown``, ``eButtonId``)."""
+BUTTON_ENTER_EXIT_MODE2 = 4
+CONTROLLER_MODE_2 = 2
+WOODS_KINDS = frozenset({"hunt", "escape"})
+"""Objectives that put the player on foot against an armed crew (a camp, the woods):
+from the objective after the drive there (the go_to before the first of them) the
+walkers' density is 0, so no walker strolls among the crew (night3 validation C2), until
+he is sent back to the contact (a deliver to the mission's start) or the mission ends;
+the cleanup sets it back to 1.0 on every way out. Traffic stays."""
+BACK_TO_START_M = 25.0
+"""A deliver this near the mission's start takes the player back to the contact: the
+walkers come back with it."""
+COLLECT_COUNT_TEXT = {1550: "BAGS LEFT"}
+"""The label of the counter a run of collects of one pickup model shows (the stock money
+bag: "BAGS LEFT"); any other model "LEFT TO FIND", unless the run's first collect gives
+its own "count_text"."""
+COLLECT_COUNT_DEFAULT = "LEFT TO FIND"
 MAX_COURSE_STOPS = 60
 """A course's checkpoints with its laps."""
 _ID = re.compile(r"mission:[a-z0-9_]{1,40}")
@@ -559,6 +599,10 @@ OP_ADD_VAL_TO_INT_VAR = 0x0008
 OP_CLEAR_ONSCREEN_COUNTER = 0x0151
 OP_SET_PED_DENSITY_MULTIPLIER = 0x03DE
 OP_SET_CAR_DENSITY_MULTIPLIER = 0x01EB
+OP_IS_CHAR_SWIMMING = 0x0965
+OP_WARP_CHAR_INTO_CAR = 0x036A
+OP_IS_BUTTON_PRESSED = 0x00E1
+OP_SUB_VAL_FROM_INT_VAR = 0x000C
 """One float each (the stock script's 222 and 245 uses, read 2026-12-27): stock missions
 set 0.0 for a stretch and 1.0 again after it and in their cleanup (the street races set
 the cars' to 0.0 at the start, m35)."""
@@ -865,6 +909,8 @@ def validate_mission(
         if kind == "collect":
             _number(ob.get("pickup_model", 1210), 300, 19999, f"{w} pickup_model", problems)
             _number(ob.get("wanted", 0), 0, 6, f"{w} wanted", problems)
+            if ob.get("count_text") is not None:
+                _text(ob["count_text"], f"{w} count_text", problems)
         if kind in ("destroy", "chase"):
             v = ob.get("vehicle")
             if not isinstance(v, Mapping):
@@ -1517,6 +1563,57 @@ def _afloat(doc: Mapping[str, Any], water: Any) -> tuple[Mapping[str, Any], list
     return out, notes, problems
 
 
+def _woods_span(doc: Mapping[str, Any]) -> frozenset[int]:
+    """The objectives (numbered from 1) through which no walkers are made
+    (``WOODS_KINDS``): from the one after the go_to that leads to the first hunt or
+    escape (the drive out; that objective itself when no go_to comes first) up to a
+    deliver back to the mission's start, else to the end. Empty without a hunt or
+    escape."""
+    obs = list(doc.get("objectives") or ())
+    crew = next((k for k, ob in enumerate(obs, start=1) if ob["type"] in WOODS_KINDS), None)
+    if crew is None:
+        return frozenset()
+    drives = [k for k, ob in enumerate(obs[: crew - 1], start=1) if ob["type"] == "go_to"]
+    first = drives[-1] + 1 if drives else crew
+    start: Sequence[Any] = (doc.get("start") or {}).get("at") or ()
+    last = len(obs)
+    for k in range(crew + 1, len(obs) + 1):
+        ob = obs[k - 1]
+        if ob["type"] == "deliver" and len(start) >= 2:
+            d = math.hypot(
+                float(ob["at"][0]) - float(start[0]), float(ob["at"][1]) - float(start[1])
+            )
+            if d <= BACK_TO_START_M:
+                last = k - 1
+                break
+    return frozenset(range(first, last + 1))
+
+
+def _collect_runs(doc: Mapping[str, Any]) -> dict[int, int]:
+    """Runs of two or more collect objectives in a row with the same pickup model (dead
+    drops' bags): first objective number -> last."""
+    obs = list(doc.get("objectives") or ())
+    out: dict[int, int] = {}
+    k = 1
+    while k <= len(obs):
+        ob = obs[k - 1]
+        if ob["type"] != "collect":
+            k += 1
+            continue
+        model = int(ob.get("pickup_model", 1210))
+        last = k
+        while (
+            last < len(obs)
+            and obs[last]["type"] == "collect"
+            and int(obs[last].get("pickup_model", 1210)) == model
+        ):
+            last += 1
+        if last > k:
+            out[k] = last
+        k = last + 1
+    return out
+
+
 def compile_mission(
     doc: Mapping[str, Any],
     *,
@@ -1734,10 +1831,67 @@ def compile_mission(
     quiet_courses: list[int] = []
     """Objectives that set the walkers' and the traffic's density to 0 while they run:
     the cleanup sets both back to 1.0 (a death, an arrest or a fail in the middle)."""
+    woods_span = _woods_span(doc)
+    """Objectives the walkers stay away through (``WOODS_KINDS``)."""
+    collect_runs = _collect_runs(doc)
+    """First objective of a run of collects -> its last (``COLLECT_COUNT_TEXT``)."""
+    run_ends = {last: first for first, last in collect_runs.items()}
+    bags_left = Global(m.G_ONSCREEN_COUNTERS)
 
     def new_local() -> Any:
         free[0] += 1
         return Local(free[0] - 1)
+
+    boats_helped: dict[Any, tuple[Any, Any]] = {}
+    """Mission boat -> (its "told how to board" flag, its "button pressed by it" flag)."""
+
+    def board(car: Any, tag: str) -> None:
+        """A swimmer by the mission boat: told once how to get aboard; near it, the
+        enter-vehicle button puts him at its wheel (``BOARD_M``) when it is let go, as
+        our launcher starts a job on the release: on the press itself the game could
+        read the same press as "get out" once he sits in the boat. Only while he swims,
+        so never from the bank or the deck (Enter works there in the game itself), and
+        never from farther than the box round the boat."""
+        helped, armed = boats_helped[car]
+        off, end = f"{tag}_bo", f"{tag}_bx"
+        m._if(asm, [(OP_IS_CHAR_SWIMMING, (actor,)), (NOT | OP_IS_CAR_DEAD, (car,))], off)
+        m._if(
+            asm,
+            [
+                (OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (helped, 0)),
+                (OP_LOCATE_CHAR_ANY_MEANS_CAR_2D, (actor, car, BOARD_HELP_M, BOARD_HELP_M, 0)),
+            ],
+            f"{tag}_bh",
+        )
+        text[BOARD_HELP] = "Swim up beside the boat and press the enter vehicle key to get aboard."
+        asm.op(m.OP_PRINT_HELP, BOARD_HELP)
+        asm.op(OP_SET_LVAR_INT, helped, 1)
+        asm.label(f"{tag}_bh")
+        m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_CAR_2D, (actor, car, BOARD_M, BOARD_M, 0))], off)
+        m._if(asm, [(OP_IS_BUTTON_PRESSED, (0, BUTTON_ENTER_EXIT))], f"{tag}_b2")
+        asm.op(OP_GOTO, Label(f"{tag}_bp"))
+        asm.label(f"{tag}_b2")
+        m._if(
+            asm,
+            [
+                (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (Global(m.G_CONTROLLER_MODE), CONTROLLER_MODE_2)),
+                (OP_IS_BUTTON_PRESSED, (0, BUTTON_ENTER_EXIT_MODE2)),
+            ],
+            f"{tag}_br",
+        )
+        asm.label(f"{tag}_bp")
+        # Pressed by the boat: armed until it is let go.
+        asm.op(OP_SET_LVAR_INT, armed, 1)
+        asm.op(OP_GOTO, Label(end))
+        asm.label(f"{tag}_br")
+        # Let go (or never pressed): aboard if it was pressed here.
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (armed, 1))], end)
+        asm.op(OP_SET_LVAR_INT, armed, 0)
+        asm.op(OP_WARP_CHAR_INTO_CAR, actor, car)
+        asm.op(OP_GOTO, Label(end))
+        asm.label(off)
+        asm.op(OP_SET_LVAR_INT, armed, 0)
+        asm.label(end)
 
     def load(models: Sequence[int], tag: str) -> None:
         wanted = sorted({int(md) for md in models})
@@ -1875,6 +2029,9 @@ def compile_mission(
             asm.op(OP_SET_LVAR_INT, out, 0)
             asm.op(OP_GOTO, Label(f"o{k}_on{t}"))
             asm.label(f"o{k}_off{t}")
+            if car in boats_helped:
+                # Thrown into the water off the mission boat: back aboard the same way.
+                board(car, f"o{k}_k{t}")
             m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (out, 0))], f"o{k}_away{t}")
             asm.op(OP_GET_GAME_TIMER, out)
             asm.op(OP_PRINT_NOW, warn, PRINT_MS, 1)
@@ -2202,10 +2359,15 @@ def compile_mission(
         load([model], f"o{k}_ld")
         asm.op(OP_CREATE_CAR, model, x, y, z, car)
         asm.op(OP_SET_CAR_HEADING, car, float(v.get("heading", 0.0)))
-        if model in BOATS:
+        boat = model in BOATS
+        if boat:
             # Held where it was put until the player drives it, as the stock missions
-            # moor theirs (the game frees it when he takes the wheel).
+            # moor theirs (the game frees it when a player drives it: gta-reversed
+            # CBoat::ProcessControl, STATUS_PLAYER clears bLockedToXY).
             asm.op(OP_ANCHOR_BOAT, car, 1)
+            boats_helped[car] = (new_local(), new_local())
+            for flag in boats_helped[car]:
+                asm.op(OP_SET_LVAR_INT, flag, 0)
         unload([model])
         made_cars.append(car)
         asm.op(OP_ADD_BLIP_FOR_CAR, car, hb)
@@ -2214,6 +2376,8 @@ def compile_mission(
         asm.label(loop)
         tick(k)
         m._if(asm, [(NOT | OP_IS_CAR_DEAD, (car,))], f"{fail}_wreck")
+        if boat:
+            board(car, f"o{k}_g")
         m._if(asm, [(OP_IS_CHAR_IN_CAR, (actor, car))], loop)
         asm.op(OP_REMOVE_BLIP, hb)
         leave = int(ob.get("leave_s", 0) or 0)
@@ -2258,9 +2422,17 @@ def compile_mission(
             asm.op(OP_SET_VAR_INT, timer, secs * 1000)
             m.show_timer(asm)
         lap_counter = Global(m.G_ONSCREEN_COUNTERS)
+        lap_total = Global(m.G_ONSCREEN_COUNTERS + 4)
         if laps > 1:
+            # The lap on the first counter line, the number of laps on the second: the
+            # game's counters show one number each (its two-number counter commands do
+            # nothing in the 1.0 exe: gta-reversed registers 07B5..07B8 as no-ops, and
+            # the user's own script never uses them), and the clock is a timer of its
+            # own above both (03C3, labelled ``missions.STOCK_TIME``).
             asm.op(OP_SET_VAR_INT, lap_counter, 1)
             m.show_counter(asm, 0, str(extra(k, 3, "LAP")))
+            asm.op(OP_SET_VAR_INT, lap_total, laps)
+            m.show_counter(asm, 1, str(extra(k, 2, "TOTAL LAPS")))
         for j, (x, y, z) in enumerate(pts):
             last = j == len(pts) - 1
             nx, ny, nz = (0.0, 0.0, 0.0) if last else pts[j + 1]
@@ -2297,8 +2469,10 @@ def compile_mission(
             asm.op(OP_CLEAR_ONSCREEN_TIMER, timer)
         if laps > 1:
             asm.op(OP_CLEAR_ONSCREEN_COUNTER, lap_counter)
+            asm.op(OP_CLEAR_ONSCREEN_COUNTER, lap_total)
         if quiet:
-            asm.op(OP_SET_PED_DENSITY_MULTIPLIER, 1.0)
+            if k not in woods_span:  # in the woods the walkers stay away until it ends
+                asm.op(OP_SET_PED_DENSITY_MULTIPLIER, 1.0)
             asm.op(OP_SET_CAR_DENSITY_MULTIPLIER, 1.0)
 
     def _hunt(k: int, ob: Mapping[str, Any], loop: str) -> None:
@@ -2698,6 +2872,12 @@ def compile_mission(
     for k, ob in enumerate(doc["objectives"], start=1):
         key = text_key(number, k)
         text[key] = str(ob["text"])
+        if woods_span and k == min(woods_span):
+            # Into the woods on foot: no new walkers among the crew from here.
+            asm.op(OP_SET_PED_DENSITY_MULTIPLIER, 0.0)
+        elif woods_span and k == max(woods_span) + 1:
+            # Back to the contact: the town's walkers again.
+            asm.op(OP_SET_PED_DENSITY_MULTIPLIER, 1.0)
         _props(k)
         if ob["type"] != "chase":  # the chase prints its line once the car is there
             asm.op(OP_PRINT_NOW, key, PRINT_MS, 1)
@@ -2718,12 +2898,22 @@ def compile_mission(
             x, y, z = _xyz(ob["at"], ground)
             if len(ob["at"]) != 3:
                 z += PICKUP_LIFT_M
+            if k in collect_runs:
+                # A run of pickups: how many are left, on the first counter line.
+                pm = int(ob.get("pickup_model", 1210))
+                label = ob.get("count_text") or COLLECT_COUNT_TEXT.get(pm, COLLECT_COUNT_DEFAULT)
+                asm.op(OP_SET_VAR_INT, bags_left, collect_runs[k] - k + 1)
+                m.show_counter(asm, 0, str(extra(k, 0, label)))
             asm.op(OP_CREATE_PICKUP, int(ob.get("pickup_model", 1210)), PICKUP_ONCE, x, y, z, thing)
             m.blip_for_coord(asm, x, y, z, blip)
             asm.label(loop)
             tick(k)
             m._if(asm, [(OP_HAS_PICKUP_BEEN_COLLECTED, (thing,))], loop)
             m.remove_blip(asm, blip)
+            if any(f <= k <= last for f, last in collect_runs.items()):
+                asm.op(OP_SUB_VAL_FROM_INT_VAR, bags_left, 1)
+            if k in run_ends:
+                asm.op(OP_CLEAR_ONSCREEN_COUNTER, bags_left)
             if int(ob.get("wanted", 0) or 0):
                 asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
         elif kind == "defend":
@@ -2906,9 +3096,12 @@ def compile_mission(
         asm.op(OP_MARK_CHAR_AS_NO_LONGER_NEEDED, ped)
         asm.label(f"cl_gx{j}")
     unload(held_models)
-    if quiet_courses:
+    if quiet_courses or woods_span:
         asm.op(OP_SET_PED_DENSITY_MULTIPLIER, 1.0)
+    if quiet_courses:
         asm.op(OP_SET_CAR_DENSITY_MULTIPLIER, 1.0)
+    if any(ob["type"] == "burn" for ob in doc["objectives"]):
+        asm.op(OP_SET_MAX_FIRE_GENERATIONS, STOCK_FIRE_GENERATIONS)
     if is_war:
         asm.op(OP_SET_GANG_WARS_TRAINING_MISSION, 0)
         asm.op(OP_CAN_TRIGGER_GANG_WAR_WHEN_ON_A_MISSION, 0)

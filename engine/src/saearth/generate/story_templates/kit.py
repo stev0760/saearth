@@ -12,6 +12,8 @@ under stable names, so a family module does not reach into the generator's inter
     course_time(metres, vehicle, ground, row, scale)   seconds on a vehicle course's
                              clock (``rules.course_speed_mps``, the row's course_pace)
     course_speed(vehicle, ground, row, scale)   the average speed that clock allows
+    course_bends(points)     the sharp bends of a course (each adds to its clock)
+    clear_finish(ctx, points)    a course cut back to a finish with room to stop
     dist(a, b)               metres between two points
     trail_checkpoints(points, every, most)   checkpoints along a trail, none skippable
     others(ctx, home, lo, hi)    story places lo to hi metres from home, best first
@@ -40,6 +42,8 @@ from typing import Any
 from saearth.generate import story as _s
 
 __all__ = [
+    "clear_finish",
+    "course_bends",
     "course_speed",
     "course_time",
     "dist",
@@ -68,6 +72,7 @@ money = _s._money
 time = _s._time
 course_time = _s._course_time
 course_speed = _s._course_speed
+course_bends = _s._course_bends
 dist = _s._dist
 others = _s._others
 rules = _s._rules
@@ -136,6 +141,61 @@ def trail_checkpoints(
             continue
         k += 1
     return [pts[i] for i in out[1:]]
+
+
+FINISH_CLEAR_M = 8.0
+"""Own choice: a vehicle course's finish stands at least this far from every building
+footprint (validation night4: a dirt race ended in a back yard against a house's porch)."""
+RUNOUT_M = 20.0
+RUNOUT_CLEAR_M = 3.0
+"""Own choice: the ``RUNOUT_M`` straight on from the finish along the course's last
+heading, where a rider at race speed comes to a stop (12 m/s braking at about 5 m/s2
+takes some 15 m), keeps ``RUNOUT_CLEAR_M`` from every footprint."""
+FINISH_BACK_M = 300.0
+"""A finish is moved back along the course by at most this much; a course with no clear
+finish within it keeps its end."""
+
+
+def clear_finish(ctx: Any, points: Sequence[Sequence[float]]) -> list[Sequence[float]]:
+    """``points`` (a vehicle course, its first point where the ride starts) up to the last
+    point that makes a finish with room to stop: ``FINISH_CLEAR_M`` from every building
+    footprint, and the ``RUNOUT_M`` straight on from it along the way it is reached
+    ``RUNOUT_CLEAR_M`` clear of them, so a rider crossing the line does not end in a yard
+    or a wall. The finish moves back along the course at most ``FINISH_BACK_M`` and never
+    to the first two points; where no point qualifies, the course is kept whole."""
+    import math
+
+    pts = list(points)
+    if len(pts) < 4:
+        return pts
+    back = 0.0
+    for k in range(len(pts) - 1, 1, -1):
+        if k < len(pts) - 1:
+            back += dist(_xy(pts[k]), _xy(pts[k + 1]))
+        if back > FINISH_BACK_M:
+            break
+        fx, fy = _xy(pts[k])
+        if not ctx.clear(fx, fy, FINISH_CLEAR_M):
+            continue
+        # The heading the finish is reached on: from a point about 15 m before it.
+        j = k - 1
+        while j > 0 and dist(_xy(pts[j]), (fx, fy)) < 15.0:
+            j -= 1
+        hx, hy = fx - float(pts[j][0]), fy - float(pts[j][1])
+        n = math.hypot(hx, hy)
+        if n < 1e-6:
+            continue
+        steps = int(RUNOUT_M // 2.0)
+        if all(
+            ctx.clear(fx + hx / n * 2.0 * i, fy + hy / n * 2.0 * i, RUNOUT_CLEAR_M)
+            for i in range(1, steps + 1)
+        ):
+            return pts[: k + 1]
+    return pts
+
+
+def _xy(p: Sequence[float]) -> tuple[float, float]:
+    return float(p[0]), float(p[1])
 
 
 def terrain_rules() -> dict[str, Any]:

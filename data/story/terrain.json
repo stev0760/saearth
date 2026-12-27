@@ -5,7 +5,7 @@
   "edge_margin_m": 120,
   "kinds": {
     "woods": {
-      "about": "A wood large enough to get lost in: mapped woods and, where the map's land cover is downloaded, unmapped tree cover away from buildings. Interior points are deep in the trees, far from streets and buildings, on ground a person stands on; edge points are where a street or a track meets the trees; camps are places where a crew can hide: a centre and camp_min_points to camp_points hiding places camp_spacing_m apart within camp_radius_m of it. The camp's centre, where a mission puts its fire and props, is the most level interior point within camp_level_reach_m of the one first chosen (finder 6). A wood with no camp is not listed.",
+      "about": "A wood large enough to get lost in: mapped woods and, where the map's land cover is downloaded, unmapped tree cover away from buildings. Interior points are deep in the trees, far from streets and buildings, on ground a person stands on; edge points are where a street or a track meets the trees; camps are places where a crew can hide: a centre and camp_min_points to camp_points hiding places camp_spacing_m apart within camp_radius_m of it. The camp's centre, where a mission puts its fire and props, is the most level interior point within camp_level_reach_m of the one first chosen (finder 6), and at least camp_path_clear_m from every mapped way that is no street (a path or a track: walkers use them, finder 8). A wood with no camp is not listed.",
       "min_area_m2": 250000,
       "interior_from_edge_m": 45,
       "street_clear_m": 120,
@@ -24,10 +24,11 @@
     "camp_level_reach_m": 25,
       "camp_spacing_m": 28,
       "camp_points": 8,
-      "camp_min_points": 6
+      "camp_min_points": 6,
+      "camp_path_clear_m": 30
     },
     "clearing": {
-      "about": "Open, flat ground inside a listed wood: most of the ground around it wooded (wooded_share within wooded_radius_m) and, closer in, a ring of trees round its edge (ring_wooded_share of the ground within ring_m of the open patch), at least min_flat_radius_m of open ground from its centre to the trees, away from buildings and streets, and reached on foot from a street or a track (access_roads) by a straight walk that crosses no water, building or ground steeper than access_max_slope_deg: a camp site. A field edge, a gap along a road or a strip of open ground is not a clearing. Each lists up to around_points places in the trees round it that a person stands on (wooded, not steep, around_clear_m from streets and buildings, around_m from its centre, around_spacing_m apart): where men come out of the woods.",
+      "about": "Open, flat ground inside a listed wood: most of the ground around it wooded (wooded_share within wooded_radius_m) and, closer in, a ring of trees round its edge (ring_wooded_share of the ground within ring_m of the open patch), at least min_flat_radius_m of open ground from its centre to the trees, away from buildings and streets, and reached on foot from a street or a track (access_roads) by a straight walk that crosses no water, building or ground steeper than access_max_slope_deg: a camp site. A field edge, a gap along a road or a strip of open ground is not a clearing. Each lists up to around_points places in the trees round it that a person stands on (wooded, not steep, around_clear_m from streets and buildings, around_m from its centre, around_spacing_m apart): where men come out of the woods. A clearing whose centre lies within path_clear_m of a mapped way that is no street (a path or a track through it, which walkers use) is no camp site (finder 8).",
       "min_area_m2": 1500,
       "max_area_m2": 25000,
       "max_slope_deg": 10,
@@ -51,7 +52,8 @@
       ],
       "around_clear_m": 40,
       "around_spacing_m": 25,
-      "around_points": 12
+      "around_points": 12,
+      "path_clear_m": 30
     },
     "high_ground": {
       "about": "Summits of the map's relief: the highest ground within peak_radius_m that stands at least min_prominence_m over the lowest ground within prominence_radius_m, standable, with the drop to the nearest street. A map with less relief than min_relief_m has none.",
@@ -91,11 +93,7 @@
         "rock"
       ],
       "trail": {
-      "about": "What a vehicle course (an off-road course, a way down) counts as trail: a way the build draws as dirt (an unpaved surface tag, or a track with none), and an untagged way of lone_highways that runs alone: at most max_other_m metres of other mapped walkways within radius_m of it (the median along it, sampled every step_m). A trail in the hills has none; the walks of a park or a campus have hundreds (Lock Haven's campus woods: 210 to 880 m; its hill trail: 0). Sidewalks, crossings, tunnels and ways tagged with a paved surface are never trail. An off-road course is made of trail only; a way down counts only trail as off the streets, and rides other walkways at the street's cost.",
-      "lone_highways": ["path", "bridleway"],
-      "radius_m": 150,
-      "max_other_m": 150,
-      "step_m": 10
+      "about": "What a vehicle course (an off-road course, a way down) counts as trail: exactly the ways the build draws as dirt, by the build's own rule (saearth.generate.roadlook: an unpaved surface tag, a track with none, or a path or a bridleway with no surface that runs alone, LONE_TRAIL: a trail in the woods or the hills has no other mapped walkways round it; the walks of a park or a campus have hundreds and are drawn paved). Sidewalks, crossings, tunnels and ways tagged with a paved surface are never trail. An off-road course is made of trail only; a way down counts only trail as off the streets, and rides other walkways at the street's cost. The rule is not set here: a course counted as trail is always drawn as dirt."
     },
     "min_length_m": 1400,
       "max_length_m": 4200,

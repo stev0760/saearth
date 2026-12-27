@@ -49,6 +49,14 @@
       "on_foot": {"woods": [4.0, 6.0], "open": [4.5, 6.0]}
     },
     "course_margin_full_s": 120,
+    "course_bend": {
+      "about": "Sharp bends on a land course (the dirt race, the downhill): a place where the course turns by angle_deg or more within window_m (sampled every step_m) is one bend. Each bend beyond free_per_km a kilometre adds cost_s to the clock, on every row, as a good rider slows for it too: the course speeds already allow for about free_per_km (the Lock Haven way down the dirt bike's good descent speed was measured on has under 2 a km by this count). cost_s from in-game validation (night4, Durango downhill, 26 bends in its timed 3.3 km by this count): riding 12 m/s on the straights and 6 m/s through its 28 bends over 50 degrees averaged 10.7 m/s over 4,046 m, about 1.5 s lost a bend against a steady 12 m/s.",
+      "angle_deg": 50,
+      "window_m": 30,
+      "step_m": 5,
+      "cost_s": 1.5,
+      "free_per_km": 2.0
+    },
     "course_ground": {
       "about": "An off-road course is trail ground when more than trail_wooded_share of it runs in trees or its steepest stretch is steeper than trail_grade; else track ground.",
       "trail_wooded_share": 0.5,

@@ -91,6 +91,103 @@ def is_unpaved(edge: RoadEdge) -> bool:
     return surface in UNPAVED_SURFACES or (edge.highway == "track" and not surface)
 
 
+@dataclass(frozen=True)
+class LoneTrailRule:
+    """Which ways with no surface tag are drawn as dirt although nothing says so: a way
+    of ``highways`` that runs alone, with at most ``max_other_m`` metres of other
+    walkways (footways, paths and the like of other mapped ways) within ``radius_m`` of
+    it, the median along it sampled every ``step_m``. A hiking path in the woods or the
+    hills has none; the walks of a park or a campus have hundreds (Lock Haven's campus
+    woods: 210 to 880 m; its hill trail: 0), and stay paved."""
+
+    highways: frozenset[str] = frozenset({"path", "bridleway"})
+    radius_m: float = 150.0
+    max_other_m: float = 150.0
+    step_m: float = 10.0
+
+
+LONE_TRAIL = LoneTrailRule()
+"""The one rule, for the walks the streetscape draws and the trail a story course keeps
+to (``story_terrain.trail_edges``): a course counted as trail is always drawn as dirt."""
+
+
+def _walkway(edge: RoadEdge) -> bool:
+    return (
+        bool(edge.for_pedestrians)
+        and not edge.for_vehicles
+        and not edge.tunnel
+        and edge.highway not in ("motorway", "motorway_link", "trunk", "trunk_link", "steps")
+    )
+
+
+def lone_trail_ids(graph: object, rule: LoneTrailRule = LONE_TRAIL) -> frozenset[str]:
+    """Ids of the ways with no surface tag that ``rule`` draws as dirt (see
+    ``LoneTrailRule``). Never a tunnel, a sidewalk or a crossing."""
+    import itertools
+    import math
+
+    edges = sorted(getattr(graph, "edges", ()) if graph is not None else (), key=lambda e: e.id)
+    maybe = [
+        e
+        for e in edges
+        if e.highway in rule.highways
+        and not e.surface
+        and not e.tunnel
+        and (e.subclass or "") not in SIDEWALK_SUBCLASSES
+        and len(e.points) >= 2
+    ]
+    if not maybe:
+        return frozenset()
+    radius, most, step = rule.radius_m, rule.max_other_m, rule.step_m
+
+    def samples(e: RoadEdge) -> list[tuple[float, float]]:
+        pts = [(float(x), float(y)) for x, y in e.points]
+        got = [pts[0]]
+        for (ax, ay), (bx, by) in itertools.pairwise(pts):
+            n = max(1, int(math.hypot(bx - ax, by - ay) // step))
+            got.extend((ax + (bx - ax) * k / n, ay + (by - ay) * k / n) for k in range(1, n + 1))
+        return got
+
+    # Every walkway point, by the mapped way it belongs to, in buckets of radius_m.
+    wx: list[float] = []
+    wy: list[float] = []
+    wsrc: list[str] = []
+    for e in edges:
+        if _walkway(e):
+            for x, y in samples(e):
+                wx.append(x)
+                wy.append(y)
+                wsrc.append(str(e.source_id or e.id))
+    ax_, ay_ = np.asarray(wx), np.asarray(wy)
+    src = np.asarray(wsrc, dtype=np.str_)
+    buckets: dict[tuple[int, int], list[int]] = {}
+    for k, (x, y) in enumerate(zip(wx, wy, strict=True)):
+        buckets.setdefault((math.floor(x / radius), math.floor(y / radius)), []).append(k)
+    out: set[str] = set()
+    for e in maybe:
+        q = np.asarray(samples(e))
+        own = str(e.source_id or e.id)
+        cells = {(math.floor(x / radius), math.floor(y / radius)) for x, y in q}
+        near = sorted(
+            {k for cx, cy in cells for i in (-1, 0, 1) for j in (-1, 0, 1)
+             for k in buckets.get((cx + i, cy + j), ())}
+        )  # fmt: skip
+        other = np.asarray([k for k in near if src[k] != own], dtype=np.int64)
+        if other.size == 0:
+            if most >= 0.0:
+                out.add(str(e.id))
+            continue
+        d = np.hypot(q[:, 0:1] - ax_[other][None, :], q[:, 1:2] - ay_[other][None, :])
+        metres = (d <= radius).sum(axis=1) * step
+        if float(np.median(metres)) <= most:
+            out.add(str(e.id))
+    return frozenset(out)
+
+
+SIDEWALK_SUBCLASSES = frozenset({"sidewalk", "crossing", "traffic_island"})
+"""``footway=*`` subclasses that belong to a street, never a trail."""
+
+
 def group_of(edge: RoadEdge) -> str:
     return GROUP_OF.get(edge.highway, "minor")
 

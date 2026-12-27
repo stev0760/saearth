@@ -68,8 +68,9 @@ from saearth.generate.bridges import (
     offsets,
 )
 from saearth.generate.forecourts import Forecourt
+from saearth.generate.roadlook import lone_trail_ids
 from saearth.generate.roadride import SurfaceSampler, sampled, surface_sampler
-from saearth.generate.street_style import ROLES, StreetStyle
+from saearth.generate.street_style import ROLES, UNPAVED_ROLES, StreetStyle
 from saearth.generate.surfaces import Surface
 from saearth.heartbeat import beat
 from saearth.model.buildings import Building
@@ -1499,11 +1500,15 @@ def _walks(
     drawn_edges = 0
     absorbed_m = 0.0
     on_road_m = 0.0
+    # Paths alone in the woods or the hills with no surface tag are drawn as dirt, by the
+    # rule a story course counts trail by (``roadlook.LONE_TRAIL``).
+    lone = lone_trail_ids(graph)
+    dirt_m = 0.0
     ends: dict[str, list[tuple[float, int, float]]] = {}
     for e in sorted(walk_edges, key=lambda x: x.id):
         beat()
         w = walk_width[e.id]
-        role = style.look_role(e.surface)
+        role = style.walk_role(e.surface, e.id in lone)
         look = LOOK[role]
         lift = style.walk_lift_m + 0.002 * look
         pts = _densify(np.asarray(e.points, dtype=np.float64), WALK_STEP_M)
@@ -1534,6 +1539,8 @@ def _walks(
                 if draped is not None:
                     _tile_add(b, draped[0], draped[1], look, None)
                     drawn_m += float(_polyline_s(run)[-1])
+                    if role in UNPAVED_ROLES:
+                        dirt_m += float(_polyline_s(run)[-1])
                     walk_lines.append((run.copy(), w / 2.0))
                     any_drawn = True
             k = m + 1
@@ -1566,6 +1573,7 @@ def _walks(
             _tile_add(b, draped[0], draped[1], look, None)
             pads += 1
     counts["walks_drawn_m"] = round(drawn_m, 1)
+    counts["walks_drawn_unpaved_m"] = round(dirt_m, 1)
     counts["walks_drawn_edges"] = float(drawn_edges)
     counts["walks_on_carriageway_m"] = round(on_road_m, 1)
     counts["walks_taken_by_sidewalks_m"] = round(absorbed_m, 1)
@@ -2868,7 +2876,7 @@ MEASURE_INSET_M = 0.4
 centre and this far round it (walks carried to a road edge end on its rim)."""
 MEASURE_CELL_M = 4.0
 """Triangles in touching cells of this size are one piece."""
-WALK_ROLES = ("walk", "bricks", "asphalt", "gravel")
+WALK_ROLES = ("walk", "bricks", "asphalt", "gravel", "dirt")
 
 
 @dataclass(frozen=True)

@@ -9,8 +9,9 @@ starts there. Leaving the bike for long or wrecking it fails the run; the clock 
 course rule (``kit.course_time``) at the vehicle's descent speed, from a first-time
 rider's on the first row to a good run's on the last. The timed run ends where the
 descent ends (``run_end``: a long near-flat tail is not ridden against the clock), and
-its checkpoints leave no hairpin or loop to cut (``kit.trail_checkpoints``). The player
-keeps the bike at the finish.
+its checkpoints leave no hairpin or loop to cut (``kit.trail_checkpoints``); its sharp
+bends add time (``kit.course_bends``), and its finish has room to stop
+(``kit.clear_finish``). The player keeps the bike at the finish.
 
 Why these vehicles: a bicycle is the stock game's own downhill (and makes the descent
 the engine, unlike the motor bikes of the dirt race); a pedal bike cannot climb 150 to
@@ -136,7 +137,8 @@ def downhill(
     picked = kit.pick(fresh[:2], key, "descent")
     chosen: Mapping[str, Any] = picked[3]
     ctx.used_terrain.add(str(chosen["id"]))
-    down = [(float(p[0]), float(p[1])) for p in picked[4]]
+    # The finish where a rider has room to stop, clear of houses and yards.
+    down = [(float(p[0]), float(p[1])) for p in kit.clear_finish(ctx, picked[4])]
     climb = chosen.get("climb")
     up = [(float(p[0]), float(p[1])) for p in climb["points"]] if climb else []
     model = SANCHEZ if climb else MOUNTAIN_BIKE
@@ -155,7 +157,7 @@ def downhill(
     row = ctx.row or kit.rows()[0]
     # The clock runs from the top (the first checkpoint down): the drive there and the
     # ride up are not in it.
-    limit = kit.course_time(length, VEHICLE[model], "descent", row)
+    limit = kit.course_time(length, VEHICLE[model], "descent", row, bends=kit.course_bends(down))
     # The row's time off the bike, and more: a bike on a steep trail throws its rider.
     leave = int(ctx.rule("leave_s")) + int(rules["slow_mount_extra_s"])
     lines = t["lines"]

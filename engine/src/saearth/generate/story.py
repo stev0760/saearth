@@ -60,6 +60,7 @@ text, made plain ASCII first; a name that does not fit becomes a kind word.
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import heapq
 import json
@@ -88,8 +89,13 @@ __all__ = [
     "templates",
 ]
 
-GENERATOR_VERSION = 10
-"""10: a mission the build would leave out (a dry compile) is replaced, not kept; a
+GENERATOR_VERSION = 11
+"""11: course clocks add time for sharp bends beyond the few a kilometre the course
+speeds allow (``_course_bends``, ``rules.course_bend``); a dirt race's or a downhill's
+finish moves back along the course to where a rider has room to stop, clear of houses
+and yards (``kit.clear_finish``); camps and clearings keep off mapped paths (story
+terrain 8).
+10: a mission the build would leave out (a dry compile) is replaced, not kept; a
 mission's last point keeps off every contact's start marker; a contact's last mission
 never asks the player back for more; a terrain template repeats only when the map offers
 no other, and one family never twice in a row in a contact's chain; the boat run's crew
@@ -685,20 +691,65 @@ def _course_time(
     ground: str,
     row: Mapping[str, Any] | None = None,
     scale: float = 1.0,
+    bends: int = 0,
 ) -> int:
-    """Seconds on a vehicle course's clock: the metres ridden at ``_course_speed`` plus
-    the row's margin (the data file's without a row), rounded up to 5 s. The margin is
-    the row's whole ``margin_s`` on a course a good run takes ``course_margin_full_s``
-    or longer over, and that share of it on a shorter one, so a short course is not
-    mostly margin (validation B4: 80 s for a 1,205 m boat race a good run takes in 48 s).
-    The required average is never above the good speed, whatever the row."""
+    """Seconds on a vehicle course's clock: the metres ridden at ``_course_speed``, plus
+    ``rules.course_bend.cost_s`` for each of its ``bends`` sharp bends (``_course_bends``:
+    every rider slows for them, a good one too) beyond the ``free_per_km`` the course
+    speeds already allow for, plus the row's margin (the data file's
+    without a row), rounded up to 5 s. The margin is the row's whole ``margin_s`` on a
+    course a good run takes ``course_margin_full_s`` or longer over, and that share of
+    it on a shorter one, so a short course is not mostly margin (validation B4: 80 s for
+    a 1,205 m boat race a good run takes in 48 s). The clock is never shorter than a good
+    run's time (the good speed with the bends), whatever the row."""
     r = _rules()
     margin = float(row["margin_s"]) if row else float(r["margin_s"])
     good = float(r["course_speed_mps"][vehicle][ground][1]) * min(1.0, max(0.0, scale))
     full = float(r["course_margin_full_s"])
-    margin *= min(1.0, metres / max(good, 1e-6) / full)
-    t = metres / _course_speed(vehicle, ground, row, scale) + margin
+    bend = r["course_bend"]
+    extra = max(0.0, int(bends) - float(bend["free_per_km"]) * metres / 1000.0)
+    turns = extra * float(bend["cost_s"])
+    margin *= min(1.0, (metres / max(good, 1e-6) + turns) / full)
+    t = metres / _course_speed(vehicle, ground, row, scale) + turns + margin
     return int(math.ceil(t / 5.0 - 1e-9) * 5)
+
+
+def _course_bends(points: Sequence[Sequence[float]]) -> int:
+    """How many sharp bends a course has: places where its heading turns by at least
+    ``rules.course_bend.angle_deg`` within ``window_m`` (the way before a point against
+    the way after it, ``window_m`` / 2 each, sampled every ``step_m``); a run of such
+    samples is one bend."""
+    cfg = _rules()["course_bend"]
+    angle, window, step = (float(cfg[k]) for k in ("angle_deg", "window_m", "step_m"))
+    pts = [(float(p[0]), float(p[1])) for p in points]
+    cum = [0.0]
+    for a, b in pairwise(pts):
+        cum.append(cum[-1] + _dist(a, b))
+    if len(pts) < 3 or cum[-1] < window:
+        return 0
+
+    def at(d: float) -> tuple[float, float]:
+        k = max(0, min(len(cum) - 2, bisect.bisect_right(cum, d) - 1))
+        span = cum[k + 1] - cum[k]
+        f = 0.0 if span <= 0.0 else (d - cum[k]) / span
+        (ax, ay), (bx, by) = pts[k], pts[k + 1]
+        return ax + (bx - ax) * f, ay + (by - ay) * f
+
+    half = window / 2.0
+    bends = 0
+    inside = False
+    d = half
+    while d <= cum[-1] - half + 1e-9:
+        (ax, ay), (bx, by), (cx, cy) = at(d - half), at(d), at(d + half)
+        h1 = math.atan2(by - ay, bx - ax)
+        h2 = math.atan2(cy - by, cx - bx)
+        turn = abs(math.degrees((h2 - h1 + math.pi) % (2.0 * math.pi) - math.pi))
+        sharp = turn >= angle
+        if sharp and not inside:
+            bends += 1
+        inside = sharp
+        d += step
+    return bends
 
 
 def _rows() -> list[Mapping[str, Any]]:

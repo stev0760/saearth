@@ -70,6 +70,30 @@ new save folder.
 - Fixed: the field burn left fires unable to spread for the rest of the session. The
   game's own limit is put back when the mission ends, however it ends. Not yet tested
   in game.
+- A path with no surface tag that runs alone in the woods or the hills (no other mapped
+  walkways round it) is drawn as a dirt track, not a concrete walk. The walks of a park,
+  a campus or a town stay paved. Paths tagged earth, grass, mud or sand are drawn as dirt
+  too (they were drawn as concrete). A downhill or a dirt race keeps to the ways drawn
+  this way, by the same rule, so no stretch of a course counted as trail is drawn paved
+  (Lock Haven's way down: 78 % of its trail part was drawn paved, now none but two
+  25 m links where it crosses onto a street). Not yet tested in game.
+- A start marker and each point the player walks onto keep 1.5 m from every drawn solid
+  thing, have nothing within 1.5 m rising more than 1 m over where the player stands (a
+  wall, a ledge, a terrace), and can be walked to in a straight line of 4 m from at least
+  two sides. Where that is not so, the point moves to the nearest place within 10 m
+  where it is. Before, a contact's marker could stand half inside a tall block against a
+  wall, open on one side only. Not yet tested in game.
+- The help box that introduces a new contact no longer shows over "MISSION PASSED!" at
+  the end of the last contact's last mission. It waits, as the opening's boxes do, until
+  no mission has run for a few seconds and no other help box is up. Not yet tested in
+  game.
+- A hay stack in the field burn burns at its foot and on its top, with the game's own
+  smoke over it, so it can be seen burning from the road by day (before, two small fires
+  under the bales showed nothing from 55 m). The smoke and the fires go when the mission
+  ends, however it ends. Not yet tested in game.
+- Crew missions in the woods: the walkers already near the camp are taken away once,
+  just before the crew is put there. Before, walkers stopped coming but the ones already
+  there still crossed the camp. Not yet tested in game.
 - Towns in Colorado, Utah, Idaho, Montana and Wyoming get a Mountain West look of their
   own: wood-frame houses under steep metal and shingle roofs, brick and false-front main
   streets, board and log barns, and woods that change with height, from piñon, juniper
@@ -81,6 +105,18 @@ Story generator 8: a story made again changes on every map, also on a map withou
 woods, water or fields (the briefings and the finale below). The missions that use the
 map's own ground are new in this version, and none of them has been played in game yet.
 
+- Story generator 11 and story terrain 8 (make the story again to get these; the
+  terrain is found again by itself). Not yet tested in game.
+  - Course clocks give time for sharp bends: each bend beyond two a kilometre adds 1.5 s
+    on every row (a good rider slows for them too). The Durango downhill, with 26 bends
+    in its timed 3.3 km, gets 30 s more on every row; a rider averaging 10.7 m/s passes
+    every row. Lock Haven's downhill (5 bends) is unchanged.
+  - A dirt race or a downhill whose finish would leave a rider running on into a house or
+    a yard ends earlier along the course, where the finish is 8 m from every building and
+    the 20 m straight on from it is clear (Lock Haven's dirt race: about 50 m back along
+    the track, before the street and the house across it).
+  - Camps and clearings for the crew missions keep 30 m from mapped paths and tracks,
+    which walkers use (on Durango two of three clearings had a path through them).
 - Story generator 10 and story terrain 7 (make the story again to get these; the
   terrain is found again by itself). Not yet tested in game.
   - A boat mission is offered only on water the build will draw deep enough for a boat,

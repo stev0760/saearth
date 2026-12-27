@@ -7,7 +7,7 @@ The regional preset (``data/presets/<name>.txt``) is shared with the building pr
 reads its own first word and skips the others. Forms (key=value pairs, all optional):
 
     street looks walk=<look> sidewalk=<look> kerb=<look> steps=<look> rail=<look>
-                 bricks=<look> asphalt=<look> gravel=<look>
+                 bricks=<look> asphalt=<look> gravel=<look> dirt=<look>
     street surface <osm surface>=<role> ...      the look role of a mapped surface value
     street widths footway=<m> path=<m> cycleway=<m> pedestrian=<m> steps=<m> sidewalk=<m>
     street walk lift=<m> min_width=<m>
@@ -35,8 +35,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-ROLES = ("walk", "sidewalk", "kerb", "steps", "rail", "bricks", "asphalt", "gravel")
+ROLES = ("walk", "sidewalk", "kerb", "steps", "rail", "bricks", "asphalt", "gravel", "dirt")
 """Look roles; ``looks`` maps each to a look name of ``data/textures/stock-looks.txt``."""
+UNPAVED_ROLES = frozenset({"gravel", "dirt"})
+"""Roles that draw a walk as unpaved ground: every surface ``roadlook.is_unpaved`` counts
+takes one of these (``look_role``), so a way a story course counts as trail is never
+drawn paved."""
 
 
 class StreetStyleError(ValueError):
@@ -75,6 +79,7 @@ class StreetStyle:
             "bricks": "walk_bricks",
             "asphalt": "tarmac_minor",
             "gravel": "track_gravel",
+            "dirt": "track_dirt",
         }
     )
     surfaces: Mapping[str, str] = field(
@@ -93,9 +98,14 @@ class StreetStyle:
             "dirt": "gravel",
             "ground": "gravel",
             "unpaved": "gravel",
+            "earth": "dirt",
+            "grass": "dirt",
+            "mud": "dirt",
+            "sand": "dirt",
         }
     )
-    """``surface`` tag value -> look role; anything else takes ``walk``."""
+    """``surface`` tag value -> look role; any other unpaved surface
+    (``roadlook.UNPAVED_SURFACES``) takes ``dirt``, anything else ``walk``."""
     widths: Mapping[str, float] = field(
         default_factory=lambda: {
             "footway": 1.8,
@@ -167,7 +177,24 @@ class StreetStyle:
     """Banks stop this far beyond the edge of a road that crosses them (cut through)."""
 
     def look_role(self, surface: str | None) -> str:
-        return self.surfaces.get((surface or "").lower(), "walk")
+        from saearth.generate.roadlook import UNPAVED_SURFACES
+
+        value = (surface or "").lower()
+        role = self.surfaces.get(value)
+        if role is None:
+            return "dirt" if value in UNPAVED_SURFACES else "walk"
+        if value in UNPAVED_SURFACES and role not in UNPAVED_ROLES:
+            # A preset may pick the unpaved look, never a paved one for an unpaved way.
+            return "dirt"
+        return role
+
+    def walk_role(self, surface: str | None, lone_trail: bool) -> str:
+        """The look role of a walk: by its surface tag (``look_role``), and ``dirt`` for a
+        way with no surface tag that ``roadlook.lone_trail_ids`` draws as dirt (a path
+        alone in the woods or the hills; the walks of a park or a campus stay paved)."""
+        if lone_trail and not surface:
+            return "dirt"
+        return self.look_role(surface)
 
     def width_of(self, highway: str, subclass: str | None) -> float:
         if highway == "footway" and subclass == "sidewalk" and "sidewalk" in self.widths:

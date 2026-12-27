@@ -224,6 +224,24 @@ least this far from every pickup of the map (a pickup triggers within about a me
 its help text shows while the player stands on it)."""
 PICKUP_CLEAR_TYPES = frozenset({"go_to", "deliver", "collect"})
 """The objectives whose point the player walks onto."""
+STAND_CLEAR_M = 1.5
+"""Own choice: a start marker and each point the player walks onto keep this far from
+every drawn solid (a person needs room round him; the story generator keeps the same
+from building footprints, ``story_reach.PERSON_CLEAR_M``)."""
+APPROACH_M = 4.0
+APPROACH_STEP_M = 1.0
+APPROACH_SIDES = 2
+STEP_UP_M = 0.6
+WALL_REACH_M = 1.5
+WALL_RISE_M = 1.0
+"""Own choice: such a point has standing room (validation night4 N1: a contact's start
+marker half inside a block against a wall, reachable from one side only). Nothing within
+``WALL_REACH_M`` of it rises more than ``WALL_RISE_M`` over where the player stands there
+(the ground, or any drawn top: a wall, a plinth, a terrace), and a straight walk of
+``APPROACH_M`` reaches it from at least ``APPROACH_SIDES`` directions at least 90
+degrees apart (of eight): ``APPROACH_STEP_M`` steps that keep 0.5 m from every solid,
+climb or drop at most ``STEP_UP_M`` each (a kerb, a steep path; not a wall or a ledge)
+and pass under no drawn top higher than the wall rise."""
 TRUNK_CLEAR_M = 1.2
 """Own choice: a mission point (a person, a marker, a prop) keeps this far from the
 centre of a tree trunk that collides (stock-style trunks are 0.3 m half wide in every
@@ -323,6 +341,14 @@ class StandGround:
         top = self.drawn_top(x, y, g)
         return max(g, top) if math.isfinite(top) else g
 
+    def highest_top(self, x: float, y: float) -> float:
+        """The highest drawn top at the point (game metres), however high; NaN where
+        nothing is drawn there."""
+        s = self._surface()
+        if s is None:
+            return math.nan
+        return float(s.top(np.array([x]), np.array([y]))[0]) - self.datum
+
 
 class MissionPoints:
     """Keeps the points of mission documents clear of the drawn solids (``settle``),
@@ -342,10 +368,12 @@ class MissionPoints:
         size_of: Callable[[int], Any] | None = None,
         trunks: Trunks | None = None,
         pickups: Sequence[tuple[float, float]] = (),
+        ground: Callable[[float, float], float] | None = None,
     ) -> None:
         self.index = index
         self.size_of = size_of
         self.trunks = trunks
+        self.ground = ground
         self.pickups = (
             np.asarray([[float(q[0]), float(q[1])] for q in pickups], dtype=np.float64)
             if len(pickups)
@@ -353,6 +381,53 @@ class MissionPoints:
         )
         self.spots: list[cl.Spot] = []
         self.changed: list[str] = []
+
+    def _standing_room(self, px: float, py: float) -> bool:
+        """Room to stand at the point and a clear way to it (``STAND_CLEAR_M``,
+        ``APPROACH_M`` and the rest): solids from the index, heights from ``ground``
+        (without one, the solids only)."""
+        kinds = cl.SOLIDS_FOR[cl.MISSION]
+        if not self.index.clear(px, py, STAND_CLEAR_M, kinds):
+            return False
+        ground = self.ground
+        tops = getattr(ground, "highest_top", None)
+
+        def blocked_over(qx: float, qy: float, stand: float) -> bool:
+            if tops is None:
+                return False
+            t = float(tops(qx, qy))
+            return math.isfinite(t) and t > stand + WALL_RISE_M
+
+        z0 = float(ground(px, py)) if ground is not None else 0.0
+        if blocked_over(px, py, z0):
+            return False
+        dirs = [math.radians(45.0 * k) for k in range(8)]
+        if ground is not None:
+            for a in dirs:
+                qx, qy = px + WALL_REACH_M * math.cos(a), py + WALL_REACH_M * math.sin(a)
+                if float(ground(qx, qy)) > z0 + WALL_RISE_M or blocked_over(qx, qy, z0):
+                    return False
+        steps = round(APPROACH_M / APPROACH_STEP_M)
+        open_dirs = []
+        for k, a in enumerate(dirs):
+            prev = z0
+            ok = True
+            for i in range(1, steps + 1):
+                d = i * APPROACH_STEP_M
+                qx, qy = px + d * math.cos(a), py + d * math.sin(a)
+                if not self.index.clear(qx, qy, cl.POINT_CLEAR_M, kinds):
+                    ok = False
+                    break
+                if ground is not None:
+                    z = float(ground(qx, qy))
+                    if abs(z - prev) > STEP_UP_M or blocked_over(qx, qy, z):
+                        ok = False
+                        break
+                    prev = z
+            if ok:
+                open_dirs.append(k)
+        # Two of them at least 90 degrees apart (two steps of 45).
+        return any(min((b - a) % 8, (a - b) % 8) >= 2 for a in open_dirs for b in open_dirs)
 
     def _pickup_clear(self, px: float, py: float) -> bool:
         """No pickup within ``PICKUP_CLEAR_M`` of the point."""
@@ -437,6 +512,8 @@ class MissionPoints:
             )
             if walked_onto and self.pickups.size:
                 checks.append(self._pickup_clear)
+            if walked_onto:
+                checks.append(self._standing_room)
             if zone_at is not None and ob is not None and ob.get("type") == "take_over_zone":
                 zone = zone_at(p.x, p.y)
                 if zone is not None:

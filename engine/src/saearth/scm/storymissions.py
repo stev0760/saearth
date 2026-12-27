@@ -145,8 +145,9 @@ On the water (story terrain kind ``water``, docs/research/terrain-missions.md):
                  things to set on fire: a stack of hay bales (stock objects) at each
                  target, marked on the radar; the player is given the weapon and its
                  ammo. A stack catches when a fire the player made (any fire that is not
-                 the script's) burns within "catch_m" of it: then it burns (two script
-                 fires, kept burning) and its marker goes. The guards come, one at each
+                 the script's) burns within "catch_m" of it: then it burns (large script
+                 fires along its foot and smaller ones on its top, and the stock smoke
+                 effect over it) and its marker goes. The guards come, one at each
                  point, armed and hunting the player, when the first stack catches
                  ("arrive_text"), the reinforcements when half have; each loses his
                  marker when he dies. With neither fire weapon loaded for 5 s while a
@@ -425,6 +426,12 @@ VEHICLE_NEAR_M = 150.0
 """A parked vehicle is made once the player is this near (collision is loaded)."""
 HUNT_NEAR_M = 120.0
 """A hunt's crew is made once the player is this far outside its area."""
+HUNT_CLEAR_PAD_M = 30.0
+HUNT_CLEAR_UP_M = 60.0
+"""Just before a hunt's crew is made, the walkers in a box this much wider than its area
+(and this far up and down) are taken away, once (CLEAR_AREA_OF_CHARS: gta-reversed
+``CWorld::ClearPedsFromArea`` removes only peds the game may delete, never the player,
+a mission's own men or a contact). CLEAR_AREA would also put out the camp fire."""
 SPAWN_NEAR_M = 35.0
 SPAWN_FAR_M = 150.0
 """An escape's man is made only when his spot is off the screen and this far from the
@@ -454,8 +461,21 @@ puts each bale's bottom at the height it is given."""
 BALE_STACK = ((-1.7, 0.0), (0.0, 0.0), (1.7, 0.0), (-0.85, 1.6), (0.85, 1.6))
 """A stack: (metres along the stack, metres up) of each bale: three on the ground side
 by side (a bale is 1.66 m by 1.35 m by 1.6 m), two on top."""
-STACK_FIRES = ((0.0, 3), (1.7, 2))
-"""The script fires of a stack that caught: (metres along the stack, fire size)."""
+STACK_FIRES = ((-1.7, 0.0, 3), (0.0, 0.0, 3), (1.7, 0.0, 3), (-0.85, 3.2, 2), (0.85, 3.2, 2))
+"""The script fires of a stack that caught: (metres along the stack, metres up, fire
+size). Size picks the fire's own effect (gta-reversed ``CFire::
+GetFireParticleNameForStrength``: over 2 ``fire_large``, over 1 ``fire_med``, else
+``fire``), so 3 is the largest look a script fire has (the stock fire missions use
+sizes 1 to 3). A large fire at the foot of each bottom bale and a medium one on each top
+bale, at its upper face: flames over the stack, seen from the road (night3 validation
+F2: two fires at the foot of a 3.2 m stack showed nothing from 55 m)."""
+STACK_SMOKE = ("SMOKE50LIT", 3.6)
+"""The stock smoke effect over a burning stack (its name, metres over the stack's foot),
+made with CREATE_FX_SYSTEM and PLAY_FX_SYSTEM as the stock script makes it (mission 98
+of the stock script, read in the user's own main.scm: ``SMOKE50LIT`` at a fire, type 1),
+and killed with KILL_FX_SYSTEM at the end, however the mission ends."""
+FX_TYPE = 1
+"""The CREATE_FX_SYSTEM type every stock use passes."""
 BURN_OUT_MS = 5000
 """Neither fire weapon loaded this long while a stack stands: the burn fails."""
 BURN_EXTINGUISH_PAD_M = 40.0
@@ -573,6 +593,9 @@ OP_SET_OBJECT_HEADING = 0x0177
 OP_FREEZE_OBJECT_POSITION = 0x0550
 OP_START_SCRIPT_FIRE = 0x02CF
 OP_REMOVE_SCRIPT_FIRE = 0x02D1
+OP_CREATE_FX_SYSTEM = 0x064B
+OP_PLAY_FX_SYSTEM = 0x064C
+OP_KILL_FX_SYSTEM = 0x0650
 OP_IS_SCRIPT_FIRE_EXTINGUISHED = 0x02D0
 OP_SET_LVAR_INT_TO_LVAR_INT = 0x0085
 OP_CREATE_CHECKPOINT = 0x06D5
@@ -582,6 +605,7 @@ OP_SET_CHAR_ACCURACY = 0x02E2
 OP_TASK_STAND_STILL = 0x05BA
 OP_HAS_CHAR_BEEN_DAMAGED_BY_CHAR = 0x051A
 OP_REQUEST_COLLISION = 0x04E4
+OP_CLEAR_AREA_OF_CHARS = 0x042B
 OP_IS_POINT_ON_SCREEN = 0x00C2
 OP_IS_CHAR_ON_SCREEN = 0x02CB
 OP_DELETE_CHAR = 0x009B
@@ -1648,7 +1672,7 @@ def compile_mission(
     (``clearglue.MissionWater``) puts the mission's boats afloat and its checkpoints on
     the water's surface; a boat that does not float or a course a boat cannot run leaves
     the mission out with the reason. Without it (a dry run) they stand at ``ground``."""
-    from saearth.scm.minimal import Assembler, Global, Label, Local
+    from saearth.scm.minimal import Assembler, Global, Label, Local, Text
 
     problems = validate_mission(doc, half=half, check_refs=check_refs, **refs)
     afloat_notes: list[str] = []
@@ -1811,6 +1835,8 @@ def compile_mission(
     """(ped, blip, state) of every man an escape may make: state 0 not made (or taken
     away), 1 after the player, 2 dead or running off (to be let go in the cleanup)."""
     fires: list[tuple[Any, Any]] = []
+    smokes: list[tuple[Any, Any]] = []
+    """Effect systems (CREATE_FX_SYSTEM) and their "made" flags, killed in the cleanup."""
     """(handle, flag) of the props put down: taken away in the cleanup when the flag is 1
     (a mission that ends before their objective never made them)."""
     late_peds: list[tuple[Any, Any, Any]] = []
@@ -2499,6 +2525,15 @@ def compile_mission(
         tick(k)
         m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, cx, cy, near, near, 0))], f"o{k}_go")
         asm.op(OP_REQUEST_COLLISION, cx, cy)
+        # Walkers already in the area go before the crew comes (no new ones come while
+        # the woods part runs: ``_woods_span``); the crew and the contacts are mission
+        # peds, which this leaves (validation night3 and night4 C2).
+        clear = radius + HUNT_CLEAR_PAD_M
+        asm.op(
+            OP_CLEAR_AREA_OF_CHARS,
+            round(cx - clear, 1), round(cy - clear, 1), round(cz - HUNT_CLEAR_UP_M, 1),
+            round(cx + clear, 1), round(cy + clear, 1), round(cz + HUNT_CLEAR_UP_M, 1),
+        )  # fmt: skip
         load(models, f"o{k}_ld")
         wtype, _ = WEAPONS[weapon]
         crew: list[tuple[Any, Any, Any, tuple[float, float]]] = []
@@ -2763,12 +2798,18 @@ def compile_mission(
             asm.op(OP_SET_LVAR_INT, lit, 1)
             asm.op(OP_REMOVE_BLIP, hb)
             asm.op(OP_SET_LVAR_INT, shown, 0)
-            for along, size in STACK_FIRES:
+            for along, up, size in STACK_FIRES:
                 fh, fmade = new_local(), new_local()
                 fx, fy = round(x + along * ax, 2), round(y + along * ay, 2)
-                asm.op(OP_START_SCRIPT_FIRE, fx, fy, z, 0, size, fh)
+                asm.op(OP_START_SCRIPT_FIRE, fx, fy, round(z + up, 2), 0, size, fh)
                 asm.op(OP_SET_LVAR_INT, fmade, 1)
                 fires.append((fh, fmade))
+            sh, smade = new_local(), new_local()
+            name, high = STACK_SMOKE
+            asm.op(OP_CREATE_FX_SYSTEM, Text(name), x, y, round(z + high, 2), FX_TYPE, sh)
+            asm.op(OP_PLAY_FX_SYSTEM, sh)
+            asm.op(OP_SET_LVAR_INT, smade, 1)
+            smokes.append((sh, smade))
             asm.op(OP_ADD_VAL_TO_INT_LVAR, burned, 1)
             asm.op(OP_ADD_VAL_TO_INT_VAR, counter, 1)
             asm.label(nxt)
@@ -3083,6 +3124,10 @@ def compile_mission(
         m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 1))], f"cl_p{j}")
         asm.op(OP_DELETE_OBJECT if j < len(objects) else OP_REMOVE_SCRIPT_FIRE, handle)
         asm.label(f"cl_p{j}")
+    for j, (handle, made) in enumerate(smokes):
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 1))], f"cl_fx{j}")
+        asm.op(OP_KILL_FX_SYSTEM, handle)
+        asm.label(f"cl_fx{j}")
     for x, y, z, radius in put_out:
         # Every fire there, the player's too (the script's own were removed above).
         asm.op(OP_EXTINGUISH_FIRE_AT_POINT, x, y, z, radius)

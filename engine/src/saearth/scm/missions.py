@@ -678,7 +678,7 @@ class MissionScript:
         _if(asm, [(NOT | OP_IS_INT_VAR_EQUAL_TO_NUMBER, (_g(G_CURRENT), -1))], "lj_idle")
         asm.op(OP_SET_VAR_INT, _g(G_CURRENT), -1)
         asm.label("lj_idle")
-        self._start_blips(asm)
+        self._start_blips(asm, quiet if places else None)
         _if(asm, [(OP_IS_PLAYER_PLAYING, (player,))], "lj_busy" if places else "lj_loop")
         if places:
             self._release_hold(asm, places, hold, quiet)
@@ -860,9 +860,14 @@ class MissionScript:
             asm.label(nxt)
         asm.op(OP_GOTO, _l("gy_loop"))
 
-    def _start_blips(self, asm: Assembler) -> None:
+    def _start_blips(self, asm: Assembler, quiet: Arg | None = None) -> None:
         """Our own missions' radar blips: up while the mission can be started (not
-        passed, the missions it waits for passed), down otherwise."""
+        passed, the missions it waits for passed), down otherwise. A new contact's help
+        box (``intro_key``) is owed when the blip goes up (its shown flag 2) and shown
+        once all is quiet, as the opening's boxes wait: the player playing, no help box
+        up, and no mission run for ``OPENING_QUIET_MS`` (the launcher's quiet timer
+        ``quiet``, reset while a mission runs), so it never lands on the last mission's
+        "MISSION PASSED!" (validation night4 N5); then the flag goes to 1."""
         for e in self.ordered():
             p = e.place_trigger
             if p is None:
@@ -880,17 +885,32 @@ class MissionScript:
                 _if(asm, conds[c : c + 8], down)
             _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (shown, 0))], done)
             asm.op(OP_ADD_SPRITE_BLIP_FOR_CONTACT_POINT, p.x, p.y, p.z, int(p.sprite), handle)
-            asm.op(OP_SET_VAR_INT, shown, 1)
-            if p.intro_key:
-                # Once: the shown flag is kept in the save and only goes back to 0
-                # when the mission is passed.
+            # Once: the shown flag is kept in the save and only goes back to 0 when the
+            # mission is passed; 2 while the new contact's help box is still owed.
+            asm.op(OP_SET_VAR_INT, shown, 2 if p.intro_key and quiet is not None else 1)
+            if p.intro_key and quiet is None:
                 asm.op(OP_PRINT_HELP, p.intro_key)
             asm.op(OP_GOTO, _l(done))
             asm.label(down)
-            _if(asm, [(OP_IS_INT_VAR_EQUAL_TO_NUMBER, (shown, 1))], done)
+            _if(asm, [(NOT | OP_IS_INT_VAR_EQUAL_TO_NUMBER, (shown, 0))], done)
             asm.op(OP_REMOVE_BLIP, handle)
             asm.op(OP_SET_VAR_INT, shown, 0)
             asm.label(done)
+            if p.intro_key and quiet is not None:
+                later = f"lj_bi{e.number}"
+                _if(
+                    asm,
+                    [
+                        (OP_IS_INT_VAR_EQUAL_TO_NUMBER, (shown, 2)),
+                        (OP_IS_PLAYER_PLAYING, (_g(8),)),
+                        (OP_IS_INT_LVAR_GREATER_THAN_NUMBER, (quiet, OPENING_QUIET_MS)),
+                        (NOT | OP_IS_HELP_MESSAGE_BEING_DISPLAYED, ()),
+                    ],
+                    later,
+                )
+                asm.op(OP_PRINT_HELP, p.intro_key)
+                asm.op(OP_SET_VAR_INT, shown, 1)
+                asm.label(later)
             if p.ped_model is not None:
                 self._contact_ped(asm, e.number, p, conds)
 

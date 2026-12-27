@@ -178,6 +178,52 @@ def test_a_takeover_point_stays_in_its_zone() -> None:
     assert idx.clear(x, y, cl.MISSION_CLEAR_M, cl.SOLIDS_FOR[cl.MISSION])
 
 
+def test_a_start_against_a_tall_drawn_block_moves_to_standing_room() -> None:
+    """Validation night4 N1: a start marker stood at the foot of a block 9 m tall that
+    is no building footprint (it stands 1 m from the marker): it moves out to where
+    nothing within 1.5 m rises over the player and he can walk in from two sides."""
+    block = box_mesh(-10, 1.0, 10, 8, DATUM + 9.0)
+    ground = clearglue.StandGround(flat(0.0), ({0: block},), DATUM)
+    idx = cl.SolidIndex([])
+    doc = mission({"type": "go_to", "at": [40.0, -30.0], "text": "Go."}, start=(0.0, 0.0))
+    points = clearglue.MissionPoints(idx, ground=ground)
+    out, notes = points.settle(doc)
+    _x, y = out["start"]["at"]
+    assert y <= 1.0 - clearglue.WALL_REACH_M + 1e-6
+    assert notes and "start.at" in notes[0]
+    # Without the heights the block is not seen (the old behaviour).
+    same, _ = clearglue.MissionPoints(idx).settle(doc)
+    assert same["start"]["at"] == [0.0, 0.0]
+
+
+def test_a_point_walled_in_on_three_sides_moves_to_an_open_one() -> None:
+    """A marker in a narrow nook: walls 1.6 m to its east and west and 1.6 m behind it,
+    open only to the south. It moves out of the nook, to a point reached from two sides
+    at least 90 degrees apart."""
+    walls = [
+        cl.Solid("wall", "e", (np.array([[1.6, -3.0], [1.9, -3.0], [1.9, 3.0], [1.6, 3.0]]),)),
+        cl.Solid("wall", "w", (np.array([[-1.9, -3.0], [-1.6, -3.0], [-1.6, 3.0], [-1.9, 3.0]]),)),
+        cl.Solid("wall", "n", (np.array([[-1.9, 1.6], [1.9, 1.6], [1.9, 1.9], [-1.9, 1.9]]),)),
+    ]
+    idx = cl.SolidIndex(walls)
+    doc = mission({"type": "collect", "at": [0.0, 0.0], "text": "Get it."})
+    points = clearglue.MissionPoints(idx, ground=flat(0.0))
+    assert not points._standing_room(0.0, 0.0)
+    out, notes = points.settle(doc)
+    x, y = out["objectives"][0]["at"]
+    assert (x, y) != (0.0, 0.0) and points._standing_room(x, y)
+    assert notes
+
+
+def test_a_marker_on_a_sidewalk_by_a_kerb_keeps_its_place() -> None:
+    # Open both ways along the sidewalk, a kerb step of 0.15 m to the road: clear.
+    def kerb(x: float, y: float) -> float:
+        return 0.15 if y > -2.0 else 0.0
+
+    points = clearglue.MissionPoints(cl.SolidIndex([]), ground=kerb)
+    assert points._standing_room(0.0, 0.0)
+
+
 def test_the_job_board_keeps_clear_too() -> None:
     idx = stair_index(0, 0, 2, 3)
     points = clearglue.MissionPoints(idx)

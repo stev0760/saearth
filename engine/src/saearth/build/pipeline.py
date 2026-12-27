@@ -3688,8 +3688,10 @@ def _finish(  # type: ignore[no-untyped-def]
         (float(h.sale[0]), float(h.sale[1]))
         for h in (house_plan.houses if house_plan is not None else ())
     ] + [(q.x, q.y) for q in (pickup_world.placed if pickup_world is not None else ())]
+    # ... and with room to stand and a clear way in from two sides (validation N1: a
+    # contact's marker against a wall).
     mission_points = clearglue.MissionPoints(
-        solids, mission_size, clearglue.Trunks.of_stands(stands), pickup_points
+        solids, mission_size, clearglue.Trunks.of_stands(stands), pickup_points, mission_ground
     )
     # Boats of missions float on the water this build draws, and their checkpoints stand
     # on its surface (story terrain kind water, docs/research/terrain-missions.md).

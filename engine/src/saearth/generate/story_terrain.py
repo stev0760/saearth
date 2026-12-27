@@ -56,6 +56,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from saearth.generate.roadlook import SIDEWALK_SUBCLASSES
+
 __all__ = [
     "FINDER_VERSION",
     "KINDS",
@@ -65,14 +67,17 @@ __all__ = [
     "summary",
 ]
 
-FINDER_VERSION = 7
+FINDER_VERSION = 8
 """Bumped when the rules change: a kept layer of another version is found again. 2: the
 clearing rule tightened (a ring of trees round it, a listed wood, a walkable way in from a
 street or a track). 3: the descent kind. 4: the sea beside a coast map counts as water
 (along a band of its coast). 5: the crop and field_course kinds. 6: vehicle courses keep
 to trail (``trail_edges``): no paved park or campus walks, no sidewalks; an off-road
 course carries its ``dirt_share``. 7: water only where the build will draw it boat-deep, on
-one level (``boatwater.PlannedWater``; no water without the elevation)."""
+one level (``boatwater.PlannedWater``; no water without the elevation). 8: trail is what the
+build draws as dirt (``roadlook.lone_trail_ids``: a lone path with no surface tag is drawn
+as dirt now), so every trail counts in ``dirt_share``; an off-road course ends clear of
+buildings."""
 KINDS = (
     "woods",
     "clearing",
@@ -361,97 +366,34 @@ def _road_class(e: Any, cfg: Mapping[str, Any]) -> str | None:
     return "path" if e.for_pedestrians else None
 
 
-SIDEWALK_KINDS = frozenset({"sidewalk", "crossing", "traffic_island"})
+SIDEWALK_KINDS = SIDEWALK_SUBCLASSES
 """``footway=*`` subclasses that belong to a street, never a trail."""
 
 
-def _walkway(e: Any) -> bool:
-    return (
-        bool(e.for_pedestrians)
-        and not e.for_vehicles
-        and not e.tunnel
-        and (e.highway not in NOT_WALKED)
-    )
-
-
-def _drawn_dirt(e: Any) -> bool:
-    from saearth.generate.roadlook import is_unpaved
-
-    return bool(is_unpaved(e)) and (e.subclass or "") not in SIDEWALK_KINDS
-
-
-def trail_edges(graph: Any, cfg: Mapping[str, Any]) -> frozenset[str]:
+def trail_edges(
+    graph: Any, cfg: Mapping[str, Any] | None = None, rule: Any = None
+) -> frozenset[str]:
     """Ids of the ways a vehicle course counts as trail (the ``offroad`` kind's
-    ``trail``): a way the build draws as dirt (``roadlook.is_unpaved``: an unpaved
-    surface tag, or a track with no surface), and an untagged way of ``lone_highways``
-    (a path or a bridleway with no surface) that runs alone: at most ``max_other_m``
-    metres of other walkways (footways, paths and the like of other mapped ways) within
-    ``radius_m`` of it, the median along it. That keeps a trail in the hills and leaves
-    out the walks of a park or a campus, which the build draws paved and fills with
-    walkers. Never a tunnel, a sidewalk or a crossing, a motorway, or a way tagged with
-    a paved surface."""
-    from saearth.generate.roadlook import is_unpaved
+    ``trail``): exactly the ways the build draws as dirt. That is a way with an unpaved
+    surface tag or a track with none (``roadlook.is_unpaved``), and a path or a
+    bridleway with no surface that runs alone (``roadlook.lone_trail_ids`` by
+    ``roadlook.LONE_TRAIL``, the rule the streetscape draws such a walk as dirt by), so
+    a trail in the woods or the hills is in and the walks of a park or a campus, drawn
+    paved and full of walkers, are out. Never a tunnel, a sidewalk or a crossing, a
+    motorway, or a way tagged with a paved surface. ``cfg`` is not read (the rule is the
+    build's, not the story's); ``rule`` replaces ``LONE_TRAIL`` in tests."""
+    from saearth.generate.roadlook import LONE_TRAIL, is_unpaved, lone_trail_ids
 
+    del cfg
     if graph is None:
         return frozenset()
-    lone = cfg["trail"]
-    lone_kinds = set(lone["lone_highways"])
-    radius, most = float(lone["radius_m"]), float(lone["max_other_m"])
-    step = float(lone["step_m"])
-    edges = sorted(graph.edges, key=lambda e: e.id)
     out: set[str] = set()
-    maybe = []
-    for e in edges:
+    for e in sorted(graph.edges, key=lambda e: e.id):
         if e.tunnel or e.highway in NOT_WALKED or (e.subclass or "") in SIDEWALK_KINDS:
             continue
         if is_unpaved(e):
             out.add(str(e.id))
-        elif e.highway in lone_kinds and not e.surface:
-            maybe.append(e)
-    if not maybe:
-        return frozenset(out)
-
-    def samples(e: Any) -> list[tuple[float, float]]:
-        pts = [(float(x), float(y)) for x, y in e.points]
-        got = [pts[0]]
-        for (ax, ay), (bx, by) in itertools.pairwise(pts):
-            n = max(1, int(math.hypot(bx - ax, by - ay) // step))
-            got.extend((ax + (bx - ax) * k / n, ay + (by - ay) * k / n) for k in range(1, n + 1))
-        return got
-
-    # Every walkway point, by the mapped way it belongs to, in buckets of radius_m.
-    wx: list[float] = []
-    wy: list[float] = []
-    wsrc: list[str] = []
-    for e in edges:
-        if _walkway(e):
-            for x, y in samples(e):
-                wx.append(x)
-                wy.append(y)
-                wsrc.append(str(e.source_id or e.id))
-    ax_, ay_ = np.asarray(wx), np.asarray(wy)
-    src = np.asarray(wsrc, dtype=np.str_)
-    buckets: dict[tuple[int, int], list[int]] = {}
-    for k, (x, y) in enumerate(zip(wx, wy, strict=True)):
-        buckets.setdefault((math.floor(x / radius), math.floor(y / radius)), []).append(k)
-    for e in maybe:
-        q = np.asarray(samples(e))
-        own = str(e.source_id or e.id)
-        cells = {(math.floor(x / radius), math.floor(y / radius)) for x, y in q}
-        near = sorted(
-            {k for cx, cy in cells for i in (-1, 0, 1) for j in (-1, 0, 1)
-             for k in buckets.get((cx + i, cy + j), ())}
-        )  # fmt: skip
-        other = np.asarray([k for k in near if src[k] != own], dtype=np.int64)
-        if other.size == 0:
-            if most >= 0.0:
-                out.add(str(e.id))
-            continue
-        d = np.hypot(q[:, 0:1] - ax_[other][None, :], q[:, 1:2] - ay_[other][None, :])
-        metres = (d <= radius).sum(axis=1) * step
-        if float(np.median(metres)) <= most:
-            out.add(str(e.id))
-    return frozenset(out)
+    return frozenset(out | lone_trail_ids(graph, LONE_TRAIL if rule is None else rule))
 
 
 def _road_points(graph: Any, cfg: Mapping[str, Any]) -> _RoadPoints:
@@ -516,6 +458,9 @@ class _Shared:
     land past it are no place for a mission)."""
     margin: float
     wood_ids: dict[int, str] = field(default_factory=dict)
+    path_d: F64 | None = None
+    """Distance to the nearest mapped way that is no street (a path, a track): walkers
+    use them, so a camp keeps off (``camp_path_clear_m``, ``path_clear_m``)."""
 
 
 def _grid(inputs: TerrainInputs, cell: float) -> _Grid:
@@ -591,7 +536,11 @@ def _shared(inputs: TerrainInputs, cfg: Mapping[str, Any]) -> _Shared:
     axis = g.lo + np.arange(g.n) * g.cell
     ok = np.abs(axis) <= inputs.half - margin
     inside = ok[:, None] & ok[None, :]
-    return _Shared(g, roads, water, built, street_d, building_d, wood, labels, inside, margin)
+    px, py, _, _ = roads.of("track", "path")
+    path_d = distance(_mark(px, py, g), g.cell, 400.0)
+    return _Shared(
+        g, roads, water, built, street_d, building_d, wood, labels, inside, margin, path_d=path_d
+    )
 
 
 def _woods(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -714,6 +663,17 @@ def _camps(
     radius = float(cfg["camp_radius_m"])
     want = int(cfg["camp_points"])
     reach = float(cfg["camp_level_reach_m"])
+    off_path = float(cfg.get("camp_path_clear_m", 0.0))
+    path_d = getattr(s, "path_d", None)
+    if off_path > 0.0 and path_d is not None:
+        # Walkers keep to the mapped paths: no camp centre on or beside one (night3 and
+        # night4 validation C2: civilians walked through a camp on a path through it).
+        r = np.clip(np.round((ys - s.g.lo) / s.g.cell).astype(np.int64), 0, s.g.n - 1)
+        c = np.clip(np.round((xs - s.g.lo) / s.g.cell).astype(np.int64), 0, s.g.n - 1)
+        ok = path_d[r, c] >= off_path
+        xs, ys, score = xs[ok], ys[ok], score[ok]
+        if xs.size == 0:
+            return []
     out: list[dict[str, Any]] = []
     for i in spread(xs, ys, score, float(cfg["camp_apart_m"]), int(cfg["max_camps"])):
         cx, cy = float(xs[i]), float(ys[i])
@@ -804,6 +764,8 @@ def _clearings(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
         woods_id = s.wood_ids.get(int(wid))
         if woods_id is None:
             continue
+        if s.path_d is not None and s.path_d[r0, c0] < float(cfg.get("path_clear_m", 0.0)):
+            continue  # a path through it: walkers would cross the camp (validation C2)
         x, y = (float(v) for v in g.xy(r0, c0))
         i, d = _nearest(ax, ay, x, y)
         if i < 0 or d > float(cfg["access_reach_m"]):
@@ -965,7 +927,8 @@ def _offroad(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[
     adj: dict[str, list[tuple[float, str, tuple[tuple[float, float], ...], str]]] = {}
     street_nodes: set[str] = set()
     trails = trail_edges(graph, cfg)
-    dirt = {str(e.id) for e in graph.edges if _drawn_dirt(e)}
+    # Every trail is drawn as dirt (``trail_edges``): the share stays for older layers.
+    dirt = trails
     for e in sorted(graph.edges, key=lambda e: e.id):
         if e.for_vehicles and e.highway in STREET_KINDS and str(e.id) not in trails:
             street_nodes.update((e.start, e.end))

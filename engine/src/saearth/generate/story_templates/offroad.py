@@ -2,10 +2,12 @@
 
 ``dirt_race``: a dirt bike (a Sanchez) or, on an easy course in the open, a quad waits
 where a street meets the map's own tracks; timed checkpoints along the course to its
-end, where it meets a street again where it can. Leaving the bike for long or wrecking
-it fails the race. The clock by the course rule (``kit.course_time``): the course at
-the vehicle's speed on its ground (trail or track, ``rules.course_speed_mps``), from a
-first-time rider's on the first row to a good run's on the last. Courses drawn as dirt
+end, where it meets a street again where it can; the finish moves back along the course
+where a rider would run on into a house or a yard (``kit.clear_finish``). Leaving the
+bike for long or wrecking it fails the race. The clock by the course rule
+(``kit.course_time``): the course at the vehicle's speed on its ground (trail or track,
+``rules.course_speed_mps``), from a first-time rider's on the first row to a good run's
+on the last, and time for each sharp bend (``kit.course_bends``). Courses drawn as dirt
 are taken before others.
 """
 
@@ -88,7 +90,8 @@ def dirt_race(
     pts = [(float(p[0]), float(p[1])) for p in course["points"]]
     bike_at = pts[BIKE_IN_M]
     heading = _heading(bike_at, pts[BIKE_IN_M + 1])
-    ride = pts[BIKE_IN_M:]
+    # The finish where a rider has room to stop, clear of houses and yards.
+    ride = [(float(p[0]), float(p[1])) for p in kit.clear_finish(ctx, pts[BIKE_IN_M:])]
     checkpoints = _checkpoints(ride)
     quad = (
         float(course.get("max_grade", 1.0)) <= QUAD_MAX_GRADE
@@ -107,7 +110,9 @@ def dirt_race(
     row = ctx.row or kit.rows()[0]
     # The time runs from the start of the race (the first checkpoint's line), so the
     # drive to the bike is not in it; the course at the vehicle's speed on its ground.
-    limit = kit.course_time(length, "quad" if quad else "dirt_bike", ground(course), row)
+    limit = kit.course_time(
+        length, "quad" if quad else "dirt_bike", ground(course), row, bends=kit.course_bends(ride)
+    )
     leave = int(ctx.rule("leave_s"))
     lines = t["lines"]
     return {

@@ -285,6 +285,31 @@ def test_walk_is_drawn_off_the_carriageway_and_ends_at_its_edge() -> None:
     assert scape.walk_lines
 
 
+def test_lone_path_with_no_surface_is_dirt_and_a_park_path_stays_paved() -> None:
+    """A path with no surface tag alone in the woods is drawn as dirt (the rule a story
+    course counts trail by, ``roadlook.LONE_TRAIL``); the same path with walks all round
+    it (a park or a campus) keeps the paved walk look."""
+    lone = edge(
+        "trail", "ts", "tn", [(20.0, 10.0), (20.0, 60.0)], highway="path", mode="pedestrian"
+    )
+    nodes = {"w": (-190.0, 0.0), "e": (190.0, 0.0), "ts": (20.0, 10.0), "tn": (20.0, 60.0)}
+    road = edge("st", "w", "e", [nodes["w"], nodes["e"]])
+    scape, _, _ = run(graph(nodes, [road, lone]), {"st": "rural"})
+    assert faces(scape, "dirt").shape[0] > 0
+    assert faces(scape, "walk").shape[0] == 0
+    assert scape.counts["walks_drawn_unpaved_m"] > 40
+    walks = [
+        edge(f"w{k}", f"ws{k}", f"wn{k}", [(x, 10.0), (x, 60.0)], highway="footway",
+             mode="pedestrian")
+        for k, x in enumerate((-40.0, -20.0, 0.0, 40.0, 60.0))
+    ]  # fmt: skip
+    for k, x in enumerate((-40.0, -20.0, 0.0, 40.0, 60.0)):
+        nodes |= {f"ws{k}": (x, 10.0), f"wn{k}": (x, 60.0)}
+    scape, _, _ = run(graph(nodes, [road, lone, *walks]), {"st": "rural"})
+    assert faces(scape, "dirt").shape[0] == 0
+    assert faces(scape, "walk").shape[0] > 0
+
+
 def test_mapped_sidewalk_at_the_kerb_becomes_the_kerbed_sidewalk() -> None:
     side = edge(
         "sw",

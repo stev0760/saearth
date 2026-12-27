@@ -15,9 +15,15 @@ from typing import Any, Literal
 
 import pytest
 
+from saearth.generate import roadlook
 from saearth.generate import story as gs
 from saearth.generate import story_terrain as st
 from saearth.generate.story_templates import kit, offroad
+from saearth.generate.street_style import (
+    DEFAULT_STREET_STYLE,
+    UNPAVED_ROLES,
+    load_street_style,
+)
 from saearth.model.roadgraph import RoadEdge, RoadGraph, RoadNode
 from saearth.scm import missions as m
 from saearth.scm import storymissions as sm
@@ -448,9 +454,44 @@ def test_a_lone_path_with_walks_added_round_it_stops_being_trail() -> None:
     cfg = copy.deepcopy(st.rules()["kinds"]["offroad"])
     g = trail_graph()
     assert "lone" in st.trail_edges(g, cfg)
-    cfg["trail"]["max_other_m"] = -1.0
-    assert "lone" not in st.trail_edges(g, cfg)
-    assert math.isfinite(float(cfg["trail"]["radius_m"]))
+    rule = replace(roadlook.LONE_TRAIL, max_other_m=-1.0)
+    assert "lone" not in st.trail_edges(g, cfg, rule)
+    assert math.isfinite(roadlook.LONE_TRAIL.radius_m)
+
+
+def test_trail_is_exactly_what_the_build_draws_as_dirt() -> None:
+    """The finder's trail and the streetscape's walk look come from one rule: every way
+    counted as trail is drawn with an unpaved look (a road as a track, a walk as gravel
+    or dirt), and no walk drawn unpaved is left out of the trail (sidewalks aside)."""
+    g = trail_graph()
+    trails = st.trail_edges(g, st.rules()["kinds"]["offroad"])
+    lone = roadlook.lone_trail_ids(g)
+    for preset in ("ne-us-small-town", None):
+        style = load_street_style(preset) if preset else DEFAULT_STREET_STYLE
+        for e in g.edges:
+            if e.for_vehicles:
+                drawn_dirt = roadlook.road_look(e).startswith("track")
+            else:
+                drawn_dirt = style.walk_role(e.surface, e.id in lone) in UNPAVED_ROLES
+            if e.id in trails:
+                assert drawn_dirt, e.id
+            elif (e.subclass or "") not in roadlook.SIDEWALK_SUBCLASSES:
+                assert not drawn_dirt, e.id
+    assert "lone" in trails and "campus" not in trails
+
+
+def test_every_unpaved_surface_draws_an_unpaved_walk_in_every_preset() -> None:
+    presets = sorted(
+        p.stem for p in (Path(__file__).resolve().parents[2] / "data" / "presets").glob("*.txt")
+    )
+    assert presets
+    for preset in presets:
+        style = load_street_style(preset)
+        for surface in sorted(roadlook.UNPAVED_SURFACES):
+            assert style.look_role(surface) in UNPAVED_ROLES, (preset, surface)
+        assert style.walk_role(None, True) == "dirt"
+        assert style.walk_role(None, False) == "walk"
+        assert style.walk_role("asphalt", True) == "asphalt"
 
 
 def test_a_way_down_takes_the_street_not_the_sidewalk_beside_it() -> None:

@@ -10,8 +10,8 @@ plugin's silent sound stand-in (spike 117); nothing heard was tested.
 **No crash and no FAULT line in any of the 52 runs.**
 
 "Seen" below means a picture or a log line from a run. Everything listed under "Fixed
-after" is merged and unit-tested but **not yet seen in game**; a third round is checking
-it.
+after" was merged and unit-tested when rounds one and two ended; rounds three and four,
+further down, say what was then seen in game.
 
 ## Round one: gyms, the first two terrain missions, the Mountain West map
 
@@ -117,3 +117,71 @@ R2, W1 and the two nits.
 - Camera lines in a shot list take plain numbers only.
 - To start mission k in a test run: set the passed flags of the earlier missions and
   stand on the contact's marker.
+
+## Round three ("night4", 22 runs, commit a3f90db): the first fixes, seen
+
+No crash, no FAULT line.
+
+| item | verdict | detail |
+|---|---|---|
+| gym daily cap, day-only release | PASS (seen) | a cap the machine wrote itself was refused on day 1, released on day 2, and the bike engaged again |
+| clock label | PASS (seen) | the short "TIME" on dead drops, dirt race, both downhills, boat race and field rally |
+| fair clocks | PASS for the dirt race and the field rally (first rally pass seen) | the Durango downhill timed out about 20 s short at a 10.7 m/s average |
+| no walkers or traffic on a course | PASS (seen) | both came back after the dirt-race pass |
+| trail-only courses | FAIL on the Lock Haven downhill | its start, top and first checkpoints were still paved paths |
+| props and hay bales on the ground | PASS (seen) | |
+| camp fire stays lit | PASS (seen) | about six minutes |
+| opening help boxes | PASS (seen) | none over a briefing, pass or fail screen |
+| search-area text | PASS (seen) | |
+| mountain river | FAIL (seen) | the water meets its banks, but a dry bar crosses it at every step between levels, and one bank is a bare cut 8 to 14 m tall |
+| riverside trees, third gym | PASS (seen) | |
+
+New in round three: a contact's start marker half inside a block against a wall; the
+next contact's help box over "MISSION PASSED!"; a low cloud band showing as a flat milky
+wall on a hillside (cause inferred, not looked into); a course finish in a back yard.
+
+## Round four ("night5", 14 runs, commit 9a1aeb0): the second fixes, seen
+
+Stopped early: the owner came back to the machine and closed the game. No crash, no
+FAULT line.
+
+| item | verdict | detail |
+|---|---|---|
+| launcher hold after a pass on the marker | PASS (seen) | the outro showed, nothing started for 15 s; off 8 m and back, the next mission started |
+| launcher hold after a bust respawn on a marker | PASS (seen) | the death case was not shown |
+| ordinary starts | PASS (seen) | each walk-up started within 0.75 s |
+| boarding a boat from the water | PASS with the keyboard (seen) | help box on the first swim; nothing from 10 m; at the wheel from 4 m; a gamepad press was not shown |
+| lap counter, bag counter | PASS (seen) | TIME, LAP n and TOTAL LAPS on separate lines; BAGS LEFT counts down and goes |
+| no walkers in the camp | PASS for camp raid and hunted (seen) | manhunt not shown |
+| boat run fight | PASS, partial | rifle handed over; crew visible, turned at about 35 m; CJ survived the landing and 25 s against three Uzis; the harness cannot aim |
+| no boat missions on a shallow river | PASS (seen) | none in six stories; 27 missions compiled, none left out |
+| marker clear of the for-sale pickup | PASS (seen) | no purchase prompt in the briefing |
+| clocks | boat race tight but passable, Lock Haven downhill passed, Durango rally projected to pass | the Durango dirt race is projected to fail by 15 to 20 s at the harness's pace (before the bend allowance) |
+| downhill checkpoints | PASS | no loop to cut; the run ends where the drop ends |
+| field burn | PASS (best effort) | bursts within 6 m count; fire spreads normally after the mission |
+| regression sweep | PASS for gym, shop, Pay 'n' Spray | vending machine not shown |
+
+New in round four:
+
+- A long story compiled 26 of 27 missions: a barber mission was left out for want of a
+  barber door, which the generator should have replaced before the build.
+- On crew missions with a far delivery point, walkers stay off the whole town during
+  the drive back.
+- Something solid on the river killed the player in the race boat at speed; not
+  identified.
+- The boat help text says "the enter vehicle key" instead of naming the key.
+
+## Merged after round four, not seen in game
+
+- Lone woods paths and unpaved surfaces drawn as dirt, under the one rule the terrain
+  finder uses for "trail".
+- Standing room for start markers and on-foot points; course finishes on open ground.
+- The new-contact help box waits after a mission.
+- A burning stack with five fires and stock smoke.
+- Camps kept 30 m from mapped paths; ambient walkers cleared once before the crew.
+- A bend allowance in the course clock.
+- Rivers: a sloped strip of water where two levels meet, banks graded back, bank and
+  rock textures on steep banks, rock-textured retaining faces on rock cuts.
+
+Still not shown in any round: a wreck fail, the gamepad press for boarding, manhunt
+without walkers, the Durango downhill pass, and anything heard.

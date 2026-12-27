@@ -5,6 +5,9 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
+Generator 42: maps built by 0.10.0 show as out of date, and a map built again starts a
+new save folder.
+
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   The game lets him train again only on a "later" day or month. After a limit reached on
   31 December, or on the last day of a month that does not change, no date ever counts

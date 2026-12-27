@@ -90,7 +90,28 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
                  player is near the area; each shows on the radar when the player is
                  "reveal_m" from it; when the player comes "notice_m" from one, hurts
                  or kills one (or at once with "notice_m" 0), the whole crew hunts him
-                 on foot. Pass when every one is dead
+                 on foot. Pass when every one is dead. Optional: "face_at": [x, y]
+                 (each man turns to face it, a camp's fire), "lookouts": n (the last n
+                 men face away from it, watching the way in), "marker": "area" (the
+                 big blip) | "point" (a plain blip: a place the player knows), and
+                 "enemies": {"models": [ids]} (the men take these in turn)
+    escape       {"at": [x, y], "radius": 4..30, "enemies": {"model": <stock ped id>,
+                  "models": [ids] (optional), "weapon": <name>}, "enemies_at": [[x, y],
+                  ...] 1..8, "first": n, "then_m": 20..1000, "then_weapon": <name>,
+                  "accuracy": 0..100}
+                 get out to the point alive while armed men come after the player: the
+                 first "first" of "enemies_at" (default all) at once, the rest once he is
+                 inside the box of half side "then_m" round the point. A man is made
+                 only when his spot is off the screen and outside a box of half side
+                 35 m round the player but inside one of 150 m (LOCATE tests boxes: up
+                 to 212 m on a diagonal), so nobody appears in view or beside him; then
+                 he hunts the player on foot, marked red. Pass at the point; then those
+                 out of sight are taken away and the rest run off
+
+Mission level ``"arm"``: ``{"weapon": "pistol" | "shotgun" | "uzi" | "ak47" | "rifle",
+"ammo": 1..9999}``: the contact hands the player that gun after the briefing (with
+that much ammunition, and in his hands), unless he already carries another gun of the
+same slot, which he keeps (the stock missions give weapons the same way).
 
 Mission props (``"props"``, up to 8): ``{"prop": <name of PROPS>, "at": [x, y],
 "heading": deg, "objective": k}``: a stock object (a crate, a woodpile, a fire) put on
@@ -182,6 +203,7 @@ OBJECTIVES = (
     "get_vehicle",
     "course",
     "hunt",
+    "escape",
 )
 SHOP_ICONS: dict[str, int] = {
     "burger_shot": 10,
@@ -212,6 +234,18 @@ WEAPONS: dict[str, tuple[int, int | None]] = {
     "ak47": (30, 355),
 }
 """Weapon name to (stock weapon type, its weapon model, loaded before it is given)."""
+ARM_SLOTS: dict[str, tuple[int, ...]] = {
+    "pistol": (22, 23, 24),
+    "shotgun": (25, 26, 27),
+    "uzi": (28, 29, 32),
+    "ak47": (30, 31),
+    "rifle": (33, 34),
+}
+"""The guns a mission may hand the player (``arm``), each with the stock weapon types of
+its slot (pistol, silenced, desert eagle; shotgun, sawn-off, combat; uzi, MP5, Tec-9;
+AK-47, M4; country rifle, sniper; gta-reversed ``eWeaponType`` and the weapon slots of
+weapon.dat): a player who carries another gun of that slot keeps it."""
+MAX_ARM_AMMO = 9999
 WAR_GANGS = {"ballas": (0, 7, (102, 103, 104)), "vagos": (2, 9, (108, 109, 110))}
 """The gangs a stock gang war can be fought against: (gang slot, ped type, ped models).
 Only kills of these two ped types provoke a war (gta-reversed AddKillToProvocation)."""
@@ -228,6 +262,9 @@ ICONS: dict[str, int] = {
     "finale": 38,  # Grove Street S
     "manhunt": 19,  # red flag (a hostile crew), as the ambush
     "dirt_race": 53,  # checkered flag, as the race
+    "hunted": 19,  # red flag (a hostile crew)
+    "camp_raid": 20,  # fire (their camp fire)
+    "dead_drops": 52,  # dollar sign (the bags)
 }
 """The start blip's stock radar icon by template (decided by the owner, docs/PLAN.md
 "Icons for missions and contacts"); a takeover shows the gang man in the colour of the
@@ -273,6 +310,9 @@ TEMPLATES = (
     "errand",
     "manhunt",
     "dirt_race",
+    "hunted",
+    "camp_raid",
+    "dead_drops",
 )
 PROPS: dict[str, tuple[int, float]] = {
     "crate": (960, 0.38),
@@ -280,11 +320,16 @@ PROPS: dict[str, tuple[int, float]] = {
     "woodpile": (1463, 0.32),
     "chair": (1810, 0.0),
     "fire": (0, 0.0),
+    "gun_crate": (3014, 0.24),
+    "military_crate": (2977, -0.12),
+    "ammo_box": (2969, 0.13),
 }
 """Stock objects a mission may put down: name to (object id, the lift that puts the
 model's lowest point on the ground: minus its lowest vertex, read from the user's own
 files through the dev library's catalog). ``fire`` is no object: a small script fire
-that does not spread."""
+that does not spread. The gun crate (cr_guncrate), the military crate (kmilitary_crate)
+and the ammunition box (level_ammobox) are defined by levelxre.ide, in gta3.img, which
+every map keeps (``saearth.setup.baseimg``)."""
 MAX_PROPS = 8
 PROP_FIRE_SIZE = 1
 COURSE_CP_RADIUS = 6.0
@@ -295,6 +340,17 @@ VEHICLE_NEAR_M = 150.0
 """A parked vehicle is made once the player is this near (collision is loaded)."""
 HUNT_NEAR_M = 120.0
 """A hunt's crew is made once the player is this far outside its area."""
+SPAWN_NEAR_M = 35.0
+SPAWN_FAR_M = 150.0
+"""An escape's man is made only when his spot is off the screen and this far from the
+player: not beside him, and near enough that the ground there is loaded (00C2 tests the
+camera's view only, not what hides the spot, so the near limit is what keeps him from
+appearing at the edge of the view). Both are half sides of boxes round the player, as
+LOCATE_CHAR_ANY_MEANS_2D tests (gta-reversed ``LocateChar2D``: a bounding box), so the
+far one reaches 212 m on a diagonal."""
+FLEE_M = 100.0
+"""How far from the player the men in view run when they break off (the radius of 51 of
+the stock script's 73 uses of TASK_SMART_FLEE_CHAR)."""
 _ID = re.compile(r"mission:[a-z0-9_]{1,40}")
 _REF = re.compile(r"(story|contact|mission):[A-Za-z0-9_:.\-]{1,80}")
 _B36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -375,6 +431,13 @@ OP_SET_CHAR_ACCURACY = 0x02E2
 OP_TASK_STAND_STILL = 0x05BA
 OP_HAS_CHAR_BEEN_DAMAGED_BY_CHAR = 0x051A
 OP_REQUEST_COLLISION = 0x04E4
+OP_IS_POINT_ON_SCREEN = 0x00C2
+OP_IS_CHAR_ON_SCREEN = 0x02CB
+OP_DELETE_CHAR = 0x009B
+OP_TASK_SMART_FLEE_CHAR = 0x05DD
+OP_SET_CHAR_HEADING = 0x0173
+OP_HAS_CHAR_GOT_WEAPON = 0x0491
+OP_SET_CURRENT_CHAR_WEAPON = 0x01B9
 MAX_RESPECT = 100
 """The most respect one mission may give: points of total respect out of 1,000
 (``missions.MISSION_RESPECT_TOTAL``); stock missions award 3 to 60 of their 1,339."""
@@ -459,6 +522,23 @@ def _number(value: object, lo: float, hi: float, where: str, problems: list[str]
         problems.append(f"{where}: give a number from {lo:g} to {hi:g}.")
 
 
+def _models(e: Mapping[str, Any], where: str, problems: list[str]) -> None:
+    """An enemies' optional ``models``: 1 to 4 stock ped ids the men take in turn."""
+    models = e.get("models")
+    if models is None:
+        return
+    if not isinstance(models, list) or not 1 <= len(models) <= 4:
+        problems.append(f"{where} enemies models: a list of 1 to 4 ped ids (or leave it out).")
+        return
+    for md in models:
+        _number(md, 7, 299, f"{where} enemies models", problems)
+
+
+def _men_models(e: Mapping[str, Any]) -> list[int]:
+    """The ped models of a group of enemies, in the order the men take them."""
+    return [int(md) for md in e.get("models") or [e["model"]]]
+
+
 def validate_mission(
     doc: Mapping[str, Any],
     *,
@@ -491,6 +571,7 @@ def validate_mission(
         "outro",
         "props",
         "time_out_text",
+        "arm",
     }
     for key in sorted(set(doc) - known):
         problems.append(f"{key}: not a field of a mission (fields: {', '.join(sorted(known))}).")
@@ -562,6 +643,15 @@ def validate_mission(
                 len(doc.get("objectives") or ()) if isinstance(doc.get("objectives"), list) else 1
             )
             _number(pr.get("objective", 1), 1, max(1, n_obs), f"{w} objective", problems)
+    arm = doc.get("arm")
+    if arm is not None:
+        if not isinstance(arm, Mapping) or arm.get("weapon") not in ARM_SLOTS:
+            problems.append(
+                f'arm: {{"weapon": one of {", ".join(ARM_SLOTS)}, "ammo": rounds}} '
+                "(or leave it out)."
+            )
+        else:
+            _number(arm.get("ammo"), 1, MAX_ARM_AMMO, "arm ammo", problems)
     _number(doc.get("time_limit_s", 0), 0, 3600, "time_limit_s", problems)
     reward = doc.get("reward", {})
     if not isinstance(reward, Mapping) or set(reward) - {"money", "respect"}:
@@ -711,6 +801,40 @@ def validate_mission(
             _number(ob.get("accuracy", 50), 0, 100, f"{w} accuracy", problems)
             _number(ob.get("reveal_m", 40), 10, 150, f"{w} reveal_m", problems)
             _number(ob.get("notice_m", 30), 0, 150, f"{w} notice_m", problems)
+            if ob.get("face_at") is not None:
+                _point(ob["face_at"], f"{w} face_at", half, problems)
+            n_men = len(ta) if isinstance(ta, list) else 1
+            _number(ob.get("lookouts", 0), 0, max(0, n_men - 1), f"{w} lookouts", problems)
+            if ob.get("lookouts") and ob.get("face_at") is None:
+                problems.append(f"{w} lookouts: give face_at, the point they turn away from.")
+            if ob.get("marker", "area") not in ("area", "point"):
+                problems.append(f"{w} marker: area (a big blip) or point (a plain blip).")
+            if isinstance(e, Mapping):
+                _models(e, w, problems)
+        if kind == "escape":
+            _point(ob.get("at"), f"{w} at", half, problems)
+            _number(ob.get("radius", 8), 4, 30, f"{w} radius", problems)
+            e = ob.get("enemies")
+            if not isinstance(e, Mapping):
+                problems.append(f'{w}: give the enemies as {{"model": ped id, "weapon": name}}.')
+            else:
+                _number(e.get("model"), 7, 299, f"{w} enemies model", problems)
+                if e.get("weapon", "pistol") not in WEAPONS:
+                    problems.append(f"{w} enemies weapon: one of {', '.join(WEAPONS)}.")
+                _models(e, w, problems)
+            if ob.get("then_weapon", "pistol") not in WEAPONS:
+                problems.append(f"{w} then_weapon: one of {', '.join(WEAPONS)}.")
+            ea = ob.get("enemies_at")
+            if not isinstance(ea, list) or not 1 <= len(ea) <= 8:
+                problems.append(f"{w} enemies_at: a list of 1 to 8 points.")
+            else:
+                for j, q in enumerate(ea, start=1):
+                    _point(q, f"{w} enemies_at {j}", half, problems)
+                first = ob.get("first", len(ea))
+                _number(first, 1, len(ea), f"{w} first", problems)
+                if isinstance(first, int) and first < len(ea):
+                    _number(ob.get("then_m"), 20, 1000, f"{w} then_m", problems)
+            _number(ob.get("accuracy", 30), 0, 100, f"{w} accuracy", problems)
         if kind == "take_over_zone":
             _point(ob.get("at"), f"{w} at", half, problems)
             if ob.get("gang", "ballas") not in WAR_GANGS:
@@ -752,6 +876,11 @@ def objective_pay(doc: Mapping[str, Any]) -> int:
         if isinstance(ob, Mapping) and ob.get("type") in PAYING_OBJECTIVES:
             total += int(ob.get("pay", 0) or 0)
     return total
+
+
+def _heading_to(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Game heading (degrees, 0 north, 90 west) from a towards b."""
+    return round(math.degrees(math.atan2(-(b[0] - a[0]), b[1] - a[1])) % 360.0, 1)
 
 
 def contact_spot(x: float, y: float, heading: float) -> tuple[float, float]:
@@ -1223,6 +1352,24 @@ def compile_mission(
         text[bkey] = str(line)
         asm.op(OP_PRINT_NOW, bkey, BRIEFING_MS, 1)
         asm.op(OP_WAIT, BRIEFING_MS)
+    arm = doc.get("arm")
+    if arm:
+        # The contact's gun, unless the player carries another of the same slot (his
+        # own stays); the same one again only tops up its ammunition.
+        a_type, a_model = WEAPONS[str(arm["weapon"])]
+        others = [t for t in ARM_SLOTS[str(arm["weapon"])] if t != a_type]
+        m._if(asm, [(NOT | OP_HAS_CHAR_GOT_WEAPON, (actor, t)) for t in others], "arm_kept")
+        if a_model:
+            asm.op(OP_REQUEST_MODEL, a_model)
+            asm.op(OP_LOAD_ALL_MODELS_NOW)
+            asm.label("arm_ld")
+            asm.op(OP_WAIT, 0)
+            m._if(asm, [(OP_HAS_MODEL_LOADED, (a_model,))], "arm_ld")
+        asm.op(OP_GIVE_WEAPON_TO_CHAR, actor, a_type, int(arm["ammo"]))
+        asm.op(OP_SET_CURRENT_CHAR_WEAPON, actor, a_type)
+        if a_model:
+            asm.op(OP_MARK_MODEL_AS_NO_LONGER_NEEDED, a_model)
+        asm.label("arm_kept")
     timer = Global(m.G_ONSCREEN_TIMER)
     limit = int(doc.get("time_limit_s", 0) or 0)
     fails = set(doc.get("fail", ()))
@@ -1262,6 +1409,9 @@ def compile_mission(
     live_cps: list[tuple[Any, Any]] = []
     """(checkpoint, flag): a course's checkpoint deleted in the cleanup when live."""
     objects: list[tuple[Any, Any]] = []
+    pursuers: list[tuple[Any, Any, Any]] = []
+    """(ped, blip, state) of every man an escape may make: state 0 not made (or taken
+    away), 1 after the player, 2 dead or running off (to be let go in the cleanup)."""
     fires: list[tuple[Any, Any]] = []
     """(handle, flag) of the props put down: taken away in the cleanup when the flag is 1
     (a mission that ends before their objective never made them)."""
@@ -1798,13 +1948,16 @@ def compile_mission(
         radius = float(area["radius"])
         e = ob["enemies"]
         weapon = str(e.get("weapon", "pistol"))
-        enemy = int(e["model"])
+        men_models = _men_models(e)
         wmodel = WEAPONS[weapon][1]
-        models = [enemy] + ([wmodel] if wmodel else [])
+        models = [*men_models] + ([wmodel] if wmodel else [])
         reveal = float(ob.get("reveal_m", 40))
         notice = float(ob.get("notice_m", 30))
+        face = ob.get("face_at")
+        lookouts = int(ob.get("lookouts", 0) or 0)
         asm.op(OP_ADD_BLIP_FOR_COORD, cx, cy, cz, blip)
-        asm.op(OP_CHANGE_BLIP_SCALE, blip, 3)
+        if ob.get("marker", "area") == "area":
+            asm.op(OP_CHANGE_BLIP_SCALE, blip, 3)
         near = radius + HUNT_NEAR_M
         asm.label(f"o{k}_go")
         tick(k)
@@ -1813,10 +1966,18 @@ def compile_mission(
         load(models, f"o{k}_ld")
         wtype, _ = WEAPONS[weapon]
         crew: list[tuple[Any, Any, Any, tuple[float, float]]] = []
-        for q in ob["targets_at"]:
+        n_men = len(ob["targets_at"])
+        for j, q in enumerate(ob["targets_at"]):
             px, py, pz = _xyz(q, ground)
             ped, hb, shown = new_local(), new_local(), new_local()
+            enemy = men_models[j % len(men_models)]
             asm.op(OP_CREATE_CHAR, PED_TYPE_MISSION1, enemy, px, py, pz, ped)
+            if face is not None:
+                # Round the fire, facing it; the lookouts face away, watching the way in.
+                turn = _heading_to((px, py), (float(face[0]), float(face[1])))
+                if j >= n_men - lookouts:
+                    turn = (turn + 180.0) % 360.0
+                asm.op(OP_SET_CHAR_HEADING, ped, turn)
             if wtype:
                 asm.op(OP_GIVE_WEAPON_TO_CHAR, ped, wtype, 9999)
             asm.op(OP_SET_CHAR_ACCURACY, ped, int(ob.get("accuracy", 50)))
@@ -1877,6 +2038,102 @@ def compile_mission(
         for c in range(0, len(crew), 8):
             m._if(asm, [(OP_IS_CHAR_DEAD, (p_,)) for p_, _, _, _ in crew[c : c + 8]], loop)
         m.remove_blip(asm, blip)
+
+    def _break_off(ped: Any, hb: Any, state: Any, tag: str) -> None:
+        """A man still after the player stops: his marker goes; out of sight he is taken
+        away, in view he runs off (state 2: let go in the cleanup)."""
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (state, 1))], f"{tag}_x")
+        asm.op(OP_REMOVE_BLIP, hb)
+        m._if(asm, [(NOT | OP_IS_CHAR_DEAD, (ped,))], f"{tag}_d")
+        m._if(asm, [(NOT | OP_IS_CHAR_ON_SCREEN, (ped,))], f"{tag}_v")
+        asm.op(OP_DELETE_CHAR, ped)
+        asm.op(OP_SET_LVAR_INT, state, 0)
+        asm.op(OP_GOTO, Label(f"{tag}_x"))
+        asm.label(f"{tag}_v")
+        asm.op(OP_TASK_SMART_FLEE_CHAR, ped, actor, FLEE_M, -1)
+        asm.label(f"{tag}_d")
+        asm.op(OP_SET_LVAR_INT, state, 2)
+        asm.label(f"{tag}_x")
+
+    def _escape(k: int, ob: Mapping[str, Any], loop: str) -> None:
+        """Get to the point alive while armed men come after the player: each made when
+        his spot is out of view and 35 to 150 m away (the later ones once the player is
+        then_m from the point), then sent at him; at the point they break off."""
+        x, y, z = _xyz(ob["at"], ground)
+        r = float(ob.get("radius", 8))
+        e = ob["enemies"]
+        men_models = _men_models(e)
+        w1 = str(e.get("weapon", "pistol"))
+        w2 = str(ob.get("then_weapon") or w1)
+        pts = ob["enemies_at"]
+        first = int(ob.get("first", len(pts)))
+        need = [*men_models, *(md for w in (w1, w2) if (md := WEAPONS[w][1]))]
+        load(need, f"o{k}_ld")
+        held_models.extend(need)
+        m.blip_for_coord(asm, x, y, z, blip)
+        later = new_local()
+        asm.op(OP_SET_LVAR_INT, later, 0 if first < len(pts) else 1)
+        men = []
+        for j, q in enumerate(pts):
+            ped, hb, state = new_local(), new_local(), new_local()
+            asm.op(OP_SET_LVAR_INT, state, 0)
+            pursuers.append((ped, hb, state))
+            men.append((ped, hb, state, _xyz(q, ground), w1 if j < first else w2))
+        asm.label(loop)
+        tick(k)
+        if first < len(pts):
+            near = float(ob["then_m"])
+            m._if(
+                asm,
+                [
+                    (OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (later, 0)),
+                    (OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, x, y, near, near, 0)),
+                ],
+                f"{loop}_w",
+            )
+            asm.op(OP_SET_LVAR_INT, later, 1)
+            asm.label(f"{loop}_w")
+        for j, (ped, hb, state, (px, py, pz), weapon) in enumerate(men):
+            nxt = f"{loop}_n{j}"
+            # A dead man loses his marker.
+            m._if(
+                asm,
+                [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (state, 1)), (OP_IS_CHAR_DEAD, (ped,))],
+                f"{loop}_a{j}",
+            )
+            asm.op(OP_REMOVE_BLIP, hb)
+            asm.op(OP_SET_LVAR_INT, state, 2)
+            asm.label(f"{loop}_a{j}")
+            # Not made yet: made when his turn has come and his spot is out of view.
+            m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (state, 0))], nxt)
+            if j >= first:
+                m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (later, 1))], nxt)
+            m._if(
+                asm,
+                [
+                    (NOT | OP_IS_POINT_ON_SCREEN, (px, py, pz + 1.0, 2.0)),
+                    (OP_LOCATE_CHAR_ANY_MEANS_2D, (actor, px, py, SPAWN_FAR_M, SPAWN_FAR_M, 0)),
+                    (
+                        NOT | OP_LOCATE_CHAR_ANY_MEANS_2D,
+                        (actor, px, py, SPAWN_NEAR_M, SPAWN_NEAR_M, 0),
+                    ),
+                ],
+                nxt,
+            )
+            model = men_models[j % len(men_models)]
+            asm.op(OP_CREATE_CHAR, PED_TYPE_MISSION1, model, px, py, pz, ped)
+            wtype = WEAPONS[weapon][0]
+            if wtype:
+                asm.op(OP_GIVE_WEAPON_TO_CHAR, ped, wtype, 9999)
+            asm.op(OP_SET_CHAR_ACCURACY, ped, int(ob.get("accuracy", 30)))
+            asm.op(OP_ADD_BLIP_FOR_CHAR, ped, hb)
+            asm.op(OP_TASK_KILL_CHAR_ON_FOOT, ped, actor)
+            asm.op(OP_SET_LVAR_INT, state, 1)
+            asm.label(nxt)
+        m._if(asm, [(OP_LOCATE_CHAR_ANY_MEANS_3D, (actor, x, y, z, r, r, 4.0, 1))], loop)
+        m.remove_blip(asm, blip)
+        for j, (ped, hb, state, _, _) in enumerate(men):
+            _break_off(ped, hb, state, f"o{k}_b{j}")
 
     def _props(k: int) -> None:
         """The mission's props of objective k, put down (frozen) or lit."""
@@ -1981,6 +2238,8 @@ def compile_mission(
             _course(k, ob, loop)
         elif kind == "hunt":
             _hunt(k, ob, loop)
+        elif kind == "escape":
+            _escape(k, ob, loop)
         asm.label(done)
     outro = doc.get("outro")
     if outro:
@@ -2046,6 +2305,13 @@ def compile_mission(
         m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (live, 1))], f"cl_c{j}")
         asm.op(OP_DELETE_CHECKPOINT, cp)
         asm.label(f"cl_c{j}")
+    for j, (ped, hb, state) in enumerate(pursuers):
+        # Wasted, busted or failed while they were after him: they break off too, and
+        # every one left is let go.
+        _break_off(ped, hb, state, f"cl_e{j}")
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (state, 2))], f"cl_e{j}_k")
+        asm.op(OP_MARK_CHAR_AS_NO_LONGER_NEEDED, ped)
+        asm.label(f"cl_e{j}_k")
     for j, (handle, made) in enumerate(objects + fires):
         m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 1))], f"cl_p{j}")
         asm.op(OP_DELETE_OBJECT if j < len(objects) else OP_REMOVE_SCRIPT_FIRE, handle)

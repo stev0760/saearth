@@ -26,8 +26,8 @@
       "camp_min_points": 6
     },
     "clearing": {
-      "about": "Open, flat ground inside or beside woods (most of the ground around it wooded), away from buildings and streets, reached on foot from a street or a track: a camp site.",
-      "min_area_m2": 600,
+      "about": "Open, flat ground inside a listed wood: most of the ground around it wooded (wooded_share within wooded_radius_m) and, closer in, a ring of trees round its edge (ring_wooded_share of the ground within ring_m of the open patch), at least min_flat_radius_m of open ground from its centre to the trees, away from buildings and streets, and reached on foot from a street or a track (access_roads) by a straight walk that crosses no water, building or ground steeper than access_max_slope_deg: a camp site. A field edge, a gap along a road or a strip of open ground is not a clearing. Each lists up to around_points places in the trees round it that a person stands on (wooded, not steep, around_clear_m from streets and buildings, around_m from its centre, around_spacing_m apart): where men come out of the woods.",
+      "min_area_m2": 1500,
       "max_area_m2": 25000,
       "max_slope_deg": 10,
       "wooded_share": 0.55,
@@ -35,8 +35,16 @@
       "building_clear_m": 120,
       "street_clear_m": 80,
       "access_reach_m": 450,
-      "min_flat_radius_m": 10,
-      "max_features": 24
+      "min_flat_radius_m": 20,
+      "max_features": 24,
+      "ring_m": 37.5,
+      "ring_wooded_share": 0.75,
+      "access_roads": ["street", "track"],
+      "access_max_slope_deg": 24,
+      "around_m": [40, 150],
+      "around_clear_m": 40,
+      "around_spacing_m": 25,
+      "around_points": 12
     },
     "high_ground": {
       "about": "Summits of the map's relief: the highest ground within peak_radius_m that stands at least min_prominence_m over the lowest ground within prominence_radius_m, standable, with the drop to the nearest street. A map with less relief than min_relief_m has none.",

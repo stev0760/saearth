@@ -25,7 +25,7 @@ that street crosses no water, building or ground steeper than the woods' slope l
 | kind | what a template gets | listed when (main numbers) |
 |---|---|---|
 | `woods` | area, box, relief; `interior` (up to 24 points deep in the trees, x y z); `edges` (where a street or track meets the trees, road class, walk to the nearest interior point); `camps` (a centre and 6 to 8 hiding places 28 m apart within 160 m, the nearest street edge and the walk in) | 25 ha or more; 10 or more interior points 45 m in from the edge, 120 m from streets, 100 m from buildings, slope 24 deg or less; a road or track within 50 m of the trees; at least one camp |
-| `clearing` | centre, height, area, flat radius, the wood it is in, the nearest street/track/path and the walk | 600 to 25,000 m2 of open ground at 10 deg or less, 55 % of the ground within 75 m wooded, 120 m from buildings, 80 m from streets, reached on foot within 450 m; at most 24 |
+| `clearing` | centre, height, area, flat radius, the share of trees round it, the listed wood it is in, the nearest street or track and the walk (`access`), and `around` (up to 12 points in the trees 40 to 150 m out, 25 m apart, a person stands on) | finder 2: 1,500 to 25,000 m2 of open ground at 10 deg or less, 20 m of it from the centre to the trees, 55 % of the ground within 75 m wooded and 75 % within 37.5 m of its edge (trees right round it), in a listed wood, 120 m from buildings, 80 m from streets, a straight walk from a street or track within 450 m that crosses no water, building or ground over 24 deg; at most 24 |
 | `high_ground` | summit, height, prominence, wooded or not, nearest street with the drop to it, nearest track or path | the map's relief 90 m or more; highest within 300 m, 70 m over the lowest within 900 m, slope 22 deg or less, 700 m apart, at most 8 |
 | `steep` | the steepest point, area, max slope, top and bottom height | 30 deg or steeper over 2 ha; at most 12 |
 | `offroad` | ordered `points` (x y z every 25 m) from where a street meets the tracks, length, climb, descent, max grade, wooded share, whether it ends at a street | tracks, bridleways, paths and unpaved roads; 1.4 km or more (cut at 4.2 km); a quarter or less of its points within 40 m of a building; no grade over 0.45; no water; at most 6 that share little track |
@@ -45,9 +45,15 @@ What the finder returned on the cached maps (scan of 2026-12-27, story terrain f
 | Nafplio | 1 | 7 | 7 | 6 | 1 | 1 | 3 | 293 |
 
 The sea is not `water` (it comes from another source and is not in the water bodies):
-Astoria's estuary and Nafplio's bay count only their mapped inland water. Clearings hit
-their cap of 24 on most maps: the rule is loose and should be tightened before a
-template leans on it.
+Astoria's estuary and Nafplio's bay count only their mapped inland water.
+
+Finder 2 (2026-12-27) tightened the clearing rule: the old one listed the corners of
+large open gaps, field edges and strips (it hit its cap of 24 on most maps). Clearings
+now, from the cached data: Lock Haven 3, Bellefonte 5, Cochem 5, Kiruna 24 (42 pass;
+Kiruna's one wood is the land cover's boreal forest; the land cover calls all 24
+clearing centres grassland, which in this data also covers moss and lichen, and none
+wetland, so they were kept). Cochem's 5 all have their track within 45 m, so the
+camp raid does not use them (it wants a walk in of 100 m or more).
 
 ## How a template asks for terrain, and the variety rule
 
@@ -151,6 +157,43 @@ REQUEST_COLLISION 73).
   cleanup only if made (DELETE_OBJECT, REMOVE_SCRIPT_FIRE). The table of stock objects
   is `storymissions.PROPS` (the stock game has no tent). Cannot: be picked up, burned or
   used as a target, or be any stock object not in the table.
+- **`escape`** `{"at", "radius", "enemies": {"model", "models", "weapon"}, "enemies_at":
+  1..8, "first", "then_m", "then_weapon", "accuracy"}`: get to the point alive while
+  armed men come after the player. Each man is made when his spot is off the screen
+  (IS_POINT_ON_SCREEN, 41 stock uses, 4 parameters, radius 2.0 here) and 35 to 150 m
+  from the player (LOCATE_CHAR_ANY_MEANS_2D both ways; LOCATE tests a box, gta-reversed
+  `LocateChar2D`, so these are half sides and the far limit reaches 212 m on a
+  diagonal), the first `first` at once and the rest once the player is inside the box
+  of half side `then_m` round the point (the hunted sets it from the package's larger
+  offset from the road, so he always starts outside it); then armed, aimed
+  (SET_CHAR_ACCURACY), marked red and sent at him (TASK_KILL_CHAR_ON_FOOT). Passes at
+  the point (LOCATE_CHAR_ANY_MEANS_3D with the marker). Then, and again in the cleanup
+  (so also on a fail, wasted or busted), every man still after him breaks off: those off
+  the screen (IS_CHAR_ON_SCREEN, 43 stock uses) are taken away (DELETE_CHAR, 1,114), the
+  rest run (TASK_SMART_FLEE_CHAR, 73 stock uses, 100.0 and -1 as most of them) and are
+  let go (MARK_CHAR_AS_NO_LONGER_NEEDED). The spots go in `enemies_at`, so they are
+  settled and moved out of buildings as every other man's spot. Cannot: see whether a
+  tree hides a spot (00C2 tests the camera's view only, gta-reversed `IsPointOnScreen`;
+  the 35 m lower limit is what keeps a man from appearing at the edge of the view),
+  send men along a path (they come straight at the player), or bring them by car.
+- **`hunt` options**: `face_at` (each man turned to it, SET_CHAR_HEADING, 2,566 stock
+  uses), `lookouts` (the last n face away from it), `marker: point` (a plain blip
+  instead of the scaled area blip) and `enemies.models` (the men take 1 to 4 models in
+  turn). Guards cannot sit: TASK_SIT_DOWN (06B0) plays the seat animation
+  (gta-reversed `CTaskSimpleSitDown`, ANIM_ID_SEAT_DOWN) at seat height, and a man
+  cannot be lined up with a chair without seeing it in game, so the camp's chairs are
+  only dressing.
+- **`arm`** (mission level) `{"weapon": pistol | shotgun | uzi | ak47 | rifle, "ammo"}`:
+  after the briefing the player gets that gun in his hands (GIVE_WEAPON_TO_CHAR,
+  SET_CURRENT_CHAR_WEAPON, 330 stock uses), unless he carries another gun of the same
+  slot (HAS_CHAR_GOT_WEAPON, 60 stock uses, 2 parameters), which he keeps; the same gun
+  again only gets the ammunition. The slots are in `storymissions.ARM_SLOTS`.
+- **New props**: `gun_crate` (3014 cr_guncrate), `military_crate` (2977
+  kmilitary_crate), `ammo_box` (2969 level_ammobox): levelxre.ide, gta3.img, kept by
+  every map (`setup.baseimg`); ids and lifts (minus the collision box's lowest z) from
+  the catalog read from the user's own files. The stock game has no tent; the camo net
+  (2068 CJ_cammo_NET) is 7 by 9 m, without collision, and was left out: it cannot be
+  laid on uneven ground without seeing it.
 - **Fail lines**: a vehicle left or wrecked and `time_out_text` print their own line
   before the stock "MISSION FAILED!".
 - **Settling**: every new point (the vehicle, checkpoints, the men's spots, props) is in
@@ -159,7 +202,7 @@ REQUEST_COLLISION 73).
   (1.2 m from a trunk centre, 0.6 m for each point of a vehicle's box;
   `clearglue.Trunks`). The area centre is not settled (no one stands there).
 
-## The two templates
+## The templates
 
 - **`manhunt`** (woods): drive to where a street meets the trees, hunt the crew (3 to 6
   by the difficulty row; pistol, pistol, shotgun, rifle, rifle, AK-47; aim 25 to 50;
@@ -175,9 +218,91 @@ REQUEST_COLLISION 73).
   (`forest clear road=2.5 path=1.5` in every preset), so a wooded course has a lane;
   not seen in game.
 
+- **`hunted`** (woods): a camp of a wood whose street walk the finder checked, 150 to
+  700 m in, within 4.5 km of the contact, with at least two places (its hiding places
+  and the wood's interior points) 45 to 140 m from it, one of them farther from the
+  road. CJ gets a pistol (85 rounds) after the briefing, drives to where the street
+  meets the trees, walks in and picks up the package (a briefcase) by a fire nobody is
+  sitting at (a chair and a crate beside it); then "it's a setup" and he runs back to
+  the road (`escape`). Half the first group comes from his sides at the package (30 m
+  or more off the line to the road, 45 to 75 m from him, not ahead: off the screen
+  while he faces the package, and close enough for a pistol, whose range in the stock
+  weapon.dat is 30 to 35 m, to reach him as he runs), the rest from behind him as he
+  turns, two or three to a spot; nobody comes from between him and the road. On rows 2
+  to 5 a second group comes from the sides (40 m or more off his path) once he is about
+  60 m on his way. By row: 3 to 5 men, then 0 to 3 more;
+  pistol, uzi, shotgun, AK-47 (the second group shotgun, rifle, AK-47); aim 20 to 45.
+  The crew is one gang's look (Mafia, Triads, Rifa or Da Nang: no gang war). Reward by
+  the distance rule (to the road and twice the walk) plus 450. Fails: wasted or busted
+  (the stock lines).
+- **`camp_raid`** (woods; a clearing where there is one): a clearing in a listed wood
+  with a street or track 100 to 450 m away by the finder's walk, else a wood's camp 150
+  to 700 m in, within 4.5 km of the contact; on rows with reinforcements, two or more
+  places round it 50 to 150 m out, off to the sides of the way out (50 to 150 deg from
+  it). The camp: a fire, two folding chairs, a woodpile and the stash (a military
+  crate, a gun crate and an ammunition box, 6.5 m behind the fire, away from the way
+  in). CJ gets a pistol (68) on rows 0 to 2, the country rifle (30) on rows 3 to 5 (to
+  pick off the lookouts), drives to the road, goes in on foot (`hunt` with a plain blip
+  on the camp; 3 to 5 men round the fire facing it, 0 to 2 lookouts 11 m out facing the
+  way in, each shown 60 m away; they notice him 20 to 40 m out or when one is hurt),
+  takes the bag (CJ_MONEY_BAG 1550) and brings it to the contact. On rows 2 to 5, 2 to 4
+  more come back through the trees from the sides once he has it, and he gets out to
+  the road first (`escape`). The crew are country toughs (CWMYFR, CWMYHB1, CWMYHB2;
+  ids read in the user's own peds.ide). Reward: twice the drive and twice the walk plus
+  500. Fails: wasted or busted.
+- **`dead_drops`** (woods): a camp with enough hiding places 120 to 600 m from a street
+  by the finder's walk, within 4.5 km. 3 to 5 bags (by row) at the camp's hiding places
+  (spread, the nearest first from the road, then each next the nearest), each a pickup
+  with its own blip in turn: the stock way, and a bag in undergrowth found against a
+  clock by a search area alone would be luck. Then back to the road. The mission's
+  clock is the time rule with the walk at 4.5 m/s: the drive by road at the drive
+  speed plus the walk, times the row's factor, plus its margin and the race's time to
+  find a car (`car_margin_s`, the clock starts at the contact). Fail: out of time, with
+  its own line.
+
+A woods mission (the manhunt too) marks the place in the trees and the road it is
+reached from as used (`kit.woods_keys`: `woods-spot:` and `woods-road:` keys in
+`used_terrain`, beside the wood's id); these three templates leave out a place or a
+road the story has used and prefer an unused wood, so a story never sends the player up
+the same road into the woods twice. Maps with one wood (Kiruna, Astoria, York, Nafplio)
+hold several camps; where only one road serves them, one woods mission is all they get.
+
+Personas that give them: `hunted` the smuggler, the gambler and the suit; `camp_raid`
+the farmer (country), the foreman (blue collar) and the cop; `dead_drops` the smuggler,
+the nightlife contact and the bartender. Each has its own briefing; the others use the
+default persona's two.
+
+What they made on the cached maps (builders called for the first two contacts that get
+one, rows 0, 2 and 5, and long and medium stories with story numbers 0 to 5; map metres,
+x east and y north of the map's centre). Lock Haven: hunted from the camp at (-1750,
+-1788) off the street at (-1677, -1945), a 174 m walk, and (1150, 825) off (819, 836),
+331 m; the camp raid at the clearing (-1688, -1388), 139 m from its track at (-1789,
+-1482), at the clearing (-988, -1650), 138 m from (-1068, -1538), else at the camp
+(-200, 2213), 662 m from (227, 1707); dead drops round the camps (-2050, -1575) off
+(-2196, -1586) and (1150, 825) off (819, 836). Its long story number 0 has dead drops
+(off (819, 836)) and the camp raid (off (-1789, -1482)) with the manhunt and the dirt
+race. Durango (val2 library): all three, hunted 433 and 616 m in, the camp raid at a
+clearing 447 m from its street, dead drops off (-762, 2501). Bellefonte and Kiruna: all
+three on every row for the contacts tried. Cochem: none; none of the 13 camps of its
+two woods has a street whose straight walk in the finder accepts (it crosses water, a
+building or ground over 24 deg; which of them was not looked at), and its clearings'
+tracks are under 45 m away. In those stories no road into the woods comes twice
+(after the woods keys above); a woods mission is sometimes a contact's first, and then
+it opens with the contact's introduction, not its own briefing (shared generator
+behaviour, the manhunt too).
+
 ## What was not verified without the game
 
-Nothing here was run in game. Read and tested in code only: the compiled blocks walk
+Nothing here was run in game. For the woods family (hunted, camp raid, dead drops)
+nothing either: whether a man made out of view at 35 to 150 m in the woods stands on
+the ground (collision is requested at the hunt's centre only; an escape's men are made
+where the player is within 150 m, inferred loaded); whether TASK_KILL_CHAR_ON_FOOT
+brings a man through the trees to the player or leaves him stuck on a trunk; whether a
+fleeing man in view at the road reads well; whether the money bag pickup (1550) shows
+(the briefcase is the one used so far; a pickup's object is made without the script
+loading its model, as for the briefcase); whether the guards turned to the fire read as
+a group round it; whether the new crates sit on the ground with their lift; whether the
+dead drops' time is fair. Read and tested in code only: the compiled blocks walk
 cleanly and their jumps land; opcode counts match the table and the stock script. Not
 known until played: whether the stock checkpoint arrow and finish flag look right off
 the road and at a height from the map's ground; whether peds made 120 m outside an area
@@ -193,9 +318,7 @@ release (PyInstaller collects every `saearth` submodule; its importer supports
 
 | idea | terrain | missing primitive |
 |---|---|---|
-| Hunted in the woods: reach the road while riflemen chase | woods (edges, interior) | pursuers that spawn behind the player and follow (a `hunt` with `notice_m` 0 comes close; needs a spawn-behind rule and a "reach this point" pass while they live) |
-| Camp raid: guards, a stash to take or burn, reinforcements up the track | clearing, woods camps, offroad | a stash object to destroy or pick up (props cannot be targets), reinforcements arriving by car along a track (no "drive to" for a mission car) |
-| Dead drops in the woods against the clock | woods interior | none: `collect` at interior points with a mission time limit; needs only the template |
+| Hunted, camp raid, dead drops | woods, clearing | built (above); still missing: a stash to burn or shoot (an object as a target: HAS_OBJECT_BEEN_DAMAGED was not surveyed and a frozen crate's break not seen), reinforcements arriving by car up a track (no "drive to" for a mission car), guards sitting on chairs (see `hunt` options) |
 | Downhill run from high ground into town | high_ground, roads | none for a bike (`get_vehicle` + `course`); a route from the summit down tracks to a street is a finder addition |
 | Base jump from a high point onto a marked spot | high_ground | giving the parachute (a weapon give of the stock parachute) and a landing check on foot within a radius after a fall |
 | Boat run, boat race on navigable water | water | a boat put afloat: `get_vehicle` settles as a car on land; the launch point must pass `boatwater.floats` against the built water in the build, and a boat must not be moved onto the bank by settling |

@@ -9,8 +9,9 @@ farmland), on a grid of ``cell_m`` metres, the finder lists by rule:
 - ``woods``: a wood large enough to get lost in, with interior points deep among the
   trees (far from streets and buildings, not steep, not water) and edge points where a
   street or a track meets the trees;
-- ``clearing``: open flat ground inside or beside woods, away from buildings and
-  streets, reached on foot from a street, track or path (a camp site);
+- ``clearing``: open flat ground inside a listed wood with trees right round it, away
+  from buildings and streets, reached on foot by a straight walk from a street or a
+  track (a camp site);
 - ``high_ground``: the summits of the map's relief with the drop to the nearest street;
 - ``steep``: steep slopes;
 - ``offroad``: a course along tracks, paths and unpaved roads from where a street meets
@@ -56,8 +57,10 @@ __all__ = [
     "summary",
 ]
 
-FINDER_VERSION = 1
-"""Bumped when the rules change: a kept layer of another version is found again."""
+FINDER_VERSION = 2
+"""Bumped when the rules change: a kept layer of another version is found again. 2: the
+clearing rule tightened (a ring of trees round it, a listed wood, a walkable way in from a
+street or a track)."""
 KINDS = ("woods", "clearing", "high_ground", "steep", "offroad", "water", "fields")
 
 F64 = NDArray[np.float64]
@@ -624,8 +627,10 @@ def _clearings(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
     cand = open_ & (share >= float(cfg["wooded_share"])) & s.inside
     labels, n = label(cand)
     inner = distance(~cand, g.cell, 60.0)
-    ax, ay, acls = s.roads.x, s.roads.y, s.roads.cls
+    ax, ay, acls, _ = s.roads.of(*cfg["access_roads"])
     area_cell = g.cell * g.cell
+    ring_m = float(cfg["ring_m"])
+    pad = math.ceil(ring_m / g.cell) + 1
     found: list[dict[str, Any]] = []
     counts = np.bincount(labels.ravel(), minlength=n + 1)
     for k in range(1, n + 1):
@@ -639,9 +644,14 @@ def _clearings(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
         flat_r = float(depth[best])
         if flat_r < float(cfg["min_flat_radius_m"]):
             continue
-        x, y = (float(v) for v in g.xy(r0, c0))
-        i, d = _nearest(ax, ay, x, y)
-        if i < 0 or d > float(cfg["access_reach_m"]):
+        # Trees right round it: the ground within ring_m of the open patch is mostly
+        # wood (a field edge, a gap along a road or a strip of open ground is not).
+        r1, r2 = max(0, int(rr.min()) - pad), min(g.n, int(rr.max()) + pad + 1)
+        c1, c2 = max(0, int(cc.min()) - pad), min(g.n, int(cc.max()) + pad + 1)
+        ring_d = distance(labels[r1:r2, c1:c2] == k, g.cell, ring_m)
+        ring = (ring_d > 0) & (ring_d <= ring_m)
+        ring_share = float(s.wood[r1:r2, c1:c2][ring].mean()) if ring.any() else 0.0
+        if ring_share < float(cfg["ring_wooded_share"]):
             continue
         wid = s.labels[r0, c0]
         if not wid:
@@ -650,6 +660,44 @@ def _clearings(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
             ]
             vals = near[near > 0]
             wid = int(np.bincount(vals).argmax()) if vals.size else 0
+        woods_id = s.wood_ids.get(int(wid))
+        if woods_id is None:
+            continue
+        x, y = (float(v) for v in g.xy(r0, c0))
+        i, d = _nearest(ax, ay, x, y)
+        if i < 0 or d > float(cfg["access_reach_m"]):
+            continue
+        if not _walkable(s, (ax[i], ay[i]), (x, y), float(cfg["access_max_slope_deg"])):
+            continue
+        # Places in the trees round it a person stands on (where men come out of the
+        # woods): wooded, not steep, off streets and buildings, around_m from the centre.
+        lo_m, hi_m = (float(v) for v in cfg["around_m"])
+        reach = math.ceil(hi_m / g.cell)
+        wr1, wr2 = max(0, r0 - reach), min(g.n, r0 + reach + 1)
+        wc1, wc2 = max(0, c0 - reach), min(g.n, c0 + reach + 1)
+        wr, wc = np.mgrid[wr1:wr2, wc1:wc2]
+        dist = np.hypot(wr - r0, wc - c0) * g.cell
+        stand = (
+            s.wood[wr1:wr2, wc1:wc2]
+            & ~s.water[wr1:wr2, wc1:wc2]
+            & (g.slope[wr1:wr2, wc1:wc2] <= float(cfg["access_max_slope_deg"]))
+            & (s.building_d[wr1:wr2, wc1:wc2] >= float(cfg["around_clear_m"]))
+            & (s.street_d[wr1:wr2, wc1:wc2] >= float(cfg["around_clear_m"]))
+            & s.inside[wr1:wr2, wc1:wc2]
+            & (dist >= lo_m)
+            & (dist <= hi_m)
+        )
+        sr, sc = wr[stand], wc[stand]
+        sx, sy = g.xy(sr, sc)
+        sd = dist[stand]
+        keep = spread(
+            sx, sy, -np.abs(sd - (lo_m + hi_m) / 2.0), float(cfg["around_spacing_m"]),
+            int(cfg["around_points"]),
+        )  # fmt: skip
+        around = sorted(
+            ([_r1(sx[j]), _r1(sy[j])] for j in keep),
+            key=lambda p: (math.atan2(p[1] - y, p[0] - x), p),
+        )
         found.append(
             {
                 "id": f"clearing:{round(x)}_{round(y)}",
@@ -659,8 +707,10 @@ def _clearings(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "area_m2": round(area),
                 "flat_radius_m": round(flat_r, 1),
                 "wooded_share": round(float(share[r0, c0]), 2),
-                "woods": s.wood_ids.get(int(wid)),
+                "ring_wooded_share": round(ring_share, 2),
+                "woods": woods_id,
                 "access": {"at": [_r1(ax[i]), _r1(ay[i])], "road": str(acls[i]), "m": round(d)},
+                "around": around,
             }
         )
     found.sort(key=lambda f: (f["access"]["m"], f["id"]))

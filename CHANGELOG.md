@@ -75,8 +75,9 @@ new save folder.
   a campus or a town stay paved. Paths tagged earth, grass, mud or sand are drawn as dirt
   too (they were drawn as concrete). A downhill or a dirt race keeps to the ways drawn
   this way, by the same rule, so no stretch of a course counted as trail is drawn paved
-  (Lock Haven's way down: 78 % of its trail part was drawn paved, now none but two
-  25 m links where it crosses onto a street). Not yet tested in game.
+  (Lock Haven's way down: 77 % of its trail part was drawn paved, now none; only the
+  short stretches where it leaves the trail for a street or a paved link are paved).
+  Not yet tested in game.
 - A start marker and each point the player walks onto keep 1.5 m from every drawn solid
   thing, have nothing within 1.5 m rising more than 1 m over where the player stands (a
   wall, a ledge, a terrace), and can be walked to in a straight line of 4 m from at least
@@ -89,8 +90,9 @@ new save folder.
   game.
 - A hay stack in the field burn burns at its foot and on its top, with the game's own
   smoke over it, so it can be seen burning from the road by day (before, two small fires
-  under the bales showed nothing from 55 m). The smoke and the fires go when the mission
-  ends, however it ends. Not yet tested in game.
+  under the bales showed nothing from 55 m). Its fires are lit again when they go out,
+  as a camp fire is, until the mission ends; then the smoke and the fires go, however
+  it ends. Not yet tested in game.
 - Crew missions in the woods: the walkers already near the camp are taken away once,
   just before the crew is put there. Before, walkers stopped coming but the ones already
   there still crossed the camp. Not yet tested in game.

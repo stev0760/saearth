@@ -248,7 +248,9 @@ def test_burn_script_and_every_way_out_cleans_up(farm_story: gs.StoryResult) -> 
     bales = len(sm.BALE_STACK)
     assert ops.count(sm.OP_CREATE_OBJECT) == n * bales
     assert ops.count(sm.OP_GET_NUMBER_OF_FIRES_IN_RANGE) == n
-    assert ops.count(sm.OP_START_SCRIPT_FIRE) == n * len(sm.STACK_FIRES)
+    # Each stack fire is lit when its stack catches and lit again in the props tick
+    # when it goes out (as the camp fires are).
+    assert ops.count(sm.OP_START_SCRIPT_FIRE) == 2 * n * len(sm.STACK_FIRES)
     assert ops.count(sm.OP_CREATE_CHAR) == men
     assert sm.OP_SET_MAX_FIRE_GENERATIONS in ops and sm.OP_GET_AMMO_IN_CHAR_WEAPON in ops
     give = [i for i in code if i.opcode == sm.OP_GIVE_WEAPON_TO_CHAR]
@@ -257,7 +259,8 @@ def test_burn_script_and_every_way_out_cleans_up(farm_story: gs.StoryResult) -> 
     # bale taken away, every script fire removed, every fire round the field put out,
     # the stack and guard markers taken off and the guards released.
     assert ops.count(sm.OP_DELETE_OBJECT) == n * bales
-    assert ops.count(sm.OP_REMOVE_SCRIPT_FIRE) == n * len(sm.STACK_FIRES)
+    # The cleanup's removals, plus the old fire removed at each relight.
+    assert ops.count(sm.OP_REMOVE_SCRIPT_FIRE) == 2 * n * len(sm.STACK_FIRES)
     ext = [i for i in code if i.opcode == sm.OP_EXTINGUISH_FIRE_AT_POINT]
     assert len(ext) == 1
     cx = sum(p[0] for p in burn["targets_at"]) / n

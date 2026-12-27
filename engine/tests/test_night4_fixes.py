@@ -120,8 +120,14 @@ def _burn_doc() -> dict[str, Any]:
 
 def test_a_stack_burns_at_its_foot_and_top_under_the_stock_smoke() -> None:
     code = _code(_burn_doc())
-    fires = [i for i in code if i.opcode == sm.OP_START_SCRIPT_FIRE]
-    assert len(fires) == 2 * len(sm.STACK_FIRES)
+    every = [i for i in code if i.opcode == sm.OP_START_SCRIPT_FIRE]
+    # Lit when the stack catches (into its own handle), and lit again into the scratch
+    # local by the props tick when it goes out or ages (as a camp fire).
+    fires = [i for i in every if i.operands[5].value != 31]
+    relit = [i for i in every if i.operands[5].value == 31]
+    assert len(fires) == len(relit) == 2 * len(sm.STACK_FIRES)
+    tests = [i for i in code if i.opcode == sm.OP_IS_SCRIPT_FIRE_EXTINGUISHED]
+    assert len(tests) == 2 * len(sm.STACK_FIRES)
     sizes = [int(i.operands[4].value) for i in fires]  # type: ignore[arg-type]
     assert max(sizes) == 3 and sizes.count(3) >= 6  # the largest look a script fire has
     zs = sorted({round(float(i.operands[2].value), 2) for i in fires})  # type: ignore[arg-type]
@@ -143,6 +149,9 @@ def test_every_smoke_goes_in_the_cleanup_every_way_out() -> None:
     assert sorted(kills) == sorted(made)
     removed = [i for i in clean if i.opcode == sm.OP_REMOVE_SCRIPT_FIRE]
     assert len(removed) == 2 * len(sm.STACK_FIRES)
+    # A relit fire's handle is the one the cleanup removes.
+    lit = {int(i.operands[5].value) for i in code if i.opcode == sm.OP_START_SCRIPT_FIRE}  # type: ignore[arg-type]
+    assert {int(i.operands[0].value) for i in removed} <= lit  # type: ignore[arg-type]
 
 
 # ---- C2: walkers out of a camp ---------------------------------------------------------

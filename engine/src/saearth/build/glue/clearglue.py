@@ -496,6 +496,7 @@ class MissionPoints:
             kind = cl.VEHICLE if vehicle else cl.MISSION
             box = self._box(doc, p) if vehicle else None
             checks: list[Callable[[float, float], bool]] = []
+            names: list[str] = []
             if p.path == ("start", "at") and with_contact:
 
                 def contact_clear(px: float, py: float) -> bool:
@@ -504,20 +505,34 @@ class MissionPoints:
                     return self.index.clear(cx, cy, margin, cl.SOLIDS_FOR[cl.MISSION])
 
                 checks.append(contact_clear)
+                names.append("where the contact beside it is by a drawn solid")
             if self.trunks is not None:
                 checks.append(self._trunk_check(box))
+                names.append("by a tree trunk")
             ob = doc["objectives"][int(p.path[1])] if p.path[0] == "objectives" else None
             walked_onto = p.path == ("start", "at") or (
                 ob is not None and p.path[-1] == "at" and ob.get("type") in PICKUP_CLEAR_TYPES
             )
             if walked_onto and self.pickups.size:
                 checks.append(self._pickup_clear)
+                names.append("by a pickup")
             if walked_onto:
                 checks.append(self._standing_room)
+                names.append(
+                    "with no room to stand (a solid within 1.5 m, a wall or a ledge beside "
+                    "it, or no clear way in from two sides)"
+                )
             if zone_at is not None and ob is not None and ob.get("type") == "take_over_zone":
                 zone = zone_at(p.x, p.y)
                 if zone is not None:
                     checks.append(lambda px, py, z=zone: zone_at(px, py) == z)
+                    names.append("out of its zone")
+
+            def why(
+                px: float, py: float, checks: list[Any] = checks, names: list[str] = names
+            ) -> str:
+                failed = [n for c, n in zip(checks, names, strict=True) if not c(px, py)]
+                return " and ".join(failed) or "by a drawn solid"
 
             def ok(px: float, py: float, checks: list[Any] = checks) -> bool:
                 return all(c(px, py) for c in checks)
@@ -535,8 +550,7 @@ class MissionPoints:
                         f"{'inside' if clash.inside else 'by'} a drawn {clash.solid_kind} "
                         f"({clash.solid_id})"
                         if clash is not None
-                        else "by a tree trunk or a pickup, or where the contact beside it is by a "
-                        "drawn solid"
+                        else why(x, y)
                     )
                     line = (
                         f"mission {name}: {p.where} at ({x:.1f}, {y:.1f}) stands {by}, and "
@@ -551,8 +565,7 @@ class MissionPoints:
                     by = (
                         f"by a drawn {clash.solid_kind} ({clash.solid_id})"
                         if clash is not None
-                        else "by a tree trunk or a pickup, or where the contact beside it was by a "
-                        "drawn solid"
+                        else why(x, y)
                     )
                     line = (
                         f"mission {name}: {p.where} was {by}, moved "

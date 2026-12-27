@@ -142,18 +142,16 @@ On the water (story terrain kind ``water``, docs/research/terrain-missions.md):
                   "guards": {"model": <stock ped id>, "weapon": <name>, "accuracy": 0..100},
                   "guards_at": [[x, y], ...] 0..8, "reinforce_at": [[x, y], ...] 0..8,
                   "wanted": 0..6, "arrive_text", "out_text", "count_text"}
-                 things to set on fire: a stack of hay bales (stock objects) at each
-                 target, marked on the radar; the player is given the weapon and its
-                 ammo. A stack catches when a fire the player made (any fire that is not
-                 the script's) burns within "catch_m" of it: then it burns (large script
-                 fires along its foot and smaller ones on its top, and the stock smoke
-                 effect over it) and its marker goes. The guards come, one at each
-                 point, armed and hunting the player, when the first stack catches
-                 ("arrive_text"), the reinforcements when half have; each loses his
-                 marker when he dies. With neither fire weapon loaded for 5 s while a
-                 stack stands the mission fails ("out_text"). Pass when every stack
-                 burns; "wanted" stars then. Every fire near the stacks is put out when
-                 the mission ends, passed or not
+                 things to set on fire: a stack of hay bales (stock objects) at each target, marked
+                 on the radar; the player is given the weapon and its ammo. A stack catches when a
+                 fire the player made (any fire that is not the script's) burns within "catch_m" of
+                 it: then it burns (large script fires along its foot and smaller ones on its top,
+                 lit again when they go out, and the stock smoke effect over it) and its marker
+                 goes. The guards come, one at each point, armed and hunting the player, when the
+                 first stack catches ("arrive_text"), the reinforcements when half have; each loses
+                 his marker when he dies. With neither fire weapon loaded for 5 s while a stack
+                 stands the mission fails ("out_text"). Pass when every stack burns; "wanted" stars
+                 then. Every fire near the stacks is put out when the mission ends, passed or not
     course "laps": 1..5 (optional): the points are one lap of a loop that ends where it
                  started; the course is driven that many times (a lap counter on screen),
                  the finish flag on the last point of the last lap
@@ -470,6 +468,8 @@ sizes 1 to 3). A large fire at the foot of each bottom bale and a medium one on 
 bale, at its upper face: flames over the stack, seen from the road (night3 validation
 F2: two fires at the foot of a 3.2 m stack showed nothing from 55 m)."""
 STACK_SMOKE = ("SMOKE50LIT", 3.6)
+# The effect is one of the game's map effects (``systems/map/smoke50lit.fxs`` in the
+# user's effects.fxp, PLAYMODE 1: not a one-shot, which is PLAYMODE 0).
 """The stock smoke effect over a burning stack (its name, metres over the stack's foot),
 made with CREATE_FX_SYSTEM and PLAY_FX_SYSTEM as the stock script makes it (mission 98
 of the stock script, read in the user's own main.scm: ``SMOKE50LIT`` at a fire, type 1),
@@ -1835,10 +1835,10 @@ def compile_mission(
     """(ped, blip, state) of every man an escape may make: state 0 not made (or taken
     away), 1 after the player, 2 dead or running off (to be let go in the cleanup)."""
     fires: list[tuple[Any, Any]] = []
-    smokes: list[tuple[Any, Any]] = []
-    """Effect systems (CREATE_FX_SYSTEM) and their "made" flags, killed in the cleanup."""
     """(handle, flag) of the props put down: taken away in the cleanup when the flag is 1
     (a mission that ends before their objective never made them)."""
+    smokes: list[tuple[Any, Any]] = []
+    """Effect systems (CREATE_FX_SYSTEM) and their "made" flags, killed in the cleanup."""
     late_peds: list[tuple[Any, Any, Any]] = []
     """(ped, blip, flag) of peds made only on some runs (a burn's guards): flag 0 not
     made, 1 alive and marked, 2 dead (marker off). The waits after the objective take a
@@ -1848,7 +1848,13 @@ def compile_mission(
     camp_fires: list[tuple[float, float, float, Any, Any, Any, Any]] = []
     """(x, y, z, handle, made, armed, lit at) of every prop fire: armed when its
     objective starts, lit once the player is near and kept burning (``props_tick``)."""
-    has_fires = any(str(pr.get("prop")) == "fire" for pr in doc.get("props") or ())
+    stack_fires: list[tuple[float, float, float, int, Any, Any, Any]] = []
+    """(x, y, z, size, handle, made, lit at) of every fire of a burning hay stack: lit
+    when the stack catches, then kept burning like a camp fire (``props_tick``) until
+    the mission ends."""
+    has_fires = any(str(pr.get("prop")) == "fire" for pr in doc.get("props") or ()) or any(
+        ob["type"] == "burn" for ob in doc["objectives"]
+    )
 
     def props_tick_call() -> None:
         if has_fires:
@@ -2799,11 +2805,13 @@ def compile_mission(
             asm.op(OP_REMOVE_BLIP, hb)
             asm.op(OP_SET_LVAR_INT, shown, 0)
             for along, up, size in STACK_FIRES:
-                fh, fmade = new_local(), new_local()
-                fx, fy = round(x + along * ax, 2), round(y + along * ay, 2)
-                asm.op(OP_START_SCRIPT_FIRE, fx, fy, round(z + up, 2), 0, size, fh)
+                fh, fmade, flit = new_local(), new_local(), new_local()
+                fx, fy, fz = round(x + along * ax, 2), round(y + along * ay, 2), round(z + up, 2)
+                asm.op(OP_START_SCRIPT_FIRE, fx, fy, fz, 0, size, fh)
                 asm.op(OP_SET_LVAR_INT, fmade, 1)
+                asm.op(OP_GET_GAME_TIMER, flit)
                 fires.append((fh, fmade))
+                stack_fires.append((fx, fy, fz, size, fh, fmade, flit))
             sh, smade = new_local(), new_local()
             name, high = STACK_SMOKE
             asm.op(OP_CREATE_FX_SYSTEM, Text(name), x, y, round(z + high, 2), FX_TYPE, sh)
@@ -3091,6 +3099,27 @@ def compile_mission(
                 any_of=True,
             )
             asm.op(OP_START_SCRIPT_FIRE, x, y, z, 0, PROP_FIRE_SIZE, scratch[0])
+            asm.op(OP_REMOVE_SCRIPT_FIRE, handle)
+            asm.op(OP_SET_LVAR_INT_TO_LVAR_INT, handle, scratch[0])
+            asm.op(OP_GET_GAME_TIMER, lit_at)
+            asm.label(nxt)
+        for j, (x, y, z, size, handle, made, lit_at) in enumerate(stack_fires):
+            # A burning stack's fires: lit again the same way (they are made only when
+            # the stack catches, so ``made`` alone says they burn).
+            nxt = f"sf{j}_end"
+            m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 1))], nxt)
+            asm.op(OP_GET_GAME_TIMER, scratch[0])
+            asm.op(OP_SUB_INT_LVAR_FROM_INT_LVAR, scratch[0], lit_at)
+            m._if(
+                asm,
+                [
+                    (OP_IS_SCRIPT_FIRE_EXTINGUISHED, (handle,)),
+                    (OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (scratch[0], PROP_FIRE_REFRESH_MS)),
+                ],
+                nxt,
+                any_of=True,
+            )
+            asm.op(OP_START_SCRIPT_FIRE, x, y, z, 0, size, scratch[0])
             asm.op(OP_REMOVE_SCRIPT_FIRE, handle)
             asm.op(OP_SET_LVAR_INT_TO_LVAR_INT, handle, scratch[0])
             asm.op(OP_GET_GAME_TIMER, lit_at)

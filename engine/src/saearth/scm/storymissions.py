@@ -91,6 +91,25 @@ Objectives (fixed vocabulary; ``text`` is the line printed when the objective st
                  "reveal_m" from it; when the player comes "notice_m" from one, hurts
                  or kills one (or at once with "notice_m" 0), the whole crew hunts him
                  on foot. Pass when every one is dead
+    burn         {"targets_at": [[x, y], ...] 1..8, "heading": deg, "catch_m": 2..8,
+                  "weapon": "molotov" | "flamethrower", "ammo": 1..9999,
+                  "guards": {"model": <stock ped id>, "weapon": <name>, "accuracy": 0..100},
+                  "guards_at": [[x, y], ...] 0..8, "reinforce_at": [[x, y], ...] 0..8,
+                  "wanted": 0..6, "arrive_text", "out_text", "count_text"}
+                 things to set on fire: a stack of hay bales (stock objects) at each
+                 target, marked on the radar; the player is given the weapon and its
+                 ammo. A stack catches when a fire the player made (any fire that is not
+                 the script's) burns within "catch_m" of it: then it burns (two script
+                 fires, kept burning) and its marker goes. The guards come, one at each
+                 point, armed and hunting the player, when the first stack catches
+                 ("arrive_text"), the reinforcements when half have; each loses his
+                 marker when he dies. With neither fire weapon loaded for 5 s while a
+                 stack stands the mission fails ("out_text"). Pass when every stack
+                 burns; "wanted" stars then. Every fire near the stacks is put out when
+                 the mission ends, passed or not
+    course "laps": 1..5 (optional): the points are one lap of a loop that ends where it
+                 started; the course is driven that many times (a lap counter on screen),
+                 the finish flag on the last point of the last lap
 
 Mission props (``"props"``, up to 8): ``{"prop": <name of PROPS>, "at": [x, y],
 "heading": deg, "objective": k}``: a stock object (a crate, a woodpile, a fire) put on
@@ -182,6 +201,7 @@ OBJECTIVES = (
     "get_vehicle",
     "course",
     "hunt",
+    "burn",
 )
 SHOP_ICONS: dict[str, int] = {
     "burger_shot": 10,
@@ -228,6 +248,8 @@ ICONS: dict[str, int] = {
     "finale": 38,  # Grove Street S
     "manhunt": 19,  # red flag (a hostile crew), as the ambush
     "dirt_race": 53,  # checkered flag, as the race
+    "field_burn": 20,  # radar_fire
+    "field_rally": 53,  # checkered flag, as the race
 }
 """The start blip's stock radar icon by template (decided by the owner, docs/PLAN.md
 "Icons for missions and contacts"); a takeover shows the gang man in the colour of the
@@ -273,6 +295,8 @@ TEMPLATES = (
     "errand",
     "manhunt",
     "dirt_race",
+    "field_burn",
+    "field_rally",
 )
 PROPS: dict[str, tuple[int, float]] = {
     "crate": (960, 0.38),
@@ -295,6 +319,28 @@ VEHICLE_NEAR_M = 150.0
 """A parked vehicle is made once the player is this near (collision is loaded)."""
 HUNT_NEAR_M = 120.0
 """A hunt's crew is made once the player is this far outside its area."""
+FIRE_WEAPONS: dict[str, tuple[int, int]] = {"molotov": (18, 344), "flamethrower": (37, 361)}
+"""Weapons a ``burn`` objective gives the player: name to (stock weapon type, its weapon
+model, ``default.ide``). Not in ``WEAPONS``: enemies are never given them."""
+BALE = (1454, 0.80)
+"""The stock hay bale (``DYN_H_BALE2``, generic ``dynamic2.ide``, kept by the slim base;
+the kit's farmyard bale) and the lift that puts its lowest point on the ground (its
+lowest vertex -0.798, read through the dev library's catalog)."""
+BALE_STACK = ((-1.7, 0.0), (0.0, 0.0), (1.7, 0.0), (-0.85, 1.6), (0.85, 1.6))
+"""A stack: (metres along the stack, metres up) of each bale: three on the ground side
+by side (a bale is 1.66 m by 1.35 m by 1.6 m), two on top."""
+STACK_FIRES = ((0.0, 3), (1.7, 2))
+"""The script fires of a stack that caught: (metres along the stack, fire size)."""
+BURN_OUT_MS = 5000
+"""Neither fire weapon loaded this long while a stack stands: the burn fails."""
+BURN_EXTINGUISH_PAD_M = 40.0
+"""The fires put out at the end: every fire within the stacks' reach plus this of their
+middle (the player's fires spread a little)."""
+MAX_FIRE_GENERATIONS = 1
+"""How far a fire may creep from where it started while a burn runs (stock missions set
+0 to 3; nothing in the game sets it back, so neither do we)."""
+MAX_COURSE_STOPS = 60
+"""A course's checkpoints with its laps."""
 _ID = re.compile(r"mission:[a-z0-9_]{1,40}")
 _REF = re.compile(r"(story|contact|mission):[A-Za-z0-9_:.\-]{1,80}")
 _B36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -375,6 +421,13 @@ OP_SET_CHAR_ACCURACY = 0x02E2
 OP_TASK_STAND_STILL = 0x05BA
 OP_HAS_CHAR_BEEN_DAMAGED_BY_CHAR = 0x051A
 OP_REQUEST_COLLISION = 0x04E4
+OP_GET_AMMO_IN_CHAR_WEAPON = 0x041A
+OP_SET_MAX_FIRE_GENERATIONS = 0x0828
+OP_GET_NUMBER_OF_FIRES_IN_RANGE = 0x06C3
+OP_EXTINGUISH_FIRE_AT_POINT = 0x0980
+OP_ADD_VAL_TO_INT_LVAR = 0x000A
+OP_ADD_VAL_TO_INT_VAR = 0x0008
+OP_CLEAR_ONSCREEN_COUNTER = 0x0151
 MAX_RESPECT = 100
 """The most respect one mission may give: points of total respect out of 1,000
 (``missions.MISSION_RESPECT_TOTAL``); stock missions award 3 to 60 of their 1,339."""
@@ -680,6 +733,17 @@ def validate_mission(
             else:
                 for j, q in enumerate(pts, start=1):
                     _point(q, f"{w} point {j}", half, problems)
+                laps = ob.get("laps", 1)
+                _number(laps, 1, 5, f"{w} laps", problems)
+                if (
+                    isinstance(laps, int)
+                    and not isinstance(laps, bool)
+                    and len(pts) * laps > MAX_COURSE_STOPS
+                ):
+                    problems.append(
+                        f"{w} laps: {len(pts)} checkpoints times {laps} laps is over "
+                        f"{MAX_COURSE_STOPS}; give fewer checkpoints or laps."
+                    )
             _number(ob.get("radius", 8), 3, 30, f"{w} radius", problems)
             secs = ob.get("seconds", 0)
             if secs:
@@ -711,6 +775,44 @@ def validate_mission(
             _number(ob.get("accuracy", 50), 0, 100, f"{w} accuracy", problems)
             _number(ob.get("reveal_m", 40), 10, 150, f"{w} reveal_m", problems)
             _number(ob.get("notice_m", 30), 0, 150, f"{w} notice_m", problems)
+        if kind == "burn":
+            ta = ob.get("targets_at")
+            if not isinstance(ta, list) or not 1 <= len(ta) <= 8:
+                problems.append(f"{w} targets_at: a list of 1 to 8 points.")
+            else:
+                for j, q in enumerate(ta, start=1):
+                    _point(q, f"{w} targets_at {j}", half, problems)
+            _number(ob.get("heading", 0), -360, 360, f"{w} heading", problems)
+            _number(ob.get("catch_m", 4), 2, 8, f"{w} catch_m", problems)
+            if ob.get("weapon", "molotov") not in FIRE_WEAPONS:
+                problems.append(f"{w} weapon: one of {', '.join(FIRE_WEAPONS)}.")
+            _number(ob.get("ammo", 10), 1, 9999, f"{w} ammo", problems)
+            _number(ob.get("wanted", 0), 0, 6, f"{w} wanted", problems)
+            for t_key in ("arrive_text", "out_text", "count_text"):
+                _text(ob.get(t_key), f"{w} {t_key}", problems, required=False)
+            guards = ob.get("guards")
+            spawn = list(ob.get("guards_at") or []) + list(ob.get("reinforce_at") or [])
+            for key in ("guards_at", "reinforce_at"):
+                pts = ob.get(key)
+                if pts is None:
+                    continue
+                if not isinstance(pts, list) or len(pts) > 8:
+                    problems.append(f"{w} {key}: a list of 0 to 8 points (or leave it out).")
+                else:
+                    for j, q in enumerate(pts, start=1):
+                        _point(q, f"{w} {key} {j}", half, problems)
+            if guards is not None:
+                if not isinstance(guards, Mapping):
+                    problems.append(
+                        f'{w} guards: {{"model": ped id, "weapon": name, "accuracy": 0..100}}.'
+                    )
+                else:
+                    _number(guards.get("model"), 7, 299, f"{w} guards model", problems)
+                    if guards.get("weapon", "pistol") not in WEAPONS:
+                        problems.append(f"{w} guards weapon: one of {', '.join(WEAPONS)}.")
+                    _number(guards.get("accuracy", 30), 0, 100, f"{w} guards accuracy", problems)
+            elif spawn:
+                problems.append(f"{w} guards: give the guards (model, weapon) for their points.")
         if kind == "take_over_zone":
             _point(ob.get("at"), f"{w} at", half, problems)
             if ob.get("gang", "ballas") not in WAR_GANGS:
@@ -788,6 +890,9 @@ def reach_points(doc: Mapping[str, Any]) -> list[tuple[str, tuple[float, float]]
             out.append((f"{w} enemies_at {j}", xy(q)))
         for j, q in enumerate(ob.get("targets_at") or (), start=1):
             out.append((f"{w} targets_at {j}", xy(q)))
+        for key in ("guards_at", "reinforce_at"):
+            for j, q in enumerate(ob.get(key) or (), start=1):
+                out.append((f"{w} {key} {j}", xy(q)))
         for j, q in enumerate(ob.get("points") or (), start=1):
             out.append((f"{w} point {j}", xy(q)))
     for j, pr in enumerate(doc.get("props") or (), start=1):
@@ -840,7 +945,7 @@ def placed_points(doc: Mapping[str, Any]) -> list[PlacedPoint]:
             heading = float(v.get("heading", 0.0) or 0.0)
             path = ("objectives", k, "vehicle", "at")
             add(f"{w} vehicle at", path, v["at"], kind=VEHICLE, heading=heading)
-        for key in ("provokers_at", "enemies_at", "targets_at"):
+        for key in ("provokers_at", "enemies_at", "targets_at", "guards_at", "reinforce_at"):
             for j, q in enumerate(ob.get(key) or ()):
                 add(f"{w} {key} {j + 1}", ("objectives", k, key, j), q)
         for j, q in enumerate(ob.get("points") or ()):
@@ -1265,6 +1370,12 @@ def compile_mission(
     fires: list[tuple[Any, Any]] = []
     """(handle, flag) of the props put down: taken away in the cleanup when the flag is 1
     (a mission that ends before their objective never made them)."""
+    late_peds: list[tuple[Any, Any, Any]] = []
+    """(ped, blip, flag) of peds made only on some runs (a burn's guards): flag 0 not
+    made, 1 alive and marked, 2 dead (marker off). The waits after the objective take a
+    dead one's marker off; the cleanup releases only those made."""
+    put_out: list[tuple[float, float, float, float]] = []
+    """(x, y, z, radius) where every fire is put out in the cleanup (a burn's field)."""
 
     def new_local() -> Any:
         free[0] += 1
@@ -1386,6 +1497,16 @@ def compile_mission(
                 m._if(asm, [(NOT | OP_IS_CAR_DEAD, (car,))], "failed")
         for g in guards:
             m._if(asm, [g], "failed")
+        for j, (ped, hb, made) in enumerate(late_peds):
+            still = f"o{k}_l{ticks[0]}_{j}"
+            m._if(
+                asm,
+                [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 1)), (OP_IS_CHAR_DEAD, (ped,))],
+                still,
+            )
+            asm.op(OP_REMOVE_BLIP, hb)
+            asm.op(OP_SET_LVAR_INT, made, 2)
+            asm.label(still)
         for i, (car, out, warn, fail, leave_ms) in enumerate(kept_cars):
             t = f"{ticks[0]}_{i}"
             m._if(asm, [(NOT | OP_IS_CAR_DEAD, (car,))], f"{fail}_wreck")
@@ -1744,7 +1865,9 @@ def compile_mission(
     def _course(k: int, ob: Mapping[str, Any], loop: str) -> None:
         """Checkpoints in order: the stock race checkpoint (an arrow at the next one, a
         flag on the last) and a blip at each; pass at the last."""
-        pts = [_xyz(q, ground) for q in ob["points"]]
+        lap = [_xyz(q, ground) for q in ob["points"]]
+        laps = int(ob.get("laps", 1) or 1)
+        pts = lap * laps
         r = float(ob.get("radius", 8))
         cp, live = new_local(), new_local()
         live_cps.append((cp, live))
@@ -1756,6 +1879,10 @@ def compile_mission(
             asm.op(OP_GET_GAME_TIMER, t0)
             asm.op(OP_SET_VAR_INT, timer, secs * 1000)
             m.show_timer(asm, key_of(k))
+        lap_counter = Global(m.G_ONSCREEN_COUNTERS)
+        if laps > 1:
+            asm.op(OP_SET_VAR_INT, lap_counter, 1)
+            m.show_counter(asm, 0, str(extra(k, 3, "LAP")))
         for j, (x, y, z) in enumerate(pts):
             last = j == len(pts) - 1
             nx, ny, nz = (0.0, 0.0, 0.0) if last else pts[j + 1]
@@ -1786,8 +1913,12 @@ def compile_mission(
             asm.op(OP_DELETE_CHECKPOINT, cp)
             asm.op(OP_SET_LVAR_INT, live, 0)
             m.remove_blip(asm, blip)
+            if laps > 1 and (j + 1) % len(lap) == 0 and not last:
+                asm.op(OP_ADD_VAL_TO_INT_VAR, lap_counter, 1)
         if secs:
             asm.op(OP_CLEAR_ONSCREEN_TIMER, timer)
+        if laps > 1:
+            asm.op(OP_CLEAR_ONSCREEN_COUNTER, lap_counter)
 
     def _hunt(k: int, ob: Mapping[str, Any], loop: str) -> None:
         """A crew hidden in an area: one big blip on the area; the crew made, standing,
@@ -1877,6 +2008,165 @@ def compile_mission(
         for c in range(0, len(crew), 8):
             m._if(asm, [(OP_IS_CHAR_DEAD, (p_,)) for p_, _, _, _ in crew[c : c + 8]], loop)
         m.remove_blip(asm, blip)
+
+    def _burn(k: int, ob: Mapping[str, Any], loop: str) -> None:
+        """Stacks of bales to set on fire (see ``burn`` in the module docstring)."""
+        targets = [_xyz(q, ground) for q in ob["targets_at"]]
+        n = len(targets)
+        heading = float(ob.get("heading", 0.0)) % 360.0
+        a = math.radians(heading)
+        ax, ay = math.cos(a), math.sin(a)
+        """The stack's long side: the bale's own x axis turned by the heading."""
+        catch = float(ob.get("catch_m", 4))
+        weapon = str(ob.get("weapon", "molotov"))
+        wtype, wmodel = FIRE_WEAPONS[weapon]
+        other_type = next(v[0] for kk, v in FIRE_WEAPONS.items() if kk != weapon)
+        guard = ob.get("guards") or {}
+        waves = [
+            [_xyz(q, ground) for q in ob.get("guards_at") or ()],
+            [_xyz(q, ground) for q in ob.get("reinforce_at") or ()],
+        ]
+        bale, lift = BALE
+        load([bale], f"o{k}_bl")
+        for x, y, z in targets:
+            for along, up in BALE_STACK:
+                h, made = new_local(), new_local()
+                bx, by = round(x + along * ax, 2), round(y + along * ay, 2)
+                asm.op(OP_CREATE_OBJECT, bale, bx, by, round(z + lift + up, 2), h)
+                asm.op(OP_SET_OBJECT_HEADING, h, heading)
+                asm.op(OP_FREEZE_OBJECT_POSITION, h, 1)
+                asm.op(OP_SET_LVAR_INT, made, 1)
+                objects.append((h, made))
+        unload([bale])
+        asm.op(OP_SET_MAX_FIRE_GENERATIONS, MAX_FIRE_GENERATIONS)
+        load([wmodel], f"o{k}_wl")
+        asm.op(OP_GIVE_WEAPON_TO_CHAR, actor, wtype, int(ob.get("ammo", 10)))
+        unload([wmodel])
+        if any(waves):
+            gw = WEAPONS[str(guard.get("weapon", "pistol"))]
+            gmodels = [int(guard["model"])] + ([gw[1]] if gw[1] else [])
+            load(gmodels, f"o{k}_gl")
+            held_models.extend(gmodels)
+        cx = sum(p[0] for p in targets) / n
+        cy = sum(p[1] for p in targets) / n
+        cz = sum(p[2] for p in targets) / n
+        reach = max(math.hypot(p[0] - cx, p[1] - cy) for p in targets)
+        put_out.append(
+            (round(cx, 2), round(cy, 2), round(cz, 2), round(reach + BURN_EXTINGUISH_PAD_M, 1))
+        )
+        stacks = []
+        for x, y, z in targets:
+            hb, shown, lit = new_local(), new_local(), new_local()
+            asm.op(OP_ADD_BLIP_FOR_COORD, x, y, z, hb)
+            asm.op(OP_SET_LVAR_INT, shown, 1)
+            asm.op(OP_SET_LVAR_INT, lit, 0)
+            guarded_blips.append((hb, shown))
+            stacks.append((x, y, z, hb, shown, lit))
+        burned, count, out_since = new_local(), new_local(), new_local()
+        asm.op(OP_SET_LVAR_INT, burned, 0)
+        asm.op(OP_SET_LVAR_INT, out_since, 0)
+        counter = Global(m.G_ONSCREEN_COUNTERS)
+        asm.op(OP_SET_VAR_INT, counter, 0)
+        m.show_counter(asm, 0, str(extra(k, 2, ob.get("count_text") or "BURNED")))
+        sent = [new_local() if w else None for w in waves]
+        for s_ in sent:
+            if s_ is not None:
+                asm.op(OP_SET_LVAR_INT, s_, 0)
+        arrive = extra(k, 0, ob.get("arrive_text"))
+        out_key = extra(k, 1, ob.get("out_text"))
+        fail_lines.append((f"o{k}_out", out_key or ""))
+        made_guards: list[tuple[Any, Any, Any]] = []
+        for wave in waves:
+            for _ in wave:
+                made_guards.append((new_local(), new_local(), new_local()))
+        for _, _, flag in made_guards:
+            asm.op(OP_SET_LVAR_INT, flag, 0)
+        asm.label(loop)
+        tick(k)
+        for j, (x, y, z, hb, shown, lit) in enumerate(stacks):
+            nxt = f"{loop}_s{j}"
+            m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (lit, 0))], nxt)
+            asm.op(OP_GET_NUMBER_OF_FIRES_IN_RANGE, x, y, z, catch, count)
+            m._if(asm, [(OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (count, 0))], nxt)
+            asm.op(OP_SET_LVAR_INT, lit, 1)
+            asm.op(OP_REMOVE_BLIP, hb)
+            asm.op(OP_SET_LVAR_INT, shown, 0)
+            for along, size in STACK_FIRES:
+                fh, fmade = new_local(), new_local()
+                fx, fy = round(x + along * ax, 2), round(y + along * ay, 2)
+                asm.op(OP_START_SCRIPT_FIRE, fx, fy, z, 0, size, fh)
+                asm.op(OP_SET_LVAR_INT, fmade, 1)
+                fires.append((fh, fmade))
+            asm.op(OP_ADD_VAL_TO_INT_LVAR, burned, 1)
+            asm.op(OP_ADD_VAL_TO_INT_VAR, counter, 1)
+            asm.label(nxt)
+        # The guards: dead ones lose their markers here (the waits after this
+        # objective do it from now on).
+        for j, (ped, hb, flag) in enumerate(made_guards):
+            still = f"{loop}_g{j}"
+            m._if(
+                asm,
+                [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (flag, 1)), (OP_IS_CHAR_DEAD, (ped,))],
+                still,
+            )
+            asm.op(OP_REMOVE_BLIP, hb)
+            asm.op(OP_SET_LVAR_INT, flag, 2)
+            asm.label(still)
+        first = 0
+        for w, (wave, s_) in enumerate(zip(waves, sent, strict=True)):
+            if s_ is None:
+                continue
+            need = 1 if w == 0 else max(1, n // 2)
+            skip = f"{loop}_w{w}"
+            m._if(
+                asm,
+                [
+                    (OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (s_, 0)),
+                    (OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (burned, need - 1)),
+                ],
+                skip,
+            )
+            asm.op(OP_SET_LVAR_INT, s_, 1)
+            gtype = WEAPONS[str(guard.get("weapon", "pistol"))][0]
+            for j, (gx, gy, gz) in enumerate(wave):
+                ped, hb, flag = made_guards[first + j]
+                asm.op(OP_CREATE_CHAR, PED_TYPE_MISSION1, int(guard["model"]), gx, gy, gz, ped)
+                if gtype:
+                    asm.op(OP_GIVE_WEAPON_TO_CHAR, ped, gtype, 9999)
+                asm.op(OP_SET_CHAR_ACCURACY, ped, int(guard.get("accuracy", 30)))
+                asm.op(OP_ADD_BLIP_FOR_CHAR, ped, hb)
+                asm.op(OP_TASK_KILL_CHAR_ON_FOOT, ped, actor)
+                asm.op(OP_SET_LVAR_INT, flag, 1)
+            if w == 0 and arrive:
+                asm.op(OP_PRINT_NOW, arrive, PRINT_MS, 1)
+            asm.label(skip)
+            first += len(wave)
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (burned, n))], f"{loop}_ammo")
+        asm.op(OP_GOTO, Label(f"{loop}_all"))
+        # Out of fire: neither fire weapon loaded for a while (a last throw may still
+        # be landing) while a stack stands.
+        asm.label(f"{loop}_ammo")
+        have, have2 = new_local(), new_local()
+        asm.op(OP_GET_AMMO_IN_CHAR_WEAPON, actor, wtype, have)
+        asm.op(OP_GET_AMMO_IN_CHAR_WEAPON, actor, other_type, have2)
+        asm.op(OP_ADD_INT_LVAR_TO_INT_LVAR, have, have2)
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (have, 0))], f"{loop}_armed")
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (out_since, 0))], f"{loop}_waiting")
+        asm.op(OP_GET_GAME_TIMER, out_since)
+        asm.op(OP_GOTO, Label(loop))
+        asm.label(f"{loop}_waiting")
+        asm.op(OP_GET_GAME_TIMER, scratch[0])
+        asm.op(OP_SUB_INT_LVAR_FROM_INT_LVAR, scratch[0], out_since)
+        m._if(asm, [(OP_IS_INT_LVAR_GREATER_THAN_NUMBER_, (scratch[0], BURN_OUT_MS))], loop)
+        asm.op(OP_GOTO, Label(f"o{k}_out"))
+        asm.label(f"{loop}_armed")
+        asm.op(OP_SET_LVAR_INT, out_since, 0)
+        asm.op(OP_GOTO, Label(loop))
+        asm.label(f"{loop}_all")
+        asm.op(OP_CLEAR_ONSCREEN_COUNTER, counter)
+        late_peds.extend(made_guards)
+        if int(ob.get("wanted", 0) or 0):
+            asm.op(OP_ALTER_WANTED_LEVEL_NO_DROP, player, int(ob["wanted"]))
 
     def _props(k: int) -> None:
         """The mission's props of objective k, put down (frozen) or lit."""
@@ -1981,6 +2271,8 @@ def compile_mission(
             _course(k, ob, loop)
         elif kind == "hunt":
             _hunt(k, ob, loop)
+        elif kind == "burn":
+            _burn(k, ob, loop)
         asm.label(done)
     outro = doc.get("outro")
     if outro:
@@ -2050,6 +2342,18 @@ def compile_mission(
         m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 1))], f"cl_p{j}")
         asm.op(OP_DELETE_OBJECT if j < len(objects) else OP_REMOVE_SCRIPT_FIRE, handle)
         asm.label(f"cl_p{j}")
+    for x, y, z, radius in put_out:
+        # Every fire there, the player's too (the script's own were removed above).
+        asm.op(OP_EXTINGUISH_FIRE_AT_POINT, x, y, z, radius)
+    for j, (ped, hb, made) in enumerate(late_peds):
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 1))], f"cl_g{j}")
+        asm.op(OP_REMOVE_BLIP, hb)
+        asm.label(f"cl_g{j}")
+        m._if(asm, [(OP_IS_INT_LVAR_EQUAL_TO_NUMBER, (made, 0))], f"cl_gm{j}", any_of=False)
+        asm.op(OP_GOTO, Label(f"cl_gx{j}"))
+        asm.label(f"cl_gm{j}")
+        asm.op(OP_MARK_CHAR_AS_NO_LONGER_NEEDED, ped)
+        asm.label(f"cl_gx{j}")
     unload(held_models)
     if is_war:
         asm.op(OP_SET_GANG_WARS_TRAINING_MISSION, 0)

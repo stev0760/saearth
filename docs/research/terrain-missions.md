@@ -31,6 +31,8 @@ that street crosses no water, building or ground steeper than the woods' slope l
 | `offroad` | ordered `points` (x y z every 25 m) from where a street meets the tracks, length, climb, descent, max grade, wooded share, whether it ends at a street | tracks, bridleways, paths and unpaved roads; 1.4 km or more (cut at 4.2 km); a quarter or less of its points within 40 m of a building; no grade over 0.45; no water; at most 6 that share little track |
 | `water` | body id and kind, area, length and width, `course` (the ordered middle line every 50 m), `shore` (street or track points, each with a `launch` point afloat) | mapped water that stays 8 m from every bank over 4 ha and 600 m of length; a road (not a bridge) within 60 m of navigable water; at most 6 |
 | `fields` | centre, area, span, mean slope, the nearest street or track | mapped farmland and meadows of 4 ha or more, mean slope 8 deg or less, a road within 150 m; at most 16 |
+| `crop` | the field's id, centre, area, long-axis heading; `stacks` (6 to 8 spots in walking order from the street); `access` (the street point and the walk in); `men` (2 to 4 road or track points the owner's men come from) | a crop field of the build's own farm layout (below) of 4 ha or more; spots 35 m apart within 240 m of the first, each 25 m in from every field edge, mapped barrier, power line, railway and ditch, 45 m from buildings, 15 m from roads, paths, water, trees, posts, woods and mapped areas that hold things, slope 8 deg or less; a street within 200 m with a clear walk in; men's points 110 to 300 m from the stacks, 80 m from the street point, with a clear run in; at most 12 |
+| `field_course` | the field's id and use, the biome, `loop` (5 to 10 corners, x y z, the start first), its length, max grade, the heading at the start, `access` | a loop inside one crop, pasture or meadow field of the build's farm layout of 6 ha or more: every leg 18 m from every field edge, hedge, mapped barrier, power line, railway and ditch, 30 m from buildings, 10 m from roads, paths, water, trees, posts and woods, slope 10 deg or less, no turn sharper than 130 deg, legs of 40 m or more, 600 m or more round, grade 0.18 or less; a street within 220 m with a clear walk to the start; at most 8 |
 
 What the finder returned on the cached maps (scan of 2026-12-27, story terrain finder 1):
 
@@ -43,6 +45,22 @@ What the finder returned on the cached maps (scan of 2026-12-27, story terrain f
 | Astoria | 1 | 2 | 5 | 1 | 1 | 1 | 0 | 191 |
 | York | 1 | 9 | 5 | 0 | 1 | 0 | 0 | 202 |
 | Nafplio | 1 | 7 | 7 | 6 | 1 | 1 | 3 | 293 |
+
+`crop` and `field_course` (story terrain finder 2, `saearth.generate.story_fields`) come
+from the fields the build itself lays out (`farmglue.plan_layout`: mapped farmland,
+orchards and meadows and, by the biome, land-cover cropland and pasture), not from the
+`fields` kind's mapped areas only, read the way the build reads them, with the build's
+hedges (`farmglue.edges`), the kit's mapped barriers, power lines and posts, the props'
+points and tree rows, railways and ditches, and mapped streams. A map whose build has no
+farmland (switched off, or a biome without field rules) has none. Every field outline
+counts as a fence, built or not, so a course never leaves its field; the walk in from
+the street may climb a rail fence but never crosses a hedge, a mapped barrier, a ditch,
+water or a building. Scan of 2026-12-27 (finder 2): Lock Haven 6 crop, 7 field_course;
+Cochem 12, 8; Bellefonte 12, 8; Nafplio 7, 1; Durango 0, 4 (its fields are land-cover
+pasture on the hills, no crop). On the two built maps (val2 Lock Haven and Durango)
+every stack spot and every course leg was checked against what the build actually
+placed (`kit.json`, `props.json`, the field fence pieces): nearest object 36 m from a
+stack and 17 m from a leg.
 
 The sea is not `water` (it comes from another source and is not in the water bodies):
 Astoria's estuary and Nafplio's bay count only their mapped inland water. Clearings hit
@@ -71,7 +89,8 @@ them).
 
 Personas that prefer them: `manhunt` the cop, the farmer (country) and the trainer or
 scout (jock); `dirt_race` the mechanic or foreman (blue collar), the bookie (gambler)
-and the jock.
+and the jock.; `field_burn` the farmer, the fixer (suit) and the cop;
+`field_rally` the farmer, the mechanic or foreman, the bookie and the jock.
 
 ## Adding a template
 
@@ -151,15 +170,45 @@ REQUEST_COLLISION 73).
   cleanup only if made (DELETE_OBJECT, REMOVE_SCRIPT_FIRE). The table of stock objects
   is `storymissions.PROPS` (the stock game has no tent). Cannot: be picked up, burned or
   used as a target, or be any stock object not in the table.
-- **Fail lines**: a vehicle left or wrecked and `time_out_text` print their own line
-  before the stock "MISSION FAILED!".
+- **`burn`** `{"targets_at": 1..8, "heading", "catch_m", "weapon": molotov |
+  flamethrower, "ammo", "guards": {"model", "weapon", "accuracy"}, "guards_at": 0..8,
+  "reinforce_at": 0..8, "wanted", "arrive_text", "out_text", "count_text"}`: a stack of
+  five stock hay bales (`DYN_H_BALE2`, generic `dynamic2.ide`, kept by the slim base,
+  the kit's farm bale) at each target (CREATE_OBJECT, SET_OBJECT_HEADING,
+  FREEZE_OBJECT_POSITION) with a coordinate blip; SET_MAX_FIRE_GENERATIONS 1; the weapon
+  given (GIVE_WEAPON_TO_CHAR, molotov type 18 model 344, flamethrower 37 / 361). A stack
+  catches when a fire that is not the script's burns within `catch_m` of it
+  (GET_NUMBER_OF_FIRES_IN_RANGE: 2D, non-script fires only, gta-reversed
+  `CFireManager::GetNumFiresInRange`): its blip goes and two script fires (sizes 3 and
+  2, no spreading) burn on it until the end; an on-screen counter (DISPLAY_NTH_ONSCREEN_
+  COUNTER_WITH_STRING) counts them. The guards (one at each point, armed, aim set,
+  TASK_KILL_CHAR_ON_FOOT, a red blip that goes when they die) come when the first stack
+  catches, the reinforcements when half have. Neither fire weapon loaded
+  (GET_AMMO_IN_CHAR_WEAPON) for 5 s while a stack stands fails with `out_text`. Passes
+  when every stack burns, then `wanted` stars. Clean-up on every way out: bales deleted,
+  script fires removed, then EXTINGUISH_FIRE_AT_POINT at the stacks' middle over their
+  reach plus 40 m (every fire there, the player's too: gta-reversed
+  `CFireManager::ExtinguishPoint`), the guards' blips off and the guards released.
+  Why stacks and fires counted near them, not burnable plants: the stock weed-field
+  mission (TRUTH2, read from the user's `main.scm`) burns `GRASSPLANT` map objects and
+  tests them with IS_CLOSEST_OBJECT_OF_TYPE_SMASHED_OR_DAMAGED; fire damages only that
+  model and `grasshouse` (gta-reversed `CObject::ObjectFireDamage`), and both are
+  defined only in `country/counxref.ide`, which the slim base drops, so a built map does
+  not have them. Counting the player's fires by a spot is what the stock house-burning
+  mission (CRASH1) does. Cannot: burn anything else, make a stack look burnt after (the
+  bales stay whole under the flames), or tell a Molotov's fire from a car's.
+- **`course` laps** (`"laps": 1..5`): the points are one lap of a loop that ends where
+  it starts; driven that many times with a lap counter on screen, the finish flag on the
+  last point of the last lap; at most 60 checkpoints with the laps.
+- **Fail lines**: a vehicle left or wrecked, `time_out_text` and a burn's `out_text`
+  print their own line before the stock "MISSION FAILED!".
 - **Settling**: every new point (the vehicle, checkpoints, the men's spots, props) is in
   `placed_points` and `reach_points`, so the build's `MissionPoints.settle` keeps it
   clear of drawn solids and, new, of the colliding tree trunks of the forest stands
   (1.2 m from a trunk centre, 0.6 m for each point of a vehicle's box;
   `clearglue.Trunks`). The area centre is not settled (no one stands there).
 
-## The two templates
+## The templates
 
 - **`manhunt`** (woods): drive to where a street meets the trees, hunt the crew (3 to 6
   by the difficulty row; pistol, pistol, shotgun, rifle, rifle, AK-47; aim 25 to 50;
@@ -175,6 +224,27 @@ REQUEST_COLLISION 73).
   (`forest clear road=2.5 path=1.5` in every preset), so a wooded course has a lane;
   not seen in game.
 
+- **`field_burn`** (crop): drive to the street by the crop field ("Drive out to the hay
+  field"); the Molotovs are handed over there and the stacks marked ("Burn every marked
+  hay stack"); the first stack that catches brings the farm's men from the roads round
+  the field ("The farmer's men saw the smoke"), half burning brings the rest; the last
+  stack sets the stars ("Somebody called the sheriff. Lose the heat"); lose them.
+  By the row: 3 to 6 stacks, 6 down to 3 spare Molotovs, 2 to 7 men in one wave (rows 0
+  and 1) or two, pistol, shotgun, then the country rifle, aim 20 to 45, 1 to 3 stars.
+  The men are stock country men (CWMYFR, CWMYHB1, CWMYHB2). Fails: wasted, busted, out
+  of Molotovs with hay standing. Reward by the distance rule (the drive, the walk in and
+  across the stacks) with an extra 450.
+- **`field_rally`** (field_course): get in the vehicle waiting at the loop's start
+  inside the field (the walk in from the street is clear of hedges, barriers, ditches,
+  water and buildings), then laps round the loop, timed from the start. A Sandking (the
+  stock off-road racing pickup: heavy and grippy on crop rows and grass) on every
+  biome's fields, a BF Injection (the stock sand buggy) where the biome is arid; a quad
+  or a tractor would not be a race. Laps: enough to make at least `rally_min_m` of the
+  row (1,200 m at row 0 to 2,200 m at row 5), 2 to 4. The clock is the race rule at a
+  field speed that falls with the loop's corners (8 m/s plus the mean leg over 18, 11 to
+  16 m/s) times the row's factor plus its margin. Off the vehicle longer than 25 s (row
+  0) down to 10 s fails, as does a wreck or the clock. The player keeps the vehicle.
+
 ## What was not verified without the game
 
 Nothing here was run in game. Read and tested in code only: the compiled blocks walk
@@ -185,7 +255,18 @@ in the woods stand on the ground (collision requested at the area's centre only)
 whether TASK_STAND_STILL keeps them standing until the alert and how the alert reads;
 whether a prop's lift puts it on the ground; whether a scaled blip reads as a search
 area; whether the dirt time limits are fair; whether a script fire of size 1 under
-trees spreads to nothing; whether pkgutil finds the template modules in the frozen
+trees spreads to nothing; whether a stack of frozen bales stands on the ground and reads as hay; whether a
+Molotov that hits the bales starts a fire GET_NUMBER_OF_FIRES_IN_RANGE counts (a fire on
+the bale's top is 1.6 m up; the count is 2D, so it should); whether size 3 and 2 script
+fires read as a burning stack; whether the farm's men, made 110 to 300 m away on a road,
+find their way across the field (fences they climb; hedges, ditches and water are kept
+off their straight run in, nothing else is); whether one fire generation keeps the
+player's fires from running across a field; how the field-course clock and the Sandking
+on crop rows and pasture agree; whether a Sandking on a field's cell-tested lane (an
+outline 18 m away by a 5 m raster, 14 m or more on the ground) ever meets something the
+finder did not know of (stand trees in the forest stage's tile models are kept off by the
+woods mask only; a field deleted by hand or farmland switched off after the scan leaves
+the kept layer stale until the scan runs again). Whether pkgutil finds the template modules in the frozen
 release (PyInstaller collects every `saearth` submodule; its importer supports
 `iter_modules`, inferred).
 
@@ -199,5 +280,5 @@ release (PyInstaller collects every `saearth` submodule; its importer supports
 | Downhill run from high ground into town | high_ground, roads | none for a bike (`get_vehicle` + `course`); a route from the summit down tracks to a street is a finder addition |
 | Base jump from a high point onto a marked spot | high_ground | giving the parachute (a weapon give of the stock parachute) and a landing check on foot within a radius after a fall |
 | Boat run, boat race on navigable water | water | a boat put afloat: `get_vehicle` settles as a car on land; the launch point must pass `boatwater.floats` against the built water in the build, and a boat must not be moved onto the bank by settling |
-| Burning a rival's field | fields | fire as a target (start fires across a field, pass when they burn out or a count is met); props' fire cannot be the objective |
-| Off-road rally over open ground | fields, high_ground | a course over open ground (the finder lists only track courses; "open ground a dirt bike can cross" was not built) |
+| Off-road run across unfenced open ground (desert, steppe) | land cover | open ground outside fields (biomes without field rules) a car can cross: the procedural objects the ground grows there (cacti, Joshua trees, boulders on rock) would have to be checked for collision first; only loops inside fields are built |
+| Harvest against the clock in a combine, rustling a farm vehicle | crop, field_course | the combine and tractor are stock; a serpentine of passes inside a crop field is a finder addition; a pursuer car (the farmer's pickup) is not a primitive |

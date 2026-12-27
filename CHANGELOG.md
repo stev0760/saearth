@@ -8,6 +8,15 @@ built: a map built by an older version shows as out of date and can be built aga
 Generator 42: maps built by 0.10.0 show as out of date, and a map built again starts a
 new save folder.
 
+- New missions on farmland: burn a rival's hay (stacks of bales in a crop field, set
+  alight with the Molotovs you are handed while the farm's men come running, then lose
+  the cops; out of Molotovs with hay still standing fails it), and a rally of timed laps
+  round the inside of a field in a Sandking (a buggy in the desert), lost if the truck
+  is wrecked or left behind. They come only on maps whose fields have the room: the
+  stacks stand well inside a crop field and a lap keeps clear of every field edge,
+  hedge, fence, ditch, power line, road, building and tree. Stacks are put out and
+  cleared away when the mission ends, passed or failed. The story terrain scan lists the
+  new places (`crop`, `field_course`). Not yet tested in game.
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   The game lets him train again only on a "later" day or month. After a limit reached on
   31 December, or on the last day of a month that does not change, no date ever counts

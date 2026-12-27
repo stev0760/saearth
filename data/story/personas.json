@@ -25,7 +25,7 @@
   },
   "personas": {
     "cop": {
-      "prefers": ["heat", "sabotage", "chase", "ambush", "manhunt"],
+      "prefers": ["heat", "sabotage", "chase", "ambush", "manhunt", "field_burn"],
       "first": [
         [
           "{contact}: Carl Johnson. I pulled your file. Thick file.",
@@ -90,6 +90,13 @@
           [
             "{first}: {rival} are getting loud in {district}. I get complaints.",
             "CJ: I'll handle it. Keep your people out of the way."
+          ]
+        ],
+        "field_burn": [
+          [
+            "{first}: There's hay by {district} with something under it. I can't get a warrant.",
+            "CJ: So burn the whole thing.",
+            "{first}: I didn't say that. Go."
           ]
         ]
       },
@@ -232,7 +239,7 @@
       ]
     },
     "blue_collar": {
-      "prefers": ["race", "sabotage", "chase", "defend", "dirt_race"],
+      "prefers": ["race", "sabotage", "chase", "defend", "dirt_race", "field_rally"],
       "first": [
         [
           "{contact}: You're the Grove Street guy. People said you'd turn up.",
@@ -291,6 +298,13 @@
             "{first}: A guy drove off without paying for an engine swap.",
             "CJ: So I wreck the engine you just put in.",
             "{first}: I'll bill him for that too."
+          ]
+        ],
+        "field_rally": [
+          [
+            "{first}: New engine in a customer's ride. Take it round a field by {district}.",
+            "CJ: And if it falls apart?",
+            "{first}: Then you walk back, and he pays me twice."
           ]
         ]
       },
@@ -427,7 +441,7 @@
       ]
     },
     "jock": {
-      "prefers": ["takeover", "defend", "race", "ambush", "manhunt", "dirt_race"],
+      "prefers": ["takeover", "defend", "race", "ambush", "manhunt", "dirt_race", "field_rally"],
       "first": [
         [
           "{contact}: You're CJ. You look like you skipped a lot of meals.",
@@ -491,6 +505,13 @@
           [
             "{first}: Pick something up for me at {place}. There may be guys waiting.",
             "CJ: You could've led with that."
+          ]
+        ],
+        "field_rally": [
+          [
+            "{first}: Laps today. Round a field by {district}, on four wheels.",
+            "CJ: That ain't exercise.",
+            "{first}: The way you drive, it is."
           ]
         ]
       },
@@ -564,7 +585,7 @@
       ]
     },
     "gambler": {
-      "prefers": ["chase", "tour", "race", "heat", "dirt_race"],
+      "prefers": ["chase", "tour", "race", "heat", "dirt_race", "field_rally"],
       "first": [
         [
           "{contact}: I had ten to one on you showing up in {city}.",
@@ -623,6 +644,13 @@
             "CJ: Cops gonna care?",
             "{first}: Even odds."
           ]
+        ],
+        "field_rally": [
+          [
+            "{first}: I got money on a truck going round a field by {district}. Make it fast.",
+            "CJ: How fast?",
+            "{first}: Faster than the other guy's money."
+          ]
         ]
       },
       "outros": [
@@ -633,7 +661,7 @@
       ]
     },
     "suit": {
-      "prefers": ["sabotage", "ambush", "delivery", "tour"],
+      "prefers": ["sabotage", "ambush", "delivery", "tour", "field_burn"],
       "first": [
         [
           "{contact}: Mr. Johnson. My clients noticed you arrived in {city}.",
@@ -686,6 +714,13 @@
             "CJ: So it's a shakedown.",
             "{first}: It's a schedule."
           ]
+        ],
+        "field_burn": [
+          [
+            "{first}: A client insured his hay for more than it's worth. It needs an accident.",
+            "CJ: Hay don't have accidents.",
+            "{first}: This hay does. Out by {district}."
+          ]
         ]
       },
       "outros": [
@@ -696,7 +731,7 @@
       ]
     },
     "country": {
-      "prefers": ["defend", "delivery", "sabotage", "takeover", "manhunt"],
+      "prefers": ["defend", "delivery", "sabotage", "takeover", "manhunt", "field_burn", "field_rally"],
       "first": [
         [
           "{contact}: Well. A Los Santos boy, out here in {city}.",
@@ -752,6 +787,20 @@
           [
             "{first}: {rival} set up in {district}. That used to be a quiet road.",
             "CJ: It'll be quiet again."
+          ]
+        ],
+        "field_burn": [
+          [
+            "{first}: My neighbor moved his fence onto my land. His hay is out by {district}.",
+            "CJ: And you want it gone.",
+            "{first}: I want it ashes. I got some bottles ready for you."
+          ]
+        ],
+        "field_rally": [
+          [
+            "{first}: After harvest the boys race round my field. This year you're driving.",
+            "CJ: What do I win?",
+            "{first}: You get to keep your teeth."
           ]
         ]
       },
@@ -994,6 +1043,37 @@
           [
             "{first}: Before anything else, go to {place} and sort yourself out.",
             "CJ: {city} has one of those? Alright."
+          ]
+        ],
+        "field_burn": [
+          [
+            "{first}: A man by {district} owes me for a truck. He'll pay when his hay is gone.",
+            "CJ: You want me to burn a man's hay over a truck?",
+            "{first}: It was a nice truck."
+          ],
+          [
+            "{first}: The man with the hay field by {district} sold my cousin out. Burn it.",
+            "CJ: Hay. I came all the way from Grove Street to burn hay."
+          ],
+          [
+            "{first}: A farmer by {district} keeps running his mouth about me. Burn his hay.",
+            "CJ: So I'm burning hay over gossip.",
+            "{first}: Over respect. The Molotovs are in the bag."
+          ]
+        ],
+        "field_rally": [
+          [
+            "{first}: I bet a guy you can lap a field by {district} before the clock runs out.",
+            "CJ: You keep betting on me like I'm a horse.",
+            "{first}: Horses don't drive."
+          ],
+          [
+            "{first}: Farm boys race round a field by {district} every weekend. Show them how.",
+            "CJ: I came out here for money, not ribbons."
+          ],
+          [
+            "{first}: A guy says nobody laps his field by {district} faster. Beat his time.",
+            "CJ: Why can't people out here race on a road?"
           ]
         ]
       },

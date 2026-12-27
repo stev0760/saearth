@@ -367,6 +367,7 @@ OP_SET_LVAR_INT_TO_VAR_INT = 0x008B
 OP_SUB_INT_LVAR_FROM_INT_LVAR = 0x0062
 OP_IS_INT_LVAR_GREATER_OR_EQUAL_TO_NUMBER = 0x0029
 OP_GET_GAME_TIMER = 0x01BD
+OP_GET_CURRENT_LANGUAGE = 0x09FB
 OP_IF = 0x00D6
 OP_REQUEST_MODEL = 0x0247
 OP_HAS_MODEL_LOADED = 0x0248
@@ -419,6 +420,26 @@ def _if(
     for opcode, args in conds:
         asm.op(opcode, *args)
     asm.op(OP_GOTO_IF_FALSE, Label(false_label))
+
+
+def _reads_language(
+    shops: _shops.ShopTable | None,
+    brains: _brains.BrainTable | None,
+    mod_shops: _modshops.ModShopScript | None,
+) -> bool:
+    """True when a stock script the map runs reads the language global
+    (``shops.G_LANGUAGE``): the shop scripts, the mod-shop script, or an object brain
+    whose stock globals hold it (the gym machines)."""
+    if (shops is not None and shops.entries) or mod_shops is not None:
+        return True
+    if brains is None:
+        return False
+    g = _shops.G_LANGUAGE
+    return any(
+        a <= g < b
+        for name in brains.scripts()
+        for a, b in _brains.STOCK_BRAIN_GLOBALS.get(name, ())
+    )
 
 
 def _emit_shop_watcher(asm: Assembler, table: _shops.ShopTable) -> None:
@@ -935,6 +956,13 @@ def main_code(
     if mod_shops is not None:
         asm.op(OP_START_NEW_SCRIPT, Label("mg_start"), End())
     asm.label("idle")
+    if _reads_language(shops, brains, mod_shops):
+        # The game's language, as the stock main loop keeps it (main@60089): the shop,
+        # mod-shop and gym machine scripts lay out their menus by it, and only stock main
+        # writes it at the start (``shops.G_LANGUAGE``). The language changes only in the
+        # pause menu, so once a tick of this loop is soon enough; the first write comes
+        # before any stock script can run.
+        asm.op(OP_GET_CURRENT_LANGUAGE, Global(_shops.G_LANGUAGE))
     asm.op(OP_WAIT, 250)
     asm.op(OP_GOTO, Label("idle"))
     if shops is not None and shops.entries:

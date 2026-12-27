@@ -33,6 +33,16 @@ built: a map built by an older version shows as out of date and can be built aga
   up, the food shops would never serve him again, even after a save and load. As in the
   stock game, the meal count now clears three minutes of play after the first meal of a
   run. Vending machines and food carts were not affected. Not yet tested in game.
+- Fixed: two shops could get their door at the same spot (a 24/7 under a fuel station
+  roof took the door of the Burger Shot beside it), and only one of them could be
+  entered. No two shop doors now stand closer than 3 m, however the door was found: the
+  shop later in the services' order gives way to the next-ranked place of its kind, or
+  keeps no entrance, and the build log says which door was there first. A door left
+  inside a garage's drive-in box, or on another door, is listed in the findings. Checked
+  on a copy of a built map, not yet tested in game.
+- Fixed: shop, mod garage and gym machine menus always used the English layout, whatever
+  the game's language. The map's script now keeps the language where those stock
+  scripts look for it, as the stock game does. Not yet tested in game.
 - Not yet run in game: see `docs/spikes/113` and `114`.
 - Generator 41 changes the build fingerprint. Keep your old builds and their saves.
   See the [review and playtest guide](docs/story-continuity.md).

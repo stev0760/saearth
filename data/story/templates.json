@@ -736,15 +736,15 @@
         ],
         "course": [
           "Take the boat to the far landing. Follow the checkpoints.",
-          "Follow the checkpoints to the landing where the buyer waits."
+          "Follow the checkpoints to the landing for the drop."
         ],
         "ambush": [
           "Somebody's waiting at the landing. Deal with them.",
           "It's a setup. Kill the crew at the landing."
         ],
         "deliver": [
-          "Take the package up to the buyer by the road.",
-          "Walk the package up to the road. The buyer is there."
+          "Take the package up to the drop by the road.",
+          "Walk the package up to the drop by the road."
         ],
         "warn": ["Get back in the boat."],
         "left": ["You left the boat behind."],

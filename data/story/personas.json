@@ -267,9 +267,9 @@
       "mission": {
         "boat_race": [
           [
-            "{first}: I rebuilt the motor on a boat. Before the owner gets it back, somebody runs it hard.",
-            "CJ: And if it quits on me out there?",
-            "{first}: Then I hope you can swim."
+            "{first}: A customer says his boat is slow since I tuned it. I say he can't drive it.",
+            "CJ: So I'm settling an argument.",
+            "{first}: You're settling a bill. Run his course on the clock."
           ]
         ],
         "dirt_race": [
@@ -613,9 +613,9 @@
       "mission": {
         "boat_race": [
           [
-            "{first}: A guy says nobody runs his course on the water in time. I gave him odds.",
-            "CJ: What odds?",
-            "{first}: The kind where you'd better be fast."
+            "{first}: Two guys bet on who runs the water course faster. Neither one is driving.",
+            "CJ: So I'm the horse.",
+            "{first}: You're the horse. Horses don't sink."
           ]
         ],
         "dirt_race": [
@@ -892,9 +892,9 @@
       "mission": {
         "boat_race": [
           [
-            "{first}: A guy bet me nobody can run the water in his boat in time. Prove him wrong.",
-            "CJ: I ain't ever driven a boat.",
-            "{first}: It's like a car, but you can't stop."
+            "{first}: A friend of mine runs a course on the water every weekend. Beat his time.",
+            "CJ: What does your friend get out of it?",
+            "{first}: Humility."
           ],
           [
             "{first}: I'm selling a boat. The buyer wants to know how fast it goes before he pays.",

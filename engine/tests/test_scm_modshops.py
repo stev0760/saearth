@@ -1,10 +1,11 @@
 """The mod garages' script side (gap register TD-1, TD-2): the patched copy of the stock
-mod-shop script and our main.scm's start condition (``saearth.scm.modshops``).
+mod-shop script, carried in our main.scm, and our start condition for it
+(``saearth.scm.modshops``).
 
 Tests without game files use a small script built here with the tool's own assembler,
 shaped like the stock one (stop checks, exit runs, exit headings) but holding none of
 its bytes (rule 1). Tests that need the user's own CARMOD1 read ``SAEARTH_SA_INSTALL``
-and skip without it. Nothing here was tested in game."""
+and skip without it. The carried copy was not tested in game."""
 
 from __future__ import annotations
 
@@ -15,7 +16,15 @@ from pathlib import Path
 import pytest
 
 from saearth.scm import layout, modshops, reader, walk
-from saearth.scm.minimal import Assembler, Global, StockTables, build_minimal_scm
+from saearth.scm.minimal import (
+    Assembler,
+    End,
+    Global,
+    Label,
+    StockTables,
+    build_minimal_scm,
+    read_restart_points,
+)
 from saearth.scm.stock import _segments, parse_missions
 
 START = (0.0, 0.0, 10.0)
@@ -34,11 +43,20 @@ def _exit(asm: Assembler, label: str, point: tuple[float, float, float]) -> None
         asm.op(0x0005, Global(g), v)
 
 
-def synthetic(fingerprint: bool = True) -> tuple[bytes, modshops.ModShopShape]:
+def synthetic(
+    fingerprint: bool = True, control: bool = False
+) -> tuple[bytes, modshops.ModShopShape]:
     """A small script with the stock script's structure (3 + 1 + 1 sites, the start's
-    zeroing, 3 exit headings and one interior heading) and its shape."""
+    zeroing, 3 exit headings and one interior heading) and its shape. With ``control``
+    it also loops, calls a subroutine and ends itself twice, its jumps written as a
+    streamed script writes them (minus the offset from its start)."""
     asm = Assembler()
     asm.op(0x0001, 0)
+    if control:
+        asm.op(0x03A4, "CARMOD")
+        asm.label("top")
+        asm.op(0x0001, 0)
+        asm.op(0x0050, Label("sub"))  # GOSUB
     _exit(asm, "zero", (0.0, 0.0, 0.0))
     points = [(100.0 + k, 200.0 + k, 10.0 + k) for k in range(5)]
     for k in range(3):
@@ -55,7 +73,17 @@ def synthetic(fingerprint: bool = True) -> tuple[bytes, modshops.ModShopShape]:
         asm.label(f"head{t}")
         asm.op(0x0175, Global(CAR), h)
     asm.op(0x0001, 0)
-    data = asm.assemble(0)
+    if control:
+        asm.op(0x0002, Label("top"))
+        asm.label("sub")
+        asm.op(0x00D6, 0)
+        asm.op(0x0038, Global(9328), 0)  # the gate, read
+        asm.op(0x004D, Label("bye"))  # a jump onto a terminate
+        asm.op(0x0051)  # RETURN
+        asm.label("bye")
+        asm.op(0x004E)
+        asm.op(0x004E)
+    data = asm.assemble_mission() if control else asm.assemble(0)
     at = asm.labels(0)
 
     def run(label: str) -> tuple[int, int, int]:
@@ -190,14 +218,16 @@ def test_stock_stops_lists_each_site_once() -> None:
 # ---- our main.scm --------------------------------------------------------------------
 
 
-def _script(fixes: tuple[modshops.HeadingFix, ...] = ()) -> modshops.ModShopScript:
+def _script(
+    fixes: tuple[modshops.HeadingFix, ...] = (), carried: modshops.Carried | None = None
+) -> modshops.ModShopScript:
     return modshops.ModShopScript(
         (
             modshops.ScriptGarage("saes000", TF, 1),
             modshops.ScriptGarage("saes001", LL, 1),
             modshops.ScriptGarage("saeg000", TF, TF),
         ),
-        66,
+        carried if carried is not None else modshops.carry(synthetic(control=True)[0]),
         fixes,
     )
 
@@ -210,46 +240,162 @@ def _main(data: bytes) -> list[walk.Instruction]:
     return walk.walk(data, _segments(data)[-1][2], parse_missions(data).main_size)
 
 
-def test_the_main_script_starts_the_copy_as_the_stock_main_does() -> None:
+def _carried_span(data: bytes) -> tuple[list[walk.Instruction], int, int]:
+    """(the main part's instructions, start, end of the carried copy): the copy starts
+    where our thread's START_NEW_SCRIPT points, right after it sets the guard, and runs
+    to the end of the main part's code."""
+    code = _main(data)
+    guard = [
+        k
+        for k, i in enumerate(code)
+        if i.opcode == 0x0004 and [o.value for o in i.operands] == [modshops.G_INSTANCES, 1]
+    ]
+    assert len(guard) == 1
+    start = code[guard[0] + 1]
+    assert start.opcode == 0x004F
+    target = start.operands[0].value
+    assert isinstance(target, int)
+    return code, target, parse_missions(data).main_size
+
+
+def check_carried(
+    data: bytes, carried: modshops.Carried, shape: modshops.ModShopShape, expect: dict[str, object]
+) -> None:
+    """The checks of a main.scm carrying ``carried``: every jump of the copy lands on one
+    of its own instructions, the walked points hold ``expect`` (``_points_of`` keys),
+    nothing writes the gate, nothing outside the copy names the gate or the copy's
+    state, and nothing streams or starts a streamed script."""
+    code, lo, hi = _carried_span(data)
+    assert hi - lo == len(carried.code)
+    mine = [i for i in code if lo <= i.pos < hi]
+    starts = {i.pos for i in mine}
+    for ins in mine:
+        for _, target in ins.targets():
+            assert target in starts, f"the jump at {ins.pos} goes to {target}, outside the copy"
+    at = {i.pos: reader._read(i) for i in mine}
+    got: dict[str, object] = {}
+    for t, slots in shape.slots:
+        for k, slot in enumerate(slots):
+            got[f"{t}/{k}/checks"] = [
+                at[lo + carried.moved(p)].triples[0].value for p in slot.checks
+            ]
+            got[f"{t}/{k}/exit"] = tuple(
+                at[lo + carried.moved(p)].floats[0].value for p in slot.exit
+            )
+    for t, p in shape.headings:
+        got[f"{t}/heading"] = at[lo + carried.moved(p)].floats[0].value
+    assert got == expect
+    # Our flag cleared right before every terminate of the copy.
+    ends = [i for i in mine if i.opcode == 0x004E]
+    assert len(ends) == len(carried.inserts)
+    by_end = {i.end: i for i in mine}
+    for e in ends:
+        clear = by_end[e.pos]
+        assert clear.opcode == 0x0004
+        assert [o.value for o in clear.operands] == [modshops.G_INSTANCES, 0]
+    # The gate is only read (an IF test), never written; the stock state is the copy's.
+    for ins in code:
+        refs = walk.global_refs([ins])
+        gate = [r for r in refs if r[1] <= layout.MOD_SHOP_GATE < r[1] + r[2]]
+        if lo <= ins.pos < hi:
+            assert not gate or ins.opcode in (0x0038, 0x0039), f"{ins.opcode:04X} at {ins.pos}"
+            continue
+        assert not gate, f"the gate named outside the copy at {ins.pos}"
+        lo_s, hi_s = layout.MOD_SHOP_STATE
+        assert not [r for r in refs if r[1] < hi_s and lo_s < r[1] + r[2]], ins.pos
+    # Nothing streams a script: the stock CARMOD1 never runs on our maps.
+    assert not [i.pos for i in code if i.opcode in modshops.STREAMED_ONLY]
+
+
+def test_carry_moves_every_jump_and_clears_the_flag_before_each_end() -> None:
+    data, _ = synthetic(control=True)
+    out = modshops.carry(data)
+    assert len(out.code) == len(data) + 2 * modshops.INSTANCE_CLEAR_SIZE
+    assert len(out.inserts) == 2 and len(out.jumps) == 3
+    code = walk.walk(out.code)
+    starts = {i.pos for i in code}
+    for ins in code:
+        for _, t in ins.targets():
+            assert t < 0 and -t in starts
+    # The jump onto the first terminate lands on its clear.
+    bye = out.moved(out.inserts[0])
+    assert code[[i.pos for i in code].index(bye)].opcode == 0x0004
+    assert any(t == -bye for i in code for _, t in i.targets())
+    # Before the first insert nothing moves.
+    first = out.inserts[0]
+    assert out.moved(first) == first and out.moved(first + 1) == first + 8
+    # Deterministic.
+    assert modshops.carry(data) == out
+
+
+def test_carry_refuses_what_it_cannot_carry() -> None:
+    data, _ = synthetic()  # never ends itself
+    with pytest.raises(modshops.ModShopError, match="never ends"):
+        modshops.carry(data)
+    asm = Assembler()
+    asm.op(0x0001, 0)
+    asm.op(0x0002, Label("main_part"))
+    asm.op(0x004E)
+    jumpy = asm.assemble_mission({"main_part": 1234})
+    with pytest.raises(modshops.ModShopError, match="main part"):
+        modshops.carry(jumpy)
+    asm = Assembler()
+    asm.op(0x0913, 66, End())  # START_NEW_STREAMED_SCRIPT
+    asm.op(0x004E)
+    with pytest.raises(modshops.ModShopError, match="streamed"):
+        modshops.carry(asm.assemble(0))
+
+
+def test_the_main_script_carries_the_copy_and_starts_it() -> None:
+    data0, shape = synthetic(control=True)
+    sites = [modshops.Site(TF, 10.5, -20.25, 3.0, 45.0), modshops.Site(WA, 1.0, 2.0, 3.0, 90.0)]
+    patched = modshops.patch(data0, sites, shape)
     fix = modshops.HeadingFix(30.0, 40.0, 5.0, 300.0)
-    data = build_minimal_scm(START, stock=_stock(), mod_shops=_script((fix,)))
+    script = _script((fix,), modshops.carry(patched.data))
+    data = build_minimal_scm(START, stock=_stock(), mod_shops=script)
     code = _main(data)
     ops = [(i.opcode, tuple(o.value for o in i.operands)) for i in code]
     # A new game: types changed where the IPL carries another, every garage switched on.
     assert (0x02FA, ("SAES000", TF)) in ops and (0x02FA, ("SAES001", LL)) in ops
     assert not any(op == 0x02FA and args[0] == "SAEG000" for op, args in ops)
     assert sum(1 for op, _ in ops if op == 0x0299) == 3
-    # The start condition over our names, the instance count in our own global.
+    # The start condition over our names, the guard in our own global.
     opened = [args[0] for op, args in ops if op == 0x03B0]
     assert opened == ["SAES000", "SAES001", "SAEG000"]
-    assert (0x0926, (66, modshops.G_INSTANCES)) in ops
-    assert any(op == 0x0913 and args[0] == 66 for op, args in ops)
-    assert any(op == 0x090F and args == (66,) for op, args in ops)
+    assert (0x0004, (modshops.G_INSTANCES, 1)) in ops
     # The heading fix: the site's own heading.
     assert any(op == 0x0175 and args[1] == pytest.approx(300.0) for op, args in ops)
-    # Nothing of ours on the gate or in the stock script's state.
-    refs = walk.global_refs(code)
-    assert not [r for r in refs if r[1] <= layout.MOD_SHOP_GATE < r[1] + r[2]]
-    lo, hi = layout.MOD_SHOP_STATE
-    assert not [r for r in refs if r[1] < hi and lo < r[1] + r[2]]
+    expect = _points_of(patched.data, shape)
+    check_carried(data, script.carried, shape, expect)
+    # The restart points read back past the carried copy.
+    assert read_restart_points(data) == read_restart_points(
+        build_minimal_scm(START, stock=_stock())
+    )
 
 
 def test_without_fixes_the_thread_has_no_heading_part() -> None:
     data = build_minimal_scm(START, stock=_stock(), mod_shops=_script())
-    assert not any(i.opcode == 0x0175 for i in _main(data))
+    code, lo, _ = _carried_span(data)
+    assert not any(i.opcode == 0x0175 for i in code if i.pos < lo)
+
+
+def test_a_map_without_mod_garages_has_none_of_it() -> None:
+    data = build_minimal_scm(START, stock=_stock())
+    code = _main(data)
+    assert not any(i.opcode in (0x03B0, 0x004E) for i in code)
+    assert modshops.THREAD not in {i.operands[0].value for i in code if i.opcode == 0x03A4}
 
 
 def test_the_script_side_refuses_bad_garages() -> None:
-    bad = modshops.ModShopScript((modshops.ScriptGarage("toolong1", TF, 1),), 66)
+    copy = modshops.carry(synthetic(control=True)[0])
+    bad = modshops.ModShopScript((modshops.ScriptGarage("toolong1", TF, 1),), copy)
     with pytest.raises(ValueError, match=r"1\.\.7"):
         build_minimal_scm(START, stock=_stock(), mod_shops=bad)
     twice = modshops.ModShopScript(
-        (modshops.ScriptGarage("a", TF, 1), modshops.ScriptGarage("A", LL, 1)), 66
+        (modshops.ScriptGarage("a", TF, 1), modshops.ScriptGarage("A", LL, 1)), copy
     )
     with pytest.raises(ValueError, match="unique"):
         build_minimal_scm(START, stock=_stock(), mod_shops=twice)
-    with pytest.raises(ValueError, match="stock tables"):
-        build_minimal_scm(START, mod_shops=_script())
 
 
 def test_our_block_is_clear_of_every_stock_script() -> None:
@@ -295,3 +441,43 @@ def test_patching_the_users_script_round_trips(sa_install: Path) -> None:
     assert got[f"{LL}/heading"] == 180.0
     # The copy still walks, with no jump into the main part.
     assert reader.read_streamed_bytes("COPY", out.data).main_jumps == ()
+
+
+def test_the_users_script_carried_in_main_scm(sa_install: Path) -> None:
+    """The user's own CARMOD1, patched and carried: every jump lands inside the copy, the
+    42 values hold the sites', nothing of ours on the gate or the copy's state, nothing
+    streamed; the size the research note gives."""
+    sites = [
+        modshops.Site(TF, 100.0, 200.0, 10.0, 30.0),
+        modshops.Site(TF, 110.0, 210.0, 11.0, 30.0),
+        modshops.Site(LL, 120.0, 220.0, 12.0, 180.0),
+        modshops.Site(WA, -50.0, 60.0, 4.0, 270.0),
+    ]
+    _, out = modshops.patch_installed(sa_install, sites)
+    carried = modshops.carry(out.data)
+    assert carried.inserts == (14255, 24475)
+    assert len(carried.code) == 24_477 + 14 and len(carried.jumps) == 490
+    # Every patched value lies before the first insert: the measured offsets hold.
+    shape = modshops.STOCK_SHAPE
+    last = max(
+        [p for _, slots in shape.slots for sl in slots for p in (*sl.checks, *sl.exit)]
+        + [p for _, p in shape.headings]
+    )
+    assert last < carried.inserts[0]
+    script = modshops.ModShopScript((modshops.ScriptGarage("saes000", TF, 1),), carried)
+    data = build_minimal_scm(START, stock=_stock(), mod_shops=script)
+    expect = _points_of(out.data, shape)
+    assert expect[f"{TF}/0/checks"] == [(100.0, 200.0, 10.0)] * 2
+    assert expect[f"{TF}/1/exit"] == (110.0, 210.0, 11.0)
+    assert expect[f"{TF}/2/exit"] == modshops.UNUSED_POINT
+    assert expect[f"{LL}/0/checks"] == [(120.0, 220.0, 12.0)]
+    assert expect[f"{WA}/0/exit"] == (-50.0, 60.0, 4.0)
+    assert (expect[f"{TF}/heading"], expect[f"{LL}/heading"], expect[f"{WA}/heading"]) == (
+        30.0,
+        180.0,
+        270.0,
+    )
+    check_carried(data, carried, shape, expect)
+    assert read_restart_points(data) == read_restart_points(
+        build_minimal_scm(START, stock=_stock())
+    )

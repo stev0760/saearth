@@ -50,7 +50,7 @@ Offsets are byte offsets into the 43,800-byte global space that a save keeps who
 | 9648, 21380..21400 | gym state: "a gym mission runs", the last workout's date and the day's total (`layout.GYM_SHARED`) | yes (gym brains and the lifted gym missions) |
 | 24000..27204 | missions: state block, job slots, own missions (`missions.LAYOUT_VERSION` 4) | no |
 | **28000..28552** | **economy: income pickups, the job board** (`economy.G_BLOCK`) | no |
-| 29000..29008 | mod garages: CARMOD1 instance count (stock keeps it in 2852), the player's area for the heading fix (`modshops.G_INSTANCES`, 2026-12-26) | no |
+| 29000..29008 | mod garages: 1 while the carried CARMOD1 copy runs (set by our thread, cleared by the copy before it ends; stock keeps a streamed count in 2852), the player's area for the heading fix (`modshops.G_INSTANCES`, 2026-12-26) | no |
 | 42000..43184 | safe houses, save points, save gate | no |
 
 The economy block was at 41000..41552 until this change (gap register TD-3), on top of CARMOD1.

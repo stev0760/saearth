@@ -88,12 +88,11 @@ def _houses() -> houses.HouseScript:
 
 def _ours() -> list[layout.Reservation]:
     ms = missions.MissionScript((_stub(5, "job.betting"), _gym_stub()))
-    mods = modshops.ModShopScript((modshops.ScriptGarage("saes000", 38, 1),), 66)
     return (
         list(layout.BASE_RESERVATIONS)
         + ms.reservations()
         + _economy().reservations()
-        + mods.reservations()
+        + modshops.ModShopScript.reservations()
     )
 
 

@@ -3815,7 +3815,7 @@ def _finish(  # type: ignore[no-untyped-def]
     for line in brain_notes:
         log.note(line)
     # The mod garages (saearth.scm.modshops): a copy of the user's own mod-shop script
-    # with the map's garages in it, beside main.scm, and our start condition for it.
+    # with the map's garages in it, carried in main.scm, and our start condition for it.
     from saearth.build.glue import modshops as modglue
     from saearth.generate.shop_doors import load_door_table as _doors
 

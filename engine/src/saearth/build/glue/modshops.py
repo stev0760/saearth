@@ -1,11 +1,12 @@
 """The mod garages in the map build (``saearth.scm.modshops``).
 
 A map whose mod-garage picks got a garage (a stock set, a bay or a box) carries a copy
-of the user's own mod-shop script with those garages in it, as a loose
-``carmod1.scm`` in the map's ModLoader folder (ModLoader loads loose streamed scripts in
-place of the archive's; not tested in game), and our main.scm starts it as the stock
-main does. The build report ``modshops.json`` lists every site, so the first test in
-game can tell which copy ran. Nothing here was tested in game.
+of the user's own mod-shop script with those garages in it, inside its main.scm, run as
+an ordinary thread that our own start condition starts (``saearth.scm.modshops``); the
+stock streamed CARMOD1 is never started. The build report ``modshops.json`` lists every
+site, so the next test in game can tell which copy ran. The carried copy was not tested
+in game; the earlier delivery as a loose ``carmod1.scm`` was, and did not work (the game
+ran the stock script), so a build removes a file of that name it finds.
 """
 
 from __future__ import annotations
@@ -15,12 +16,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-__all__ = ["REPORT_FILE", "SCRIPT_FILE", "mod_shop_parts"]
+__all__ = ["LEGACY_SCRIPT_FILE", "REPORT_FILE", "mod_shop_parts"]
 
 REPORT_FILE = "modshops.json"
-SCRIPT_FILE = "carmod1.scm"
-"""In the map's ``data/script`` folder, beside main.scm: ModLoader's streamed-script
-override takes a loose file by its name (``std.stream``)."""
+LEGACY_SCRIPT_FILE = "carmod1.scm"
+"""What earlier builds wrote into the map's ``data/script`` folder (ModLoader handed it to
+its main-script handler and the game never used it): removed by every build."""
 FIX_TOLERANCE_DEG = 1.0
 """Own choice: a later TransFender whose heading differs from the first one's by more
 than this gets its car turned by our thread."""
@@ -46,19 +47,19 @@ def mod_shop_parts(
 ) -> tuple[Any, list[str], dict[str, Any] | None]:
     """(ModShopScript or None, notes, report or None) for the map's mod garages among
     ``garages`` (``shop_doors.GaragePlan``; a garage of a tuning type is one), in pick
-    order (``pick_order``: pick IDs). Writes the patched script into ``script_dir``, or
-    removes an old one when the map has none. ``stock_tables``: the user's main.scm
-    tables (None: not the expected script, so no mod shops)."""
+    order (``pick_order``: pick IDs). The ModShopScript carries the patched script for
+    our main.scm. Removes a loose script an earlier build left in ``script_dir``.
+    ``stock_tables``: the user's main.scm tables (None: not the expected script, so no
+    mod shops)."""
     from saearth.scm import modshops as ms
 
-    target = Path(script_dir) / SCRIPT_FILE
+    (Path(script_dir) / LEGACY_SCRIPT_FILE).unlink(missing_ok=True)
     rank = {pid: k for k, pid in enumerate(pick_order)}
     mine = sorted(
         (g for g in garages if g.garage_type in ms.SITES_BY_TYPE),
         key=lambda g: (rank.get(g.pick_id, len(rank)), g.name),
     )
     if not mine:
-        target.unlink(missing_ok=True)
         return None, [], None
     notes: list[str] = []
     labels = {
@@ -78,7 +79,6 @@ def mod_shop_parts(
         used[g.garage_type] = used.get(g.garage_type, 0) + 1
         kept.append(g)
     if stock_tables is None:
-        target.unlink(missing_ok=True)
         return (
             None,
             [*notes, "mod garages: not run, the user's main.scm is not the expected one"],
@@ -90,20 +90,17 @@ def mod_shop_parts(
         sites.append(ms.Site(g.garage_type, x, y, z, g.inside_heading()))
     try:
         number, patched = ms.patch_installed(install, sites)
+        carried = ms.carry(patched.data)
     except ms.ModShopError as exc:
-        target.unlink(missing_ok=True)
         return None, [*notes, f"mod garages: left out, {exc}"], None
     if number >= len(stock_tables.streamed) or (
         stock_tables.streamed[number][0].upper() != ms.SCRIPT_NAME
     ):
-        target.unlink(missing_ok=True)
         return (
             None,
             [*notes, f"mod garages: left out, script {number} is not {ms.SCRIPT_NAME}"],
             None,
         )
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(patched.data)
     first = patched.headings.get(ms.TYPE_TRANSFENDER)
     fixes, rows = [], []
     slot = {t: 0 for t in ms.SITES_BY_TYPE}
@@ -138,7 +135,7 @@ def mod_shop_parts(
         )
     script = ms.ModShopScript(
         tuple(ms.ScriptGarage(g.name, g.garage_type, g.written_type) for g in kept),
-        number,
+        carried,
         tuple(fixes),
     )
     unused = [
@@ -147,12 +144,17 @@ def mod_shop_parts(
         for k in range(slot[t], n)
     ]
     report = {
-        "format": 1,
+        "format": 2,
         "tested_in_game": False,
-        "script": f"data/script/{SCRIPT_FILE}",
-        "delivery": "a loose streamed script in the map's ModLoader folder (std.stream)",
+        "script": "data/script/main.scm",
+        "delivery": (
+            f"carried in main.scm: the user's {ms.SCRIPT_NAME} (streamed script {number}) "
+            "patched, its jumps made absolute, run as an ordinary thread that our thread "
+            f"{ms.THREAD} starts; the stock streamed script is never started"
+        ),
         "script_number": number,
         "size": len(patched.data),
+        "carried_size": len(carried.code),
         "unused_sites_moved_to": list(ms.UNUSED_POINT),
         "unused_sites": unused,
         "instance_global": ms.G_INSTANCES,
@@ -161,13 +163,17 @@ def mod_shop_parts(
             "1. The door opens for a car of the garage's kind (ordinary car: TransFender, "
             "lowrider: Loco Low Co, street racer: Wheel Arch Angels): the garage type and "
             "its activation work.",
-            f"2. Global {ms.G_INSTANCES} reads 1 or more once the door is open: our start "
-            "condition started the script.",
-            "3. While the script runs and the player sits in a car, a marker sphere stands "
-            "on each site's trigger point (the script's idle checks draw it every frame), "
-            "visible before the car stops: the patched copy runs (the stock copy draws its "
-            "spheres at the stock San Andreas points, none here). Stopping on it starts the "
-            "shop and global 40328 goes to 1 or more.",
+            f"2. Once the door is open, global {ms.G_INSTANCES} reads 1 and a thread named "
+            "carmod runs: our thread started the copy in main.scm.",
+            "3. With the player in a car near the garage, the shop's marker stands on the "
+            "garage's trigger point (the copy's idle checks draw it every frame). Stopping "
+            "on it starts the shop: global 40328 goes to 1 or more and the screen fades into "
+            "the shop.",
+            "4. After the visit the car stands back at the trigger point; once the copy has "
+            f"ended, global {ms.G_INSTANCES} is 0 again and the next opening starts a new one.",
+            "5. Where the map's ground passes through a stock mod-shop point (such as the "
+            "stock Idlewood TransFender at 1042.0, -1019.9), a car stopped there starts "
+            "nothing: the stock script is not running.",
         ],
     }
     for row in rows:
@@ -178,8 +184,9 @@ def mod_shop_parts(
             + (" (set by our thread)" if row["heading_set_by_our_thread"] else "")
         )
     notes.append(
-        f"mod garages: {SCRIPT_FILE} written ({len(patched.data)} bytes, script {number}), "
-        f"{len(unused)} unused sites moved out of reach; not tested in game"
+        f"mod garages: {ms.SCRIPT_NAME} (script {number}, {len(patched.data)} bytes) carried "
+        f"in main.scm ({len(carried.code)} bytes), {len(unused)} unused sites moved out of "
+        "reach; not tested in game"
     )
     return script, notes, report
 

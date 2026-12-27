@@ -25,10 +25,16 @@ built: a map built by an older version shows as out of date and can be built aga
 - Mod garages: TransFender, Loco Low Co and Wheel Arch Angels. A map gets up to five
   (by default one of each, then two more TransFenders; up to 3, 1 and 1), in the same
   kinds of business as a Pay 'n' Spray, never the same building. The build copies your
-  own mod-shop script with the map's garages in it into the map folder; choose a pick's
-  kind with `variant` (transfender, loco_low, wheel_arch), and `check_build` names a pick
-  beyond what the script serves. Each build lists the garages in `modshops.json`. Not
-  yet tested in game.
+  own mod-shop script with the map's garages in it into the map's script; choose a
+  pick's kind with `variant` (transfender, loco_low, wheel_arch), and `check_build` names
+  a pick beyond what the script serves. Each build lists the garages in `modshops.json`.
+  The doors open for the right cars (tested in game); the shop itself is not yet tested
+  in game.
+- Fixed: the mod garages' doors opened but the shop never started at them; a car stopped
+  where a stock San Andreas mod shop stands (if the map's ground passes there) was pulled
+  into the shop instead. The game ignored the copied mod-shop script left beside the
+  map's script and ran the stock one. The copy now runs inside the map's own script, and
+  the stock one is never started. Not yet tested in game.
 - Fixed: after CJ overate in a Burger Shot, Cluckin' Bell or Well Stacked Pizza and threw
   up, the food shops would never serve him again, even after a save and load. As in the
   stock game, the meal count now clears three minutes of play after the first meal of a

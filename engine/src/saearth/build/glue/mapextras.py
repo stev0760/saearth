@@ -227,6 +227,49 @@ def airfield_shots(grade: gair.AirfieldGrade, ground) -> list[str]:
 
 
 # --------------------------------------------------------------------------------------
+# Car parks
+# --------------------------------------------------------------------------------------
+
+
+def grade_car_parks(
+    frame, extent, library, graded, road_graph, air_surface, spacing, origin, keep, buildings
+):
+    """(the road grade result with the mapped car parks graded into the ground, the
+    ``carparks.CarParkGrade``, a note): ``generate.carparks``, docs/spikes/102. The
+    airfield's strips and aprons and the nodes in ``keep`` keep their ground; the fit
+    keeps off ``buildings`` (outlines). A map whose land use is not downloaded is left
+    as it is."""
+    from saearth.generate import carparks as gcp
+
+    try:
+        raw = cached.prop_data(Path(library) / "cache", frame, extent).raw
+    except Exception as exc:  # no land use data: no car parks to grade
+        return graded, None, f"car parks: not graded, no land use data ({type(exc).__name__})"
+    lots = gcp.lots_of(gprops.build_prop_features(raw, frame, extent).areas_of("parking"))
+    keep = np.asarray(keep, dtype=bool) if keep is not None else None
+    if air_surface is not None:
+        air = gcp.nodes_near_lines(
+            graded.heights.shape,
+            spacing,
+            origin,
+            gair.keep_out_lines(air_surface),
+            gair.SHOULDER_M + gair.BLEND_M,
+        )
+        keep = air if keep is None else keep | air
+    result = gcp.grade_car_parks(
+        graded.heights,
+        spacing,
+        origin,
+        lots,
+        road_graph,
+        grade=graded,
+        keep=keep,
+        buildings=buildings,
+    )
+    return result.apply(graded), result, result.note()
+
+
+# --------------------------------------------------------------------------------------
 # Parked vehicles
 # --------------------------------------------------------------------------------------
 

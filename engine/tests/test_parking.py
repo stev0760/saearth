@@ -236,15 +236,16 @@ def test_lot_bays_on_a_slope_are_refused() -> None:
 
 @pytest.mark.parametrize("angle", [0.0, 45.0, 90.0, 135.0])
 def test_bays_on_a_lot_graded_at_the_cap_are_kept_whichever_way_they_face(angle: float) -> None:
-    # A lot on a 5 % plane, the fall line at an angle to the rows: every bay stands
-    # within the bay limits.
-    MAX_SLOPE = 0.05
+    # A lot graded to the steepest plane a car park gets (carparks.MAX_SLOPE), the fall
+    # line at an angle to the rows: every bay stands within the bay limits.
+    from saearth.generate.carparks import MAX_SLOPE
+
     ring = rect(0, 0, 90, 40, angle)
     area = features(lot("osm:way/5", ring))
     fall = np.radians(30.0)
 
     def plane(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        return MAX_SLOPE * (np.cos(fall) * x + np.sin(fall) * y)
+        return np.asarray(MAX_SLOPE * (np.cos(fall) * x + np.sin(fall) * y))
 
     flat = gp.decide_parking(area, NO_SITES, extent=EXTENT, ground=_flat)
     sloped = gp.decide_parking(area, NO_SITES, extent=EXTENT, ground=plane)

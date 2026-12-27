@@ -610,8 +610,9 @@ def _terrain(
     pool_findings: tuple = ()  # optional placements thinned for the game's pools (spike 59)
     # Mapped building outlines: a river buffered from its centreline never covers one
     # (docs/spikes/46). Same inputs as the buildings stage, so the same footprints.
+    # The car parks' fit keeps off the same outlines (a store's roof is in the ground).
     water_dry: tuple = ()
-    if opts.water and opts.buildings:
+    if opts.buildings and (opts.water or opts.props or opts.parked):
         gone = deleted_features(inputs.edits, BUILDINGS_LAYER)  # hand edits (rule 7)
         water_dry = tuple(
             b.outer
@@ -624,6 +625,7 @@ def _terrain(
             ).buildings
             if not b.machine and b.id not in gone and (b.osm_ref is None or b.osm_ref not in gone)
         )
+    roads_heights = None
     progress.stage("roads")
     if opts.roads:
         cache = Path(library) / "cache"
@@ -708,6 +710,9 @@ def _terrain(
             air_grade = gair.grade_airfield(graded.heights, SPACING, core_origin, air_surface)
             graded = dataclasses.replace(graded, heights=air_grade.heights)
         real = graded.heights
+        # The ground as the roads left it: what the later stages move, they own (the car
+        # parks keep off it).
+        roads_heights = np.array(graded.heights, copy=True)
     progress.stage("water")
     water = None
     water_bodies = None
@@ -835,6 +840,32 @@ def _terrain(
             land_cover=opts.land_cover,
         )
         log.note(farm_note)
+    car_parks = None
+    if graded is not None and (opts.props or opts.parked):
+        # Car parks (docs/spikes/102, item 6): each mapped lot graded to an even surface.
+        # After the roads, the water, the rail beds, the flood banks and the ways out of
+        # the water, whose ground wins; before the road surface is laid and before the
+        # buildings, which stand on what the lots leave.
+        t_lots = time.time()
+        moved_since = (
+            np.abs(np.asarray(graded.heights, dtype=np.float64) - roads_heights) > 1e-4
+            if roads_heights is not None
+            else None
+        )
+        graded, car_parks, car_park_note = mapextras.grade_car_parks(
+            frame,
+            extent,
+            library,
+            graded,
+            road_graph,
+            air_surface,
+            SPACING,
+            core_origin,
+            moved_since,
+            water_dry,
+        )
+        real = graded.heights
+        log.note(f"{car_park_note}; {time.time() - t_lots:.1f} s")
     progress.stage("road_surface")
     if road_graph is not None and graded is not None:
         surface = None

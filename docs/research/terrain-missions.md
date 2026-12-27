@@ -228,15 +228,18 @@ little of their ways.
 The top is either reached by car (`access`: a street or a track joined to the streets
 within 300 m, no more than 45 m up or down, a straight walk no steeper than 30 deg), or
 (`climb`) joined to the ways a car reaches by the shortest way up, at most 2.5 km, no
-25 m stretch steeper than 0.5, no water but on a bridge, as upward points. A road
+25 m stretch steeper than 0.5, no water but on a bridge, as upward points. The way
+down then costs five times as much on the way up (`retrace_cost`); when no run is
+found so, it is searched again without, and a run that goes back down the way up for
+more than a third of its points (within 15 m, `max_retrace_share`) is not listed. A road
 point's car access is that of its way (a street or a track whose start a car reaches).
 The 30 m elevation the build uses is the elevation read here: the grades are those of
 the built ground, not of the real slope.
 
 | map | descents | best: drop m, length m, trail m, top reached |
 |---|---|---|
-| Lock Haven | 1 | 309, 4143, 3167, ridden up 1205 m (+214 m, grade to 0.40) |
-| Durango | 2 | 331, 2330, 1793, ridden up 1471 m (+312 m, grade to 0.49); 306, 3838, 2964, ridden up 2336 m (+188 m) |
+| Lock Haven | 1 | 309, 4143, 3167, ridden up 1205 m (+214 m, grade to 0.40); 29 % of it back down the way up |
+| Durango | 2 | 306, 3838, 2964, ridden up 2336 m (+188 m, grade to 0.28), 20 % back down; 263, 4046, 3652, ridden up 2152 m (+253 m, grade to 0.41), 2 % back down |
 | Cochem | 4 | 243 to 328 over 3.4 to 4.3 km, 61 to 89 % trail, all by car |
 | Bellefonte | 0 | its ways down drop 121 m at most |
 
@@ -266,21 +269,24 @@ contact.
   throw the rider on steep ground; the clock out on the way down. Wasted and busted as
   every mission.
 - Scales with the row: the clock (length at 8.5 m/s on the mountain bike, 12 on the
-  dirt bike, times the row's factor plus its margin, by `kit.time`) and the time off
-  the bike. Reward by the distance rule (drive to the bike, the way up, the way down)
+  dirt bike, times the row's factor plus its margin, by `kit.time`; the bicycle's
+  factor never under 0.9, as pedalled it has no speed to spare: handling.cfg gives MTB
+  140 against DIRTBIKE's 190) and the time off the bike. Reward by the distance rule (drive to the bike, the way up, the way down)
   plus 400.
 - End: the finish is a street in town; the bike stays with the player (marked no longer
   needed); every checkpoint, blip and the clock go in the cleanup, which pass, fail,
   wasted and busted all run (`tests/test_story_highground.py`).
-- Briefings: `default` (two), `smuggler` and `dj` (both prefer it).
+- Briefings: `default` (four), `smuggler` and `dj` (both prefer it), `blue_collar`,
+  `jock`, `gambler` and `country`, so two downhills in one story rarely open alike.
 - New format pieces: none. It uses `get_vehicle` and `course` as they were; a mission
   with two courses has two checkpoint handles, each deleted in the cleanup when live.
 
-Not known until played: whether the stock bikes take the steepest stretches (0.47 to
-0.5 on Durango, down and up); whether 8.5 m/s on the mountain bike and 12 on the dirt
+Not known until played: whether the stock bikes take the steepest stretches (to 0.48
+down and 0.41 up on Durango, 0.40 both ways on Lock Haven); whether 8.5 m/s on the mountain bike and 12 on the dirt
 bike are fair clocks; whether a checkpoint every 180 m on a switchback trail reads as a
 line to follow or invites cutting across the slope; whether the mountain bike blip at a
-top reached only by a track reads as "drive up here".
+top reached only by a track reads as "drive up here", and whether a car takes that
+track (its grade is not checked: a top on a car's way counts as reached by car).
 
 ### The base jump: not built
 
@@ -293,9 +299,10 @@ ground (`IS_CHAR_IN_AIR`, `GET_CHAR_VELOCITY` z < -10, `GET_CHAR_HEIGHT_ABOVE_GR
 within the few metres a sprinting jump carries, and keep falling: a cliff of 70 deg or
 more. The maps' ground is the 30 m elevation model, which has none: the largest drop
 within 12.5 m is 17.9 m on Lock Haven, 17.2 on Bellefonte, 26.3 on Durango (one cell)
-and 30.4 on Cochem (nine cells), and a 61 deg slope (Cochem's steepest) leaves a
-running jumper 14 m above the ground at 10 m/s (worked from the numbers, not tried in
-game). A base jump would need a launch the terrain does not give: a helicopter (a stock
+and 30.4 on Cochem (nine cells). Even a steady 61 deg slope (Cochem's steepest) is
+not enough: a sprinting CJ (about 7.5 m/s, assumed) running off it is about 8 m above
+the ground when he reaches 10 m/s, about 15 m if he jumps (about 4 m/s up, assumed),
+short of the 20 (worked from the numbers, not tried in game). A base jump would need a launch the terrain does not give: a helicopter (a stock
 Maverick) climbing over a marked field is the replacement, a different mission, left
 to the owner.
 

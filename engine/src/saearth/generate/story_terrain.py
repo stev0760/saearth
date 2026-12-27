@@ -1016,65 +1016,77 @@ def _descent(
             nodes[first] = (x0, y0)
             z0 = g.height(*nodes[first])
             climb = None
+            up_ways: frozenset[frozenset[str]] = frozenset()
             if access is None:
-                climb = _climb_to(s, cfg, adj, nodes, reach, first)
-                if climb is None:
+                got = _climb_to(s, cfg, adj, nodes, reach, first)
+                if got is None:
                     continue
-            dist = {first: 0.0}
-            run = {first: 0.0}
-            back: dict[str, tuple[str, tuple[tuple[float, float], ...], str, bool]] = {}
-            heap = [(0.0, first)]
-            while heap:
-                d, n = heapq.heappop(heap)
-                if d > dist.get(n, math.inf) or run[n] > hi:
-                    continue
-                for cost, length, m, pts, kind, bridge in sorted(
-                    adj.get(n, ()), key=lambda t: (t[2], t[3])
-                ):
-                    nd = d + cost
-                    if nd < dist.get(m, math.inf):
-                        dist[m] = nd
-                        run[m] = run[n] + length
-                        back[m] = (n, pts, kind, bridge)
-                        heapq.heappush(heap, (nd, m))
-            ends = []
-            for n in sorted(dist):
-                if n not in street_nodes or not lo <= run[n] <= hi:
-                    continue
-                x, y = nodes[n]
-                r, c = rc(x, y)
-                if town[r, c] < float(cfg["town_share"]):
-                    continue
-                drop = z0 - g.height(x, y)
-                if drop < float(cfg["min_drop_m"]):
-                    continue
-                ends.append((-round(drop, 1), n))
-            for _, end in sorted(ends)[: int(cfg["ends_tried"])]:
-                legs = []
-                n = end
-                while n != first:
-                    prev, pts, kind, bridge = back[n]
-                    legs.append((pts, kind, bridge, (prev, n)))
-                    n = prev
-                legs.reverse()
-                path: list[tuple[float, float]] = []
-                marks: list[tuple[str, bool]] = []
-                for pts, kind, bridge, _ in legs:
-                    take = pts[1:] if path else pts
-                    path.extend(take)
-                    marks.extend([(kind, bridge)] * len(take))
-                item = _descent_item(s, cfg, path, marks, step, top, wet)
-                if item is not None and climb is not None:
-                    item["climb"] = climb
-                elif item is not None and access is not None:
-                    item["access"] = {"at": [_r1(access[0]), _r1(access[1])], "m": access_m}
-                if item is None:
-                    continue
-                score = (-float(item["drop_m"]), -float(item["offroad_m"]), str(item["id"]))
-                ids = frozenset(tuple(sorted(leg[3])) for leg in legs)
-                if best is None or score < best[0]:
-                    best = (score, item, ids)
-                break
+                climb, up_ways = got
+            # The run down keeps off the way it was ridden up where it can; where it
+            # cannot, it may go back down part of it (``max_retrace_share``).
+            before = best
+            for again in (float(cfg["retrace_cost"]), 1.0) if up_ways else (1.0,):
+                dist = {first: 0.0}
+                run = {first: 0.0}
+                back: dict[str, tuple[str, tuple[tuple[float, float], ...], str, bool]] = {}
+                heap = [(0.0, first)]
+                while heap:
+                    d, n = heapq.heappop(heap)
+                    if d > dist.get(n, math.inf) or run[n] > hi:
+                        continue
+                    for cost, length, m, pts, kind, bridge in sorted(
+                        adj.get(n, ()), key=lambda t: (t[2], t[3])
+                    ):
+                        nd = d + cost * (again if frozenset((n, m)) in up_ways else 1.0)
+                        if nd < dist.get(m, math.inf):
+                            dist[m] = nd
+                            run[m] = run[n] + length
+                            back[m] = (n, pts, kind, bridge)
+                            heapq.heappush(heap, (nd, m))
+                ends = []
+                for n in sorted(dist):
+                    if n not in street_nodes or not lo <= run[n] <= hi:
+                        continue
+                    x, y = nodes[n]
+                    r, c = rc(x, y)
+                    if town[r, c] < float(cfg["town_share"]):
+                        continue
+                    drop = z0 - g.height(x, y)
+                    if drop < float(cfg["min_drop_m"]):
+                        continue
+                    ends.append((-round(drop, 1), n))
+                for _, end in sorted(ends)[: int(cfg["ends_tried"])]:
+                    legs = []
+                    n = end
+                    while n != first:
+                        prev, pts, kind, bridge = back[n]
+                        legs.append((pts, kind, bridge, (prev, n)))
+                        n = prev
+                    legs.reverse()
+                    path: list[tuple[float, float]] = []
+                    marks: list[tuple[str, bool]] = []
+                    for pts, kind, bridge, _ in legs:
+                        take = pts[1:] if path else pts
+                        path.extend(take)
+                        marks.extend([(kind, bridge)] * len(take))
+                    item = _descent_item(s, cfg, path, marks, step, top, wet)
+                    if item is not None and climb is not None:
+                        if _retraced(item["points"], climb["points"]) > float(
+                            cfg["max_retrace_share"]
+                        ):
+                            continue
+                        item["climb"] = climb
+                    elif item is not None and access is not None:
+                        item["access"] = {"at": [_r1(access[0]), _r1(access[1])], "m": access_m}
+                    if item is None:
+                        continue
+                    score = (-float(item["drop_m"]), -float(item["offroad_m"]), str(item["id"]))
+                    ids = frozenset(tuple(sorted(leg[3])) for leg in legs)
+                    if best is None or score < best[0]:
+                        best = (score, item, ids)
+                    break
+                if best is not before:
+                    break
         adj.pop("@start", None)
         nodes.pop("@start", None)
         if best is not None:
@@ -1101,11 +1113,12 @@ def _climb_to(
     nodes: Mapping[str, tuple[float, float]],
     reach: set[str],
     first: str,
-) -> dict[str, Any] | None:
+) -> tuple[dict[str, Any], frozenset[frozenset[str]]] | None:
     """The way up to a start no car gets near: the shortest way from it to a node a car
-    reaches, ridden upward; None when it is longer than ``climb_max_m``, steeper than
-    ``climb_max_grade`` or crosses water but on a bridge. ``from`` is where it leaves
-    the car's ways, ``points`` the way up every ``point_step_m`` (x, y, z)."""
+    reaches, ridden upward, and the ways it takes (node pairs); None when it is longer
+    than ``climb_max_m``, steeper than ``climb_max_grade`` or crosses water but on a
+    bridge. ``from`` is where it leaves the car's ways, ``points`` the way up every
+    ``point_step_m`` (x, y, z)."""
     import heapq
 
     g = s.g
@@ -1132,9 +1145,11 @@ def _climb_to(
         return None
     path: list[tuple[float, float]] = []
     bridged: list[bool] = []
+    ways: set[frozenset[str]] = set()
     n = end
     while n != first:
         prev, pts, bridge = back[n]
+        ways.add(frozenset((prev, n)))
         # Upward: from the car's ways to the start.
         leg = list(reversed(pts))
         take = leg if not path else leg[1:]
@@ -1164,7 +1179,24 @@ def _climb_to(
         "gain_m": _r1(zs[-1] - zs[0]),
         "max_grade": round(grade, 2),
         "points": [[_r1(x), _r1(y), _r1(z)] for x, y, z in zip(xs, ys, zs, strict=True)],
-    }
+    }, frozenset(ways)
+
+
+RETRACE_NEAR_M = 15.0
+
+
+def _retraced(down: Sequence[Sequence[float]], up: Sequence[Sequence[float]]) -> float:
+    """Share of the way down's points within ``RETRACE_NEAR_M`` of the way up."""
+    if not down or not up:
+        return 0.0
+    ux = np.asarray([float(q[0]) for q in up])
+    uy = np.asarray([float(q[1]) for q in up])
+    near = sum(
+        1
+        for q in down
+        if float(np.min(np.hypot(ux - float(q[0]), uy - float(q[1])))) < RETRACE_NEAR_M
+    )
+    return near / len(down)
 
 
 def _plen(pts: Sequence[tuple[float, float]]) -> float:

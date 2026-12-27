@@ -39,10 +39,11 @@ def _edge(
     return RoadEdge(id=eid, start=a, end=b, points=tuple(pts), highway=kind, mode=mode, **BASE)
 
 
-def hill_graph(street_at_top: bool) -> RoadGraph:
+def hill_graph(street_at_top: bool, other_way: bool = False) -> RoadGraph:
     """Streets through a town in the south-west, a way from the town up to the summit
     in the north-east, and with ``street_at_top`` a street past the top (the way a
-    track a car drives); without, the way is a footpath and no car gets near the top."""
+    track a car drives); without, the way is a footpath and no car gets near the top.
+    ``other_way``: a second footpath off the top, south and round into the town."""
     nodes = [
         RoadNode("tw", -1000.0, -600.0), RoadNode("tc", -300.0, -600.0),
         RoadNode("ts", -600.0, -1000.0), RoadNode("tn", -600.0, -200.0),
@@ -62,6 +63,11 @@ def hill_graph(street_at_top: bool) -> RoadGraph:
             "both" if street_at_top else "pedestrian",
         ),
     ]
+    if other_way:
+        edges.append(
+            _edge("k2", "top", "ts", [(780, 780), (950, 300), (400, -500), (-600, -1000)],
+                  "path", "pedestrian")
+        )  # fmt: skip
     if street_at_top:
         nodes += [RoadNode("r0", 760.0, 1250.0), RoadNode("r1", 1250.0, 760.0)]
         edges.append(_edge("s5", "r0", "r1", [(760, 1250), (850, 850), (1250, 760)], "residential"))
@@ -86,9 +92,14 @@ def town() -> tuple[np.ndarray, ...]:
     return tuple(out)
 
 
-def hill_inputs(street_at_top: bool = True, peak: float = 260.0) -> st.TerrainInputs:
+def hill_inputs(
+    street_at_top: bool = True, peak: float = 260.0, other_way: bool = False
+) -> st.TerrainInputs:
     return st.TerrainInputs(
-        half=HALF, heights=heights(peak), graph=hill_graph(street_at_top), buildings=town()
+        half=HALF,
+        heights=heights(peak),
+        graph=hill_graph(street_at_top, other_way),
+        buildings=town(),
     )
 
 
@@ -112,7 +123,10 @@ def test_descent_from_a_top_a_car_reaches() -> None:
 
 
 def test_descent_without_a_car_near_the_top_rides_up_first() -> None:
-    (d,) = st.find_features(hill_inputs(street_at_top=False))["features"]["descent"]
+    # The only way off the top is the way up: riding back down it is no run.
+    alone = st.find_features(hill_inputs(street_at_top=False))
+    assert alone["counts"]["descent"] == 0
+    (d,) = st.find_features(hill_inputs(street_at_top=False, other_way=True))["features"]["descent"]
     climb = d["climb"]
     assert "access" not in d
     assert (
@@ -122,6 +136,9 @@ def test_descent_without_a_car_near_the_top_rides_up_first() -> None:
     # Upward: from where it leaves the streets to the top of the descent.
     assert climb["points"][0][2] < climb["points"][-1][2]
     assert climb["points"][-1][:2] == pytest.approx(d["points"][0][:2], abs=1.0)
+    # The run goes down the other way, not back down the way up.
+    assert st._retraced(d["points"], climb["points"]) <= 0.1
+    assert any(abs(p[0] - 950) < 40 and abs(p[1] - 300) < 40 for p in d["points"])
 
 
 def test_a_small_hill_gives_no_descent() -> None:

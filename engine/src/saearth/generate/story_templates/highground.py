@@ -31,6 +31,11 @@ SANCHEZ = 468
 SPEED_MPS = {MOUNTAIN_BIKE: 8.5, SANCHEZ: 12.0}
 """Own choice: the speed the time limit allows down a trail on each (the dirt race
 allows 13 on its tracks, the street race 17). Not timed in game."""
+MTB_MIN_FACTOR = 0.9
+"""The bicycle's clock tightens with the difficulty row no further than this factor:
+pedalled, it has no top speed to spare (handling.cfg gives MTB a top speed of 140
+against DIRTBIKE's 190, the user's file), and row 5's 0.75 would ask 11.3 m/s on average,
+the flat streets to the finish included."""
 CHECKPOINT_EVERY_M = 180.0
 MAX_CHECKPOINTS = 24
 CLIMB_EVERY_M = 200.0
@@ -108,7 +113,9 @@ def downhill(
     }
     length = sum(kit.dist(a, b) for a, b in itertools.pairwise(down))
     rules = kit.rules()
-    row = ctx.row or kit.rows()[0]
+    row = dict(ctx.row or kit.rows()[0])
+    if model == MOUNTAIN_BIKE:
+        row["time_factor"] = max(float(row["time_factor"]), MTB_MIN_FACTOR)
     # The clock runs from the top (the first checkpoint down): the drive there and the
     # ride up are not in it.
     limit = kit.time(length / float(rules["road_factor"]), SPEED_MPS[model], row)

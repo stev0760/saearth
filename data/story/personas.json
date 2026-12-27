@@ -258,6 +258,13 @@
         ]
       ],
       "mission": {
+        "downhill": [
+          [
+            "{first}: I put new brakes on a bike. I want them tried on the steepest thing around.",
+            "CJ: You ever think of trying them in the parking lot?",
+            "{first}: Parking lot's flat."
+          ]
+        ],
         "dirt_race": [
           [
             "{first}: I fixed one up for a customer. Before it goes back, somebody rides it hard.",
@@ -460,6 +467,12 @@
         ]
       ],
       "mission": {
+        "downhill": [
+          [
+            "{first}: Hill work. Top of the trail to the bottom of town, no stopping.",
+            "CJ: My legs ain't got over the last thing you made me do."
+          ]
+        ],
         "manhunt": [
           [
             "{first}: A crew camping in the woods jumped one of my kids on a hike. Deal with them.",
@@ -597,6 +610,13 @@
         ]
       ],
       "mission": {
+        "downhill": [
+          [
+            "{first}: The odds on that hill trail are long. I'd like them shorter.",
+            "CJ: How do I make odds shorter?",
+            "{first}: Ride it once, fast, where people can see."
+          ]
+        ],
         "dirt_race": [
           [
             "{first}: I've got money on a time for the trail. Ride it and beat that time.",
@@ -729,6 +749,13 @@
         ]
       ],
       "mission": {
+        "downhill": [
+          [
+            "{first}: My kid rode down that hill trail on a dare. Took him an hour.",
+            "CJ: An hour? Was he walking?",
+            "{first}: Most of it. Show him how it's done."
+          ]
+        ],
         "manhunt": [
           [
             "{first}: Somebody's camping in the woods and shooting at my dogs. I want them gone.",
@@ -1019,6 +1046,16 @@
           [
             "{first}: Get down off that hill and into town, quick as you can. Don't ask why.",
             "CJ: I wasn't gonna ask why. I was gonna ask how much."
+          ],
+          [
+            "{first}: My cousin swears he rode down off that hill faster than anybody.",
+            "CJ: Your cousin lie a lot?",
+            "{first}: All the time. Go find out."
+          ],
+          [
+            "{first}: There's money in it if you get off that hill and into town in one go.",
+            "CJ: Where's the money come from?",
+            "{first}: Don't worry about where. Worry about the clock."
           ]
         ]
       },

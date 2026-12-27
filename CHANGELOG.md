@@ -5,6 +5,11 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
+## 0.10.0 (2026-12-26)
+
+Generator 41, story generator 6: maps built by 0.9.1 show as out of date, and a map
+built again starts a new save folder.
+
 - New maps offer Story, Free Roam and Custom gameplay settings.
 - Generated stories award recruiting respect on the route to the Ballas finale.
   Already captured territory counts. Repeatable work pays separately from story progress.
@@ -49,11 +54,11 @@ built: a map built by an older version shows as out of date and can be built aga
   stock game has no Loco Low Co sign, so those garages show the business's name only.
   The build log lists each garage's sign and board, and says why one was left out (too
   little front or wall). Which sign goes with which kind is a `sign=` on the garage
-  lines of `data/services/stock-doors.txt`. Not yet tested in game.
+  lines of `data/services/stock-doors.txt`. Tested in game.
 - Fixed: after CJ overate in a Burger Shot, Cluckin' Bell or Well Stacked Pizza and threw
   up, the food shops would never serve him again, even after a save and load. As in the
   stock game, the meal count now clears three minutes of play after the first meal of a
-  run. Vending machines and food carts were not affected. Not yet tested in game.
+  run. Vending machines and food carts were not affected. Tested in game.
 - Fixed: if CJ died or was arrested while getting on or off the weight bench or the
   dumbbells, the gym machine got stuck. Its POWER and REPS counters stayed on screen, and
   no machine in any gym offered "use this machine" again. The stock game has the same
@@ -61,30 +66,30 @@ built: a map built by an older version shows as out of date and can be built aga
   clears their counters and resets the "machine in use" state, so the next visit starts
   fresh. It does the same when CJ is taken out of a gym room in the middle of a workout.
   It then also gives back the player's control, camera and collision. The workout dates
-  start as in the stock game. Not yet tested in game.
+  start as in the stock game. Tested in game.
 - Fixed: two shops could get their door at the same spot (a 24/7 under a fuel station
   roof took the door of the Burger Shot beside it), and only one of them could be
   entered. No two shop doors now stand closer than 3 m, however the door was found: the
   shop later in the services' order gives way to the next-ranked place of its kind, or
   keeps no entrance, and the build log says which door was there first. A door left
   inside a garage's drive-in box, or on another door, is listed in the findings. Checked
-  on a copy of a built map, not yet tested in game.
+  on a copy of a built map and tested in game.
 - Fixed: shop, mod garage and gym machine menus always used the English layout, whatever
   the game's language. The map's script now keeps the language where those stock
-  scripts look for it, as the stock game does. Not yet tested in game.
+  scripts look for it, as the stock game does. Tested in game (English only).
 - Fixed: a mission pickup could stand under a porch stair or step, out of reach, so the
   mission could not be finished. Every story mission and job board point now stands on
   the step, porch or sidewalk drawn there and moves off stairs, walls and garages, the
   way respawn points do. A point that cannot be moved is named in the build log and the
-  findings. Not yet tested in game.
+  findings. Tested in game.
 - Fixed: a mission's package lay half in the ground and was hard to see. It now sits
-  above the surface like the map's other pickups. Not yet tested in game.
+  above the surface like the map's other pickups. Tested in game.
 - Fixed: a parachute picked up on a map most likely could not be opened, because the map's
   script never started the stock parachute script as the stock game does. Maps with a
   parachute pickup now start it, with the parachute's settings taken from your own game
   files. Maps with a camera pickup also start the stock camera script: with gang members
-  following him, CJ can line them up for a photo or hand one of them the camera. Not yet
-  tested in game.
+  following him, CJ can line them up for a photo or hand one of them the camera. The
+  parachute is tested in game; the camera is not.
 - A drive-in garage's business name board is no longer hidden by the garage's own door.
   When the door is open it sits level, sticking out over the apron just below the top
   of the opening, so a board on the wall right over the opening showed only as a strip.

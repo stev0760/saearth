@@ -442,6 +442,55 @@ folded section "Gangs and their districts" under a map's Build panel in the Libr
 shut by default. Whether it needs to be easier to find is his call. 7 parked
 ("Parked", Gameplay).
 
+## Staged for fixing after 0.11.0 (owner, 2026-12-27)
+
+The owner's word: "this get a new pre release version and the issues get staged for
+fixing later". The next session's primary work is the Rust rewrite (see below); these
+wait behind it unless he says otherwise. Evidence and coordinates: `spikes/118`
+(missions, rivers) and `spikes/119` (car parks).
+
+Missions and story:
+
+1. Race boat death: the player is killed at once in the race boat at about 22 m/s on
+   open water, at a different spot in each of two runs, only inside the mission. Cause
+   not found. Needs a drive by hand first.
+2. Haircut errand left out: when the build's entrance rule replaces the barber the
+   story chose, the mission is dropped (four of eight long stories on one test map
+   compile 26 of 27). The story generator must use the build's rule.
+3. Dirt race clock on a long course with few sharp bends: fails by about 17 s at a
+   steady 11 m/s; a shorter course passes by only 2 s.
+4. New-contact help box: never seen to appear; it queues behind the opening boxes.
+5. A one-star wanted level picked up in the woods on the manhunt stays after the pass.
+6. Text: one early mission names its item three ways; one outro asks for money right
+   after the pay; one contact's last line still invites the player back; the boat help
+   text says "the enter vehicle key" and does not name the key.
+7. Never shown in game: any wreck fail, boarding a boat with a gamepad, the death
+   respawn on a marker, anything heard.
+
+World:
+
+8. One dry row, 10 to 20 m, in a very narrow stretch of a stepped river reads as a
+   ford. Two fixes were tried offline and rejected (`spikes/116`).
+9. A thin concrete strip on the verge below a road on a rock cut.
+10. A low cloud band shows as a flat milky wall on a hillside (cause inferred from the
+    plugin's cloud lift; not looked into).
+11. Campus paths through woods stay paved, by the rule; the owner may want them dirt.
+12. The follow camera dips under the water on a rapid.
+
+Car parks (built, not seen in game):
+
+13. See them in game: five spots a map are listed in `spikes/119`.
+14. Road findings went up: aisles carry the lot's cross-fall, and an aisle meeting a
+    street at a different height makes a kink of 30 to 45 %.
+15. Some doors beside large non-store buildings still stand more than 0.5 m up.
+16. Plazas, yards and forecourts are not graded; only mapped car parks are.
+17. Only two of the eleven test maps were built with the new lots.
+
+Defaults taken for the owner to rule on: lone woods paths drawn as dirt on every map;
+terrain missions a fifth of a story, at most five; camps 30 m from mapped paths; no
+boat course across a river step; the car park numbers in `spikes/119`; no base jump
+(the elevation data has no cliffs; a helicopter drop would be a different mission).
+
 ## Open after the session of 2026-12-12 (nothing here is finished)
 
 Note of 2026-12-15: the batch went out in 0.8.7 as generator 35 the same day (spike

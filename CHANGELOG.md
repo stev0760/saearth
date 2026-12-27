@@ -5,8 +5,10 @@ built: a map built by an older version shows as out of date and can be built aga
 
 ## Unreleased
 
-Generator 42: maps built by 0.10.0 show as out of date, and a map built again starts a
-new save folder.
+## 0.11.0 (2026-12-27)
+
+Generator 42, story generator 11: maps built by 0.10.0 show as out of date, and a map
+built again starts a new save folder.
 
 - Car parks are level paved ground. Before, a mapped car park was only painted onto the
   raw hillside, jagged, with its aisles graded through it as small roads with their own
@@ -42,19 +44,20 @@ new save folder.
   valley that cut the river into a trench up to 18 m deep with bare walls (on Durango:
   one level over about 35 m of fall). The river's course is now the longest
   chain of its centerlines, so the water steps down the valley in short flat reaches
-  close to the ground beside it. Of the eleven test maps only Durango changes. Not yet
-  tested in game.
+  close to the ground beside it. Of the eleven test maps only Durango changes. Seen in
+  game on Durango: the water meets its banks and no longer sits in a trench.
 - A river that falls through a map in more reaches than the game's water limits can
   draw no longer has dry gaps where reaches in its middle were left out. Its reaches
   are made longer, a half meter more fall each try, until no gap is left (Durango: 15
   reaches of up to 2 m in place of 24 of 1 m, three of which were left out). A reach
   left out at either end of a river still only shortens it, and maps with no such gap
-  are unchanged. Not yet tested in game.
+  are unchanged. Seen in game on Durango: the river reads as one river, apart from the
+  one short dry row noted below.
 - Trees from the land cover within 30 m of a river or canal are kept even where a
   stretch of town has only a few of them. Before, a riverside strip in a part of the
   map with no mapped wood was left out with the small woodlots, so a town river had
   bare banks. Every map with such strips gets a few more trees (Durango about 1,700,
-  Lock Haven about 900). Not yet tested in game.
+  Lock Haven about 900). Seen in game: trees along the river banks.
 - Fixed: where two reaches of a river met at different water levels, a strip of dry
   ground crossed the river, so a river falling through a map read as a chain of ponds
   (Durango: at nearly every step). The water now runs from one level down to the next
@@ -66,19 +69,23 @@ new save folder.
   pieces of water in place of 17; one short dry row is left). With the rapids Durango's river fits the game's
   water limits in its short reaches again (24 reaches of about 1 m and 23 rapids, in
   place of 15 reaches of up to 2 m); Lock Haven's Bald Eagle Creek gets 2 rapids. A
-  step between two different water bodies (a reservoir behind a dam) is unchanged. Not
-  yet tested in game.
+  step between two different water bodies (a reservoir behind a dam) is unchanged. Seen
+  in game on Durango: water at each of the four steps looked at, a swimmer carried down
+  a rapid and a dinghy afloat up and down it. The one short dry row is still there, in
+  a very narrow stretch, and reads as a ford of 10 to 20 m.
 - Fixed: one bank of a river on steep ground stood as a bare cut 8 to 14 m tall, one
   terrain cell wide (Durango). Land within 25 m of a river's or canal's bed is now
   graded back to a slope of at most 1 in 2 from the water, except under and beside roads
   and buildings and near other water; ground rising further stays as it is (the highest
   bank point beside the water on Durango 16 m before, 9 m now). A terrain cell
   with two corners under water and the others more than 3 m up the bank is drawn as
-  bank, or rock where steep, instead of river bed. Not yet tested in game.
+  bank, or rock where steep, instead of river bed. Seen in game on Durango: banks of
+  about 1 in 1.5 to 1 in 2.2, and the cut under a road drawn as rock.
 - Fixed: the concrete retaining faces of a road along the top of a rock cut showed as
   pale gray triangles on the rock (Lock Haven, above the river). A retaining face
   standing on rock is drawn with the rock's texture; bridge deck sides stay concrete.
-  Not yet tested in game.
+  Seen in game: no pale triangles on the rock cut; a thin concrete strip remains on the
+  verge below the road.
 - Fixed: gym machines could stay shut for good after CJ reached the daily workout limit.
   In the game the machines compare only the day of the month, so after a limit reached
   on day 20 they refused CJ on days 1 to 20 of every later month, and after a limit
@@ -86,43 +93,52 @@ new save folder.
   again as soon as the day changes. On the day the limit was reached they still refuse,
   as in the stock game (the script cannot tell months apart, so a limit still stored on
   the same day number of a later month would refuse for that one day). This departs from
-  the stock game on purpose: the stock game has the same flaw. Not yet tested in game.
+  the stock game on purpose: the stock game has the same flaw. Seen in game: a limit the
+  machine stored itself was refused on day 1 and released on day 2.
 - Fixed: every mission clock showed its objective's whole sentence in capitals across
-  the top of the screen. Clocks now show the game's own short "Time". Not yet tested in
-  game.
+  the top of the screen. Clocks now show the game's own short "Time". Tested in game on
+  the test maps.
 - Fixed: mission props floated over the ground (crates and a woodpile by about 0.3 to
   0.4 m, hay stacks more), as the height was raised twice. A prop now sits on the lowest
-  ground under it, sunk a little on a slope. Not yet tested in game.
+  ground under it, sunk a little on a slope. Tested in game on the test maps.
 - Fixed: a camp fire went out by itself within a minute, so a player who walked in found
   none. It is now lit when the player gets near the camp and lit again whenever it goes
-  out. Not yet tested in game.
+  out. Seen in game: the fire stayed lit for about six minutes.
 - Fixed: the story's opening help boxes showed over "MISSION PASSED!" and "MISSION
   FAILED!". They now wait until no mission has run for a few seconds, and a box that is
-  up when a mission starts goes away and comes back later. Not yet tested in game.
+  up when a mission starts goes away and comes back later. Seen in game: no opening box
+  over a briefing, pass or fail screen.
 - Races in a vehicle off the road (the dirt race, the downhill, the boat race, the field
   rally) and the boat run's time on the water: walkers and traffic stop appearing while
-  the race runs and come back after it, however it ends. Not yet tested in game.
+  the race runs and come back after it, however it ends. Seen in game on the dirt race:
+  none during it, and both back after the pass.
 - Fixed: a mission that ended on its contact's own marker started his next mission at
   once, over "MISSION PASSED!", so the last line was lost and the wanted stars carried
   over. A bust or death respawn on a contact's marker restarted the mission the same
   way. After any mission ends and after a respawn, a start marker now waits until the
   player has stepped off it and the pass or fail screen has gone, and a marker only
-  starts a mission when the player could start one (as stock contact points do). Not
-  yet tested in game.
+  starts a mission when the player could start one (as stock contact points do). Seen
+  in game: after a pass on the marker nothing started for 15 s until the player stepped
+  off and back, a bust respawn on a marker did not restart the mission, and ordinary
+  walk-ups started within 0.75 s. A death respawn was not shown.
 - Boat missions: a player swimming beside the mission boat is told once how to get
   aboard, and pressing the enter vehicle key there puts him at the wheel. Before, Enter
   did nothing from the water and only the game's climb-out (Jump facing the hull)
   worked, which nothing told the player. The same works when he falls off the boat
-  during the race or the run. Not yet tested in game.
+  during the race or the run. Seen in game with the keyboard: the help box on the first
+  swim, and at the wheel from 4 m (nothing from 10 m). Not yet tested with a gamepad or
+  after a fall from the boat. The help text says "the enter vehicle key" instead of
+  naming the key.
 - Lap races show the number of laps under the lap counter ("TOTAL LAPS"), on its own
-  line apart from the clock. Not yet tested in game.
+  line apart from the clock. Tested in game on the test maps.
 - Crew missions in the woods (the camp raid, the hunted and the manhunt): no walkers
   appear from the moment the player is sent into the woods until he heads back to the
-  contact or the mission ends, however it ends. Traffic stays. Not yet tested in game.
-- Dead drops show how many bags are left on screen. Not yet tested in game.
+  contact or the mission ends, however it ends. Traffic stays. Seen in game on all
+  three.
+- Dead drops show how many bags are left on screen. Tested in game on the test maps.
 - Fixed: the field burn left fires unable to spread for the rest of the session. The
-  game's own limit is put back when the mission ends, however it ends. Not yet tested
-  in game.
+  game's own limit is put back when the mission ends, however it ends. Seen in game:
+  fire spreads normally after the mission.
 - A path with no surface tag that runs alone in the woods or the hills (no other mapped
   walkways round it) is drawn as a dirt track, not a concrete walk. The walks of a park,
   a campus or a town stay paved. Paths tagged earth, grass, mud or sand are drawn as dirt
@@ -130,61 +146,81 @@ new save folder.
   this way, by the same rule, so no stretch of a course counted as trail is drawn paved
   (Lock Haven's way down: 77 % of its trail part was drawn paved, now none; only the
   short stretches where it leaves the trail for a street or a paved link are paved).
-  Not yet tested in game.
+  Seen in game: the downhill drawn as a brown track from the top to the streets, lone woods paths
+  as dirt, and a campus path through woods still paved.
 - A start marker and each point the player walks onto keep 1.5 m from every drawn solid
   thing, have nothing within 1.5 m rising more than 1 m over where the player stands (a
   wall, a ledge, a terrace), and can be walked to in a straight line of 4 m from at least
   two sides. Where that is not so, the point moves to the nearest place within 10 m
   where it is. Before, a contact's marker could stand half inside a tall block against a
-  wall, open on one side only. Not yet tested in game.
+  wall, open on one side only. Seen in game: a contact's marker moved 2 m onto open
+  ground, reached from two sides.
 - The help box that introduces a new contact no longer shows over "MISSION PASSED!" at
   the end of the last contact's last mission. It waits, as the opening's boxes do, until
-  no mission has run for a few seconds and no other help box is up. Not yet tested in
-  game.
+  no mission has run for a few seconds and no other help box is up. Known problem, seen
+  in game: no box came over the pass, but the new-contact box was never seen to appear
+  (18 to 42 s after the pass); it queues behind the opening's boxes.
 - A hay stack in the field burn burns at its foot and on its top, with the game's own
   smoke over it, so it can be seen burning from the road by day (before, two small fires
   under the bales showed nothing from 55 m). Its fires are lit again when they go out,
   as a camp fire is, until the mission ends; then the smoke and the fires go, however
-  it ends. Not yet tested in game.
+  it ends. Seen in game: the smoke clear from 55 m, the stack still burning at 60 s,
+  nothing left after a pass or a fail, and the frame rate unchanged at the frame
+  limiter's cap with two stacks alight.
 - Crew missions in the woods: the walkers already near the camp are taken away once,
   just before the crew is put there. Before, walkers stopped coming but the ones already
-  there still crossed the camp. Not yet tested in game.
+  there still crossed the camp. Seen in game on the camp raid, the hunted and the
+  manhunt.
 - Towns in Colorado, Utah, Idaho, Montana and Wyoming get a Mountain West look of their
   own: wood-frame houses under steep metal and shingle roofs, brick and false-front main
   streets, board and log barns, and woods that change with height, from piñon, juniper
   and oak brush through ponderosa pine to fir, spruce and aspen. The height bands fall
-  further north, so a Montana town gets them lower than a Colorado one. Not yet tested
-  in game.
+  further north, so a Montana town gets them lower than a Colorado one. Seen in game on
+  the Mountain West test map: the downtown, the houses and the ridges. The barns, the
+  roofs and the woods by height are not yet tested in game.
 
 Story generator 8: a story made again changes on every map, also on a map without
 woods, water or fields (the briefings and the finale below). The missions that use the
-map's own ground are new in this version, and none of them has been played in game yet.
+map's own ground are new in this version and have been played in game on the test maps;
+each item below says what was seen.
 
 - Story generator 11 and story terrain 8 (make the story again to get these; the
-  terrain is found again by itself). Not yet tested in game.
+  terrain is found again by itself). Tested in game on the test maps.
   - Course clocks give time for sharp bends: each bend beyond two a kilometre adds 1.5 s
     on every row (a good rider slows for them too). The Durango downhill, with 26 bends
     in its timed 3.3 km, gets 30 s more on every row; a rider averaging 10.7 m/s passes
-    every row. Lock Haven's downhill (5 bends) is unchanged.
+    every row. Lock Haven's downhill (5 bends) is unchanged. Seen in game: a 3,333 m
+    downhill passed with 31.5 s to spare. Known problem: the dirt race clock on a long
+    course with few sharp bends still fails; a 4,025 m course with 10 bends failed by
+    about 17 s at a steady 11 m/s, and a shorter one passed by only 2 s.
   - A dirt race or a downhill whose finish would leave a rider running on into a house or
     a yard ends earlier along the course, where the finish is 8 m from every building and
     the 20 m straight on from it is clear (Lock Haven's dirt race: about 50 m back along
-    the track, before the street and the house across it).
+    the track, before the street and the house across it). Seen in game: a course
+    finish on open ground.
   - Camps and clearings for the crew missions keep 30 m from mapped paths and tracks,
-    which walkers use (on Durango two of three clearings had a path through them).
+    which walkers use (on Durango two of three clearings had a path through them). Seen
+    in game on the camp raid, the hunted and the manhunt.
 - Story generator 10 and story terrain 7 (make the story again to get these; the
-  terrain is found again by itself). Not yet tested in game.
+  terrain is found again by itself). Tested in game on the test maps.
   - A boat mission is offered only on water the build will draw deep enough for a boat,
     worked out before the build by the build's own water rules. Before, a map with a
     shallow or steep river (Durango) got a boat run and a boat race that the build then
     left out ("water 0.0 m deep"), so the story was two missions short; that water now
     gives no boat mission and the slot goes to another template. Any mission the build
     would leave out for a reason that can be known before the build is now replaced at
-    generation instead of left out after it.
+    generation instead of left out after it. Seen in game: no boat mission on a map with a
+    shallow river in six stories. Known problem: a haircut errand is still left out of
+    some long stories (four of eight on one map compile 26 of 27 missions), because the
+    build's entrance rule replaces the barber the generator chose and the generator does
+    not apply that rule.
   - The boat run's crew at the far landing now stands up beyond the road, facing the
     water, until CJ comes near one or hurts one, and the contact hands CJ a gun first
     (a rifle late in the story). Fewer and less accurate men on the easier of the two
     rows that have a crew. Before, four shotguns killed an unarmed CJ in about a second.
+    Partly shown in game: the rifle handed over, the crew turning at about 35 m, and CJ
+    surviving the landing and 25 s against three Uzis; the fight itself was not played
+    (the test harness cannot aim).
   - Course clocks use speeds measured in game: the downhill on a dirt bike gets more
     time (its hardest row asked more than a good run), the field rally and the boat
     race get less (a speedboat does about 25 m/s with the turns, not 18). The hardest
@@ -192,11 +228,13 @@ map's own ground are new in this version, and none of them has been played in ga
     margin on top (a 1,205 m boat race: 60 s at the hardest row, not 80 s, against a
     good run of about 48 s); clocks round up to 5 s. Timed walks (the dead drops, the
     boat run's walks to and from the water) follow the same rule on foot; the dead
-    drops' clock, mostly the drive there, is about as long as before.
+    drops' clock, mostly the drive there, is about as long as before. Seen in game: the
+    boat race clock tight but passable, and Lock Haven's downhill passed.
   - Checkpoints of the dirt race and the downhill leave no hairpin or loop to cut: where
     the straight line between two checkpoints is much shorter than the trail, one is put
     in between. The downhill's clock stops where the descent ends instead of after a
-    long flat ride.
+    long flat ride. Seen in game on the downhill: no loop to cut, and the run ends where
+    the drop ends.
   - A mission no longer ends on a contact's start marker, so the next mission does not
     start over the pass screen; and a contact's start marker and the points the player
     walks onto keep 5 m from every pickup, so a for-sale sign no longer sits on a
@@ -204,6 +242,8 @@ map's own ground are new in this version, and none of them has been played in ga
     A story repeats a terrain mission only when the map offers no other one, and one
     contact never gives two missions of the same terrain family in a row. A hay stack in
     the field burn catches from a Molotov that bursts up to 6 m from it (4 m before).
+    Seen in game: no purchase prompt in a briefing, and Molotovs bursting within 6 m of
+    a stack count.
 - Story generator 9 (make the story again to get these): race clocks off the road are
   fair by one rule. A first-time player who rides sensibly finishes the easiest ones with
   time to spare, and on the hardest a good run still passes; no race asks a faster
@@ -212,16 +252,20 @@ map's own ground are new in this version, and none of them has been played in ga
   as dirt, never a park's or a campus's paved walks or a sidewalk; a downhill counts only
   those as off the road and never rides a sidewalk. A camp in the woods sits on the most
   level ground near where it was found. The manhunt's lines say to search round the marker, and
-  the dirt race no longer promises a bonus it does not pay. Not yet tested in game.
+  the dirt race no longer promises a bonus it does not pay. Seen in game: the dirt race
+  and the field rally passed on the new clocks, and the manhunt's search line. In this
+  version Lock Haven's downhill still started on paved paths; the path rule above fixed
+  that.
 - Story terrain. The engine finds what a map's own ground offers a mission and keeps it
   with the map: woods with camps and clearings, high ground and the ways down from it,
   steep slopes, off-road courses on the map's tracks, rivers, lakes and the coast a boat
   can use, and fields with room for hay stacks or a lap. `saearth story terrain-scan`,
   `saearth story terrain`, and the assistant's `scan_story_terrain` and
   `list_story_terrain`; the thresholds are in `data/story/terrain.json`.
-- Missions in the woods (not yet tested in game):
+- Missions in the woods (tested in game on the test maps):
   - Manhunt: a crew hides around a camp in the woods; CJ finds them and takes them out,
-    then walks back to the road.
+    then walks back to the road. Known problem: a one-star wanted level picked up in
+    the woods stays after the pass.
   - Hunted: a pickup deep in the woods is a setup, and CJ runs back to the road while
     armed men come out of the trees behind him, with more from the sides on harder
     missions.
@@ -233,17 +277,19 @@ map's own ground are new in this version, and none of them has been played in ga
   - For the three fights the contact hands CJ a gun, unless he already carries one of
     that kind. A clearing needs trees right round it and a walk in from a road, so a
     camp is never put at a field edge.
-- Missions off-road and on the high ground (not yet tested in game):
+- Missions off-road and on the high ground (tested in game on the test maps):
   - Dirt Race: a dirt bike or a quad on the map's tracks, timed checkpoints.
   - Downhill: from the high ground into town. Where a car gets near the top, a mountain
     bike waits up there; where none does, a dirt bike waits at the foot of the trail
     and CJ rides it up first. The clock starts at the top; the checkpoints follow the
     map's tracks and paths down, then its streets to a finish in town. Only maps with a
     real drop get it (150 m or more over 1.2 to 4.5 km, mostly off the streets).
-- Missions on the water, on maps with a river, lake or coast a boat can use (not yet
-  tested in game):
+- Missions on the water, on maps with a river, lake or coast a boat can use (tested in
+  game on the test maps):
   - Boat Race: a boat waits at a landing; timed checkpoints on the water to another
-    landing, or out to a turn and back.
+    landing, or out to a turn and back. Known problem: the player was killed at once in
+    the race boat at about 22 m/s on open water, at a different spot each time and only
+    inside the mission; cause not found.
   - Boat Run: pick up a package at a landing, take it by boat to a landing further
     along and walk it up to the buyer. Early on the buyer will not wait long; later the
     police come for the pickup and a crew waits at the far landing.
@@ -252,7 +298,8 @@ map's own ground are new in this version, and none of them has been played in ga
     checkpoints off the shallows; a mission whose boat would not float or whose course
     no boat can run is left out, with the reason in the build log. The sea beside a
     coast map counts as water along its coast.
-- Missions on farmland, on maps whose fields have the room (not yet tested in game):
+- Missions on farmland, on maps whose fields have the room (tested in game on the test
+  maps):
   - Field Burn: stacks of hay bales in a crop field, set alight with the Molotovs the
     contact hands over while the farm's men come running, then lose the cops. Out of
     Molotovs with hay still standing fails it. The stacks are cleared away when the
@@ -279,7 +326,7 @@ map's own ground are new in this version, and none of them has been played in ga
   hide a crew that hunts the player once found, send armed men after him on foot, put
   down camp props and fires that are cleared away after, hand him a weapon, and show
   their own line when they fail. Mission points in the woods keep clear of tree trunks.
-  Not yet tested in game.
+  Seen in game in the missions above.
 - Template families are named in the engine, so a packaged release finds every mission
   template.
 

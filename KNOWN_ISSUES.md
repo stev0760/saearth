@@ -25,6 +25,16 @@ Please do not attach game files or a built map. They contain material from the g
 
 ## In the game
 
+- **The boat race can kill you for no visible reason.** In two test runs the player
+  died at once in the race boat at speed on open water, at a different spot each time.
+  The cause is not known.
+- **A long story can come out one mission short.** A haircut errand is left out of the
+  build on some maps when the barber the story picked is replaced by another.
+- **The dirt race clock can be too tight on a long course.** On one test map it ran out
+  about 17 seconds early at a steady pace.
+- **A new contact may not be announced.** The help box that says a contact has work
+  for you was never seen to appear in testing; the contact's radar icon still shows.
+- **A river on steep ground can have one short dry break** where it is very narrow.
 - **A "Respect - Lost" help box can show at the start of a new game,** with or without
   gangs switched on. It goes away by itself after a few seconds and can cover the
   first opening box.

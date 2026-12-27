@@ -6,13 +6,14 @@ drift again." It is partly done (`engine/native/`) and not finished; the plan is
 [PLAN.md](PLAN.md), "Next work session: speed, a major version and a Rust rewrite".
 Start there before any other topic, whichever tool picks the project up.
 
-**State on 2026-12-27, branch `story-review`, pushed at `adcb071`.** Released: 0.10.0
-(tag `v0.10.0`, draft release on GitHub, not published). Unreleased on this branch:
-map generator 42, story generator 11, terrain finder 8: ten terrain missions, the US
-Mountain West locale, the gym cap fix, rivers on sloping ground, and the fixes from
-four rounds of in-game runs (`spikes/118`). What was seen in game and what was not is
-in that note. In progress, not merged: car parks (gap WG-1, resumed by the owner's
-word "Car parks now"), and a fifth in-game round on `adcb071`. The paragraphs below
+**State on 2026-12-27, branch `story-review`.** Version 0.11.0 (tag `v0.11.0`, a
+pre-release; 0.10.0 before it is a draft on GitHub, not published): map generator 42,
+story generator 11, terrain finder 8. In it: ten terrain missions, the US Mountain
+West locale, the gym cap fix, rivers on sloping ground, the fixes from five rounds of
+in-game runs (`spikes/118`), and car parks graded level (`spikes/119`, gap WG-1, not
+seen in game). What was seen in game and what was not is in those notes and marked
+entry by entry in the changelog. The issues left open are staged in
+[PLAN.md](PLAN.md), "Staged for fixing after 0.11.0". The paragraphs below
 are older and are kept as history.
 
 **Unreleased work, 2026-12-26.** Generator 41, story generator 6. New map gameplay

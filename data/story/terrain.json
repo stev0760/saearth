@@ -1,0 +1,99 @@
+{
+  "format": 1,
+  "about": "Story terrain features (saearth.generate.story_terrain, docs/research/terrain-missions.md): what a map's own ground offers a mission, found from its cached data by rule. A feature is listed only when it meets every number of its kind below; a template that names a kind in its terrain needs (data/story/templates.json) is offered only on a map with at least that many features of the kind. The numbers are set so a barely qualifying patch gives no mission: a template is better left out than played on a weak spot. Lengths in metres, areas in square metres, slopes in degrees.",
+  "cell_m": 12.5,
+  "edge_margin_m": 120,
+  "kinds": {
+    "woods": {
+      "about": "A wood large enough to get lost in: mapped woods and, where the map's land cover is downloaded, unmapped tree cover away from buildings. Interior points are deep in the trees, far from streets and buildings, on ground a person stands on; edge points are where a street or a track meets the trees; camps are places where a crew can hide: a centre and camp_min_points to camp_points hiding places camp_spacing_m apart within camp_radius_m of it. A wood with no camp is not listed.",
+      "min_area_m2": 250000,
+      "interior_from_edge_m": 45,
+      "street_clear_m": 120,
+      "building_clear_m": 100,
+      "max_slope_deg": 24,
+      "interior_spacing_m": 40,
+      "min_interior_points": 10,
+      "max_interior_points": 24,
+      "edge_reach_m": 50,
+      "edge_spacing_m": 150,
+      "max_edge_points": 8,
+      "land_cover_yard_m": 25,
+      "camp_apart_m": 350,
+      "max_camps": 8,
+      "camp_radius_m": 160,
+      "camp_spacing_m": 28,
+      "camp_points": 8,
+      "camp_min_points": 6
+    },
+    "clearing": {
+      "about": "Open, flat ground inside or beside woods (most of the ground around it wooded), away from buildings and streets, reached on foot from a street or a track: a camp site.",
+      "min_area_m2": 600,
+      "max_area_m2": 25000,
+      "max_slope_deg": 10,
+      "wooded_share": 0.55,
+      "wooded_radius_m": 75,
+      "building_clear_m": 120,
+      "street_clear_m": 80,
+      "access_reach_m": 450,
+      "min_flat_radius_m": 10,
+      "max_features": 24
+    },
+    "high_ground": {
+      "about": "Summits of the map's relief: the highest ground within peak_radius_m that stands at least min_prominence_m over the lowest ground within prominence_radius_m, standable, with the drop to the nearest street. A map with less relief than min_relief_m has none.",
+      "min_relief_m": 90,
+      "peak_radius_m": 300,
+      "prominence_radius_m": 900,
+      "min_prominence_m": 70,
+      "max_slope_deg": 22,
+      "spacing_m": 700,
+      "max_features": 8
+    },
+    "steep": {
+      "about": "Steep slopes: connected ground steeper than min_slope_deg over at least min_area_m2.",
+      "min_slope_deg": 30,
+      "min_area_m2": 20000,
+      "max_features": 12
+    },
+    "offroad": {
+      "about": "An off-road course: a chain of tracks, bridleways, paths and unpaved roads that starts where a street meets it, at least min_length_m long (cut at max_length_m), mostly away from buildings, with its climb. Paths in town (most points near buildings) do not count.",
+      "highways": ["track", "path", "bridleway"],
+      "unpaved_surfaces": ["unpaved", "dirt", "ground", "gravel", "fine_gravel", "compacted", "grass", "mud", "sand", "earth", "pebblestone", "rock"],
+      "min_length_m": 1400,
+      "max_length_m": 4200,
+      "point_step_m": 25,
+      "building_near_m": 40,
+      "max_built_share": 0.25,
+      "max_grade": 0.45,
+      "min_climb_m": 0,
+      "max_features": 6
+    },
+    "water": {
+      "about": "Navigable water: mapped water that stays nav_clear_m from every bank (room for a boat to turn) over at least min_area_m2, with its length along the middle, the ordered points of that line (a course), and shore points a street or a track reaches with a launch point afloat beside each. A build must still check a launch point against the built water (saearth.generate.boatwater) before it puts a boat there: the carve and the drawn level are known only in a build.",
+      "nav_clear_m": 8,
+      "coarse_m": 8,
+      "min_area_m2": 40000,
+      "min_length_m": 600,
+      "shore_reach_m": 60,
+      "launch_from_bank_m": 10,
+      "shore_spacing_m": 250,
+      "max_shore_points": 8,
+      "course_step_m": 50,
+      "max_features": 6
+    },
+    "fields": {
+      "about": "Farmland and meadows (mapped), big and flat enough to drive across, with a street or a track beside them.",
+      "min_area_m2": 40000,
+      "max_mean_slope_deg": 8,
+      "access_reach_m": 150,
+      "max_features": 16
+    }
+  },
+  "variety": {
+    "about": "A map with terrain gets missions that use it: share of the story's planned missions that are not errands (contacts times per_contact) become terrain missions, at least min and at most max, no template more than per_template times. They take the places of missions that repeat a template the story has already used, then of other missions; never in the first from_share of the story (it opens with everyday work, as the base game does), never the finale or a gang mission (rules.respect.gang_templates), never where a gang mission of the same contact would be pushed out, and a terrain mission that still pushes a gang mission or the finale out is given up, so the takeovers, the way to the finale and the mission that opens recruiting stay. A terrain mission goes to a contact whose persona prefers its template where one can have it.",
+    "share": 0.2,
+    "from_share": 0.25,
+    "min": 1,
+    "max": 4,
+    "per_template": 2
+  }
+}

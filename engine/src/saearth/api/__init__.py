@@ -27,6 +27,7 @@ from saearth.api import setup as _setup  # registers the first-run setup functio
 from saearth.api import story as _story  # registers the mission document functions
 from saearth.api import storygen as _storygen  # registers the story generator
 from saearth.api import storyplaces as _storyplaces  # registers story places, contacts
+from saearth.api import storyterrain as _storyterrain  # registers story terrain features
 from saearth.api import weather as _weather  # registers the weather functions
 from saearth.api import worldmap as _worldmap  # registers the map picture function
 from saearth.api.registry import (
@@ -52,7 +53,7 @@ del (
     _weather,
     _worldmap,
 )
-del _storygen, _economy, _continuity, _gameplay
+del _storygen, _economy, _continuity, _gameplay, _storyterrain
 
 __all__ = [
     "REGISTRY",

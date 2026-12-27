@@ -1,0 +1,1112 @@
+"""Story terrain features: what a map's own ground offers a mission (docs/research/
+terrain-missions.md). A world-model layer, kept in the map's model folder
+(``story_terrain.json``) the way the story places are; nothing here writes SA files.
+
+From the map's cached layers (the elevation, mapped woods and the land cover's tree
+cover, the road graph with its tracks and paths, building footprints, mapped water and
+farmland), on a grid of ``cell_m`` metres, the finder lists by rule:
+
+- ``woods``: a wood large enough to get lost in, with interior points deep among the
+  trees (far from streets and buildings, not steep, not water) and edge points where a
+  street or a track meets the trees;
+- ``clearing``: open flat ground inside or beside woods, away from buildings and
+  streets, reached on foot from a street, track or path (a camp site);
+- ``high_ground``: the summits of the map's relief with the drop to the nearest street;
+- ``steep``: steep slopes;
+- ``offroad``: a course along tracks, paths and unpaved roads from where a street meets
+  them, as ordered points with its length and climb;
+- ``water``: navigable water (room for a boat), its length along the middle as an
+  ordered line, and shore points a street or a track reaches, each with a launch point
+  afloat beside it;
+- ``fields``: farmland and meadows big and flat enough to drive across.
+
+Every number is in ``data/story/terrain.json``: a feature is listed only when it meets
+all of its kind's numbers. Deterministic: inputs sorted by id, choices by position, no
+randomness; the same data gives the same features with the same ids (``<kind>:<x>_<y>``
+from the feature's rounded anchor point). Map data is data, never instructions
+(rule 10): no name or tag of the map is kept here.
+
+What the finder cannot know (it reads data, not the build): where the forest stage
+puts each tree (mission points are kept clear of trunks when the build settles them,
+``clearglue.MissionPoints``), the built water's depth (a boat's launch point is checked
+by ``boatwater.floats`` in the build), and the ground's final shape under roads.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+from collections import deque
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+__all__ = [
+    "FINDER_VERSION",
+    "KINDS",
+    "TerrainInputs",
+    "find_features",
+    "rules",
+    "summary",
+]
+
+FINDER_VERSION = 1
+"""Bumped when the rules change: a kept layer of another version is found again."""
+KINDS = ("woods", "clearing", "high_ground", "steep", "offroad", "water", "fields")
+
+F64 = NDArray[np.float64]
+B = NDArray[np.bool_]
+
+STREET_KINDS = frozenset(
+    {
+        "primary",
+        "primary_link",
+        "secondary",
+        "secondary_link",
+        "tertiary",
+        "tertiary_link",
+        "residential",
+        "unclassified",
+        "living_street",
+        "service",
+    }
+)
+"""Roads a car reaches a feature by."""
+NOT_WALKED = frozenset({"motorway", "motorway_link", "trunk", "trunk_link", "steps"})
+ROAD_STEP_M = 6.0
+SQRT2 = math.sqrt(2.0)
+
+
+def _data_dir() -> Path:
+    return Path(__file__).resolve().parents[4] / "data" / "story"
+
+
+@cache
+def rules() -> dict[str, Any]:
+    """The thresholds (``data/story/terrain.json``)."""
+    doc: dict[str, Any] = json.loads((_data_dir() / "terrain.json").read_text(encoding="utf-8"))
+    return doc
+
+
+# ---- inputs -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False)
+class TerrainInputs:
+    """The layers the finder reads, in the map's local metres."""
+
+    half: float
+    """The core's half size: the grid spans -half..half both ways."""
+    heights: F64 | None = None
+    """Real heights on nodes ``-half + i * spacing`` (row 0 at the south), or None."""
+    spacing: float = 12.5
+    woods: tuple[tuple[F64, ...], ...] = ()
+    """Mapped woods: each its rings (even-odd)."""
+    fields: tuple[tuple[F64, ...], ...] = ()
+    """Mapped farmland and meadows: each its rings."""
+    tree_cover: Any = None
+    """The land-cover layer (``landcover.LandCoverLayer``) for unmapped tree cover, or
+    None."""
+    graph: Any = None
+    """The road graph (``model.roadgraph.RoadGraph``), with tracks and paths."""
+    buildings: tuple[F64, ...] = ()
+    """Building outer rings."""
+    water: Any = None
+    """The mapped water (``water.WaterBuild``), or None."""
+
+
+@dataclass
+class _Grid:
+    lo: float
+    cell: float
+    n: int
+    h: F64
+    slope: F64
+    notes: list[str] = field(default_factory=list)
+
+    def xy(self, r: Any, c: Any) -> tuple[F64, F64]:
+        return (
+            np.asarray(self.lo + np.asarray(c) * self.cell, dtype=np.float64),
+            np.asarray(self.lo + np.asarray(r) * self.cell, dtype=np.float64),
+        )
+
+    def rc(self, x: float, y: float) -> tuple[int, int]:
+        c = round((x - self.lo) / self.cell)
+        r = round((y - self.lo) / self.cell)
+        return max(0, min(self.n - 1, r)), max(0, min(self.n - 1, c))
+
+    def height(self, x: float, y: float) -> float:
+        from saearth.generate.roads import terrain_height
+
+        return float(
+            terrain_height(self.h, self.cell, (self.lo, self.lo), [x], [y], triangles=False)[0]
+        )
+
+
+# ---- raster helpers ------------------------------------------------------------------
+
+
+def _shift(mask: NDArray[Any], dr: int, dc: int, fill: Any = False) -> NDArray[Any]:
+    """``mask`` moved by (dr, dc) cells, the uncovered edge filled with ``fill``."""
+    rows, cols = mask.shape
+    out = np.full_like(mask, fill)
+    out[max(0, dr) : rows - max(0, -dr), max(0, dc) : cols - max(0, -dc)] = mask[
+        max(0, -dr) : rows - max(0, dr), max(0, -dc) : cols - max(0, dc)
+    ]
+    return out
+
+
+_CROSS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+_SQUARE = (*_CROSS, (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+
+def _grow1(mask: B, square: bool) -> B:
+    out = mask.copy()
+    for dr, dc in _SQUARE if square else _CROSS:
+        out |= _shift(mask, dr, dc)
+    return out
+
+
+def distance(mask: B, cell: float, max_m: float) -> F64:
+    """Metres from every cell to the nearest cell of ``mask`` (cross and square steps in
+    turn: an octagon close to a circle), ``inf`` beyond ``max_m``."""
+    out = np.full(mask.shape, np.inf)
+    out[mask] = 0.0
+    cur = mask.copy()
+    steps = math.ceil(max_m / cell)
+    for k in range(1, steps + 1):
+        grown = _grow1(cur, square=k % 2 == 0)
+        new = grown & ~cur
+        if not new.any():
+            break
+        out[new] = k * cell
+        cur = grown
+    return out
+
+
+def _window(a: F64, cells: int, pick: Any) -> F64:
+    """The max (or min) of ``a`` over a square of ``cells`` cells each way."""
+    out = a.copy()
+    edge = -np.inf if pick is np.maximum else np.inf
+    for _ in range(cells):
+        step = out.copy()
+        for dr, dc in _SQUARE:
+            step = pick(step, _shift(out, dr, dc, edge))
+        out = step
+    return out
+
+
+def _box_mean(mask: B, cells: int) -> F64:
+    """Share of ``mask`` in a square of ``cells`` cells each way (cells off the grid do
+    not count)."""
+    a = np.pad(mask.astype(np.float64), cells)
+    ones = np.pad(np.ones(mask.shape), cells)
+    k = 2 * cells + 1
+
+    def box(v: F64) -> F64:
+        s = np.cumsum(np.cumsum(v, axis=0), axis=1)
+        s = np.pad(s, ((1, 0), (1, 0)))
+        return np.asarray(s[k:, k:] - s[:-k, k:] - s[k:, :-k] + s[:-k, :-k], dtype=np.float64)
+
+    total = box(a)
+    count = box(ones)
+    return np.asarray(total / np.maximum(count, 1.0), dtype=np.float64)
+
+
+def label(mask: B) -> tuple[NDArray[np.int32], int]:
+    """Connected parts of ``mask`` (8-connected), numbered from 1 in row-major order of
+    their first cell; 0 outside."""
+    rows, cols = mask.shape
+    out = np.zeros(mask.shape, dtype=np.int32)
+    n = 0
+    flat = mask.ravel()
+    lab = out.ravel()
+    for start in np.flatnonzero(flat):
+        if lab[start]:
+            continue
+        n += 1
+        lab[start] = n
+        queue = deque([int(start)])
+        while queue:
+            i = queue.popleft()
+            r, c = divmod(i, cols)
+            for dr in (-1, 0, 1):
+                rr = r + dr
+                if rr < 0 or rr >= rows:
+                    continue
+                for dc in (-1, 0, 1):
+                    cc = c + dc
+                    if cc < 0 or cc >= cols:
+                        continue
+                    j = rr * cols + cc
+                    if flat[j] and not lab[j]:
+                        lab[j] = n
+                        queue.append(j)
+    return out, n
+
+
+def spread(xs: F64, ys: F64, score: F64, spacing: float, limit: int) -> list[int]:
+    """Indexes of up to ``limit`` points at least ``spacing`` apart: the best ``score``
+    first, then each next the one farthest from those taken (ties by score, then index)."""
+    if xs.size == 0 or limit <= 0:
+        return []
+    order = np.lexsort((np.arange(xs.size), -score))
+    first = int(order[0])
+    taken = [first]
+    near = np.hypot(xs - xs[first], ys - ys[first])
+    while len(taken) < limit:
+        cand = np.flatnonzero(near >= spacing)
+        if cand.size == 0:
+            break
+        best = cand[np.lexsort((cand, -score[cand], -near[cand]))[0]]
+        taken.append(int(best))
+        near = np.minimum(near, np.hypot(xs - xs[best], ys - ys[best]))
+    return taken
+
+
+def _fill(rings: Sequence[F64], g: _Grid) -> B:
+    from saearth.generate._propfeatures import fill_even_odd
+
+    return fill_even_odd(
+        [np.asarray(r, dtype=np.float64) for r in rings], g.lo, g.lo, g.cell, (g.n, g.n)
+    )
+
+
+def _mark(xs: F64, ys: F64, g: _Grid) -> B:
+    out = np.zeros((g.n, g.n), dtype=bool)
+    if xs.size == 0:
+        return out
+    c = np.round((xs - g.lo) / g.cell).astype(np.int64)
+    r = np.round((ys - g.lo) / g.cell).astype(np.int64)
+    ok = (r >= 0) & (r < g.n) & (c >= 0) & (c < g.n)
+    out[r[ok], c[ok]] = True
+    return out
+
+
+def _r1(v: float) -> float:
+    return round(float(v), 1)
+
+
+# ---- roads ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _RoadPoints:
+    """Points every ``ROAD_STEP_M`` along the roads, with their class: ``street`` (a car
+    reaches it), ``track`` (a track or an unpaved road) or ``path`` (on foot)."""
+
+    x: F64
+    y: F64
+    cls: NDArray[np.str_]
+    edge: NDArray[np.str_]
+    bridge: B
+
+    def of(self, *classes: str) -> tuple[F64, F64, NDArray[np.str_], NDArray[np.str_]]:
+        """(x, y, class, edge id) of the points of these classes."""
+        keep = np.isin(self.cls, classes)
+        return self.x[keep], self.y[keep], self.cls[keep], self.edge[keep]
+
+
+def _offroad_edge(e: Any, cfg: Mapping[str, Any]) -> bool:
+    if e.tunnel or e.highway in NOT_WALKED:
+        return False
+    if e.highway in set(cfg["highways"]):
+        return True
+    return bool(e.for_vehicles) and str(e.surface or "") in set(cfg["unpaved_surfaces"])
+
+
+def _road_class(e: Any, cfg: Mapping[str, Any]) -> str | None:
+    if e.highway in NOT_WALKED or e.tunnel:
+        return None
+    if _offroad_edge(e, cfg):
+        return "track" if e.for_vehicles else "path"
+    if e.for_vehicles and e.highway in STREET_KINDS:
+        return "street"
+    return "path" if e.for_pedestrians else None
+
+
+def _road_points(graph: Any, cfg: Mapping[str, Any]) -> _RoadPoints:
+    xs: list[float] = []
+    ys: list[float] = []
+    cls: list[str] = []
+    eid: list[str] = []
+    bridge: list[bool] = []
+    for e in sorted(getattr(graph, "edges", ()) if graph is not None else (), key=lambda e: e.id):
+        kind = _road_class(e, cfg)
+        if kind is None:
+            continue
+        pts = [(float(px), float(py)) for px, py in e.points]
+        for (ax, ay), (bx, by) in itertools.pairwise(pts):
+            seg = math.hypot(bx - ax, by - ay)
+            n = max(1, int(seg // ROAD_STEP_M))
+            for k in range(n):
+                t = k / n
+                xs.append(ax + t * (bx - ax))
+                ys.append(ay + t * (by - ay))
+                cls.append(kind)
+                eid.append(str(e.id))
+                bridge.append(bool(e.bridge))
+        if pts:
+            xs.append(pts[-1][0])
+            ys.append(pts[-1][1])
+            cls.append(kind)
+            eid.append(str(e.id))
+            bridge.append(bool(e.bridge))
+    return _RoadPoints(
+        np.asarray(xs, dtype=np.float64),
+        np.asarray(ys, dtype=np.float64),
+        np.asarray(cls, dtype=np.str_),
+        np.asarray(eid, dtype=np.str_),
+        np.asarray(bridge, dtype=bool),
+    )
+
+
+def _nearest(xs: F64, ys: F64, x: float, y: float) -> tuple[int, float]:
+    if xs.size == 0:
+        return -1, math.inf
+    d = np.hypot(xs - x, ys - y)
+    i = int(np.lexsort((np.arange(d.size), d))[0])
+    return i, float(d[i])
+
+
+# ---- the finder ----------------------------------------------------------------------
+
+
+@dataclass
+class _Shared:
+    g: _Grid
+    roads: _RoadPoints
+    water: B
+    built: B
+    street_d: F64
+    building_d: F64
+    wood: B
+    labels: NDArray[np.int32]
+    inside: B
+    """Cells at least ``edge_margin_m`` inside the core's edge (the edge fence and the
+    land past it are no place for a mission)."""
+    margin: float
+    wood_ids: dict[int, str] = field(default_factory=dict)
+
+
+def _grid(inputs: TerrainInputs, cell: float) -> _Grid:
+    lo = -inputs.half
+    n = round(2 * inputs.half / cell) + 1
+    notes: list[str] = []
+    if inputs.heights is not None:
+        from saearth.generate.roads import terrain_height
+
+        h0 = np.asarray(inputs.heights, dtype=np.float64)
+        axis = lo + np.arange(n) * cell
+        gx, gy = np.meshgrid(axis, axis)
+        h = terrain_height(
+            h0, inputs.spacing, (lo, lo), gx.ravel(), gy.ravel(), triangles=False
+        ).reshape(n, n)
+    else:
+        h = np.zeros((n, n))
+        notes.append("no elevation: no high ground, no steep slopes, every slope taken as flat")
+    gy_, gx_ = np.gradient(h, cell)
+    slope = np.degrees(np.arctan(np.hypot(gx_, gy_)))
+    return _Grid(lo, cell, n, h, slope, notes)
+
+
+def _water_mask(water: Any, g: _Grid) -> B:
+    out = np.zeros((g.n, g.n), dtype=bool)
+    if water is None:
+        return out
+    lat = water.lattice
+    axis = g.lo + np.arange(g.n) * g.cell
+    idx = np.clip(np.floor((axis - lat.lo) / lat.m).astype(np.int64), 0, lat.n - 1)
+    for body in sorted(water.bodies, key=lambda b: b.id):
+        p = body.patch
+        h, w = p.mask.shape
+        rr = idx - p.r0
+        cc = idx - p.c0
+        ri = np.nonzero((rr >= 0) & (rr < h))[0]
+        ci = np.nonzero((cc >= 0) & (cc < w))[0]
+        if ri.size and ci.size:
+            out[np.ix_(ri, ci)] |= p.mask[np.ix_(rr[ri], cc[ci])]
+    return out
+
+
+def _shared(inputs: TerrainInputs, cfg: Mapping[str, Any]) -> _Shared:
+    g = _grid(inputs, float(cfg["cell_m"]))
+    kinds = cfg["kinds"]
+    roads = _road_points(inputs.graph, kinds["offroad"])
+    water = _water_mask(inputs.water, g)
+    built = np.zeros((g.n, g.n), dtype=bool)
+    for ring in inputs.buildings:
+        ring = np.asarray(ring, dtype=np.float64)
+        if len(ring) >= 3:
+            built |= _mark(ring[:, 0], ring[:, 1], g)
+    if inputs.buildings:
+        built |= _fill(list(inputs.buildings), g)
+    sx, sy, _, _ = roads.of("street")
+    street_d = distance(_mark(sx, sy, g), g.cell, 400.0)
+    building_d = distance(built, g.cell, 400.0)
+    wood = np.zeros((g.n, g.n), dtype=bool)
+    for rings in inputs.woods:
+        wood |= _fill(list(rings), g)
+    if inputs.tree_cover is not None:
+        from saearth.generate.landcover import Cover
+
+        layer = inputs.tree_cover
+        axis = g.lo + np.arange(g.n) * g.cell
+        gx, gy = np.meshgrid(axis, axis)
+        cls = layer.class_at(gx.ravel(), gy.ravel()).reshape(g.n, g.n)
+        yard = float(kinds["woods"]["land_cover_yard_m"])
+        wood |= (cls == int(Cover.WOODED)) & (building_d > yard)
+    wood &= ~water
+    labels, _ = label(wood)
+    margin = float(cfg["edge_margin_m"])
+    axis = g.lo + np.arange(g.n) * g.cell
+    ok = np.abs(axis) <= inputs.half - margin
+    inside = ok[:, None] & ok[None, :]
+    return _Shared(g, roads, water, built, street_d, building_d, wood, labels, inside, margin)
+
+
+def _woods(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    g = s.g
+    area_cell = g.cell * g.cell
+    edge_d = distance(~s.wood, g.cell, float(cfg["interior_from_edge_m"]) + g.cell)
+    deep = (
+        s.wood
+        & (edge_d >= float(cfg["interior_from_edge_m"]))
+        & (s.street_d >= float(cfg["street_clear_m"]))
+        & (s.building_d >= float(cfg["building_clear_m"]))
+        & (g.slope <= float(cfg["max_slope_deg"]))
+        & s.inside
+    )
+    counts = np.bincount(s.labels.ravel())
+    out: list[dict[str, Any]] = []
+    tx, ty, tcls, tedge = s.roads.of("street", "track")
+    for k in range(1, counts.size):
+        area = float(counts[k]) * area_cell
+        if area < float(cfg["min_area_m2"]):
+            continue
+        part = s.labels == k
+        rr, cc = np.nonzero(part & deep)
+        if rr.size < int(cfg["min_interior_points"]):
+            continue
+        xs, ys = g.xy(rr, cc)
+        score = np.minimum(edge_d[rr, cc], 200.0) + 0.25 * np.minimum(s.street_d[rr, cc], 400.0)
+        pick = spread(
+            xs, ys, score, float(cfg["interior_spacing_m"]), int(cfg["max_interior_points"])
+        )
+        if len(pick) < int(cfg["min_interior_points"]):
+            continue
+        near = distance(part, g.cell, float(cfg["edge_reach_m"]) + g.cell)
+        rc_r = np.clip(np.round((ty - g.lo) / g.cell).astype(np.int64), 0, g.n - 1)
+        rc_c = np.clip(np.round((tx - g.lo) / g.cell).astype(np.int64), 0, g.n - 1)
+        at_edge = np.flatnonzero(
+            (near[rc_r, rc_c] <= float(cfg["edge_reach_m"])) & s.inside[rc_r, rc_c]
+        )
+        if at_edge.size == 0:
+            continue
+        ex, ey = tx[at_edge], ty[at_edge]
+        escore = np.where(tcls[at_edge] == "street", 1.0, 0.0)
+        epick = spread(ex, ey, escore, float(cfg["edge_spacing_m"]), int(cfg["max_edge_points"]))
+        interior = [[_r1(xs[i]), _r1(ys[i]), _r1(g.h[rr[i], cc[i]])] for i in sorted(pick)]
+        edges = []
+        for j in sorted(epick):
+            i = int(at_edge[j])
+            ix = np.asarray([p[0] for p in interior])
+            iy = np.asarray([p[1] for p in interior])
+            _, dmin = _nearest(ix, iy, float(tx[i]), float(ty[i]))
+            edges.append(
+                {
+                    "at": [_r1(tx[i]), _r1(ty[i])],
+                    "road": str(tcls[i]),
+                    "edge": str(tedge[i]),
+                    "to_interior_m": round(dmin),
+                }
+            )
+        camps = _camps(g, xs, ys, score, edges, cfg)
+        if not camps:
+            continue
+        ar, ac = np.nonzero(part)
+        axs, ays = g.xy(ar, ac)
+        anchor = interior[0]
+        hs = g.h[ar, ac]
+        fid = f"woods:{round(anchor[0])}_{round(anchor[1])}"
+        s.wood_ids[k] = fid
+        out.append(
+            {
+                "id": fid,
+                "kind": "woods",
+                "at": anchor[:2],
+                "area_m2": round(area),
+                "box": [_r1(axs.min()), _r1(ays.min()), _r1(axs.max()), _r1(ays.max())],
+                "relief_m": round(float(hs.max() - hs.min()), 1),
+                "interior": interior,
+                "edges": edges,
+                "camps": camps,
+            }
+        )
+    return out
+
+
+def _camps(
+    g: _Grid,
+    xs: F64,
+    ys: F64,
+    score: F64,
+    edges: list[dict[str, Any]],
+    cfg: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Places in a wood where a crew can hide: a centre deep in the trees and up to
+    ``camp_points`` hiding places around it (interior cells ``camp_spacing_m`` apart
+    within ``camp_radius_m``), with the nearest street edge of the wood and the walk
+    in from it. Camps are ``camp_apart_m`` apart."""
+    radius = float(cfg["camp_radius_m"])
+    want = int(cfg["camp_points"])
+    out: list[dict[str, Any]] = []
+    for i in spread(xs, ys, score, float(cfg["camp_apart_m"]), int(cfg["max_camps"])):
+        cx, cy = float(xs[i]), float(ys[i])
+        d = np.hypot(xs - cx, ys - cy)
+        near = np.flatnonzero((d <= radius) & (d > 0))
+        if near.size < int(cfg["camp_min_points"]):
+            continue
+        pick = spread(xs[near], ys[near], -d[near], float(cfg["camp_spacing_m"]), want)
+        if len(pick) < int(cfg["camp_min_points"]):
+            continue
+        hide = [
+            [_r1(xs[near[j]]), _r1(ys[near[j]])]
+            for j in sorted(pick, key=lambda j: (float(d[near[j]]), int(near[j])))
+        ]
+        streets = [e for e in edges if e["road"] == "street"]
+        item: dict[str, Any] = {"at": [_r1(cx), _r1(cy)], "hide": hide}
+        if streets:
+            e = min(streets, key=lambda e: (math.hypot(e["at"][0] - cx, e["at"][1] - cy), e["at"]))
+            item["street"] = e["at"]
+            item["walk_m"] = round(math.hypot(e["at"][0] - cx, e["at"][1] - cy))
+        out.append(item)
+    return sorted(out, key=lambda c: (c["at"][0], c["at"][1]))
+
+
+def _clearings(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    g = s.g
+    radius = max(1, round(float(cfg["wooded_radius_m"]) / g.cell))
+    share = _box_mean(s.wood, radius)
+    open_ = (
+        ~s.wood
+        & ~s.water
+        & ~s.built
+        & (g.slope <= float(cfg["max_slope_deg"]))
+        & (s.building_d >= float(cfg["building_clear_m"]))
+        & (s.street_d >= float(cfg["street_clear_m"]))
+    )
+    cand = open_ & (share >= float(cfg["wooded_share"])) & s.inside
+    labels, n = label(cand)
+    inner = distance(~cand, g.cell, 60.0)
+    ax, ay, acls = s.roads.x, s.roads.y, s.roads.cls
+    area_cell = g.cell * g.cell
+    found: list[dict[str, Any]] = []
+    counts = np.bincount(labels.ravel(), minlength=n + 1)
+    for k in range(1, n + 1):
+        area = float(counts[k]) * area_cell
+        if not float(cfg["min_area_m2"]) <= area <= float(cfg["max_area_m2"]):
+            continue
+        rr, cc = np.nonzero(labels == k)
+        depth = inner[rr, cc]
+        best = int(np.lexsort((cc, rr, -depth))[0])
+        r0, c0 = int(rr[best]), int(cc[best])
+        flat_r = float(depth[best])
+        if flat_r < float(cfg["min_flat_radius_m"]):
+            continue
+        x, y = (float(v) for v in g.xy(r0, c0))
+        i, d = _nearest(ax, ay, x, y)
+        if i < 0 or d > float(cfg["access_reach_m"]):
+            continue
+        wid = s.labels[r0, c0]
+        if not wid:
+            near = s.labels[
+                max(0, r0 - radius) : r0 + radius + 1, max(0, c0 - radius) : c0 + radius + 1
+            ]
+            vals = near[near > 0]
+            wid = int(np.bincount(vals).argmax()) if vals.size else 0
+        found.append(
+            {
+                "id": f"clearing:{round(x)}_{round(y)}",
+                "kind": "clearing",
+                "at": [_r1(x), _r1(y)],
+                "z": _r1(g.h[r0, c0]),
+                "area_m2": round(area),
+                "flat_radius_m": round(flat_r, 1),
+                "wooded_share": round(float(share[r0, c0]), 2),
+                "woods": s.wood_ids.get(int(wid)),
+                "access": {"at": [_r1(ax[i]), _r1(ay[i])], "road": str(acls[i]), "m": round(d)},
+            }
+        )
+    found.sort(key=lambda f: (f["access"]["m"], f["id"]))
+    limit = int(cfg["max_features"])
+    return sorted(found[:limit], key=lambda f: f["id"])
+
+
+def _high_ground(s: _Shared, cfg: Mapping[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    g = s.g
+    h = g.h
+    relief = {"min_m": _r1(h.min()), "max_m": _r1(h.max()), "relief_m": _r1(h.max() - h.min())}
+    if h.max() - h.min() < float(cfg["min_relief_m"]):
+        return [], relief
+    pk = max(1, round(float(cfg["peak_radius_m"]) / g.cell))
+    pr = max(1, round(float(cfg["prominence_radius_m"]) / g.cell))
+    top = _window(h, pk, np.maximum)
+    low = _window(h, pr, np.minimum)
+    peak = (
+        (h >= top)
+        & (h - low >= float(cfg["min_prominence_m"]))
+        & (g.slope <= float(cfg["max_slope_deg"]))
+        & ~s.water
+        & ~s.built
+        & s.inside
+        & (np.abs(g.xy(0, np.arange(g.n))[0])[None, :] <= -g.lo - float(cfg["peak_radius_m"]))
+        & (np.abs(g.xy(np.arange(g.n), 0)[1])[:, None] <= -g.lo - float(cfg["peak_radius_m"]))
+    )
+    rr, cc = np.nonzero(peak)
+    if rr.size == 0:
+        return [], relief
+    xs, ys = g.xy(rr, cc)
+    pick = spread(xs, ys, h[rr, cc], float(cfg["spacing_m"]), int(cfg["max_features"]))
+    sx, sy, _, _ = s.roads.of("street")
+    tx, ty, tcls, _ = s.roads.of("track", "path")
+    out: list[dict[str, Any]] = []
+    for i in pick:
+        x, y, z = float(xs[i]), float(ys[i]), float(h[rr[i], cc[i]])
+        j, d = _nearest(sx, sy, x, y)
+        item: dict[str, Any] = {
+            "id": f"high_ground:{round(x)}_{round(y)}",
+            "kind": "high_ground",
+            "at": [_r1(x), _r1(y)],
+            "z": _r1(z),
+            "prominence_m": _r1(z - low[rr[i], cc[i]]),
+            "wooded": bool(s.wood[rr[i], cc[i]]),
+        }
+        if j >= 0:
+            rz = g.height(float(sx[j]), float(sy[j]))
+            item["street"] = {"at": [_r1(sx[j]), _r1(sy[j])], "m": round(d), "drop_m": _r1(z - rz)}
+        j, d = _nearest(tx, ty, x, y)
+        if j >= 0:
+            item["track"] = {"at": [_r1(tx[j]), _r1(ty[j])], "m": round(d), "road": str(tcls[j])}
+        out.append(item)
+    return sorted(out, key=lambda f: f["id"]), relief
+
+
+def _steep(s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    g = s.g
+    mask = (g.slope >= float(cfg["min_slope_deg"])) & ~s.water & ~s.built & s.inside
+    labels, n = label(mask)
+    counts = np.bincount(labels.ravel(), minlength=n + 1)
+    out: list[dict[str, Any]] = []
+    for k in range(1, n + 1):
+        area = float(counts[k]) * g.cell * g.cell
+        if area < float(cfg["min_area_m2"]):
+            continue
+        rr, cc = np.nonzero(labels == k)
+        sl = g.slope[rr, cc]
+        best = int(np.lexsort((cc, rr, -sl))[0])
+        x, y = (float(v) for v in g.xy(rr[best], cc[best]))
+        hs = g.h[rr, cc]
+        out.append(
+            {
+                "id": f"steep:{round(x)}_{round(y)}",
+                "kind": "steep",
+                "at": [_r1(x), _r1(y)],
+                "area_m2": round(area),
+                "max_slope_deg": _r1(sl.max()),
+                "top": _r1(hs.max()),
+                "bottom": _r1(hs.min()),
+            }
+        )
+    out.sort(key=lambda f: (-f["area_m2"], f["id"]))
+    return sorted(out[: int(cfg["max_features"])], key=lambda f: f["id"])
+
+
+def _resample(path: Sequence[tuple[float, float]], step: float) -> list[tuple[float, float]]:
+    out = [path[0]]
+    left = step
+    for (ax, ay), (bx, by) in itertools.pairwise(path):
+        seg = math.hypot(bx - ax, by - ay)
+        pos = 0.0
+        while seg - pos >= left:
+            pos += left
+            t = pos / seg
+            out.append((ax + t * (bx - ax), ay + t * (by - ay)))
+            left = step
+        left -= seg - pos
+    if math.hypot(out[-1][0] - path[-1][0], out[-1][1] - path[-1][1]) > step / 3.0:
+        out.append(path[-1])
+    return out
+
+
+def _offroad(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    import heapq
+
+    graph = inputs.graph
+    if graph is None:
+        return []
+    g = s.g
+    adj: dict[str, list[tuple[float, str, tuple[tuple[float, float], ...], str]]] = {}
+    street_nodes: set[str] = set()
+    for e in sorted(graph.edges, key=lambda e: e.id):
+        if e.for_vehicles and e.highway in STREET_KINDS and not _offroad_edge(e, cfg):
+            street_nodes.update((e.start, e.end))
+            continue
+        if not _offroad_edge(e, cfg):
+            continue
+        line = tuple((float(px), float(py)) for px, py in e.points)
+        adj.setdefault(e.start, []).append((float(e.length), e.end, line, str(e.id)))
+        adj.setdefault(e.end, []).append(
+            (float(e.length), e.start, tuple(reversed(line)), str(e.id))
+        )
+    nodes = {n.id: (float(n.x), float(n.y)) for n in graph.nodes}
+    starts = sorted(n for n in adj if n in street_nodes)
+    lo, hi = float(cfg["min_length_m"]), float(cfg["max_length_m"])
+    step = float(cfg["point_step_m"])
+    near = float(cfg["building_near_m"])
+    found: list[tuple[float, dict[str, Any], frozenset[str]]] = []
+    for first in starts:
+        dist = {first: 0.0}
+        back: dict[str, tuple[str, tuple[tuple[float, float], ...], str]] = {}
+        heap = [(0.0, first)]
+        while heap:
+            d, n = heapq.heappop(heap)
+            if d > dist.get(n, math.inf) or d > hi * 1.5:
+                continue
+            for length, m, leg_pts, eid in sorted(adj.get(n, ()), key=lambda t: (t[1], t[3])):
+                nd = d + length
+                if nd < dist.get(m, math.inf):
+                    dist[m] = nd
+                    back[m] = (n, leg_pts, eid)
+                    heapq.heappush(heap, (nd, m))
+        ends = [n for n, d in dist.items() if d >= lo]
+        if not ends:
+            continue
+        # Prefer an end where a street meets the course (a finish the player drives
+        # away from), then the longest within the cap.
+        end = min(ends, key=lambda n: (n not in street_nodes, -min(dist[n], hi), n))
+        legs: list[tuple[tuple[float, float], ...]] = []
+        edge_ids: list[str] = []
+        n = end
+        while n != first:
+            prev, leg, eid = back[n]
+            legs.append(leg)
+            edge_ids.append(eid)
+            n = prev
+        path: list[tuple[float, float]] = []
+        for leg in reversed(legs):
+            path.extend(leg[1:] if path else leg)
+        pts = _resample(path, step)
+        # Cut at the cap.
+        if (len(pts) - 1) * step > hi:
+            pts = pts[: int(hi // step) + 1]
+        xs = np.asarray([p[0] for p in pts])
+        ys = np.asarray([p[1] for p in pts])
+        length = float(np.hypot(np.diff(xs), np.diff(ys)).sum())
+        if length < lo:
+            continue
+        r = np.clip(np.round((ys - g.lo) / g.cell).astype(np.int64), 0, g.n - 1)
+        c = np.clip(np.round((xs - g.lo) / g.cell).astype(np.int64), 0, g.n - 1)
+        if float((s.building_d[r, c] <= near).mean()) > float(cfg["max_built_share"]):
+            continue
+        if bool(s.water[r, c].any()) or not bool(s.inside[r, c].all()):
+            continue
+        zs = np.asarray([g.height(float(x), float(y)) for x, y in zip(xs, ys, strict=True)])
+        dz = np.diff(zs)
+        runs = np.maximum(np.hypot(np.diff(xs), np.diff(ys)), 1.0)
+        grade = float(np.max(np.abs(dz) / runs)) if dz.size else 0.0
+        if grade > float(cfg["max_grade"]):
+            continue
+        climb = float(dz[dz > 0].sum())
+        if climb < float(cfg["min_climb_m"]):
+            continue
+        wooded = float(s.wood[r, c].mean())
+        item = {
+            "id": f"offroad:{round(xs[0])}_{round(ys[0])}",
+            "kind": "offroad",
+            "at": [_r1(xs[0]), _r1(ys[0])],
+            "length_m": round(length),
+            "climb_m": _r1(climb),
+            "descent_m": _r1(-dz[dz < 0].sum()),
+            "max_grade": round(grade, 2),
+            "wooded_share": round(wooded, 2),
+            "ends_at_street": end in street_nodes,
+            "start_street": [_r1(nodes[first][0]), _r1(nodes[first][1])],
+            "points": [[_r1(x), _r1(y), _r1(z)] for x, y, z in zip(xs, ys, zs, strict=True)],
+        }
+        score = length + 10.0 * climb + (400.0 if end in street_nodes else 0.0)
+        found.append((score, item, frozenset(edge_ids)))
+    # The best courses that share no stretch of track.
+    found.sort(key=lambda t: (-t[0], t[1]["id"]))
+    out: list[dict[str, Any]] = []
+    used: set[str] = set()
+    for _, item, ids in found:
+        if len(ids & used) > len(ids) // 3:
+            continue
+        used |= ids
+        out.append(item)
+        if len(out) == int(cfg["max_features"]):
+            break
+    return sorted(out, key=lambda f: f["id"])
+
+
+def _water(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    water = inputs.water
+    if water is None:
+        return []
+    from saearth.generate.landcover import grow
+
+    lat = water.lattice
+    m = float(lat.m)
+    clear = max(1, math.ceil(float(cfg["nav_clear_m"]) / m))
+    k = max(1, round(float(cfg["coarse_m"]) / m))
+    coarse = k * m
+    keep = np.isin(s.roads.cls, ("street", "track")) & ~s.roads.bridge
+    tx, ty, tcls = s.roads.x[keep], s.roads.y[keep], s.roads.cls[keep]
+    out: list[dict[str, Any]] = []
+    for body in sorted(water.bodies, key=lambda b: b.id):
+        p = body.patch
+        mask = np.pad(p.mask, clear + k)
+        nav = ~grow(~mask, clear)
+        bank = grow(mask, 0)
+        h, w = nav.shape
+        hh, ww = h // k, w // k
+        if hh == 0 or ww == 0:
+            continue
+        blocks = nav[: hh * k, : ww * k].reshape(hh, k, ww, k).all(axis=(1, 3))
+        labels, n = label(blocks)
+        counts = np.bincount(labels.ravel(), minlength=n + 1)
+        r_off = p.r0 - (clear + k)
+        c_off = p.c0 - (clear + k)
+
+        def to_xy(rb: Any, cb: Any, r_off: int = r_off, c_off: int = c_off) -> tuple[F64, F64]:
+            x = lat.lo + (c_off + np.asarray(cb) * k + k / 2.0) * m
+            y = lat.lo + (r_off + np.asarray(rb) * k + k / 2.0) * m
+            return np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+
+        for q in range(1, n + 1):
+            area = float(counts[q]) * coarse * coarse
+            if area < float(cfg["min_area_m2"]):
+                continue
+            part = labels == q
+            line = _long_line(part)
+            lx, ly = to_xy([rc[0] for rc in line], [rc[1] for rc in line])
+            length = float(np.hypot(np.diff(lx), np.diff(ly)).sum()) if lx.size > 1 else 0.0
+            if length < float(cfg["min_length_m"]):
+                continue
+            course = _resample(
+                list(zip(lx.tolist(), ly.tolist(), strict=True)), float(cfg["course_step_m"])
+            )
+            lim0 = -s.g.lo - s.margin
+            course = [p for p in course if abs(p[0]) <= lim0 and abs(p[1]) <= lim0]
+            length = sum(
+                math.hypot(bx - ax_, by - ay_)
+                for (ax_, ay_), (bx, by) in itertools.pairwise(course)
+            )
+            if len(course) < 2 or length < float(cfg["min_length_m"]):
+                continue
+            # Launch points: navigable cells far enough from the bank, nearest to roads.
+            from_bank = distance(~bank, m, float(cfg["launch_from_bank_m"]) + 2 * m)
+            rr, cc = np.nonzero(part)
+            px, py = to_xy(rr, cc)
+            deep_ok = np.asarray(
+                [
+                    from_bank[min(h - 1, r * k + k // 2), min(w - 1, c * k + k // 2)]
+                    >= float(cfg["launch_from_bank_m"])
+                    for r, c in zip(rr, cc, strict=True)
+                ],
+                dtype=bool,
+            )
+            lim = -s.g.lo - s.margin
+            deep_ok &= (np.abs(px) <= lim) & (np.abs(py) <= lim)
+            px, py = px[deep_ok], py[deep_ok]
+            if px.size == 0:
+                continue
+            shore = []
+            reach = float(cfg["shore_reach_m"])
+            cand_x, cand_y, cand_c, cand_d, cand_l = [], [], [], [], []
+            for i in range(tx.size):
+                j, d = _nearest(px, py, float(tx[i]), float(ty[i]))
+                if j >= 0 and d <= reach + float(cfg["launch_from_bank_m"]) + coarse:
+                    cand_x.append(float(tx[i]))
+                    cand_y.append(float(ty[i]))
+                    cand_c.append(str(tcls[i]))
+                    cand_d.append(d)
+                    cand_l.append(j)
+            if cand_x:
+                cx, cy = np.asarray(cand_x), np.asarray(cand_y)
+                score = -np.asarray(cand_d) + np.where(np.asarray(cand_c) == "street", 30.0, 0.0)
+                for i in sorted(
+                    spread(
+                        cx, cy, score, float(cfg["shore_spacing_m"]), int(cfg["max_shore_points"])
+                    )
+                ):
+                    j = cand_l[i]
+                    shore.append(
+                        {
+                            "at": [_r1(cx[i]), _r1(cy[i])],
+                            "road": cand_c[i],
+                            "launch": [_r1(px[j]), _r1(py[j])],
+                            "to_launch_m": round(cand_d[i]),
+                        }
+                    )
+            if not shore:
+                continue
+            ax0, ay0 = course[len(course) // 2]
+            out.append(
+                {
+                    "id": f"water:{round(ax0)}_{round(ay0)}",
+                    "kind": "water",
+                    "at": [_r1(ax0), _r1(ay0)],
+                    "body": body.id,
+                    "water_kind": body.kind,
+                    "area_m2": round(area),
+                    "length_m": round(length),
+                    "width_m": round(area / max(length, 1.0)),
+                    "course": [[_r1(x), _r1(y)] for x, y in course],
+                    "shore": shore,
+                }
+            )
+    out.sort(key=lambda f: (-f["length_m"], f["id"]))
+    return sorted(out[: int(cfg["max_features"])], key=lambda f: f["id"])
+
+
+def _long_line(part: B) -> list[tuple[int, int]]:
+    """The longest shortest path across a connected part (two sweeps of a breadth-first
+    walk, 8-connected, diagonal steps cost sqrt 2), as cells in order."""
+    import heapq
+
+    cells = list(zip(*np.nonzero(part), strict=True))
+    inside = set((int(r), int(c)) for r, c in cells)
+
+    def sweep(
+        start: tuple[int, int],
+    ) -> tuple[tuple[int, int], dict[tuple[int, int], tuple[int, int]]]:
+        dist = {start: 0.0}
+        back: dict[tuple[int, int], tuple[int, int]] = {}
+        heap = [(0.0, start)]
+        while heap:
+            d, cur = heapq.heappop(heap)
+            if d > dist[cur]:
+                continue
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    if not dr and not dc:
+                        continue
+                    nxt = (cur[0] + dr, cur[1] + dc)
+                    if nxt not in inside:
+                        continue
+                    nd = d + (SQRT2 if dr and dc else 1.0)
+                    if nd < dist.get(nxt, math.inf) - 1e-9:
+                        dist[nxt] = nd
+                        back[nxt] = cur
+                        heapq.heappush(heap, (nd, nxt))
+        far = max(dist, key=lambda c: (dist[c], c))
+        return far, back
+
+    first = (int(cells[0][0]), int(cells[0][1]))
+    a, _ = sweep(first)
+    b, back = sweep(a)
+    line = [b]
+    while line[-1] != a:
+        line.append(back[line[-1]])
+    return line
+
+
+def _fields(inputs: TerrainInputs, s: _Shared, cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    g = s.g
+    mask = np.zeros((g.n, g.n), dtype=bool)
+    for rings in inputs.fields:
+        mask |= _fill(list(rings), g)
+    mask &= ~s.water & ~s.built & s.inside
+    labels, n = label(mask)
+    counts = np.bincount(labels.ravel(), minlength=n + 1)
+    inner = distance(~mask, g.cell, 200.0)
+    ax, ay, acls, _ = s.roads.of("street", "track")
+    out: list[dict[str, Any]] = []
+    for k in range(1, n + 1):
+        area = float(counts[k]) * g.cell * g.cell
+        if area < float(cfg["min_area_m2"]):
+            continue
+        rr, cc = np.nonzero(labels == k)
+        if float(g.slope[rr, cc].mean()) > float(cfg["max_mean_slope_deg"]):
+            continue
+        depth = inner[rr, cc]
+        best = int(np.lexsort((cc, rr, -depth))[0])
+        x, y = (float(v) for v in g.xy(rr[best], cc[best]))
+        xs, ys = g.xy(rr, cc)
+        # The nearest road point to any cell of the field.
+        if ax.size == 0:
+            continue
+        near = distance(labels == k, g.cell, float(cfg["access_reach_m"]) + g.cell)
+        r2 = np.clip(np.round((ay - g.lo) / g.cell).astype(np.int64), 0, g.n - 1)
+        c2 = np.clip(np.round((ax - g.lo) / g.cell).astype(np.int64), 0, g.n - 1)
+        dd = near[r2, c2]
+        if not np.isfinite(dd).any() or float(dd.min()) > float(cfg["access_reach_m"]):
+            continue
+        j = int(np.lexsort((np.arange(dd.size), dd))[0])
+        out.append(
+            {
+                "id": f"fields:{round(x)}_{round(y)}",
+                "kind": "fields",
+                "at": [_r1(x), _r1(y)],
+                "area_m2": round(area),
+                "span_m": round(float(math.hypot(xs.max() - xs.min(), ys.max() - ys.min()))),
+                "mean_slope_deg": _r1(g.slope[rr, cc].mean()),
+                "access": {"at": [_r1(ax[j]), _r1(ay[j])], "road": str(acls[j])},
+            }
+        )
+    out.sort(key=lambda f: (-f["area_m2"], f["id"]))
+    return sorted(out[: int(cfg["max_features"])], key=lambda f: f["id"])
+
+
+def find_features(inputs: TerrainInputs, cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """The map's story terrain features: ``{"format", "finder", "relief", "features":
+    {kind: [feature, ...]}, "counts", "notes"}`` (see the module docstring)."""
+    cfg = cfg or rules()
+    kinds = cfg["kinds"]
+    s = _shared(inputs, cfg)
+    woods = _woods(s, kinds["woods"])
+    high, relief = _high_ground(s, kinds["high_ground"])
+    features = {
+        "woods": woods,
+        "clearing": _clearings(s, kinds["clearing"]),
+        "high_ground": high,
+        "steep": _steep(s, kinds["steep"]) if inputs.heights is not None else [],
+        "offroad": _offroad(inputs, s, kinds["offroad"]),
+        "water": _water(inputs, s, kinds["water"]),
+        "fields": _fields(inputs, s, kinds["fields"]),
+    }
+    return {
+        "format": 1,
+        "kind": "story_terrain",
+        "finder": FINDER_VERSION,
+        "relief": relief,
+        "counts": {k: len(v) for k, v in features.items()},
+        "features": features,
+        "notes": list(s.g.notes),
+    }
+
+
+def summary(doc: Mapping[str, Any]) -> dict[str, int]:
+    """Counts per kind of a kept layer."""
+    return {k: len(doc.get("features", {}).get(k, ())) for k in KINDS}
+
+
+def count(doc: Mapping[str, Any] | None, kind: str) -> int:
+    if not doc:
+        return 0
+    return len(doc.get("features", {}).get(kind, ()))
+
+
+def satisfies(doc: Mapping[str, Any] | None, needs: Mapping[str, int] | Iterable[str]) -> bool:
+    """Whether a map's terrain layer meets a template's terrain needs (``{kind: how
+    many}``, or a list of kinds needing one each)."""
+    want = dict(needs) if isinstance(needs, Mapping) else {k: 1 for k in needs}
+    return all(count(doc, k) >= int(n) for k, n in want.items())

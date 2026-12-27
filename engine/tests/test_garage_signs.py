@@ -405,3 +405,320 @@ def test_the_sign_stands_on_the_measured_front_edge_of_the_roof() -> None:
     assert front is not None
     # The street is south: 0.45 m into the garage is north of the door at y = 50.
     assert front.centre == pytest.approx((100.0, 50.45)) and front.top_z == pytest.approx(24.6)
+
+
+# --------------------------------------------------------------------------------------
+# The garage's own door never covers its business's name board
+# --------------------------------------------------------------------------------------
+
+# Door sizes as the catalogue measures the stock models (numbers only, no game data):
+# the shed door a service bay takes, and the countryside safe house garage door.
+BAY_DOOR_BOX = (-0.096, -2.226, -1.685, 0.155, 2.269, 1.364)
+HOUSE_DOOR_BOX = (-0.047, -2.411, -1.298, 0.053, 2.411, 1.305)
+
+
+def _door(model: str, box: tuple[float, ...]):  # type: ignore[no-untyped-def]
+    from saearth.generate.garagepads import GarageDoor
+
+    x0, y0, z0, x1, y1, z1 = box
+    return GarageDoor(
+        model,
+        1,
+        round(y1 - y0, 3),
+        round(z1 - z0, 3),
+        round(x1 - x0, 3),
+        -z0,
+        "t",
+        "d.dff",
+        "c.col",
+        box=box,  # type: ignore[arg-type]
+    )
+
+
+def _game_door_points(sweep, pos: float) -> np.ndarray:  # type: ignore[no-untyped-def]
+    """The corners of a door's box at ``pos`` (0 shut, 1 open), built the way the game
+    builds the door's matrix (``CGarage::BuildRotatedDoorMatrix``: forward stays, up
+    turns, right = forward x up) and lifts it (``ProcessGarageDoorBehaviour``)."""
+    ix, iy = sweep.into
+    # Shut: right is own +X (into the garage), up is +z, forward is own +Y = up x right.
+    right0 = np.array([ix, iy, 0.0])
+    up0 = np.array([0.0, 0.0, 1.0])
+    fwd = np.cross(up0, right0)
+    a = pos * -math.pi / 2.0
+    up = np.array([-math.sin(a) * fwd[1], math.sin(a) * fwd[0], math.cos(a)])
+    right = np.cross(fwd, up)
+    x0, y0, z0, x1, y1, z1 = sweep.box
+    origin = np.array(sweep.origin) + np.array([0.0, 0.0, 0.48 * (z1 - z0 - 0.1) * pos])
+    return np.array(
+        [
+            origin + x * right + y * fwd + z * up
+            for x in (x0, x1)
+            for y in (y0, y1)
+            for z in (z0, z1)
+        ]
+    )
+
+
+def test_the_door_sweep_follows_the_games_own_door_matrix() -> None:
+    from saearth.generate.garage_signs import SWEEP_STEPS, DoorSweep
+
+    sweep = DoorSweep((3.0, 0.2, 12.0), (0.6, 0.8), BAY_DOOR_BOX)
+    pts = sweep.points().reshape(SWEEP_STEPS + 1, 8, 3)
+    for step in (0, SWEEP_STEPS // 2, SWEEP_STEPS):
+        want = _game_door_points(sweep, step / SWEEP_STEPS)
+        assert np.allclose(pts[step], want, atol=1e-9)
+    # Fully open, the door is a level slab whose bottom half sticks out of the garage
+    # (against ``into``) as a canopy, its top half inside.
+    open_ = pts[-1]
+    along = (open_[:, 0] - 3.0) * 0.6 + (open_[:, 1] - 0.2) * 0.8
+    assert along.min() == pytest.approx(BAY_DOOR_BOX[2]) and along.max() == pytest.approx(1.364)
+    assert np.ptp(open_[:, 2]) == pytest.approx(BAY_DOOR_BOX[3] - BAY_DOOR_BOX[0])
+
+
+SHELL_FRONT = ((0.0, 0.0), (5.6, 0.0), (5.6, 8.0), (0.0, 8.0))  # open side on y = 0
+
+
+def _flat(x: float, y: float) -> float:
+    return 10.0
+
+
+@pytest.mark.parametrize(
+    ("fid", "box"),
+    [
+        ("bay:pay_n_spray/osm:way/5", BAY_DOOR_BOX),  # a bay built onto a business
+        ("built-bay:mod_garage/osm:way/6", BAY_DOOR_BOX),  # a forecourt box built as a bay
+        ("bay:mod_garage/osm:way/7", HOUSE_DOOR_BOX),  # the house garage door, lower
+    ],
+)
+def test_a_built_garages_name_board_never_meets_its_open_door(
+    fid: str, box: tuple[float, ...]
+) -> None:
+    """The owner's Pay 'n' Spray (val3): the board sat on the wall right over the
+    opening, where the open door hangs as a canopy, so only a strip of it showed. Now
+    the board is never where the door covers the front at any point of its travel, the
+    front is raised for it when it has no room, and the stock sign stands on the roof
+    of the raised front."""
+    from saearth.generate.garage_signs import (
+        EYE_M,
+        NamePicture,
+        board_box,
+        front_cover,
+        overlaps,
+    )
+    from saearth.generate.garagepads import (
+        DOOR_LAP_M,
+        LINTEL_M,
+        RAISE_MAX_M,
+        plan_shells,
+        shell_front,
+        shell_mesh,
+        shell_sweep,
+    )
+
+    door = _door("d", box)
+    look = SignLook("sign_pay_n_spray", "laspryshpsig1", 3.6, 1.8)
+    pic = NamePicture("p", "Made-up Body", np.zeros((64, 256, 4), np.uint8))
+    (sh,) = plan_shells(
+        [(fid, SHELL_FRONT)], _flat, signs={fid: look}, doors={fid: door}, names={fid: pic}
+    )
+    assert sh.notes == ()
+    brand, board = sh.signs
+    low = shell_front(fid, SHELL_FRONT, _flat, door)
+    assert low.floor_z is not None
+    cover = front_cover(low, shell_sweep(SHELL_FRONT, _flat, door), low.floor_z + EYE_M)
+    assert cover is not None
+    roof = float(np.asarray(sh.mesh.positions)[:, 2].max() + sh.origin[2])
+    raised = roof - low.top_z
+    assert 0.0 < raised <= RAISE_MAX_M + 1e-9
+    front = shell_front(fid, SHELL_FRONT, _flat, door, LINTEL_M + raised)
+    assert front.top_z == pytest.approx(roof)
+    # Clear of everything the door covers, over the opening, under the roof's top.
+    assert not overlaps(board_box(front, board), cover)
+    assert board.centre[2] - board.height / 2.0 >= cover[3] - 1e-6
+    assert board.centre[2] + board.height / 2.0 <= roof + 1e-6
+    assert board.height >= 0.55 and board.width == pytest.approx(4.0 * board.height, abs=0.005)
+    # The stock sign stands on the raised roof's front edge, also clear of the door.
+    bpos = np.asarray(brand.mesh.positions) + np.asarray(brand.origin)
+    assert bpos[:, 2].min() == pytest.approx(roof)
+    assert not overlaps(board_box(front, brand), cover)
+    # The door, the opening and the floor do not move.
+    _, _, spot = shell_mesh(SHELL_FRONT, _flat, None, door)
+    assert sh.door == spot
+    assert (
+        front.head_z
+        == pytest.approx(low.head_z)
+        == pytest.approx(low.floor_z + door.height - DOOR_LAP_M)
+    )
+    # Deterministic.
+    (again,) = plan_shells(
+        [(fid, SHELL_FRONT)], _flat, signs={fid: look}, doors={fid: door}, names={fid: pic}
+    )
+    assert [b.centre for b in again.signs] == [b.centre for b in sh.signs]
+
+
+def test_a_board_keeps_its_place_where_the_wall_has_room() -> None:
+    """Without a door that covers the front the board is where it always was, centred
+    between the top of the opening and the top of the wall; over a door that covers
+    part of the wall it is centred between the top of what the door covers and the top
+    of the wall; where the door covers the wall up to its top, it goes beside the
+    opening."""
+    from saearth.generate.garage_signs import (
+        NAME_GAP_M,
+        NAME_MAX_H_M,
+        GarageFront,
+        NamePicture,
+        board_box,
+        name_board,
+        overlaps,
+    )
+
+    pic = NamePicture("p", "Made-up", np.zeros((64, 256, 4), np.uint8))
+    front = GarageFront("k", (10.0, 20.0), (0.0, -1.0), 16.0, 25.0, 24.0, 20.0)
+    board, why = name_board(front, pic)
+    assert why is None and board is not None
+    # The old rule: room 1 - 2 x gap (up to the 0.8 m cap), centred between head and top.
+    assert board.height == pytest.approx(min(1.0 - 2 * NAME_GAP_M, NAME_MAX_H_M))
+    assert board.centre == pytest.approx((10.0, 19.94, 24.5))
+    tall = dataclasses.replace(front, top_z=27.0)
+    cover = (-3.0, 3.0, 20.0, 24.6)
+    over, _ = name_board(tall, pic, cover=cover)
+    assert over is not None and over.centre[2] == pytest.approx((24.6 + 27.0) / 2.0)
+    assert over.centre[0] == pytest.approx(10.0)
+    assert not overlaps(board_box(tall, over), cover)
+    # Covered up to the top: beside the opening, the reader's left first (west, as the
+    # front faces south), clear of the cover, at least 2.5 m over the floor.
+    high = (-3.0, 3.0, 20.0, 27.5)
+    beside, why = name_board(tall, pic, cover=high)
+    assert why is None and beside is not None
+    box = board_box(tall, beside)
+    assert not overlaps(box, high) and box[1] <= -3.0 and box[0] >= -8.0 + 0.2 - 1e-9
+    assert box[2] >= 20.0 + 2.5 - 1e-9 and box[3] <= 27.0
+    # No floor known, or no room beside: left out with the reason.
+    none, why = name_board(dataclasses.replace(tall, floor_z=None), pic, cover=high)
+    assert none is None and why is not None and "clear of the open door" in why
+    narrow = dataclasses.replace(tall, width=7.0)
+    none, why = name_board(narrow, pic, cover=high)
+    assert none is None and why is not None and "no room beside" in why
+
+
+def _door_shed(door_model: str):  # type: ignore[no-untyped-def]
+    """A shed in the set frame (walls at x = -5 and 5, y = 0 and 16, 6 m high, an
+    opening 5 m wide and 4 m high in the front wall) with a stock-like door: a slab
+    across its own Y (5 m wide, 4 m high, 0.1 m thick), its origin at its middle 2 m
+    up, 0.1 m in front of the wall, turned so its own +X points into the garage."""
+    from test_model_walls import join, wall
+
+    shed = join(
+        wall(-5, 0, -2.5, 0, 0, 6),
+        wall(2.5, 0, 5, 0, 0, 6),
+        wall(-2.5, 0, 2.5, 0, 4, 6),
+        wall(5, 0, 5, 16, 0, 6),
+        wall(5, 16, -5, 16, 0, 6),
+        wall(-5, 16, -5, 0, 0, 6),
+    )
+    door = join(wall(-0.05, -2.5, -0.05, 2.5, -2, 2), wall(0.05, 2.5, 0.05, -2.5, -2, 2))
+    stock = StockGarageSet(
+        (SetModel("shed", 0.0, 0.0, 0.0, 0.0), SetModel(door_model, 0.0, -0.1, 2.0, 90.0)),
+        ((-4.0, 0.0), (4.0, 0.0), (-4.0, 15.0)),
+        5.0,
+        (-5.0, 5.0, -0.2, 16.0),
+        8.0,
+    )
+    return shed, door, stock
+
+
+def _on_face(face, board) -> tuple[float, float, float, float]:  # type: ignore[no-untyped-def]
+    """A board on a wall face as (t0, t1, z0, z1), as ``door_cover`` measures."""
+    t = (board.centre[0] - face.origin[0]) * face.along[0] + (
+        board.centre[1] - face.origin[1]
+    ) * face.along[1]
+    z = board.centre[2]
+    return (t - board.width / 2, t + board.width / 2, z - board.height / 2, z + board.height / 2)
+
+
+@pytest.mark.parametrize("measured", [True, False])
+def test_a_stock_sets_name_board_never_meets_its_open_door(measured: bool) -> None:
+    """A stock set (Pay 'n' Spray shed, TransFender): its door swings up and over just
+    like a bay's, so the board on its walls is never where the door covers them; the
+    door's box from the catalogue, else from its drawn model."""
+    from saearth.build.glue import bizfronts
+    from saearth.generate.garage_signs import (
+        EYE_M,
+        NamePicture,
+        door_cover,
+        model_door_sweep,
+        overlaps,
+        wall_name_board,
+    )
+
+    shed, door, stock = _door_shed("shed_door")
+    g = SprayPlacement(
+        "pay_n_spray/osm:way/9",
+        "pay_n_spray",
+        "osm:way/9",
+        38.0,
+        10.0,
+        180.0,
+        50.0,
+        0.0,
+        ((43.0, 10.2), (33.0, 10.2), (33.0, 26.0), (43.0, 26.0)),
+        ((38.0, 4.0), (38.0, 26.0)),
+        10.0,
+    )
+    cat = (
+        {"shed_door": {"col": {"bbox": [-0.05, -2.5, -2.0, 0.05, 2.5, 2.0]}}} if measured else None
+    )
+    meshes = {"shed": shed, "shed_door": door}
+    rules = parse_sign_rules(RULES)
+
+    def board_on(sweep_on: bool):  # type: ignore[no-untyped-def]
+        import saearth.generate.garage_signs as gs
+
+        real = gs.model_door_sweep
+        if not sweep_on:
+            gs.model_door_sweep = lambda *a: None
+        try:
+            drawn, _ = bizfronts.drawn_models(  # type: ignore[no-untyped-call]
+                None,
+                stock,
+                cat,
+                SimpleNamespace(door="shed_door"),
+                (g,),
+                None,
+                None,
+                {},
+                {},
+                meshes=meshes,
+            )
+        finally:
+            gs.model_door_sweep = real
+        m = drawn[g.building]
+        pic = NamePicture("p", "Made-up Body", np.zeros((64, 256, 4), np.uint8))
+        board, _ = wall_name_board("k", m.faces, m.ring, m.floor_z, m.door_xy, pic, rules.board_w)
+        return m, board
+
+    m, board = board_on(True)
+    assert board is not None
+    # The door in world coordinates: the set frame turned by heading + 180 (here not
+    # at all), its origin at the set's door (38, 10), floor 50.
+    sweep = model_door_sweep(38.0, 9.9, 52.0, 90.0, [-0.05, -2.5, -2.0, 0.05, 2.5, 2.0])
+    face = next(f for f in m.faces if tuple(round(v, 6) + 0.0 for v in f.normal) == (0.0, -1.0))
+    cover = door_cover(sweep, face.origin, face.along, face.normal, 50.0 + EYE_M)
+    assert cover is not None
+    box = _on_face(face, board)
+    assert not overlaps(box, cover)
+    # Without the door's travel the board took the wall right over the opening, where
+    # the open door covers it.
+    _, old = board_on(False)
+    assert old is not None and old.centre != board.centre
+    old_box = _on_face(face, old)
+    assert overlaps(old_box, cover)
+
+
+def test_a_door_model_that_is_no_slab_has_no_sweep() -> None:
+    from saearth.generate.garage_signs import model_door_sweep
+
+    assert model_door_sweep(0.0, 0.0, 0.0, 0.0, None) is None
+    assert model_door_sweep(0.0, 0.0, 0.0, 0.0, [-2.5, 0.0, 0.0, 2.5, 0.0, 4.0]) is None
+    got = model_door_sweep(1.0, 2.0, 3.0, 90.0, [-0.05, -2.5, -2.0, 0.05, 2.5, 2.0])
+    assert got is not None and got.into == pytest.approx((0.0, 1.0))

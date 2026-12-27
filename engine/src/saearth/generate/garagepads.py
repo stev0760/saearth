@@ -18,19 +18,25 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
 from saearth.generate.garage_signs import (
+    EYE_M,
+    MIN_NAME_H_M,
+    NAME_GAP_M,
+    DoorSweep,
     GarageFront,
     GarageSign,
     NamePicture,
     SignLook,
     brand_sign,
+    front_cover,
     name_board,
+    over_door_low,
 )
 from saearth.generate.safe_houses import HouseGarage, HousePlan
 from saearth.writers.mesh import Material, TriMesh
@@ -238,7 +244,15 @@ DOOR_LAP_M = 0.05
 at the top: the door laps the wall from behind, so nothing shows round it."""
 LINTEL_M = 0.45
 """The front wall over the door: the roof's underside is this far above the door's
-top. An open door hangs level just under its own top's height, so it clears the roof."""
+top. An open door hangs level just under its own top's height, so it clears the roof.
+A garage whose business's name board would not clear the open door over its opening
+or beside it has a taller front (``plan_shells``, ``name_lintel``)."""
+RAISED_BOARD_H_M = 0.65
+"""Own choice: the name board a raised front makes room for (the board a bay over a
+4.5 m door showed before its front was raised: 2.6 x 0.65 m)."""
+RAISE_MAX_M = 1.0
+"""Own choice: a front is raised by no more than this for its name board; a door that
+needs more leaves the board out (noted)."""
 SLAB_UP_M = 0.03
 """The floor is a level slab this far over the highest ground under the garage."""
 FLOOR_STEP_M = 0.75
@@ -274,11 +288,28 @@ class GarageDoor:
     and its collision."""
     draw: float = 100.0
     flags: int = 0x800
+    box: tuple[float, float, float, float, float, float] | None = field(default=None, compare=False)
+    """Its collision box in its own frame (x0, y0, z0, x1, y1, z1), as measured; None:
+    centred on its origin across X and Y, ``origin_up`` above its bottom."""
 
     @property
     def inside_m(self) -> float:
         """How far inside the open side the door's origin stands."""
         return max(DOOR_IN_M, self.thickness / 2.0 + DOOR_BEHIND_M)
+
+    @property
+    def own_box(self) -> tuple[float, float, float, float, float, float]:
+        """Its collision box, measured or (without one) from its size."""
+        if self.box is not None:
+            return self.box
+        return (
+            -self.thickness / 2.0,
+            -self.width / 2.0,
+            -self.origin_up,
+            self.thickness / 2.0,
+            self.width / 2.0,
+            self.height - self.origin_up,
+        )
 
 
 @dataclass(frozen=True)
@@ -311,8 +342,10 @@ def shell_levels(
     shell: Sequence[tuple[float, float]],
     ground: Callable[[float, float], float],
     door: GarageDoor | None = None,
+    lintel: float = LINTEL_M,
 ) -> tuple[float, float, float]:
-    """(lowest ground at the corners, floor slab, underside of the roof) of a garage."""
+    """(lowest ground at the corners, floor slab, underside of the roof) of a garage;
+    ``lintel``: the wall over a door."""
     (lx, ly), (rx, ry), _, (blx, bly) = shell
     wide = math.hypot(rx - lx, ry - ly)
     deep = math.hypot(blx - lx, bly - ly)
@@ -327,7 +360,7 @@ def shell_levels(
             top = max(top, float(ground(x, y)))
     floor = min(float(ground(x, y)) for x, y in shell)
     slab = top + SLAB_UP_M
-    clear = SHELL_CLEAR_M if door is None else door.height + LINTEL_M
+    clear = SHELL_CLEAR_M if door is None else door.height + lintel
     return floor, slab, slab + clear
 
 
@@ -336,6 +369,7 @@ def shell_mesh(
     ground: Callable[[float, float], float],
     tint: tuple[tuple[int, int, int], tuple[int, int, int]] | None = None,
     door: GarageDoor | None = None,
+    lintel: float = LINTEL_M,
 ) -> tuple[TriMesh, tuple[float, float, float], tuple[float, float, float, float]]:
     """A garage round ``shell`` (open side first: left, right, then back right, back
     left), as one mesh with its own collision; UV in metres over ``WALL_LOOK``'s tile:
@@ -347,10 +381,10 @@ def shell_mesh(
       door closes from behind, and a height that follows the door.
 
     ``tint``: the (wall, roof) colours of the house a garage is built onto, so it reads
-    as part of it (else the plain wall look). Returns the mesh (relative to its
-    origin), the origin and the door spot."""
+    as part of it (else the plain wall look); ``lintel``: the wall over a door. Returns
+    the mesh (relative to its origin), the origin and the door spot."""
     (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
-    floor, slab, z1 = shell_levels(shell, ground, door)
+    floor, slab, z1 = shell_levels(shell, ground, door, lintel)
     z0 = floor - SHELL_SINK_M
     cx = (lx + rx + brx + blx) / 4.0
     cy = (ly + ry + bry + bly) / 4.0
@@ -468,14 +502,17 @@ def plan_shells(
     for its door, or that is in ``doorless``, stays open at the front;
     ``signs``: footprint id -> the stock sign of its service and kind, on the roof's
     front edge over the opening; ``names``: footprint id -> its business's name board,
-    on the wall over the door (``garage_signs``: a service bay says what it is and
-    whose it is)."""
+    on the front wall clear of everything the garage's own door covers as it opens
+    (``garage_signs.name_board``: a service bay says what it is and whose it is). A
+    garage whose board finds no such place over the opening or beside it is built with
+    a taller front (``name_lintel``), its roof and stock sign with it."""
     out: list[GarageShell] = []
     for fid, shell in sorted(supports, key=lambda t: t[0]):
         model = None if fid in doorless else (doors or {}).get(fid, door)
         if model is not None and not door_fits(shell, model):
             model = None
-        mesh, origin, spot = shell_mesh(shell, ground, (tints or {}).get(fid), model)
+        tint = (tints or {}).get(fid)
+        mesh, origin, spot = shell_mesh(shell, ground, tint, model)
         name = (SHELL_PREFIX + _short(fid))[:23]
         look = (signs or {}).get(fid)
         board = (names or {}).get(fid)
@@ -483,9 +520,20 @@ def plan_shells(
         notes: list[str] = []
         if look is not None or board is not None:
             front = shell_front(fid, shell, ground, model)
+            got_name: tuple[GarageSign | None, str | None] = (None, None)
+            if board is not None:
+                cover = front_cover(front, shell_sweep(shell, ground, model), _eye(front))
+                got_name = name_board(front, board, origin, cover)
+                if got_name[0] is None and model is not None:
+                    lintel = name_lintel(front, cover)
+                    if lintel is not None:
+                        # The front is raised for the board (the door does not move).
+                        mesh, origin, spot = shell_mesh(shell, ground, tint, model, lintel)
+                        front = shell_front(fid, shell, ground, model, lintel)
+                        got_name = name_board(front, board, origin, cover)
             for got, why in (
                 brand_sign(front, look, origin) if look is not None else (None, None),
-                name_board(front, board, origin) if board is not None else (None, None),
+                got_name,
             ):
                 if got is not None:
                     boards.append(got)
@@ -506,18 +554,68 @@ def plan_shells(
     return tuple(out)
 
 
+def _eye(front: GarageFront) -> float:
+    """The street reader's eye over a garage's floor (``garage_signs.EYE_M``)."""
+    return (front.floor_z if front.floor_z is not None else 0.0) + EYE_M
+
+
+def name_lintel(
+    front: GarageFront, cover: tuple[float, float, float, float] | None
+) -> float | None:
+    """The wall over the door (``LINTEL_M`` or more) of a front tall enough for a name
+    board of ``RAISED_BOARD_H_M`` over the opening, clear of what the door covers
+    (``cover``), rounded up to 5 cm; None for an open front, or when that needs more
+    than ``RAISE_MAX_M`` more wall."""
+    low = over_door_low(front, cover)
+    if low is None:
+        return None
+    board_h = max(RAISED_BOARD_H_M, MIN_NAME_H_M)
+    need = low + 2.0 * NAME_GAP_M + board_h - front.top_z
+    if need <= 0.0:
+        return None  # the board's trouble is not the height
+    raise_m = math.ceil(need / 0.05 - 1e-6) * 0.05
+    if raise_m > RAISE_MAX_M + 1e-9:
+        return None
+    return round(LINTEL_M + raise_m, 3)
+
+
+def shell_sweep(
+    shell: Sequence[tuple[float, float]],
+    ground: Callable[[float, float], float],
+    door: GarageDoor | None,
+) -> DoorSweep | None:
+    """Where the door of a garage built round ``shell`` goes as the game opens it
+    (``garage_signs.DoorSweep``): placed as the writer places it (``shell_mesh``'s door
+    spot, its origin ``origin_up`` over the floor, its own +X into the garage,
+    ``glue.garagepads.DOOR_TURN_DEG``); None without a door."""
+    if door is None:
+        return None
+    (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
+    _, slab, _ = shell_levels(shell, ground, door)
+    cx = (lx + rx + brx + blx) / 4.0
+    cy = (ly + ry + bry + bly) / 4.0
+    mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0
+    n = max(math.hypot(mx - cx, my - cy), 1e-9)
+    ox, oy = (mx - cx) / n, (my - cy) / n
+    inside = door.inside_m
+    return DoorSweep(
+        (mx - ox * inside, my - oy * inside, slab + door.origin_up), (-ox, -oy), door.own_box
+    )
+
+
 def shell_front(
     fid: str,
     shell: Sequence[tuple[float, float]],
     ground: Callable[[float, float], float],
     door: GarageDoor | None = None,
+    lintel: float = LINTEL_M,
 ) -> GarageFront:
     """The street side of a garage built round ``shell`` (``shell_mesh``): the middle
     of its open side, the way out of it, the open side's length, the top of the roof
     and, with a door, the top of the opening in the front wall (without one there is
-    no wall over the opening)."""
+    no wall over the opening), and its floor."""
     (lx, ly), (rx, ry), (brx, bry), (blx, bly) = shell
-    _, slab, under = shell_levels(shell, ground, door)
+    _, slab, under = shell_levels(shell, ground, door, lintel)
     cx = (lx + rx + brx + blx) / 4.0
     cy = (ly + ry + bry + bly) / 4.0
     mx, my = (lx + rx) / 2.0, (ly + ry) / 2.0
@@ -529,6 +627,7 @@ def shell_front(
         math.hypot(rx - lx, ry - ly),
         under + SHELL_ROOF_M,
         None if door is None else slab + door.height - DOOR_LAP_M,
+        slab,
     )
 
 

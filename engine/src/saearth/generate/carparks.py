@@ -42,8 +42,10 @@ Method (``grade_car_parks``)
    strip (``_roaddrape``), as it meets any ground. Where two lots overlap, the node
    goes to the lot whose surface it is deeper inside.
 5. Aisles. A service road that serves a car park (``service=parking_aisle``,
-   ``drive-through`` and plain ``highway=service``; alleys and driveways are streets)
-   is part of a lot where it runs inside it or within ``JOIN_M`` beside it: there it
+   ``drive-through`` and plain ``highway=service``) is part of a lot where it runs
+   inside it or within ``JOIN_M`` beside it; any other service road (a driveway, an
+   alley, an emergency access) only inside it, fading in over ``JOIN_M`` from the
+   lot's edge, so a driveway to a house beside the lot keeps its own grade: there it
    has no bed of its own, its profile is pinned to the graded ground and the road
    mesher lays it on the ground with no verge or kerb (``GradeResult.flush``,
    ``_roaddrape.follow_weight``); the traffic paths keep it, their nodes on the lot's
@@ -154,8 +156,8 @@ PIN_EASE_M = 8.0
 distance along it from a junction with a street."""
 FLUSH_CLASS = "service"
 FLUSH_SUBCLASSES: frozenset[str | None] = frozenset({None, "parking_aisle", "drive-through"})
-"""Service roads of these kinds are part of a lot they run through or along; alleys,
-driveways and every other road are streets and win over the lot."""
+"""Service roads of these kinds are part of a lot they run through or along; other
+service roads only inside it; every other road is a street and wins over the lot."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -373,12 +375,15 @@ def _nodes_near(spec: GridSpec, x: F64, y: F64, r: F64) -> NDArray[np.bool_]:
 
 
 def _is_flush_edge(edge: RoadEdge) -> bool:
-    return (
-        edge.for_vehicles
-        and edge.highway == FLUSH_CLASS
-        and edge.subclass in FLUSH_SUBCLASSES
-        and not (edge.bridge or edge.tunnel)
-    )
+    """A service road that can lie flush in a lot (inside it at least)."""
+    if not edge.for_vehicles or edge.highway != FLUSH_CLASS:
+        return False
+    return not (edge.bridge or edge.tunnel)
+
+
+def _serves_lot(edge: RoadEdge) -> bool:
+    """A service road of the car park itself: flush beside the lot too."""
+    return edge.subclass in FLUSH_SUBCLASSES
 
 
 def _lot_boxes(lots: Sequence[Lot]) -> F64:
@@ -394,9 +399,10 @@ def flush_roads(
     lots: Sequence[Lot], samples: Sequence[tuple[RoadEdge, F64, F64, F64 | None]]
 ) -> dict[str, F64]:
     """Edge ID -> how far each of its samples is part of a lot, 0 to 1, for the service
-    roads that serve car parks: 1 inside a lot, fading to 0 at ``JOIN_M`` outside it.
-    Edges that touch no lot are left out. Each edge is tested only against the lots
-    whose box (grown by ``JOIN_M``) meets its own."""
+    roads: for those that serve car parks (``FLUSH_SUBCLASSES``) 1 inside a lot,
+    fading to 0 at ``JOIN_M`` outside it; for the others 0 at the lot's edge, rising to
+    1 at ``JOIN_M`` inside it. Edges that touch no lot are left out. Each edge is
+    tested only against the lots whose box (grown by ``JOIN_M``) meets its own."""
     out: dict[str, F64] = {}
     if not lots:
         return out
@@ -404,6 +410,7 @@ def flush_roads(
     for e, xy, _, _ in samples:
         if not _is_flush_edge(e):
             continue
+        serves = _serves_lot(e)
         x, y = xy[:, 0], xy[:, 1]
         hit = np.flatnonzero(
             (boxes[:, 0] - JOIN_M <= x.max())
@@ -422,7 +429,9 @@ def flush_roads(
                 continue
             inside = points_inside(lot.rings, x[box], y[box])
             t = np.clip(distance_to_rings(lot.rings, x[box], y[box]) / JOIN_M, 0.0, 1.0)
-            part[box] = np.maximum(part[box], np.where(inside, 1.0, 1.0 - t * t * (3 - 2 * t)))
+            fade = t * t * (3 - 2 * t)
+            got = np.where(inside, 1.0, 1.0 - fade) if serves else np.where(inside, fade, 0.0)
+            part[box] = np.maximum(part[box], got)
         if (part > 0).any():
             out[e.id] = part
     return out

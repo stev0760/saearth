@@ -384,11 +384,12 @@ def test_traffic_path_heights_follow_the_lot_on_flush_aisles() -> None:
         assert np.abs(z - surf.height(p.xy[:, 0], p.xy[:, 1])).max() < 0.02
 
 
-def test_a_street_or_driveway_through_a_lot_is_not_flush() -> None:
+def test_a_street_through_a_lot_is_not_flush_and_a_driveway_is_only_inside_it() -> None:
     ring = rect(-70, 30, 70, 110)
     street = edge("street", "a", "b", [(-200, 70), (200, 70)], "residential", 8.0)
+    # A driveway from inside the lot out past its south edge to a house.
     drive = dataclasses.replace(
-        edge("drive", "c", "d", [(-30, 40), (-30, 100)], "service", 4.0), subclass="driveway"
+        edge("drive", "c", "d", [(-30, 90), (-30, 0)], "service", 4.0), subclass="driveway"
     )
     g = graph_of(street, drive)
     h = bumpy(0.02)
@@ -396,7 +397,16 @@ def test_a_street_or_driveway_through_a_lot_is_not_flush() -> None:
     result = gc.grade_car_parks(
         graded.heights, SPACING, ORIGIN, [lot("osm:way/1", ring)], g, grade=graded
     )
-    assert result.flush is None and not result.profiles
+    assert result.flush is not None and set(result.flush.weights) == {"drive"}
+    xy, w = result.flush.weights["drive"]
+    # Flush deep inside, fading in from the lot's edge, its own road outside the lot.
+    assert (w[xy[:, 1] >= 30 + gc.JOIN_M] == 1.0).all()
+    assert (w[xy[:, 1] <= 30.0] == 0.0).all()
+    after = result.apply(graded)
+    old, new = graded.profiles["drive"], after.profiles["drive"]
+    outside = new.xy[:, 1] <= 30.0
+    assert np.array_equal(new.z[outside], old.z[outside])
+    assert np.abs(np.diff(new.z)).max() < 0.5
 
 
 def test_grading_with_aisles_is_deterministic_and_order_free() -> None:
